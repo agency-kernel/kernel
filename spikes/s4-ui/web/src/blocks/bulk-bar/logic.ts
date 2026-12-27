@@ -98,3 +98,44 @@ export function summary(job: BulkJob): { ok: number; refused: { id: string; code
   const ok = job.results.filter((r) => r.outcome === 'ok').length;
   return { ok, refused, pending: Math.max(0, job.total - job.results.length) };
 }
+
+/** G-PCW-57: the picked rows a list by row depends on, read through the table's own query (the reader's view) by id,
+ *  `size` ids a read, each read paged by offset (the server may give fewer a page than asked). Every picked id must come
+ *  back, or nothing is offered: a row out of the reader's sight, or gone, would leave its list unread. */
+export async function readPicked(
+  query: (args: Record<string, string>) => Promise<{ rows: readonly Record<string, unknown>[]; error?: { code: string; params?: Record<string, string> } }>,
+  ids: readonly string[],
+  size = 50,
+): Promise<{ rows: Record<string, unknown>[] } | { error: { code: string; params?: Record<string, string> } }> {
+  const out = new Map<string, Record<string, unknown>>();
+  try {
+    for (let i = 0; i < ids.length; i += size) {
+      const part = ids.slice(i, i + size);
+      for (let offset = 0; offset < part.length; ) {
+        const r = await query({ filter: JSON.stringify({ field: 'id', op: 'in', values: part }), limit: String(part.length), offset: String(offset) });
+        if (r.error) return { error: r.error };
+        if (!r.rows.length) break;
+        for (const row of r.rows) if (part.includes(String(row.id))) out.set(String(row.id), row);
+        offset += r.rows.length;
+      }
+    }
+  } catch {
+    return { error: { code: 'internal.error' } };
+  }
+  if (ids.some((id) => !out.has(id))) return { error: { code: 'bulk.rows_unread' } };
+  return { rows: ids.map((id) => out.get(id)!) };
+}
+
+/** The asked fields whose list depends on `field` (G-PCW-57): a new value for it takes back their choice. */
+export const dependentsOf = (asked: readonly { field: string; m?: unknown }[], field: string): string[] =>
+  asked.filter((x) => ((x.m as { source?: { depends?: { on?: string }[] } | null } | undefined)?.source?.depends ?? []).some((d) => d.on === field)).map((x) => x.field);
+
+/** `o` without `keys`. */
+export const without = <T,>(o: Record<string, T>, keys: readonly string[]): Record<string, T> => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
+
+/** The values an asked picker's list reads (G-PCW-57): the action's fixed values, then what is already answered (a
+ *  value asked in the form wins over each row's); an unanswered one leaves each row's own. */
+export const askedValues = (fixed: Record<string, unknown>, answers: Record<string, unknown>): Record<string, unknown> => ({
+  ...fixed,
+  ...Object.fromEntries(Object.entries(answers).filter(([, v]) => v !== undefined && v !== '' && !(Array.isArray(v) && !v.length))),
+});

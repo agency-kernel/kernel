@@ -1,0 +1,185 @@
+# Mutation checks of kgap/bulk-asked-picker (G-PCW-57: a bulk action asks a reference whose list depends on each row,
+# `picker.rows: every`); spikes/s4-ui; format and rules: tests/mutations.d/README.md.
+# Rules: docs/lessons.d/kgap-bulk-asked-picker.md.
+format: mutations/1
+mutations:
+  # The picker asks one row's list (none: the action's values alone), not what fits every picked row.
+  - id: kgap-every-rows-unread
+    rule: kgap-bulk-asked-picker-1
+    file: spikes/s4-ui/web/src/blocks/picker/logic.ts
+    search: "  const base = every ? everyFilter(s, values, every, target) : sourceFilter(s, values, target);"
+    replace: "  const base = sourceFilter(s, values, target);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-every-row.test.ts
+    fails_with: "ROWS ALIKE: NOT THE LIST OF ONE OF THEM"
+  # Only the last distinct row is fitted: a row unlike it gets a choice that does not fit it.
+  - id: kgap-every-rows-last
+    rule: kgap-bulk-asked-picker-1
+    file: spikes/s4-ui/web/src/blocks/picker/logic.ts
+    search: "    for (const t of termsOf(f)) each.set(JSON.stringify(t), t);"
+    replace: "    if (!each.size) for (const t of termsOf(f)) each.set(JSON.stringify(t), t);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-every-row.test.ts
+    fails_with: "ROWS THAT DIFFER: NOT WHAT FITS EVERY PICKED ROW"
+  # A row's own value wins over what the action fixes.
+  - id: kgap-every-fixed-wins
+    rule: kgap-bulk-asked-picker-1
+    file: spikes/s4-ui/web/src/blocks/picker/logic.ts
+    search: "    const f = sourceFilter(s, { ...r, ...values }, target);"
+    replace: "    const f = sourceFilter(s, { ...values, ...r }, target);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-every-row.test.ts
+    fails_with: "A FIXED VALUE: NOT THE ACTION'S"
+  # A row without a needed parent is skipped: the picker offers what fits the others only.
+  - id: kgap-every-row-lacking
+    rule: kgap-bulk-asked-picker-1
+    file: spikes/s4-ui/web/src/blocks/picker/logic.ts
+    search: "    if (f === null) return null;\n    for (const t of termsOf(f))"
+    replace: "    if (f === null) continue;\n    for (const t of termsOf(f))"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-every-row.test.ts
+    fails_with: "A ROW WITHOUT ITS PARENT: SOMETHING IS OFFERED"
+  # `rows: every` is not read: the list by row stays refused.
+  - id: kgap-every-opt-in
+    rule: kgap-bulk-asked-picker-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "            else if (target && byRow.length && x.picker?.rows === 'every') {"
+    replace: "            else if (target && byRow.length && x.picker?.rows === 'never') {"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-every-row.test.ts
+    fails_with: "WITH ROWS: EVERY, A LIST BY ROW IS REFUSED"
+  # Every list by row compiles, `rows: every` or not.
+  - id: kgap-every-opt-in-only
+    rule: kgap-bulk-asked-picker-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "            else if (target && byRow.length && x.picker?.rows === 'every') {"
+    replace: "            else if (target && byRow.length) {"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-every-row.test.ts
+    fails_with: "WITHOUT ROWS: EVERY, A LIST BY ROW COMPILES"
+  # No row read: the whole list is offered.
+  - id: kgap-every-no-rows
+    rule: kgap-bulk-asked-picker-1
+    file: spikes/s4-ui/web/src/blocks/picker/logic.ts
+    search: "  if (!rows.length) return null;\n"
+    replace: "  if (!rows.length) return undefined;\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-every-row.test.ts
+    fails_with: "NO ROW: THE LIST UNFILTERED"
+  # Each row keeps its own `and`: a few rows pass the kernel's bounds on terms and depth.
+  - id: kgap-every-nested
+    rule: kgap-bulk-asked-picker-1
+    file: spikes/s4-ui/web/src/blocks/picker/logic.ts
+    search: "    for (const t of termsOf(f)) each.set(JSON.stringify(t), t);"
+    replace: "    each.set(JSON.stringify(f), f);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-every-row.test.ts
+    fails_with: "TERMS REPEATED PER ROW"
+  # The search nests the rows' terms one level down.
+  - id: kgap-every-search-nested
+    rule: kgap-bulk-asked-picker-1
+    file: spikes/s4-ui/web/src/blocks/picker/logic.ts
+    search: "  const filter = all(every ? [...termsOf(base), ...(words ? [words] : [])] :"
+    replace: "  const filter = all(every ? [base, ...(words ? [words] : [])].filter((x): x is FilterNode => !!x) :"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-every-row.test.ts
+    fails_with: "A NESTED FILTER PER ROW"
+  # A short page is taken for the whole read.
+  - id: kgap-every-short-page
+    rule: kgap-bulk-asked-picker-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/logic.ts
+    search: "        offset += r.rows.length;\n"
+    replace: "        offset = part.length;\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-every-row.test.ts
+    fails_with: "A SHORT PAGE TAKEN FOR THE WHOLE READ"
+  # A row the read does not return is left out of the list.
+  - id: kgap-every-unread-row
+    rule: kgap-bulk-asked-picker-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/logic.ts
+    search: "  if (ids.some((id) => !out.has(id))) return { error: { code: 'bulk.rows_unread' } };"
+    replace: "  if (!out.size) return { error: { code: 'bulk.rows_unread' } };"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-every-row.test.ts
+    fails_with: "A ROW NOT READ: THE OTHERS' LIST OFFERED"
+  # A read that fails on the network is not caught.
+  - id: kgap-every-throw
+    rule: kgap-bulk-asked-picker-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/logic.ts
+    search: "  } catch {\n    return { error: { code: 'internal.error' } };\n  }\n  if (ids.some"
+    replace: "  } catch {\n    return { rows: [] };\n  }\n  if (ids.some"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-every-row.test.ts
+    fails_with: "A FAILED READ: WAITS FOR EVER"
+  # An empty answer hides each row's own value.
+  - id: kgap-every-empty-answer
+    rule: kgap-bulk-asked-picker-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/logic.ts
+    search: "filter(([, v]) => v !== undefined && v !== '' && !(Array.isArray(v) && !v.length))"
+    replace: "filter(([, v]) => v !== undefined)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-every-row.test.ts
+    fails_with: "AN EMPTY ANSWER HIDES THE ROWS' VALUES"
+  # A new parent keeps the choice made under the old one.
+  - id: kgap-every-dependents
+    rule: kgap-bulk-asked-picker-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/logic.ts
+    search: ".some((d) => d.on === field)).map((x) => x.field);"
+    replace: ".some((d) => d.on === field && !field)).map((x) => x.field);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-every-row.test.ts
+    fails_with: "A NEW PARENT KEEPS A CHOICE MADE UNDER THE OLD ONE"
+  # A row its map does not name: nothing offered, no reason given.
+  - id: kgap-every-rows-none
+    rule: kgap-bulk-asked-picker-1
+    file: spikes/s4-ui/web/src/blocks/picker/hint.ts
+    search: "  if (every && s && everyFilter(s, values, every, null) === null) return"
+    replace: "  if (every && s && everyFilter(s, values, every, null) === false) return"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-every-row.test.ts
+    fails_with: "A ROW ITS MAP NAMES NOT: NO REASON GIVEN"
+  # A row picked while the form is open is never read (the read of the first selection only).
+  - id: kgap-every-reread
+    rule: kgap-bulk-asked-picker-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/hooks.ts
+    search: "  const key = `${b.keyOf(a ?? {})}|${b.ids.join(',')}`;"
+    replace: "  const key = `${b.keyOf(a ?? {})}`;"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off bulk-action-form -g list.by.row
+    fails_with: "A ROW PICKED LATER IS NEVER READ"
+  # A late read for an earlier selection overwrites the newer one.
+  - id: kgap-every-late-read
+    rule: kgap-bulk-asked-picker-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/hooks.ts
+    search: "    b.readRows().then((r) => on && setSt("
+    replace: "    b.readRows().then((r) => setSt("
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off bulk-action-form -g come.late
+    fails_with: "A LATE READ FOR AN EARLIER SELECTION WAS KEPT"
+  # A choice made for another selection is kept and sent to it.
+  - id: kgap-every-drop
+    rule: kgap-bulk-asked-picker-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/hooks.ts
+    search: "    drop();\n    setSt({ key });"
+    replace: "    setSt({ key });"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off bulk-action-form -g list.by.row
+    fails_with: "A CHOICE MADE FOR ANOTHER SELECTION IS KEPT"
+  # A refused read waits for ever, said nowhere.
+  - id: kgap-every-error-shown
+    rule: kgap-bulk-asked-picker-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/hooks.ts
+    search: "('error' in r ? { error: b.reason(r.error.code, r.error.params) } : { rows: r.rows })"
+    replace: "('error' in r ? {} : { rows: r.rows })"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off bulk-action-form -g list.by.row
+    fails_with: "A FAILED READ WAITS FOR EVER"
+  # The web bar gives the picker none of the action's fixed values.
+  - id: kgap-every-fixed-web
+    rule: kgap-bulk-asked-picker-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/web.tsx
+    search: "values={askedValues(b.fixed(asking), without(answers, [x.field]))} picked={rows}"
+    replace: "values={askedValues({}, without(answers, [x.field]))} picked={rows}"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off bulk-action-form -g fixed.values.before
+    fails_with: "THE ACTION'S FIXED VALUE IS NOT READ"

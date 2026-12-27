@@ -21,7 +21,7 @@ const Fixed = z.union([z.string().max(200), z.number(), z.boolean(), z.object({ 
 
 export function bulkBarProps(t: { Label: z.ZodTypeAny; NodeId: z.ZodTypeAny; CommandRef: z.ZodTypeAny; QueryRef: z.ZodTypeAny }) {
   /** G-PCW-50: one asked value. A reference is chosen with the form's ref-picker (`picker`: a records list of its
-   *  target), required for one; `multiline` asks a text over several lines (a detail). Essential: an ask whose picker
+   *  target; `rows: every` reads the picked rows when its list depends on them), required for one; `multiline` asks a text over several lines (a detail). Essential: an ask whose picker
    *  the reader may not search denies its action (never a reference asked as a bare id, never an action without it). */
   const Ask = essential(
     z
@@ -29,7 +29,8 @@ export function bulkBarProps(t: { Label: z.ZodTypeAny; NodeId: z.ZodTypeAny; Com
         field: z.string(),
         label: t.Label.optional(),
         required: z.boolean().optional(),
-        picker: essential(z.object({ query: t.QueryRef, placeholder: t.Label.optional() }).strict().optional()),
+        /** `rows: every` (G-PCW-57): a list that depends on a field of each row offers what fits every picked row. */
+        picker: essential(z.object({ query: t.QueryRef, placeholder: t.Label.optional(), rows: z.literal('every').optional() }).strict().optional()),
         multiline: z.boolean().optional(),
       })
       .strict()

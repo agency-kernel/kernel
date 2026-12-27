@@ -3,17 +3,20 @@
 // refusal's reason. A selection larger than one job carries is refused before anything is sent. An action that asks
 // (G-PCW-40) opens a small form first: its values are sent on every item, and its button is the confirmation.
 import { useState } from 'react';
-import { countText, interpolate } from '@s4/runtime';
+import { countText, interpolate, type EntityMeta } from '@s4/runtime';
 import { useHoldPopups, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { RefPicker } from '../../records-blocks.tsx';
 import { BULK_MAX_ITEMS } from '@s4/schema';
-import { useBulkBar, type Asked } from './hooks.ts';
+import { useBulkBar, useEveryRows, type Asked } from './hooks.ts';
+import { askedValues, dependentsOf, without } from './logic.ts';
 import './styles.css';
 
 /** One asked value: a list, a day, a yes/no or a text, as the meta types it; a reference with the form's ref-picker,
  *  a detail over several lines (G-PCW-50). */
-function AskInput({ a, value, set, ctx, shown }: { a: Asked; value: unknown; set: (v: unknown, label?: string) => void; ctx: RenderCtx; shown?: string }) {
-  if (a.picker) return <RefPicker m={a.m} f={{ field: a.field, picker: a.picker }} id={`ask-${a.field}`} ctx={ctx} value={value} label={shown} set={(v, l) => set(v ?? undefined, l)} />;
+function AskInput({ a, value, set, ctx, shown, values, picked, meta }: { a: Asked; value: unknown; set: (v: unknown, label?: string) => void; ctx: RenderCtx; shown?: string; values: Record<string, unknown>; picked: { rows?: Record<string, unknown>[]; error?: string } | null; meta: EntityMeta | null }) {
+  // G-PCW-57: a list that depends on each row offers what fits every picked row, once they are read
+  if (a.picker && a.every && !picked?.rows) return picked?.error ? <span role="alert">{picked.error}</span> : <span role="status">{ctx.s('bulk.reading_rows', 'Reading the picked rows…')}</span>;
+  if (a.picker) return <RefPicker m={a.m} f={{ field: a.field, picker: a.picker }} id={`ask-${a.field}`} ctx={ctx} value={value} label={shown} meta={meta} values={values} every={a.every ? picked?.rows : undefined} set={(v, l) => set(v ?? undefined, l)} />;
   if (a.multiline) return <textarea value={String(value ?? '')} required={a.required} rows={3} onChange={(e) => set(e.target.value || undefined)} />;
   if (a.options.length)
     return (
@@ -38,7 +41,16 @@ export function BulkBar({ node, ctx }: NodeProps) {
   useHoldPopups(Object.keys(answers).length > 0); // ADR 036: no popup over a half-filled action
   const close = () => (setAsking(null), setAnswers({}), setPicked({}));
   const asked = asking ? b.asks(asking) : [];
-  const ready = asked.every((x) => !x.required || (answers[x.field] !== undefined && answers[x.field] !== ''));
+  // G-PCW-57: the picked rows a list by row reads; a choice made for another selection is taken back
+  const every = asked.filter((x) => x.every).map((x) => x.field);
+  const rows = useEveryRows(b, asking, () => (setAnswers((cur) => without(cur, every)), setPicked((cur) => without(cur, every))));
+  const ready = asked.every((x) => (!x.required || (answers[x.field] !== undefined && answers[x.field] !== '')) && (!x.every || !!rows?.rows));
+  /** Sets an answer; a new value takes back the choices whose list depends on it. */
+  const put = (f: string, v: unknown, l?: string) => {
+    const gone = answers[f] === v ? [] : dependentsOf(asked, f);
+    setAnswers((cur) => ({ ...without(cur, gone), [f]: v }));
+    setPicked((cur) => ({ ...without(cur, gone), ...(l !== undefined ? { [f]: l } : {}) }));
+  };
   if (!b.entity || (!b.ids.length && !b.result)) return null;
   const actions: any[] = node.props.actions ?? [];
   const s = b.summary;
@@ -59,7 +71,7 @@ export function BulkBar({ node, ctx }: NodeProps) {
               {asked.map((x) => (
                 <label key={x.field} data-ask={x.field}>
                   <span>{x.label}</span>
-                  <AskInput a={x} ctx={ctx} value={answers[x.field]} shown={picked[x.field]} set={(v, l) => (setAnswers((cur) => ({ ...cur, [x.field]: v })), l !== undefined && setPicked((cur) => ({ ...cur, [x.field]: l })))} />
+                  <AskInput a={x} ctx={ctx} value={answers[x.field]} shown={picked[x.field]} meta={b.meta} values={askedValues(b.fixed(asking), without(answers, [x.field]))} picked={rows} set={(v, l) => put(x.field, v, l)} />
                 </label>
               ))}
               <button type="submit" className={`btn primary${asking.danger ? ' danger' : ''}`} disabled={!ready}>

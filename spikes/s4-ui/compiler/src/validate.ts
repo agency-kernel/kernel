@@ -361,11 +361,16 @@ export function validateBundle(b: Bundle): ReasonCode[] {
             const type = a.update ? c.fields[x.field]?.type : cc?.types[x.field];
             const p = { node: where, field: String(x.field) };
             // one list for every picked row (k-bulk-picker-r2): a single reference (a list of references is not asked),
-            // and a source that depends on a field of the row only where the command fixes that field
+            // and a source that depends on a field of the row only where the command fixes that field, or where the
+            // picker reads the picked rows (`rows: every`, G-PCW-57)
             const fc = a.update ? c.fields[x.field] : cc?.refFields[x.field] ? c.fields[cc.refFields[x.field]] : undefined;
             // `$roles` is the caller's (ADR 035): resolved once by the server, the same list for every row
             const byRow = (fc?.depends ?? []).filter((on) => !on.startsWith('$') && !cc?.fixed.includes(on));
             if (target && fc?.list) out.push({ code: 'ui.bulk.ref_list_not_asked', params: p });
+            else if (target && byRow.length && x.picker?.rows === 'every') {
+              // allowed (G-PCW-57): the picker reads the picked rows and offers what fits each of them; the server
+              // still judges each item
+            }
             else if (target && byRow.length) out.push({ code: 'ui.bulk.ref_depends_on_row', params: { ...p, on: byRow.join(',') } });
             if (target && !x.picker) out.push({ code: 'ui.bulk.ref_needs_picker', params: p });
             if (x.picker && !target && takes.includes(x.field)) out.push({ code: 'ui.bulk.picker_not_a_ref', params: p });
