@@ -4,14 +4,15 @@
 // - the app's own page (the scope's root or index.html, nothing else: another app served under this scope, such as
 //   native/, is neither kept nor a replacement for it) and the files it names (content-hashed) after each online
 //   open, the files of an older build dropped then;
-// - the screen documents, themes and client list (config, not records): the network first, the last copy offline;
+// - the screen documents, their texts (G-PCW-58), themes and client list (config, not records): the network first, the
+//   last copy offline;
 // - anything else (the API, a pack's media): the network only.
 // Offline, a page opens from the kept copy; without one, offline.html.
 const CACHE = 'app-v1';
 const SHELL = new URL('./index.html', self.registration.scope).href;
 const OFFLINE = new URL('./offline.html', self.registration.scope).href;
 // paths relative to the scope (the app's folder): another app's files under it never match
-const CONFIG = /^(?:(?:docs|theme|brand|data)\/|(?:clients|blocks|index)\.json$)/;
+const CONFIG = /^(?:(?:docs|texts|theme|brand|data)\/|(?:clients|blocks|index)\.json$)/;
 const ASSETS = /^assets\//;
 const rel = (url) => new URL(url).pathname.slice(new URL(self.registration.scope).pathname.length);
 
