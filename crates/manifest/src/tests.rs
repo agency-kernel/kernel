@@ -3943,6 +3943,11 @@ fn matcher_compatibility_refusals_at_load() {
             (M, "      rules:\n", "      rules: []\n"),
             (M, "        - { name: gender,", "        # { name: gender,"),
             (M, "        - { name: level,", "        # { name: level,"),
+            (
+                M,
+                "        - { name: subject,",
+                "        # { name: subject,",
+            ),
         ],
         &[],
     )

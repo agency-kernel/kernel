@@ -169,6 +169,7 @@ registry.help.matching.weight.same_site: "Le poids d'un candidat sur le même si
 registry.help.matching.weight.snug_window: "Le poids d'un créneau qui remplit la plage demandée dans le classement des propositions."
 registry.help.matching.rule.gender: "Activée, un intervenant homme n'est jamais proposé ni apparié à un bénéficiaire qui n'est pas enregistré comme homme (sans genre enregistré compte comme pas homme)."
 registry.help.matching.rule.level: "Activée, un intervenant qui indique des niveaux n'est proposé qu'à un bénéficiaire dont le niveau en fait partie ; un bénéficiaire sans niveau va aux intervenants qui n'en indiquent aucun."
+registry.help.matching.rule.subject: "Activée, les types de matière du bénéficiaire doivent tous figurer parmi ceux de l'intervenant (les deux exigent les deux) ; une matière sans type exige la même matière, ou que l'une soit la matière parente de l'autre ; un bénéficiaire sans matière n'est proposé à personne."
 registry.help.matching.provider_without_subject: "Avec la règle des matières : compatible propose un intervenant sans matière à tous ; exclu ne le propose à personne."
 registry.help.messaging.dispatch_batch: "Livraisons réservées par tour d'expédition."
 registry.help.messaging.failed_max: "Le nombre maximal de messages non envoyés qu'une lecture montre, les plus récents d'abord."

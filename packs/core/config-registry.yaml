@@ -2695,6 +2695,15 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [mod-matching]
     label: config.matching.rule.level
+  # Off by default: until an agency's subjects carry their kinds and its pupils their subjects, a pupil with no
+  # subject would get nobody.
+  - key: matching.rule.subject
+    owner: mod-matching
+    type: bool
+    default: false
+    scopes: [platform, pack, tenant]
+    consumers: [mod-matching]
+    label: config.matching.rule.subject
   - key: matching.provider_without_subject
     owner: mod-matching
     type: text
