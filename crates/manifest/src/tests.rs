@@ -975,10 +975,16 @@ fn tutoring_commands_declare_inputs_guards_and_set() {
     assert_eq!(c.set["overridden"], "true");
     let rep = tutoring().blueprint("report").unwrap();
     assert_eq!(rep.commands["sign"].set["signed_at"], "now");
-    assert_eq!(rep.locks.len(), 4);
+    let refused: Vec<_> = rep.locks.iter().map(|l| l.refused.as_deref()).collect();
     assert_eq!(
-        rep.locks[1].refused.as_deref(),
-        Some("occurrence.cancelled")
+        refused,
+        [
+            None,
+            Some("occurrence.cancelled"),
+            Some("occurrence.archived"),
+            Some("report.withheld"),
+            None
+        ]
     );
     let mv = &occ_move();
     assert_eq!(
@@ -6539,7 +6545,17 @@ fn a_command_requires_fields_by_declared_values() {
     const MEETING: &str = "      - { when: { occurrence_kind: [meeting] }, fields: [subject_1_id, feeling, comment, summary, rating_overall, rating_engagement, next_steps], fields_key: report.required_for_meetings }";
     let b = tutoring().blueprint("report_section").cloned().unwrap();
     let rw = &b.commands["hand_in"].requires_when;
-    assert_eq!(rw.len(), 3);
+    assert_eq!(rw.len(), 4);
+    // Nothing is asked of a session the pupil did not come to, unless the agency lists it.
+    let absent = Some("related.occurrence.status == 'beneficiary_absent'");
+    assert_eq!(rw[3].only_if.as_deref(), absent);
+    assert_eq!(
+        tutoring()
+            .key("report.required_when_absent")
+            .unwrap()
+            .default,
+        serde_json::json!([])
+    );
     assert_eq!(
         rw[0].when_in["occurrence_mode"],
         vec![Some("remote".to_string()), None]
@@ -6615,6 +6631,22 @@ fn a_command_requires_fields_by_declared_values() {
         (
             "      - { when: { occurrence_kind: [meeting] }, fields: [comment], fields_key: report.required_for_meetings }",
             "report.required_for_meetings does not allow exactly",
+        ),
+        (
+            "      - { when: { occurrence_kind: [meeting] }, fields: [comment], only_if: \"related.occurence.status == 'done'\" }",
+            "only_if: ",
+        ),
+        (
+            "      - { when: { occurrence_kind: [meeting] }, fields: [comment], only_if: \"related.occurrence.status\" }",
+            "only_if: ",
+        ),
+        (
+            "      - { when: { occurrence_kind: [meeting] }, fields: [comment], only_if: \"inputs == null\" }",
+            "only_if reads inputs or instants",
+        ),
+        (
+            "      - { when: { occurrence_kind: [meeting] }, fields: [comment], only_if: \"instants == null\" }",
+            "only_if reads inputs or instants",
         ),
     ] {
         refused(SECTION, MEETING, to, &needle(e));
@@ -6694,6 +6726,49 @@ fn a_cascade_run_requiring_a_hidden_field_of_its_target_is_refused() {
             .contains("cascade over sections: probe sets or checks internal field summary"),
         "{e} does not refuse a cascade run requiring a hidden field"
     );
+}
+
+/// The same where only the condition of what the run asks (`only_if`) reads the hidden field.
+#[test]
+fn a_cascade_run_asking_by_a_hidden_field_of_its_target_is_refused() {
+    const REPORT: &str = "packs/tutoring/blueprints/report.yaml";
+    const SECTION: &str = "packs/tutoring/blueprints/report_section.yaml";
+    let probe = |only_if: &str| {
+        format!(
+            "  probe:\n    label: command.report_section.observe\n    from: [submitted]\n    to: submitted\n    by: [user]\n    requires_when:\n      - {{ when: {{ occurrence_mode: [remote] }}, fields: [advice_to_pupil], only_if: \"{only_if}\" }}\n  observe:\n"
+        )
+    };
+    for (only_if, hidden) in [
+        ("record.summary != null", true),
+        ("record.advice_to_pupil != null", false),
+    ] {
+        let probe = probe(only_if);
+        let e = tutoring_edited(
+            &[
+                (SECTION, "  observe:\n", &probe),
+                (SECTION, "comment, occurrence_kind, occurrence_mode]", "comment, occurrence_kind]"),
+                (
+                    REPORT,
+                    "\nrelations:\n",
+                    "\nrelations:\n  sections: { entity: report_section, on: id, to: report_id, many: true }\n",
+                ),
+                (
+                    REPORT,
+                    "\ncommands:\n",
+                    "\ncascades:\n  - { relation: sections, command: sign, run: probe }\ncommands:\n",
+                ),
+            ],
+            &[],
+        )
+        .err()
+        .map(|e| e.to_string())
+        .unwrap_or_default();
+        assert_eq!(
+            e.contains("probe sets or checks internal field summary"),
+            hidden,
+            "ONLY IF {only_if}: {e}"
+        );
+    }
 }
 
 /// A family reads a validated report's messages and nothing it cannot see (ADR 004 field masks): the parent screen
@@ -6987,6 +7062,23 @@ fn a_visible_relation_is_only_asked_whether_a_seen_row_matches() {
     assert!(
         e.to_string()
             .contains("relation seen (read: visible): read by command assign_group set notes"),
+        "{e}"
+    );
+    let e = tutoring_edited(
+        &[
+            seen,
+            (
+                LEARNER,
+                "    from: [active]\n    to: archived\n    by: [user]\n",
+                "    from: [active]\n    to: archived\n    by: [user]\n    requires_when:\n      - { when: { mode: [remote] }, fields: [group_id], only_if: \"related.seen.exists(m, true)\" }\n",
+            ),
+        ],
+        &[],
+    )
+    .expect_err("a requirement reading a visible relation");
+    assert!(
+        e.to_string()
+            .contains("relation seen (read: visible): read by command archive requires_when"),
         "{e}"
     );
     // Fail closed in every expression of the blueprint: a message literal in a guard.
@@ -9082,8 +9174,8 @@ fn a_label_copying_a_field_is_checked() {
         // An internal field of the target: the label is masked by the target's view, not its `view_internal`.
         (
             "packs/tutoring/blueprints/report_score.yaml",
-            "indexes:\n  - { name: report_scores_once,",
-            "read_model:\n  labels:\n    - { name: note_copy, of: participation_id, field: attendance_note, type: text, label: field.report_score.comment }\nindexes:\n  - { name: report_scores_once,",
+            "    - { name: section_status,",
+            "    - { name: note_copy, of: participation_id, field: attendance_note, type: text, label: field.report_score.comment }\n    - { name: section_status,",
             "label note_copy: attendance_note is not a visible field of participation",
         ),
         (
@@ -9130,6 +9222,51 @@ fn a_label_copying_a_field_is_checked() {
         Some(crate::model::FieldType::Timestamp),
         "a copied start is a timestamp column"
     );
+}
+
+/// A policy reads a stored copy of another record's text (G-PCW-13), never a display nor a copy of another type.
+#[test]
+fn an_access_attribute_reads_a_copied_text_only() {
+    for field in ["occurrence_title", "occurrence_starts_at", "score_count"] {
+        refused(
+            SECTION,
+            "    session_report: { field: session_report, kind: string }\n",
+            &format!("    session_report: {{ field: {field}, kind: string }}\n"),
+            &format!("access attr session_report: unknown field {field}"),
+        );
+    }
+    // Read as a text: never as a person or a place.
+    refused(
+        SECTION,
+        "    session_report: { field: session_report, kind: string }\n",
+        "    session_report: { field: session_report, ref: User }\n",
+        "access attr session_report: unknown field session_report",
+    );
+}
+
+/// Wherever a session's report opens, it is out of sight in each state that says nobody can tell it took place: every
+/// variant's own derived status, and the fallback's.
+#[test]
+fn every_status_that_opens_a_report_may_withhold_it() {
+    let b = tutoring().blueprint("occurrence").cloned().unwrap();
+    let variants = b.variants.iter().flat_map(|v| &v.list);
+    let derived = variants.filter_map(|v| v.derived.as_ref());
+    let mut seen = 0;
+    for d in derived.chain(&b.derived) {
+        let of = |effect: &str| d.on_enter.iter().find(|e| e.effect == effect);
+        if of("report.draft").is_none() {
+            continue;
+        }
+        seen += 1;
+        let nobody = ["provider_absent", "missed"];
+        let ends: Vec<&str> = nobody
+            .into_iter()
+            .filter(|s| d.rules.iter().any(|r| r.state == *s))
+            .collect();
+        let states = of("report.withhold").map(|e| e.states.clone());
+        assert_eq!(states.unwrap_or_default(), ends, "WITHHOLDS where it opens");
+    }
+    assert_eq!(seen, 5);
 }
 
 /// x-locale-per-person: the pack says where a Party's language is kept, and the load checks it names a known entity,

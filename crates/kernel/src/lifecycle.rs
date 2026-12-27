@@ -569,6 +569,7 @@ impl Kernel {
             .guards
             .iter()
             .map(|g| g.require.as_str())
+            .chain(command::only_ifs(cmd))
             .chain(cmd.set.values().map(String::as_str))
             .chain(t.locks.iter().map(|l| l.when.as_str()));
         let offsets = self.instant_offsets(s, ctx, t, [cmd].into_iter()).await?;
@@ -582,7 +583,7 @@ impl Kernel {
         given.extend(fields.iter().map(|(k, v)| (k.clone(), v.clone())));
         let mut asked = command::Asked::new();
         command::ask_fields(self, &s.tx, ctx.tenant, cmd, &mut asked).await?;
-        command::check_requires(name, cmd, &asked, &given)?;
+        command::check_requires(name, cmd, &asked, &given, &env)?;
         command::check_guards(name, cmd, &env)?;
         let caller = fields.clone();
         fields.extend(command::set_fields(t, cmd, &env)?);

@@ -335,6 +335,9 @@ routes:
     entity: invitation
     kind: create
     probe_body: { org_unit_id: "00000000-0000-4000-8000-000000000000", valid_hours: 72 }
+  # A guardian uses a family code (f-family-code, crates/server/src/family_codes.rs) with one of their own guardian
+  # memberships; the kernel lists the code's person in it.
+  - { method: POST, path: "/v1/family-codes/use", action: create, entity: membership, kind: create }
   # A proposal's and an accept's bodies are flat (a route form or a row action posts them): `matcher` and, for a
   # proposal, the matcher's request (`packs/<pack>/matching.yaml`) and optionally the one provider it is for; each
   # input fills the proposal field of its name. `planning_server.rs` checks them against the matcher's request.

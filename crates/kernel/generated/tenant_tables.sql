@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0125_volunteer_assessments.sql
+-- Newest migration when written: 0126_report_withheld.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -935,6 +935,7 @@ CREATE TABLE IF NOT EXISTS occurrences (
   justified_at timestamptz,
   rejustify_allowed boolean NOT NULL DEFAULT false,
   has_report boolean,
+  report_state text CHECK (report_state IN ('withheld')),
   theme_label text,
   event_type_label text,
   activity_label text,
@@ -1499,6 +1500,7 @@ CREATE TABLE IF NOT EXISTS report_sections (
   occurrence_status text,
   feeling_label text,
   feeling_code text,
+  session_report text,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT report_sections_status_values CHECK (status IN ('draft', 'submitted', 'validated', 'deleted')),
@@ -1523,6 +1525,8 @@ CREATE TABLE IF NOT EXISTS report_scores (
   attitude text CHECK (attitude IN ('disengaged', 'engaged', 'very_engaged')),
   comment text,
   removed_at timestamptz,
+  session_report text,
+  section_status text,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id, id)

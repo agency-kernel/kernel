@@ -127,10 +127,12 @@ keys:
   report.scored_roles: { group: reports, order: 20, risk: medium, help: registry.help.report.scored_roles, level: advanced }
   report.section_due_days: { group: reports, order: 30, risk: low, help: registry.help.report.section_due_days, level: simple, sentence: registry.sentence.report.section_due_days, effect: registry.effect.report.section_due_days, words: registry.words.report.section_due_days }
   report.opens_in: { group: reports, order: 32, risk: medium, help: registry.help.report.opens_in, level: advanced }
+  report.withheld_in: { group: reports, order: 42, risk: medium, help: registry.help.report.withheld_in, level: advanced }
   report.opens_for: { group: reports, order: 34, risk: medium, help: registry.help.report.opens_for, level: advanced }
   report.required_by_video: { group: reports, order: 36, risk: medium, help: registry.help.report.required_by_video, level: advanced }
   report.required_on_site: { group: reports, order: 37, risk: medium, help: registry.help.report.required_on_site, level: advanced }
   report.required_for_meetings: { group: reports, order: 38, risk: medium, help: registry.help.report.required_for_meetings, level: advanced }
+  report.required_when_absent: { group: reports, order: 41, risk: medium, help: registry.help.report.required_when_absent, level: advanced }
   report.validated_by: { group: reports, order: 39, risk: high, help: registry.help.report.validated_by, level: advanced }
   report.corrected_by: { group: reports, order: 45, risk: high, help: registry.help.report.corrected_by, level: advanced }
   report.deleted_by: { group: reports, order: 46, risk: high, help: registry.help.report.deleted_by, level: advanced }
@@ -336,6 +338,7 @@ keys:
   identity.terms_url: { group: identity, order: 99, risk: high, help: registry.help.identity.terms_url, level: advanced }
   identity.child_role: { group: identity, order: 110, risk: high, help: registry.help.identity.child_role, level: platform }
   identity.family_code_ttl_seconds: { group: identity, order: 120, risk: medium, help: registry.help.identity.family_code_ttl_seconds, level: advanced }
+  identity.family_code_tries_per_hour: { group: identity, order: 130, risk: medium, help: registry.help.identity.family_code_tries_per_hour, level: advanced }
   messaging.lease_seconds: { group: workers, order: 10, risk: medium, help: registry.help.messaging.lease_seconds, level: platform }
   messaging.dispatch_batch: { group: workers, order: 20, risk: low, help: registry.help.messaging.dispatch_batch, level: platform }
   automations.batch: { group: workers, order: 30, risk: low, help: registry.help.automations.batch, level: platform }

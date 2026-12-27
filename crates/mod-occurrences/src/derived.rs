@@ -29,6 +29,8 @@ const RELATED_READ_MAX: ConfigKey = ConfigKey("occurrence.related_read_max");
 const ANSWERED: &str = "justified_at";
 /// Effect id (blueprint `on_enter`): create the draft report.
 pub const REPORT_DRAFT: &str = "report.draft";
+/// The report of the occurrence is out of sight while it is in this state, unless the state opens one.
+pub const REPORT_WITHHOLD: &str = "report.withhold";
 /// Effect id (blueprint `on_enter`): open the event's empty summary (G46).
 pub const SUMMARY_OPEN: &str = "summary.open";
 /// The kernel's answer for an entity of a module that is off for the agency.
@@ -374,14 +376,17 @@ impl<R: Records, S: Settings> Derivation<R, S> {
         d: &Derived,
         state: &String,
     ) -> PortResult<()> {
+        let (mut opens, mut withholds) = (false, false);
         for e in d.on_enter.iter().filter(|e| e.states.contains(state)) {
             if !self.asked(ctx, e, state).await? {
                 continue;
             }
             match e.effect.as_str() {
                 REPORT_DRAFT => {
+                    opens = true;
                     crate::reports::draft(&self.records, ctx, r).await?;
                 }
+                REPORT_WITHHOLD => withholds = true,
                 SUMMARY_OPEN => {
                     crate::summaries::open(&self.records, ctx, r).await?;
                 }
@@ -401,7 +406,8 @@ impl<R: Records, S: Settings> Derivation<R, S> {
                 other => return Err(PortError::Internal(format!("unknown effect {other}"))),
             }
         }
-        crate::reports::due(&self.records, ctx, r, self.clock.now(ctx.tenant)).await?;
+        let withheld = withholds && !opens;
+        crate::reports::mark(&self.records, ctx, r, self.clock.now(ctx.tenant), withheld).await?;
         Ok(())
     }
 

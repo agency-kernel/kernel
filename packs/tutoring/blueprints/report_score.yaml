@@ -52,10 +52,17 @@ update:
   edge_fields: [score, attitude, comment]
 list:
   filter: [section_id, beneficiary_id, site_id, author_id]
+read_model:
+  labels:
+    # A score is seen as its section is: out of sight with it.
+    - { name: session_report, of: occurrence_id, field: report_state, type: text, label: field.report_section.session_report }
+    - { name: section_status, of: section_id, field: status, type: text, label: field.report_score.section_status }
 access:
   entity_type: ReportScore
   attrs:
     tenant: { field: tenant_id, ref: Tenant }
     site: { field: site_id, ref: OrgUnit, closure: org_closure }
     author: { field: author_id, ref: User }
+    session_report: { field: session_report, kind: string }
+    section_status: { field: section_status, kind: string }
     beneficiary: { field: beneficiary_id, ref: User }

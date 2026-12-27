@@ -193,6 +193,35 @@ impl Kernel {
         membership: Uuid,
         role: &str,
     ) -> Result<ActorId, KernelError> {
+        let (t, g, unit) = self.lock_guardian(s, ctx, membership).await?;
+        let child = Uuid::now_v7();
+        let id = Uuid::new_v4();
+        s.tx.query(&Built {
+            sql: INSERT_CHILD.to_string(),
+            params: vec![
+                Param::Uuid(ctx.tenant.0),
+                Param::Uuid(id),
+                Param::Uuid(child),
+                Param::Uuid(unit),
+                Param::Text(role.to_string()),
+            ],
+        })
+        .await?;
+        self.trail(&s.tx, ctx, t, id, "create", None, None, None)
+            .await?;
+        self.list_child(s, ctx, t, g, membership, child).await?;
+        Ok(ActorId(child))
+    }
+
+    /// Locks the caller's own guardian membership `membership` (`identity.not_guardian` for anyone else's, an
+    /// unknown one, one whose role carries no guardian authority, or one not live now) and returns its table, its
+    /// row and its org unit.
+    pub(super) async fn lock_guardian(
+        &self,
+        s: &crate::session::Session,
+        ctx: &RequestCtx,
+        membership: Uuid,
+    ) -> Result<(&crate::catalog::Table, kernel_api::Record, Uuid), KernelError> {
         let not_guardian = || refusal("identity.not_guardian");
         let t = self.catalog.table(MEMBERSHIPS).ok_or_else(not_guardian)?;
         let rows =
@@ -203,7 +232,7 @@ impl Kernel {
                 &Residual::Always,
             )?)
             .await?;
-        let mut g = db::decode(t, rows.first().ok_or_else(not_guardian)?)?;
+        let g = db::decode(t, rows.first().ok_or_else(not_guardian)?)?;
         let own = g.get("actor_id") == Some(&Value::Uuid(ctx.actor.0));
         let carries = self
             .base_setting(CHILDREN_ROLES.0)?
@@ -231,27 +260,29 @@ impl Kernel {
         if !held || !live {
             return Err(not_guardian());
         }
-        let child = Uuid::now_v7();
+        Ok((t, g, unit))
+    }
+
+    /// Lists `child` in the locked guardian membership `g` (at most `records.membership_children_max`) and trails
+    /// the write with the caller's context. A child it already lists stays listed once.
+    pub(super) async fn list_child(
+        &self,
+        s: &crate::session::Session,
+        ctx: &RequestCtx,
+        t: &crate::catalog::Table,
+        mut g: kernel_api::Record,
+        membership: Uuid,
+        child: Uuid,
+    ) -> Result<(), KernelError> {
         let mut children = uuids(g.get("children"));
+        if children.contains(&child) {
+            return Ok(());
+        }
         children.push(child);
         let list =
             serde_json::Value::from(children.iter().map(|c| c.to_string()).collect::<Vec<_>>());
         g.insert("children".into(), Value::Json(list.clone()));
         self.check_children_count(t, &g)?;
-        let id = Uuid::new_v4();
-        s.tx.query(&Built {
-            sql: INSERT_CHILD.to_string(),
-            params: vec![
-                Param::Uuid(ctx.tenant.0),
-                Param::Uuid(id),
-                Param::Uuid(child),
-                Param::Uuid(unit),
-                Param::Text(role.to_string()),
-            ],
-        })
-        .await?;
-        self.trail(&s.tx, ctx, t, id, "create", None, None, None)
-            .await?;
         s.tx.query(&Built {
             sql: LIST_CHILD.to_string(),
             params: vec![
@@ -262,7 +293,6 @@ impl Kernel {
         })
         .await?;
         self.trail(&s.tx, ctx, t, membership, "update", None, None, None)
-            .await?;
-        Ok(ActorId(child))
+            .await
     }
 }

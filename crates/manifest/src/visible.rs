@@ -21,6 +21,9 @@ pub(crate) fn other_expressions(b: &Blueprint) -> Vec<(String, &str)> {
         for g in &c.guards {
             out.push((format!("command {name} guard"), g.require.as_str()));
         }
+        for w in c.requires_when.iter().filter_map(|w| w.only_if.as_ref()) {
+            out.push((format!("command {name} requires_when"), w.as_str()));
+        }
         for (f, e) in &c.set {
             out.push((format!("command {name} set {f}"), e.as_str()));
         }
