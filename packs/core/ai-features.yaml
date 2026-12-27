@@ -4,3 +4,5 @@
 format: ai-features/1
 features:
   - { id: help_chat, personal_data: false, label: ai.feature.help_chat }
+  # f-ai-assistant: a tutor's questions about one session; told only its closed choices and times, never a person.
+  - { id: session_assistant, personal_data: false, label: ai.feature.session_assistant }

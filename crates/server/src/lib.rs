@@ -46,6 +46,7 @@ pub mod reports;
 pub mod role;
 pub mod role_check;
 pub mod screens;
+pub mod session_assistant;
 pub mod settings;
 pub mod settings_access;
 pub mod settings_connections;
@@ -472,6 +473,7 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(settings_secrets::routes())
         .merge(screens::routes())
         .merge(help_chat::routes())
+        .merge(session_assistant::routes())
         .merge(signin::routes())
         .merge(signup::routes())
         .merge(contact_codes::routes())

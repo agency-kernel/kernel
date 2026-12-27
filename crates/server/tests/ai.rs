@@ -86,10 +86,11 @@ fn pack() -> &'static manifest::Manifest {
                     "  - { id: session_notes, personal_data: true, label: ai.feature.help_chat }\n",
                 );
             }
-            let choices = "allowed: [help_chat]";
+            // the closed list's first choice, whatever follows it (a choice added later stays)
+            let choices = "allowed: [help_chat, ";
             (
                 p.to_string(),
-                t.replace(choices, "allowed: [help_chat, session_notes]"),
+                t.replace(choices, "allowed: [help_chat, session_notes, "),
             )
         })
         .collect();
