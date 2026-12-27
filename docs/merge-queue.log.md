@@ -1033,3 +1033,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-27 08:21 | `approved/kresp/k-bulk-picker-r2/90c733b4efdf` | 1 | landed | in a batch of 7; main is now 48b1d6a1e082; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52075424657 |
 | 2026-12-27 08:21 | `approved/boui/bo-popup-preview/1c7e898a8dce` | 1 | landed | in a batch of 7; main is now 48b1d6a1e082; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52075424657 |
 | 2026-12-27 08:21 | `approved/kmsg/assessments-auto/dd60f1f45e94` | 1 | landed | in a batch of 7; main is now 48b1d6a1e082; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52075424657 |
+| 2026-12-27 08:21 | `approved/kform/route-form-yes-no/2a5174fc8904` | 1 | landed | in a batch of 7; main is now 48b1d6a1e082; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52075424657 |
