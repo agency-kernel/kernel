@@ -37,6 +37,17 @@ pub(crate) fn as_caller(
     Ok(())
 }
 
+/// A create's fields that never hold the caller (`create.not_caller`), nor whom they act for: refused as a create the
+/// access rules refuse (403), before any read or write, so the answer is the same whether a record exists or not.
+pub(crate) fn not_caller(t: &Table, ctx: &RequestCtx, fields: &Record) -> Result<(), KernelError> {
+    let me = [ctx.actor.0, ctx.subject.0].map(Value::Uuid);
+    let named = |f: &&str| fields.get(*f).is_some_and(|v| me.contains(v));
+    if t.create_not_caller.iter().any(named) {
+        return Err(KernelError::Forbidden);
+    }
+    Ok(())
+}
+
 /// Whether the caller is the person the row `cur` is about (`self_update`'s `by`), acting as themself.
 pub(crate) fn is_own_person(t: &Table, ctx: &RequestCtx, cur: &Record) -> bool {
     let by = (t.self_update.as_ref())

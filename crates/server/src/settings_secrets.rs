@@ -3,6 +3,7 @@
 //! it. The kernel decides access (the settings door), the name, the size and the sealing; no answer of this edge ever
 //! holds a value, a part of one or its length. The body is read as plain JSON and the value taken out by hand, so no
 //! parse error can quote it.
+use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::get;
@@ -14,6 +15,7 @@ use serde_json::{Value as J, json};
 use crate::{Problem, Shared, ctx};
 
 const VALUE: &str = "value";
+const REASON: &str = "reason";
 
 pub fn routes() -> Router<Shared> {
     Router::new()
@@ -50,23 +52,35 @@ fn invalid(r: Reason) -> Problem {
     Problem(PortError::Invalid(r))
 }
 
-/// `{ "value": "<text>" }`, nothing else. The value never appears in a refusal.
-fn value_of(body: J) -> Result<SecretValue, Problem> {
+/// `{ "value": "<text>", "reason"?: "<text>" }`, nothing else. The value never appears in a refusal.
+fn value_of(body: J) -> Result<(SecretValue, Option<String>), Problem> {
     let J::Object(mut m) = body else {
         return Err(invalid(
             Reason::new("field.wrong_type").with("field", VALUE),
         ));
     };
-    if let Some(k) = m.keys().find(|k| *k != VALUE) {
+    if let Some(k) = m.keys().find(|k| ![VALUE, REASON].contains(&k.as_str())) {
         return Err(invalid(
             Reason::new("field.unknown").with("field", k.as_str()),
         ));
     }
+    let reason = take_reason(&mut m)?;
     match m.remove(VALUE) {
-        Some(J::String(v)) => Ok(SecretValue::new(v)),
+        Some(J::String(v)) => Ok((SecretValue::new(v), reason)),
         None | Some(J::Null) => Err(invalid(Reason::new("field.missing").with("field", VALUE))),
         Some(_) => Err(invalid(
             Reason::new("field.wrong_type").with("field", VALUE),
+        )),
+    }
+}
+
+/// The person's words for the audit log, which may be left out (ADR 029 item 4).
+pub(crate) fn take_reason(m: &mut serde_json::Map<String, J>) -> Result<Option<String>, Problem> {
+    match m.remove(REASON) {
+        None | Some(J::Null) => Ok(None),
+        Some(J::String(r)) => Ok(Some(r)),
+        Some(_) => Err(invalid(
+            Reason::new("field.wrong_type").with("field", REASON),
         )),
     }
 }
@@ -79,18 +93,39 @@ async fn set(
     Json(body): Json<J>,
 ) -> Result<Json<J>, Problem> {
     let c = ctx(&s, &h, signed.as_deref()).await?;
-    let value = value_of(body)?;
-    let x = s.kernel.set_secret(&c, &name, value).await?;
+    let (value, reason) = value_of(body)?;
+    let x = s
+        .kernel
+        .change_secret(&c, &name, value, reason.as_deref())
+        .await?;
     Ok(Json(state_json(&s, &x)))
 }
 
+/// No body (or `null`), or `{ "reason"?: "<text>" }`.
 async fn remove(
     State(s): State<Shared>,
     h: HeaderMap,
     signed: Option<axum::Extension<crate::auth::SignedIn>>,
     Path(name): Path<String>,
+    body: Bytes,
 ) -> Result<StatusCode, Problem> {
     let c = ctx(&s, &h, signed.as_deref()).await?;
-    s.kernel.delete_secret(&c, &name).await?;
+    let mut m = match serde_json::from_slice(&body) {
+        _ if body.is_empty() => Default::default(),
+        Ok(J::Null) => Default::default(),
+        Ok(J::Object(m)) => m,
+        _ => {
+            return Err(invalid(
+                Reason::new("field.wrong_type").with("field", "body"),
+            ));
+        }
+    };
+    let reason = take_reason(&mut m)?;
+    if let Some(k) = m.keys().next() {
+        return Err(invalid(
+            Reason::new("field.unknown").with("field", k.as_str()),
+        ));
+    }
+    s.kernel.delete_secret(&c, &name, reason.as_deref()).await?;
     Ok(StatusCode::NO_CONTENT)
 }

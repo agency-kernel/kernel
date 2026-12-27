@@ -7,7 +7,7 @@ version: 1.0.0
 label: module.reporting
 provides:
   entities: [report_section, report_score, session_feedback, volunteer_assessment]
-  commands: [report_section.hand_in, report_section.observe, report_section.approve, report_section.send_back, report_section.reopen, report_section.reopen_for_roster, session_feedback.complete, session_feedback.correct, report_section.discard, volunteer_assessment.fill_in, volunteer_assessment.hand_in, volunteer_assessment.approve, volunteer_assessment.send_back, volunteer_assessment.discard, volunteer_assessment.reinstate]
+  commands: [report_section.hand_in, report_section.observe, report_section.approve, report_section.send_back, report_section.reopen, report_section.reopen_for_roster, session_feedback.complete, session_feedback.correct, report_section.discard, volunteer_assessment.fill_in, volunteer_assessment.hand_in, volunteer_assessment.write_up, volunteer_assessment.turn_in, volunteer_assessment.approve, volunteer_assessment.send_back, volunteer_assessment.discard, volunteer_assessment.reinstate]
   routes:
     - { method: POST, path: "/v1/reports/{id}/sections" }
     - { method: GET, path: "/v1/report-digest" }
@@ -40,6 +40,11 @@ provides:
     - volunteer_assessment.required_at_start
     - volunteer_assessment.required_midway
     - volunteer_assessment.required_at_end
+    - volunteer_assessment.kinds
+    - volunteer_assessment.general_by
+    - volunteer_assessment.named_by
+    - volunteer_assessment.school_board_by
+    - volunteer_assessment.other_by
   reasons:
     - report_section.incomplete
     - report_section.own_section
@@ -63,6 +68,11 @@ provides:
     - volunteer_assessment.no_mark
     - volunteer_assessment.days
     - volunteer_assessment.person_not_eligible
+    - volunteer_assessment.not_writer
+    - volunteer_assessment.writer
+    - volunteer_assessment.kind_off
+    - volunteer_assessment.person_required
+    - volunteer_assessment.birth_date
 needs:
   modules:
     scheduling: "^1.0"

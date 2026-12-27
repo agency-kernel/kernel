@@ -280,7 +280,8 @@ impl Kernel {
     /// attributes are derived from the blueprints' access maps: every access attribute of Cedar type `User` (the
     /// principal's type), the kind policies compare to the principal (provider, author, beneficiary, substitute...),
     /// so a new person field is covered without a list here. One count per table and person attribute: rows naming
-    /// a person whose scope unit is missing or under none of the `scope` units (closure self links included). A table
+    /// a person whose scope unit is missing or under none of the `scope` units (closure self links included). A record of
+    /// no unit at all is the whole tenant's: inside a scope that covers the tenant, outside any other. A table
     /// that names people without any scope attribute counts every such row (fail closed), except a person attribute
     /// that is the row's own creator (`create.as_caller`), left out there.
     pub(crate) async fn records_inside(
@@ -293,6 +294,7 @@ impl Kernel {
         if people.is_empty() {
             return Ok(true);
         }
+        let whole = self.covers_tenant(tx, tenant, scope.to_vec()).await?;
         for t in self.catalog.tables() {
             let Some(a) = &t.access else { continue };
             let scopes: Vec<&str> = a.closures.iter().map(|c| c.column).collect();
@@ -302,9 +304,14 @@ impl Kernel {
                 scopes
                     .iter()
                     .map(|c| {
+                        // A missing unit (NULL) matches no closure row: counted as outside, but for the whole tenant.
+                        let placed = if whole {
+                            format!("r.{c} IS NOT NULL AND ")
+                        } else {
+                            String::new()
+                        };
                         format!(
-                            // A missing unit (NULL) matches no closure row: counted as outside.
-                            "NOT EXISTS (SELECT 1 FROM org_closure c WHERE c.tenant_id = $1 \
+                            "{placed}NOT EXISTS (SELECT 1 FROM org_closure c WHERE c.tenant_id = $1 \
                              AND c.descendant = r.{c} AND c.ancestor = ANY($3))"
                         )
                     })

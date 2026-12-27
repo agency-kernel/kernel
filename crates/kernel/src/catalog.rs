@@ -411,6 +411,8 @@ pub struct Table {
     pub create_copy: Vec<CreateCopy>,
     /// Fields a create sets to the caller (blueprint `create.as_caller`, G35): see `self_edit::as_caller`.
     pub create_as_caller: Vec<&'static str>,
+    /// Fields a create never sets to the caller (blueprint `create.not_caller`): see `self_edit::not_caller`.
+    pub create_not_caller: Vec<&'static str>,
     /// Fields a create stamps from a tenant's setting (blueprint `create.from_settings`): see `config::stamp_settings`.
     pub create_from_settings: Vec<(&'static str, String)>,
     /// Fields only the roles a setting lists may set (blueprint `access.set_by`): field, key.
@@ -869,6 +871,7 @@ fn internal(
         readers: None,
         create_copy: vec![],
         create_as_caller: vec![],
+        create_not_caller: vec![],
         create_from_settings: vec![],
         set_by: vec![],
         own_only: vec![],
@@ -2399,6 +2402,12 @@ impl Catalog {
                     .create
                     .iter()
                     .flat_map(|c| &c.as_caller)
+                    .map(|f| intern(f))
+                    .collect(),
+                create_not_caller: b
+                    .create
+                    .iter()
+                    .flat_map(|c| &c.not_caller)
                     .map(|f| intern(f))
                     .collect(),
                 create_from_settings: b

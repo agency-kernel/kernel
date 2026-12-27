@@ -232,7 +232,7 @@ async fn a_message_that_is_not_genuine_changes_nothing_and_gets_one_answer() {
         .await;
     let unset = w.agency("secret-of-unset", json!({})).await;
     w.s.kernel
-        .delete_secret(&unset.admin, SECRET)
+        .delete_secret(&unset.admin, SECRET, None)
         .await
         .unwrap();
     let lost = w.agency("secret-of-lost", json!({})).await;

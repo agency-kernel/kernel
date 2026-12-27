@@ -1,0 +1,110 @@
+# The activity log tells changes of connections and their passwords (ADR 029 item 4), docs/lessons.d/bop-audit-log.md.
+format: mutations/1
+mutations:
+  - id: bop-audit-connection-told
+    rule: ADR-029-4
+    file: crates/kernel/src/connections/store.rs
+    search: "        if before.as_ref() != Some(&after) || !changed.is_empty() {"
+    replace: "        if false && !changed.is_empty() {"
+    run: cargo test -p server --all-features --test settings_connections the_activity_log_tells_each_change_and_no_password
+    fails_with: "A CONNECTION CHOSEN, not told"
+    needs: [db]
+
+  - id: bop-audit-unchanged-not-told
+    rule: ADR-029-4
+    file: crates/kernel/src/connections/store.rs
+    search: "        if before.as_ref() != Some(&after) || !changed.is_empty() {"
+    replace: "        if before.as_ref() != Some(&after) || changed.len() < 99 {"
+    run: cargo test -p server --all-features --test settings_connections the_activity_log_tells_each_change_and_no_password
+    fails_with: "TOLD, though nothing changed"
+    needs: [db]
+
+  - id: bop-audit-names-no-setting-value
+    rule: ADR-029-4
+    file: crates/kernel/src/connections/store.rs
+    search: "serde_json::json!(changed)"
+    replace: "serde_json::json!((&changed, settings_json(&put.settings)))"
+    run: cargo test -p server --all-features --test settings_connections the_activity_log_tells_each_change_and_no_password
+    fails_with: "A SETTING'S VALUE in a log operators read"
+    needs: [db]
+
+  - id: bop-audit-off-as-chosen
+    rule: ADR-029-4
+    file: crates/kernel/src/connections/store.rs
+    search: "chosen(&o.provider, o.switched_off)"
+    replace: "chosen(&o.provider, o.state == ConnectionState::Off)"
+    run: cargo test -p server --all-features --test settings_connections the_activity_log_tells_what_was_chosen_and_not_how_it_reads
+    fails_with: "SWITCHED OFF, not told"
+    needs: [db]
+
+  - id: bop-audit-off-as-it-was
+    rule: ADR-029-4
+    file: crates/kernel/src/connections/store.rs
+    search: "chosen(&o.provider, o.switched_off)"
+    replace: "chosen(&o.provider, o.switched_off && false)"
+    run: cargo test -p server --all-features --test settings_connections the_activity_log_tells_each_change_and_no_password
+    fails_with: "OFF, not as it was"
+    needs: [db]
+
+  - id: bop-audit-provider-left
+    rule: ADR-029-4
+    file: crates/kernel/src/connections/store.rs
+    search: "chosen(&o.provider, o.switched_off)"
+    replace: "chosen(p.id, o.switched_off)"
+    run: cargo test -p server --all-features --test settings_connections the_activity_log_tells_each_change_and_no_password
+    fails_with: "A PROVIDER LEFT, not told"
+    needs: [db]
+
+  - id: bop-audit-password-set-told
+    rule: ADR-029-4
+    file: crates/kernel/src/secrets/store.rs
+    search: "        self.audit_secret(s, ctx, SET, name, (old.is_some(), true), &why)\n            .await?;\n"
+    replace: "        let _ = &why;\n"
+    run: cargo test -p server --all-features --test settings_connections the_activity_log_tells_each_change_and_no_password
+    fails_with: "A PASSWORD SET, not told"
+    needs: [db]
+
+  - id: bop-audit-password-removed-told
+    rule: ADR-029-4
+    file: crates/kernel/src/secrets/store.rs
+    search: "        self.audit_secret(s, ctx, UNSET, name, (true, false), &why)\n            .await?;\n"
+    replace: "        let _ = &why;\n"
+    run: cargo test -p server --all-features --test settings_connections the_activity_log_tells_each_change_and_no_password
+    fails_with: "A PASSWORD REMOVED, not told"
+    needs: [db]
+
+  - id: bop-audit-password-dropped-told
+    rule: ADR-029-4
+    file: crates/kernel/src/secrets/store.rs
+    search: "            self.audit_secret(s, ctx, UNSET, name, (true, false), why)\n                .await?;\n"
+    replace: "            let _ = &why;\n"
+    run: cargo test -p server --all-features --test settings_connections the_activity_log_tells_each_change_and_no_password
+    fails_with: "A PASSWORD DROPPED WITH ITS HOST, not told"
+    needs: [db]
+
+  - id: bop-audit-reason-holds-no-password
+    rule: ADR-029-4
+    file: crates/kernel/src/secrets/store.rs
+    search: "!said.is_empty() && r.contains(said)"
+    replace: "said.is_empty() && r.contains(said)"
+    run: cargo test -p server --all-features --test settings_connections a_change_refused_for_its_words_leaves_no_row
+    fails_with: "THE PASSWORD AS ITS REASON, AS IT IS"
+    needs: [db]
+
+  - id: bop-audit-reason-pasted-password
+    rule: ADR-029-4
+    file: crates/kernel/src/secrets/store.rs
+    search: "let said = value.expose().trim();"
+    replace: "let said = value.expose();"
+    run: cargo test -p server --all-features --test settings_connections a_change_refused_for_its_words_leaves_no_row
+    fails_with: "THE PASSWORD AS ITS REASON, PASTED"
+    needs: [db]
+
+  - id: bop-audit-time-of-the-row
+    rule: ADR-029-4
+    file: crates/kernel/src/platform/audit.rs
+    search: "VALUES ($1, $2, clock_timestamp(), false,"
+    replace: "VALUES ($1, $2, now(), false,"
+    run: cargo test -p server --all-features --test settings_connections the_activity_log_tells_each_change_and_no_password
+    fails_with: "TWO CHANGES AT ONE MOMENT"
+    needs: [db]

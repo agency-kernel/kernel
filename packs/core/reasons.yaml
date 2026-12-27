@@ -119,6 +119,7 @@ reasons:
   - { code: secrets.unknown_name, status: 422, params: [name] }
   - { code: secrets.not_secret, status: 422, params: [name] }
   - { code: secrets.too_long, status: 422, params: [name, max] }
+  - { code: secrets.value_in_reason, status: 422, params: [name] }
   - { code: settings.secret_key, status: 422, params: [key] }
   - { code: settings.confirm_needed, status: 422, params: [key, values] }
   # Sending people to an outside CRM (ADR 041).
@@ -554,6 +555,11 @@ reasons:
   - { code: volunteer_assessment.no_mark, status: 409 }
   - { code: volunteer_assessment.days, status: 422 }
   - { code: volunteer_assessment.person_not_eligible, status: 422 }
+  - { code: volunteer_assessment.not_writer, status: 409 }
+  - { code: volunteer_assessment.writer, status: 422 }
+  - { code: volunteer_assessment.kind_off, status: 422 }
+  - { code: volunteer_assessment.person_required, status: 422 }
+  - { code: volunteer_assessment.birth_date, status: 422 }
   - { code: vsc_report.own_report, status: 409 }
   - { code: vsc_report.period, status: 422 }
   - { code: vsc_report.person_not_eligible, status: 422 }

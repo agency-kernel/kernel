@@ -145,8 +145,8 @@ mutations:
   - id: kmsg-assess-deleted
     rule: kmsg-assess-4
     file: packs/tutoring/access/policies.d/volunteer_assessment.cedar
-    search: "when { resource.status == \"deleted\" && resource.person == principal };"
-    replace: "when { resource.status == \"none\" && resource.person == principal };"
+    search: "when { resource.status == \"deleted\" && resource has person"
+    replace: "when { resource.status == \"none\" && resource has person"
     run: cargo test -p server --all-features --test volunteer_assessments staff_decide_and_nobody_their_own
     fails_with: "after discard"
     needs: [db]
@@ -155,8 +155,8 @@ mutations:
   - id: kmsg-assess-own-only
     rule: kmsg-assess-4
     file: packs/tutoring/access/policies.d/volunteer_assessment.cedar
-    search: "when { resource.tenant == principal.tenant && resource.person == principal };"
-    replace: "when { resource.tenant == principal.tenant };"
+    search: "resource has person && resource.person == principal &&\n  !(resource has written_by)"
+    replace: "!(resource has written_by)"
     run: cargo test -p server --all-features --test volunteer_assessments the_person_fills_it_in_and_a_coordinator_where_allowed
     fails_with: "vol2 READ IT"
     needs: [db]
@@ -165,8 +165,8 @@ mutations:
   - id: kmsg-assess-scope
     rule: kmsg-assess-4
     file: packs/tutoring/access/policies.d/volunteer_assessment.cedar
-    search: "action in [Action::\"view\", Action::\"create\"], resource is VolunteerAssessment)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope };"
-    replace: "action in [Action::\"view\", Action::\"create\"], resource is VolunteerAssessment)\nwhen { resource.tenant == principal.tenant };"
+    search: "resource has site && resource.site in Role::\"coordinator\".scope };"
+    replace: "resource has site };"
     run: cargo test -p server --all-features --test volunteer_assessments the_person_fills_it_in_and_a_coordinator_where_allowed
     fails_with: "coord_b READ IT"
     needs: [db]
@@ -175,8 +175,8 @@ mutations:
   - id: kmsg-assess-eligible
     rule: kmsg-assess-4
     file: packs/tutoring/blueprints/volunteer_assessment.yaml
-    search: "\"related.person_site_tutor.size() > 0\", refused: volunteer_assessment.person_not_eligible"
-    replace: "\"true\", refused: volunteer_assessment.person_not_eligible"
+    search: "\"record.person_id == null || related.person_site_tutor.size() > 0\""
+    replace: "\"true\""
     run: cargo test -p server --all-features --test volunteer_assessments the_person_fills_it_in_and_a_coordinator_where_allowed
     fails_with: "FOR A PUPIL"
     needs: [db]
@@ -393,10 +393,10 @@ mutations:
   - id: kmsg-assess-person-opens
     rule: kmsg-assess-4
     file: packs/tutoring/access/policies.d/volunteer_assessment.cedar
-    search: "action in [Action::\"view\", Action::\"edit\"], resource is VolunteerAssessment)\nwhen { resource.tenant == principal.tenant && resource.person"
-    replace: "action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is VolunteerAssessment)\nwhen { resource.tenant == principal.tenant && resource.person"
+    search: "action in [Action::\"view\", Action::\"edit\"], resource is VolunteerAssessment)\nwhen {\n  resource.tenant == principal.tenant && resource has person"
+    replace: "action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is VolunteerAssessment)\nwhen {\n  resource.tenant == principal.tenant && resource has person"
     run: cargo test -p server --all-features --test volunteer_assessments the_person_fills_it_in
-    fails_with: "vol2 OPENED ONE"
+    fails_with: "vol OPENED ONE"
     needs: [db]
 
   # One that fails stops the others.
@@ -463,8 +463,8 @@ mutations:
   - id: kmsg-assess-deleted-in
     rule: kmsg-assess-4
     file: packs/tutoring/blueprints/volunteer_assessment.yaml
-    search: "    from: [to_enter]\n    to: submitted"
-    replace: "    from: [to_enter, deleted]\n    to: submitted"
+    search: "from: [to_enter]\n    to: submitted\n    by: [user]\n    roles_key"
+    replace: "from: [to_enter, deleted]\n    to: submitted\n    by: [user]\n    roles_key"
     run: cargo test -p server --all-features --test volunteer_assessments each_step_has_its_place
     fails_with: "hand_in WHEN deleted"
     needs: [db]
@@ -473,8 +473,8 @@ mutations:
   - id: kmsg-assess-dates
     rule: kmsg-assess-4
     file: packs/tutoring/blueprints/volunteer_assessment.yaml
-    search: "four eyes: send_back\n    set:\n      submitted_by: \"null\"\n      submitted_at: \"null\""
-    replace: "four eyes: send_back\n    set:\n      submitted_by: \"null\""
+    search: "its writer: send_back\n    set:\n      submitted_by: \"null\"\n      submitted_at: \"null\""
+    replace: "its writer: send_back\n    set:\n      submitted_by: \"null\""
     run: cargo test -p server --all-features --test volunteer_assessments each_step_has_its_place
     fails_with: "THE DATES WHEN sent back"
     needs: [db]
@@ -483,8 +483,8 @@ mutations:
   - id: kmsg-assess-undone
     rule: kmsg-assess-4
     file: packs/tutoring/access/policies.d/volunteer_assessment.cedar
-    search: "if resource has submitted_by then resource.submitted_by"
-    replace: "if resource has submitted_by && resource.status != \"deleted\" then resource.submitted_by"
+    search: "if resource has submitted_by then resource has person"
+    replace: "if resource has submitted_by && resource.status != \"deleted\" then resource has person"
     run: cargo test -p server --all-features --test volunteer_assessments the_person_fills_it_in
     fails_with: "UNDONE BELOW"
     needs: [db]

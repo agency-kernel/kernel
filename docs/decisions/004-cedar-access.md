@@ -385,9 +385,12 @@ read a record about that person (`access.readers` of a blueprint, one tenant set
   the `roles_key` of the two commands that write). Staff decide, never on their own; one a coordinator submitted is
   decided by a manager, never by whoever submitted it, and stays deleted once a manager deletes it. The rule follows who
   submitted: a coordinator who wrote lines for the person may decide on it once the person has submitted it, and so
-  answers for it. A deleted one is hidden from the person. It opens by itself under
-  its own principal (`system_commitment_moments`), which views people, roles, sites and periods, creates, and changes
-  nothing.
+  answers for it. A deleted one is hidden from the person. It opens by itself under its own principal
+  (`system_commitment_moments`), which views people, roles, sites and periods, creates, and changes nothing. Four more
+  kinds are staff's (k-assessment-kinds): each names its writer (`written_by`, a role the agency lets write that kind),
+  who alone writes it. Every decision on it is made by a manager who did not write it. Nobody opens one about themselves
+  (`create.not_caller`: refused before any read, so a duplicate tells them nothing). It is read by its writer, managers
+  and who coordinates its site, and by the person it is about once validated, whatever other role they hold.
 - A background check is written by the tutor alone and decided by staff in scope (26 Dec 2026, k-background-check):
   staff hold `edit` for their decisions, so the entry has no plain update and its one command is `subject_only`; every
   decision refuses the person themselves, whatever other role they hold. The record keeps the result (which document,

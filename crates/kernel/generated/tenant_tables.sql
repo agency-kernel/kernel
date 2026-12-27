@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0128_tutor_adds_pupils.sql
+-- Newest migration when written: 0129_volunteer_assessments_kinds.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -1742,12 +1742,13 @@ SELECT kernel_protect('assessments');
 CREATE TABLE IF NOT EXISTS volunteer_assessments (
   tenant_id uuid NOT NULL,
   id uuid NOT NULL,
-  person_id uuid NOT NULL,
-  site_id uuid NOT NULL,
-  kind text NOT NULL CHECK (kind IN ('start', 'middle', 'end')),
+  person_id uuid,
+  site_id uuid,
+  kind text NOT NULL CHECK (kind IN ('start', 'middle', 'end', 'general', 'named', 'school_board', 'other')),
+  written_by uuid,
   school_year int8 NOT NULL CHECK (school_year BETWEEN 2000 AND 2100),
-  commitment_starts_on date NOT NULL,
-  commitment_ends_on date NOT NULL,
+  commitment_starts_on date,
+  commitment_ends_on date,
   knows_association text CHECK (knows_association IN ('not_acquired', 'in_progress', 'acquired')),
   follows_rules text CHECK (follows_rules IN ('not_acquired', 'in_progress', 'acquired')),
   leads_group text CHECK (leads_group IN ('not_acquired', 'in_progress', 'acquired')),
@@ -1762,6 +1763,8 @@ CREATE TABLE IF NOT EXISTS volunteer_assessments (
   plans_work text CHECK (plans_work IN ('not_acquired', 'in_progress', 'acquired')),
   sees_progress text CHECK (sees_progress IN ('not_acquired', 'in_progress', 'acquired')),
   prepares_next text CHECK (prepares_next IN ('not_acquired', 'in_progress', 'acquired')),
+  birth_date date,
+  overall text,
   remarks text,
   status text NOT NULL,
   opened_at timestamptz NOT NULL DEFAULT now(),

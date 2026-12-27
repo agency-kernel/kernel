@@ -1,0 +1,332 @@
+# Mutation checks of area `kmsg-kinds` (format and rules: tests/mutations.d/README.md): the assessments of volunteers
+# staff write (k-assessment-kinds).
+format: mutations/1
+mutations:
+  # The person's command writes one of staff's.
+  - id: kmsg-kinds-fill-in
+    rule: kmsg-kinds-2
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "\"record.written_by == null\", refused: volunteer_assessment.not_writer }  # staff's: fill_in"
+    replace: "\"true\", refused: volunteer_assessment.not_writer }  # staff's: fill_in"
+    run: cargo test -p server --all-features --test volunteer_assessments only_its_writer_writes_one
+    fails_with: "WRITTEN AS THE PERSON'S OWN"
+    needs: [db]
+
+  # The person's command submits one of staff's.
+  - id: kmsg-kinds-hand-in
+    rule: kmsg-kinds-2
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "\"record.written_by == null\", refused: volunteer_assessment.not_writer }  # staff's: hand_in"
+    replace: "\"true\", refused: volunteer_assessment.not_writer }  # staff's: hand_in"
+    run: cargo test -p server --all-features --test volunteer_assessments only_its_writer_writes_one
+    fails_with: "SUBMITTED AS THE PERSON'S OWN"
+    needs: [db]
+
+  # A manager writes it for its writer.
+  - id: kmsg-kinds-write
+    rule: kmsg-kinds-2
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "\"record.written_by == actor\", refused: volunteer_assessment.not_writer }  # its writer: write_up"
+    replace: "\"true\", refused: volunteer_assessment.not_writer }  # its writer: write_up"
+    run: cargo test -p server --all-features --test volunteer_assessments only_its_writer_writes_one
+    fails_with: "A COLLEAGUE WROTE IT"
+    needs: [db]
+
+  # A manager submits it for its writer.
+  - id: kmsg-kinds-submit
+    rule: kmsg-kinds-2
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "\"record.written_by == actor\", refused: volunteer_assessment.not_writer }  # its writer: turn_in"
+    replace: "\"true\", refused: volunteer_assessment.not_writer }  # its writer: turn_in"
+    run: cargo test -p server --all-features --test volunteer_assessments only_its_writer_writes_one
+    fails_with: "A MANAGER SUBMITTED IT"
+    needs: [db]
+
+  # A named one asks no date of birth.
+  - id: kmsg-kinds-named
+    rule: kmsg-kinds-1
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "fields: [birth_date, overall] }"
+    replace: "fields: [overall] }"
+    run: cargo test -p server --all-features --test volunteer_assessments staff_write_the_four_other_kinds
+    fails_with: "NO DATE OF BIRTH ASKED"
+    needs: [db]
+
+  # One for the school board asks no text.
+  - id: kmsg-kinds-text
+    rule: kmsg-kinds-1
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "kind: [general, school_board, other] }, fields: [remarks]"
+    replace: "kind: [general, other] }, fields: [remarks]"
+    run: cargo test -p server --all-features --test volunteer_assessments staff_write_the_four_other_kinds
+    fails_with: "school_board SUBMITTED EMPTY"
+    needs: [db]
+
+  # A general one is about nobody.
+  - id: kmsg-kinds-person
+    rule: kmsg-kinds-1
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "\"record.kind in ['school_board', 'other'] ? "
+    replace: "\"record.kind in ['general', 'school_board', 'other'] ? "
+    run: cargo test -p server --all-features --test volunteer_assessments each_kind_says_what_it_needs_and_who_starts_it
+    fails_with: "ABOUT NOBODY"
+    needs: [db]
+
+  # Somebody is named without their site.
+  - id: kmsg-kinds-site
+    rule: kmsg-kinds-1
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "? (record.person_id == null || record.site_id != null)"
+    replace: "? (record.person_id == null || record.person_id != null)"
+    run: cargo test -p server --all-features --test volunteer_assessments each_kind_says_what_it_needs_and_who_starts_it
+    fails_with: "SOMEBODY WITHOUT A SITE"
+    needs: [db]
+
+  # A kind of no commitment takes days.
+  - id: kmsg-kinds-days
+    rule: kmsg-kinds-1
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "(record.commitment_starts_on == null && record.commitment_ends_on == null)"
+    replace: "(record.commitment_ends_on == null)"
+    run: cargo test -p server --all-features --test volunteer_assessments each_kind_says_what_it_needs_and_who_starts_it
+    fails_with: "DAYS OF NO COMMITMENT"
+    needs: [db]
+
+  # A kind the agency does not use is started.
+  - id: kmsg-kinds-off
+    rule: kmsg-kinds-1
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "|| record.kind in settings.kinds"
+    replace: "|| size(settings.kinds) >= 0"
+    run: cargo test -p server --all-features --test volunteer_assessments each_kind_says_what_it_needs_and_who_starts_it
+    fails_with: "A KIND NOT USED"
+    needs: [db]
+
+  # One without a writer.
+  - id: kmsg-kinds-writer
+    rule: kmsg-kinds-2
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "(record.kind in ['start', 'middle', 'end']) == (record.written_by == null)"
+    replace: "!(record.kind in ['start', 'middle', 'end']) || (record.written_by == null)"
+    run: cargo test -p server --all-features --test volunteer_assessments each_kind_says_what_it_needs_and_who_starts_it
+    fails_with: "WITHOUT A WRITER"
+    needs: [db]
+
+  # A moment names a writer.
+  - id: kmsg-kinds-moment-writer
+    rule: kmsg-kinds-2
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "(record.kind in ['start', 'middle', 'end']) == (record.written_by == null)"
+    replace: "(record.kind in ['start', 'middle', 'end']) || (record.written_by != null)"
+    run: cargo test -p server --all-features --test volunteer_assessments each_kind_says_what_it_needs_and_who_starts_it
+    fails_with: "A MOMENT WITH A WRITER"
+    needs: [db]
+
+  # A coordinator writes a kind the agency leaves to managers.
+  - id: kmsg-kinds-role
+    rule: kmsg-kinds-1
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "(related.writer_coordinates.size() > 0 && 'coordinator' in"
+    replace: "(related.writer_coordinates.size() > 0 || 'coordinator' in"
+    run: cargo test -p server --all-features --test volunteer_assessments each_kind_says_what_it_needs_and_who_starts_it
+    fails_with: "WRITTEN BY A VOLUNTEER"
+    needs: [db]
+
+  # A manager writes a kind the agency leaves to coordinators.
+  - id: kmsg-kinds-manager-role
+    rule: kmsg-kinds-1
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "(related.writer_manages.size() > 0 && 'manager' in (record.kind"
+    replace: "(related.writer_manages.size() > 0 && 'coordinator' in (record.kind"
+    run: cargo test -p server --all-features --test volunteer_assessments each_kind_says_what_it_needs_and_who_starts_it
+    fails_with: "general BY A MANAGER NOT LISTED"
+    needs: [db]
+
+  # A coordinator writes about themselves.
+  - id: kmsg-kinds-about-writer
+    rule: kmsg-kinds-3
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "|| record.written_by != record.person_id"
+    replace: "|| record.written_by != null"
+    run: cargo test -p server --all-features --test volunteer_assessments each_kind_says_what_it_needs_and_who_starts_it
+    fails_with: "ABOUT ITS WRITER"
+    needs: [db]
+
+  # A coordinator starts one in a colleague's name.
+  - id: kmsg-kinds-in-name
+    rule: kmsg-kinds-2
+    file: packs/tutoring/access/policies.d/volunteer_assessment.cedar
+    search: "(if resource has written_by then resource.written_by == principal else true)"
+    replace: "true"
+    run: cargo test -p server --all-features --test volunteer_assessments each_kind_says_what_it_needs_and_who_starts_it
+    fails_with: "IN A COLLEAGUE'S NAME"
+    needs: [db]
+
+  # The person reads it before it is validated, coordinating the site.
+  - id: kmsg-kinds-early
+    rule: kmsg-kinds-3
+    file: packs/tutoring/access/policies.d/volunteer_assessment.cedar
+    search: "resource has written_by && resource.status != \"validated\""
+    replace: "resource has written_by && resource.status == \"none\""
+    run: cargo test -p server --all-features --test volunteer_assessments who_reads_what_staff_write
+    fails_with: "READ WHEN to enter"
+    needs: [db]
+
+  # A colleague deletes a draft.
+  - id: kmsg-kinds-draft
+    rule: kmsg-kinds-2
+    file: packs/tutoring/access/policies.d/volunteer_assessment.cedar
+    search: "  !(resource has written_by) &&\n  (if"
+    replace: "  (if"
+    run: cargo test -p server --all-features --test volunteer_assessments only_its_writer_writes_one
+    fails_with: "A COLLEAGUE DELETED A DRAFT"
+    needs: [db]
+
+  # Everyone who reads one reads the date of birth.
+  - id: kmsg-kinds-born
+    rule: kmsg-kinds-3
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "  internal: [birth_date]\n"
+    replace: "  internal: []\n"
+    run: cargo test -p server --all-features --test volunteer_assessments who_reads_what_staff_write
+    fails_with: "THE DATE OF BIRTH FOR admin"
+    needs: [db]
+
+  # A manager reads the date of birth in what is written about them.
+  - id: kmsg-kinds-own-born
+    rule: kmsg-kinds-3
+    file: packs/tutoring/access/policies.d/volunteer_assessment.cedar
+    search: "forbid (principal, action == Action::\"view_internal\", resource is VolunteerAssessment)\nwhen { resource has person"
+    replace: "forbid (principal, action == Action::\"view_internal\", resource is VolunteerAssessment)\nwhen { resource.status == \"none\" && resource has person"
+    run: cargo test -p server --all-features --test volunteer_assessments who_reads_what_staff_write
+    fails_with: "A MANAGER READS THEIR OWN DATE OF BIRTH"
+    needs: [db]
+
+  # Opening one about oneself tells whether one is there.
+  - id: kmsg-kinds-told
+    rule: kmsg-kinds-3
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "  not_caller: [person_id]\n"
+    replace: "  not_caller: []\n"
+    run: cargo test -p server --all-features --test volunteer_assessments who_reads_what_staff_write
+    fails_with: "TOLD OF THEIRS"
+    needs: [db]
+
+  # Its writer deletes what a manager took back.
+  - id: kmsg-kinds-own-deleted
+    rule: kmsg-kinds-2
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "\"record.written_by == null || record.written_by != actor\", refused: volunteer_assessment.own }  # its writer: discard"
+    replace: "\"true\", refused: volunteer_assessment.own }  # its writer: discard"
+    run: cargo test -p server --all-features --test volunteer_assessments only_its_writer_writes_one
+    fails_with: "ITS WRITER DELETED IT"
+    needs: [db]
+
+  # Its writer takes back what a manager deleted.
+  - id: kmsg-kinds-own-taken-back
+    rule: kmsg-kinds-2
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "\"record.written_by == null || record.written_by != actor\", refused: volunteer_assessment.own }  # its writer: reinstate"
+    replace: "\"true\", refused: volunteer_assessment.own }  # its writer: reinstate"
+    run: cargo test -p server --all-features --test volunteer_assessments only_its_writer_writes_one
+    fails_with: "ITS WRITER TOOK IT BACK"
+    needs: [db]
+
+  # A manager sends back their own.
+  - id: kmsg-kinds-own-sent-back
+    rule: kmsg-kinds-2
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "\"record.written_by == null || record.written_by != actor\", refused: volunteer_assessment.own }  # its writer: send_back"
+    replace: "\"true\", refused: volunteer_assessment.own }  # its writer: send_back"
+    run: cargo test -p server --all-features --test volunteer_assessments staff_write_the_four_other_kinds
+    fails_with: "DECIDED ON THEIR OWN: send_back"
+    needs: [db]
+
+  # write_up reopens what another manager validated.
+  - id: kmsg-kinds-frozen-write-up
+    rule: kmsg-kinds-2
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "  write_up:\n    label: command.volunteer_assessment.write_up\n    from: [to_enter]\n"
+    replace: "  write_up:\n    label: command.volunteer_assessment.write_up\n    from: [to_enter, validated]\n"
+    run: cargo test -p server --all-features --test volunteer_assessments staff_write_the_four_other_kinds
+    fails_with: "WRITTEN WHEN validated"
+    needs: [db]
+
+  # turn_in reopens what another manager validated.
+  - id: kmsg-kinds-frozen-turn-in
+    rule: kmsg-kinds-2
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "  turn_in:\n    label: command.volunteer_assessment.turn_in\n    from: [to_enter]\n"
+    replace: "  turn_in:\n    label: command.volunteer_assessment.turn_in\n    from: [to_enter, validated]\n"
+    run: cargo test -p server --all-features --test volunteer_assessments staff_write_the_four_other_kinds
+    fails_with: "SUBMITTED WHEN validated"
+    needs: [db]
+
+  # The person never reads the validated one about them.
+  - id: kmsg-kinds-person-reads
+    rule: kmsg-kinds-3
+    file: packs/tutoring/access/policies.d/volunteer_assessment.cedar
+    search: "@id(\"own-volunteer-assessments-by-staff\")\npermit (principal in Role::\"tutor\", action == Action::\"view\", resource is VolunteerAssessment)\nwhen {\n  resource.tenant == principal.tenant && resource has person && resource.person == principal &&\n  resource.status == \"validated\"\n};"
+    replace: "@id(\"own-volunteer-assessments-by-staff\")\npermit (principal in Role::\"tutor\", action == Action::\"view\", resource is VolunteerAssessment)\nwhen {\n  resource.tenant == principal.tenant && resource has person && resource.person == principal &&\n  resource.status == \"none\"\n};"
+    run: cargo test -p server --all-features --test volunteer_assessments who_reads_what_staff_write
+    fails_with: "THE PERSON READS THEIRS"
+    needs: [db]
+
+  # A last day of no commitment is kept.
+  - id: kmsg-kinds-last-day
+    rule: kmsg-kinds-1
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "(record.commitment_starts_on == null && record.commitment_ends_on == null)"
+    replace: "(record.commitment_starts_on == null)"
+    run: cargo test -p server --all-features --test volunteer_assessments each_kind_says_what_it_needs_and_who_starts_it
+    fails_with: "A LAST DAY OF NO COMMITMENT"
+    needs: [db]
+
+  # A date of birth on another kind.
+  - id: kmsg-kinds-born-named
+    rule: kmsg-kinds-1
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "(record.kind == 'named' && timestamp(string(record.birth_date) + 'T00:00:00Z') < now)"
+    replace: "(timestamp(string(record.birth_date) + 'T00:00:00Z') < now)"
+    run: cargo test -p server --all-features --test volunteer_assessments only_its_writer_writes_one
+    fails_with: "A DATE OF BIRTH ON A GENERAL ONE"
+    needs: [db]
+
+  # A date of birth to come.
+  - id: kmsg-kinds-born-past
+    rule: kmsg-kinds-1
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "(record.kind == 'named' && timestamp(string(record.birth_date) + 'T00:00:00Z') < now)"
+    replace: "(record.kind == 'named')"
+    run: cargo test -p server --all-features --test volunteer_assessments only_its_writer_writes_one
+    fails_with: "BORN LATER"
+    needs: [db]
+
+  # The site limit hides inside an `if`: a coordinator counts as reaching every site.
+  - id: kmsg-kinds-reach
+    rule: kmsg-kinds-4
+    file: packs/tutoring/access/policies.d/volunteer_assessment.cedar
+    search: "  resource has site && resource.site in Role::\"coordinator\".scope &&\n  (if resource has written_by"
+    replace: "  (if resource has site then resource.site in Role::\"coordinator\".scope else false) &&\n  (if resource has written_by"
+    run: cargo test -p kernel --all-features --lib the_packs_unit_unlimited_roles_are_derived_from_its_policies
+    fails_with: "left: \\{\"coordinator\", \"manager\", \"remote_coordinator\", \"support_reader\"\\}"
+
+  # Who wrote a text of no site is out of everybody's reach.
+  - id: kmsg-kinds-no-site
+    rule: kmsg-kinds-5
+    file: crates/kernel/src/reach.rs
+    search: "let placed = if whole {"
+    replace: "let placed = if whole && scopes.is_empty() {"
+    run: cargo test -p server --all-features --test volunteer_assessments a_text_of_no_site_leaves_its_writer_within_reach
+    fails_with: "THE WHOLE AGENCY LOST ITS WRITER"
+    needs: [db]
+
+  # ... or within the reach of who coordinates one site and may not read it.
+  - id: kmsg-kinds-one-site
+    rule: kmsg-kinds-5
+    file: crates/kernel/src/reach.rs
+    search: "let placed = if whole {"
+    replace: "let placed = if whole || !scope.is_empty() {"
+    run: cargo test -p server --all-features --test volunteer_assessments a_text_of_no_site_leaves_its_writer_within_reach
+    fails_with: "ONE SITE REACHES WHO WROTE FOR NO SITE"
+    needs: [db]

@@ -9,6 +9,7 @@ use uuid::Uuid;
 use super::{Keyring, SecretValue};
 use crate::access::Residual;
 use crate::db::tx::TenantTx;
+use crate::platform::audit::{Change, Why, shown};
 use crate::session::{CONTENDED_RETRIES, unit};
 use crate::{Kernel, KernelError, Session, db, query};
 use kernel_api::secrets::{OpenedSecrets, Secrets};
@@ -191,8 +192,19 @@ impl Kernel {
         name: &str,
         value: SecretValue,
     ) -> PortResult<SecretState> {
+        self.change_secret(ctx, name, value, None).await
+    }
+
+    /// [`Kernel::set_secret`] with the person's words for the audit log (ADR 029 item 4).
+    pub async fn change_secret(
+        &self,
+        ctx: &RequestCtx,
+        name: &str,
+        value: SecretValue,
+        reason: Option<&str>,
+    ) -> PortResult<SecretState> {
         Ok(unit!(self, ctx, true, |s| {
-            self.set_secret_in(s, ctx, name, &value).await
+            self.set_secret_in(s, ctx, name, &value, reason).await
         })?)
     }
 
@@ -202,6 +214,7 @@ impl Kernel {
         ctx: &RequestCtx,
         name: &str,
         value: &SecretValue,
+        reason: Option<&str>,
     ) -> Result<SecretState, KernelError> {
         // The connection a secret serves is written in the same order as its PUT (ADR 037, rev7 #70).
         crate::connections::lock(&s.tx, ctx.tenant).await?;
@@ -217,6 +230,13 @@ impl Kernel {
                 Reason::new("secrets.too_long")
                     .with("name", name)
                     .with("max", max),
+            ));
+        }
+        let why = Why::given(reason, name)?;
+        let said = value.expose().trim();
+        if reason.is_some_and(|r| !said.is_empty() && r.contains(said)) {
+            return Err(KernelError::Invalid(
+                Reason::new("secrets.value_in_reason").with("name", name),
             ));
         }
         let keys = self.keyring()?;
@@ -259,16 +279,24 @@ impl Kernel {
         ]);
         self.trail(&s.tx, ctx, t, id, SET, None, None, Some(&inputs))
             .await?;
+        self.audit_secret(s, ctx, SET, name, (old.is_some(), true), &why)
+            .await?;
         self.connection_secret_changed(&s.tx, ctx, name).await?;
         let label = self.decl(name)?.1.label.clone();
         let row = self.secret_row(&s.tx, ctx.tenant, name).await?;
         Ok(Self::state(name, &label, row.as_ref()))
     }
 
-    /// Deletes a tenant secret (`DELETE /v1/settings/secrets/{name}`): false when it was not set.
-    pub async fn delete_secret(&self, ctx: &RequestCtx, name: &str) -> PortResult<bool> {
+    /// Deletes a tenant secret (`DELETE /v1/settings/secrets/{name}`): false when it was not set. The reason is the
+    /// person's words for the audit log.
+    pub async fn delete_secret(
+        &self,
+        ctx: &RequestCtx,
+        name: &str,
+        reason: Option<&str>,
+    ) -> PortResult<bool> {
         Ok(unit!(self, ctx, true, |s| {
-            self.delete_secret_in(s, ctx, name).await
+            self.delete_secret_in(s, ctx, name, reason).await
         })?)
     }
 
@@ -277,10 +305,12 @@ impl Kernel {
         s: &Session,
         ctx: &RequestCtx,
         name: &str,
+        reason: Option<&str>,
     ) -> Result<bool, KernelError> {
         // The connection a secret serves is written in the same order as its PUT (ADR 037, rev7 #70).
         crate::connections::lock(&s.tx, ctx.tenant).await?;
         self.secret_write_allowed(s, ctx, name).await?;
+        let why = Why::given(reason, name)?;
         let t = self.internal(TABLE)?;
         let Some(old) = self.secret_row(&s.tx, ctx.tenant, name).await? else {
             return Ok(false);
@@ -295,8 +325,31 @@ impl Kernel {
         ]);
         self.trail(&s.tx, ctx, t, old.id, UNSET, None, None, Some(&inputs))
             .await?;
+        self.audit_secret(s, ctx, UNSET, name, (true, false), &why)
+            .await?;
         self.connection_secret_changed(&s.tx, ctx, name).await?;
         Ok(true)
+    }
+
+    /// The audit row of a secret's change (ADR 029 item 4): whether there was one and is one, never the value.
+    async fn audit_secret(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        action: &str,
+        name: &str,
+        (was, is): (bool, bool),
+        why: &Why,
+    ) -> Result<(), KernelError> {
+        let held = |set: bool| shown(true, set.then_some(serde_json::Value::Null));
+        let change = Change {
+            action,
+            object: name,
+            from: held(was),
+            to: held(is),
+            why,
+        };
+        self.audit(s, ctx, change).await
     }
 
     /// Deletes the tenant's secrets `names` in the caller's transaction, with their change rows: a credential follows
@@ -304,10 +357,12 @@ impl Kernel {
     /// credential goes drops what was stored for it. The caller has checked the settings door. The count deleted.
     pub(crate) async fn drop_secrets_in(
         &self,
-        tx: &TenantTx,
+        s: &Session,
         ctx: &RequestCtx,
         names: &[&str],
+        why: &Why,
     ) -> Result<usize, KernelError> {
+        let tx = &s.tx;
         let t = self.internal(TABLE)?;
         let mut n = 0;
         for name in names {
@@ -323,6 +378,8 @@ impl Kernel {
                 ("to".to_string(), Value::Json(marker(false))),
             ]);
             self.trail(tx, ctx, t, old.id, UNSET, None, None, Some(&inputs))
+                .await?;
+            self.audit_secret(s, ctx, UNSET, name, (true, false), why)
                 .await?;
             n += 1;
         }

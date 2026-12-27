@@ -56,7 +56,9 @@
     "training_done",
     "training_noted",
     "turn_down",
-    "withdraw"
+    "turn_in",
+    "withdraw",
+    "write_up"
   ],
   "entity": [
     "Assessment",

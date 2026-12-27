@@ -164,6 +164,11 @@ keys:
   volunteer_assessment.required_at_start: { group: reports, order: 75, risk: medium, help: registry.help.volunteer_assessment.required_at_start, level: advanced }
   volunteer_assessment.required_midway: { group: reports, order: 76, risk: medium, help: registry.help.volunteer_assessment.required_midway, level: advanced }
   volunteer_assessment.required_at_end: { group: reports, order: 77, risk: medium, help: registry.help.volunteer_assessment.required_at_end, level: advanced }
+  volunteer_assessment.kinds: { group: reports, order: 78, risk: medium, help: registry.help.volunteer_assessment.kinds, level: advanced }
+  volunteer_assessment.general_by: { group: reports, order: 79, risk: medium, help: registry.help.volunteer_assessment.general_by, level: advanced }
+  volunteer_assessment.named_by: { group: reports, order: 80, risk: medium, help: registry.help.volunteer_assessment.named_by, level: advanced }
+  volunteer_assessment.school_board_by: { group: reports, order: 81, risk: medium, help: registry.help.volunteer_assessment.school_board_by, level: advanced }
+  volunteer_assessment.other_by: { group: reports, order: 82, risk: medium, help: registry.help.volunteer_assessment.other_by, level: advanced }
   metrics.own: { group: reports, order: 70, risk: low, help: registry.help.metrics.own, level: advanced }
   matching.candidates_max: { group: matching, order: 10, risk: low, help: registry.help.matching.candidates_max, level: advanced }
   matching.proposals_max: { group: matching, order: 20, risk: low, help: registry.help.matching.proposals_max, level: advanced }

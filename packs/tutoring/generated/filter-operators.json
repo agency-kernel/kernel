@@ -1544,17 +1544,28 @@
     "person_id": [
       "eq",
       "in",
-      "not_in"
+      "not_in",
+      "is_empty",
+      "is_not_empty"
     ],
     "site_id": [
       "eq",
       "in",
-      "not_in"
+      "not_in",
+      "is_empty",
+      "is_not_empty"
     ],
     "kind": [
       "eq",
       "in",
       "not_in"
+    ],
+    "written_by": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
     ],
     "school_year": [
       "eq",
@@ -1562,11 +1573,15 @@
     ],
     "commitment_starts_on": [
       "range",
-      "relative"
+      "relative",
+      "is_empty",
+      "is_not_empty"
     ],
     "commitment_ends_on": [
       "range",
-      "relative"
+      "relative",
+      "is_empty",
+      "is_not_empty"
     ],
     "remarks": [
       "contains"

@@ -1018,6 +1018,11 @@ pub struct UpdateDecl {
     /// so a unique index on the field never answers for another person's row (no 409 on a hidden record).
     #[serde(default)]
     pub as_caller: Vec<String>,
+    /// Create only: uuid fields that never hold the caller (who a record is about, where they may not read it yet). The
+    /// kernel refuses the caller there (403) before any read or write, whatever their roles, so a unique index
+    /// never tells them of a record about them that they do not see.
+    #[serde(default)]
+    pub not_caller: Vec<String>,
     /// Create only: nullable text fields the kernel fills with the tenant's value of a declared text setting
     /// (`source: legacy.source_name`), null when that is empty; a field with options takes a setting that allows them. Never in `fields`, so no client sends or changes one:
     /// the row keeps the value of the day it was made.
