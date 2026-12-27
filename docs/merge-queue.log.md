@@ -1070,3 +1070,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-27 14:25 | `approved/boui/bundle-14/9e03de5797f8` | 1 | landed | in a batch of 4; main is now d00fc8ee2e6b; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52118839265 |
 | 2026-12-27 14:25 | `approved/kform/page-calls-family/db0a6002e2fa` | 1 | landed | in a batch of 4; main is now d00fc8ee2e6b; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52118839265 |
 | 2026-12-27 14:25 | `approved/kform/assign-auto/d3a151441bb0` | 1 | landed | in a batch of 4; main is now d00fc8ee2e6b; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52118839265 |
+| 2026-12-27 14:27 | `approved/kgap/onboarding-step-many/e957efdeeff2` | 1 | conflict | kgap/onboarding-step-many does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52118839265 |
