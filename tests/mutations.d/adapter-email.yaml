@@ -185,3 +185,116 @@ mutations:
     replace: 'StatusCode::FORBIDDEN if about("from") => Failure::AddressRefused,'
     run: cargo test -p adapter-email-sendgrid each_answer
     fails_with: "WRONG MEANING OF 403"
+
+  - id: email-hubspot-no-template
+    rule: c-email-hubspot
+    file: crates/adapter-email-hubspot/src/lib.rs
+    search: "template.ok_or(Failure::NoTemplate)?"
+    replace: "template.unwrap_or(1)"
+    run: cargo test -p adapter-email-hubspot --test hubspot a_message_without_a_template_of_the_agency_does_not_leave
+    fails_with: "A MESSAGE LEFT WITH TEMPLATE"
+
+  - id: email-hubspot-escaped
+    rule: c-email-hubspot
+    file: crates/adapter-email-hubspot/src/lib.rs
+    search: "\"body\": mail.paragraphs()"
+    replace: "\"body\": mail.text"
+    run: cargo test -p adapter-email-hubspot --test hubspot one_request_to_one_person_with_the_packs_words_in_the_agencys_template
+    fails_with: "A VALUE WENT AS MARKUP"
+
+  - id: email-hubspot-sender-name
+    rule: c-email-hubspot
+    file: crates/adapter-email-hubspot/src/lib.rs
+    search: ".filter(|c| !\"\\\"<>\\\\,;:@()[]\".contains(*c))"
+    replace: ".filter(|c| *c != '\"')"
+    run: cargo test -p adapter-email-hubspot --test hubspot one_request_to_one_person_with_the_packs_words_in_the_agencys_template
+    fails_with: "A NAME ENDED ITS ADDRESS"
+
+  - id: email-template-of-this-message
+    rule: c-email-hubspot
+    file: crates/adapter-channels/src/email/mod.rs
+    search: "(message == msg.template).then"
+    replace: "message.starts_with(\"message\").then"
+    run: cargo test -p adapter-channels --all-features a_message_carries_the_providers_template_the_agency_named_for_it
+    fails_with: "ANOTHER MESSAGE'S TEMPLATE"
+
+  - id: email-template-choices
+    rule: c-email-hubspot
+    file: crates/manifest/src/lib.rs
+    search: "k.allowed = templates.map(|t| t.key.clone()).collect();"
+    replace: "k.pack_choices = templates.count() == 0;"
+    run: cargo test -p manifest a_providers_template_is_named_for_a_message_of_the_pack
+    fails_with: "A TEMPLATE FOR A MESSAGE THE PACK DOES NOT HAVE"
+
+  - id: email-hubspot-asks
+    rule: ADR 037
+    file: crates/adapter-email-hubspot/src/lib.rs
+    search: "            ty: SettingType::Confirmed,\n            required: true,"
+    replace: "            ty: SettingType::Bool,\n            required: false,"
+    run: cargo test -p server --all-features --test email_hubspot hubspot_is_not_used
+    fails_with: "HUBSPOT WAS SWITCHED ON WITHOUT A YES"
+    needs: [db]
+
+  - id: email-hubspot-words
+    rule: ADR 037
+    file: packs/core/i18n/fr.yaml
+    search: "et ajoute à vos contacts HubSpot chaque personne qui reçoit un e-mail. J'ai lu"
+    replace: "et envoie vos e-mails. J'ai lu"
+    run: cargo test -p server --all-features --test email_hubspot the_words
+    fails_with: "THE ADMIN IS NOT TOLD OF .contacts"
+
+  - id: email-hubspot-says-not-why
+    rule: ADR 010
+    file: crates/adapter-email-hubspot/src/lib.rs
+    search: '_ if !says_why => Failure::Busy'
+    replace: '_ if !says_why => Failure::MessageRefused'
+    run: cargo test -p adapter-email-hubspot each_answer
+    fails_with: 'WRONG MEANING OF THE ANSWER 400 ..category":"VALIDAT$'
+
+  - id: email-hubspot-new-result
+    rule: ADR 010
+    file: crates/adapter-email-hubspot/src/lib.rs
+    search: "        _ => Failure::NoAnswer,\n    })"
+    replace: "        \"IDEMPOTENT_IGNORE\" | \"IDEMPOTENT_FAIL\" => Failure::NoAnswer,\n        _ => Failure::MessageRefused,\n    })"
+    run: cargo test -p adapter-email-hubspot each_answer
+    fails_with: 'WRONG MEANING OF THE ANSWER 200 .*SOMETHING_NEW'
+
+  - id: email-hubspot-repeated
+    rule: ADR 010
+    file: crates/adapter-email-hubspot/src/lib.rs
+    search: '"THROTTLED" | "PORTAL_OVER_LIMIT" => Failure::Busy'
+    replace: '"THROTTLED" | "PORTAL_OVER_LIMIT" | "IDEMPOTENT_IGNORE" | "IDEMPOTENT_FAIL" => Failure::Busy'
+    run: cargo test -p adapter-email-hubspot each_answer
+    fails_with: 'WRONG MEANING OF THE ANSWER 200 .*IDEMPOTENT_IGNORE'
+
+  - id: email-hubspot-result
+    rule: ADR 010
+    file: crates/adapter-email-hubspot/src/lib.rs
+    search: 'said.send_result.as_deref().and_then(not_sent)'
+    replace: 'said.send_result.as_deref().and_then(not_sent).filter(|_| false)'
+    run: cargo test -p adapter-email-hubspot each_answer
+    fails_with: 'WRONG MEANING OF THE ANSWER 200 .*INVALID_TO_ADDRESS'
+
+  - id: email-hubspot-cancelled
+    rule: ADR 010
+    file: crates/adapter-email-hubspot/src/lib.rs
+    search: 'matches!(said.status, None | Some(Status::Other))'
+    replace: 'matches!(said.status, None)'
+    run: cargo test -p adapter-email-hubspot each_answer
+    fails_with: 'WRONG MEANING OF THE ANSWER 200 .*CANCELED'
+
+  - id: email-hubspot-subject
+    rule: ADR 010
+    file: crates/adapter-email-hubspot/src/lib.rs
+    search: '"subject": subject,'
+    replace: '"subject": mail.subject,'
+    run: cargo test -p adapter-email-hubspot a_subject_is_no_markup
+    fails_with: 'A SUBJECT WENT AS MARKUP'
+
+  - id: email-no-template-reason
+    rule: ADR 010
+    file: crates/adapter-channels/src/provider.rs
+    search: 'PortError::refused(self.codes.no_template)'
+    replace: 'PortError::refused(self.codes.message_refused)'
+    run: cargo test -p adapter-channels a_message_without_a_template
+    fails_with: 'NOBODY LEARNS THAT A TEMPLATE IS MISSING'

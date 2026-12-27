@@ -11,7 +11,7 @@ use kernel_api::messaging::{
     ChannelMode, Channels, LookupFuture, Message, SendFuture, TextFormat, render,
 };
 use kernel_api::secrets::Secrets;
-use kernel_api::{Json, PortError, RequestCtx, Settings};
+use kernel_api::{ConfigKey, Json, PortError, PortResult, RequestCtx, Settings};
 
 pub use crate::provider::{Failure, Line, Reply, Service};
 pub use address::Address;
@@ -42,6 +42,7 @@ const CODES: Codes = Codes {
     changed: "email.connection_changed",
     refused: "email.refused",
     message_refused: "email.message_refused",
+    no_template: "email.no_template",
     sender_refused: "email.sender_refused",
     unavailable: "email.unavailable",
 };
@@ -59,7 +60,19 @@ pub struct Email {
     pub subject: String,
     pub text: String,
     pub html: String,
+    /// The provider's own template the agency named for this message, for a provider that writes messages from them.
+    pub template: Option<String>,
 }
+
+impl Email {
+    /// The text as HTML paragraphs, to stand inside a provider's own page: a value in it can never be markup.
+    pub fn paragraphs(&self) -> String {
+        paragraphs(&self.text)
+    }
+}
+
+/// `message=template` pairs: the provider's own template for a message of the pack.
+const TEMPLATES: ConfigKey = ConfigKey("email.provider_templates");
 
 pub struct EmailGate<P> {
     link: Link<P, Email>,
@@ -73,19 +86,23 @@ fn one_line(text: &str) -> String {
     words.join(" ")
 }
 
-/// `text` as HTML: a blank line starts a paragraph, and every character shows as itself.
 fn html(text: &str) -> String {
+    let inner = paragraphs(text);
+    format!("<!doctype html><html><body>{inner}</body></html>")
+}
+
+/// `text` as HTML: a blank line starts a paragraph, and every character shows as itself.
+fn paragraphs(text: &str) -> String {
     let line = |l: &str| {
         let mut one = Json::Object(Default::default());
         one["l"] = l.into();
         render("{l}", &one, TextFormat::Html)
     };
-    let mut out = String::from("<!doctype html><html><body>");
+    let mut out = String::new();
     for p in text.split("\n\n").filter(|p| !p.trim().is_empty()) {
         let lines: Vec<String> = p.trim().lines().map(line).collect();
         out.push_str(&format!("<p>{}</p>", lines.join("<br>")));
     }
-    out.push_str("</body></html>");
     out
 }
 
@@ -98,6 +115,19 @@ impl<P: Connections + Secrets + Settings> EmailGate<P> {
             services,
         };
         Self { link, texts }
+    }
+
+    async fn provider_template(
+        &self,
+        ctx: &RequestCtx,
+        msg: &Message,
+    ) -> PortResult<Option<String>> {
+        let named = self.link.ports.setting(ctx, TEMPLATES).await?;
+        let mut pairs = named.as_array().into_iter().flatten();
+        Ok(pairs.find_map(|p| {
+            let (message, template) = p.as_str()?.split_once('=')?;
+            (message == msg.template).then(|| template.to_string())
+        }))
     }
 }
 
@@ -127,6 +157,7 @@ impl<P: Connections + Secrets + Settings> Channels for EmailGate<P> {
                 Some(own) => own.clone(),
                 None => self.render(&template.text, &values),
             };
+            let template_id = self.provider_template(ctx, msg).await?;
             self.link
                 .send(ctx, |line| {
                     let from_name = one_line(line.text(SENDER_NAME));
@@ -143,6 +174,7 @@ impl<P: Connections + Secrets + Settings> Channels for EmailGate<P> {
                         subject: one_line(&subject),
                         html: html(&text),
                         text,
+                        template: template_id,
                     })
                 })
                 .await

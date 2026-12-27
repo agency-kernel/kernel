@@ -4645,6 +4645,24 @@ fn modules(
             }
             claim(f, "job kind", j.clone())?;
         }
+        for c in &p.checks {
+            if !code(&c.name) || !c.name.starts_with(&format!("{}.", md.id)) {
+                return Err(err(
+                    f,
+                    format!("check {}: a name `{}.<check>`", c.name, md.id),
+                ));
+            }
+            if m.principal(&c.principal).is_none() {
+                return Err(err(
+                    f,
+                    format!(
+                        "MANIFEST CHECK PRINCIPAL: principal {} is not declared",
+                        c.principal
+                    ),
+                ));
+            }
+            claim(f, "check", c.name.clone())?;
+        }
         // Several modules may check the same entity: each check judges the write, and any one refuses it.
         for e in &p.write_checks {
             if m.blueprint(e).is_none() {
@@ -4680,6 +4698,24 @@ fn modules(
                         b.entity, b.command
                     ),
                 ));
+            }
+        }
+    }
+    // A command names only checks of the module that provides its entity: off with the module, it never runs.
+    for b in &m.blueprints {
+        for (name, c) in &b.commands {
+            let theirs = m.module_of_entity(&b.entity).map(|md| &md.provides.checks);
+            for check in &c.checks {
+                let known = theirs.is_some_and(|cs| cs.iter().any(|d| &d.name == check));
+                if !known || c.checks.iter().filter(|x| *x == check).count() > 1 {
+                    return Err(err(
+                        &b.entity,
+                        format!(
+                            "command {name}: check {check} is not provided by the module of {}, or repeated",
+                            b.entity
+                        ),
+                    ));
+                }
             }
         }
     }

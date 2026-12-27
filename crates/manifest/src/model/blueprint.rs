@@ -374,6 +374,11 @@ pub struct CommandDecl {
     /// own route).
     #[serde(default)]
     pub module_only: bool,
+    /// Checks module code runs on the command, on every path that runs it, in its own transaction, after its guards
+    /// and `set` and before the write (ADR 047): each a check the module that provides this entity declares
+    /// (`provides.checks`). A refusal answers 409 with the check's reason, like a guard.
+    #[serde(default)]
+    pub checks: Vec<String>,
 }
 
 /// One conditional `requires` entry of a command: `fields` are required when the record's `when` fields each hold

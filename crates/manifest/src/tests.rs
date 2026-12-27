@@ -11408,6 +11408,76 @@ fn a_lock_lets_through_the_commands_it_names() {
     );
 }
 
+/// ADR 047: a command's checks are those its entity's module provides, each once; a check is named after its module
+/// and runs as a principal the pack declares.
+#[test]
+fn a_command_check_is_its_modules_and_declared() {
+    const SCHED: &str = "packs/tutoring/modules/scheduling.yaml";
+    const DECL: &str = "    - { name: scheduling.closed_day, principal: calendar }\n";
+    const USE: &str = "    checks: [scheduling.closed_day]\n";
+    refused(
+        OCC,
+        USE,
+        "    checks: [scheduling.nowhere]\n",
+        "check scheduling.nowhere is not provided",
+    );
+    refused(
+        OCC,
+        USE,
+        "    checks: [scheduling.closed_day, scheduling.closed_day]\n",
+        "or repeated",
+    );
+    refused(
+        SCHED,
+        DECL,
+        "    - { name: scheduling.closed_day, principal: nobody }\n",
+        "MANIFEST CHECK PRINCIPAL: principal nobody is not declared",
+    );
+    refused(
+        SCHED,
+        DECL,
+        &format!("{DECL}    - {{ name: closed_day, principal: calendar }}\n"),
+        "a name `scheduling.<check>`",
+    );
+    // Declared by another module: off with scheduling's entity's module, it would never run.
+    let foreign = tutoring_with(
+        "packs/tutoring/modules/matching.yaml",
+        "provides:\n",
+        "provides:\n  checks:\n    - { name: matching.closed_day, principal: calendar }\n",
+    );
+    assert!(foreign.is_ok(), "{foreign:?}");
+    let src = tutoring_sources();
+    let mut owned: Vec<(String, String)> = src
+        .files
+        .iter()
+        .map(|(p, t)| (p.to_string(), t.to_string()))
+        .collect();
+    for (path, from, to) in [
+        (
+            "packs/tutoring/modules/matching.yaml",
+            "provides:\n",
+            "provides:\n  checks:\n    - { name: matching.closed_day, principal: calendar }\n",
+        ),
+        (OCC, USE, "    checks: [matching.closed_day]\n"),
+    ] {
+        let f = owned.iter_mut().find(|(p, _)| p == path).unwrap();
+        f.1 = f.1.replacen(from, to, 1);
+    }
+    let e = Manifest::from_sources(&Sources {
+        files: owned
+            .iter()
+            .map(|(p, t)| (p.as_str(), t.as_str()))
+            .collect(),
+    })
+    .expect_err("MANIFEST CHECK FOREIGN: a check of another module is taken");
+    assert!(
+        e.to_string()
+            .contains("not provided by the module of occurrence"),
+        "{e}"
+    );
+    assert_eq!(occ_move().checks, vec!["scheduling.closed_day".to_string()]);
+}
+
 /// Following fields (ADR 046, decisions 5 to 8): what a load accepts and refuses. A learner's address is their
 /// guardian's while they live together; each case changes one thing.
 #[test]
@@ -12248,4 +12318,21 @@ fn a_coded_field_names_its_tables_and_its_setting() {
     for number in ["99000", "130", "013000", "1300a", ""] {
         assert_eq!(table.code(number), None, "THE CODE OF {number}");
     }
+}
+#[test]
+fn a_providers_template_is_named_for_a_message_of_the_pack() {
+    let m = crate::tutoring();
+    let key = m
+        .registry
+        .iter()
+        .find(|d| d.key == "email.provider_templates");
+    let takes = |v: &[&str]| key.unwrap().accepts(&serde_json::json!(v));
+    assert!(takes(&[
+        "message.occurrence.reminder=11",
+        "message.identity.code=11"
+    ]));
+    assert!(
+        !takes(&["message.nobody=11"]),
+        "A TEMPLATE FOR A MESSAGE THE PACK DOES NOT HAVE"
+    );
 }

@@ -587,6 +587,8 @@ commands:
         max: 500
         required_when: "inputs.reason == 'other'"
         label: input.occurrence.move.detail
+    # the day it moves to is open at its site, unless the session or its series allows a closed day (ADR 047)
+    checks: [scheduling.closed_day]
     guards:
       - { require: "now < record.starts_at", refused: occurrence.already_started }
       - { require: "now < inputs.starts_at", refused: occurrence.move_to_past }

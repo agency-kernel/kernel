@@ -37,6 +37,8 @@ pub enum Failure {
     AddressRefused,
     /// The provider refuses the message itself, whoever it is for.
     MessageRefused,
+    /// The provider writes messages from its own templates, and the agency named none for this one.
+    NoTemplate,
     /// The provider refuses who the message is from: no message of the agency leaves until its sender is corrected.
     SenderRefused,
     /// The provider has no room now: its own limit, or it is overloaded. Nothing left.
@@ -70,6 +72,7 @@ pub(crate) struct Codes {
     pub changed: &'static str,
     pub refused: &'static str,
     pub message_refused: &'static str,
+    pub no_template: &'static str,
     pub sender_refused: &'static str,
     pub unavailable: &'static str,
 }
@@ -134,6 +137,7 @@ impl<P: Connections + Secrets, M: Send + Sync> Link<P, M> {
             | Err(
                 Failure::AddressRefused
                 | Failure::MessageRefused
+                | Failure::NoTemplate
                 | Failure::Busy
                 | Failure::CannotTell,
             ) => None,
@@ -149,6 +153,7 @@ impl<P: Connections + Secrets, M: Send + Sync> Link<P, M> {
         reply.map_err(|f| match f {
             Failure::AddressRefused => PortError::refused(self.codes.refused),
             Failure::MessageRefused => PortError::refused(self.codes.message_refused),
+            Failure::NoTemplate => PortError::refused(self.codes.no_template),
             // It may have left: asked again, never sent again.
             Failure::NoAnswer | Failure::CannotTell => later(RESULT_UNKNOWN),
             Failure::SenderRefused => later(self.codes.sender_refused),

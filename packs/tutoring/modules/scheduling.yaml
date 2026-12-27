@@ -154,6 +154,10 @@ provides:
   # Timer jobs its code schedules (crate mod-occurrences, `derived`): derived status, each blueprint timer,
   # and the records a state opens (`record.open`).
   jobs: [occurrence.derive, occurrence.timer., occurrence.starts.]
+  # A session moved onto a closed day of its site is refused on every path, unless the session allows it (its
+  # series' policy, carried on it; ADR 047, crates/mod-occurrences/src/closed.rs), read as the calendar.
+  checks:
+    - { name: scheduling.closed_day, principal: calendar }
 needs:
   capabilities:
     records: "^1.0"

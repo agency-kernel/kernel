@@ -1,0 +1,22 @@
+# Mutation checks of K-RESP's k-duration-setting-labels (G-PCL-31), lane K-RESP; spikes/s4-ui; format and rules:
+# tests/mutations.d/README.md. Rules: docs/lessons.d/kresp-k-duration-setting-labels.md.
+format: mutations/1
+mutations:
+  # A duration label names its stored unit again: "Minutes after the end..." over a field that reads "7 days".
+  - id: kresp-dl-label-unit-en
+    rule: kresp-k-duration-setting-labels-1
+    file: packs/core/i18n/en.yaml
+    search: 'config.occurrence.justify_window_minutes: "Time after the end when the tutor may still justify an absence (remote tutoring)"'
+    replace: 'config.occurrence.justify_window_minutes: "Minutes after the end when the tutor may still justify an absence (remote tutoring)"'
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/duration-labels.test.ts
+    fails_with: "A DURATION LABEL NAMES NO UNIT"
+  # A duration key an agency sets loses its unit in its French help: the console's number box says nothing of it.
+  - id: kresp-dl-help-unit-fr
+    rule: kresp-k-duration-setting-labels-1
+    file: packs/core/i18n/registry.fr.yaml
+    search: 'registry.help.diagnostics.retention_days: "En jours. '
+    replace: 'registry.help.diagnostics.retention_days: "'
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/duration-labels.test.ts
+    fails_with: "A DURATION KEY AN AGENCY SETS NAMES ITS UNIT IN ITS HELP"

@@ -192,6 +192,7 @@ async fn send_to(s: &Smtp, host: &str, port: i64) -> Result<String, Failure> {
         subject: "Séance à 17:00".into(),
         text: "Bonjour\n.\nQUIT\nà demain".into(),
         html: "<p>Bonjour</p>".into(),
+        template: None,
     };
     s.send(line, &mail).await
 }

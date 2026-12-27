@@ -1,0 +1,12 @@
+format: mutations/1
+# Participations are searched by who takes part and by the session's title. That each name is searched as its reader
+# sees it is the kernel's (`search-lookup-masked`), and a title read past that view does not load.
+mutations:
+  - id: participation-search-title
+    rule: rpr-22
+    file: packs/tutoring/blueprints/participation.yaml
+    search: "  search: [party_label, occurrence_label]"
+    replace: "  search: [party_label]"
+    run: cargo test -p server --all-features --test planning_server participations_name_their_party_and_session
+    fails_with: "SEARCHED phys%20ANN"
+    needs: [db]

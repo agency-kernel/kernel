@@ -1,0 +1,112 @@
+# Mutation checks of command checks and the closed-day move (k-move-closed-day, ADR 047; rules:
+# docs/lessons.d/kgap-move-closed-day.md).
+format: mutations/1
+mutations:
+  # The command runs without its checks. One call site serves every path (all end in `s_command`): this mutation
+  # turns each path's test in command_checks red (the edge, the replay, the batch and dry run, the cascade, the flow,
+  # the timer job); the run here names the edge's.
+  - id: kgap-move-check-call
+    rule: kgap-move-closed-day-1
+    file: crates/kernel/src/lifecycle.rs
+    search: "        self.run_checks(s, ctx, (entity, name, cmd), &cur, &after)\n            .await?;"
+    replace: "        let _ = (&cur, &after);"
+    run: cargo test -p kernel --lib --all-features a_check_runs_on_the_command_edge_as_its_principal
+    fails_with: "CHECK EDGE: A REFUSING CHECK IS NOT THE ANSWER"
+    needs: [db]
+  # A declared check no module runs is skipped: the command runs unchecked (fail open).
+  - id: kgap-move-check-unhandled
+    rule: kgap-move-closed-day-1
+    file: crates/kernel/src/checks.rs
+    search: "            let handler = self\n                .checks\n                .get()\n                .filter(|c| c.handles(name))\n                .ok_or_else(|| KernelError::Config(format!(\"check {name}: no module runs it\")))?;"
+    replace: "            let Some(handler) = self.checks.get().filter(|c| c.handles(name)) else {\n                continue;\n            };"
+    run: cargo test -p kernel --lib --all-features a_declared_check_without_code_refuses_the_command
+    fails_with: "CHECK UNHANDLED: A CHECK WITH NO CODE LETS THE MOVE THROUGH"
+    needs: [db]
+  # The check is given the caller instead of its declared principal: it reads with the caller's reach.
+  - id: kgap-move-check-principal
+    rule: kgap-move-closed-day-1
+    file: crates/kernel/src/checks.rs
+    search: "            let me = crate::automations::principal_ctx(ctx.tenant, principal);"
+    replace: "            let me = {\n                let _ = principal;\n                *ctx\n            };"
+    run: cargo test -p kernel --lib --all-features a_check_runs_on_the_command_edge_as_its_principal
+    fails_with: "CHECK PRINCIPAL: THE CHECK READS AS THE CALLER"
+    needs: [db]
+  # The check's unit reads as whoever it is handed.
+  - id: kgap-move-check-mine
+    rule: kgap-move-closed-day-1
+    file: crates/kernel/src/checks.rs
+    search: "        (*ctx == self.ctx)\n            .then_some(())"
+    replace: "        (true || *ctx == self.ctx)\n            .then_some(())"
+    run: cargo test -p kernel --lib --all-features a_check_reads_as_its_principal_only_and_writes_nothing
+    fails_with: "CHECK REACH CALLER: A CHECK READS AS ANOTHER PRINCIPAL"
+    needs: [db]
+  # The check's unit takes a write.
+  - id: kgap-move-check-write
+    rule: kgap-move-closed-day-1
+    file: crates/kernel/src/checks.rs
+    search: "    async fn create(&self, _: &RequestCtx, _: &str, _: Record) -> PortResult<Record> {\n        Err(read_only())"
+    replace: "    async fn create(&self, _: &RequestCtx, _: &str, _: Record) -> PortResult<Record> {\n        Ok(Record::new())"
+    run: cargo test -p kernel --lib --all-features a_check_reads_as_its_principal_only_and_writes_nothing
+    fails_with: "CHECK REACH WRITE: A CHECK WRITES"
+    needs: [db]
+  # The check reads outside the command's transaction: it judges a state the command does not write into.
+  - id: kgap-move-check-session
+    rule: kgap-move-closed-day-1
+    file: crates/kernel/src/checks.rs
+    search: "        Ok(self.kernel.s_list(self.session, ctx, entity, q).await?)"
+    replace: "        Ok(Records::list(self.kernel, ctx, entity, q).await?)"
+    run: cargo test -p kernel --lib --all-features a_check_runs_in_the_transaction_of_a_batch
+    fails_with: "CHECK BATCH: THE CHECK DOES NOT READ IN THE COMMAND'S TRANSACTION"
+    needs: [db]
+  # The scheduling check lets a closed day through.
+  - id: kgap-move-closed-day-refusal
+    rule: kgap-move-closed-day-1
+    file: crates/mod-occurrences/src/closed.rs
+    search: "        if closed.contains(&to) {"
+    replace: "        if false && closed.contains(&to) {"
+    run: cargo test -p server --all-features --test periods the_move_command_refuses_a_closed_day
+    fails_with: "MOVE CLOSED DAY: A SESSION MOVES ONTO A HOLIDAY"
+    needs: [db]
+  # A session that allows a closed day (one-off, or planned by an allowing series) is refused one: the series'
+  # policy no longer decides (rev4 #545 MUST 1).
+  - id: kgap-move-closed-day-allowed
+    rule: kgap-move-closed-day-1
+    file: crates/mod-occurrences/src/closed.rs
+    search: '        if after.get("closed_day_allowed") == Some(&Value::Bool(true)) {'
+    replace: '        if false && after.get("closed_day_allowed") == Some(&Value::Bool(true)) {'
+    run: cargo test -p server --all-features --test periods the_move_command_refuses_a_closed_day
+    fails_with: "MOVE CLOSED DAY: AN ALLOWED SESSION IS REFUSED"
+    needs: [db]
+  # A move within its own day is refused once a holiday is entered on that day: a session planned before is stuck.
+  - id: kgap-move-closed-day-same-day
+    rule: kgap-move-closed-day-1
+    file: crates/mod-occurrences/src/closed.rs
+    search: "        if day(call.before)? == to {"
+    replace: "        if false && day(call.before)? == to {"
+    run: cargo test -p server --all-features --test periods the_move_command_refuses_a_closed_day
+    fails_with: "MOVE CLOSED DAY: A MOVE WITHIN ITS DAY IS REFUSED"
+    needs: [db]
+  # A command names a check its entity's module does not provide: off with that module, it would never run.
+  - id: kgap-move-check-manifest-foreign
+    rule: kgap-move-closed-day-1
+    file: crates/manifest/src/validate.rs
+    search: "                if !known || c.checks.iter().filter(|x| *x == check).count() > 1 {"
+    replace: "                if false && (!known || c.checks.iter().filter(|x| *x == check).count() > 1) {"
+    run: cargo test -p manifest --lib a_command_check_is_its_modules_and_declared
+    fails_with: "no refusal: check scheduling.nowhere is not provided"
+  # A check runs as a principal the pack does not declare.
+  - id: kgap-move-check-manifest-principal
+    rule: kgap-move-closed-day-1
+    file: crates/manifest/src/validate.rs
+    search: "            if m.principal(&c.principal).is_none() {"
+    replace: "            if false && m.principal(&c.principal).is_none() {"
+    run: cargo test -p manifest --lib a_command_check_is_its_modules_and_declared
+    fails_with: "no refusal: MANIFEST CHECK PRINCIPAL"
+  # A check's name is not its module's: two modules could claim one name, and a command could name another's.
+  - id: kgap-move-check-manifest-name
+    rule: kgap-move-closed-day-1
+    file: crates/manifest/src/validate.rs
+    search: "            if !code(&c.name) || !c.name.starts_with(&format!(\"{}.\", md.id)) {"
+    replace: "            if false && (!code(&c.name) || !c.name.starts_with(&format!(\"{}.\", md.id))) {"
+    run: cargo test -p manifest --lib a_command_check_is_its_modules_and_declared
+    fails_with: "no refusal: a name `scheduling.<check>`"

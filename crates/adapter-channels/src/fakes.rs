@@ -70,6 +70,7 @@ impl Settings for Ports {
         Ok(match key.0 {
             "sms.country_code" => "33".into(),
             "sms.allowed_prefixes" => vec!["+336", "+1555"].into(),
+            "email.provider_templates" => vec!["message.other=11", "message.sample=22"].into(),
             _ => 40.into(),
         })
     }

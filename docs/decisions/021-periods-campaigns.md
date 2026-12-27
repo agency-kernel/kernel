@@ -22,8 +22,8 @@ concept, each pack would hard-code its own year logic.
    says which zone it is in; a holiday without one is for all), each year when it recurs. They add to the setting
    `calendar.closed_days`, for series and single sessions alike, and are read as the declared principal `calendar`.
    Sessions already planned stay: a holiday entered later cancels nothing.
-   Not covered: the `move` command on one session (`/v1/commands/occurrences/{id}/move`) looks at no closed day, neither
-   the setting's nor a holiday's: a command's guards read the record only. An edit of a series' session does.
+   The `move` command on one session refuses a closed day too, on every path that runs it, through the declared command
+   check `scheduling.closed_day` (ADR 047), unless the session or its series allows one.
    A tenant that published its own policy set must publish again to get the principal's rules (`calendar-*`): until
    then planning in a range with a holiday is refused.
 

@@ -173,6 +173,12 @@ fn state(
         .and_then(|()| kernel.check_metrics())
         .and_then(|()| kernel.check_write_checks())
         .unwrap_or_else(|e| panic!("kernel: {e}"));
+    // A command check the pack declares that no module runs stops start-up (ADR 047): it would refuse every run.
+    server::install_checks(&kernel);
+    let unhandled = kernel.unhandled_checks();
+    if !unhandled.is_empty() {
+        panic!("kernel: command checks no module runs: {unhandled:?}");
+    }
     let auth = auth(&kernel);
     Arc::new(AppState {
         kernel: Arc::new(kernel),

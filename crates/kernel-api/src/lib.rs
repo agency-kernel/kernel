@@ -8,7 +8,9 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::future::Future;
 
+pub mod checks;
 mod lookup;
+pub use checks::{CheckCall, CommandCheck};
 pub use lookup::{Lookup, LookupKind, LookupQuery, Suggestion};
 
 pub use chrono::{DateTime, NaiveDate, NaiveDateTime, TimeDelta, Utc};

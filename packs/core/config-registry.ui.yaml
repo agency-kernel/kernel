@@ -260,6 +260,8 @@ keys:
   email.simulator_key: { group: email, order: 10, risk: low, help: registry.help.email.simulator_key, level: advanced }
   email.sendgrid_key: { group: email, order: 15, risk: high, help: registry.help.email.sendgrid_key, level: advanced }
   email.smtp_password: { group: email, order: 20, risk: high, help: registry.help.email.smtp_password, level: advanced }
+  email.hubspot_token: { group: email, order: 30, risk: high, help: registry.help.email.hubspot_token, level: advanced }
+  email.provider_templates: { group: email, order: 40, risk: medium, help: registry.help.email.provider_templates, level: advanced }
   ai.anthropic_key: { group: ai, order: 60, risk: high, help: registry.help.ai.anthropic_key, level: advanced }
   ai.groq_key: { group: ai, order: 70, risk: high, help: registry.help.ai.groq_key, level: advanced }
   ai.openai_key: { group: ai, order: 80, risk: high, help: registry.help.ai.openai_key, level: advanced }
