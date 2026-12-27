@@ -1005,3 +1005,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-27 02:54 | `approved/kmsg/page-invitation/11c3daa59e10` | 1 | landed | in a batch of 3; main is now 0ff5a375b9f5; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52043428780 |
 | 2026-12-27 02:54 | `approved/kform/child-own-membership/ca8d3dabe19e` | 1 | landed | in a batch of 3; main is now 0ff5a375b9f5; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52043428780 |
 | 2026-12-27 02:54 | `approved/kresp/app-build-limit/ee3b148b25cb` | 1 | landed | in a batch of 3; main is now 0ff5a375b9f5; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52043428780 |
+| 2026-12-27 02:56 | `approved/bok/config-groups-2c/27c7f86fafc6` | 1 | conflict | bok/config-groups-2c does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52043428780 |
