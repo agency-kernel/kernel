@@ -989,3 +989,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-26 23:55 | `approved/kmsg/session-cancelled/be53a262facf` | 1 | landed | in a batch of 6; main is now 99f0cd5f7f17; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52024741046 |
 | 2026-12-26 23:56 | `approved/boui/bo-popup-rules/d2322c56080b` | 1 | stale | boui/bo-popup-rules moved to 5edc6829038d after the approval of d2322c56080b: a new approval is needed; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52024741046 |
 | 2026-12-26 23:57 | `approved/kvid/k-call-guest-links/5ab4aab4e952` | 1 | conflict | kvid/k-call-guest-links does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52024741046 |
+| 2026-12-27 00:23 | `approved/kid/family-code-2b1/1b6d353daf17` | 1 | landed | main is now 7d66b0516b69; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52028249123 |
