@@ -135,6 +135,13 @@
   --color-table-row-divider: #d0d5dd;
   --color-table-frame-border: transparent;
   --size-table-frame-radius: 0px;
+  --color-sheet-frame: #ffffff;
+  --color-sheet-background: #ffffff;
+  --size-sheet-radius: 0px;
+  --size-sheet-margin: 0px;
+  --motion-quick: 0ms;
+  --motion-enter: 160ms;
+  --motion-easing: ease-out;
   --color-button-background: #ffffff;
   --color-button-border: #d0d5dd;
   --color-button-text: #101828;
@@ -144,6 +151,10 @@
   --size-button-primary-radius: 8px;
   --font-weight-button-primary-weight: 600;
   --shadow-button-primary-shadow: 0px 0px 0px 0px transparent;
+  --color-button-primary-background: #2457d6;
+  --color-button-primary-hover: #1d48b0;
+  --color-button-primary-active: #1a3d94;
+  --color-button-primary-text: #ffffff;
   --size-button-secondary-radius: 8px;
   --font-weight-button-secondary-weight: 400;
   --color-icon-button-background: #ffffff;
@@ -259,6 +270,8 @@
     --color-table-header-text: #cecfd2;
     --color-table-header-rule: #333741;
     --color-table-row-divider: #333741;
+    --color-sheet-frame: #0c111d;
+    --color-sheet-background: #0c111d;
     --color-button-background: #0c111d;
     --color-button-border: #333741;
     --color-button-text: #f5f5f6;

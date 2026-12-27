@@ -160,6 +160,12 @@ export function portable(type: string, v: unknown, o: PortableOptions): NativeVa
       return color(v, o);
     case 'dimension':
       return dimension(v, o);
+    case 'duration': {
+      // milliseconds, as React Native's animations take them
+      const ms = isObj(v) && v.unit === 'ms' ? v.value : typeof v === 'string' && /^\d+ms$/.test(v) ? parseInt(v, 10) : NaN;
+      if (typeof ms === 'number' && ms >= 0) return ms;
+      throw new NotPortable(`duration ${JSON.stringify(v)}`);
+    }
     case 'fontFamily':
       return fontFamily(v);
     case 'fontWeight':

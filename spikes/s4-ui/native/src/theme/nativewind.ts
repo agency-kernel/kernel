@@ -27,6 +27,8 @@ const NAMESPACES: readonly [prefix: string, namespace: string][] = [
   ['icons.', 'icons'],
   // where a figure's label sits (G-PCL-9)
   ['figure.', 'figure'],
+  // how long a change takes (ds-foundations)
+  ['motion.', 'motion'],
 ];
 
 /** For a component token (a block part), the namespace by its value's kind: colours stay usable as `bg-*`/`text-*`. */
@@ -46,7 +48,7 @@ export function cssVariable(name: string, type: string, componentGroups: readonl
 
 function cssValue(v: NativeValue, type: string, css: boolean): string | number | null {
   if (v === null) return null;
-  if (typeof v === 'number') return type === 'dimension' ? `${v}px` : v;
+  if (typeof v === 'number') return type === 'dimension' ? `${v}px` : type === 'duration' ? `${v}ms` : v;
   // a family name with a space is quoted in the stylesheet; a run-time variable holds the bare name React Native reads
   if (typeof v === 'string') return css && type === 'fontFamily' && /\s/.test(v) ? `"${v}"` : v;
   if ('em' in v) return `${v.em}em`;
