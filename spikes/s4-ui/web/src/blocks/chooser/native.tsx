@@ -1,6 +1,7 @@
 // `chooser@1` on native: the same options as pressable rows (a route or a call's form as a link, a command as a
 // button), icon in its tone. Same logic as the web renderer.
-import { Platform, Pressable, Text, View } from 'react-native';
+import { Platform, Pressable, View } from 'react-native';
+import { Text } from '../../../../native/src/text.tsx';
 import { evalArgs, toneOf, toneValue } from '@s4/runtime';
 import { toHash, type NodeProps } from '@s4/runtime/host';
 import { Icon, useT, webLink } from '../../../../native/src/registry.tsx';

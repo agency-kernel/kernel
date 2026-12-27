@@ -1,7 +1,8 @@
 // `bulk-bar@1` on native: the same count, actions (with their confirmation and what they ask) and outcome, as
 // pressables and text: a listed value is one pressable per option, any other a text box.
 import { useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { Text, TextInput } from '../../../../native/src/text.tsx';
 import { countText, interpolate } from '@s4/runtime';
 import { useHoldPopups, type NodeProps } from '@s4/runtime/host';
 import { useT } from '../../../../native/src/registry.tsx';

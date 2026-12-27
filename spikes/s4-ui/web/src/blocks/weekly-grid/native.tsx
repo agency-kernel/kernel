@@ -2,7 +2,8 @@
 // button that removes it when the remove command is configured), and an add row (day, start, end as HH:MM) when the
 // create command is. Same logic and writes as the web grid.
 import { useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { Text, TextInput } from '../../../../native/src/text.tsx';
 import { interpolate } from '@s4/runtime';
 import { useHoldPopups, type NodeProps } from '@s4/runtime/host';
 import { useT } from '../../../../native/src/registry.tsx';

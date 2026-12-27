@@ -1,6 +1,7 @@
 // `media@1` on native: the same cards as rows (thumbnail, title, description); an allowed link opens with the
 // platform's opener (an anchor on the web build), anything else is plain text and loads no image.
-import { Image, Linking, Platform, Text, View } from 'react-native';
+import { Image, Linking, Platform, View } from 'react-native';
+import { Text } from '../../../../native/src/text.tsx';
 import type { Row } from '@s4/runtime';
 import { useBinding, type NodeProps } from '@s4/runtime/host';
 import { useT, webLink } from '../../../../native/src/registry.tsx';

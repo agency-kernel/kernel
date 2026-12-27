@@ -5,7 +5,8 @@
 // `onLayout`. Same props as the web block (schema/src/blocks/table.ts); CSV export is a download, which the phone app
 // does not offer: the prop is accepted and draws nothing here.
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Pressable, TextInput, View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { TextInput } from '../../text.tsx';
 import type { DocAction } from '@s4/schema';
 import {  activeFilters, tableFilter, tableFilterControl, blankValue, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, columnFor, columnValue, evalArgs, fieldOf, formatValue, goToPage, countText, interpolate, pageCount, pageItems, podiumOf, rankField, ranks, LAYOUT, stateKey, type EntityMeta, type Row, relabelMeta  } from '@s4/runtime';
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';

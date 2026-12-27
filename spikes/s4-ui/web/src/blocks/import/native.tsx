@@ -1,7 +1,8 @@
 // `import@1` on native: the same flow with the CSV pasted into a text box (no file picker in this build): check what
 // was read, preview it, import (one bulk create job), then the result of each row.
 import { useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { Text, TextInput } from '../../../../native/src/text.tsx';
 import { countText, interpolate } from '@s4/runtime';
 import { useHoldPopups, type NodeProps } from '@s4/runtime/host';
 import { useT } from '../../../../native/src/registry.tsx';

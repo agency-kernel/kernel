@@ -1,7 +1,8 @@
 // `order@1` on native: the same ordered list, phone-first. No drag: each row has "move up" and "move down" buttons
 // when the reader may reorder (the same moves and writes as the web handles). The highlighted row is marked.
 import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { Text } from '../../../../native/src/text.tsx';
 import type { NodeProps } from '@s4/runtime/host';
 import { useT } from '../../../../native/src/registry.tsx';
 import { useOrder } from './hooks.ts';

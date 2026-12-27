@@ -1,7 +1,8 @@
 // Native registry: React Native components for the same primitives and blocks, same prop contracts.
 // Roles and names are set explicitly so the accessibility tree matches the web renderer's.
 import { Component, createContext, useContext, useState, type ComponentType, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ViewStyle } from 'react-native';
+import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, View, type ViewStyle } from 'react-native';
+import { familyFor, Text, TextInput, type Theme, ThemeCtx } from './text.tsx';
 import type { DocAction, DocNode } from '@s4/schema';
 import { blankValue, bothTimes, reportCrash, sectionCount, activePreset, cardBadgeFormat, celBool, columnValue, fieldLabel, fieldOf, formatOf, formatValue, getPath, interpolate, LAYOUT, minutesInput, minutesOf, minutesText, pillTone, presetState, toneOf, toneValue, type FormatOptions, type Row } from '@s4/runtime';
 import { bindingResult, drawerWording, toHash, useBinding, useHoldPopups, WordedBy, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
@@ -29,8 +30,7 @@ import { initialView } from '../../web/src/calendar-views.ts';
 import { RECORDS_BLOCKS, RECORDS_ONLY_BLOCKS } from './blocks/index.ts';
 import { NativeMedia } from '../../web/src/blocks/media/native.tsx';
 
-export type Theme = Record<string, string>;
-export const ThemeCtx = createContext<Theme>({});
+export { ThemeCtx, type Theme };
 const px = (v: string | undefined, d: number) => (v ? parseFloat(v) : d);
 /** Touch build: targets never below 44 pt whatever the density (ADR 012 point 5). */
 export function useT() {
@@ -45,9 +45,9 @@ export function useT() {
     font: Math.max(px(t['font.size.body'], 16), px(t['font.min.touch'], 16)),
     small: px(t['font.size.small'], 14),
     title: px(t['font.size.title'], 22),
-    family: t['font.family.body'],
+    family: familyFor(t['font.family.body']),
     /** A display figure's family (G-THEME-8): `tile.value.family`, which defaults to `font.family.accent`. */
-    figure: t['tile.value.family'] ?? t['font.family.body'],
+    figure: familyFor(t['tile.value.family'] ?? t['font.family.body']),
     radius: px(t['radius.card'], 8),
   };
 }

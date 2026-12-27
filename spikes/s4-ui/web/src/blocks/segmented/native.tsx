@@ -1,5 +1,6 @@
 // The segmented widget on native: a radio group of pressables in one wrapping row; same logic as the web widget.
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { Text } from '../../../../native/src/text.tsx';
 import { useT } from '../../../../native/src/registry.tsx';
 import { choose, type SegOption } from './logic.ts';
 

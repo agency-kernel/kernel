@@ -37,8 +37,9 @@ defaults: { scheme: auto, density: comfortable }   # light or dark, and the dens
 
 The look mixes its frame, soft fills, text on colour and dark mode from `brand.color` when the theme is built
 (`compiler/src/look.ts`), and moves a mix until it is readable: a pale colour is drawn darker, never refused. The phone app
-draws these names in the device's font: it ships no font file yet. A new look
-is a new entry under `looks` and a name in `Look` (`schema/src/theme.ts`).
+ships the Modern font too (`native/assets/fonts`, Open Font License, one file per weight). On a device an agency's own
+`brand.font` has no file in the app, so the look's font is drawn instead. A new look is a new entry under `looks`, a name
+in `Look` (`schema/src/theme.ts`), and its font in `native/app.json`.
 
 ## Which block for what
 

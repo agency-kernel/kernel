@@ -1,7 +1,8 @@
 // `media-card@1` on native: the same cards in one column. An image shows with its caption as accessibility label; a
 // video shows a play button that opens its address (no inline player in the harness); a refused address shows none.
 // Pack assets (`asset:`) are not loaded on native: a device has no base to resolve them against, so they show the note.
-import { Image, Linking, Pressable, Text, View } from 'react-native';
+import { Image, Linking, Pressable, View } from 'react-native';
+import { Text } from '../../../../native/src/text.tsx';
 import type { NodeProps } from '@s4/runtime/host';
 import { useT } from '../../../../native/src/registry.tsx';
 import { useCards } from './hooks.ts';

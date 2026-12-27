@@ -4,7 +4,8 @@
 // email rule); and the ref-picker, which searches the reference's target through the picker query. No DOM: a date is
 // typed as `YYYY-MM-DD` (no platform date picker yet), as the native filter panel does.
 import { useEffect, useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { Text, TextInput } from '../../text.tsx';
 import { SEGMENTED_WIDGET } from '@s4/schema';
 import { decimalInput, describedIds, fieldHelp, decimalInputText, decimalOf, decimalScale, interpolate, isZoneField, type EntityMeta, type FieldMeta, type Row } from '@s4/runtime';
 import type { RenderCtx } from '@s4/runtime/host';

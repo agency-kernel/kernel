@@ -6,7 +6,19 @@
     "orientation": "default",
     "scheme": "s4agency",
     "platforms": ["ios", "android", "web"],
-    "plugins": ["expo-router"],
+    "plugins": [
+      "expo-router",
+      ["expo-font", {
+        "ios": { "fonts": ["./assets/fonts/SchibstedGrotesk_400Regular.ttf", "./assets/fonts/SchibstedGrotesk_500Medium.ttf", "./assets/fonts/SchibstedGrotesk_600SemiBold.ttf", "./assets/fonts/SchibstedGrotesk_700Bold.ttf", "./assets/fonts/SchibstedGrotesk_800ExtraBold.ttf"] },
+        "android": { "fonts": [{ "fontFamily": "Schibsted Grotesk", "fontDefinitions": [
+          { "path": "./assets/fonts/SchibstedGrotesk_400Regular.ttf", "weight": 400 },
+          { "path": "./assets/fonts/SchibstedGrotesk_500Medium.ttf", "weight": 500 },
+          { "path": "./assets/fonts/SchibstedGrotesk_600SemiBold.ttf", "weight": 600 },
+          { "path": "./assets/fonts/SchibstedGrotesk_700Bold.ttf", "weight": 700 },
+          { "path": "./assets/fonts/SchibstedGrotesk_800ExtraBold.ttf", "weight": 800 }
+        ] }] }
+      }]
+    ],
     "web": { "bundler": "metro", "output": "single" },
     "experiments": { "baseUrl": "/app/native" }
   }
