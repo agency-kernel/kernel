@@ -34,14 +34,14 @@ mutations:
     fails_with: "RELATIONSHIP: an unknown quality accepted"
     needs: [db]
 
-  # Backdating past 60 days accepted.
+  # Backdating past 365 days accepted.
   - id: site-education-backdating-max
     rule: site-education-1
     file: packs/tutoring/blueprints/site_profile.yaml
-    search: "label: field.site_profile.backdating_days, rules: { min: 0, max: 60 }"
-    replace: "label: field.site_profile.backdating_days, rules: { min: 0, max: 61 }"
+    search: "label: field.site_profile.backdating_days, rules: { min: 0, max: 365 }"
+    replace: "label: field.site_profile.backdating_days, rules: { min: 0, max: 366 }"
     run: cargo test -p server --all-features --test sites school_details_keep_their_bounds_and_filter
-    fails_with: "BACKDATING: over 60 days accepted"
+    fails_with: "BACKDATING: over 365 days accepted"
     needs: [db]
 
   # An involvement level above 5 accepted.

@@ -132,6 +132,10 @@ that compares a label, so a rename breaks it; typed code in the console; and an 
    - **A pack's field names a list by its code**, since ids differ per agency: a value carries its list's code, copied
      when it is created (`fill`), so `ref_where: { list_code: pair_end }` or a `depends` on `list_code` is enough.
      An agency without that list is offered nothing, and the field stays empty.
+   - **Two live values of a list never share a label** (`option_value.label_taken`): nobody could tell them apart. A
+     retired value leaves its label free, and comes back only while it still is.
+     The text is compared as typed, and two writes at the same moment may both pass: the key of a value is its code,
+     which the database keeps unique. Either of two such values can be renamed or retired.
    - **A closed field that becomes an agency's list keeps its old field.** The choice is a new reference beside it; a
      rule or a command that needs an answer takes either, and a write that gives the choice empties the old one where one
      command writes both. Records from before keep their value and its label; nothing is rewritten.

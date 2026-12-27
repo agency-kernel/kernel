@@ -1032,7 +1032,8 @@ async fn school_details_keep_their_bounds_and_filter() {
         "target_volunteers": 1000,
         "target_pupils": 0,
         "target_service_volunteers": 12,
-        "backdating_days": 60,
+        "backdating_days": 365,
+        "calendar_type": "ab",
         "renewal_next_year": true,
         "homework_scheme": false,
         "boarding": true,
@@ -1102,14 +1103,19 @@ async fn school_details_keep_their_bounds_and_filter() {
             "TARGET: over 1000 service volunteers accepted",
         ),
         (
-            json!({ "backdating_days": 61 }),
+            json!({ "backdating_days": 366 }),
             "field.too_large",
-            "BACKDATING: over 60 days accepted",
+            "BACKDATING: over 365 days accepted",
         ),
         (
             json!({ "backdating_days": -1 }),
             "field.too_small",
             "BACKDATING: negative days accepted",
+        ),
+        (
+            json!({ "calendar_type": "monthly" }),
+            "field.not_an_option",
+            "CALENDAR: an unknown calendar accepted",
         ),
         (
             json!({ "involvement_level": 0 }),

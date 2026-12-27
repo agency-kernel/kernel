@@ -873,6 +873,7 @@ reason.media_item.url: "Cette adresse pointe vers la machine de la personne qui 
 reason.org_unit.parent_required: "Une nouvelle unité se place sous une unité parente"
 reason.site_profile.website: "Utilisez une adresse https pour le site web"
 reason.site_profile.agreement_dates: "La convention ne peut pas finir avant d'être signée"
+reason.option_value.label_taken: "Cette liste a déjà une valeur avec ce libellé"
 reason.availability.owner_missing: "Une plage appartient à une personne ou à un programme : indiquez-en un"
 reason.availability.hours_invalid: "La plage doit se terminer après son début, le même jour"
 reason.availability.dates_invalid: "Le dernier jour ne peut pas précéder le premier"

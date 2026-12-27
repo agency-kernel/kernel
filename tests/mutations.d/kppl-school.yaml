@@ -1,0 +1,93 @@
+# Mutation checks of lane K-PPL: contact functions and the value sets of a school (k-school-core). Format and rules:
+# tests/mutations.d/README.md.
+format: mutations/1
+mutations:
+  - id: kppl-school-function-list
+    rule: S64
+    file: packs/tutoring/blueprints/site_contact.yaml
+    search: "ref_where: { list_code: contact_function }"
+    replace: "ref_where: { status: active }"
+    run: cargo test -p server --all-features --test option_fields a_contact_takes
+    fails_with: "FUNCTION: a value of another list accepted"
+    needs: [db]
+
+  - id: kppl-school-function-live
+    rule: S64
+    file: packs/tutoring/blueprints/site_contact.yaml
+    search: "source: { live: [active], other: job_title,"
+    replace: "source: { other: job_title,"
+    run: cargo test -p server --all-features --test option_fields a_contact_takes
+    fails_with: "FUNCTION: a retired value accepted"
+    needs: [db]
+
+  - id: kppl-school-function-one
+    rule: S64
+    file: packs/tutoring/blueprints/site_contact.yaml
+    search: "live: [active], other: job_title,"
+    replace: "live: [active],"
+    run: cargo test -p server --all-features --test option_fields a_contact_takes
+    fails_with: "FUNCTION: a choice and words accepted together"
+    needs: [db]
+
+  - id: kppl-school-function-count
+    rule: S64
+    file: packs/tutoring/blueprints/option_value.yaml
+    search: "entity: site_contact, by: function_id, label"
+    replace: "entity: site_contact, by: function_id, distinct: { of: org_unit_id }, label"
+    run: cargo test -p server --all-features --test option_fields a_contact_takes
+    fails_with: "how many contacts have each function"
+    needs: [db]
+
+  - id: kppl-school-label-new
+    rule: S64
+    file: packs/tutoring/blueprints/option_value.yaml
+    search: "|| v.status == 'archived')"
+    replace: "|| v.status == 'archived' || v.code == 'head')"
+    run: cargo test -p server --all-features --test option_fields a_list_has
+    fails_with: "LABEL: a second HEAD accepted"
+    needs: [db]
+
+  - id: kppl-school-label-back
+    rule: S64
+    file: packs/tutoring/blueprints/option_value.yaml
+    search: "on_set: [label, status] }"
+    replace: "on_set: [label] }"
+    run: cargo test -p server --all-features --test option_fields a_list_has
+    fails_with: "LABEL: a retired HEAD comes back"
+    needs: [db]
+
+  - id: kppl-school-network-list
+    rule: S64
+    file: packs/tutoring/blueprints/site_profile.yaml
+    search: "ref_where: { list_code: priority_network }"
+    replace: "ref_where: { status: active }"
+    run: cargo test -p server --all-features --test option_fields a_school_takes_its_network
+    fails_with: "priority_network_id takes public of another list"
+    needs: [db]
+
+  - id: kppl-school-sector-list
+    rule: S64
+    file: packs/tutoring/blueprints/site_profile.yaml
+    search: "ref_where: { list_code: school_sector }"
+    replace: "ref_where: { status: active }"
+    run: cargo test -p server --all-features --test option_fields a_school_takes_its_network
+    fails_with: "sector_id takes rep of another list"
+    needs: [db]
+
+  - id: kppl-school-label-rename
+    rule: S64
+    file: packs/tutoring/blueprints/option_value.yaml
+    search: "on_set: [label, status] }"
+    replace: "on_set: [list_id, status] }"
+    run: cargo test -p server --all-features --test option_fields a_list_has
+    fails_with: "LABEL: renamed to a taken one"
+    needs: [db]
+
+  - id: kppl-school-label-retire
+    rule: S64
+    file: packs/tutoring/blueprints/option_value.yaml
+    search: "record.status == 'archived' || related"
+    replace: "related"
+    run: cargo test -p server --all-features --test option_fields a_list_has
+    fails_with: "rep: "
+    needs: [db]

@@ -92,6 +92,9 @@ async fn world() -> Option<W> {
         ("cancel_in_person", ["room", "snow"]),
         ("pair_end", ["moved", "goal_met"]),
         ("site_relationship", ["close", "distant"]),
+        ("contact_function", ["head", "deputy"]),
+        ("priority_network", ["rep", "rep_plus"]),
+        ("school_sector", ["public", "private"]),
     ] {
         // Through the kernel: the edge limits how many one person writes in a second.
         let text = |s: &str| Value::Text(s.into());
@@ -561,6 +564,156 @@ async fn a_school_takes_a_relationship_of_the_agency() {
         (&json!("close"), &json!("good")),
         "{r}"
     );
+}
+
+/// A site contact's function comes from the agency's list, or is told in words, never both; who keeps the list sees how
+/// many contacts have each, and two live values never share a label (k-school-core).
+#[tokio::test]
+async fn a_contact_takes_a_function_of_the_agency() {
+    let Some(w) = world().await else { return };
+    let contact = |name: &str, more: J| {
+        let mut body = json!({ "org_unit_id": w.site, "name": name });
+        for (k, v) in more.as_object().unwrap() {
+            body[k] = v.clone();
+        }
+        body
+    };
+    let list = "/v1/records/site_contact";
+    w.retire("deputy").await;
+    for (more, want, wall) in [
+        (
+            json!({ "function_id": w.value["moved"] }),
+            "field.ref_not_found",
+            "FUNCTION: a value of another list accepted",
+        ),
+        (
+            json!({ "function_id": w.value["deputy"] }),
+            "field.ref_not_found",
+            "FUNCTION: a retired value accepted",
+        ),
+        (
+            json!({ "function_id": w.value["head"], "job_title": "Nurse" }),
+            "field.other_with_choice",
+            "FUNCTION: a choice and words accepted together",
+        ),
+    ] {
+        let body = contact("Ada Fall", more);
+        let (_, j) = w.call("POST", list, "manager", Some(body)).await;
+        assert_eq!(j["code"], want, "{wall}: {j}");
+    }
+    let head = json!({ "function_id": w.value["head"] });
+    let id = w
+        .create("manager", "site_contact", contact("Ada Fall", head.clone()))
+        .await;
+    w.create("manager", "site_contact", contact("Bo Lind", head))
+        .await;
+    let words = json!({ "job_title": "Nurse" });
+    w.create("manager", "site_contact", contact("Cy Moe", words))
+        .await;
+    let (_, r) = w
+        .call("GET", &format!("{list}/{id}"), "manager", None)
+        .await;
+    assert_eq!(
+        (&r["function_label"], &r["function_code"]),
+        (&json!("HEAD"), &json!("head")),
+        "{r}"
+    );
+    let q = format!("{list}?{}", fq("function_id", &w.value["head"]));
+    let (_, j) = w.call("GET", &q, "manager", None).await;
+    assert_eq!(j["items"].as_array().map(Vec::len), Some(2), "{j}");
+    let q = format!(
+        "/v1/records/option_value?{}&sort=-contact_count",
+        fq("list_code", "contact_function")
+    );
+    let counts = |j: &J| -> Vec<(String, i64)> {
+        (j["items"].as_array().unwrap().iter())
+            .map(|v| {
+                let n = v["contact_count"].as_i64().unwrap();
+                (v["code"].as_str().unwrap().to_string(), n)
+            })
+            .collect()
+    };
+    let (_, j) = w.call("GET", &q, "manager", None).await;
+    let want = vec![("head".to_string(), 2), ("deputy".to_string(), 0)];
+    assert_eq!(counts(&j), want, "how many contacts have each function");
+    let (_, j) = w.call("GET", &q, "tutor", None).await;
+    let mut none = counts(&j);
+    none.sort();
+    let want = [("deputy".to_string(), 0), ("head".to_string(), 0)];
+    assert_eq!(none, want, "a tutor counts contacts they cannot read");
+}
+
+/// Two values of one list never share a label; a retired one leaves its label free, and another list has its own.
+#[tokio::test]
+async fn a_list_has_each_label_once() {
+    let Some(w) = world().await else { return };
+    let values = "/v1/records/option_value";
+    let (_, head) = w
+        .call(
+            "GET",
+            &format!("{values}/{}", w.value["head"]),
+            "manager",
+            None,
+        )
+        .await;
+    let new = |code: &str, label: &str| json!({ "list_id": head["list_id"], "code": code, "label": label });
+    let (st, j) = w
+        .call("POST", values, "manager", Some(new("head_2", "HEAD")))
+        .await;
+    let want = (409, &json!("option_value.label_taken"));
+    assert_eq!((st, &j["code"]), want, "LABEL: a second HEAD accepted");
+    w.create("manager", "option_value", new("moved_2", "MOVED"))
+        .await;
+    let rename = json!({ "label": "HEAD", "version": 1 });
+    let path = format!("{values}/{}", w.value["deputy"]);
+    let (st, j) = w.call("PATCH", &path, "manager", Some(rename)).await;
+    assert_eq!((st, &j["code"]), want, "LABEL: renamed to a taken one");
+    w.retire("head").await;
+    w.create("manager", "option_value", new("head_3", "HEAD"))
+        .await;
+    let path = format!("/v1/commands/option_values/{}/reactivate", w.value["head"]);
+    let none = Some(json!({ "inputs": {} }));
+    let (st, j) = w.call("POST", &path, "manager", none).await;
+    assert_eq!((st, &j["code"]), want, "LABEL: a retired HEAD comes back");
+    // Two from before the rule: one is retired.
+    w.db.exec("UPDATE option_values SET label = 'TWIN' WHERE code IN ('rep', 'rep_plus')")
+        .await;
+    w.retire("rep").await;
+}
+
+/// A school's priority network and sector are the agency's own lists, each its own, and filter the schools.
+#[tokio::test]
+async fn a_school_takes_its_network_and_sector_from_the_agency() {
+    let Some(w) = world().await else { return };
+    let body = json!({ "org_unit_id": w.site });
+    let id = w.create("manager", "site_profile", body).await;
+    let path = format!("/v1/records/site_profile/{id}");
+    for (field, code) in [("priority_network_id", "public"), ("sector_id", "rep")] {
+        let body = json!({ field: w.value[code], "version": 1 });
+        let (_, j) = w.call("PATCH", &path, "manager", Some(body)).await;
+        let want = "field.ref_not_found";
+        assert_eq!(j["code"], want, "{field} takes {code} of another list");
+    }
+    let body = json!({ "priority_network_id": w.value["rep_plus"], "sector_id": w.value["private"], "version": 1 });
+    let (st, j) = w.call("PATCH", &path, "manager", Some(body)).await;
+    assert_eq!(st, 200, "{j}");
+    let (_, r) = w.call("GET", &path, "manager", None).await;
+    assert_eq!(
+        (&r["priority_network_code"], &r["sector_label"]),
+        (&json!("rep_plus"), &json!("PRIVATE")),
+        "{r}"
+    );
+    for (field, code, n) in [
+        ("priority_network_id", "rep_plus", 1),
+        ("priority_network_id", "rep", 0),
+        ("sector_id", "private", 1),
+        ("sector_id", "public", 0),
+    ] {
+        let q = format!("/v1/records/site_profile?{}", fq(field, &w.value[code]));
+        let (_, j) = w.call("GET", &q, "manager", None).await;
+        let got = j["items"].as_array().map(Vec::len);
+        assert_eq!(got, Some(n), "{field} {code}: {j}");
+    }
 }
 
 /// Why a session is cancelled comes from the list of its mode and stays on the session; one that asks for a
