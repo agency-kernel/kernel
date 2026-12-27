@@ -7,7 +7,9 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use kernel_api::targets::{Dimension, Targets};
-use kernel_api::{ActorId, ConfigKey, PortError, RequestCtx, Settings, TenantId};
+use kernel_api::{
+    ActorId, ConfigKey, PortError, Record, Records, RequestCtx, Settings, TenantId, Value,
+};
 use manifest::Manifest;
 use serde_json::{Value as J, json};
 use uuid::Uuid;
@@ -20,6 +22,8 @@ use crate::{FixedClock, Kernel};
 const REG: &str = "packs/core/config-registry.yaml";
 /// The key the tests' groups set: it takes every dimension a group may name.
 const KEY: &str = "booking.default_places";
+/// A safety key (`lower`) that takes groups too; its platform value is 8.
+const LATE: &str = "occurrence.late_alert_minutes";
 
 struct World {
     db: TestDb,
@@ -34,6 +38,41 @@ struct World {
     b: Uuid,
     c: Uuid,
     x: Uuid,
+}
+
+/// The groups' key, and the safety key: fewer late minutes is stricter.
+fn world_pack() -> &'static Manifest {
+    world_pack_and(&[])
+}
+
+/// The world's pack with `more` edits on top.
+fn world_pack_and(more: &[(&str, &str, &str)]) -> &'static Manifest {
+    let targets = "    targets: [mode, programme, audience, org_unit]\n";
+    let late =
+        format!("    label: config.occurrence.late_alert_minutes\n{targets}    safety: lower\n");
+    let places = format!("    label: config.booking.default_places\n{targets}");
+    let mut edits: Vec<(&str, &str, &str)> = vec![
+        (REG, "    label: config.booking.default_places\n", &places),
+        (
+            REG,
+            "    label: config.occurrence.late_alert_minutes\n",
+            &late,
+        ),
+        // A unit-level safety key that is no ceiling, read at its highest (rev5 #219).
+        (
+            REG,
+            "    scopes: [platform, pack, tenant]\n    consumers: [mod-occurrences]\n    label: config.occurrence.join_window_minutes\n",
+            "    scopes: [platform, pack, tenant, org_unit]\n    consumers: [mod-occurrences]\n    label: config.occurrence.join_window_minutes\n    safety: higher\n",
+        ),
+        // A unit-level key can be a safety key too.
+        (
+            REG,
+            "    label: config.series.retro_edit_days\n",
+            "    label: config.series.retro_edit_days\n    safety: lower\n",
+        ),
+    ];
+    edits.extend_from_slice(more);
+    pack_with(&edits)
 }
 
 async fn world() -> Option<World> {
@@ -61,11 +100,12 @@ async fn world() -> Option<World> {
         .await;
     let tutor = ActorId(Uuid::new_v4());
     db.bootstrap_member(tenant, tutor, a, "tutor", &[]).await;
-    let m = world_pack();
     // Two sites per group at most, so the cap is reached without a big tree.
     let k = Arc::new(
-        db.kernel_on(Arc::new(FixedClock(0)), m)
+        db.kernel_on(Arc::new(FixedClock(0)), world_pack())
             .with_platform_setting("config.group_units_max", json!(2))
+            .unwrap()
+            .with_platform_setting(LATE, json!(8))
             .unwrap(),
     );
     Some(World {
@@ -80,15 +120,6 @@ async fn world() -> Option<World> {
         c,
         x,
     })
-}
-
-/// The pack of the world: the key takes every dimension a group may name.
-fn world_pack() -> &'static Manifest {
-    pack_with(&[(
-        REG,
-        "    label: config.booking.default_places\n",
-        "    label: config.booking.default_places\n    targets: [mode, programme, audience, org_unit]\n",
-    )])
 }
 
 fn changes(c: &[(&str, Option<J>)]) -> BTreeMap<String, Option<J>> {
@@ -680,6 +711,108 @@ async fn groups_a_unit_move_makes_overlap_fail_closed_at_read_and_publish() {
     w.db.drop_db().await;
 }
 
+/// A safety key reads the strictest of every value that applies, whatever the precedence: groups that hold (even two
+/// that disagree), the agency's, the pack's (5 here) and the platform's. No agency, group or unit value may be weaker than the
+/// platform's, and a platform made stricter later holds the stored values to it.
+#[tokio::test]
+async fn a_safety_key_reads_the_strictest_value_and_none_is_weaker_than_the_platform() {
+    let Some(w) = world().await else { return };
+    let weaker = |_: i64| Some(vec!["config.weaker_than_platform".to_string()]);
+    let late_value = format!("group:any:{LATE}");
+    let any = group("Remote", json!({ "mode": ["remote"] }));
+    assert_eq!(
+        w.try_refused(&w.admin, &[(LATE, Some(json!(10)))]).await,
+        weaker(8),
+        "AN AGENCY VALUE WEAKER THAN THE PLATFORM WAS TAKEN"
+    );
+    assert_eq!(
+        w.try_refused(
+            &w.admin,
+            &[("group:any", any.clone()), (&late_value, Some(json!(9)))]
+        )
+        .await,
+        weaker(8),
+        "A GROUP VALUE WEAKER THAN THE PLATFORM WAS TAKEN"
+    );
+    // The unit-level key's platform value is its default, 7.
+    let retro = "series.retro_edit_days";
+    match w
+        .k
+        .set_org_unit_setting(&w.admin, retro, w.a, json!(12))
+        .await
+    {
+        Err(PortError::Invalid(r)) => {
+            assert_eq!(r.code, "config.weaker_than_platform");
+            assert_eq!(r.params.get("limit"), Some(&json!(7)));
+        }
+        other => panic!("A UNIT VALUE WEAKER THAN THE PLATFORM WAS TAKEN: {other:?}"),
+    }
+    // Two groups that both hold and disagree: no ambiguity for a safety key, the strictest is read.
+    let both = &[
+        (LATE, Some(json!(4))),
+        ("group:any", any),
+        (&late_value, Some(json!(3))),
+        (
+            "group:leads",
+            group("Coordinators", json!({ "audience": ["coordinator"] })),
+        ),
+        (&format!("group:leads:{LATE}"), Some(json!(2))),
+    ];
+    assert_eq!(
+        w.try_refused(&w.admin, both).await,
+        None,
+        "TWO SAFETY GROUPS THAT DISAGREE WERE REFUSED"
+    );
+    w.publish(&w.admin, both).await;
+    let late = |ctx: RequestCtx, mode: &'static str| {
+        let k = w.k.clone();
+        let unit = w.a.to_string();
+        async move {
+            let t = Targets {
+                mode: Some(mode.into()),
+                org_unit: Some(unit),
+                absent: [Dimension::Programme].into(),
+                ..Default::default()
+            };
+            k.setting_for(&ctx, ConfigKey(LATE), &t)
+                .await
+                .unwrap_or_else(|e| panic!("A SAFETY READ FAILED: {e:?}"))
+        }
+    };
+    assert_eq!(
+        late(w.admin, "remote").await,
+        json!(2),
+        "THE STRICTEST VALUE WAS NOT READ"
+    );
+    assert_eq!(late(w.tutor, "remote").await, json!(3));
+    assert_eq!(
+        late(w.tutor, "in_person").await,
+        json!(4),
+        "the agency's 4 is stricter than the pack's 5 and the platform's 8"
+    );
+    // The host makes the platform stricter: every stored value is held to it at read.
+    let stricter = Arc::new(
+        w.db.kernel_on(Arc::new(FixedClock(0)), world_pack())
+            .with_platform_setting(LATE, json!(3))
+            .unwrap(),
+    );
+    let t = Targets {
+        mode: Some("in_person".into()),
+        org_unit: Some(w.a.to_string()),
+        absent: [Dimension::Programme].into(),
+        ..Default::default()
+    };
+    assert_eq!(
+        stricter
+            .setting_for(&w.tutor, ConfigKey(LATE), &t)
+            .await
+            .unwrap(),
+        json!(3),
+        "A STORED VALUE WEAKER THAN THE PLATFORM WAS READ"
+    );
+    w.db.drop_db().await;
+}
+
 /// rev6 #208: a role group holds only for whoever holds every role it lists, a programme group only for its
 /// programme; two groups that hold and agree are read; a group's value is held to a platform ceiling lowered later.
 #[tokio::test]
@@ -752,6 +885,247 @@ async fn a_group_holds_by_every_role_and_its_programme_and_stays_under_the_ceili
             .unwrap(),
         json!(5),
         "A GROUP WENT ABOVE THE PLATFORM CEILING"
+    );
+    w.db.drop_db().await;
+}
+
+/// rev5 #219: every kernel reader of a safety key takes the strictest rule. The late alert's timer reads the key
+/// without a record's targets, so every value that could apply counts (fail closed): a group stricter than the
+/// agency wins, one weaker than it never does, and a platform made stricter later holds both.
+#[tokio::test]
+async fn the_late_alert_timer_reads_a_safety_key_at_its_strictest() {
+    let Some(w) = world().await else { return };
+    w.publish(
+        &w.admin,
+        &[
+            (LATE, Some(json!(4))),
+            (
+                "group:distance",
+                group("Distance", json!({ "mode": ["remote"] })),
+            ),
+            (&format!("group:distance:{LATE}"), Some(json!(2))),
+        ],
+    )
+    .await;
+    let late_at = |k: Arc<Kernel>| {
+        let (w, start) = (
+            &w,
+            chrono::DateTime::parse_from_rfc3339("2026-12-01T13:00:00Z")
+                .unwrap()
+                .to_utc(),
+        );
+        async move {
+            let fields = Record::from([
+                ("site_id".to_string(), Value::Uuid(w.a)),
+                ("provider_id".to_string(), Value::Uuid(Uuid::new_v4())),
+                ("beneficiary_id".to_string(), Value::Uuid(Uuid::new_v4())),
+                ("title".to_string(), Value::Text("Maths".into())),
+                ("starts_at".to_string(), Value::Time(start)),
+                (
+                    "ends_at".to_string(),
+                    Value::Time(start + chrono::TimeDelta::hours(1)),
+                ),
+            ]);
+            let rec = k.create(&w.admin, "occurrences", fields).await.unwrap();
+            let Value::Uuid(id) = rec["id"] else {
+                panic!("{rec:?}")
+            };
+            let job =
+                w.db.jobs(w.admin.tenant)
+                    .await
+                    .into_iter()
+                    .find(|j| j.record == Some(id) && j.flow == "occurrence.timer.provider_late")
+                    .expect("the late alert is planned");
+            (job.next_at - start).num_minutes()
+        }
+    };
+    // A platform made stricter than every stored value: the timer is held to it.
+    let stricter = Arc::new(
+        w.db.kernel_on(Arc::new(FixedClock(0)), world_pack())
+            .with_platform_setting(LATE, json!(1))
+            .unwrap(),
+    );
+    assert_eq!(
+        late_at(stricter).await,
+        1,
+        "THE LATE ALERT TIMER SKIPPED THE SAFETY RULE"
+    );
+    // The group stricter than the agency, whichever record the alert is for.
+    assert_eq!(
+        late_at(w.k.clone()).await,
+        2,
+        "THE LATE ALERT TIMER SKIPPED A GROUP"
+    );
+    w.db.drop_db().await;
+}
+
+/// rev5 #219: a safety read where a group holds keeps the agency value when it is the stricter: a group weaker than
+/// the agency (6 over 4, `lower`) is never the answer.
+#[tokio::test]
+async fn a_group_weaker_than_the_agency_is_not_read_for_a_safety_key() {
+    let Some(w) = world().await else { return };
+    w.publish(
+        &w.admin,
+        &[
+            (LATE, Some(json!(4))),
+            (
+                "group:distance",
+                group("Distance", json!({ "mode": ["remote"] })),
+            ),
+            (&format!("group:distance:{LATE}"), Some(json!(6))),
+        ],
+    )
+    .await;
+    let t = Targets {
+        mode: Some("remote".into()),
+        org_unit: Some(w.a.to_string()),
+        absent: [Dimension::Programme].into(),
+        ..Targets::default()
+    };
+    assert_eq!(
+        w.k.setting_for(&w.admin, ConfigKey(LATE), &t).await,
+        Ok(json!(4)),
+        "A SAFETY READ DROPPED THE AGENCY VALUE FOR A WEAKER GROUP"
+    );
+    w.db.drop_db().await;
+}
+
+/// rev5 #219: a unit-level safety key is read at the strictest of the unit's value, the agency's and the platform's,
+/// not at the nearest unit's; a platform made stricter later holds the unit value too. `higher` here, no ceiling.
+#[tokio::test]
+async fn a_unit_level_safety_key_reads_the_strictest_not_the_nearest() {
+    let Some(w) = world().await else { return };
+    const JOIN: &str = "occurrence.join_window_minutes";
+    w.k.set_org_unit_setting(&w.admin, JOIN, w.a, json!(10))
+        .await
+        .unwrap();
+    w.k.set_tenant_setting(&w.admin, JOIN, json!(20))
+        .await
+        .unwrap();
+    assert_eq!(
+        w.k.setting_at(&w.admin, ConfigKey(JOIN), w.a).await,
+        Ok(json!(20)),
+        "A UNIT-LEVEL SAFETY READ TOOK THE NEAREST VALUE"
+    );
+    let stricter = Arc::new(
+        w.db.kernel_on(Arc::new(FixedClock(0)), world_pack())
+            .with_platform_setting(JOIN, json!(30))
+            .unwrap(),
+    );
+    assert_eq!(
+        stricter.setting_at(&w.admin, ConfigKey(JOIN), w.a).await,
+        Ok(json!(30)),
+        "A UNIT-LEVEL SAFETY READ SKIPPED THE PLATFORM"
+    );
+    w.db.drop_db().await;
+}
+
+/// rev5 #219: the settings document and the explain answer show what a read returns, and offer no bound a save would
+/// refuse. A platform made stricter than the stored agency value: both show the platform's, from the platform.
+#[tokio::test]
+async fn the_settings_document_shows_a_safety_keys_read_and_its_platform_bound() {
+    let Some(w) = world().await else { return };
+    w.publish(&w.admin, &[(LATE, Some(json!(4)))]).await;
+    let stricter = Arc::new(
+        w.db.kernel_on(Arc::new(FixedClock(0)), world_pack())
+            .with_platform_setting(LATE, json!(3))
+            .unwrap(),
+    );
+    let doc = stricter.settings(&w.admin).await.unwrap();
+    let item = doc.items.iter().find(|x| x.key == LATE).unwrap();
+    assert_eq!(
+        (&item.value, item.source),
+        (&json!(3), crate::settings::SettingSource::Platform),
+        "THE SETTINGS DOCUMENT SHOWS A SAFETY KEY'S STORED VALUE, NOT ITS READ"
+    );
+    assert_eq!(
+        item.max,
+        Some(3),
+        "THE SETTINGS DOCUMENT OFFERS A BOUND WEAKER THAN THE PLATFORM"
+    );
+    let explain = stricter.settings_explain(&w.admin).await.unwrap();
+    let x = explain.items.iter().find(|x| x.key == LATE).unwrap();
+    assert_eq!(
+        x.value,
+        json!(3),
+        "THE EXPLAIN ANSWER SHOWS A SAFETY KEY'S STORED VALUE, NOT ITS READ"
+    );
+    w.db.drop_db().await;
+}
+
+/// rev1 #238: the read without a record counts the agency's own value and the pack's targeted values too, not only
+/// the groups': an agency stricter than every group and the platform plans the late alert at its own value, and so
+/// does a targeted pack value stricter than the rest.
+#[tokio::test]
+async fn the_late_alert_timer_counts_the_agency_and_a_targeted_pack_value() {
+    let Some(w) = world().await else { return };
+    let late_at = |k: Arc<Kernel>| {
+        let (w, start) = (
+            &w,
+            chrono::DateTime::parse_from_rfc3339("2026-12-01T13:00:00Z")
+                .unwrap()
+                .to_utc(),
+        );
+        async move {
+            let fields = Record::from([
+                ("site_id".to_string(), Value::Uuid(w.a)),
+                ("provider_id".to_string(), Value::Uuid(Uuid::new_v4())),
+                ("beneficiary_id".to_string(), Value::Uuid(Uuid::new_v4())),
+                ("title".to_string(), Value::Text("Maths".into())),
+                ("starts_at".to_string(), Value::Time(start)),
+                (
+                    "ends_at".to_string(),
+                    Value::Time(start + chrono::TimeDelta::hours(1)),
+                ),
+            ]);
+            let rec = k.create(&w.admin, "occurrences", fields).await.unwrap();
+            let Value::Uuid(id) = rec["id"] else {
+                panic!("{rec:?}")
+            };
+            let job =
+                w.db.jobs(w.admin.tenant)
+                    .await
+                    .into_iter()
+                    .find(|j| j.record == Some(id) && j.flow == "occurrence.timer.provider_late")
+                    .expect("the late alert is planned");
+            (job.next_at - start).num_minutes()
+        }
+    };
+    w.publish(
+        &w.admin,
+        &[
+            (LATE, Some(json!(1))),
+            (
+                "group:distance",
+                group("Distance", json!({ "mode": ["remote"] })),
+            ),
+            (&format!("group:distance:{LATE}"), Some(json!(2))),
+        ],
+    )
+    .await;
+    assert_eq!(
+        late_at(w.k.clone()).await,
+        1,
+        "THE LATE ALERT TIMER SKIPPED THE AGENCY VALUE"
+    );
+    // A targeted pack value (remote sessions) stricter than the agency's 3 and the group's 2.
+    w.publish(&w.admin, &[(LATE, Some(json!(3)))]).await;
+    let targeted = Arc::new(
+        w.db.kernel_on(
+            Arc::new(FixedClock(0)),
+            world_pack_and(&[(
+                "packs/tutoring/config.yaml",
+                "  test_api.roles: [test_admin]\n",
+                "  test_api.roles: [test_admin]\ntargeted:\n  - { key: occurrence.late_alert_minutes, applies_when: { mode: remote }, value: 1 }\n",
+            )]),
+        )
+        .with_platform_setting(LATE, json!(8))
+        .unwrap(),
+    );
+    assert_eq!(
+        late_at(targeted).await,
+        1,
+        "THE LATE ALERT TIMER SKIPPED A TARGETED PACK VALUE"
     );
     w.db.drop_db().await;
 }

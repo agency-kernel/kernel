@@ -10,7 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use kernel_api::{Dir, ListQuery, PortResult, Reason, Record, RequestCtx, TenantId, Value};
-use manifest::{KeyDecl, KeyType, Scope};
+use manifest::{KeyDecl, KeyType, Safety, Scope};
 use uuid::Uuid;
 
 use crate::access::Residual;
@@ -154,6 +154,46 @@ impl Kernel {
         Ok((d.min, max))
     }
 
+    /// The bounds a settings form offers: [`Kernel::tenant_bounds`], and for a safety key no value weaker than the
+    /// platform's, which a save refuses with `config.weaker_than_platform` (rev5 #219). The save checks the plain
+    /// bounds first, so its refusal still names the platform.
+    pub(crate) fn shown_bounds(
+        &self,
+        d: &KeyDecl,
+    ) -> Result<(Option<i64>, Option<i64>), KernelError> {
+        let (mut min, mut max) = self.tenant_bounds(d)?;
+        if let Some(s) = d.safety
+            && d.ty == KeyType::Int
+            && let Some(p) = self.ceiling_of(&d.key)?.as_i64()
+        {
+            match s {
+                Safety::Lower => max = Some(max.map_or(p, |m| m.min(p))),
+                Safety::Higher => min = Some(min.map_or(p, |m| m.max(p))),
+            }
+        }
+        Ok((min, max))
+    }
+
+    /// A value of a safety key weaker than the platform value (or the default, when the platform sets none): no
+    /// agency, group or unit value may relax what the platform holds (ADR 011, 26 Dec).
+    pub(crate) fn weaker_than_platform(
+        &self,
+        d: &KeyDecl,
+        v: &serde_json::Value,
+    ) -> Result<Option<Reason>, KernelError> {
+        let (Some(s), Some(x)) = (d.safety, v.as_i64()) else {
+            return Ok(None);
+        };
+        let Some(limit) = self.ceiling_of(&d.key)?.as_i64() else {
+            return Ok(None);
+        };
+        Ok((s.stricter(x, limit) != x).then(|| {
+            Reason::new("config.weaker_than_platform")
+                .with("key", d.key.as_str())
+                .with("limit", limit)
+        }))
+    }
+
     /// The refusal a tenant value `v` of `key` gets, if any.
     pub(crate) fn tenant_value_refusal(
         &self,
@@ -181,6 +221,9 @@ impl Kernel {
                     .with("min", min)
                     .with("max", max),
             ));
+        }
+        if let Some(r) = self.weaker_than_platform(d, v)? {
+            return Ok(Some(r));
         }
         if !d.accepts(v) {
             let code = match (d.ty, v.as_str()) {
@@ -429,10 +472,6 @@ impl Kernel {
                 stored.insert(k.clone(), v.clone());
             }
         }
-        let cfg = self
-            .config
-            .as_ref()
-            .ok_or_else(|| KernelError::Config("no manifest: settings are off".into()))?;
         // What a change would be allowed: the Cedar `edit` decision and a tenant-wide admin (a site's coordinator
         // holds `edit` but every change of theirs is refused, so their form must not offer Save). A refusal is
         // `false`; a database error stays an error.
@@ -444,16 +483,9 @@ impl Kernel {
             };
         let mut items = vec![];
         for d in keys {
-            let base = self.base_setting(&d.key)?;
-            let (value, source) = match stored.get(&d.key) {
-                Some(v) => (
-                    d.capped(v.clone(), &self.ceiling_of(&d.key)?),
-                    SettingSource::Tenant,
-                ),
-                None if cfg.pack.contains_key(&d.key) => (base.clone(), SettingSource::Pack),
-                None => (base.clone(), SettingSource::Platform),
-            };
-            let (min, max) = self.tenant_bounds(d)?;
+            // What a read returns (rev5 #219): a safety key's strictest level, not the stored value.
+            let (value, source, base) = self.tenant_wide_value(d, stored.get(&d.key))?;
+            let (min, max) = self.shown_bounds(d)?;
             // A secret key's value is never answered (none is tenant-scoped today; the rule holds for any).
             let hide = |v: serde_json::Value| if d.secret { serde_json::Value::Null } else { v };
             items.push(SettingItem {
@@ -477,6 +509,42 @@ impl Kernel {
         }
         let (_, version) = self.settings_version(&s.tx, ctx.tenant, false).await?;
         Ok(SettingsDoc { items, version })
+    }
+
+    /// A tenant key's value outside any context, with its level and its base (what it falls back to without a tenant
+    /// value). A safety key's is its strictest level, the read's own rule, not the precedence winner (ADR 011); on a
+    /// tie the most specific level that sets it. The settings document and the explain answer both show this.
+    pub(crate) fn tenant_wide_value(
+        &self,
+        d: &KeyDecl,
+        stored: Option<&serde_json::Value>,
+    ) -> Result<(serde_json::Value, SettingSource, serde_json::Value), KernelError> {
+        let cfg = self
+            .config
+            .as_ref()
+            .ok_or_else(|| KernelError::Config("no manifest: settings are off".into()))?;
+        let base = self.base_setting(&d.key)?;
+        let platform = self.ceiling_of(&d.key)?;
+        let pack_source = if cfg.pack.contains_key(&d.key) {
+            SettingSource::Pack
+        } else {
+            SettingSource::Platform
+        };
+        let (value, source) = match (d.safety, stored) {
+            (Some(safe), _) => {
+                let mut levels = vec![(platform.clone(), SettingSource::Platform)];
+                levels.push((base.clone(), pack_source));
+                levels.extend(stored.map(|v| (v.clone(), SettingSource::Tenant)));
+                let strictest = levels
+                    .into_iter()
+                    .filter_map(|(v, src)| Some((v.as_i64()?, src)))
+                    .reduce(|a, b| if safe.stricter(a.0, b.0) == b.0 { b } else { a });
+                strictest.map_or((base.clone(), pack_source), |(v, src)| (v.into(), src))
+            }
+            (None, Some(v)) => (d.capped(v.clone(), &platform), SettingSource::Tenant),
+            (None, None) => (base.clone(), pack_source),
+        };
+        Ok((value, source, base))
     }
 
     /// `GET /v1/settings`: the caller must be allowed to view the tenant's settings.

@@ -37,17 +37,19 @@ struct W {
     out: Dispatcher,
 }
 
+fn kernel(db: &TestDb, clock: Arc<testkit::ControlledClock>) -> Kernel {
+    let key = base64::engine::general_purpose::STANDARD.encode([7u8; 32]);
+    db.kernel(clock)
+        .with_manifest(manifest::tutoring())
+        .with_providers(vec![DECLARED, email::simulator::DECLARATION])
+        .unwrap()
+        .with_secrets(Keyring::parse(&format!("k1:{key}")).unwrap())
+}
+
 async fn world() -> Option<W> {
     let db = TestDb::new().await?;
     let clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
-    let key = base64::engine::general_purpose::STANDARD.encode([7u8; 32]);
-    let k = Arc::new(
-        db.kernel(clock.clone())
-            .with_manifest(manifest::tutoring())
-            .with_providers(vec![DECLARED, email::simulator::DECLARATION])
-            .unwrap()
-            .with_secrets(Keyring::parse(&format!("k1:{key}")).unwrap()),
-    );
+    let k = Arc::new(kernel(&db, clock.clone()));
     let sms = Simulator::default();
     let texts = || Box::new(PackTexts(manifest::tutoring()));
     let gate = Gate::new(k.clone(), texts(), vec![Box::new(sms.clone())]);
@@ -196,6 +198,34 @@ async fn a_lost_answer_is_asked_again_and_the_message_is_sent_once() {
     w.out.drain(a.tenant).await.unwrap();
     assert_eq!(w.db.deliveries(a.tenant).await[0].state, "sent");
     assert_eq!(w.sms.messages("key-a").len(), 1);
+}
+
+/// A longer text costs more, so the platform's number holds whatever the agency saved before it was lowered.
+#[tokio::test]
+async fn an_agencys_sms_is_never_longer_than_the_platforms() {
+    let Some(w) = world().await else { return };
+    let a = w.agency(Some("key-a")).await;
+    let longer = json!(300);
+    w.k.set_tenant_setting(&a, "sms.text_max", longer)
+        .await
+        .unwrap();
+    let mut m = conformance::sample(Environment::Production, "k1");
+    m.address = Some("+33639980012".into());
+    m.template = "message.report.write_now".into();
+    m.params["title"] = "x".repeat(100).into();
+    let gate = |k: Arc<Kernel>| {
+        let texts = Box::new(PackTexts(manifest::tutoring()));
+        Gate::new(k, texts, vec![Box::new(w.sms.clone())])
+    };
+    let low = kernel(&w.db, w.clock.clone()).with_platform_setting("sms.text_max", json!(70));
+    let r = gate(Arc::new(low.unwrap())).send(&a, &m).await;
+    let code = r.map_err(|e| e.reason().code);
+    assert_eq!(
+        code.err().as_deref(),
+        Some("sms.text_too_long"),
+        "AN AGENCY RAISED THE LENGTH THE PLATFORM PAYS FOR"
+    );
+    gate(w.k.clone()).send(&a, &m).await.unwrap();
 }
 
 /// Every template of the pack, in each of its variants and languages, reads whole: the variant's own words, and dates

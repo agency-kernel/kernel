@@ -111,6 +111,7 @@ reasons:
   - { code: config.too_many_group_values, status: 422, params: [group, max] }
   - { code: config.ambiguous_group, status: 422, params: [key, groups] }
   - { code: config.target_missing, status: 422, params: [key, dimension] }
+  - { code: config.weaker_than_platform, status: 422, params: [key, limit] }
   - { code: secrets.not_configured, status: 409, params: [] }
   - { code: secrets.unknown_name, status: 422, params: [name] }
   - { code: secrets.not_secret, status: 422, params: [name] }
@@ -418,6 +419,7 @@ reasons:
   - { code: messaging.attempts_exhausted, status: 503, params: [attempts, last] }
   - { code: messaging.quiet_hours, status: 409, params: [until] }
   - { code: messaging.rate_limited, status: 429, params: [until] }
+  - { code: messaging.monthly_limit, status: 409, params: [channel, limit] }
   - { code: messaging.provider_unavailable, status: 503 }
   - { code: messaging.provider_refused, status: 409 }
   - { code: messaging.result_unknown, status: 503 }

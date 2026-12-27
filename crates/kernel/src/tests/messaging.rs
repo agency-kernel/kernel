@@ -1158,6 +1158,307 @@ async fn rate_limit_holds_across_dispatchers() {
     w.done().await;
 }
 
+/// Two dispatchers at the last SMS of the agency's month, to two people: one leaves, the other is refused for good.
+#[tokio::test]
+async fn the_month_of_an_agency_holds_across_dispatchers() {
+    let Some(w) = world(Environment::Production).await else {
+        return;
+    };
+    w.setting("sms.monthly_max", serde_json::json!(1)).await;
+    for phone in ["+15550100", "+15550101"] {
+        let to = Uuid::new_v4();
+        w.phone(to, phone).await;
+        w.enqueue(intent(PROVIDER, to, Uuid::new_v4(), "a"))
+            .await
+            .unwrap();
+    }
+    let k = w.kernel_with(
+        w.clock.clone(),
+        &[("messaging.dispatch_batch", serde_json::json!(1))],
+    );
+    let provider = Arc::new(ProviderStub::new(ChannelMode::Live));
+    provider.delay(std::time::Duration::from_millis(300));
+    let (d1, d2) = (sms_on(&k, &provider), sms_on(&k, &provider));
+    let (a, b) = tokio::join!(d1.drain(w.tenant), d2.drain(w.tenant));
+    let (a, b) = (a.unwrap(), b.unwrap());
+    assert_eq!(
+        provider.calls().len(),
+        1,
+        "PAID PAST THE LIMIT: {a:?} {b:?}"
+    );
+    assert_eq!((a.sent + b.sent, a.refused + b.refused), (1, 1));
+    let rows = w.db.deliveries(w.tenant).await;
+    let held = rows.iter().find(|r| r.state == "refused").unwrap();
+    assert_eq!(held.reason.as_deref(), Some("messaging.monthly_limit"));
+    w.done().await;
+}
+
+/// The platform's number holds whatever the agency saved before it was lowered.
+#[tokio::test]
+async fn an_agencys_month_is_never_above_the_platforms() {
+    let Some(w) = world(Environment::Production).await else {
+        return;
+    };
+    w.setting("sms.monthly_max", serde_json::json!(5)).await;
+    let k = w.kernel_with(
+        w.clock.clone(),
+        &[("sms.monthly_max", serde_json::json!(1))],
+    );
+    for phone in ["+15550100", "+15550101"] {
+        let to = Uuid::new_v4();
+        w.phone(to, phone).await;
+        w.enqueue(intent(PROVIDER, to, Uuid::new_v4(), "a"))
+            .await
+            .unwrap();
+    }
+    let provider = Arc::new(ProviderStub::new(ChannelMode::Live));
+    let r = sms_on(&k, &provider).drain(w.tenant).await.unwrap();
+    assert_eq!(
+        (r.sent, r.refused),
+        (1, 1),
+        "AN AGENCY RAISED THE PLATFORM'S MONTH"
+    );
+    assert_eq!(provider.calls().len(), 1);
+    w.done().await;
+}
+
+/// What counts in the month: each SMS that may have left through a provider this month, and nothing else.
+#[tokio::test]
+async fn the_month_counts_what_may_have_been_paid() {
+    let Some(w) = world(Environment::Production).await else {
+        return;
+    };
+    w.setting("messaging.quiet_hours_channels", serde_json::json!([]))
+        .await;
+    w.setting("sms.monthly_max", serde_json::json!(1)).await;
+    let provider = Arc::new(ProviderStub::new(ChannelMode::Live));
+    let (d, _) = w.with_sms(provider);
+    let to = Uuid::new_v4();
+    w.phone(to, "+15550100").await;
+    const UNKNOWN: &str = r#"reason = '{"code": "messaging.result_unknown", "params": {}}'"#;
+    let dead = |last: &str, at: &str| {
+        format!(
+            r#"state = 'dead', next_at = '{at}', reason = '{{"code": "messaging.attempts_exhausted", "params": {{"attempts": 6, "last": "{last}"}}}}'"#
+        )
+    };
+    let (now, before) = ("2026-12-01T00:00:00Z", "2026-11-30T23:59:59Z");
+    let unknown = "messaging.result_unknown";
+    let cases: Vec<(String, bool)> = vec![
+        (format!("state = 'sent', sent_at = '{now}'"), true),
+        (format!("state = 'sent', sent_at = '{before}'"), false),
+        (
+            format!("state = 'sent', sent_at = '{now}', route = 'capture'"),
+            false,
+        ),
+        (
+            format!("state = 'sent', sent_at = '{now}', channel = 'email'"),
+            false,
+        ),
+        (
+            format!(
+                "state = 'sending', lease_owner = id, lease_until = now() + interval '1 hour', {UNKNOWN}"
+            ),
+            true,
+        ),
+        (
+            format!("state = 'pending', next_at = '2027-06-01', {UNKNOWN}"),
+            true,
+        ),
+        ("state = 'pending', next_at = '2027-06-01'".into(), false),
+        (
+            format!("state = 'unknown', next_at = '2027-06-01', {UNKNOWN}"),
+            true,
+        ),
+        (
+            format!(
+                "state = 'checking', lease_owner = id, lease_until = now() + interval '1 hour', {UNKNOWN}"
+            ),
+            true,
+        ),
+        (
+            format!("state = 'unknown', next_at = '2027-06-01', route = 'capture', {UNKNOWN}"),
+            false,
+        ),
+        (
+            format!("state = 'unknown', next_at = '2027-06-01', channel = 'email', {UNKNOWN}"),
+            false,
+        ),
+        (dead(unknown, now), true),
+        (dead(unknown, before), false),
+        (dead("messaging.provider_unavailable", now), false),
+    ];
+    for (set, counts) in cases {
+        w.db.exec("DELETE FROM deliveries").await;
+        let other = w.id_of(intent(PROVIDER, to, Uuid::new_v4(), "a")).await;
+        w.db.exec(&format!(
+            "UPDATE deliveries SET route = 'adapter' WHERE id = '{other}'; \
+             UPDATE deliveries SET {set} WHERE id = '{other}'"
+        ))
+        .await;
+        let id = w.id_of(intent(PROVIDER, to, Uuid::new_v4(), "b")).await;
+        // The last hour of the month: the first day still counts.
+        w.clock.set(at("2026-12-31T23:30:00Z"));
+        let r = d.dispatch_once(w.tenant).await.unwrap();
+        assert_eq!(
+            (r.refused, r.sent),
+            if counts { (1, 0) } else { (0, 1) },
+            "THE MONTH COUNTS WRONG: {set}: {r:?}"
+        );
+        let rows = w.db.deliveries(w.tenant).await;
+        assert_eq!(rows.iter().find(|r| r.id == id).unwrap().attempts, 1);
+    }
+    w.done().await;
+}
+
+/// The limit holds for paid messages only, and says its number.
+#[tokio::test]
+async fn a_month_of_zero_stops_every_sms_and_nothing_else() {
+    let Some(w) = world(Environment::Production).await else {
+        return;
+    };
+    w.setting("sms.monthly_max", serde_json::json!(0)).await;
+    let to = Uuid::new_v4();
+    w.phone(to, "+15550100").await;
+    // No provider: captured, nothing paid.
+    let (none, _) = w.capture_dispatcher();
+    w.id_of(intent(PROVIDER, to, Uuid::new_v4(), "a")).await;
+    assert_eq!(
+        none.drain(w.tenant).await.unwrap().sent,
+        1,
+        "A CAPTURED MESSAGE IS LIMITED"
+    );
+    let provider = Arc::new(ProviderStub::new(ChannelMode::Live));
+    let (d, _) = w.with_sms(provider.clone());
+    w.id_of(intent(PROVIDER, to, Uuid::new_v4(), "b")).await;
+    let r = d.drain(w.tenant).await.unwrap();
+    assert_eq!(r.refused, 1, "A LIMIT OF ZERO LETS ONE LEAVE: {r:?}");
+    let told = "SELECT count(*) FROM deliveries WHERE state = 'refused' AND reason = \
+        '{\"code\": \"messaging.monthly_limit\", \"params\": {\"channel\": \"sms\", \"limit\": 0}}'::jsonb";
+    assert_eq!(w.db.scalar(told).await, 1, "the reason names the limit");
+    // Raised again: a refused message stays refused.
+    w.setting("sms.monthly_max", serde_json::json!(5)).await;
+    assert_eq!(d.drain(w.tenant).await.unwrap().sent, 0);
+    // Another channel of the same provider.
+    w.setting("sms.monthly_max", serde_json::json!(0)).await;
+    w.db.exec("UPDATE deliveries SET channel = 'email', state = 'pending', reason = NULL, next_at = '2026-01-01', \
+               reached_id = NULL WHERE state = 'refused'; \
+               UPDATE contact_points SET channel = 'email', value = 'a@example.test'")
+        .await;
+    let capture: Arc<dyn Channels> = Arc::new(CaptureChannels::new());
+    let mail = Dispatcher::new(w.k.clone(), capture)
+        .unwrap()
+        .with_adapter("email", provider.clone());
+    let r = mail.drain(w.tenant).await.unwrap();
+    assert_eq!(r.sent, 1, "AN EMAIL MEETS THE SMS LIMIT: {r:?}");
+    w.done().await;
+}
+
+/// The agency's time zone does not open a second month, and the month ends.
+#[tokio::test]
+async fn a_change_of_time_zone_opens_no_new_month() {
+    let Some(w) = world(Environment::Production).await else {
+        return;
+    };
+    w.setting("sms.monthly_max", serde_json::json!(1)).await;
+    w.setting("messaging.quiet_hours_channels", serde_json::json!([]))
+        .await;
+    let to = Uuid::new_v4();
+    w.phone(to, "+15550100").await;
+    let provider = Arc::new(ProviderStub::new(ChannelMode::Live));
+    let (d, _) = w.with_sms(provider);
+    for (when, zone, sent) in [
+        ("2026-12-31T10:00:00Z", "Europe/Paris", 1),
+        ("2026-12-31T10:30:00Z", "Pacific/Kiritimati", 0),
+        ("2027-01-01T00:00:00Z", "Pacific/Pago_Pago", 1),
+    ] {
+        w.clock.set(at(when));
+        w.setting("tenant.time_zone", serde_json::json!(zone)).await;
+        w.id_of(intent(PROVIDER, to, Uuid::new_v4(), when)).await;
+        let r = d.drain(w.tenant).await.unwrap();
+        assert_eq!(
+            r.sent, sent,
+            "THE MONTH FOLLOWS THE TIME ZONE: {when} {r:?}"
+        );
+    }
+    w.done().await;
+}
+
+/// A batch reads the limit and the clock at each message: a limit lowered while the first one is on its way stops the
+/// others, and a message that leaves after midnight counts in the new month.
+#[tokio::test]
+async fn a_batch_meets_the_limit_and_the_month_of_each_message() {
+    for lower in [true, false] {
+        let Some(w) = world(Environment::Production).await else {
+            return;
+        };
+        w.setting("sms.monthly_max", serde_json::json!(2)).await;
+        w.setting("messaging.quiet_hours_channels", serde_json::json!([]))
+            .await;
+        w.clock.set(at("2026-12-31T23:59:59Z"));
+        let to = Uuid::new_v4();
+        w.phone(to, "+15550100").await;
+        for key in ["a", "b"] {
+            w.id_of(intent(PROVIDER, to, Uuid::new_v4(), key)).await;
+        }
+        let provider = Arc::new(ProviderStub::new(ChannelMode::Live));
+        provider.delay(std::time::Duration::from_millis(1500));
+        let (d, _) = w.with_sms(provider.clone());
+        let (r, ()) = tokio::join!(d.dispatch_once(w.tenant), async {
+            // Until the first one is on its way.
+            while w
+                .db
+                .deliveries(w.tenant)
+                .await
+                .iter()
+                .all(|r| r.reason.is_none())
+            {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            if lower {
+                w.setting("sms.monthly_max", serde_json::json!(1)).await;
+            } else {
+                w.clock.set(at("2027-01-01T00:00:01Z"));
+            }
+        });
+        let r = r.unwrap();
+        if lower {
+            assert_eq!((r.sent, r.refused), (1, 1), "THE OLD LIMIT HELD: {r:?}");
+        } else {
+            assert_eq!(r.sent, 2, "{r:?}");
+            w.id_of(intent(PROVIDER, to, Uuid::new_v4(), "c")).await;
+            let r = d.dispatch_once(w.tenant).await.unwrap();
+            assert_eq!(r.refused, 1, "JANUARY'S MESSAGES COUNT IN DECEMBER: {r:?}");
+        }
+        w.done().await;
+    }
+}
+
+/// The count waits for whoever holds the agency's month.
+#[tokio::test]
+async fn the_month_is_counted_under_its_lock() {
+    let Some(w) = world(Environment::Production).await else {
+        return;
+    };
+    w.one().await;
+    let provider = Arc::new(ProviderStub::new(ChannelMode::Live));
+    let (d, _) = w.with_sms(provider.clone());
+    let held =
+        w.db.hold(&format!(
+            "SELECT pg_advisory_xact_lock(hashtextextended('{}/month/sms', 0))",
+            w.tenant.0
+        ))
+        .await;
+    let (r, before) = tokio::join!(d.dispatch_once(w.tenant), async {
+        tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+        let n = provider.calls().len();
+        held.release().await;
+        n
+    });
+    assert_eq!(before, 0, "COUNTED WITHOUT THE LOCK");
+    assert_eq!(r.unwrap().sent, 1);
+    w.done().await;
+}
+
 /// A pass gives each tenant one bounded round: a busy tenant does not starve a quiet one. The batch is a real cap
 /// (the claim once took a whole partitioned table's due rows).
 #[tokio::test]

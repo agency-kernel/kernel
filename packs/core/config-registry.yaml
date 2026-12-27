@@ -1291,6 +1291,18 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.messaging.rate_limit_per_hour
+  # SMS an agency may send in a calendar month, as each is paid; the next ones are refused. 0: none leaves. An agency
+  # can only lower the platform's number.
+  - key: sms.monthly_max
+    owner: kernel
+    type: int
+    default: 1000
+    min: 0
+    max: 100000
+    ceiling: true
+    scopes: [platform, tenant]
+    consumers: [kernel]
+    label: config.sms.monthly_max
   # Most people one message step may reach for one record; a step that would reach more is refused whole.
   - key: messaging.recipients_max
     owner: kernel
@@ -1941,6 +1953,7 @@ keys:
     default: 320
     min: 70
     max: 1600
+    ceiling: true
     scopes: [platform, pack, tenant]
     consumers: [adapter-channels]
     label: config.sms.text_max

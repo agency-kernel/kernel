@@ -135,6 +135,9 @@ impl Kernel {
         key: &str,
     ) -> Result<serde_json::Value, KernelError> {
         let (_, d) = self.decl(key)?;
+        if let Some(s) = d.safety {
+            return self.safety_in(tx, tenant, key, s).await;
+        }
         let mut v = self.base_setting(key)?;
         if d.scopes.contains(&Scope::Tenant)
             && let Some((_, tv)) = self.tenant_value(tx, tenant, key).await?

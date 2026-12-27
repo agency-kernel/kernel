@@ -161,7 +161,7 @@ mutations:
   - id: bok-cg-read-fails-closed
     rule: ADR011
     file: crates/kernel/src/config_groups.rs
-    search: "        if held.iter().any(|(_, v)| v != first) {"
+    search: "        if !safety && held.iter().any(|(_, v)| v != first) {"
     replace: "        if false {"
     run: cargo test -p kernel --lib tests::config_groups::groups_a_unit_move_makes_overlap_fail_closed_at_read_and_publish
     fails_with: "A READ CHOSE BETWEEN TWO GROUPS THAT DISAGREE"
@@ -171,8 +171,8 @@ mutations:
   - id: bok-cg-agreeing-groups-read
     rule: ADR011
     file: crates/kernel/src/config_groups.rs
-    search: "        if held.iter().any(|(_, v)| v != first) {"
-    replace: "        if held.len() > 1 {"
+    search: "        if !safety && held.iter().any(|(_, v)| v != first) {"
+    replace: "        if !safety && held.len() > 1 {"
     run: cargo test -p kernel --lib tests::config_groups::a_group_holds_by_every_role_and_its_programme_and_stays_under_the_ceiling
     fails_with: "TWO GROUPS THAT AGREE WERE REFUSED"
     needs: [db]
@@ -211,8 +211,8 @@ mutations:
   - id: bok-cg-group-under-ceiling
     rule: ADR011
     file: crates/kernel/src/targets.rs
-    search: "            Some(tv) => Ok(d.capped(tv, &self.ceiling_of(key.0)?)),"
-    replace: "            Some(tv) => Ok(tv),"
+    search: "            (None, Some(tv)) => Ok(d.capped(tv.clone(), &platform)),"
+    replace: "            (None, Some(tv)) => Ok(tv.clone()),"
     run: cargo test -p kernel --lib tests::config_groups::a_group_holds_by_every_role_and_its_programme_and_stays_under_the_ceiling
     fails_with: "A GROUP WENT ABOVE THE PLATFORM CEILING"
     needs: [db]
@@ -277,12 +277,22 @@ mutations:
     fails_with: "TAKEN: A DIMENSION ONLY ONE CONDITIONS ON"
     needs: [db]
 
+  # One pair per key at publish, not every pair: an answer a tenant can read, and a refusal list that stays small
+  # (rev8 #212).
+  - id: bok-cg-one-pair-per-key
+    rule: ADR011
+    file: crates/kernel/src/config_groups.rs
+    search: "                    continue 'keys;"
+    replace: "                    continue;"
+    run: cargo test -p kernel --lib config_groups::tests::the_overlap_check_is_fast_at_the_maximums_and_names_one_pair_per_key
+    fails_with: "NOT ONE PAIR PER KEY"
+
   # Two unit lists overlap when one unit is inside the other, not only when they share one.
   - id: bok-cg-unit-nesting
     rule: ADR011
     file: crates/kernel/src/config_groups.rs
-    search: "        (Ok(x), Ok(y)) => nested.contains(&(x, y)) || nested.contains(&(y, x)),"
-    replace: "        (Ok(x), Ok(y)) => x == y,"
+    search: "    for (x, y) in nested {"
+    replace: "    for (x, y) in nested.iter().filter(|(x, y)| x == y) {"
     run: cargo test -p kernel --lib tests::config_groups::two_groups_that_can_both_apply_and_disagree_are_refused
     fails_with: "TAKEN: A SCHOOL INSIDE THE SITE"
     needs: [db]
@@ -291,8 +301,8 @@ mutations:
   - id: bok-cg-publish-checks-overlap
     rule: ADR011
     file: crates/kernel/src/config_groups.rs
-    search: "refusals.extend(ambiguities(&after, &self.nested(tx, tenant, &after).await?));"
-    replace: "let _ = (ambiguities, Self::nested);"
+    search: "        refusals.extend(ambiguities(&after, &nested, safety));"
+    replace: "        let _ = (&nested, &safety);"
     run: cargo test -p kernel --lib tests::config_groups::two_groups_that_can_both_apply_and_disagree_are_refused
     fails_with: "TAKEN: A MODE IN BOTH LISTS"
     needs: [db]
@@ -324,4 +334,159 @@ mutations:
     replace: "        let _ = unit;\n        t.org_unit = None;\n"
     run: cargo test -p kernel --lib tests::targets::a_pack_keys_unit_is_held_to_the_vocabulary
     fails_with: "A DECLARED UNIT LOST ITS PACK VALUE"
+    needs: [db]
+
+  # Config groups part 2c: safety keys (ADR 011, 26 Dec).
+  # A safety key reads the strictest value that applies, not the first by precedence.
+  - id: bok-cg-safety-strictest
+    rule: ADR011
+    file: crates/kernel/src/targets.rs
+    search: ".reduce(|a, b| s.stricter(a, b));"
+    replace: ".reduce(|a, _| a);"
+    run: cargo test -p kernel --lib tests::config_groups::a_safety_key_reads_the_strictest_value_and_none_is_weaker_than_the_platform
+    fails_with: "THE STRICTEST VALUE WAS NOT READ"
+    needs: [db]
+  # No agency or group value of a safety key may be weaker than the platform's.
+  - id: bok-cg-weaker-than-platform-write
+    rule: ADR011
+    file: crates/kernel/src/settings.rs
+    search: "Ok((s.stricter(x, limit) != x).then(|| {"
+    replace: "Ok((x != x).then(|| {"
+    run: cargo test -p kernel --lib tests::config_groups::a_safety_key_reads_the_strictest_value_and_none_is_weaker_than_the_platform
+    fails_with: "AN AGENCY VALUE WEAKER THAN THE PLATFORM WAS TAKEN"
+    needs: [db]
+  # Nor a unit value.
+  - id: bok-cg-weaker-than-platform-unit
+    rule: ADR011
+    file: crates/kernel/src/org_scope.rs
+    search: "        if let Some(r) = self.weaker_than_platform(d, &value)? {"
+    replace: "        if let Some(r) = self.weaker_than_platform(d, &value)?.filter(|_| false) {"
+    run: cargo test -p kernel --lib tests::config_groups::a_safety_key_reads_the_strictest_value_and_none_is_weaker_than_the_platform
+    fails_with: "A UNIT VALUE WEAKER THAN THE PLATFORM WAS TAKEN"
+    needs: [db]
+  # The platform value is one of the values a safety read takes: a platform made stricter later holds stored values.
+  - id: bok-cg-platform-held-at-read
+    rule: ADR011
+    file: crates/kernel/src/targets.rs
+    search: ".chain([&base, &platform])"
+    replace: ".chain([&base])"
+    run: cargo test -p kernel --lib tests::config_groups::a_safety_key_reads_the_strictest_value_and_none_is_weaker_than_the_platform
+    fails_with: "A STORED VALUE WEAKER THAN THE PLATFORM WAS READ"
+    needs: [db]
+  # Two safety groups that disagree are not refused at publish: the read takes the strictest.
+  - id: bok-cg-safety-no-ambiguity
+    rule: ADR011
+    file: crates/kernel/src/config_groups.rs
+    search: "        if safety(key) {"
+    replace: "        if safety(key) && false {"
+    run: cargo test -p kernel --lib tests::config_groups::a_safety_key_reads_the_strictest_value_and_none_is_weaker_than_the_platform
+    fails_with: "TWO SAFETY GROUPS THAT DISAGREE WERE REFUSED"
+    needs: [db]
+  # A safety read takes every group that holds, never fails closed on them.
+  - id: bok-cg-safety-read-all-groups
+    rule: ADR011
+    file: crates/kernel/src/config_groups.rs
+    search: "        if !safety && held.iter().any(|(_, v)| v != first) {"
+    replace: "        if held.iter().any(|(_, v)| v != first) {"
+    run: cargo test -p kernel --lib tests::config_groups::a_safety_key_reads_the_strictest_value_and_none_is_weaker_than_the_platform
+    fails_with: "A SAFETY READ FAILED"
+    needs: [db]
+
+  # Every kernel reader of a safety key takes the strictest rule: the late alert's timer reads through it (rev5 #219).
+  - id: bok-cg-safety-timer
+    rule: ADR011
+    file: crates/kernel/src/config.rs
+    search: "            return self.safety_in(tx, tenant, key, s).await;"
+    replace: "            let _ = s;"
+    run: cargo test -p kernel --lib tests::config_groups::the_late_alert_timer_reads_a_safety_key_at_its_strictest
+    fails_with: "THE LATE ALERT TIMER SKIPPED THE SAFETY RULE"
+    needs: [db]
+
+  # A read without a record counts every group's value of a safety key (fail closed).
+  - id: bok-cg-safety-every-group
+    rule: ADR011
+    file: crates/kernel/src/config_groups.rs
+    search: "        Ok(rows.iter().map(|row| row.get(1)).collect())"
+    replace: "        Ok(rows.iter().map(|row| row.get(1)).take(0).collect())"
+    run: cargo test -p kernel --lib tests::config_groups::the_late_alert_timer_reads_a_safety_key_at_its_strictest
+    fails_with: "THE LATE ALERT TIMER SKIPPED A GROUP"
+    needs: [db]
+
+  # A unit-level safety read is the strictest of the unit's, the agency's and the platform's, not the nearest.
+  - id: bok-cg-unit-safety
+    rule: ADR011
+    file: crates/kernel/src/org_scope.rs
+    search: "            return self.strictest(key.0, s, &found, below);"
+    replace: "            let _ = s;"
+    run: cargo test -p kernel --lib tests::config_groups::a_unit_level_safety_key_reads_the_strictest_not_the_nearest
+    fails_with: "A UNIT-LEVEL SAFETY READ TOOK THE NEAREST VALUE"
+    needs: [db]
+
+  # A safety read where a group holds keeps the agency value too (a group weaker than the agency is not the answer).
+  - id: bok-cg-group-weaker
+    rule: ADR011
+    file: crates/kernel/src/targets.rs
+    search: "            if !safety && !out.is_empty() {"
+    replace: "            if !out.is_empty() {"
+    run: cargo test -p kernel --lib tests::config_groups::a_group_weaker_than_the_agency_is_not_read_for_a_safety_key
+    fails_with: "A SAFETY READ DROPPED THE AGENCY VALUE FOR A WEAKER GROUP"
+    needs: [db]
+
+  # A unit meets the units above it as well as those inside it, whichever group comes first.
+  - id: bok-cg-meet-both-ways
+    rule: ADR011
+    file: crates/kernel/src/config_groups.rs
+    search: "        near.entry(*y).or_default().insert(*x);"
+    replace: "        let _ = y;"
+    run: cargo test -p kernel --lib config_groups::tests::the_overlap_check_is_fast_for_shared_nested_sites
+    fails_with: "A UNIT AND A UNIT INSIDE IT DID NOT MEET"
+
+  # The settings document shows a safety key's read, not its stored value (rev5 #219).
+  - id: bok-cg-doc-effective
+    rule: ADR011
+    file: crates/kernel/src/settings.rs
+    search: "            let (value, source, base) = self.tenant_wide_value(d, stored.get(&d.key))?;"
+    replace: "            let (_, _, base) = self.tenant_wide_value(d, stored.get(&d.key))?; let (value, source) = match stored.get(&d.key) { Some(v) => (v.clone(), SettingSource::Tenant), None => (base.clone(), SettingSource::Pack) };"
+    run: cargo test -p kernel --lib tests::config_groups::the_settings_document_shows_a_safety_keys_read_and_its_platform_bound
+    fails_with: "THE SETTINGS DOCUMENT SHOWS A SAFETY KEY'S STORED VALUE, NOT ITS READ"
+    needs: [db]
+
+  # The form offers no bound weaker than the platform for a safety key.
+  - id: bok-cg-doc-safety-bound
+    rule: ADR011
+    file: crates/kernel/src/settings.rs
+    search: "                Safety::Lower => max = Some(max.map_or(p, |m| m.min(p))),"
+    replace: "                Safety::Lower => {}"
+    run: cargo test -p kernel --lib tests::config_groups::the_settings_document_shows_a_safety_keys_read_and_its_platform_bound
+    fails_with: "THE SETTINGS DOCUMENT OFFERS A BOUND WEAKER THAN THE PLATFORM"
+    needs: [db]
+
+  # The explain answer shows a safety key's read too.
+  - id: bok-cg-explain-effective
+    rule: ADR011
+    file: crates/kernel/src/config_explain.rs
+    search: "            let (value, source, _) = self.tenant_wide_value(d, tenant.as_ref())?;"
+    replace: "            let (_, source, _) = self.tenant_wide_value(d, tenant.as_ref())?; let value = tenant.clone().unwrap_or_default();"
+    run: cargo test -p kernel --lib tests::config_groups::the_settings_document_shows_a_safety_keys_read_and_its_platform_bound
+    fails_with: "THE EXPLAIN ANSWER SHOWS A SAFETY KEY'S STORED VALUE, NOT ITS READ"
+    needs: [db]
+
+  # A read without a record counts the agency's own value of a safety key (rev1 #238).
+  - id: bok-cg-safety-agency
+    rule: ADR011
+    file: crates/kernel/src/targets.rs
+    search: "            applied.extend(self.tenant_value(tx, tenant, key).await?.map(|(_, v)| v));"
+    replace: "            let _ = tenant;"
+    run: cargo test -p kernel --lib tests::config_groups::the_late_alert_timer_counts_the_agency_and_a_targeted_pack_value
+    fails_with: "THE LATE ALERT TIMER SKIPPED THE AGENCY VALUE"
+    needs: [db]
+
+  # ... and the pack's targeted values of it.
+  - id: bok-cg-safety-targeted
+    rule: ADR011
+    file: crates/kernel/src/targets.rs
+    search: "            .filter(|x| x.key == key)\n            .map(|x| x.value.clone())"
+    replace: "            .filter(|_| false)\n            .map(|x| x.value.clone())"
+    run: cargo test -p kernel --lib tests::config_groups::the_late_alert_timer_counts_the_agency_and_a_targeted_pack_value
+    fails_with: "THE LATE ALERT TIMER SKIPPED A TARGETED PACK VALUE"
     needs: [db]

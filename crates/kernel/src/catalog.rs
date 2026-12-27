@@ -1194,14 +1194,24 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 col("sent_at", Timestamptz, false),
                 col("proof_hash", Text, true),
                 col("used_at", Timestamptz, true),
+                // Left through an adapter then: an SMS counts in the agency's month (`messaging::dispatch`).
+                col("left_at", Timestamptz, true),
             ],
             vec!["tenant_id", "id"],
-            vec![Index {
-                name: "signup_codes_address",
-                columns: vec!["tenant_id", "channel", "address"],
-                unique: false,
-                partial: None,
-            }],
+            vec![
+                Index {
+                    name: "signup_codes_address",
+                    columns: vec!["tenant_id", "channel", "address"],
+                    unique: false,
+                    partial: None,
+                },
+                Index {
+                    name: "signup_codes_left_on",
+                    columns: vec!["tenant_id", "channel", "left_at"],
+                    unique: false,
+                    partial: None,
+                },
+            ],
         ),
         // Client diagnostics (k-client-diagnostics, `diagnostics` module): crash reports and failed calls the apps send,
         // scrubbed of names, emails and content before they are kept. No actor, no address, and only the hour they
@@ -1406,6 +1416,12 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 Index {
                     name: "deliveries_log",
                     columns: vec!["tenant_id", "channel", "created_at", "id"],
+                    unique: false,
+                    partial: None,
+                },
+                Index {
+                    name: "deliveries_sent_on",
+                    columns: vec!["tenant_id", "channel", "sent_at"],
                     unique: false,
                     partial: None,
                 },

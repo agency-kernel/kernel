@@ -187,17 +187,10 @@ impl Kernel {
             };
         let mut items = vec![];
         for d in keys {
-            let base = self.base_setting(&d.key)?;
             let tenant = stored.get(&d.key).cloned();
-            let (value, source) = match &tenant {
-                Some(v) => (
-                    d.capped(v.clone(), &self.ceiling_of(&d.key)?),
-                    SettingSource::Tenant,
-                ),
-                None if cfg.pack.contains_key(&d.key) => (base, SettingSource::Pack),
-                None => (base, SettingSource::Platform),
-            };
-            let (min, max) = self.tenant_bounds(d)?;
+            // What a read returns, as the settings document shows it (rev5 #219).
+            let (value, source, _) = self.tenant_wide_value(d, tenant.as_ref())?;
+            let (min, max) = self.shown_bounds(d)?;
             let ceiling = d.ceiling.then(|| self.ceiling_of(&d.key)).transpose()?;
             let item = ExplainItem {
                 key: d.key.clone(),
