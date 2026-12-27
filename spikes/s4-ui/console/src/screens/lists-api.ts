@@ -14,7 +14,9 @@ export type OptionValue = { id: string; list_id: string; code: string; label: st
 export type Page<R> = { items: R[]; total?: number; can?: { create?: boolean } };
 
 export const LISTS = '/v1/records/option_list';
-export const VALUES = '/v1/records/option_value';
+/** The pack's entity of shared-list values: a field whose choices are its records reads as one of the agency's lists. */
+export const VALUE_ENTITY = 'option_value';
+export const VALUES = `/v1/records/${VALUE_ENTITY}`;
 
 /** A value's code from its first wording: lower case letters and digits joined by `_` (the manifest's `code` format). */
 export function codeOf(label: string): string {

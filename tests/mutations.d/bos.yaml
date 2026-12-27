@@ -750,3 +750,81 @@ mutations:
     dir: spikes/s4-ui/console
     run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/screens -g "keep their last"'
     fails_with: "screens: the last field shown of list says why it stays"
+  # Forms: a question says where its choices come from, from the field's declared source (row bo-source-picker).
+  - id: bos-forms-source-shown
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/screens/forms.tsx
+    search: "      {f.source && <Choices s={f.source} named={(n) => named(n, lang)} t={t} />}"
+    replace: "      {null}"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/forms -g "where its choices"'
+    fails_with: "forms: a records source says what is saved"
+  # Forms: the fields a choice follows and fills are named by their words, not their ids (row bo-source-picker).
+  - id: bos-forms-source-named
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/screens/forms.tsx
+    search: "  const list = (names: string[]) => names.map((n) => (n === '$roles' ? t('forms.source.roles') : named(n))).join(', ');"
+    replace: "  const list = (names: string[]) => names.join(', ');"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/forms -g "where its choices"'
+    fails_with: "forms: the fields a choice follows, by their words"
+  # Server: the source summary names the fields a choice follows, never the roles map (ADR 035 decision 3).
+  - id: bos-source-json-follows
+    rule: ADR-030-2
+    file: crates/server/src/screens.rs
+    search: "        \"follows\": s.map(|s| s.depends.iter().map(|d| d.on.clone()).collect::<Vec<_>>()).unwrap_or_default(),"
+    replace: "        \"follows\": s.map(|s| s.depends.iter().map(|d| serde_json::to_value(&d.map).unwrap_or_default()).collect::<Vec<_>>()).unwrap_or_default(),"
+    run: cargo test -q -p server --lib source_tests
+    fails_with: "sources: a records source with what it fills and follows, never the roles map"
+
+  # Server: a list followed by the caller's roles names none of the roles map's codes (ADR 035 decision 3).
+  - id: bos-source-json-roles-codes
+    rule: ADR-030-2
+    file: crates/server/src/screens.rs
+    search: "            .filter(|d| d.on != manifest::ROLES)"
+    replace: "            .filter(|_| true)"
+    run: cargo test -q -p server --lib source_tests
+    fails_with: "sources: no value of the roles map is matched"
+  # Server: each field a source names comes with its label key, so the console never guesses one.
+  - id: bos-source-json-keys
+    rule: ADR-030-2
+    file: crates/server/src/screens.rs
+    search: "            Some((n.to_owned(), J::from(x.label.clone())))"
+    replace: "            Some((n.to_owned(), J::from(x.name.clone())))"
+    run: cargo test -q -p server --lib source_tests
+    fails_with: "sources: each field a source names comes with its label key"
+  # Server: the element list serves each field's source (the route, not only the summary function).
+  - id: bos-source-elements-served
+    rule: ADR-030-2
+    file: crates/server/src/screens.rs
+    search: "                    \"source\": field.and_then(|x| source_json(b, x)) })"
+    replace: "                    \"source\": field.and_then(|_| None::<J>) })"
+    run: cargo test -p server --all-features --test screen_overlays each_field_of_the_elements_says_where_its_choices_come_from
+    fails_with: "elements: a field's source is served beside it"
+  # Forms: a field a source names reads in the agency's words, from the key the server sends.
+  - id: bos-forms-source-agency-words
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/screens/forms.tsx
+    search: "          named={(n, lang) => word({ name: n, key: cur.source?.keys[n] ?? null, required: false, internal: false }, lang)}"
+    replace: "          named={(n, lang) => pack({ name: n, key: cur.source?.keys[n] ?? null, required: false, internal: false }, lang)}"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/forms -g "where its choices"'
+    fails_with: "forms: a field named by a source reads in the agency's words"
+  # Forms: a town lookup is not called an address search.
+  - id: bos-forms-source-lookup-kind
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/screens/forms.tsx
+    search: "s.of[0] === 'town' ? 'forms.source.connector.town' : 'forms.source.connector.address'"
+    replace: "'forms.source.connector.address'"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/forms -g "where its choices"'
+    fails_with: "forms: a lookup says which one it is"
+  # Forms: records of the pack's shared-list values read as one of the agency's lists, not as any records.
+  - id: bos-forms-source-shared-list
+    rule: ADR-030-2
+    file: spikes/s4-ui/console/src/screens/forms.tsx
+    search: "  const kind = s.kind === 'records' && s.of[0] === VALUE_ENTITY ? 'list' : s.kind;"
+    replace: "  const kind = s.kind;"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/forms -g "where its choices"'
+    fails_with: "forms: records of the shared-list values read as one of the agency's lists"

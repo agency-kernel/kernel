@@ -277,8 +277,10 @@ fn element_json(m: &Manifest, page: &str, entity: &str, n: &Node, draft: &[NodeO
             let key = b
                 .and_then(|b| b.fields.iter().find(|x| x.name == *f))
                 .map(|x| x.label.clone());
+            let field = b.and_then(|b| b.fields.iter().find(|x| x.name == *f));
             json!({ "name": f, "key": key, "required": n.block == kernel::ui_overlays::FORM_BLOCK && required.contains(f),
-                    "internal": b.and_then(|b| b.access.as_ref()).is_some_and(|a| a.internal.contains(f)) })
+                    "internal": b.and_then(|b| b.access.as_ref()).is_some_and(|a| a.internal.contains(f)),
+                    "source": field.and_then(|x| source_json(b, x)) })
         })
         .collect();
     let entries = || draft.iter().filter(|e| e.page == page && e.node == n.id);
@@ -288,6 +290,69 @@ fn element_json(m: &Manifest, page: &str, entity: &str, n: &Node, draft: &[NodeO
         "targeted": entries().filter(|e| !e.applies_when.is_empty()).collect::<Vec<_>>(),
         "children": n.children.iter().map(|c| element_json(m, page, entity, c, draft)).collect::<Vec<_>>(),
     })
+}
+
+/// Where a field's choices come from (ADR 035), as the console's Forms tab says it, read-only: a closed list of the
+/// pack (`options`), records of an entity (`records`, with the values they must match: an agency's shared list is
+/// records of the pack's list values, matched by list code, and the console tells it apart), or an outside lookup
+/// (`connector`). Beside it: what is saved (an id, or the text for a lookup), the fields a choice fills, the fields it
+/// follows (`$roles` for the caller's roles, never the map: ADR 035 decision 3), whether only live values may be
+/// chosen anew and the text field of "Other", with `keys`: the label key of each field it names (the page's texts
+/// carry their words, `screen_keys`). None for a field typed freely.
+fn source_json(b: Option<&manifest::Blueprint>, f: &manifest::Field) -> Option<J> {
+    let s = f.source.as_ref();
+    let (kind, of, saves) = match (&f.ref_to, s.and_then(|s| s.connector)) {
+        (_, Some(c)) => (
+            "connector",
+            vec![serde_json::to_value(c).ok()?.as_str()?.to_owned()],
+            "text",
+        ),
+        (Some(e), _) => ("records", vec![e.clone()], "id"),
+        (None, None) if !f.rules.options.is_empty() => {
+            ("options", f.rules.options.clone(), "value")
+        }
+        (None, None) => return None,
+    };
+    let keys: serde_json::Map<String, J> = source_names(f)
+        .filter_map(|n| {
+            let x = b?.fields.iter().find(|x| x.name == n)?;
+            Some((n.to_owned(), J::from(x.label.clone())))
+        })
+        .collect();
+    // The values a record must match: its `ref_where`, which always holds, else those a followed answer picks, one at
+    // a time; `$roles` maps none (decision 3). For the agency's shared lists, these are the list codes.
+    let matches: BTreeSet<String> = if !f.ref_where.is_empty() {
+        f.ref_where.values().cloned().collect()
+    } else {
+        s.map(|s| s.depends.as_slice())
+            .unwrap_or_default()
+            .iter()
+            .filter(|d| d.on != manifest::ROLES)
+            .flat_map(|d| d.map.values().flatten().cloned())
+            .collect()
+    };
+    Some(json!({
+        "kind": kind, "of": of, "saves": saves, "keys": keys, "matches": matches,
+        "fills": s.map(|s| s.fill.iter().flat_map(|x| x.to()).map(str::to_owned).collect::<Vec<_>>()).unwrap_or_default(),
+        "follows": s.map(|s| s.depends.iter().map(|d| d.on.clone()).collect::<Vec<_>>()).unwrap_or_default(),
+        "live_only": s.is_some_and(|s| !s.live.is_empty()),
+        "other": s.and_then(|s| s.other.clone()),
+    }))
+}
+
+/// The fields of its own record a field's source names: those a choice follows (not `$roles`), fills, and "Other".
+fn source_names(f: &manifest::Field) -> impl Iterator<Item = &str> {
+    let s = f.source.as_ref();
+    let follows = s
+        .into_iter()
+        .flat_map(|s| &s.depends)
+        .map(|d| d.on.as_str());
+    let fills = s.into_iter().flat_map(|s| &s.fill).flat_map(|x| x.to());
+    let other = s.and_then(|s| s.other.as_deref());
+    follows
+        .chain(fills)
+        .chain(other)
+        .filter(|n| *n != manifest::ROLES)
 }
 
 /// Query members naming a target (ADR 011's dimensions a caller may pass); `org_unit` and `period` name records and
@@ -432,6 +497,11 @@ fn screen_keys(m: &Manifest, page: &str) -> BTreeSet<String> {
     out.insert(b.label.clone());
     for f in b.fields.iter().filter(|f| shown.contains(f.name.as_str())) {
         out.insert(f.label.clone());
+        for n in source_names(f) {
+            if let Some(x) = b.fields.iter().find(|x| x.name == n) {
+                out.insert(x.label.clone());
+            }
+        }
         for o in f.rules.options.iter().chain(&f.rules.value_labels) {
             out.insert(format!("option.{}.{}.{o}", b.entity, f.name));
         }
@@ -619,4 +689,95 @@ async fn publish(
         .publish_screens(&c, s.manifest, version, reason)
         .await?;
     Ok(Json(doc_json(s.manifest, &o)))
+}
+
+#[cfg(test)]
+mod source_tests {
+    use super::source_json;
+    use serde_json::json;
+
+    fn field(yaml: &str) -> manifest::Field {
+        serde_yaml_ng::from_str(yaml).unwrap()
+    }
+
+    #[test]
+    fn each_kind_of_source_says_what_it_saves_fills_and_follows() {
+        let typed = field("{ name: note, type: text, label: x }");
+        assert_eq!(
+            source_json(None, &typed),
+            None,
+            "sources: a typed field has no source"
+        );
+        let options = field("{ name: mode, type: text, label: x, rules: { options: [a, b] } }");
+        assert_eq!(source_json(None, &options).unwrap()["kind"], "options");
+        assert_eq!(
+            source_json(None, &options).unwrap()["of"],
+            json!(["a", "b"])
+        );
+        let records = field(
+            "{ name: school_id, type: uuid, nullable: true, label: x, ref: establishment, source: { live: [active], \
+             depends: [{ on: city_id, match: city_id }, { on: $roles, match: kind, map: { tutor: [school] } }], \
+             fill: [{ to: school_town, pick: town }], other: school_other } }",
+        );
+        assert_eq!(
+            source_json(None, &records).unwrap()["matches"],
+            json!([]),
+            "sources: no value of the roles map is matched"
+        );
+        assert_eq!(
+            source_json(None, &records).unwrap(),
+            json!({ "kind": "records", "of": ["establishment"], "saves": "id", "fills": ["school_town"],
+                    "follows": ["city_id", "$roles"], "live_only": true, "other": "school_other", "keys": {}, "matches": [] }),
+            "sources: a records source with what it fills and follows, never the roles map"
+        );
+        let list = field(
+            "{ name: reason_id, type: uuid, nullable: true, label: x, ref: option_value, ref_where: { list_code: pair_end }, \
+             source: { depends: [{ on: mode, match: list_code, map: { remote: [cancel_remote] } }] } }",
+        );
+        let l = source_json(None, &list).unwrap();
+        assert_eq!(
+            (&l["kind"], &l["of"], &l["matches"]),
+            (
+                &json!("records"),
+                &json!(["option_value"]),
+                &json!(["pair_end"])
+            ),
+            "sources: a list's ref_where code always holds, so it is the list"
+        );
+        let followed = field(
+            "{ name: reason_id, type: uuid, nullable: true, label: x, ref: option_value, source: { depends: [\
+             { on: mode, match: list_code, map: { remote: [cancel_remote], in_person: [cancel_room] } }, \
+             { on: $roles, match: list_code, map: { tutor: [secret_tutor_list] } }] } }",
+        );
+        assert_eq!(
+            source_json(None, &followed).unwrap()["matches"],
+            json!(["cancel_remote", "cancel_room"]),
+            "sources: a list followed by an answer names the codes it picks, never those of the roles map"
+        );
+        let packs = manifest::load_packs(None).unwrap();
+        let m = &packs
+            .iter()
+            .find(|p| p.manifest.pack == "tutoring")
+            .unwrap()
+            .manifest;
+        let b = m.blueprint("occurrence").unwrap();
+        let reason = b
+            .fields
+            .iter()
+            .find(|f| f.name == "absence_reason_id")
+            .unwrap();
+        assert_eq!(
+            source_json(Some(b), reason).unwrap()["keys"],
+            json!({ "absent_party": "field.occurrence.absent_party" }),
+            "sources: each field a source names comes with its label key"
+        );
+        let address = field(
+            "{ name: street, type: text, nullable: true, label: x, source: { connector: address } }",
+        );
+        let a = source_json(None, &address).unwrap();
+        assert_eq!(
+            (&a["kind"], &a["of"], &a["saves"]),
+            (&json!("connector"), &json!(["address"]), &json!("text"))
+        );
+    }
 }

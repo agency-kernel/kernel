@@ -232,3 +232,41 @@ test('the last two questions stopped while the first is saved: one stays asked',
   await expect.poll(() => answered).toBe(3);
   expect(enrol(o.draft)?.hide_fields, 'forms: one question stays asked').toEqual(['first_name', 'last_name']);
 });
+
+test('a question says where its choices come from, what a choice fills and follows, read from its declared source', async ({ page }) => {
+  const sc = json('screen-route.learners');
+  const fields = sc.elements.children.find((e: { id: string }) => e.id === 'enrol').fields;
+  // the keys are the server's: the console never guesses a label key from a field's name
+  const keys = { first_name: 'field.learner.first_name', last_name: 'field.learner.last_name', site_id: 'field.common.site' };
+  sc.texts.push({ key: 'field.common.site', pack: { en: 'Site', fr: 'Site' }, draft: {}, live: {} });
+  fields.find((f: { name: string }) => f.name === 'email').source = {
+    kind: 'records', of: ['establishment'], saves: 'id', fills: ['first_name'], follows: ['last_name', 'site_id', '$roles'], live_only: true, other: 'first_name', keys,
+  };
+  fields.find((f: { name: string }) => f.name === 'last_name').source = {
+    kind: 'connector', of: ['town'], saves: 'text', fills: [], follows: [], live_only: false, other: null, keys: {},
+  };
+  fields.push({ name: 'reason_id', key: null, required: false, internal: false, source: {
+    kind: 'records', of: ['option_value'], matches: ['pair_end'], saves: 'id', fills: [], follows: [], live_only: false, other: null, keys: {},
+  } });
+  const ov = json('screen-overlays');
+  ov.draft.labels.en = { 'field.learner.first_name': 'Given name' };
+  await page.route('**/v1/screen-overlays**', (r) => {
+    const u = new URL(r.request().url());
+    return r.fulfill({ json: u.pathname.endsWith('/screen-overlays') ? ov : sc });
+  });
+  await open(page, LIVE, FORMS, 1280);
+  await questions(page).filter({ hasText: 'Given name' }).click();
+  await expect(page.getByTestId('choices'), 'forms: a question typed freely says nothing of choices').toHaveCount(0);
+  await questions(page).filter({ hasText: 'Email' }).click();
+  const c = page.getByTestId('choices');
+  await expect(c, 'forms: a records source says what is saved').toContainText('A record found by searching');
+  await expect(c, 'forms: the fields a choice follows, by their words').toContainText('The choices offered follow: Last name, Site, the role of the person answering.');
+  await expect(c, 'forms: a field named by a source reads in the agency\'s words').toContainText('A choice also fills in: Given name.');
+  await expect(c).toContainText('A retired value is not offered for a new answer.');
+  await expect(c).toContainText('kept in: Given name');
+  await questions(page).filter({ hasText: 'Last name' }).click();
+  await expect(page.getByTestId('choices'), 'forms: a lookup says which one it is').toContainText('A town search');
+  await questions(page).filter({ hasText: 'reason_id' }).click();
+  await expect(page.getByTestId('choices'), "forms: records of the shared-list values read as one of the agency's lists").toContainText('One of the agency’s own lists');
+});
+
