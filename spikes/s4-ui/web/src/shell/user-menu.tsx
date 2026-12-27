@@ -58,7 +58,7 @@ export function UserMenu({ label, items, nameFrom, role, compact = false, api, t
             <span className="user-menu-initials" aria-hidden="true">
               {initials(name)}
             </span>
-            <span className="user-menu-name" aria-hidden="true">
+            <span className="user-menu-name" aria-hidden="true" title={name}>
               {name}
               {role && <span className="user-menu-role">{`, ${role}`}</span>}
             </span>

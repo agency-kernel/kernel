@@ -247,13 +247,14 @@ export function NativeChrome({ st, Link, children, locale, onSignOut, languages 
         </View>
       )}
       {moreOpen && (
-        <View role="list">
+        // never taller than the window: what does not fit is scrolled to
+        <ScrollView role="list" style={{ maxHeight: height - 80 }}>
           {doc.nav.more.map((it) => (
             <View role="listitem" key={it.id}>
               <NavLink it={it} current={current} pattern={pattern} theme={theme} Link={Link} {...badgeProps} />
             </View>
           ))}
-        </View>
+        </ScrollView>
       )}
     </View>
   );
