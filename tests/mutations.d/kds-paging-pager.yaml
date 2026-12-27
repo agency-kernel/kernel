@@ -1,0 +1,22 @@
+# Mutation checks of a web list's pagers (kds/paging-pager; rules: docs/lessons.d/kds-paging-pager.md).
+format: mutations/1
+mutations:
+  # A list that asks for the simple pager has none.
+  - id: kds-pw-simple
+    rule: kds-pp2-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "{p.pager === 'simple' && total > size && ("
+    replace: "{p.pager === 'simple' && total < 0 && ("
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-paging -g "asks for the simple pager"'
+    fails_with: "THE SIMPLE PAGER"
+
+  # A list that remembers forgets the rows per page: its page number then shows other rows.
+  - id: kds-pw-size-kept
+    rule: kds-pp2-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "keepsFilter ? (pageFilter ?? '') : '', chosenSize);"
+    replace: "keepsFilter ? (pageFilter ?? '') : '', '');"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-paging -g "a list that remembers"'
+    fails_with: "THE CHOSEN SIZE COMES BACK"
