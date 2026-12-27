@@ -55,7 +55,7 @@ indexes:
   # The other meetings of whoever booked: asked when an attendance is taken back.
   - { name: part_booked_by, columns: [tenant_id, booked_by] }
 list:
-  filter: [occurrence_id, party_id, role, attendance, site_id, status]
+  filter: [occurrence_id, party_id, role, attendance, site_id, status, occurrence_mode]
   sort: [role, attendance, party_label, occurrence_starts_at]
   default_sort: role
 create: { module_only: true }
@@ -97,7 +97,7 @@ update:
   edge_fields: [attendance, absence_reason, absence_reason_id, attendance_note]
 # Who takes part and in which session, on a list (G130): the participant's name (their directory record, through their
 # user id) and the session's title and start, each read under the reader's own view of the person and the session,
-# nothing stored. Sortable, never filtered or searched (the list filters by `occurrence_id` and `party_id`).
+# nothing stored. Never searched; the list sorts by the start and filters by the mode (and `occurrence_id`, `party_id`).
 read_model:
   labels:
     - { name: absence_reason_label, of: absence_reason_id, label: field.participation.absence_reason_label }
@@ -109,6 +109,8 @@ read_model:
     - { name: party_label, entity: individual, by: actor_id, on: party_id, read: kernel, label: field.participation.party_label }
     - { name: occurrence_label, entity: occurrence, by: id, on: occurrence_id, label: field.participation.occurrence_label }
     - { name: occurrence_starts_at, entity: occurrence, by: id, on: occurrence_id, field: starts_at, label: field.participation.occurrence_starts_at }
+    - { name: occurrence_mode, entity: occurrence, by: id, on: occurrence_id, field: delivery_mode, label: field.participation.occurrence_mode }
+    - { name: occurrence_status, entity: occurrence, by: id, on: occurrence_id, field: status, label: field.participation.occurrence_status }
 relations:
   occurrence: { entity: occurrence, on: occurrence_id }
   # The same session for the messages about it: a fixed link, read as the kernel.
@@ -130,10 +132,17 @@ locks:
   - { fields: [attendance], when: "record.attendance in ['present', 'late'] && related.occurrence.meeting_type == 'welcome'" }
   # Nobody changes who came to a session once it is put away; a late word from the call provider is still kept.
   - { fields: [attendance, absence_reason, absence_reason_id, attendance_note], when: "related.occurrence.status == 'archived'", refused: occurrence.archived }
+  # Who came to a remote tutorial is told by its call: its tutor reads the attendance and staff correct it,
+  # but no staff who gave the session themselves. No call records who came to the other kinds (a meeting, a joint session,
+  # a field event): whoever gives them says it, held remotely or not.
+  - { fields: [attendance, absence_reason, absence_reason_id, attendance_note], when: "record.provider_id == actor && related.occurrence.kind == 'tutorial' && related.occurrence.delivery_mode == 'remote'", refused: participation.remote_attendance }
 # An absence carries its reason; a reason goes with an absence only (every writer).
 rules:
   - { require: "record.attendance == null || !(record.attendance in ['absent_excused', 'absent_unexcused']) || record.absence_reason != null || record.absence_reason_id != null", refused: participation.absence_reason_required, on_set: [attendance, absence_reason, absence_reason_id] }
   - { require: "(record.absence_reason == null && record.absence_reason_id == null) || record.attendance in ['absent_excused', 'absent_unexcused']", refused: participation.reason_without_absence, on_set: [attendance, absence_reason, absence_reason_id] }
+  # "Other" says nothing by itself: it comes with a remark, for the platform's reason and for the agency's with that code.
+  # Whoever may not read the remark can give any other reason, and save a row staff already remarked.
+  - { when: "record.absence_reason == 'other' || record.absence_reason_code == 'other'", require: "record.attendance_note != null", refused: participation.absence_note_required, on_set: [absence_reason, absence_reason_id, attendance_note] }
   # The provider copied is the session's: the attribute grants the provider's reads and writes (G18, a1-4).
   - { require: "record.provider_id == null || related.occurrence.provider_id == record.provider_id", refused: participation.provider_not_the_session, on_set: [occurrence_id, provider_id] }
 access:

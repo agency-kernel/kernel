@@ -106,7 +106,12 @@ fn conditions(b: &Blueprint) -> Vec<(String, &str)> {
     out.extend(
         b.rules
             .iter()
-            .map(|r| (format!("rule {}", r.refused), r.require.as_str())),
+            .flat_map(|r| {
+                std::iter::once(&r.require)
+                    .chain(&r.when)
+                    .map(move |src| (r, src))
+            })
+            .map(|(r, src)| (format!("rule {}", r.refused), src.as_str())),
     );
     let commands = b.commands.iter();
     let asked = commands.flat_map(|(c, d)| d.form_rules.iter().map(move |r| (Some(c), r)));

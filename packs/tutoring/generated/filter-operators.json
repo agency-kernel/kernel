@@ -385,6 +385,13 @@
       "eq",
       "in",
       "not_in"
+    ],
+    "occurrence_mode": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
     ]
   },
   "report": {

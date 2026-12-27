@@ -397,7 +397,7 @@ impl Kernel {
     ) -> Result<(), KernelError> {
         // `written`: the fields this write changed (`None` for a create). A rule with `on_set` is checked only when
         // one of its fields is among them.
-        let own: Vec<&RecordRule> = t
+        let mut own: Vec<&RecordRule> = t
             .record_rules
             .iter()
             .filter(|r| r.applies(written))
@@ -410,7 +410,30 @@ impl Kernel {
                 .await?
                 .with("before", command::record_cel(t, before.unwrap_or(rec)))
                 .with("settings", self.rule_settings(s, ctx, &own).await?);
+            own.retain(|r| r.when.as_deref().is_none_or(|w| env.holds(w)));
+            // What a rule with a `when` reads is hidden from this writer: the same refusal whatever it holds, before the
+            // rule answers. On a create the row holds what the caller gave (`create_touches`).
+            let hidden: BTreeSet<&str> = own
+                .iter()
+                .filter(|r| r.when.is_some() && before.is_some())
+                .flat_map(|r| crate::masks::rule_reads(t, r))
+                .collect();
+            if let Some(Value::Uuid(id)) = rec.get(t.id_column)
+                && !hidden.is_empty()
+            {
+                let shown = self.internal_shown(s, ctx, t, *id).await?;
+                crate::masks::refuse_hidden(shown, hidden)?;
+            }
+            let (some, own): (Vec<_>, Vec<_>) = own.into_iter().partition(|r| r.when.is_some());
             failed.extend(own.iter().filter(|r| !env.holds(&r.require)));
+            // A rule with a `when` asks for what those rows need: a blank text is no value to it, as to a command's
+            // `requires`.
+            if !some.is_empty() {
+                let mut said = rec.clone();
+                said.retain(|_, v| command::present(Some(v)));
+                let env = env.with("record", command::record_cel(t, &said));
+                failed.extend(some.into_iter().filter(|r| !env.holds(&r.require)));
+            }
             // One judged on the record this one follows is not asked again of the copy (ADR 046).
             for r in std::mem::take(&mut failed) {
                 if !self.judged_on_source(s, ctx, t, rec, &r.require).await? {

@@ -470,6 +470,11 @@ impl LockDecl {
 #[serde(deny_unknown_fields)]
 pub struct RuleDecl {
     pub require: String,
+    /// The rows the rule is about: it asks nothing where this gives anything but `true`. It reads visible fields of the
+    /// row only and goes with `on_set`, so a writer who may not see a field `require` reads is refused (`field.hidden`)
+    /// on those rows alone, and never told what the field holds. `require` reads a blank text as no value.
+    #[serde(default)]
+    pub when: Option<String>,
     /// Declared reason code with status 422 (the values are invalid) or 409 (a related record's state forbids it).
     pub refused: String,
     /// Fields whose setting the rule is about (eligibility of the person a field names): the rule is checked only

@@ -396,6 +396,8 @@ reason.occurrence.not_in_joint: "Only a session that is not joint can be part of
 reason.occurrence.parent_not_planned: "A session can only join a joint session that is still planned"
 reason.participation.absence_reason_required: "An absence needs its reason"
 reason.participation.reason_without_absence: "A reason goes with an absence only"
+reason.participation.absence_note_required: "The reason \"Other\" needs a remark"
+reason.participation.remote_attendance: "Staff record who came to a remote session: only another member of staff can write it"
 reason.participation.provider_not_the_session: "The provider is not the session's"
 reason.occurrence.meeting_type_not_meeting: "Only a meeting has a meeting type"
 reason.occurrence.entered_too_late: "A session this old can no longer be entered (earliest: {earliest})"

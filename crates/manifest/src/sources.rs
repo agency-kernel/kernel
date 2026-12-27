@@ -363,7 +363,9 @@ pub fn flags(b: &Blueprint) -> impl Iterator<Item = &crate::LabelDecl> {
 /// A record rule reads such an answer only when the choice is made: the agency may change it later, and that refuses no
 /// record that already holds the choice.
 pub(crate) fn check_rule(b: &Blueprint, r: &crate::model::RuleDecl) -> Result<(), String> {
-    let read = crate::cel::selected(&r.require, "record");
+    let mut read = crate::cel::selected(&r.require, "record");
+    let when = r.when.iter();
+    read.extend(when.flat_map(|w| crate::cel::selected(w, "record")));
     for l in flags(b).filter(|l| read.contains(&l.name)) {
         if r.on_set != [l.of.as_str()] {
             return Err(format!("reads {}, so it needs on_set: [{}]", l.name, l.of));

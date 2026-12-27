@@ -396,6 +396,8 @@ reason.occurrence.not_in_joint: "Seule une séance qui n'est pas commune peut fa
 reason.occurrence.parent_not_planned: "Une séance ne peut rejoindre qu'une séance commune encore prévue"
 reason.participation.absence_reason_required: "Une absence demande son motif"
 reason.participation.reason_without_absence: "Un motif ne va qu'avec une absence"
+reason.participation.absence_note_required: "Le motif « Autre » demande une remarque"
+reason.participation.remote_attendance: "L'équipe enregistre les présences d'une séance à distance : seule une autre personne de l'équipe peut les saisir"
 reason.participation.provider_not_the_session: "L'intervenant n'est pas celui de la séance"
 reason.occurrence.meeting_type_not_meeting: "Seule une réunion a un type de réunion"
 reason.occurrence.entered_too_late: "Une séance aussi ancienne ne peut plus être saisie (au plus tôt : {earliest})"

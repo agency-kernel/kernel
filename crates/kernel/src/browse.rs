@@ -1325,7 +1325,7 @@ impl Kernel {
         ))
     }
 
-    /// May an update write some field now? Off when every field an update may write is under a lock that may hold
+    /// May an update write some field now? Off when every field a person's update may write is under a lock that may hold
     /// (an update with an open list: only under a whole-record lock); on, left to the write, when a lock reads a
     /// record the caller does not see.
     async fn update_ok(
@@ -1346,7 +1346,7 @@ impl Kernel {
             FlagEnv::Off => return Ok(false),
         };
         let locked = locked_fields(t, &env, None);
-        Ok(match &t.update_fields {
+        Ok(match &t.edge_fields {
             Some(fs) if !fs.is_empty() => !fs.iter().all(|f| covers(&locked, f)),
             _ => !locked.iter().any(Option::is_none),
         })
