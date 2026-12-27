@@ -3938,6 +3938,24 @@ fn matcher_compatibility_refusals_at_load() {
         shadow.to_string().contains("a side named params"),
         "{shadow}"
     );
+    // No write check, or one on another entity only: the outcome's writes would not be judged.
+    for to in ["write_checks: []", "write_checks: [proposal]"] {
+        let unchecked = tutoring_edited(
+            &[(
+                "packs/tutoring/modules/matching.yaml",
+                "write_checks: [engagement]",
+                to,
+            )],
+            &[],
+        )
+        .expect_err(&format!("{to}: loads with no write check on engagement"));
+        assert!(
+            unchecked
+                .to_string()
+                .contains("module matching has no write check on engagement"),
+            "{to}: {unchecked}"
+        );
+    }
     let none = tutoring_edited(
         &[
             (M, "      rules:\n", "      rules: []\n"),

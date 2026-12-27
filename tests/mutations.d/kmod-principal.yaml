@@ -39,14 +39,15 @@ mutations:
     needs: [db]
     fails_with: "the persons were not read"
 
-  - id: match-accept-recheck-dropped
+  # An accept is judged by the module's write check on the outcome's create, so a matcher with rules loads only
+  # when its module checks the outcome entity (the accept's own recheck is gone: no test could tell it apart).
+  - id: match-outcome-write-check-required
     rule: kmod-match-compatibility-1
-    file: crates/mod-matching/src/lib.rs
-    search: "        self.check_compatible(ctx, m, &p).await?;\n"
-    replace: "        let _ = (ctx, &p);\n"
-    run: cargo test -p server --all-features --test matching pairs_follow_the_gender_and_level_rules
-    needs: [db]
-    fails_with: "an accept that breaks the gender rule"
+    file: crates/manifest/src/matching.rs
+    search: "    if !owner.provides.write_checks.contains(&m.outcome.entity) {\n"
+    replace: "    if !owner.provides.write_checks.contains(&m.outcome.entity) && false {\n"
+    run: cargo test -p manifest --lib matcher_compatibility_refusals_at_load
+    fails_with: "no write check"
 
   # A party with two person records is judged on every one of them, not on the first one found.
   - id: match-every-person-record

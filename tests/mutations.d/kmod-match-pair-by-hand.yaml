@@ -2,15 +2,7 @@
 format: mutations/1
 mutations:
   # A pair made by hand follows the compatibility rules (k-match-compatibility, the matching module's write check).
-  - id: match-pair-by-hand-declared
-    rule: kmod-match-pair-by-hand-1
-    file: packs/tutoring/modules/matching.yaml
-    search: "  write_checks: [engagement]\n"
-    replace: "  write_checks: []\n"
-    run: cargo test -p server --all-features --test matching a_pair_made_by_hand_follows_the_rules
-    fails_with: "an unchecked pair was made"
-    needs: [db]
-
+  # The declaration `write_checks: [engagement]` is refused at load when missing (match-outcome-write-check-required).
   - id: match-pair-by-hand-registered
     rule: kmod-match-pair-by-hand-1
     file: crates/server/src/lib.rs

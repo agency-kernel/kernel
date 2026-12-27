@@ -349,31 +349,6 @@ impl<R: Records, S: Settings> Matching<R, S> {
         ranked.candidates.retain(|c| kept.contains(&c.party));
         Ok(ranked)
     }
-
-    /// Refuses `matching.incompatible` when the pair a proposal names breaks a rule that is on.
-    pub(crate) async fn check_compatible(
-        &self,
-        ctx: &RequestCtx,
-        m: &MatcherDecl,
-        proposal: &kernel_api::Record,
-    ) -> PortResult<()> {
-        let (Some(_), Some(h)) = (&m.compatibility, &m.holds) else {
-            return Ok(());
-        };
-        let party = read::uuid(proposal, &m.proposal.party)?;
-        let mut fixed = vec![];
-        for s in h.sides.iter().filter(|s| s.proposal != m.proposal.party) {
-            fixed.push((s.name.as_str(), vec![read::uuid(proposal, &s.proposal)?]));
-        }
-        if self
-            .compatible(ctx, m, &fixed, vec![party])
-            .await?
-            .is_empty()
-        {
-            return Err(PortError::refused(INCOMPATIBLE));
-        }
-        Ok(())
-    }
 }
 
 /// A person with no record: every field null and no items.
