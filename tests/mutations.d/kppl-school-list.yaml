@@ -1,0 +1,21 @@
+# Mutation checks of lane K-PPL: the schools list by department and stage (k-school-core). Format and rules:
+# tests/mutations.d/README.md.
+format: mutations/1
+mutations:
+  - id: kppl-pick-department
+    rule: ADR-035
+    file: packs/tutoring/blueprints/org_unit.yaml
+    search: "field: department, label: field.org_unit.site_department"
+    replace: "field: region, label: field.org_unit.site_department"
+    run: cargo test -p server --all-features --test sites schools_are_picked_by_name_department_and_stage
+    fails_with: "BY DEPARTMENT: manager"
+    needs: [db]
+
+  - id: kppl-pick-stage
+    rule: ADR-035
+    file: packs/tutoring/blueprints/org_unit.yaml
+    search: "field: prospection_status, label: field.org_unit.site_prospection"
+    replace: "field: category, label: field.org_unit.site_prospection"
+    run: cargo test -p server --all-features --test sites schools_are_picked_by_name_department_and_stage
+    fails_with: "THOSE THAT TAKE PEOPLE: manager"
+    needs: [db]

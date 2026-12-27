@@ -67,6 +67,20 @@
       "range",
       "is_empty",
       "is_not_empty"
+    ],
+    "site_department": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "site_prospection": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
     ]
   },
   "membership": {
