@@ -61,6 +61,9 @@ pub use targets::TargetedValue;
 pub use training::{Among, TrainingPeople};
 pub use variants::opened_by;
 
+/// The key whose choices are the pack's messages.
+const PROVIDER_TEMPLATES: &str = "email.provider_templates";
+
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 #[error("manifest {file}: {message}")]
 pub struct ManifestError {
@@ -293,6 +296,11 @@ impl Manifest {
         };
         if let Some(c) = &content {
             c.check(&ordered)?;
+        }
+        // The messages an agency names a provider's template for are the pack's.
+        if let Some(k) = registry.iter_mut().find(|k| k.key == PROVIDER_TEMPLATES) {
+            let templates = messaging.iter().flat_map(|m| &m.templates);
+            k.allowed = templates.map(|t| t.key.clone()).collect();
         }
         let m = Manifest {
             pack: pack.id,

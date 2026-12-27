@@ -1,0 +1,21 @@
+[package]
+name = "adapter-email-hubspot"
+description = "Email through HubSpot's transactional single send, behind the email gate of adapter-channels. Tested on a local fake server only."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+adapter-channels.workspace = true
+kernel-api.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["net"] }
+# The fake HubSpot of the tests.
+axum.workspace = true
+
+[lints]
+workspace = true

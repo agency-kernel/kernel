@@ -28,6 +28,8 @@ const CODES: Codes = Codes {
     changed: "sms.connection_changed",
     refused: "sms.refused",
     message_refused: "sms.message_refused",
+    // No SMS provider has templates.
+    no_template: "sms.message_refused",
     sender_refused: "sms.sender_refused",
     unavailable: "sms.unavailable",
 };

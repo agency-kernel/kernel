@@ -12181,3 +12181,20 @@ fn a_coded_field_names_its_tables_and_its_setting() {
         assert_eq!(table.code(number), None, "THE CODE OF {number}");
     }
 }
+#[test]
+fn a_providers_template_is_named_for_a_message_of_the_pack() {
+    let m = crate::tutoring();
+    let key = m
+        .registry
+        .iter()
+        .find(|d| d.key == "email.provider_templates");
+    let takes = |v: &[&str]| key.unwrap().accepts(&serde_json::json!(v));
+    assert!(takes(&[
+        "message.occurrence.reminder=11",
+        "message.identity.code=11"
+    ]));
+    assert!(
+        !takes(&["message.nobody=11"]),
+        "A TEMPLATE FOR A MESSAGE THE PACK DOES NOT HAVE"
+    );
+}

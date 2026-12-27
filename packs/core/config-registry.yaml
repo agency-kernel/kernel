@@ -2168,6 +2168,27 @@ keys:
     scopes: [platform, tenant]
     consumers: [adapter-training]
     label: config.training.simulator_key
+  # A provider's own template for each message, for one that writes messages from its templates.
+  - key: email.provider_templates
+    owner: adapter-channels
+    type: text_list
+    default: []
+    pack_choices: true
+    pairs: true
+    shared_names: true
+    # The longest template id, in bytes.
+    max: 100
+    scopes: [tenant]
+    consumers: [adapter-channels]
+    label: config.email.provider_templates
+  - key: email.hubspot_token
+    owner: adapter-email-hubspot
+    type: text
+    default: ""
+    secret: true
+    scopes: [platform, tenant]
+    consumers: [adapter-email-hubspot]
+    label: config.email.hubspot_token
   # Learning content of an outside platform (ADR 043).
   - key: content.roles
     owner: adapter-content

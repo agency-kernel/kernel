@@ -301,6 +301,7 @@ async fn the_core_pack_takes_the_declarations_not_yet_on_offer() {
             adapter_sms_twilio::DECLARATION,
             adapter_email_sendgrid::DECLARATION,
             adapter_email_smtp::DECLARATION,
+            adapter_email_hubspot::DECLARATION,
         ]);
     assert!(k.is_ok(), "{:?}", k.err());
 }

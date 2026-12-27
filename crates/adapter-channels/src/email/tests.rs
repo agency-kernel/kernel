@@ -214,3 +214,23 @@ async fn a_lost_answer_is_asked_for() {
     assert_eq!(code(r), (true, RESULT_UNKNOWN.into()));
     assert!(g.lookup(&ctx(), "k1").await.unwrap().is_some());
 }
+
+/// Final, and no fault of the connection: the agency is told what to name.
+#[tokio::test]
+async fn a_message_without_a_template_is_refused_with_its_own_reason() {
+    let p = agency(ON);
+    let (g, sim) = gate(&p);
+    sim.fail_next(Failure::NoTemplate);
+    let r = code(g.send(&ctx(), &message("Ana")).await);
+    let want = (false, "email.no_template".to_string());
+    assert_eq!(r, want, "NOBODY LEARNS THAT A TEMPLATE IS MISSING");
+    assert!(p.reports.lock().unwrap().is_empty());
+}
+
+/// A provider that writes messages itself gets the agency's template of this message, not of another.
+#[tokio::test]
+async fn a_message_carries_the_providers_template_the_agency_named_for_it() {
+    let mail = got(&agency(ON), &message("Ana")).await;
+    let want = Some("22");
+    assert_eq!(mail.template.as_deref(), want, "ANOTHER MESSAGE'S TEMPLATE");
+}

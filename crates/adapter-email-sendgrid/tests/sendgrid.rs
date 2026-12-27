@@ -56,6 +56,7 @@ fn mail(reply_to: Option<&str>) -> Email {
         subject: "Séance".into(),
         text: "À 17:00 \"},{\"to\":\n<b>".into(),
         html: "<p>À 17:00 &lt;b&gt;</p>".into(),
+        template: None,
     }
 }
 

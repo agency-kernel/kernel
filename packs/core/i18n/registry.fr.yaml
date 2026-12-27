@@ -364,6 +364,8 @@ registry.help.training.remind_days: "Combien de jours après l'inscription, puis
 registry.help.training.remind_times: "Combien de rappels une même personne reçoit en tout."
 registry.help.training.steps: "Les étapes qui restent verrouillées tant que la personne n'a pas terminé la formation, sous la forme parcours/étape. Seules les personnes à former sont concernées ; une étape déjà faite le reste."
 registry.help.training.simulator_key: "La clé de la plateforme de formation simulée. Elle n'appelle rien : pour les démonstrations et les tests."
+registry.help.email.hubspot_token: "Le jeton d'accès d'une application privée dans votre propre compte HubSpot, avec le seul droit d'envoyer des e-mails transactionnels. HubSpot ajoute à vos contacts chaque personne qui reçoit un e-mail, et suit les ouvertures et les clics sauf si vous le désactivez là-bas. Testé sur un simulateur : pas encore utilisé avec un vrai compte."
+registry.help.email.provider_templates: "Seulement pour un fournisseur qui écrit les e-mails avec ses propres modèles (HubSpot). Pour chaque message, l'identifiant du modèle là-bas. Le modèle affiche l'objet avec custom.subject et le texte avec custom.body. Un message sans modèle n'est pas envoyé."
 registry.help.content.roles: "Seuls ces rôles voient le bouton et reçoivent un lien. Aucun par défaut."
 registry.help.content.pages: "La page de la plateforme que chaque classe ouvre, sous la forme classe=page, avec le code de la classe. Une classe absente n'a pas de lien."
 registry.help.content.link_seconds: "Un lien se ferme après ce délai. Qui ouvre les contenus plus tard en demande un nouveau."

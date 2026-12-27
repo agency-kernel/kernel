@@ -28,6 +28,7 @@ pub struct Got {
     pub subject: String,
     pub text: String,
     pub html: String,
+    pub template: Option<String>,
 }
 
 impl Simulated for Email {
@@ -44,6 +45,7 @@ impl Simulated for Email {
             subject: self.subject.clone(),
             text: self.text.clone(),
             html: self.html.clone(),
+            template: self.template.clone(),
         }
     }
 }

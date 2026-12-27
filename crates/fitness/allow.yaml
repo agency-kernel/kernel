@@ -25,6 +25,7 @@ production_rust: &production_rust
     - crates/adapter-training/src
     - crates/adapter-sms-twilio/src
     - crates/adapter-email-sendgrid/src
+    - crates/adapter-email-hubspot/src
     - crates/adapter-email-smtp/src
     - crates/adapter-video/src
     - crates/server/src

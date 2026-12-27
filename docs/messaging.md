@@ -304,8 +304,9 @@ vocabulary as config and UI, ADR 011); two equally specific variants one message
 message reached its Party (`recipient` or `guardian`, which exclude each other), set by the dispatcher; an intent
 that carries one is refused, and a role in a message variant is refused at load (it would never match).
 
-Provider template bindings per environment (GM5) are not built: messages carry the template key, the variant and typed
-parameters.
+A provider that writes emails from its own templates (HubSpot) gets the one the agency named for the message
+(`email.provider_templates`); without one the message is refused (`email.no_template`). Bindings per environment (GM5)
+are not built.
 
 ## Quiet hours and rate limits
 
@@ -397,5 +398,4 @@ this change keep their old unnamed indexes next to the new named ones (redundant
 - Contact points have no command yet (tests seed them through `testkit`); a quiet-hours hold has no expiry; the
   synthetic flag (GM9) is not built; provider delivery events (GM3 second half) are not built.
 - Rows in `unknown`/`checking` do not count towards the hourly limit (they may or may not have arrived).
-- Messages carry template keys, variants and params; no adapter renders text yet, so `render` is enforced by the
-  conformance suite and the contract, not by a dispatcher call.
+- Messages carry template keys, variants and params; the gate of a channel renders the text (`Channels::render`).
