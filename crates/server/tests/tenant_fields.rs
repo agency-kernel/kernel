@@ -1199,3 +1199,119 @@ async fn the_filter_catalogue_is_a_settings_editors() {
         assert!(j.get("filters").is_none(), "{who}");
     }
 }
+
+/// ADR 039: a chosen filter is timed on the agency's own data, and one the database cannot answer in time is refused.
+#[tokio::test]
+async fn a_chosen_filter_is_timed_and_refused_when_it_takes_too_long() {
+    let Some(w) = world().await else { return };
+    let ask = async |who: &str, field: &str| {
+        let path = format!("/v1/filter-catalogue/individual/cost?field={field}");
+        let (st, j) = w.call("GET", &path, who, None).await;
+        (st, j["cost"].clone(), j["code"].clone())
+    };
+    for f in [
+        "establishment_other",
+        "modes",
+        "actor_id",
+        "managed_by.establishment_other",
+        "site_id.name",
+        // a count and a lookup the list does not take: read row by row
+        "attendance_present",
+        "special_needs",
+    ] {
+        let (st, cost, code) = ask("coord", f).await;
+        assert_eq!(st, StatusCode::OK, "{f}: {code}");
+        assert!(
+            cost == J::Null || cost == "fine" || cost == "slow",
+            "{f}: {cost}"
+        );
+        assert_eq!(
+            cost == J::Null,
+            matches!(f, "modes" | "actor_id"),
+            "NOT TIMED: only what the list takes already is not: {f}"
+        );
+    }
+    for f in ["nothing", "city", "tenant_id", "managed_by.nothing", ""] {
+        let (st, _, code) = ask("coord", f).await;
+        assert_eq!(
+            (st.as_u16(), &code),
+            (422, &json!("list.not_filterable")),
+            "{f}"
+        );
+    }
+    for who in ["manager", "tutor", "parent", "child"] {
+        assert_eq!(
+            ask(who, "establishment_other").await.0,
+            StatusCode::FORBIDDEN,
+            "{who} times a filter"
+        );
+    }
+    // Another session holds the table: the probe waits, and the database stops it at the declared time. Not
+    // `individuals`: every request reads the person's status there (k-access-end), long before a probe.
+    let learners = async |field: &str| {
+        let path = format!("/v1/filter-catalogue/learner/cost?field={field}");
+        let (st, j) = w.call("GET", &path, "coord", None).await;
+        (st, j["cost"].clone(), j["code"].clone())
+    };
+    let pause = |ms| tokio::time::sleep(std::time::Duration::from_millis(ms));
+    let held = w
+        ._db
+        .exec("BEGIN; LOCK TABLE learners IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(9); COMMIT");
+    let timed = async {
+        pause(700).await;
+        let from = std::time::Instant::now();
+        let answer = learners("notes").await;
+        // The table is free only 8.3 s after the probe began.
+        assert!(
+            from.elapsed().as_secs() < 7,
+            "the probe waited for the table"
+        );
+        answer
+    };
+    // Meanwhile one with an index needs no reading, and a second probe is refused at once instead of taking one more of
+    // the connections every agency shares.
+    let beside = async {
+        pause(1500).await;
+        let indexed = learners("last_name").await;
+        let from = std::time::Instant::now();
+        let second = learners("notes").await;
+        (indexed, second, from.elapsed())
+    };
+    let (_, (st, cost, code), (indexed, second, waited)) = tokio::join!(held, timed, beside);
+    assert_eq!(indexed.1, json!("fine"), "INDEXED IS NOT READ: {indexed:?}");
+    assert_eq!(
+        (second.0, &second.2),
+        (StatusCode::SERVICE_UNAVAILABLE, &json!("filters.busy")),
+        "TWO PROBES AT ONCE for one agency"
+    );
+    assert!(waited.as_millis() < 1000, "it waited its turn: {waited:?}");
+    assert_eq!(
+        (st, cost),
+        (StatusCode::OK, json!("refused")),
+        "a probe over its time: {code}"
+    );
+    assert_eq!(learners("notes").await.0, StatusCode::OK, "after it");
+
+    // Requests given up before their answer: the database is still reading for the first, so no other gets a turn, and
+    // no second read runs.
+    let held = w
+        ._db
+        .exec("BEGIN; LOCK TABLE learners IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(4); COMMIT");
+    let given_up = async {
+        pause(700).await;
+        let mut codes = vec![];
+        for _ in 0..5 {
+            let left = std::time::Duration::from_millis(500);
+            let r = tokio::time::timeout(left, learners("notes")).await;
+            codes.push(r.map_or(J::Null, |(_, _, code)| code));
+        }
+        codes
+    };
+    let (_, codes) = tokio::join!(held, given_up);
+    let busy = json!("filters.busy");
+    assert_eq!(
+        codes,
+        [&J::Null, &busy, &busy, &busy, &busy].map(J::clone),
+        "GIVEN UP, STILL READING"
+    );
+}

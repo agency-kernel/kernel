@@ -664,6 +664,24 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [mod-occurrences]
     label: config.video.rating.hours
+  # f-ai-assistant: who in a session's call may ask the session assistant (the ways a person joins: a participant
+  # role, `organiser`, `guardian`, `staff`; none by default), and which of the session's fields it is told. Only a
+  # field with a closed list of values or a time is ever told; any other listed field is left out. The assistant
+  # itself is off until `ai.features` lists `session_assistant`.
+  - key: video.assistant.ways
+    owner: mod-occurrences
+    type: text_list
+    default: []
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.video.assistant.ways
+  - key: video.assistant.context
+    owner: mod-occurrences
+    type: text_list
+    default: []
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.video.assistant.context
   - key: video.chat.enabled
     owner: mod-occurrences
     type: bool
@@ -1668,6 +1686,25 @@ keys:
     min: 1
     max: 60
     label: config.records.filter_max_back
+  # A filter an agency chooses (ADR 039), timed on its own data: from here it is slow, and here it is refused.
+  - key: filters.slow_ms
+    owner: kernel
+    type: int
+    default: 300
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 1
+    max: 10000
+    label: config.filters.slow_ms
+  - key: filters.refused_ms
+    owner: kernel
+    type: int
+    default: 2000
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 100
+    max: 10000
+    label: config.filters.refused_ms
   - key: views.name_max_length
     owner: kernel
     type: int
@@ -1767,7 +1804,7 @@ keys:
     owner: kernel
     type: text_list
     default: []
-    allowed: [help_chat]
+    allowed: [help_chat, session_assistant]
     scopes: [platform, tenant]
     consumers: [kernel, server]
     label: config.ai.features
@@ -1833,6 +1870,22 @@ keys:
     scopes: [platform, tenant]
     consumers: [adapter-push-http]
     label: config.push.firebase.service_account
+  - key: ai.openai_key
+    owner: adapter-ai-http
+    type: text
+    default: ""
+    secret: true
+    scopes: [platform, tenant]
+    consumers: [adapter-ai-http]
+    label: config.ai.openai_key
+  - key: ai.gemini_key
+    owner: adapter-ai-http
+    type: text
+    default: ""
+    secret: true
+    scopes: [platform, tenant]
+    consumers: [adapter-ai-http]
+    label: config.ai.gemini_key
   # Signed messages from outside providers (`POST /v1/inbound/{tenant}/{source}`, k-inbound-signed). None is heard until
   # the tenant lists the provider and sets its secret. A tenant may only narrow the time window and the size.
   - key: inbound.providers
@@ -3112,6 +3165,14 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.background_check.documents
+  # The document itself: asked for (deleted at the decision, and after 7 days without one), or never taken.
+  - key: background_check.ask_document_file
+    owner: kernel
+    type: bool
+    default: true
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.background_check.ask_document_file
   - key: background_check.criminal_record_months
     owner: kernel
     type: int

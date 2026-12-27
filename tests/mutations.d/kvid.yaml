@@ -777,6 +777,62 @@ mutations:
     run: cargo test -p server --all-features --test video_chat a_staff_read_of_the_chat_leaves_one_trace_an_hour
     fails_with: "A PERSON READS THE TRACES"
     needs: [db]
+  # f-ai-assistant part 1 (rule kai-3): the session assistant asks only for the session's tutors, and tells the AI only
+  # the session's closed choices and times.
+  - id: kai-assistant-only-the-ways-listed
+    rule: kai-3
+    file: crates/mod-occurrences/src/assistant.rs
+    search: "        if !seat.granted(&self.settings.setting(ctx, WAYS).await?) || !self.live(&seat.o)? {"
+    replace: "        if !self.live(&seat.o)? {"
+    run: cargo test -p server --all-features --test session_assistant
+    fails_with: "THE PUPIL MAY ASK THE SESSION ASSISTANT"
+    needs: [db]
+  - id: kai-assistant-only-a-live-session
+    rule: kai-3
+    file: crates/mod-occurrences/src/assistant.rs
+    search: "        if !seat.granted(&self.settings.setting(ctx, WAYS).await?) || !self.live(&seat.o)? {"
+    replace: "        if !seat.granted(&self.settings.setting(ctx, WAYS).await?) {"
+    run: cargo test -p server --all-features --test session_assistant
+    fails_with: "THE ASSISTANT ASKED ABOUT A CANCELLED SESSION"
+    needs: [db]
+  - id: kai-assistant-no-reference-told
+    rule: kai-3
+    file: crates/mod-occurrences/src/assistant.rs
+    search: "if f.ref_to.is_none() && f.rules.options.contains(t)"
+    replace: "if f.rules.options.contains(t)"
+    run: cargo test -p mod-occurrences --lib assistant
+    fails_with: "A FIELD THAT COULD NAME A PUPIL IS TOLD"
+  - id: kai-assistant-no-internal-field-told
+    rule: kai-5
+    file: crates/mod-occurrences/src/assistant.rs
+    search: "        .is_some_and(|a| a.internal.iter().any(|n| n == name))"
+    replace: "        .is_some_and(|_| false)"
+    run: cargo test -p mod-occurrences --lib assistant
+    fails_with: "AN INTERNAL FIELD IS TOLD"
+  - id: kai-assistant-only-closed-choices
+    rule: kai-3
+    file: crates/mod-occurrences/src/assistant.rs
+    search: "(FieldType::Text, Value::Text(t)) if f.ref_to.is_none() && f.rules.options.contains(t) => {"
+    replace: "(FieldType::Text, Value::Text(t)) => {"
+    run: cargo test -p server --all-features --test session_assistant
+    fails_with: "A PUPIL REACHES THE PROVIDER"
+    needs: [db]
+  - id: kai-assistant-facts-told
+    rule: kai-3
+    file: crates/mod-occurrences/src/assistant.rs
+    search: "                lines.push(format!(\"{name}: {v}\"));"
+    replace: "                let _ = v;"
+    run: cargo test -p server --all-features --test session_assistant
+    fails_with: "THE SESSION'S FACTS ARE NOT TOLD"
+    needs: [db]
+  - id: kai-assistant-declared-without-personal-data
+    rule: kai-3
+    file: packs/core/ai-features.yaml
+    search: "  - { id: session_assistant, personal_data: false, label: ai.feature.session_assistant }"
+    replace: "  - { id: session_assistant, personal_data: true, label: ai.feature.session_assistant }"
+    run: cargo test -p server --all-features --test session_assistant
+    fails_with: "THE SESSION'S TUTOR MAY NOT ASK"
+    needs: [db]
   # kcg-2 (row k-call-guests part 2, owner decision FF): guest links to a session's call. Off until the agency turns
   # guests on; made, listed and revoked by an organiser of the session only; valid within the join window; only the
   # secret's hash kept; a guest's join checks the secret, revocation, expiry and that the session is live, leaves its

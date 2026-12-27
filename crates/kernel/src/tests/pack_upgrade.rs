@@ -188,6 +188,25 @@ fn a_removed_or_now_secret_key_and_an_unknown_flow_are_refused() {
     );
 }
 
+/// A flow the tenant pauses and the candidate declares `always_runs` is reported before the upgrade.
+#[test]
+fn a_paused_flow_that_now_always_runs_is_reported() {
+    let cur = tutoring();
+    let id = "  - id: requested_cancellation\n";
+    let cand = candidate(&[(
+        "packs/tutoring/automations.yaml",
+        id,
+        &format!("{id}    always_runs: true\n"),
+    )]);
+    let t = changes(json!({ "values": { "automations.paused": ["requested_cancellation"] } }));
+    let f = dry_run(cur, &cand, &t).expect("an export");
+    assert!(
+        f.iter()
+            .any(|x| x.reason.params.get("cause") == Some(&json!("config.flow_always_runs"))),
+        "A FLOW THAT NOW ALWAYS RUNS WAS NOT REPORTED: {f:?}"
+    );
+}
+
 #[test]
 fn a_refused_key_flow_or_module_set_the_current_pack_accepts_is_reported() {
     let cur = tutoring();

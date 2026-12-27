@@ -693,3 +693,98 @@ mutations:
     replace: '            held(e, followed, [(b, f.name.as_str())].into_iter().filter(|(b, f)| !marks(b, f).person))'
     run: cargo test -p kernel --lib --all-features a_hop_is_judged
     fails_with: "a person's own reference is followed"
+
+  - id: filter-cost-stopped
+    rule: H11
+    file: crates/kernel/src/filter_catalogue.rs
+    search: '            s.tx.query(&query::time_limit(ctx.tenant, lim.refused_ms))'
+    replace: '            s.tx.query(&query::time_limit(ctx.tenant, 0))'
+    run: cargo test -p server --all-features --test tenant_fields a_chosen_filter
+    fails_with: "the probe waited for the table"
+    needs: [db]
+
+  - id: filter-cost-one-each
+    rule: H11
+    file: crates/kernel/src/host.rs
+    search: 'probes: crate::turns::Turns::new(1, 2),'
+    replace: 'probes: crate::turns::Turns::new(2, 2),'
+    run: cargo test -p server --all-features --test tenant_fields a_chosen_filter
+    fails_with: "TWO PROBES AT ONCE"
+    needs: [db]
+
+  - id: filter-cost-few-at-once
+    rule: H11
+    file: crates/kernel/src/turns.rs
+    search: 'if own >= self.each || on.len() >= self.all {'
+    replace: 'if own >= self.each {'
+    run: cargo test -p kernel --lib --all-features an_agency_has_its_turns
+    fails_with: "TOO MANY AT ONCE"
+
+  - id: filter-cost-given-up
+    rule: H11
+    file: crates/kernel/src/turns.rs
+    search: '            (Some(lasts), Ok(runtime)) => {'
+    replace: '            (Some(lasts), Ok(runtime)) if lasts.is_zero() => {'
+    run: cargo test -p server --all-features --test tenant_fields a_chosen_filter
+    fails_with: "GIVEN UP, STILL READING"
+    needs: [db]
+
+  - id: filter-cost-own-view
+    rule: S66
+    file: crates/kernel/src/filter_catalogue.rs
+    search: '&what, &self.residual(s, ctx, t, "view")?)'
+    replace: '&what, &crate::access::Residual::Always)'
+    run: cargo test -p kernel --lib --all-features a_probe_reads_only
+    fails_with: "A ROW THEY DO NOT SEE"
+    needs: [db]
+
+  - id: filter-cost-far-view
+    rule: S66
+    file: crates/kernel/src/filter_catalogue.rs
+    search: 'far_view = self.residual(s, ctx, far, "view")?;'
+    replace: 'far_view = crate::access::Residual::Always;'
+    run: cargo test -p kernel --lib --all-features a_probe_reads_only
+    fails_with: "A LINKED RECORD THEY DO NOT SEE"
+    needs: [db]
+
+  - id: filter-cost-indexed
+    rule: H11
+    file: crates/kernel/src/filter_catalogue.rs
+    search: '        if e.group == Group::Own && indexed(t, field) {'
+    replace: '        if e.group == Group::Own && indexed(t, field) && field.is_empty() {'
+    run: cargo test -p server --all-features --test tenant_fields a_chosen_filter
+    fails_with: "INDEXED IS NOT READ"
+    needs: [db]
+
+  - id: filter-cost-all-timed
+    rule: H11
+    file: crates/kernel/src/filter_catalogue.rs
+    search: '            Some(e) if e.declared => return Ok(None),'
+    replace: '            Some(e) if e.declared || e.group == Group::Count => return Ok(None),'
+    run: cargo test -p server --all-features --test tenant_fields a_chosen_filter
+    fails_with: "NOT TIMED"
+    needs: [db]
+
+  - id: filter-cost-order
+    rule: H11
+    file: crates/kernel/src/limits.rs
+    search: '        if slow_ms < refused_ms {'
+    replace: '        if slow_ms > 0 {'
+    run: cargo test -p kernel --lib --all-features a_filter_is_slow_before
+    fails_with: "SLOW AFTER REFUSED"
+
+  - id: filter-cost-rows
+    rule: S66
+    file: crates/kernel/src/query.rs
+    search: "    let w = where_clause(t, &mut b, vec![], access)?;\n    Ok(b.finish(format!(\"SELECT count({value})"
+    replace: "    let w = where_clause(t, &mut b, vec![], &Residual::Always)?;\n    Ok(b.finish(format!(\"SELECT count({value})"
+    run: cargo test -p kernel --lib --all-features a_probe_reads
+    fails_with: "THE ROWS THE CALLER SEES"
+
+  - id: filter-cost-linked-view
+    rule: S66
+    file: crates/kernel/src/query.rs
+    search: '            let w = where_clause(far, &mut b, vec![], view)?;'
+    replace: '            let w = where_clause(far, &mut b, vec![], &Residual::Always)?;'
+    run: cargo test -p kernel --lib --all-features a_probe_reads
+    fails_with: "A LINKED FIELD IS READ"

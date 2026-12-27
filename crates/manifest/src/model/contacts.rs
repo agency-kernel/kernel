@@ -56,16 +56,8 @@ impl UniqueContactsDecl {
         if !self.proven.keys().eq(self.fields.keys()) {
             return Err("proven gives each of fields its timestamp, and nothing else".into());
         }
-        // Without a list a create or an update sets every field.
-        let open = |l: Option<&Vec<String>>, f: &String| l.is_none_or(|l| l.contains(f));
         for f in self.proven.values() {
-            let stamp = b
-                .field(f)
-                .is_some_and(|x| x.ty == FieldType::Timestamp && x.nullable && x.default.is_none());
-            let set = open(b.create.as_ref().and_then(|c| c.fields.as_ref()), f)
-                || open(b.update.as_ref().and_then(|u| u.fields.as_ref()), f)
-                || (b.commands.values()).any(|c| c.fields.contains(f) || c.set.contains_key(f));
-            if !stamp || set {
+            if !b.stamp_only(f) {
                 return Err(format!(
                     "proven {f}: a nullable timestamp no create, update or command sets"
                 ));

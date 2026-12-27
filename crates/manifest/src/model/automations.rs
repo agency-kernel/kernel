@@ -204,6 +204,11 @@ pub struct AutomationDecl {
     /// (`automations.shadow`).
     #[serde(default, skip_serializing_if = "RunMode::is_live")]
     pub mode: RunMode,
+    /// A duty, not a convenience (a sensitive file that must go in time): no `automations.paused` or
+    /// `automations.shadow` may name it, and a run reads neither for it. Commands only: people may always refuse
+    /// a message.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub always_runs: bool,
 }
 
 /// How a version runs.

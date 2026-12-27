@@ -14,7 +14,7 @@ manifest loader, the test kit and the HTTP edge. Slice 1 is described in `docs/s
 | `adapter-ai` | `Assistant`: the gate in front of every AI provider (connection, feature switch, monthly limit, record of calls), and a simulated provider. | `kernel-api` only |
 | `adapter-content` | `LearningContent`: the gate in front of every learning platform (role, page of the class, connection, short life of the link), and a simulated platform. | `kernel-api` only |
 | `adapter-crm` | `Crm`: the gate in front of every outside CRM (connection, switch, the fields the agency chose and their names), and a simulated CRM. | `kernel-api` only |
-| `adapter-ai-http` | The AI providers reached over HTTPS, each one `Service` behind the gate of `adapter-ai`: Anthropic, Groq. Tested on local fake servers only; not on offer yet. | `kernel-api`, `adapter-ai` |
+| `adapter-ai-http` | The AI providers reached over HTTPS, each one `Service` behind the gate of `adapter-ai`: Anthropic, Groq, OpenAI, Gemini. Tested on local fake servers only; not on offer yet. | `kernel-api`, `adapter-ai` |
 | `adapter-training` | `Training`: the gate in front of every outside training platform (connection, switch, the group of each mode), and a simulated platform. | `kernel-api` only |
 | `adapter-video` | `VideoRooms` adapters: `StubVideoRooms` (in memory, `.invalid` links), `NoVideo`. | `kernel-api` only |
 | `adapter-inbound` | The checks every signed message from an outside provider passes (`Entry`), and `Simulator`, a stand-in provider. A provider is one `InboundVerifier` in its own adapter crate. | `kernel-api` only |

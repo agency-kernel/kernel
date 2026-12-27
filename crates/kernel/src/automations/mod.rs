@@ -165,6 +165,8 @@ pub(crate) struct Declarations {
     pub offset_keys: std::collections::BTreeSet<String>,
     /// Every declared automation id (any version): what `flow_set` keys may name.
     pub ids: std::collections::BTreeSet<String>,
+    /// Those whose live version `always_runs`: no `flow_set` key may name one, and a run reads none for it.
+    pub always: std::collections::BTreeSet<String>,
     /// Reason codes declared `rerun_cures` (`reasons.yaml`): a job refused with one is retried, never
     /// dead-lettered.
     pub rerun_cures: std::collections::BTreeSet<String>,
@@ -202,6 +204,7 @@ impl Declarations {
             .iter()
             .map(|a| a.id.clone())
             .collect();
+        d.always = m.always_running().map(String::from).collect();
         d.rerun_cures = m
             .reasons
             .iter()

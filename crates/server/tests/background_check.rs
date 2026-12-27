@@ -11,6 +11,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use kernel::SystemClock;
+use kernel::automations::Automations;
 use kernel::testkit::TestDb;
 use kernel_api::{ActorId, Cause, Clock, ListQuery, RecordId, Records, RequestCtx, TenantId, Uuid};
 use serde_json::{Value as J, json};
@@ -200,6 +201,42 @@ impl W {
         let path = format!("{PATH}/{id}/{command}");
         self.call("POST", &path, who, Some(json!({ "inputs": inputs })))
             .await
+    }
+
+    /// `person` sends the document of the check `id`; the status and the answer.
+    async fn upload(&self, who: &str, id: &str) -> (StatusCode, J) {
+        self.upload_for(who, None, id).await
+    }
+
+    async fn upload_for(&self, who: &str, subject: Option<&str>, id: &str) -> (StatusCode, J) {
+        let mut b = Request::builder()
+            .method("PUT")
+            .uri(format!(
+                "{}?name=Extract%20of%20Someone.pdf",
+                Self::file(id)
+            ))
+            .header("authorization", format!("Bearer {}", self.tok[who]));
+        if let Some(s) = subject {
+            b = b.header("x-acting-for", self.id[s].to_string());
+        }
+        let req = b.body(Body::from(&b"%PDF-1.7\nextract"[..])).unwrap();
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        let st = resp.status();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        (st, serde_json::from_slice(&bytes).unwrap_or(J::Null))
+    }
+
+    fn file(id: &str) -> String {
+        format!("/v1/files/background_check/{id}/document_file")
+    }
+
+    /// Files stored for the agency, and checks that still say they have one.
+    async fn stored(&self) -> (i64, i64) {
+        let said = "SELECT count(*) FROM background_checks WHERE document_file IS NOT NULL OR document_file_at IS NOT NULL";
+        (
+            self.db.count(self.tenant, "files").await,
+            self.db.scalar(said).await,
+        )
     }
 
     async fn setting(&self, key: &str, v: J) {
@@ -428,11 +465,22 @@ async fn a_tutor_who_moved_sends_the_check_to_their_new_site() {
     let (st, j) = w.cmd("coord_a", &id, "approve", json!({})).await;
     assert_eq!(st, StatusCode::OK, "{j}");
     let here = json!({ "site_id": w.site_a });
-    for who in ["manager", "coord_a", "coord_b", "tutor2", "parent"] {
-        let (st, j) = w.cmd(who, &id, "change_site", here.clone()).await;
-        assert!(st.is_client_error(), "{who} MOVED THE CHECK: {st} {j}");
-    }
+    let (st, j) = w.cmd("tutor", &id, "change_site", here).await;
+    assert_eq!(
+        (st, &j["code"]),
+        (StatusCode::CONFLICT, &json!("background_check.same_site")),
+        "MOVED TO WHERE IT IS: {j}"
+    );
     let there = json!({ "site_id": w.site_b });
+    // Staff who read it are told it is not theirs to move, before anything about the site.
+    for who in ["manager", "coord_a"] {
+        let (st, j) = w.cmd(who, &id, "change_site", there.clone()).await;
+        assert_eq!(
+            (st, &j["code"]),
+            (StatusCode::FORBIDDEN, &json!("command.not_subject")),
+            "MOVED THE CHECK: {who} {j}"
+        );
+    }
     // Not a member there, like a site nobody has.
     for site in [w.site_b, Uuid::new_v4()] {
         let to = json!({ "site_id": site });
@@ -460,6 +508,10 @@ async fn a_tutor_who_moved_sends_the_check_to_their_new_site() {
         .await;
     let (st, _) = w.get("coord_b", &id).await;
     assert_eq!(st, StatusCode::NOT_FOUND);
+    for who in ["manager", "coord_a", "coord_b", "tutor2", "parent"] {
+        let (st, j) = w.cmd(who, &id, "change_site", there.clone()).await;
+        assert!(st.is_client_error(), "{who} MOVED THE CHECK: {st} {j}");
+    }
     let (st, j) = w.cmd("tutor", &id, "change_site", there).await;
     assert_eq!(st, StatusCode::OK, "{j}");
     let (st, j) = w.get("coord_b", &id).await;
@@ -470,7 +522,20 @@ async fn a_tutor_who_moved_sends_the_check_to_their_new_site() {
     );
     let (st, j) = w.get("coord_a", &id).await;
     assert_eq!(st, StatusCode::NOT_FOUND, "THE FIRST SITE READS IT: {j}");
-    let (st, j) = w.cmd("coord_b", &id, "approve", json!({})).await;
+    // A document sent before a move goes with the check, and is read by the new site's staff alone.
+    let (st, j) = w.upload("tutor", &id).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let back = json!({ "site_id": w.site_a });
+    let (st, j) = w.cmd("tutor", &id, "change_site", back).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    for (who, want) in [
+        ("coord_a", StatusCode::OK),
+        ("coord_b", StatusCode::NOT_FOUND),
+    ] {
+        let (st, _) = w.call("GET", &W::file(&id), who, None).await;
+        assert_eq!(st, want, "{who} on the document after the move");
+    }
+    let (st, j) = w.cmd("coord_a", &id, "approve", json!({})).await;
     assert_eq!(st, StatusCode::OK, "{j}");
 }
 
@@ -488,4 +553,153 @@ async fn the_timer_reads_no_entry() {
         all.await.unwrap_or_default().is_empty(),
         "THE TIMER LISTED A CHECK"
     );
+}
+
+/// The document itself: the tutor alone sends it, while the check waits and where the agency asks for it; staff in
+/// scope read it; the decision deletes it, and so does another entry.
+#[tokio::test]
+async fn the_document_is_the_tutors_and_goes_at_the_decision() {
+    let Some(w) = world().await else { return };
+    let id = w.entered("tutor").await;
+    let (st, j) = w.upload("tutor", &id).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (st, j) = w.call("DELETE", &W::file(&id), "tutor", None).await;
+    assert!(st.is_success(), "{st} {j}");
+    assert_eq!(w.stored().await, (0, 0));
+    for who in [
+        "manager", "coord_a", "remote_a", "coord_b", "tutor2", "parent", "child", "other",
+    ] {
+        let (st, j) = w.upload(who, &id).await;
+        assert!(st.is_client_error(), "{who} SENT THE DOCUMENT: {st} {j}");
+    }
+    let (st, j) = w.upload_for("parent", Some("tutor"), &id).await;
+    assert!(st.is_client_error(), "SENT ON THEIR BEHALF: {st} {j}");
+
+    w.setting("background_check.ask_document_file", json!(false))
+        .await;
+    let (st, j) = w.upload("tutor", &id).await;
+    assert_eq!(
+        (st, &j["code"]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!("background_check.file_not_asked")
+        ),
+        "A FILE NOBODY ASKED FOR: {j}"
+    );
+    w.setting("background_check.ask_document_file", json!(true))
+        .await;
+
+    for (command, inputs) in [
+        ("approve", json!({})),
+        ("turn_down", json!({ "reason": "unreadable" })),
+    ] {
+        let (st, j) = w.upload("tutor", &id).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        for who in ["manager", "coord_a", "remote_a", "tutor"] {
+            let (st, _) = w.call("GET", &W::file(&id), who, None).await;
+            assert_eq!(st, StatusCode::OK, "{who}");
+        }
+        for who in ["coord_b", "remote_b", "tutor2", "parent", "child", "other"] {
+            let (st, _) = w.call("GET", &W::file(&id), who, None).await;
+            assert_eq!(st, StatusCode::NOT_FOUND, "{who} READ THE DOCUMENT");
+        }
+        let (st, j) = w.call("DELETE", &W::file(&id), "coord_a", None).await;
+        assert!(
+            st.is_client_error(),
+            "STAFF TOOK THE DOCUMENT AWAY: {st} {j}"
+        );
+        assert_eq!(w.stored().await, (1, 1));
+        let (st, j) = w.cmd("coord_a", &id, command, inputs).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        let (files, said) = w.stored().await;
+        assert_eq!(said, 0, "THE CHECK STILL NAMES IT AFTER {command}");
+        assert_eq!(files, 0, "THE BYTES STAYED AFTER {command}");
+        let (st, _) = w.call("GET", &W::file(&id), "coord_a", None).await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "READ AFTER {command}");
+        let (st, j) = w.upload("tutor", &id).await;
+        assert_eq!(
+            (st, &j["code"]),
+            (
+                StatusCode::CONFLICT,
+                &json!("background_check.file_after_decision")
+            ),
+            "SENT AFTER {command}: {j}"
+        );
+        let (st, j) = w.cmd("coord_a", &id, "reopen", json!({})).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+    }
+    // Another entry is another document.
+    let (st, j) = w.upload("tutor", &id).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (st, j) = w.cmd("tutor", &id, "resubmit", again(5)).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(w.stored().await, (0, 0), "THE FIRST DOCUMENT STAYED");
+    // Nothing left behind names it: not the trail, not a planned or sent event.
+    for table in ["trail", "deliveries", "jobs"] {
+        let q = format!("SELECT count(*) FROM {table} x WHERE x::text LIKE '%Someone%'");
+        assert_eq!(w.db.scalar(&q).await, 0, "THE FILE'S NAME IS IN {table}");
+    }
+}
+
+/// Without a decision the document goes 7 days after it was sent, and the check still waits. A later one counts from
+/// its own time.
+#[tokio::test]
+async fn a_document_nobody_decided_on_goes_after_a_week() {
+    let Some(w) = world().await else { return };
+    let id = w.entered("tutor").await;
+    let jobs = Automations::new(w.s.kernel.clone());
+    let days = |n| chrono::TimeDelta::days(n);
+    let (st, j) = w.upload("tutor", &id).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    w.s.test_clock.advance(w.tenant, days(4));
+    let (st, j) = w.upload("tutor", &id).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    w.s.test_clock.advance(w.tenant, days(4));
+    jobs.drain(w.tenant).await.unwrap();
+    assert_eq!(w.stored().await, (1, 1), "THE SECOND DOCUMENT WENT EARLY");
+    let planned = "SELECT count(*) FROM jobs WHERE flow = 'background_check_file_expires' AND state = 'pending'";
+    assert_eq!(w.db.scalar(planned).await, 1, "NO DELETION IS PLANNED");
+    w.s.test_clock.advance(w.tenant, days(3));
+    jobs.drain(w.tenant).await.unwrap();
+    assert_eq!(w.stored().await, (0, 0), "KEPT MORE THAN A WEEK");
+    let (st, j) = w.get("coord_a", &id).await;
+    assert_eq!(
+        (st, &j["status"]),
+        (StatusCode::OK, &json!("to_check")),
+        "{j}"
+    );
+    // Nobody runs the clean-up themselves.
+    for who in ["tutor", "coord_a", "manager"] {
+        let (st, j) = w.cmd(who, &id, "drop_document_file", json!({})).await;
+        assert!(st.is_client_error(), "{who} RAN THE CLEAN-UP: {st} {j}");
+    }
+}
+
+/// No setting keeps the document past its week: naming the clean-up is refused, and a value stored earlier is not read.
+#[tokio::test]
+async fn no_setting_stops_the_clean_up() {
+    let Some(w) = world().await else { return };
+    let jobs = Automations::new(w.s.kernel.clone());
+    let flow = json!(["background_check_file_expires"]);
+    let admin = RequestCtx::user(w.tenant, ActorId(w.id["admin"]));
+    let id = w.entered("tutor").await;
+    for key in ["automations.paused", "automations.shadow"] {
+        let set = w.s.kernel.set_tenant_setting(&admin, key, flow.clone());
+        let e = set.await.expect_err("THE CLEAN-UP CAN BE STOPPED");
+        assert_eq!(e.reason().code, "config.flow_always_runs", "{key}");
+        w.db.exec(&format!(
+            "INSERT INTO config_values (tenant_id, id, key, value) VALUES ('{}', '{}', '{key}', '{flow}')",
+            w.tenant.0,
+            Uuid::now_v7()
+        ))
+        .await;
+        let (st, j) = w.upload("tutor", &id).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        w.s.test_clock.advance(w.tenant, chrono::TimeDelta::days(8));
+        // A few rounds, never a drain: a held job that is due again at once would keep it from ending.
+        for _ in 0..3 {
+            jobs.run_once(w.tenant).await.unwrap();
+        }
+        assert_eq!(w.stored().await, (0, 0), "KEPT BY {key}");
+    }
 }

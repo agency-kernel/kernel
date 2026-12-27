@@ -58,6 +58,33 @@ pub(crate) const SECRET_MAX_BYTES: ConfigKey = ConfigKey("secrets.value_max_byte
 pub(crate) const TENANT_FIELDS_MAX: ConfigKey = ConfigKey("tenant_fields.per_entity_max");
 pub(crate) const TENANT_FIELDS_BYTES: ConfigKey = ConfigKey("tenant_fields.values_max_bytes");
 
+/// A filter an agency chooses, timed on its own data (ADR 039): from when it is slow, and when it is refused.
+pub(crate) const FILTER_SLOW_MS: ConfigKey = ConfigKey("filters.slow_ms");
+pub(crate) const FILTER_REFUSED_MS: ConfigKey = ConfigKey("filters.refused_ms");
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct FilterCost {
+    pub slow_ms: u32,
+    pub refused_ms: u32,
+}
+
+impl FilterCost {
+    /// Slow comes before refused, or no filter is ever published with a warning.
+    fn of(slow_ms: u32, refused_ms: u32) -> Result<Self, String> {
+        if slow_ms < refused_ms {
+            Ok(FilterCost {
+                slow_ms,
+                refused_ms,
+            })
+        } else {
+            Err(format!(
+                "{}: {slow_ms} is not below {} ({refused_ms})",
+                FILTER_SLOW_MS.0, FILTER_REFUSED_MS.0
+            ))
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct TenantFieldLimits {
     pub per_entity: u32,
@@ -101,6 +128,7 @@ pub(crate) struct Limits {
     pub push_devices: i64,
     /// The longest push token, in bytes.
     pub push_token: usize,
+    pub filter_cost: FilterCost,
 }
 
 impl Limits {
@@ -176,6 +204,8 @@ impl Limits {
             },
             secret_bytes: get(SECRET_MAX_BYTES) as usize,
             prefs_bytes: get(PREFS_MAX_BYTES) as usize,
+            filter_cost: FilterCost::of(get(FILTER_SLOW_MS), get(FILTER_REFUSED_MS))
+                .unwrap_or_else(|e| panic!("{e}")),
             tenant_fields: TenantFieldLimits {
                 per_entity: under_list_max(TENANT_FIELDS_MAX, get(TENANT_FIELDS_MAX), list.max)
                     .unwrap_or_else(|e| panic!("{e}")),
@@ -238,5 +268,16 @@ mod read_cap_tests {
             "a read cap equal to the list maximum refused"
         );
         assert!(under_list_max(MEMBERSHIPS_READ_MAX, 0, 500).is_err());
+    }
+
+    #[test]
+    fn a_filter_is_slow_before_it_is_refused() {
+        assert!(FilterCost::of(300, 2000).is_ok());
+        for (slow, refused) in [(2000, 2000), (5000, 2000)] {
+            assert!(
+                FilterCost::of(slow, refused).is_err(),
+                "SLOW AFTER REFUSED: {slow}, {refused}"
+            );
+        }
     }
 }

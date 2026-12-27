@@ -2,7 +2,7 @@
 // instead of a row of buttons under the page title; from medium up they stay in the bar. The menu is a menu button:
 // arrow keys move, Escape closes and gives focus back, the scheme item is a checkbox, search opens the same dialog.
 import { expect, test } from '@playwright/test';
-import { noErrors, open, url, WEB } from './util.ts';
+import { horizontalOverflow, noErrors, open, url, WEB } from './util.ts';
 
 const COORD = { tenant: 'northwind-care', roles: 'coordinator', route: 'page.team' };
 
@@ -114,3 +114,24 @@ test('G-PCC-PW10 web compact: the same menu, the initials alone, search in the m
   await page.waitForLoadState('networkidle');
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
+
+const LONG = 'Maximiliana-Alexandrina Featherstonehaugh, Safeguarding manager, Regional coordinator, Quality reviewer';
+for (const width of [375, 600, 768, 1440])
+  test(`web ${width}: a long name in the user menu stays on one line, inside the window`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await withUserMenu(page);
+    await page.route('**/data/**', async (route) => {
+      const res = await route.fetch();
+      await route.fulfill({ response: res, body: (await res.text()).replaceAll('Sam Rivera', LONG) });
+    });
+    noErrors(await open(page, url(WEB, COORD, 'web-1'), false));
+    const button = page.locator('header.top').getByRole('button', { name: `${LONG}, Account` });
+    await expect(button, 'THE BUTTON SAYS THE WHOLE NAME').toBeVisible();
+    const { scroll, client } = await horizontalOverflow(page);
+    expect(scroll, 'A LONG NAME STAYS INSIDE THE WINDOW').toBeLessThanOrEqual(client);
+    if (width === 375) return expect(button.locator('.user-menu-name')).toBeHidden();
+    const text = await button.locator('.user-menu-name').evaluate((e) => ({ lines: e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight), cut: e.scrollWidth > e.clientWidth && getComputedStyle(e).textOverflow === 'ellipsis' && (e as HTMLElement).title === e.textContent, w: e.clientWidth }));
+    expect(text.lines, 'ONE LINE').toBeLessThan(1.5);
+    expect(text.w, 'some of the name is still read').toBeGreaterThan(80);
+    if (width < 1000) expect(text.cut, 'IT ENDS IN AN ELLIPSIS, AND A POINTER SHOWS IT WHOLE').toBe(true);
+  });

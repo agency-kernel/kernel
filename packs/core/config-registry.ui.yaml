@@ -66,6 +66,7 @@ keys:
   health.readers: { group: organisation, order: 250, risk: high, help: registry.help.health.readers, level: advanced }
   health.list_badge: { group: organisation, order: 260, risk: high, help: registry.help.health.list_badge, level: advanced }
   background_check.documents: { group: organisation, order: 262, risk: high, level: advanced, help: registry.help.background_check.documents }
+  background_check.ask_document_file: { group: organisation, order: 263, risk: high, level: advanced, help: registry.help.background_check.ask_document_file }
   background_check.criminal_record_months: { group: organisation, order: 264, risk: medium, level: advanced, help: registry.help.background_check.criminal_record_months }
   background_check.honorability_months: { group: organisation, order: 266, risk: medium, level: advanced, help: registry.help.background_check.honorability_months }
   occurrence.late_alert_minutes: { group: sessions, order: 10, risk: low, help: registry.help.occurrence.late_alert_minutes, level: simple, sentence: registry.sentence.occurrence.late_alert_minutes, effect: registry.effect.occurrence.late_alert_minutes, words: registry.words.occurrence.late_alert_minutes }
@@ -91,6 +92,8 @@ keys:
   video.board.max_points: { group: sessions, order: 43, risk: low, help: registry.help.video.board.max_points, level: advanced }
   video.rating.ways: { group: sessions, order: 54, risk: low, help: registry.help.video.rating.ways, level: advanced }
   video.rating.hours: { group: sessions, order: 55, risk: low, help: registry.help.video.rating.hours, level: advanced }
+  video.assistant.ways: { group: sessions, order: 101, risk: medium, help: registry.help.video.assistant.ways, level: advanced }
+  video.assistant.context: { group: sessions, order: 102, risk: high, help: registry.help.video.assistant.context, level: advanced }
   video.chat.enabled: { group: sessions, order: 56, risk: medium, help: registry.help.video.chat.enabled, level: advanced }
   video.chat.max_chars: { group: sessions, order: 57, risk: low, help: registry.help.video.chat.max_chars, level: advanced }
   video.chat.keep_days: { group: sessions, order: 58, risk: medium, help: registry.help.video.chat.keep_days, level: advanced }
@@ -247,6 +250,8 @@ keys:
   email.smtp_password: { group: email, order: 20, risk: high, help: registry.help.email.smtp_password, level: advanced }
   ai.anthropic_key: { group: ai, order: 60, risk: high, help: registry.help.ai.anthropic_key, level: advanced }
   ai.groq_key: { group: ai, order: 70, risk: high, help: registry.help.ai.groq_key, level: advanced }
+  ai.openai_key: { group: ai, order: 80, risk: high, help: registry.help.ai.openai_key, level: advanced }
+  ai.gemini_key: { group: ai, order: 90, risk: high, help: registry.help.ai.gemini_key, level: advanced }
   content.roles: { group: content, order: 10, risk: high, help: registry.help.content.roles, level: advanced }
   content.pages: { group: content, order: 20, risk: medium, help: registry.help.content.pages, level: advanced }
   content.link_seconds: { group: content, order: 30, risk: medium, help: registry.help.content.link_seconds, level: advanced }
@@ -281,6 +286,8 @@ keys:
   prefs.max_bytes: { group: lists, order: 104, risk: low, help: registry.help.prefs.max_bytes, level: platform }
   tenant_fields.values_max_bytes: { group: lists, order: 106, risk: low, help: registry.help.tenant_fields.values_max_bytes, level: platform }
   tenant_fields.per_entity_max: { group: lists, order: 107, risk: low, help: registry.help.tenant_fields.per_entity_max, level: platform }
+  filters.slow_ms: { group: lists, order: 108, risk: low, help: registry.help.filters.slow_ms, level: platform }
+  filters.refused_ms: { group: lists, order: 109, risk: low, help: registry.help.filters.refused_ms, level: platform }
   occurrence.related_read_max: { group: lists, order: 110, risk: low, help: registry.help.occurrence.related_read_max, level: platform }
   onboarding.hand_in_read_max: { group: lists, order: 112, risk: low, help: registry.help.onboarding.hand_in_read_max, level: platform }
   video.chat.read_max: { group: lists, order: 280, risk: low, help: registry.help.video.chat.read_max, level: platform }

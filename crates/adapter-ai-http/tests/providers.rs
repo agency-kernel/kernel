@@ -1,10 +1,11 @@
-//! Anthropic and Groq behind the gate, each against a fake of its own on this machine: who is asked, what is asked,
+//! Each provider behind the gate, each against a fake of its own on this machine: who is asked, what is asked,
 //! and what each answer becomes. Nothing here reaches a provider.
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use adapter_ai::{Gate, Service};
-use adapter_ai_http::{Anthropic, Groq, MODEL, anthropic, groq};
+use adapter_ai_http::{Anthropic, Gemini, Groq, MODEL, OpenAi, anthropic, gemini, groq, openai};
 use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::{Router, extract::State, response::IntoResponse};
 use kernel_api::assistant::{
@@ -16,6 +17,7 @@ use kernel_api::{
     ActorId, ConfigKey, PortError, PortResult, RequestCtx, Settings, TenantId, Uuid, targets,
 };
 use serde_json::{Value as J, json};
+use tokio::time::timeout;
 
 /// One request a fake got.
 struct Call {
@@ -62,6 +64,7 @@ impl Fake {
 struct Ports {
     provider: &'static str,
     key: &'static str,
+    model: Mutex<&'static str>,
     held: Mutex<Vec<AiCall>>,
     settled: Mutex<Vec<AiUse>>,
     reports: Mutex<Vec<String>>,
@@ -69,7 +72,7 @@ struct Ports {
 
 impl Connections for Ports {
     async fn connection(&self, _: &RequestCtx, kind: &str) -> PortResult<Option<Connection>> {
-        let model = SettingValue::Text("model-1".into());
+        let model = SettingValue::Text(self.model.lock().unwrap().to_string());
         Ok(Some(Connection {
             kind: kind.into(),
             provider: self.provider.into(),
@@ -125,30 +128,36 @@ impl AiUsage for Ports {
 struct W {
     ports: Arc<Ports>,
     gate: Gate<Arc<Ports>>,
-    anthropic: Fake,
-    groq: Fake,
+    /// One for each provider, by its id.
+    fakes: BTreeMap<&'static str, Fake>,
 }
 
-/// Both providers on offer; the agency chose `provider`.
+/// Every provider on offer; the agency chose `provider`.
 async fn world(provider: &'static str, key: &'static str) -> W {
-    let (a, a_port) = Fake::start().await;
-    let (g, g_port) = Fake::start().await;
+    let mut fakes = BTreeMap::new();
+    let mut services: Vec<Box<dyn Service>> = vec![];
+    for (id, ..) in PROVIDERS {
+        let (f, port) = Fake::start().await;
+        services.push(match id {
+            anthropic::ID => Box::new(Anthropic::on_loopback(port).unwrap()),
+            groq::ID => Box::new(Groq::on_loopback(port).unwrap()),
+            openai::ID => Box::new(OpenAi::on_loopback(port).unwrap()),
+            _ => Box::new(Gemini::on_loopback(port).unwrap()),
+        });
+        fakes.insert(id, f);
+    }
     let ports = Arc::new(Ports {
         provider,
         key,
+        model: Mutex::new("model-1"),
         held: Default::default(),
         settled: Default::default(),
         reports: Default::default(),
     });
-    let services: Vec<Box<dyn Service>> = vec![
-        Box::new(Anthropic::on_loopback(a_port).unwrap()),
-        Box::new(Groq::on_loopback(g_port).unwrap()),
-    ];
     W {
         gate: Gate::new(ports.clone(), services),
         ports,
-        anthropic: a,
-        groq: g,
+        fakes,
     }
 }
 
@@ -161,10 +170,7 @@ fn message(speaker: Speaker, text: &str) -> AiMessage {
 
 impl W {
     fn chosen(&self) -> &Fake {
-        match self.ports.provider {
-            anthropic::ID => &self.anthropic,
-            _ => &self.groq,
-        }
+        &self.fakes[self.ports.provider]
     }
 
     async fn ask(&self, instructions: &str) -> PortResult<AiAnswer> {
@@ -191,7 +197,18 @@ fn from_anthropic(text: &str, stop: &str) -> J {
     })
 }
 
-fn from_groq(text: &str, stop: &str) -> J {
+fn from_gemini(text: &str, stop: &str) -> J {
+    let thought = json!({ "text": "They want", "thought": true });
+    json!({
+        "candidates": [{ "content": { "role": "model", "parts": [thought, { "text": text }] },
+                         "finishReason": stop }],
+        "usageMetadata": { "promptTokenCount": 23, "candidatesTokenCount": 4,
+                           "thoughtsTokenCount": 5, "totalTokenCount": 32 },
+    })
+}
+
+/// Groq and OpenAI.
+fn from_chat(text: &str, stop: &str) -> J {
     json!({
         "choices": [{ "message": { "role": "assistant", "content": text }, "finish_reason": stop }],
         "usage": { "prompt_tokens": 23, "completion_tokens": 9, "total_tokens": 32 },
@@ -200,9 +217,11 @@ fn from_groq(text: &str, stop: &str) -> J {
 
 type Answered = fn(&str, &str) -> J;
 /// Each provider, how it answers, and how it says "done" and "cut".
-const PROVIDERS: [(&str, Answered, &str, &str); 2] = [
+const PROVIDERS: [(&str, Answered, &str, &str); 4] = [
     (anthropic::ID, from_anthropic, "end_turn", "max_tokens"),
-    (groq::ID, from_groq, "stop", "length"),
+    (groq::ID, from_chat, "stop", "length"),
+    (openai::ID, from_chat, "stop", "length"),
+    (gemini::ID, from_gemini, "STOP", "MAX_TOKENS"),
 ];
 const USED: AiUse = AiUse {
     tokens_in: 23,
@@ -213,12 +232,18 @@ const USED: AiUse = AiUse {
 async fn the_key_and_the_question_go_to_the_chosen_provider_only() {
     for (id, ..) in PROVIDERS {
         let w = world(id, "-secret").await;
-        w.anthropic.says(200, from_anthropic("Hi", "end_turn"));
-        w.groq.says(200, from_groq("Hi", "stop"));
+        for (other, answered, done, _) in PROVIDERS {
+            w.fakes[other].says(200, answered("Hi", done));
+        }
         w.ask("Help.").await.unwrap();
-        let got = [w.anthropic.calls(), w.groq.calls()];
-        let want = if id == anthropic::ID { [1, 0] } else { [0, 1] };
-        assert_eq!(got, want, "A QUESTION FOR {id} WENT TO ANOTHER COMPANY");
+        for (other, f) in &w.fakes {
+            let want = usize::from(*other == id);
+            assert_eq!(
+                f.calls(),
+                want,
+                "A QUESTION FOR {id} WENT TO ANOTHER COMPANY"
+            );
+        }
         let held = w.ports.held.lock().unwrap();
         assert_eq!(
             (held[0].service.as_str(), held[0].model.as_str()),
@@ -239,10 +264,10 @@ fn said() -> J {
 #[tokio::test]
 async fn what_anthropic_is_asked_and_nothing_about_who_asks() {
     let w = world(anthropic::ID, "-secret").await;
-    w.anthropic.says(200, from_anthropic("Hi", "end_turn"));
+    w.chosen().says(200, from_anthropic("Hi", "end_turn"));
     w.ask("Help.").await.unwrap();
     w.ask("").await.unwrap();
-    let calls = w.anthropic.calls.lock().unwrap();
+    let calls = w.chosen().calls.lock().unwrap();
     assert_eq!(calls[0].path, "/v1/messages");
     assert_eq!(calls[0].headers["x-api-key"], "ai.anthropic_key-secret");
     assert_eq!(calls[0].headers["anthropic-version"], "2026-10-21");
@@ -261,10 +286,10 @@ async fn what_anthropic_is_asked_and_nothing_about_who_asks() {
 #[tokio::test]
 async fn what_groq_is_asked_and_nothing_about_who_asks() {
     let w = world(groq::ID, "-secret").await;
-    w.groq.says(200, from_groq("Hi", "stop"));
+    w.chosen().says(200, from_chat("Hi", "stop"));
     w.ask("Help.").await.unwrap();
     w.ask("").await.unwrap();
-    let calls = w.groq.calls.lock().unwrap();
+    let calls = w.chosen().calls.lock().unwrap();
     assert_eq!(calls[0].path, "/openai/v1/chat/completions");
     assert_eq!(
         calls[0].headers["authorization"],
@@ -278,10 +303,71 @@ async fn what_groq_is_asked_and_nothing_about_who_asks() {
 }
 
 #[tokio::test]
+async fn what_openai_is_asked_and_that_it_keeps_nothing() {
+    let w = world(openai::ID, "-secret").await;
+    w.chosen().says(200, from_chat("Hi", "stop"));
+    w.ask("").await.unwrap();
+    let calls = w.chosen().calls.lock().unwrap();
+    assert_eq!(calls[0].path, "/v1/chat/completions");
+    let key = &calls[0].headers["authorization"];
+    assert_eq!(key, "Bearer ai.openai_key-secret");
+    let want = json!({
+        "model": "model-1",
+        "max_completion_tokens": 1000,
+        "messages": said(),
+        "store": false,
+    });
+    assert_eq!(calls[0].body, want, "OPENAI WAS SENT SOMETHING ELSE");
+}
+
+#[tokio::test]
+async fn what_gemini_is_asked_and_only_of_a_plain_model_name() {
+    let w = world(gemini::ID, "-secret").await;
+    w.chosen().says(200, from_gemini("Hi", "STOP"));
+    w.ask("Help.").await.unwrap();
+    w.ask("").await.unwrap();
+    {
+        let calls = w.chosen().calls.lock().unwrap();
+        assert_eq!(calls[0].path, "/v1beta/models/model-1:generateContent");
+        assert_eq!(calls[0].headers["x-goog-api-key"], "ai.gemini_key-secret");
+        let mut want = json!({
+            "systemInstruction": { "parts": [{ "text": "Help." }] },
+            "contents": [
+                { "role": "user", "parts": [{ "text": "Hello" }] },
+                { "role": "model", "parts": [{ "text": "Yes?" }] },
+                { "role": "user", "parts": [{ "text": "How \"do\" I\nmove it?" }] },
+            ],
+            "generationConfig": { "maxOutputTokens": 1000 },
+        });
+        assert_eq!(calls[0].body, want, "GEMINI WAS SENT SOMETHING ELSE");
+        want.as_object_mut().unwrap().remove("systemInstruction");
+        assert_eq!(calls[1].body, want, "empty instructions are left out");
+    }
+    for model in ["", "..", "../files", "a/b", "a%2fb", "m:other?x=", "m n"] {
+        *w.ports.model.lock().unwrap() = model;
+        let r = w.ask("Help.").await;
+        assert_eq!(
+            w.chosen().calls(),
+            2,
+            "A MODEL NAME CHANGED THE ADDRESS: {model:?}"
+        );
+        assert_eq!(r.unwrap_err().reason().code, "ai.question_refused");
+    }
+    *w.ports.model.lock().unwrap() = "gemini-1.5_x";
+    w.ask("Help.").await.unwrap();
+}
+
+#[tokio::test]
 async fn an_answer_is_given_whole_or_marked_as_cut_and_its_tokens_counted() {
     for (id, answered, done, cut) in PROVIDERS {
         let w = world(id, "").await;
-        for (stop, complete) in [(done, true), (cut, false), ("something_new", false)] {
+        let mut ends = vec![(done, true), (cut, false)];
+        // Gemini names each kind of refusal, so an end nobody knows is one there.
+        if id != gemini::ID {
+            ends.push(("something_new", false));
+        }
+        let asked = ends.len();
+        for (stop, complete) in ends {
             w.chosen().says(200, answered("Open the \"page\".", stop));
             let want = AiAnswer {
                 text: "Open the \"page\".".into(),
@@ -290,7 +376,7 @@ async fn an_answer_is_given_whole_or_marked_as_cut_and_its_tokens_counted() {
             assert_eq!(w.ask("Help.").await, Ok(want), "{id} {stop}");
         }
         let settled = w.ports.settled.lock().unwrap();
-        assert_eq!(*settled, [USED; 3], "{id}: TOKENS WERE NOT COUNTED");
+        assert_eq!(*settled, vec![USED; asked], "{id}: TOKENS WERE NOT COUNTED");
     }
 }
 
@@ -302,7 +388,17 @@ async fn a_text_that_is_no_answer_is_not_shown_and_its_tokens_count() {
         let mut bodies = vec![answered("", cut), answered(" \n", done)];
         match id {
             anthropic::ID => bodies.push(from_anthropic("I will expl", "refusal")),
-            _ => bodies.push(from_groq("<think>They want", "length")),
+            // The question itself was declined: there is no candidate, and nothing was written.
+            gemini::ID => {
+                bodies.push(from_gemini("I will expl", "SAFETY"));
+                let used = json!({ "promptTokenCount": 23, "thoughtsTokenCount": 9 });
+                let blocked = json!({ "blockReason": "SAFETY" });
+                bodies.push(json!({ "promptFeedback": blocked, "usageMetadata": used }));
+            }
+            _ => {
+                bodies.push(from_chat("<think>They want", "length"));
+                bodies.push(from_chat("I will expl", "content_filter"));
+            }
         }
         for body in &bodies {
             w.chosen().says(200, body);
@@ -324,12 +420,18 @@ async fn a_text_that_is_no_answer_is_not_shown_and_its_tokens_count() {
         );
     }
     let w = world(groq::ID, "").await;
-    w.groq.says(
-        200,
-        from_groq("\n<think>They want 2</think>\n\nTwo.", "stop"),
-    );
-    let shown = w.ask("Help.").await.unwrap().text;
-    assert_eq!(shown, "Two.", "A MODEL'S THINKING WAS SHOWN");
+    for text in [
+        "\n<think>They want 2</think>\n\nTwo.",
+        "<think>They</think>\n<think>want 2</think>Two.",
+        // Some models do not open it.
+        "They want 2</think>Two.",
+        "Sure.<think>They want 2</think>Two.",
+        "Two.<think>They want",
+    ] {
+        w.chosen().says(200, from_chat(text, "stop"));
+        let shown = w.ask("Help.").await.unwrap().text;
+        assert_eq!(shown, "Two.", "A MODEL'S THINKING WAS SHOWN: {text}");
+    }
 }
 
 /// One case per answer: what the person gets, what counts, what the agency's connection says.
@@ -344,14 +446,27 @@ async fn each_refusal() {
     let (key, lost) = (Some("connection.key_refused"), Some("connection.no_answer"));
     for (id, answered, done, _) in PROVIDERS {
         let mut no_use = answered("Hi", done);
-        no_use.as_object_mut().unwrap().remove("usage");
+        let fields = no_use.as_object_mut().unwrap();
+        fields.retain(|name, _| !name.starts_with("usage"));
+        let too_long = answered(&"x".repeat(5_000_000), done);
+        let reason = json!([{ "reason": null }, { "reason": "API_KEY_INVALID" }]);
+        let other = json!({ "error": { "details": [{ "reason": "SOMETHING" }] } });
+        let no_money = json!({ "error": { "code": "insufficient_quota" } });
+        let too_fast = json!({ "error": { "code": "rate_limit_exceeded" } });
+        let no_key = json!({ "error": { "code": 400, "message": "...", "details": reason } });
         for (status, body, person, counts, says) in [
             (400, J::Null, "ai.question_refused", NOTHING, None),
+            (400, no_key, "ai.unavailable", NOTHING, key),
+            (400, other, "ai.question_refused", NOTHING, None),
+            (429, no_money, "ai.unavailable", NOTHING, key),
+            (429, too_fast, "ai.unavailable", NOTHING, None),
             (404, J::Null, "ai.question_refused", NOTHING, None),
             (413, J::Null, "ai.question_refused", NOTHING, None),
             (401, J::Null, "ai.unavailable", NOTHING, key),
             (402, J::Null, "ai.unavailable", NOTHING, key),
             (403, J::Null, "ai.unavailable", NOTHING, key),
+            (408, J::Null, "ai.unavailable", ALL, lost),
+            (425, J::Null, "ai.unavailable", NOTHING, None),
             (429, J::Null, "ai.unavailable", NOTHING, None),
             (498, J::Null, "ai.unavailable", NOTHING, None),
             (529, J::Null, "ai.unavailable", NOTHING, None),
@@ -361,18 +476,111 @@ async fn each_refusal() {
             (307, J::Null, "ai.unavailable", ALL, lost),
             (200, J::Null, "ai.unavailable", ALL, lost),
             (200, no_use, "ai.unavailable", ALL, lost),
+            // Longer than anyone reads.
+            (200, too_long, "ai.unavailable", ALL, lost),
         ] {
             let w = world(id, "").await;
             w.chosen().says(status, &body);
             let r = w.ask("Help.").await.unwrap_err();
             assert_eq!(w.chosen().calls(), 1, "{id}: ASKED AGAIN AFTER {status}");
-            assert_eq!(r.reason().code, person, "{id} {status}");
+            assert_eq!(
+                r.reason().code,
+                person,
+                "{id}: WRONG MEANING OF {status} {body}"
+            );
             let settled = w.ports.settled.lock().unwrap();
             assert_eq!(*settled, counts, "{id}: WRONG COUNT AFTER {status} {body}");
             let reports = w.ports.reports.lock().unwrap();
             let said: Vec<&str> = reports.iter().map(String::as_str).collect();
-            assert_eq!(said, Vec::from_iter(says), "{id} {status}");
+            assert_eq!(
+                said,
+                Vec::from_iter(says),
+                "{id}: THE CONNECTION SAYS SOMETHING ELSE AFTER {status}"
+            );
         }
+    }
+}
+
+/// The question got there, and the connection was cut: the work may have been done, so all that was held counts.
+#[tokio::test]
+async fn a_question_cut_on_its_way_counts_in_full() {
+    use tokio::io::AsyncReadExt;
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    let reader = tokio::spawn(async move {
+        let (mut c, _) = l.accept().await.unwrap();
+        let mut got = vec![];
+        while !String::from_utf8_lossy(&got).contains("move it?") {
+            assert_ne!(c.read_buf(&mut got).await.unwrap(), 0);
+        }
+    });
+    let mut w = world(groq::ID, "").await;
+    let there = Box::new(Groq::on_loopback(port).unwrap());
+    w.gate = Gate::new(w.ports.clone(), vec![there]);
+    let r = w.ask("Help.").await.unwrap_err();
+    reader.await.unwrap();
+    assert_eq!(r.reason().code, "ai.unavailable");
+    assert!(
+        w.ports.settled.lock().unwrap().is_empty(),
+        "WORK THAT MAY HAVE BEEN DONE WAS NOT COUNTED"
+    );
+    assert_eq!(*w.ports.reports.lock().unwrap(), ["connection.no_answer"]);
+}
+
+/// Gemini leaves a count of nothing out. A text whose tokens it does not say is a lost answer.
+#[tokio::test]
+async fn an_answer_that_says_not_what_it_used_is_lost() {
+    let w = world(gemini::ID, "").await;
+    for usage in [
+        json!({}),
+        json!({ "totalTokenCount": 32 }),
+        json!({ "promptTokenCount": 23 }),
+        json!({ "candidatesTokenCount": 9 }),
+    ] {
+        let mut body = from_gemini("Hi", "STOP");
+        body["usageMetadata"] = usage.clone();
+        w.chosen().says(200, body);
+        assert!(w.ask("Help.").await.is_err(), "TOKENS MADE UP FROM {usage}");
+        assert!(w.ports.settled.lock().unwrap().is_empty(), "{usage}");
+    }
+    // Cut before its first word: nothing to show, and what it says it used counts.
+    let used = json!({ "promptTokenCount": 23, "thoughtsTokenCount": 9 });
+    let cut = json!({ "candidates": [{ "finishReason": "MAX_TOKENS" }], "usageMetadata": used });
+    w.chosen().says(200, cut);
+    let r = w.ask("Help.").await.unwrap_err();
+    assert_eq!(r.reason().code, "ai.question_refused");
+    assert_eq!(*w.ports.settled.lock().unwrap(), [USED]);
+}
+
+/// A provider that is not there did no work: the agency's tokens come back, and the person is told in seconds.
+#[tokio::test]
+async fn a_question_that_never_left_costs_nothing() {
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let hung = socket.listen(1).unwrap();
+    let at = hung.local_addr().unwrap();
+    // Its queue is full: the next one gets no answer at all.
+    let short = Duration::from_millis(200);
+    let mut queue = vec![];
+    while let Ok(c) = timeout(short, tokio::net::TcpStream::connect(at)).await {
+        queue.push(c.unwrap());
+    }
+    let gone = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let nobody = gone.local_addr().unwrap().port();
+    drop(gone);
+    for port in [nobody, at.port()] {
+        let mut w = world(groq::ID, "").await;
+        let there = Box::new(Groq::on_loopback(port).unwrap());
+        w.gate = Gate::new(w.ports.clone(), vec![there]);
+        let r = timeout(Duration::from_secs(15), w.ask("Help.")).await;
+        let r = r.expect("A PERSON WAITS FOR A PROVIDER THAT IS NOT THERE");
+        assert_eq!(r.unwrap_err().reason().code, "ai.unavailable");
+        assert_eq!(
+            *w.ports.settled.lock().unwrap(),
+            [AiUse::default()],
+            "A QUESTION THAT NEVER LEFT WAS COUNTED"
+        );
+        assert_eq!(*w.ports.reports.lock().unwrap(), ["connection.no_answer"]);
     }
 }
 

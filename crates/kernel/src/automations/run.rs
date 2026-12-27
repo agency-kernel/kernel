@@ -277,7 +277,14 @@ pub(crate) fn from_port(e: PortError) -> KernelError {
     }
 }
 
-/// Is `flow` listed by the `flow_set` key `key` for the tenant (read in the job's transaction)?
+/// Is `flow` one no setting may stop (`always_runs`)?
+fn always(k: &Kernel, flow: &str) -> bool {
+    k.automation_decls()
+        .is_some_and(|d| d.always.contains(flow))
+}
+
+/// Is `flow` listed by the `flow_set` key `key` for the tenant (read in the job's transaction)? Never one that always
+/// runs, whatever a value stored before it was declared so says.
 async fn listed(
     k: &Kernel,
     s: &Session,
@@ -285,6 +292,9 @@ async fn listed(
     key: ConfigKey,
     flow: &str,
 ) -> Result<bool, KernelError> {
+    if always(k, flow) {
+        return Ok(false);
+    }
     let v = k.setting_in(&s.tx, tenant, key).await?;
     Ok(v.as_array()
         .is_some_and(|a| a.iter().any(|x| x.as_str() == Some(flow))))
@@ -452,6 +462,7 @@ impl<H: TimerHandler> Automations<H> {
                 .map(|a| {
                     a.iter()
                         .filter_map(|x| x.as_str().map(String::from))
+                        .filter(|flow| !always(k, flow))
                         .collect()
                 })
                 .unwrap_or_default();

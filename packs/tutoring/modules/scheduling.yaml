@@ -32,6 +32,7 @@ provides:
     - { method: GET, path: "/v1/occurrences/{id}/guest-links" }
     - { method: POST, path: "/v1/occurrences/{id}/guest-links/{link}/revoke" }
     - { method: POST, path: "/v1/occurrences/{id}/rating" }
+    - { method: POST, path: "/v1/occurrences/{id}/assistant" }
     - { method: GET, path: "/v1/occurrences/{id}/chat" }
     - { method: GET, path: "/v1/occurrences/{id}/chat/reads" }
     - { method: POST, path: "/v1/occurrences/{id}/chat" }

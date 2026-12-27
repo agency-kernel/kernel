@@ -1,0 +1,72 @@
+# Lane K-DS, kds/bundle-1 (rules: docs/lessons.d/kds-bundle-1.md). Browser checks run through test/e2e/serial.mjs.
+format: mutations/1
+mutations:
+  # A long name in the user menu's button pushes the page sideways.
+  - id: kds-b1-name-room
+    rule: kds-b1-1
+    file: spikes/s4-ui/web/src/styles.css
+    search: ".top > .user-menu { max-width: 50%; }"
+    replace: ".top > .user-menu { max-width: none; }"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off user-menu -g "600. a long name"'
+    fails_with: "A LONG NAME STAYS INSIDE THE WINDOW"
+
+  # It takes a second line instead of an ellipsis.
+  - id: kds-b1-name-line
+    rule: kds-b1-1
+    file: spikes/s4-ui/web/src/styles.css
+    search: ".user-menu-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }"
+    replace: ".user-menu-name { min-width: 0; }"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off user-menu -g "600. a long name"'
+    fails_with: "ONE LINE"
+
+  # The "More" menu lies in one row again, past the window's edge.
+  - id: kds-b1-more
+    rule: kds-b1-2
+    file: spikes/s4-ui/web/src/styles.css
+    search: ".nav-bottom-tabs > .more { display: block; max-width"
+    replace: ".nav-bottom-tabs > .more { max-width"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off nav-more -g "web 375"'
+    fails_with: "ONE UNDER THE OTHER|WIDER THAN THE WINDOW UNDER MORE: Entry"
+
+  # A long label makes it wider than the window.
+  - id: kds-b1-wide
+    rule: kds-b1-2
+    file: spikes/s4-ui/web/src/styles.css
+    search: "max-width: calc(100vw - 16px); max-height"
+    replace: "max-height"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off nav-more -g "web 320"'
+    fails_with: "WIDER THAN THE WINDOW UNDER MORE: Messages"
+
+  # On a low window it does not scroll.
+  - id: kds-b1-low
+    rule: kds-b1-2
+    file: spikes/s4-ui/web/src/styles.css
+    search: "overflow-y: auto; padding: var(--space-1); }"
+    replace: "padding: var(--space-1); }"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off nav-more -g "web 320"'
+    fails_with: "OUT OF REACH UNDER MORE, web"
+
+  # Nor in the phone app.
+  - id: kds-b1-low-native
+    rule: kds-b1-2
+    file: spikes/s4-ui/native/src/NativeApp.tsx
+    search: "<ScrollView role=\"list\" style={{ maxHeight: height - 80 }}>"
+    replace: "<ScrollView role=\"list\">"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off nav-more -g "native 320"'
+    fails_with: "OUT OF REACH UNDER MORE, native"
+
+  # A count is drawn over the label of its entry.
+  - id: kds-b1-count
+    rule: kds-b1-3
+    file: spikes/s4-ui/web/src/main.tsx
+    search: "current={current} atEnd api="
+    replace: "current={current} api="
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off nav-badges -g "web: under More"'
+    fails_with: "THE COUNT IS CLEAR OF THE LABEL UNDER MORE"

@@ -868,7 +868,8 @@ function oneLoadReads(props: any): string[] {
  * each distinct declared read once (G-PCL-32): pickers, inputs and drawer sources by query and args; a folded block by
  * its query and everything it declares beside it, so two folded tables narrowed by different `filter_from` count two;
  * and a picker over the list a folded chart names its categories from (same declared query, no args) is not counted
- * again. A comparing tile's previous period and each chart still count on their own; the limit itself is unchanged.
+ * again. A folded filter panel's `ref` field, or `chips` over a reference, reads its options list as a picker does
+ * (orch #171). A comparing tile's previous period and each chart still count on their own; the limit itself is unchanged.
  */
 export function pageQueries(page: any): { page: number; lazy: number } {
   let queryRefs = Object.keys(page.data ?? {}).length;
@@ -879,10 +880,11 @@ export function pageQueries(page: any): { page: number; lazy: number } {
   const lazyReads = new Set<string>();
   const chartReads = new Set<string>();
   const LAZY = new Set(['picker', 'input']);
+  const FILTER_PANEL_LISTS = new Set(['ref', 'chips']);
   // a budget, not access: counted by key (free-key maps skipped)
   const FREE = new Set<string>(REF_FREE_KEYS);
-  const countQueries = (x: any, lazy: boolean, drawer: boolean, picker = false): void => {
-    if (Array.isArray(x)) return x.forEach((y) => countQueries(y, lazy, drawer, picker));
+  const countQueries = (x: any, lazy: boolean, drawer: boolean, picker = false, panel = false): void => {
+    if (Array.isArray(x)) return x.forEach((y) => countQueries(y, lazy, drawer, picker, panel));
     if (!x || typeof x !== 'object') return;
     const inDrawer = drawer || (x.type === 'region' && !!x.drawer);
     // a region folded at first (G27) draws its children, and runs their queries, only once the user opens it
@@ -899,8 +901,10 @@ export function pageQueries(page: any): { page: number; lazy: number } {
       const before = k === 'query' && typeof y === 'string' && !picker && x.compare === 'previous';
       if (before) folded ? lazyRefs++ : queryRefs++;
       if (k === 'sources' && y && typeof y === 'object') Object.values<any>(y).forEach((src) => typeof src?.query === 'string' && (inDrawer || folded ? lazyReads.add(readKey(src.query, src.args)) : pageSources.add(src.query)));
-      else if (k === 'query' && typeof y === 'string') picker ? lazyReads.add(readKey(y, x.args)) : folded ? lazyReads.add(blockReadKey(y, x)) : queryRefs++;
-      else countQueries(y, folded || LAZY.has(k), inDrawer, picker || LAZY.has(k));
+      // a folded filter panel's field that lists its options by a query (a `ref` field, `chips` over a reference) reads that
+      // list as a picker does, with no args: the same read as a picker over it or a folded chart's category names
+      else if (k === 'query' && typeof y === 'string') picker || (folded && panel && FILTER_PANEL_LISTS.has(x.kind)) ? lazyReads.add(readKey(y, x.args)) : folded ? lazyReads.add(blockReadKey(y, x)) : queryRefs++;
+      else countQueries(y, folded || LAZY.has(k), inDrawer, picker || LAZY.has(k), panel || (x.type === 'block' && typeof x.block === 'string' && x.block.startsWith('filter-panel@')));
     }
   };
   countQueries(page.layout, false, false);

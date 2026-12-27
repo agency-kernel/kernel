@@ -94,6 +94,7 @@ impl Kernel {
             wall: Arc::new(SystemClock),
             config: None,
             limits: Limits::declared(),
+            probes: crate::turns::Turns::new(1, 2),
             tenant_policies: RwLock::new(HashMap::new()),
             secrets: None,
             providers: Arc::new(vec![]),

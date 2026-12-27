@@ -1,9 +1,11 @@
 # The background check of a tutor (k-background-check): one record per person, holding the result only. The tutor says
 # which document they have, its date, and that what they say is true; staff in scope who have seen it validate, refuse
-# with a reason, or take their decision back. Nobody decides on their own. No number, no copy and no free text is kept:
-# the reasons are a closed list, so none can reach the trail either.
-# The entry is the tutor's alone: there is no plain update (staff hold `edit` for their decisions), and the one command
-# that changes it is `subject_only`.
+# with a reason, or take their decision back. Nobody decides on their own. No number and no free text is kept: the
+# reasons are a closed list, so none can reach the trail either.
+# Where the agency asks for the document itself, the tutor uploads it while the check waits; it is deleted by the
+# decision, and 7 days after its upload without one (automation `background_check_file_expires`).
+# The entry is the tutor's alone: a plain update sets the document's file and nothing else, which only they do
+# (`own_only`; staff hold `edit` for their decisions), and the commands that change the rest are `subject_only`.
 format: blueprint/1
 entity: background_check
 table: background_checks
@@ -22,6 +24,8 @@ fields:
   - { name: decided_by, type: uuid, nullable: true, label: field.background_check.decided_by }
   - { name: decided_at, type: timestamp, nullable: true, label: field.background_check.decided_at }
   - { name: refused_reason, type: text, nullable: true, label: field.background_check.refused_reason, rules: { options: [wrong_document, out_of_date, not_matching, unreadable, other] } }
+  - { name: document_file, type: file, nullable: true, label: field.background_check.document_file, file: { max_mb: 10, types: [pdf, jpeg, png], stamp: document_file_at } }
+  - { name: document_file_at, type: timestamp, nullable: true, label: field.background_check.document_file_at }
 indexes:
   # One check per person.
   - { name: background_checks_person, columns: [tenant_id, person_id], unique: true }
@@ -54,6 +58,7 @@ commands:
       decided_by: "null"
       decided_at: "null"
       refused_reason: "null"
+    clears_files: [document_file]
   # A tutor who moved sends their check to the staff of another site they tutor at, who look at it themselves: a
   # decision made elsewhere does not follow (they could not see who decided on what).
   change_site:
@@ -65,6 +70,8 @@ commands:
     subject_field: person_id
     inputs:
       - { name: site_id, type: uuid, required: true, label: input.background_check.change_site.site_id }
+    guards:
+      - { require: "inputs.site_id != record.site_id", refused: background_check.same_site }
     set:
       site_id: inputs.site_id
       decided_by: "null"
@@ -80,6 +87,7 @@ commands:
     set:
       decided_by: actor
       decided_at: now
+    clears_files: [document_file]
   turn_down:
     label: command.background_check.turn_down
     from: [to_check]
@@ -93,6 +101,7 @@ commands:
       decided_by: actor
       decided_at: now
       refused_reason: inputs.reason
+    clears_files: [document_file]
   # Staff take a decision back: the check waits again.
   reopen:
     label: command.background_check.reopen
@@ -105,6 +114,15 @@ commands:
       decided_by: "null"
       decided_at: "null"
       refused_reason: "null"
+  # Nobody decided in time: the file goes, the check still waits.
+  drop_document_file:
+    label: command.background_check.drop_document_file
+    from: [to_check]
+    to: to_check
+    by: [flow]
+    clears_files: [document_file]
+locks:
+  - { fields: [document_file], when: "record.status != 'to_check'", refused: background_check.file_after_decision }
 relations:
   person_site_tutor: { entity: membership, on: person_id, to: actor_id, many: true, where: { role: tutor }, also: { org_unit_id: site_id } }
 rules:
@@ -114,10 +132,11 @@ rules:
   - { require: "record.document in settings.accepted", refused: background_check.document_not_accepted, on_set: [document], settings: { accepted: background_check.documents } }
   - { require: "timestamp(string(record.issued_on) + 'T00:00:00Z') <= now", refused: background_check.issued_in_future, on_set: [issued_on] }
   - { require: "((timestamp(string(record.issued_on) + 'T00:00:00Z').getFullYear() * 12 + timestamp(string(record.issued_on) + 'T00:00:00Z').getMonth() + (record.document == 'criminal_record' ? settings.record_months : settings.certificate_months)) * 100 + timestamp(string(record.issued_on) + 'T00:00:00Z').getDate()) >= ((now.getFullYear() * 12 + now.getMonth()) * 100 + now.getDate())", refused: background_check.document_too_old, on_set: [document, issued_on], settings: { record_months: background_check.criminal_record_months, certificate_months: background_check.honorability_months } }
+  - { require: "record.document_file == null || settings.file_asked", refused: background_check.file_not_asked, on_set: [document_file], settings: { file_asked: background_check.ask_document_file } }
 create:
   fields: [person_id, site_id, document, issued_on, sworn]
 update:
-  fields: []
+  fields: [document_file]
 read_model:
   lookups:
     - { name: person_label, entity: individual, by: actor_id, on: person_id, label: field.background_check.person_label }
@@ -133,3 +152,6 @@ access:
     site: { field: site_id, ref: OrgUnit, closure: org_closure }
     person: { field: person_id, ref: User }
     status: { field: status, kind: string }
+  # The document is the tutor's to give or take back: staff who decide do not upload one for them.
+  self_update: { by: person, fields: [document_file] }
+  own_only: [document_file]

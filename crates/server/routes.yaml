@@ -113,6 +113,16 @@ routes:
     probe_body: { stars: 4 }
     input:
       - { name: stars, type: int }
+  # f-ai-assistant part 1: a tutor asks the AI about one session (crates/server/src/session_assistant.rs). Who may ask
+  # (`video.assistant.ways`) and what it is told (`video.assistant.context`, closed choices and times only) are the
+  # module's; anyone else gets not found. The body is the conversation, nothing is kept; off until `ai.features`
+  # lists session_assistant, the simulator only. `crates/server/tests/session_assistant.rs`.
+  - method: POST
+    path: "/v1/occurrences/{id}/assistant"
+    action: view
+    entity: occurrence
+    kind: write
+    probe_body: { messages: [{ from: person, text: "Key points?" }] }
   # Row k-call-chat-files (part 1, text only): the chat of a session's call (crates/server/src/chat.rs). The people in
   # the call read and write inside the window; staff in scope (`video.watch.roles`) read at any time; anyone else gets
   # not found. `video.chat.enabled`, `video.chat.max_chars` and `video.chat.keep_days` are the module's settings.
@@ -490,6 +500,7 @@ routes:
       background_check.approve: {}
       background_check.turn_down: { inputs: { reason: unreadable } }
       background_check.reopen: {}
+      background_check.drop_document_file: {}
       volunteer_assessment.fill_in: {}
       volunteer_assessment.hand_in: {}
       volunteer_assessment.approve: {}
@@ -571,6 +582,7 @@ kernel:
   - { method: GET, path: "/v1/settings", action: view, resource: Settings, kind: detail }
   # Every filter an agency may add to a list (ADR 039, crates/server/src/filter_catalogue.rs): for the settings' editors only.
   - { method: GET, path: "/v1/filter-catalogue/{entity}", action: edit, resource: Settings, kind: detail }
+  - { method: GET, path: "/v1/filter-catalogue/{entity}/cost", action: edit, resource: Settings, kind: detail }
   # bo-settings (lane BO-K, ADR 029): the settings document explained (crates/server/src/settings_explain.rs), each
   # key's value per level, ceiling, bounds, org-unit overrides and its console presentation; same access as the GET
   # (before the PATCH: the probes in tests/settings.rs read every GET before the write).

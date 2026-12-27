@@ -54,7 +54,7 @@ mutations:
 
   - id: ai-http-thinking
     rule: c-ai-port
-    file: crates/adapter-ai-http/src/groq.rs
+    file: crates/adapter-ai-http/src/chat.rs
     search: "given(spoken(&text).to_string(), complete, used)"
     replace: "given(text, complete, used)"
     run: cargo test -p adapter-ai-http --test providers a_text_that_is_no_answer_is_not_shown_and_its_tokens_count
@@ -67,3 +67,99 @@ mutations:
     replace: ".fold(u.input_tokens, |n, _| n)"
     run: cargo test -p adapter-ai-http --test providers an_answer_is_given_whole_or_marked_as_cut_and_its_tokens_counted
     fails_with: "TOKENS WERE NOT COUNTED"
+
+  - id: ai-http-openai-keeps-nothing
+    rule: c-ai-openai
+    file: crates/adapter-ai-http/src/openai.rs
+    search: "json!(false)"
+    replace: "json!(true)"
+    run: cargo test -p adapter-ai-http --test providers what_openai_is_asked_and_that_it_keeps_nothing
+    fails_with: "OPENAI WAS SENT SOMETHING ELSE"
+
+  - id: ai-http-gemini-model-name
+    rule: c-ai-gemini
+    file: crates/adapter-ai-http/src/gemini.rs
+    search: "        if !is_name(q.model) {"
+    replace: "        if q.model.is_empty() {"
+    run: cargo test -p adapter-ai-http --test providers what_gemini_is_asked_and_only_of_a_plain_model_name
+    fails_with: "A MODEL NAME CHANGED THE ADDRESS"
+
+  - id: ai-http-gemini-declined
+    rule: c-ai-gemini
+    file: crates/adapter-ai-http/src/gemini.rs
+    search: "\"STOP\" | \"MAX_TOKENS\""
+    replace: "\"STOP\" | \"MAX_TOKENS\" | \"SAFETY\""
+    run: cargo test -p adapter-ai-http --test providers a_text_that_is_no_answer_is_not_shown_and_its_tokens_count
+    fails_with: "NOT AN ANSWER, BUT SHOWN: .*SAFETY"
+
+  - id: ai-http-gemini-thinking-counts
+    rule: c-ai-gemini
+    file: crates/adapter-ai-http/src/gemini.rs
+    search: ".saturating_add(u.thoughts_token_count)"
+    replace: ".max(u.thoughts_token_count)"
+    run: cargo test -p adapter-ai-http --test providers an_answer_is_given_whole_or_marked_as_cut_and_its_tokens_counted
+    fails_with: "gemini: TOKENS WERE NOT COUNTED"
+
+  - id: ai-http-gemini-key
+    rule: c-ai-gemini
+    file: crates/adapter-ai-http/src/lib.rs
+    search: "|d| d[\"reason\"] == NO_SUCH_KEY"
+    replace: "|_| true"
+    run: cargo test -p adapter-ai-http --test providers each_refusal
+    fails_with: "WRONG MEANING OF 400 .*SOMETHING"
+
+  - id: ai-http-hung-connect
+    rule: ADR 037
+    file: crates/adapter-ai-http/src/lib.rs
+    search: "            .connect_timeout(CONNECT_TIMEOUT)\n"
+    replace: "            .connect_timeout(TIMEOUT)\n"
+    run: cargo test -p adapter-ai-http a_question_that_never_left
+    fails_with: 'A PERSON WAITS FOR A PROVIDER THAT IS NOT THERE'
+
+  - id: ai-http-never-left
+    rule: ADR 037
+    file: crates/adapter-ai-http/src/lib.rs
+    search: "true => Failure::NotReached,"
+    replace: "true => Failure::NoAnswer,"
+    run: cargo test -p adapter-ai-http a_question_that_never_left
+    fails_with: 'A QUESTION THAT NEVER LEFT WAS COUNTED'
+
+  - id: ai-http-too-long
+    rule: ADR 037
+    file: crates/adapter-ai-http/src/lib.rs
+    search: "if all.len() + part.len() > ANSWER_MAX {"
+    replace: "if part.len() > ANSWER_MAX {"
+    run: cargo test -p adapter-ai-http each_refusal
+    fails_with: 'on an .Ok. value: AiAnswer'
+
+  - id: ai-http-cut-counts
+    rule: ADR 037
+    file: crates/adapter-ai-http/src/lib.rs
+    search: 'match e.is_connect() {'
+    replace: 'match e.is_connect() || e.is_request() {'
+    run: cargo test -p adapter-ai-http a_question_cut_on_its_way
+    fails_with: 'WORK THAT MAY HAVE BEEN DONE WAS NOT COUNTED'
+
+  - id: ai-http-gemini-uncounted
+    rule: ADR 037
+    file: crates/adapter-ai-http/src/gemini.rs
+    search: 'if !text.is_empty() && u.candidates_token_count.is_none() {'
+    replace: 'if text.is_empty() && u.candidates_token_count.is_none() {'
+    run: cargo test -p adapter-ai-http an_answer_that_says_not
+    fails_with: 'TOKENS MADE UP FROM'
+
+  - id: ai-http-real-host
+    rule: ADR 037
+    file: crates/adapter-ai-http/src/openai.rs
+    search: 'Api::at(HOST).map(Self)'
+    replace: 'Api::at("api.example.com").map(Self)'
+    run: cargo test -p adapter-ai-http each_key_goes_to_its_own
+    fails_with: 'A KEY GOES SOMEWHERE ELSE'
+
+  - id: ai-http-no-money
+    rule: ADR 037
+    file: crates/adapter-ai-http/src/lib.rs
+    search: '429 if error["code"] == NO_MONEY => Failure::KeyRefused'
+    replace: '429 if error["code"] == NO_MONEY => Failure::Busy'
+    run: cargo test -p adapter-ai-http each_refusal
+    fails_with: 'THE CONNECTION SAYS SOMETHING ELSE AFTER 429'

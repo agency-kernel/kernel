@@ -31,8 +31,8 @@ mutations:
   - id: kppl-check-no-plain-update
     rule: ADR-004
     file: packs/tutoring/blueprints/background_check.yaml
-    search: "update:\n  fields: []"
-    replace: "update:\n  fields: [document]"
+    search: "update:\n  fields: [document_file]"
+    replace: "update:\n  fields: [document_file, document]"
     run: cargo test -p server --all-features --test background_check only_the_tutor_writes_the_entry
     fails_with: "EDITED THE ENTRY"
     needs: [db]
@@ -171,3 +171,146 @@ mutations:
     run: cargo test -p server --all-features --test background_check a_tutor_who_moved_sends_the_check_to_their_new_site
     fails_with: "MOVED THE CHECK"
     needs: [db]
+
+
+  - id: kppl-check-file-own-only
+    rule: ADR-031
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "  own_only: [document_file]\n"
+    replace: "  own_only: []\n"
+    run: cargo test -p server --all-features --test background_check the_document_is_the_tutors_and_goes_at_the_decision
+    fails_with: "SENT THE DOCUMENT"
+    needs: [db]
+
+  - id: kppl-check-file-asked
+    rule: ADR-031
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "record.document_file == null || settings.file_asked"
+    replace: "record.document_file == null || settings.file_asked || true"
+    run: cargo test -p server --all-features --test background_check the_document_is_the_tutors_and_goes_at_the_decision
+    fails_with: "A FILE NOBODY ASKED FOR"
+    needs: [db]
+
+  - id: kppl-check-file-decision
+    rule: ADR-031
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "      decided_by: actor\n      decided_at: now\n    clears_files: [document_file]\n"
+    replace: "      decided_by: actor\n      decided_at: now\n"
+    run: cargo test -p server --all-features --test background_check the_document_is_the_tutors_and_goes_at_the_decision
+    fails_with: "STILL NAMES IT AFTER approve"
+    needs: [db]
+
+  - id: kppl-check-file-refusal
+    rule: ADR-031
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "      refused_reason: inputs.reason\n    clears_files: [document_file]\n"
+    replace: "      refused_reason: inputs.reason\n"
+    run: cargo test -p server --all-features --test background_check the_document_is_the_tutors_and_goes_at_the_decision
+    fails_with: "STILL NAMES IT AFTER turn_down"
+    needs: [db]
+
+  - id: kppl-check-file-bytes
+    rule: ADR-031
+    file: crates/kernel/src/lifecycle.rs
+    search: "        self.drop_files(s, ctx, t, id, &gone).await?;\n"
+    replace: "        let _ = &gone;\n"
+    run: cargo test -p server --all-features --test background_check the_document_is_the_tutors_and_goes_at_the_decision
+    fails_with: "THE BYTES STAYED AFTER approve"
+    needs: [db]
+
+  - id: kppl-check-file-after-decision
+    rule: ADR-031
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "when: \"record.status != 'to_check'\", refused"
+    replace: "when: \"false\", refused"
+    run: cargo test -p server --all-features --test background_check the_document_is_the_tutors_and_goes_at_the_decision
+    fails_with: "SENT AFTER approve"
+    needs: [db]
+
+  - id: kppl-check-file-week
+    rule: ADR-031
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "    by: [flow]\n    clears_files: [document_file]\n"
+    replace: "    by: [flow]\n    clears_files: []\n"
+    run: cargo test -p server --all-features --test background_check a_document_nobody_decided_on_goes_after_a_week
+    fails_with: "KEPT MORE THAN A WEEK"
+    needs: [db]
+
+  - id: kppl-check-file-stamp
+    rule: ADR-031
+    file: crates/kernel/src/files/mod.rs
+    search: "        _ => Value::Time(now),"
+    replace: "        _ => Value::Time(now - chrono::TimeDelta::days(5)),"
+    run: cargo test -p server --all-features --test background_check a_document_nobody_decided_on_goes_after_a_week
+    fails_with: "THE SECOND DOCUMENT WENT EARLY"
+    needs: [db]
+
+  - id: kppl-check-file-clean-up-by
+    rule: ADR-031
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "    to: to_check\n    by: [flow]\n"
+    replace: "    to: to_check\n    by: [flow, user]\n"
+    run: cargo test -p server --all-features --test background_check a_document_nobody_decided_on_goes_after_a_week
+    fails_with: "RAN THE CLEAN-UP"
+    needs: [db]
+
+  - id: kppl-check-file-planned
+    rule: ADR-031
+    file: crates/kernel/src/files/mod.rs
+    search: "        .chain(stamps)\n"
+    replace: "        .chain(stamps.take(0))\n"
+    run: cargo test -p server --all-features --test background_check a_document_nobody_decided_on_goes_after_a_week
+    fails_with: "NO DELETION IS PLANNED"
+    needs: [db]
+
+  - id: kppl-check-move-elsewhere
+    rule: ADR-004
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "      - { require: \"inputs.site_id != record.site_id\", refused"
+    replace: "      - { require: \"true\", refused"
+    run: cargo test -p server --all-features --test background_check a_tutor_who_moved_sends_the_check_to_their_new_site
+    fails_with: "MOVED TO WHERE IT IS"
+    needs: [db]
+
+  - id: kppl-check-always-refused
+    rule: ADR-008
+    file: crates/kernel/src/config.rs
+    search: "if d.always.contains(id) =>"
+    replace: "if d.always.contains(id) && false =>"
+    run: cargo test -p server --all-features --test background_check no_setting_stops_the_clean_up
+    fails_with: "THE CLEAN-UP CAN BE STOPPED"
+    needs: [db]
+
+  - id: kppl-check-always-paused
+    rule: ADR-008
+    file: crates/kernel/src/automations/run.rs
+    search: "    if always(k, flow) {"
+    replace: "    if key != PAUSED && always(k, flow) {"
+    run: cargo test -p server --all-features --test background_check no_setting_stops_the_clean_up
+    fails_with: "KEPT BY automations.paused"
+    needs: [db]
+
+  - id: kppl-check-always-shadow
+    rule: ADR-008
+    file: crates/kernel/src/automations/run.rs
+    search: "    if always(k, flow) {"
+    replace: "    if key != SHADOW && always(k, flow) {"
+    run: cargo test -p server --all-features --test background_check no_setting_stops_the_clean_up
+    fails_with: "KEPT BY automations.shadow"
+    needs: [db]
+
+  - id: kppl-check-always-commands
+    rule: ADR-008
+    file: crates/manifest/src/validate.rs
+    search: "if a.always_runs && !(a.mode.is_live()"
+    replace: "if a.always_runs && false && !(a.mode.is_live()"
+    run: cargo test -p manifest --all-features --lib an_automation_that_always_runs
+    fails_with: "no refusal: always_runs is for"
+
+  - id: kppl-check-always-upgrade
+    rule: ADR-008
+    file: crates/kernel/src/pack_upgrade.rs
+    search: "x if always.contains(x) =>"
+    replace: "x if always.contains(x) && false =>"
+    run: cargo test -p kernel --all-features --lib a_paused_flow_that_now_always_runs
+    fails_with: "A FLOW THAT NOW ALWAYS RUNS WAS NOT REPORTED"

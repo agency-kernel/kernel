@@ -1,15 +1,17 @@
 //! Files on records (ADR 031): the bytes in the kernel table `files` (under RLS like every tenant table), the
 //! metadata in the record's `file` field. A put is an update of that field through the record update path
 //! (`s_update_as`): the record's `edit`, the field among its update fields, its read-only states, locks and trail.
-//! A delete is the same update, to null. A get is a read of the field: the record's `view`, and its masks, so an
+//! A delete is the same update, to null; a command that empties the field (`clears_files`) deletes the bytes with it. A get is a read of the field: the record's `view`, and its masks, so an
 //! internal field's file needs `view_internal`. A record the caller may not see, a masked field or a field without a
 //! file is `NotFound`, the same answer as a record that does not exist.
 mod sniff;
 
+use chrono::{DateTime, Utc};
 use kernel_api::{
-    ConfigKey, FileAt, FileMeta, Files, PortResult, Reason, Record, RequestCtx, StoredFile, Value,
-    settings,
+    ConfigKey, FileAt, FileMeta, Files, PortResult, Reason, Record, RecordId, RequestCtx,
+    StoredFile, Value, settings,
 };
+use manifest::CommandDecl;
 
 use crate::catalog::Table;
 use crate::db::Param;
@@ -37,6 +39,37 @@ const SELECT: &str = "SELECT bytes FROM files \
      WHERE tenant_id = $1 AND entity = $2 AND record_id = $3 AND field = $4 AND sha256 = $5";
 const INSERT: &str = "INSERT INTO files (tenant_id, entity, record_id, field, id, size, sha256, bytes) \
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)";
+
+/// Whether `column` holds the time a file of `t` was uploaded (`file.stamp`).
+pub(crate) fn is_stamp(t: &Table, column: &str) -> bool {
+    (t.files.values()).any(|d| d.stamp.as_deref() == Some(column))
+}
+
+/// The upload times a write of the files `port` sets: `now` with a file, nothing without one.
+pub(crate) fn stamps(t: &Table, port: &Record, now: DateTime<Utc>) -> Record {
+    let at = |v: &Value| match v {
+        Value::Null => Value::Null,
+        _ => Value::Time(now),
+    };
+    (port.iter())
+        .filter_map(|(f, v)| Some((t.files.get(f.as_str())?.stamp.clone()?, at(v))))
+        .collect()
+}
+
+/// The fields a write names to the automations: the caller's, a port's files and their upload times.
+pub(crate) fn touched(t: &Table, fields: &Record, port: &Record) -> Vec<String> {
+    let stamps = (port.keys()).filter_map(|f| t.files.get(f.as_str())?.stamp.clone());
+    (fields.keys().chain(port.keys()).cloned())
+        .chain(stamps)
+        .collect()
+}
+
+/// The files a command empties (`clears_files`), as the values of its write.
+pub(crate) fn cleared(c: &CommandDecl) -> Record {
+    (c.clears_files.iter())
+        .map(|f| (f.clone(), Value::Null))
+        .collect()
+}
 
 fn refused(code: &str, at: &FileAt) -> KernelError {
     KernelError::Invalid(Reason::new(code).with("field", at.field.as_str()))
@@ -173,11 +206,43 @@ impl Kernel {
         let port = Record::from([(at.field.clone(), Value::Null)]);
         self.s_update_as(s, ctx, &at.entity, at.id, fields, port)
             .await?;
+        self.drop_bytes(s, ctx, at).await
+    }
+
+    /// Deletes the bytes at `at`, once the record's write emptied the field.
+    async fn drop_bytes(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        at: &FileAt,
+    ) -> Result<(), KernelError> {
         let del = Built {
             sql: DELETE.into(),
             params: key(at, ctx),
         };
         s.tx.write(&del, self.internal(TABLE)?).await?;
+        Ok(())
+    }
+}
+
+impl Kernel {
+    /// Deletes the bytes of the fields `gone` a command emptied, in its unit of work, after its checks.
+    pub(crate) async fn drop_files(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        id: RecordId,
+        gone: &Record,
+    ) -> Result<(), KernelError> {
+        for field in gone.keys() {
+            let at = FileAt {
+                entity: t.name.to_string(),
+                id,
+                field: field.clone(),
+            };
+            self.drop_bytes(s, ctx, &at).await?;
+        }
         Ok(())
     }
 }

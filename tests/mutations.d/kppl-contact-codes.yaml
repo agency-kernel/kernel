@@ -74,8 +74,8 @@ mutations:
   # A pack that lets anyone type a proof does not load.
   - id: kppl-proof-load
     rule: gc-1
-    file: crates/manifest/src/model/contacts.rs
-    search: "if !stamp || set {"
-    replace: "if !stamp || (set && false) {"
+    file: crates/manifest/src/model/blueprint.rs
+    search: "            && !open(self.update.as_ref().and_then(|u| u.fields.as_ref()))"
+    replace: "            && (true || !open(self.update.as_ref().and_then(|u| u.fields.as_ref())))"
     run: cargo test -p manifest unique_contacts_are_checked
     fails_with: "UNIQUE CONTACTS: no refusal: no create, update or command sets"

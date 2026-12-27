@@ -140,7 +140,7 @@ impl<P: Connections + Secrets + Settings + AiUsage> Assistant for Gate<P> {
         };
         match failure {
             Failure::KeyRefused => report(failed("connection.key_refused")).await,
-            Failure::NoAnswer => report(failed("connection.no_answer")).await,
+            Failure::NotReached | Failure::NoAnswer => report(failed("connection.no_answer")).await,
             // The connection works: this question, or this moment, does not.
             Failure::QuestionRefused | Failure::Busy | Failure::NoText(_) => {}
         }

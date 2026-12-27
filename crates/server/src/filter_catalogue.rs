@@ -14,7 +14,9 @@ use crate::records::bp;
 use crate::{Problem, Shared, ctx};
 
 pub fn routes() -> Router<Shared> {
-    Router::new().route("/v1/filter-catalogue/{entity}", get(read))
+    Router::new()
+        .route("/v1/filter-catalogue/{entity}", get(read))
+        .route("/v1/filter-catalogue/{entity}/cost", get(cost))
 }
 
 async fn read(
@@ -45,4 +47,20 @@ async fn read(
         })
         .collect();
     Ok(Json(json!({ "entity": b.entity, "filters": filters })))
+}
+
+/// `?field=`: what a filter on it would cost on the agency's own data (`fine`, `slow`, `refused`), or null for one the
+/// list takes already.
+async fn cost(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Path(e): Path<String>,
+    Query(q): Query<BTreeMap<String, String>>,
+) -> Result<Json<J>, Problem> {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let b = bp(&s, &e)?;
+    let field = q.get("field").map_or("", String::as_str);
+    let cost = s.kernel.filter_cost(&c, s.manifest, b, field).await?;
+    Ok(Json(json!({ "field": field, "cost": cost })))
 }

@@ -38,7 +38,9 @@ pub enum Failure {
     QuestionRefused,
     /// The provider has no room now: its own limit, or it is overloaded.
     Busy,
-    /// No answer: the network, a timeout, an answer that cannot be read. The provider may have done the work.
+    /// The provider was not reached: no work was done.
+    NotReached,
+    /// No answer: a timeout, a cut connection, an answer that cannot be read. The provider may have done the work.
     NoAnswer,
     /// It answered without a text for the person, and this is what it used: it declined, or spent the longest answer
     /// on its thinking.

@@ -32,6 +32,8 @@ body { background: var(--sheet-frame); }
 .app[data-size='compact'] .top > .shell-bell, .app[data-size='compact'] .top > .user-menu { flex: 0 0 auto; }
 .app:not([data-size='compact']) .top > :not(h1) { flex: 0 0 auto; }
 .app:not([data-size='compact']) .top > .row-actions { flex: 0 1 auto; min-width: 0; justify-content: flex-end; }
+/* a long name, or a person with several roles, takes at most half the bar, on one line; the button's name says it whole */
+.app:not([data-size='compact']) .top > .user-menu { max-width: 50%; }
 h1, h2, h3 { font-family: var(--font-family-heading); line-height: var(--font-lineHeight-heading); color: var(--color-text-heading); }
 h1 { font-size: var(--font-size-title); font-weight: var(--heading-title-weight); letter-spacing: var(--heading-title-tracking); margin: 0; }
 h2 { font-size: var(--font-size-heading); font-weight: var(--heading-section-weight); letter-spacing: var(--heading-section-tracking); margin: 0 0 var(--space-2); }
@@ -46,8 +48,9 @@ a { color: var(--color-link); }
 .shell-bell { position: relative; gap: var(--space-1); }
 .user-menu { position: relative; }
 /* G-PCC-PW10: a named trigger, the initials in a disc then the name; the compact bar keeps the disc only */
-.user-menu-named { gap: var(--space-2); }
-.user-menu-initials { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--color-brand-primary); color: var(--color-brand-onPrimary); font-size: var(--font-size-caption); font-weight: var(--font-weight-strong); }
+.user-menu-named { gap: var(--space-2); max-width: 100%; }
+.user-menu-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-menu-initials { flex: none; display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--color-brand-primary); color: var(--color-brand-onPrimary); font-size: var(--font-size-caption); font-weight: var(--font-weight-strong); }
 .app[data-size='compact'] .user-menu-name { display: none; }
 /* G-PCM2-MENU: the compact header's user menu, a list under its button at the end of the bar */
 .user-menu-list { position: absolute; inset-inline-end: 0; top: calc(100% + 4px); z-index: 30; min-width: 200px; margin: 0; padding: var(--space-1); list-style: none; background: var(--color-surface-raised); border: 1px solid var(--color-surface-border); border-radius: var(--radius-md); box-shadow: var(--shadow-overlay); }
@@ -102,6 +105,9 @@ button.nav-group-label[aria-expanded='true'] { color: var(--nav-group-expanded-t
 /* (span.x: as specific as the ellipsis rule above, which counts :last-child) */
 .nav-bottom-tabs .nav-link span.ico, .nav-bottom-tabs .nav-link span.nav-badge { overflow: visible; max-width: none; }
 .more { position: absolute; bottom: 64px; right: 8px; background: var(--color-surface-base); border: 1px solid var(--color-surface-border); border-radius: var(--radius-card); box-shadow: var(--shadow-overlay); }
+/* what "More" opens: one entry under the other, never wider or taller than the window */
+.nav-bottom-tabs > .more { display: block; max-width: calc(100vw - 16px); max-height: calc(100vh - 80px); max-height: calc(100dvh - 80px); overflow-y: auto; padding: var(--space-1); }
+.nav-bottom-tabs > .more .nav-link { flex-direction: row; gap: var(--space-3); padding-inline: var(--space-3); font-size: var(--font-size-body); text-align: start; }
 .ico { font-size: 18px; display: inline-flex; align-items: center; }
 .fab {
   position: fixed; right: 16px; bottom: 80px; width: 56px; height: 56px; border-radius: var(--radius-pill); border: 0; box-shadow: var(--shadow-overlay);

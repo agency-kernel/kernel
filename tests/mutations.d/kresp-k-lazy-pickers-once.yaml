@@ -6,8 +6,8 @@ mutations:
   - id: kresp-lazy-picker-query-once
     rule: kresp-k-lazy-pickers-once-1
     file: spikes/s4-ui/compiler/src/validate.ts
-    search: "picker ? lazyReads.add(readKey(y, x.args)) : folded ? lazyReads.add(blockReadKey(y, x)) : queryRefs++;"
-    replace: "picker ? lazyRefs++ : folded ? lazyReads.add(blockReadKey(y, x)) : queryRefs++;"
+    search: "FILTER_PANEL_LISTS.has(x.kind)) ? lazyReads.add(readKey(y, x.args)) : folded ? lazyReads.add(blockReadKey(y, x)) : queryRefs++;"
+    replace: "FILTER_PANEL_LISTS.has(x.kind)) ? lazyRefs++ : folded ? lazyReads.add(blockReadKey(y, x)) : queryRefs++;"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/lazy-pickers-once.test.ts
     fails_with: "not ok 1 - G-PCC-LAZY-PICKERS: two pickers on one query count once"

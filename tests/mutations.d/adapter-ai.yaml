@@ -133,7 +133,7 @@ mutations:
   - id: ai-features-are-choices
     rule: c-ai-port
     file: packs/core/config-registry.yaml
-    search: "    allowed: [help_chat]"
+    search: "    allowed: [help_chat, session_assistant]"
     replace: "    allowed: []"
     run: cargo test -p manifest --lib ai_features_are_a_checked_closed_list
     fails_with: "A TENANT MAY SWITCH ON WHAT IS NOT AN AI FEATURE"

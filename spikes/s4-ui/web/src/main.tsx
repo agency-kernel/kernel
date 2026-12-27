@@ -326,7 +326,7 @@ function App({ manifest }: { manifest: ClientManifest }) {
         <ul className="more">
           {doc.nav.more.map((it) => (
             <li key={it.id}>
-              <NavLink it={it} current={current} atEnd={badgeAtEnd(pattern)} api={ctx.api as any} strings={doc.strings} tick={`${ctx.tick}:${doc.page}`} />
+              <NavLink it={it} current={current} atEnd api={ctx.api as any} strings={doc.strings} tick={`${ctx.tick}:${doc.page}`} />
             </li>
           ))}
         </ul>

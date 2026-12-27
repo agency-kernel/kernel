@@ -1,0 +1,13 @@
+# kresp/k-lazy-query-filter-panel (G-PCL-32, orch #171): a folded filter panel's ref field reads its list as a picker.
+format: mutations/1
+mutations:
+  # the field's query is counted as a folded block's own read, so a statistics page with a chart and a school filter
+  # over the same list is refused (ui.limit.lazy_queries)
+  - id: kresp-lq-filter-panel-list
+    rule: kresp-k-lazy-query-filter-panel-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "picker || (folded && panel && FILTER_PANEL_LISTS.has(x.kind)) ?"
+    replace: "picker ?"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/lazy-query-once.test.ts
+    fails_with: "A FILTER PANEL REF FIELD READS THE CHART’S LIST"

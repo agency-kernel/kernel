@@ -2747,7 +2747,7 @@ const AUTO: &str = "packs/tutoring/automations.yaml";
 #[test]
 fn automations_resolve_in_the_pack() {
     let m = tutoring();
-    assert_eq!(m.live_automations().len(), 40);
+    assert_eq!(m.live_automations().len(), 41);
     assert_eq!(m.principal("planning").unwrap().role(), "system_planning");
     refused(
         AUTO,
@@ -2873,6 +2873,19 @@ fn fanout_filters_are_checked_at_load() {
     ] {
         refused(AUTO, f, to, why);
     }
+}
+
+/// `always_runs` is for a duty: live, and commands only, since a person may always refuse a message.
+#[test]
+fn an_automation_that_always_runs_is_live_and_sends_nothing() {
+    let m = tutoring();
+    let always: Vec<&str> = m.always_running().collect();
+    assert_eq!(always, ["background_check_file_expires"]);
+    const WHY: &str = "always_runs is for a live version that runs commands only";
+    let on = "    always_runs: true\n";
+    refused(AUTO, on, &format!("{on}    mode: shadow\n"), WHY);
+    let run_as = "    run_as: reminders\n";
+    refused(AUTO, run_as, &format!("{run_as}{on}"), WHY);
 }
 
 /// `mode` is `live` (default) or `shadow`, part of the version (its fingerprint): going live is a new version.
@@ -9810,10 +9823,14 @@ fn connection_kinds_are_a_checked_closed_list() {
 #[test]
 fn ai_features_are_a_checked_closed_list() {
     let shipped = &tutoring().ai_features;
-    assert_eq!(shipped.len(), 1);
+    let declared: Vec<(&str, bool)> = shipped
+        .iter()
+        .map(|f| (f.id.as_str(), f.personal_data))
+        .collect();
+    // f-ai-assistant: the session assistant is told no person, so it is declared without personal data too
     assert_eq!(
-        (shipped[0].id.as_str(), shipped[0].personal_data),
-        ("help_chat", false)
+        declared,
+        [("help_chat", false), ("session_assistant", false)]
     );
     let key = tutoring().registry.iter().find(|k| k.key == "ai.features");
     let ids: Vec<&str> = shipped.iter().map(|f| f.id.as_str()).collect();
@@ -10072,7 +10089,8 @@ fn a_file_field_declares_its_types_and_size_and_holds_nothing_before_its_upload(
         fd.file,
         Some(FileDecl {
             max_mb: Some(10),
-            types: vec![FileKind::Pdf]
+            types: vec![FileKind::Pdf],
+            stamp: None,
         })
     );
     // Listed as an update field: an upload is an update of the field (ADR 031).
@@ -10150,6 +10168,46 @@ fn a_file_field_declares_its_types_and_size_and_holds_nothing_before_its_upload(
             .contains("create: charter is a file, uploaded once the record exists"),
         "{e}"
     );
+}
+
+/// A file's upload time is the kernel's alone, one per file, and a command empties file fields only (ADR 031).
+#[test]
+fn a_file_stamp_and_what_a_command_clears_are_checked_at_load() {
+    const CHECK: &str = "packs/tutoring/blueprints/background_check.yaml";
+    let load = |from: &str, to: &str| {
+        tutoring_with(CHECK, from, to)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    };
+    let stamp = "stamp: document_file_at";
+    load(stamp, stamp).expect("the pack's own");
+    let alone = "a nullable timestamp of this file alone";
+    let second = "  - { name: copy_file, type: file, nullable: true, label: field.common.status, file: { types: [pdf], stamp: document_file_at } }\n";
+    let update = "update:\n  fields: [document_file]";
+    for (from, to, why) in [
+        (stamp, "stamp: nonsense", alone),
+        (stamp, "stamp: issued_on", alone),
+        (stamp, "stamp: decided_at", alone),
+        ("indexes:\n", &format!("{second}indexes:\n"), alone),
+        (
+            update,
+            "update:\n  fields: [document_file, document_file_at]",
+            alone,
+        ),
+        (
+            "clears_files: [document_file]",
+            "clears_files: [document]",
+            "a file field that is not internal",
+        ),
+        (
+            "clears_files: [document_file]",
+            "clears_files: [nonsense]",
+            "a file field that is not internal",
+        ),
+    ] {
+        let e = load(from, to).expect_err(why);
+        assert!(e.contains(why), "{to}: {e}");
+    }
 }
 
 /// Form rules (ADR 033): what a load refuses. Each case is one rule put in place of a good one.

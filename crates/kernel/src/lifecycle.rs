@@ -624,9 +624,11 @@ impl Kernel {
         // The agency's own list of who runs it, on this record.
         let edit = self.edit_by_listed(s, ctx, t, cmd, &asked, edit)?;
         self.may_edit(s, ctx, t, id.0, &edit).await?;
+        let gone = crate::files::cleared(cmd);
         let rec = self
-            .apply(s, ctx, t, &cur, &fields, &Record::new(), false, &edit)
+            .apply(s, ctx, t, &cur, &fields, &gone, false, &edit)
             .await?;
+        self.drop_files(s, ctx, t, id, &gone).await?;
         // A `ref_covers` reference the command writes, or the unit it moves, stays in its target's branch (after the
         // edit right and the write's reach check, as an update).
         self.check_ref_covers(s, ctx, t, &rec, &fields).await?;
@@ -643,7 +645,7 @@ impl Kernel {
         .await?;
         let ev = automations::WriteEvent {
             created: false,
-            fields: fields.keys().cloned().collect(),
+            fields: crate::files::touched(t, &fields, &gone),
             to: cmd.to.clone().filter(|to| from.as_ref() != Some(to)),
             from,
             command: Some(name.to_string()),
