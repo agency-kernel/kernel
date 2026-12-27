@@ -6,8 +6,8 @@ id: reporting
 version: 1.0.0
 label: module.reporting
 provides:
-  entities: [report_section, report_score, session_feedback, volunteer_assessment]
-  commands: [report_section.hand_in, report_section.observe, report_section.approve, report_section.send_back, report_section.reopen, report_section.reopen_for_roster, session_feedback.complete, session_feedback.correct, report_section.discard, volunteer_assessment.fill_in, volunteer_assessment.hand_in, volunteer_assessment.write_up, volunteer_assessment.turn_in, volunteer_assessment.approve, volunteer_assessment.send_back, volunteer_assessment.discard, volunteer_assessment.reinstate]
+  entities: [report_section, report_score, session_feedback, volunteer_assessment, daily_report]
+  commands: [report_section.hand_in, report_section.observe, report_section.approve, report_section.send_back, report_section.reopen, report_section.reopen_for_roster, session_feedback.complete, session_feedback.correct, report_section.discard, volunteer_assessment.fill_in, volunteer_assessment.hand_in, volunteer_assessment.write_up, volunteer_assessment.hand_over, volunteer_assessment.turn_in, volunteer_assessment.approve, volunteer_assessment.send_back, volunteer_assessment.discard, volunteer_assessment.reinstate, daily_report.complete, daily_report.correct]
   routes:
     - { method: POST, path: "/v1/reports/{id}/sections" }
     - { method: GET, path: "/v1/report-digest" }
@@ -45,6 +45,10 @@ provides:
     - volunteer_assessment.named_by
     - volunteer_assessment.school_board_by
     - volunteer_assessment.other_by
+    - daily_report.on
+    - daily_report.at
+    - daily_report.days
+    - daily_report.told
   reasons:
     - report_section.incomplete
     - report_section.own_section
@@ -69,6 +73,7 @@ provides:
     - volunteer_assessment.days
     - volunteer_assessment.person_not_eligible
     - volunteer_assessment.not_writer
+    - volunteer_assessment.same_writer
     - volunteer_assessment.writer
     - volunteer_assessment.kind_off
     - volunteer_assessment.person_required
@@ -86,3 +91,5 @@ bindings:
   clearance: { entity: report_section, command: approve }
   # The assessments opened by themselves are the entity handed in with this command.
   grid: { entity: volunteer_assessment, command: hand_in }
+  # The daily reports opened by themselves are the entity completed with this command.
+  day_note: { entity: daily_report, command: complete }

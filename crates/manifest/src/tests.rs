@@ -1495,6 +1495,7 @@ fn flow_steps_and_template_variants() {
             "automation.session_cancelled_remote/v1.tell_provider",
             "automation.session_cancelled_volunteers/v1.tell",
             "automation.training_reminder/v1.tell_person",
+            "automation.daily_report_ready/v1.tell",
         ]
     );
     let t = m.template("message.occurrence.provider_late").unwrap();
@@ -2151,6 +2152,11 @@ fn audiences_by_slot_role_sets_and_repeated_keys() {
             "Role::\"coordinator\"",
         ),
         (
+            "packs/tutoring/access/policies.d/daily_report.cedar",
+            "Role::\"manager\"",
+            "Role::\"coordinator\"",
+        ),
+        (
             "packs/tutoring/access/policies.d/special_need.cedar",
             "Role::\"manager\"",
             "Role::\"coordinator\"",
@@ -2762,7 +2768,7 @@ const AUTO: &str = "packs/tutoring/automations.yaml";
 #[test]
 fn automations_resolve_in_the_pack() {
     let m = tutoring();
-    assert_eq!(m.live_automations().len(), 41);
+    assert_eq!(m.live_automations().len(), 42);
     assert_eq!(m.principal("planning").unwrap().role(), "system_planning");
     refused(
         AUTO,
@@ -5635,6 +5641,26 @@ fn message_recipients_resolve_in_the_pack() {
         "{ staff: { roles: [], at: site_id } }",
         "staff lists no role",
     );
+    sets(
+        "{ staff: { roles: [coordinator], roles_key: daily_report.told, at: site_id } }",
+        "staff takes roles or roles_key, not both",
+    );
+    for (key, why) in [
+        (
+            "daily_report.on",
+            "roles_key daily_report.on is no text_list setting",
+        ),
+        ("nowhere", "roles_key nowhere is no text_list setting"),
+        (
+            "daily_report.days",
+            "role monday is not in access.role_order",
+        ),
+    ] {
+        sets(
+            &format!("{{ staff: {{ roles_key: {key}, at: site_id }} }}"),
+            why,
+        );
+    }
     sets(
         "{ staff: { roles: [coordinator], at: provider_id } }",
         "provider_id does not reference an org unit",

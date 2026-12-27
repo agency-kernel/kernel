@@ -1,0 +1,67 @@
+# The daily report of a school (k-daily-school-report): one per site and local day with a session, opened by itself at the
+# hour the agency sets (crates/mod-reports/src/daily.rs), on the days it lists. The staff it lists are told once, when it
+# opens (automations.yaml `daily_report_ready`). It holds staff's remarks and copies no session: a screen lists the
+# day's sessions of the site under its reader's own rights. Staff write it through its two commands only: `complete`
+# keeps who completed it and when, `correct` changes the remarks later and keeps both. Nobody creates one by hand.
+format: blueprint/1
+entity: daily_report
+table: daily_reports
+label: entity.daily_report
+generic_api: true
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: site_id, type: uuid, label: field.common.site }
+  # The local day of the agency.
+  - { name: day, type: date, label: field.daily_report.day }
+  - { name: status, type: text, label: field.common.status }
+  - { name: remarks, type: text, nullable: true, label: field.daily_report.remarks, rules: { max_len: 4000 } }
+  - { name: completed_by, type: uuid, nullable: true, label: field.daily_report.completed_by }
+  - { name: completed_at, type: timestamp, nullable: true, label: field.daily_report.completed_at }
+  - { name: opened_at, type: timestamp, default: now, label: field.daily_report.opened_at }
+indexes:
+  - { name: daily_reports_once, columns: [tenant_id, site_id, day], unique: true }
+  - { name: daily_reports_day, columns: [tenant_id, day] }
+lifecycle:
+  field: status
+  initial: to_complete
+  states:
+    - { id: to_complete, label: state.daily_report.to_complete }
+    - { id: done, label: state.daily_report.done }
+  transitions: []
+commands:
+  complete:
+    label: command.daily_report.complete
+    from: [to_complete]
+    to: done
+    by: [user]
+    inputs:
+      - { name: remarks, type: text, required: true, max: 4000, label: input.daily_report.remarks }
+    set:
+      remarks: inputs.remarks
+      completed_by: actor
+      completed_at: now
+  correct:
+    label: command.daily_report.correct
+    from: [done]
+    to: done
+    by: [user]
+    inputs:
+      - { name: remarks, type: text, required: true, max: 4000, label: input.daily_report.remarks }
+    set:
+      remarks: inputs.remarks
+# The remarks change through the commands only.
+update:
+  fields: []
+read_model:
+  lookups:
+    - { name: site_label, entity: org_unit, by: id, on: site_id, label: field.daily_report.site_label }
+list:
+  search: [remarks]
+  filter: [site_id, day, status, opened_at, completed_at]
+  sort: [day, opened_at, completed_at, status, site_label]
+  default_sort: day
+access:
+  entity_type: DailyReport
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    site: { field: site_id, ref: OrgUnit, closure: org_closure }

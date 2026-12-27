@@ -74,9 +74,9 @@ mutations:
   # One read of people only.
   - id: kmsg-assess-page
     rule: kmsg-assess-3
-    file: crates/mod-reports/src/moments.rs
-    search: "            if rows.is_empty() {\n                return Ok(out);\n            }\n            out.extend(rows);"
-    replace: "            let done = rows.is_empty() || !out.is_empty();\n            if done {\n                return Ok(out);\n            }\n            out.extend(rows);"
+    file: crates/mod-reports/src/lib.rs
+    search: "        if rows.is_empty() {\n            return Ok(out);\n        }\n        out.extend(rows);"
+    replace: "        let done = rows.is_empty() || !out.is_empty();\n        if done {\n            return Ok(out);\n        }\n        out.extend(rows);"
     run: cargo test -p server --all-features --test volunteer_assessments the_worker_opens_them_all_and_says_what_failed
     fails_with: "SOME WERE LEFT OUT"
     needs: [db]
@@ -432,7 +432,7 @@ mutations:
   # An agency without the module gets a failure for each person.
   - id: kmsg-assess-module-off
     rule: kmsg-assess-3
-    file: crates/mod-reports/src/moments.rs
+    file: crates/mod-reports/src/lib.rs
     search: "const MODULE_OFF: &str = \"route.not_found\";"
     replace: "const MODULE_OFF: &str = \"none\";"
     run: cargo test -p server --all-features --test volunteer_assessments an_agency_without_the_module
@@ -473,8 +473,8 @@ mutations:
   - id: kmsg-assess-dates
     rule: kmsg-assess-4
     file: packs/tutoring/blueprints/volunteer_assessment.yaml
-    search: "its writer: send_back\n    set:\n      submitted_by: \"null\"\n      submitted_at: \"null\""
-    replace: "its writer: send_back\n    set:\n      submitted_by: \"null\""
+    search: "wrote before: send_back\n    set:\n      submitted_by: \"null\"\n      submitted_at: \"null\""
+    replace: "wrote before: send_back\n    set:\n      submitted_by: \"null\""
     run: cargo test -p server --all-features --test volunteer_assessments each_step_has_its_place
     fails_with: "THE DATES WHEN sent back"
     needs: [db]

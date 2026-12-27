@@ -239,6 +239,10 @@ entity VolunteerAssessment {
   tenant: Tenant,
   written_by?: User,
 };
+entity DailyReport {
+  site: OrgUnit,
+  tenant: Tenant,
+};
 entity MediaItem {
   status: String,
   tenant: Tenant,
@@ -312,6 +316,7 @@ action "view", "edit", "create", "view_internal", "view_self", "self_update", "v
     Capacity,
     Classroom,
     Cohort,
+    DailyReport,
     Delegation,
     Devices,
     Diagnostics,

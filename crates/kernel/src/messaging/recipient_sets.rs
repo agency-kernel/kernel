@@ -57,6 +57,8 @@ pub(crate) enum Source {
     },
     Staff {
         roles: Vec<String>,
+        /// The setting that lists the roles instead.
+        roles_key: Option<String>,
         at: String,
     },
     GuardiansOf(String),
@@ -98,6 +100,7 @@ pub(crate) fn source(m: &Manifest, b: &manifest::Blueprint, s: &RecipientSet) ->
         },
         RecipientSet::Staff(s) => Source::Staff {
             roles: s.roles.clone(),
+            roles_key: s.roles_key.clone(),
             at: s.at.clone(),
         },
         RecipientSet::Related(r) => Source::Related {
@@ -234,6 +237,21 @@ impl Kernel {
         Ok(live.then_some(address))
     }
 
+    /// The roles the agency's setting `key` lists.
+    async fn listed_roles(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        key: &str,
+    ) -> Result<Vec<String>, KernelError> {
+        let v = self.setting_in_str(tx, tenant, key).await?;
+        let list = v
+            .as_array()
+            .map(|a| a.iter().map(|x| x.as_str().map(String::from)));
+        list.and_then(Iterator::collect)
+            .ok_or_else(|| KernelError::Config(format!("{key} is no list")))
+    }
+
     async fn set_members(
         &self,
         tx: &TenantTx,
@@ -295,16 +313,26 @@ impl Kernel {
             }
             // A pack without memberships has no staff and no guardians.
             _ if self.catalog.table(crate::MEMBERSHIPS).is_none() => return Ok(vec![]),
-            Source::Staff { roles, at } => match uuid_in(rec, at) {
+            Source::Staff {
+                roles,
+                roles_key,
+                at,
+            } => match uuid_in(rec, at) {
                 // A staff member whose membership has ended is not reached either (k-access-end).
-                Some(unit) => fixed(
-                    STAFF,
-                    vec![
-                        Param::TextArray(roles.clone()),
-                        Param::Uuid(unit),
-                        Param::Time(self.clock.now(tenant)),
-                    ],
-                ),
+                Some(unit) => {
+                    let roles = match roles_key {
+                        Some(k) => self.listed_roles(tx, tenant, k).await?,
+                        None => roles.clone(),
+                    };
+                    fixed(
+                        STAFF,
+                        vec![
+                            Param::TextArray(roles),
+                            Param::Uuid(unit),
+                            Param::Time(self.clock.now(tenant)),
+                        ],
+                    )
+                }
                 None => return Ok(vec![]),
             },
             Source::GuardiansOf(f) | Source::FamilyOf { party: f, .. } => match uuid_in(rec, f) {

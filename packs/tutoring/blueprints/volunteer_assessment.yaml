@@ -25,6 +25,8 @@ fields:
   - { name: kind, type: text, label: field.volunteer_assessment.kind, rules: { options: [start, middle, end, general, named, school_board, other] } }
   # The member of staff who writes it; none on the three moments, which are the person's own.
   - { name: written_by, type: uuid, nullable: true, label: field.volunteer_assessment.written_by }
+  # Who wrote it before (`hand_over`): user ids. None of them decides on it.
+  - { name: former_writers, type: json, nullable: true, schema: uuid_list, label: field.volunteer_assessment.former_writers }
   # The calendar year its school year began in, as on a pupil's assessment.
   - { name: school_year, type: int, label: field.volunteer_assessment.school_year, rules: { min: 2000, max: 2100 } }
   # The commitment as it stood when this was opened: a later change of its days leaves this record as it is.
@@ -106,6 +108,23 @@ commands:
     guards:
       - { require: "record.written_by == actor", refused: volunteer_assessment.not_writer }  # its writer: write_up
     fields: [birth_date, overall, remarks]
+  # An unfinished one goes to another writer, for one who left: a manager gives it (the policies let its writer and
+  # managers edit it), never its writer. The rules on the writer are judged as on a create (`on_set: written_by`); those
+  # on the kind and the person are not, so one of a kind turned off, or about someone who left, can still be finished.
+  hand_over:
+    label: command.volunteer_assessment.hand_over
+    from: [to_enter]
+    to: to_enter
+    by: [user]
+    inputs:
+      - { name: written_by, type: uuid, required: true, label: input.volunteer_assessment.hand_over.written_by }
+    guards:
+      - { require: "record.written_by != null", refused: volunteer_assessment.not_writer }  # staff's: hand_over
+      - { require: "record.written_by == null || record.written_by != actor", refused: volunteer_assessment.own }  # its writer: hand_over
+      - { require: "record.written_by != inputs.written_by", refused: volunteer_assessment.same_writer }
+    set:
+      written_by: inputs.written_by
+      former_writers: "record.former_writers == null ? [record.written_by] : record.written_by in record.former_writers ? record.former_writers : record.former_writers + [record.written_by]"
   turn_in:
     label: command.volunteer_assessment.turn_in
     from: [to_enter]
@@ -127,6 +146,7 @@ commands:
     guards:
       - { require: "record.person_id != actor", refused: volunteer_assessment.own }  # four eyes: approve
       - { require: "record.submitted_by != actor", refused: volunteer_assessment.own }  # who submitted: approve
+      - { require: "record.former_writers == null || !(actor in record.former_writers)", refused: volunteer_assessment.own }  # wrote before: approve
     set:
       validated_at: now
   send_back:
@@ -137,6 +157,7 @@ commands:
     guards:
       - { require: "record.person_id != actor", refused: volunteer_assessment.own }  # four eyes: send_back
       - { require: "record.written_by == null || record.written_by != actor", refused: volunteer_assessment.own }  # its writer: send_back
+      - { require: "record.former_writers == null || !(actor in record.former_writers)", refused: volunteer_assessment.own }  # wrote before: send_back
     set:
       submitted_by: "null"
       submitted_at: "null"
@@ -150,6 +171,7 @@ commands:
     guards:
       - { require: "record.person_id != actor", refused: volunteer_assessment.own }  # four eyes: discard
       - { require: "record.written_by == null || record.written_by != actor", refused: volunteer_assessment.own }  # its writer: discard
+      - { require: "record.former_writers == null || !(actor in record.former_writers)", refused: volunteer_assessment.own }  # wrote before: discard
   reinstate:
     label: command.volunteer_assessment.reinstate
     from: [deleted]
@@ -157,6 +179,7 @@ commands:
     by: [user]
     guards:
       - { require: "record.written_by == null || record.written_by != actor", refused: volunteer_assessment.own }  # its writer: reinstate
+      - { require: "record.former_writers == null || !(actor in record.former_writers)", refused: volunteer_assessment.own }  # wrote before: reinstate
     set:
       submitted_by: "null"
       submitted_at: "null"

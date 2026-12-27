@@ -24,6 +24,7 @@ use kernel::training::Enrolment;
 use kernel::{Dispatcher, Kernel, Stop};
 use kernel_api::{PortError, TenantId};
 use mod_occurrences::idle::QuietPairs;
+use mod_reports::daily::Daily;
 use mod_reports::moments::{Look, Moments};
 
 use crate::{AppRunner, AppState};
@@ -154,6 +155,9 @@ pub struct Jobs {
     /// When the quiet pairs were last looked for.
     swept: Mutex<Option<Instant>>,
     moments: Moments<Arc<Kernel>, Arc<Kernel>>,
+    daily: Daily<Arc<Kernel>, Arc<Kernel>>,
+    /// When the daily reports due were last opened.
+    reported: Mutex<Option<Instant>>,
     /// When the assessments due were last opened: everyone's, then those of who had just changed.
     assessed: Mutex<(Option<Instant>, Option<Instant>)>,
 }
@@ -165,6 +169,8 @@ const PURGE_EVERY: Duration = Duration::from_secs(3600);
 const SWEEP_EVERY: Duration = Duration::from_secs(24 * 3600);
 /// How often a worker opens the assessments due, and those of the people changed in the last `CHANGED_WITHIN` minutes.
 const MOMENTS_EVERY: Duration = Duration::from_secs(3600);
+/// How often a worker opens the daily reports due.
+const DAILY_EVERY: Duration = Duration::from_secs(300);
 const CHANGED_EVERY: Duration = Duration::from_secs(60);
 const CHANGED_WITHIN: i64 = 10;
 
@@ -193,6 +199,8 @@ impl Jobs {
             quiet: s.quiet_pairs(),
             swept: Mutex::default(),
             moments: s.moments(),
+            daily: s.daily(),
+            reported: Mutex::default(),
             assessed: Mutex::default(),
         })
     }
@@ -275,6 +283,32 @@ impl Jobs {
         people.extend(failures("moments", out));
         people
     }
+
+    /// Opens the daily reports due, one tenant at a time, every few minutes.
+    async fn open_daily_reports(&self, now: Instant) -> Vec<String> {
+        let last = *self.reported.lock().expect("daily clock");
+        if last.is_some_and(|t| now.duration_since(t) < DAILY_EVERY) {
+            return vec![];
+        }
+        let tenants = match self.kernel.tenant_ids().await {
+            Ok(t) => t,
+            Err(e) => return vec![format!("site days: {}", PortError::from(e).reason())],
+        };
+        *self.reported.lock().expect("daily clock") = Some(now);
+        let (mut out, mut sites) = (vec![], vec![]);
+        for t in tenants {
+            if self.stop.requested() {
+                break;
+            }
+            let opened = self.daily.open(&crate::daily_ctx(t)).await;
+            for (id, why) in opened.iter().flat_map(|o| &o.failed) {
+                sites.push(format!("site days {t}: site {id}: {why}"));
+            }
+            out.push((t, opened));
+        }
+        sites.extend(failures("site days", out));
+        sites
+    }
 }
 
 /// Whose assessments to look at `now`: everyone's was last looked at at `all`, those of who had just changed at `changed`.
@@ -311,6 +345,7 @@ impl Rounds for Jobs {
         out.extend(self.purge_diagnostics(Instant::now()).await);
         out.extend(self.sweep_quiet_pairs(Instant::now()).await);
         out.extend(self.open_moments(Instant::now()).await);
+        out.extend(self.open_daily_reports(Instant::now()).await);
         out
     }
 
