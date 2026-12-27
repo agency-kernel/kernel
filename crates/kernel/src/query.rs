@@ -389,7 +389,8 @@ pub(crate) fn count_expr(c: &Count, outer: &Table, b: &mut Binder) -> Result<Str
         // `_rel.by` among the items of the list on the caller's visible `_th` rows that hold the listed row's `on`,
         // each distinct `by` once. The list's view columns are unqualified and resolve to `_th` (its own columns).
         let th_access = match &th.view {
-            Residual::Never => return Ok("0::int8".into()),
+            // No early answer: what is bound above must be used, or Postgres refuses the statement.
+            Residual::Never => " AND false".to_string(),
             Residual::Always => String::new(),
             Residual::Conditional(r) => {
                 th.table.access.as_ref().ok_or(KernelError::Forbidden)?;

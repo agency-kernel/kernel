@@ -11,6 +11,7 @@ pub mod access;
 pub mod access_explain;
 mod ai;
 mod app_role;
+pub mod assisted;
 pub mod automations;
 mod browse;
 mod bulk;

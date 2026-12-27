@@ -49,6 +49,9 @@ pub(crate) const ROLE_ORDER: ConfigKey = ConfigKey("access.role_order");
 /// The roles whose memberships may list children (guardian authority); declared config.
 pub(crate) const CHILDREN_ROLES: ConfigKey = ConfigKey("access.children_roles");
 
+/// In a setting that lists roles: the tenant's administrators (`tenant_wide_admin`), never a role of that name.
+const TENANT_ADMIN: &str = "tenant_admin";
+
 /// The org units among `$2` that sit under none of the units `$3` (closure self links included).
 const OUTSIDE_SCOPE: &str = "SELECT count(*) FROM unnest($2::uuid[]) AS u(id) WHERE NOT EXISTS \
      (SELECT 1 FROM org_closure c WHERE c.tenant_id = $1 AND c.descendant = u.id AND c.ancestor = ANY($3))";
@@ -503,32 +506,70 @@ impl Kernel {
         ctx: &RequestCtx,
         person: Uuid,
     ) -> Result<Option<Vec<Record>>, KernelError> {
+        let r = self
+            .reached_wholly_by(&s.tx, ctx.tenant, ctx.actor.0, None, person)
+            .await?;
+        Ok(r.map(|(_, rows)| rows))
+    }
+
+    /// Whether a setting that lists roles names the membership `g`: by its role, or, with `TENANT_ADMIN` in the list,
+    /// as the tenant's administrator. An administrator's role over a part of the tenant only is not one.
+    pub(crate) async fn named_in(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        names: &BTreeSet<String>,
+        g: &Record,
+    ) -> Result<bool, KernelError> {
+        let role = text_of(g, "role").filter(|r| r != TENANT_ADMIN);
+        if role.is_some_and(|r| names.contains(&r)) {
+            return Ok(true);
+        }
+        Ok(names.contains(TENANT_ADMIN) && self.tenant_wide_admin(tx, tenant, g).await?)
+    }
+
+    /// The same for the memberships of `by`, those `roles` names only when given (`named_in`): the role of the one that
+    /// reaches, and the memberships of `person`.
+    pub(crate) async fn reached_wholly_by(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        by: Uuid,
+        roles: Option<&BTreeSet<String>>,
+        person: Uuid,
+    ) -> Result<Option<(String, Vec<Record>)>, KernelError> {
         // Every membership of the person, or none: a read cut at `kernel.memberships_read_max` could miss the row
         // that is out of reach or a tenant-wide admin's. For a writer whose scope covers it (a tenant-wide admin),
         // `records_inside` below finds nothing outside, so only this refusal stops the admin check below from
         // judging a partial list (kd4 #15).
-        let (rows, cut) = self.memberships_read(&s.tx, ctx.tenant, person).await?;
+        let (rows, cut) = self.memberships_read(tx, tenant, person).await?;
         if cut {
             return Ok(None);
         }
         if rows.is_empty() {
             return Ok(None);
         }
-        let unlimited = self.unit_unlimited_roles(&s.tx, ctx.tenant).await?;
-        for g in self.memberships_of(&s.tx, ctx.tenant, ctx.actor.0).await? {
+        let unlimited = self.unit_unlimited_roles(tx, tenant).await?;
+        for g in self.memberships_of(tx, tenant, by).await? {
+            let Some(role) = text_of(&g, "role") else {
+                continue;
+            };
+            if let Some(names) = roles
+                && !self.named_in(tx, tenant, names, &g).await?
+            {
+                continue;
+            }
             let mut all = self
-                .records_inside(&s.tx, ctx.tenant, &[person], &uuids(g.get("scope")))
+                .records_inside(tx, tenant, &[person], &uuids(g.get("scope")))
                 .await?;
             for m in &rows {
                 if !all {
                     break;
                 }
-                all = self
-                    .reaches_via(&s.tx, ctx.tenant, &unlimited, &g, m)
-                    .await?;
+                all = self.reaches_via(tx, tenant, &unlimited, &g, m).await?;
             }
             if all {
-                return Ok(Some(rows));
+                return Ok(Some((role, rows)));
             }
         }
         Ok(None)

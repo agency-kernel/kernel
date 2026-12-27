@@ -551,8 +551,8 @@ mutations:
   - id: bop-support-session-reads-only
     rule: ADR-029-3
     file: crates/kernel/src/session.rs
-    search: "        if !s.within_support(action) {"
-    replace: "        if false && !s.within_support(action) {"
+    search: "        if !s.within_support(action) || !s.within_look(t.name, action) {"
+    replace: "        if !s.within_look(t.name, action) {"
     run: cargo test -p kernel --all-features --lib tests::platform_support::a_support_read_is_masked_whatever_the_tenant_publishes
     fails_with: "THE PACK SHOWED an internal field to support"
     needs: [db]
@@ -1003,8 +1003,8 @@ mutations:
   - id: bop-closed-role-delegates-not
     rule: ADR-004
     file: crates/kernel/src/reach.rs
-    search: "        let unlimited = self.unit_unlimited_roles(&s.tx, ctx.tenant).await?;\n        for g in self.memberships_of(&s.tx, ctx.tenant, ctx.actor.0).await? {"
-    replace: "        let unlimited = self.unit_unlimited_roles(&s.tx, ctx.tenant).await?;\n        for g in self.live_memberships(&s.tx, ctx.tenant, ctx.actor.0, &Residual::Always, self.limits.memberships).await? {"
+    search: "        for g in self.memberships_of(tx, tenant, by).await? {"
+    replace: "        for g in self.live_memberships(tx, tenant, by, &Residual::Always, self.limits.memberships).await? {"
     run: cargo test -p kernel --all-features --lib tests::reach::a_closed_role_reaches_nothing_beside_an_open_one
     fails_with: "A CLOSED ROLE DELEGATES"
     needs: [db]
@@ -1016,4 +1016,492 @@ mutations:
     replace: "        for g in self.live_memberships(&s.tx, ctx.tenant, ctx.actor.0, &Residual::Always, self.limits.memberships).await? {\n            if self.tenant_wide_admin("
     run: cargo test -p kernel --all-features --lib tests::reach::a_closed_role_reaches_nothing_beside_an_open_one
     fails_with: "A CLOSED ROLE SETS a value for the whole tenant"
+    needs: [db]
+
+  # Assisted access, requests and answers (docs/assisted-access.md).
+  - id: bop-assisted-role-listed
+    rule: ADR-004
+    file: crates/kernel/src/assisted/mod.rs
+    search: "            if !may_ask {"
+    replace: "            if !may_ask && roles.len() > 9 {"
+    run: cargo test -p kernel --all-features --lib tests::assisted::only_a_listed_role_asks_and_only_about_an_adult_in_reach
+    fails_with: "A ROLE THE TENANT DID NOT LIST asked"
+    needs: [db]
+
+  - id: bop-assisted-default-is-administrators
+    rule: ADR-004
+    file: packs/core/config-registry.yaml
+    search: "    default: [tenant_admin]"
+    replace: "    default: [tenant_admin, coordinator]"
+    run: cargo test -p kernel --all-features --lib tests::assisted::by_default_only_the_tenants_administrators_ask
+    fails_with: "BY DEFAULT ONLY AN ADMINISTRATOR ASKS"
+    needs: [db]
+
+  - id: bop-assisted-one-site-is-no-administrator
+    rule: ADR-004
+    file: crates/kernel/src/reach.rs
+    search: "        Ok(names.contains(TENANT_ADMIN) && self.tenant_wide_admin(tx, tenant, g).await?)"
+    replace: "        Ok(names.contains(TENANT_ADMIN) && (self.tenant_wide_admin(tx, tenant, g).await? || text_of(g, \"role\").as_deref() == Some(\"coordinator\")))"
+    run: cargo test -p kernel --all-features --lib tests::assisted::by_default_only_the_tenants_administrators_ask
+    fails_with: "the coordinator of one site did"
+    needs: [db]
+
+  - id: bop-assisted-an-empty-list-is-nobody
+    rule: ADR-004
+    file: crates/kernel/src/reach.rs
+    search: "        Ok(names.contains(TENANT_ADMIN) && self.tenant_wide_admin(tx, tenant, g).await?)"
+    replace: "        Ok(self.tenant_wide_admin(tx, tenant, g).await?)"
+    run: cargo test -p kernel --all-features --lib tests::assisted::by_default_only_the_tenants_administrators_ask
+    fails_with: "AN EMPTY LIST let an administrator ask"
+    needs: [db]
+
+  - id: bop-assisted-listed-role-reaches
+    rule: ADR-004
+    file: crates/kernel/src/reach.rs
+    search: "                && !self.named_in(tx, tenant, names, &g).await?"
+    replace: "                && names.len() > 9"
+    run: cargo test -p kernel --all-features --lib tests::assisted::only_a_listed_role_asks_and_only_about_an_adult_in_reach
+    fails_with: "A LISTED ROLE LENT ITS NAME"
+    needs: [db]
+
+  - id: bop-assisted-adults-only
+    rule: ADR-004
+    file: crates/kernel/src/assisted/mod.rs
+    search: "count(*) FILTER (WHERE r.{} < $3)"
+    replace: "count(*) FILTER (WHERE r.{} < $3 OR true)"
+    run: cargo test -p kernel --all-features --lib tests::assisted::only_a_listed_role_asks_and_only_about_an_adult_in_reach
+    fails_with: "A MINOR born"
+    needs: [db]
+
+  - id: bop-assisted-birthday-is-too-early
+    rule: ADR-004
+    file: crates/kernel/src/assisted/mod.rs
+    search: "count(*) FILTER (WHERE r.{} < $3)"
+    replace: "count(*) FILTER (WHERE r.{} <= $3)"
+    run: cargo test -p kernel --all-features --lib tests::assisted::only_a_listed_role_asks_and_only_about_an_adult_in_reach
+    fails_with: "A MINOR born Some.\"2007-12-23\""
+    needs: [db]
+
+  - id: bop-assisted-unknown-age-is-a-minor
+    rule: ADR-004
+    file: crates/kernel/src/assisted/mod.rs
+    search: "        Ok(known)\n"
+    replace: "        let _ = known;\n        Ok(true)\n"
+    run: cargo test -p kernel --all-features --lib tests::assisted::only_a_listed_role_asks_and_only_about_an_adult_in_reach
+    fails_with: "SOMEONE OF UNKNOWN AGE was asked"
+    needs: [db]
+
+  - id: bop-assisted-every-record-shows-an-adult
+    rule: ADR-004
+    file: crates/kernel/src/assisted/mod.rs
+    search: "            if all != adult {"
+    replace: "            if all > 0 && adult == 0 {"
+    run: cargo test -p kernel --all-features --lib tests::assisted::only_a_listed_role_asks_and_only_about_an_adult_in_reach
+    fails_with: "ONE OF TWO RECORDS WITHOUT AN AGE was not read"
+    needs: [db]
+
+  - id: bop-assisted-every-place-for-a-birth-date
+    rule: ADR-004
+    file: packs/tutoring/config.yaml
+    search: "[individuals.birth_date.actor_id, learners.birth_date.person_id]"
+    replace: "[individuals.birth_date.actor_id]"
+    run: cargo test -p kernel --all-features --lib tests::assisted::only_a_listed_role_asks_and_only_about_an_adult_in_reach
+    fails_with: "A MINOR'S LEARNER FILE was not read"
+    needs: [db]
+
+  - id: bop-assisted-never-an-admin
+    rule: ADR-004
+    file: crates/kernel/src/assisted/mod.rs
+    search: "            if self.tenant_wide_admin(tx, tenant, m).await? {"
+    replace: "            if false && self.tenant_wide_admin(tx, tenant, m).await? {"
+    run: cargo test -p kernel --all-features --lib tests::assisted::only_a_listed_role_asks_and_only_about_an_adult_in_reach
+    fails_with: "A TENANT-WIDE ADMIN'S ACCOUNT was asked for"
+    needs: [db]
+
+  - id: bop-assisted-as-oneself
+    rule: ADR-004
+    file: crates/kernel/src/assisted/mod.rs
+    search: "        if ctx.cause != Cause::User || ctx.subject != ctx.actor {"
+    replace: "        if ctx.cause != Cause::User {"
+    run: cargo test -p kernel --all-features --lib tests::assisted::only_the_person_asked_answers_and_either_side_ends_it
+    fails_with: "A GUARDIAN said yes"
+    needs: [db]
+
+  - id: bop-assisted-only-the-person-answers
+    rule: ADR-004
+    file: crates/kernel/src/assisted/mod.rs
+    search: "            if asked.person != me {"
+    replace: "            if asked.person != me && asked.minutes < 0 {"
+    run: cargo test -p kernel --all-features --lib tests::assisted::only_the_person_asked_answers_and_either_side_ends_it
+    fails_with: "THE ONE WHO ASKED said yes"
+    needs: [db]
+
+  - id: bop-assisted-only-its-two-people
+    rule: ADR-004
+    file: crates/kernel/src/assisted/mod.rs
+    search: "WHERE tenant_id = $1 AND id = $2 AND $3 IN (helper_id, person_id)\"\n"
+    replace: "WHERE tenant_id = $1 AND id = $2 AND $3::uuid IS NOT NULL\"\n"
+    run: cargo test -p kernel --all-features --lib tests::assisted::only_the_person_asked_answers_and_either_side_ends_it
+    fails_with: "AN ADMIN sees someone else's request"
+    needs: [db]
+
+  - id: bop-assisted-one-open-request
+    rule: ADR-004
+    file: crates/kernel/src/assisted/mod.rs
+    search: "            if b.try_get::<_, bool>(0).db()? {"
+    replace: "            if b.try_get::<_, bool>(0).db()? && minutes < 0 {"
+    run: cargo test -p kernel --all-features --lib tests::assisted::only_the_person_asked_answers_and_either_side_ends_it
+    fails_with: "TWO OPEN REQUESTS about one person"
+    needs: [db]
+
+  - id: bop-assisted-leaves-rows
+    rule: ADR-004
+    file: crates/kernel/src/assisted/mod.rs
+    search: "        self.audit(s, ctx, c).await\n    }"
+    replace: "        let _ = c;\n        Ok(())\n    }"
+    run: cargo test -p kernel --all-features --lib tests::assisted::only_the_person_asked_answers_and_either_side_ends_it
+    fails_with: "NO AUDIT ROW for"
+    needs: [db]
+
+  - id: bop-assisted-late-answer
+    rule: ADR-004
+    file: crates/kernel/src/assisted/mod.rs
+    search: "     AND lapses_at > now() RETURNING \","
+    replace: "     RETURNING \","
+    run: cargo test -p kernel --all-features --lib tests::assisted::a_no_a_late_answer_and_what_changed_since_are_respected
+    fails_with: "A LAPSED REQUEST was accepted"
+    needs: [db]
+
+  - id: bop-assisted-taken-back
+    rule: ADR-004
+    file: crates/kernel/src/assisted/mod.rs
+    search: "AND answered_at IS NULL AND ended_at IS NULL \\\n"
+    replace: "AND answered_at IS NULL \\\n"
+    run: cargo test -p kernel --all-features --lib tests::assisted::a_no_a_late_answer_and_what_changed_since_are_respected
+    fails_with: "A REQUEST TAKEN BACK was accepted"
+    needs: [db]
+
+  - id: bop-assisted-asked-again-at-the-yes
+    rule: ADR-004
+    file: crates/kernel/src/assisted/mod.rs
+    search: "            if accept\n                && self"
+    replace: "            if accept && asked.minutes < 0\n                && self"
+    run: cargo test -p kernel --all-features --lib tests::assisted::a_no_a_late_answer_and_what_changed_since_are_respected
+    fails_with: "WHAT CHANGED SINCE THE REQUEST was not asked again"
+    needs: [db]
+
+  - id: bop-assisted-never-longer-than-allowed-now
+    rule: ADR-004
+    file: crates/kernel/src/assisted/mod.rs
+    search: "least(minutes, $5::bigint::integer)"
+    replace: "coalesce(minutes, $5::bigint::integer)"
+    run: cargo test -p kernel --all-features --lib tests::assisted::a_no_a_late_answer_and_what_changed_since_are_respected
+    fails_with: "LONGER THAN THE TENANT ALLOWS NOW"
+    needs: [db]
+
+  - id: bop-assisted-has-a-longest
+    rule: ADR-004
+    file: crates/kernel/src/assisted/mod.rs
+    search: "            if minutes < 1 || minutes > max {"
+    replace: "            if minutes < 1 {"
+    run: cargo test -p kernel --all-features --lib tests::assisted::a_no_a_late_answer_and_what_changed_since_are_respected
+    fails_with: "A LOOK LONGER THAN THE LIMIT"
+    needs: [db]
+
+  - id: bop-assisted-no-is-no
+    rule: ADR-004
+    file: crates/kernel/src/assisted/mod.rs
+    search: "            if b.try_get::<_, bool>(1).db()? {"
+    replace: "            if b.try_get::<_, bool>(1).db()? && minutes < 0 {"
+    run: cargo test -p kernel --all-features --lib tests::assisted::a_no_a_late_answer_and_what_changed_since_are_respected
+    fails_with: "ASKED AGAIN right after a refusal"
+    needs: [db]
+
+  - id: bop-assisted-database-answer-is-the-persons
+    rule: ADR-004
+    file: crates/kernel/migrations/NEXT_assisted_requests.sql
+    search: "CHECK (answered_by IS NULL OR answered_by = person_id)"
+    replace: "CHECK (true)"
+    run: cargo test -p kernel --all-features --lib tests::assisted::the_database_refuses_an_answer_that_is_not_the_persons
+    fails_with: "THE DATABASE TOOK AN ANSWER BY THE ONE WHO ASKED"
+    needs: [db]
+
+  - id: bop-assisted-database-window
+    rule: ADR-004
+    file: crates/kernel/migrations/NEXT_assisted_requests.sql
+    search: "AND (ends_at IS NULL OR ends_at <= answered_at + make_interval(mins => minutes))"
+    replace: "AND (ends_at IS NULL OR minutes > 0)"
+    run: cargo test -p kernel --all-features --lib tests::assisted::the_database_refuses_an_answer_that_is_not_the_persons
+    fails_with: "THE DATABASE TOOK MORE MINUTES THAN ASKED"
+    needs: [db]
+
+  - id: bop-assisted-a-closed-role-gives-nothing
+    rule: ADR-004
+    file: crates/kernel/src/reach.rs
+    search: "        rows.retain(|r| text_of(r, \"role\").is_none_or(|role| !closed.contains(&role)));\n        Ok(rows)"
+    replace: "        let _ = closed;\n        Ok(rows)"
+    run: cargo test -p kernel --all-features --lib tests::assisted::a_role_that_was_closed_asks_nothing_and_gets_no_yes
+    fails_with: "A SUSPENDED MEMBER got a yes"
+    needs: [db]
+
+  - id: bop-assisted-unanswered-are-counted
+    rule: ADR-004
+    file: crates/kernel/src/assisted/mod.rs
+    search: "            if b.try_get::<_, i64>(2).db()? >= most {"
+    replace: "            if b.try_get::<_, i64>(2).db()? >= most + 99 {"
+    run: cargo test -p kernel --all-features --lib tests::assisted::requests_without_an_answer_are_counted
+    fails_with: "ASKED A FOURTH TIME"
+    needs: [db]
+
+  - id: bop-assisted-nobody-makes-an-adult
+    rule: ADR-004
+    file: crates/kernel/src/assisted/mod.rs
+    search: "AND r.{names} = $2 AND l.actor_id = $3) "
+    replace: "AND r.{names} = $2 AND l.actor_id = $3 AND false) "
+    run: cargo test -p kernel --all-features --lib tests::assisted::who_changed_the_birth_date_does_not_open_the_account
+    fails_with: "THE HELPER MADE A MINOR AN ADULT"
+    needs: [db]
+
+  - id: bop-assisted-a-record-taken-off-counts
+    rule: ADR-004
+    file: crates/kernel/src/assisted/mod.rs
+    search: "WHERE l.actor_id = $3 AND NOT EXISTS"
+    replace: "WHERE l.actor_id = $3 AND false AND NOT EXISTS"
+    run: cargo test -p kernel --all-features --lib tests::assisted::who_changed_the_birth_date_does_not_open_the_account
+    fails_with: "THE HELPER TOOK THE MINOR'S RECORD AWAY"
+    needs: [db]
+
+  - id: bop-assisted-dated-before-the-link-counts
+    rule: ADR-004
+    file: crates/kernel/src/assisted/mod.rs
+    search: "(BIRTH_DATE_CHANGED, b.born, changed(b.born))"
+    replace: "(BIRTH_DATE_CHANGED, b.born, person.is_some() && changed(b.born))"
+    run: cargo test -p kernel --all-features --lib tests::assisted::a_date_changed_before_the_link_counts_and_the_link_clears_nothing
+    fails_with: "THE HELPER DATED THE RECORD BEFORE LINKING IT"
+    needs: [db]
+
+  - id: bop-assisted-a-link-clears-no-date
+    rule: ADR-004
+    file: crates/kernel/src/assisted/mod.rs
+    search: "(BIRTH_DATE_CHANGED, b.born, changed(b.born))"
+    replace: "(BIRTH_DATE_CHANGED, b.born, changed(b.born) || person.is_some() && changed(b.person))"
+    run: cargo test -p kernel --all-features --lib tests::assisted::a_date_changed_before_the_link_counts_and_the_link_clears_nothing
+    fails_with: "A LINK BY SOMEONE ELSE cleared the date"
+    needs: [db]
+
+  # Assisted access, the look.
+  - id: bop-assisted-look-is-the-persons-view
+    rule: ADR-004
+    file: crates/kernel/src/assisted/view.rs
+    search: "self.session_on(tx, &theirs, false).await?"
+    replace: "self.session_on(tx, ctx, false).await?"
+    run: cargo test -p kernel --all-features --lib tests::assisted::a_look_shows_what_the_person_sees_and_less
+    fails_with: "THE HELPER'S OWN VIEW was shown"
+    needs: [db]
+
+  - id: bop-assisted-look-hides-what-is-only-theirs
+    rule: ADR-004
+    file: crates/kernel/src/assisted/view.rs
+    search: "[\"view\", \"view_summary\"]"
+    replace: "[\"view\", \"view_self\"]"
+    run: cargo test -p kernel --all-features --lib tests::assisted::a_look_shows_what_the_person_sees_and_less
+    fails_with: "A FIELD ONLY THE PERSON READS was shown"
+    needs: [db]
+
+  - id: bop-assisted-look-shows-listed-tables-only
+    rule: ADR-004
+    file: crates/kernel/src/assisted/view.rs
+    search: "t.contains(table)"
+    replace: "(t.contains(table) || !t.is_empty())"
+    run: cargo test -p kernel --all-features --lib tests::assisted::a_look_shows_what_the_person_sees_and_less
+    fails_with: "A TABLE THE PACK DOES NOT LIST was shown"
+    needs: [db]
+
+  - id: bop-assisted-count-through-a-hidden-table-reads
+    rule: ADR-004
+    file: crates/kernel/src/query.rs
+    search: "            Residual::Never => \" AND false\".to_string(),"
+    replace: "            Residual::Never => return Ok(\"0::int8\".into()),"
+    run: cargo test -p kernel --all-features --lib tests::assisted::a_look_shows_what_the_person_sees_and_less
+    fails_with: "A COUNT THROUGH A TABLE NOT SEEN must read"
+    needs: [db]
+
+  - id: bop-assisted-look-creates-no-kind
+    rule: ADR-004
+    file: crates/kernel/src/session.rs
+    search: "|| !s.within_look(t.name, action) {"
+    replace: "|| (listed.is_none() && !s.within_look(t.name, action)) {"
+    run: cargo test -p kernel --all-features --lib tests::assisted::a_look_offers_no_kind_of_person_to_create
+    fails_with: "A LOOK OFFERS A KIND OF PERSON to create"
+    needs: [db]
+
+  - id: bop-assisted-look-needs-a-yes
+    rule: ADR-004
+    file: crates/kernel/src/assisted/view.rs
+    search: "     AND accepted AND ends_at > now() AND ended_at IS NULL"
+    replace: "     AND (accepted IS NULL OR ends_at > now()) AND ended_at IS NULL"
+    run: cargo test -p kernel --all-features --lib tests::assisted::a_look_opens_only_while_the_yes_and_the_rules_hold
+    fails_with: "OPENED WITHOUT A YES"
+    needs: [db]
+
+  - id: bop-assisted-look-is-the-askers-own
+    rule: ADR-004
+    file: crates/kernel/src/assisted/view.rs
+    search: "AND id = $2 AND helper_id = $3 \\"
+    replace: "AND id = $2 AND $3::uuid IS NOT NULL \\"
+    run: cargo test -p kernel --all-features --lib tests::assisted::a_look_opens_only_while_the_yes_and_the_rules_hold
+    fails_with: "ANOTHER THAN WHO ASKED used it"
+    needs: [db]
+
+  - id: bop-assisted-look-asks-the-rules-each-time
+    rule: ADR-004
+    file: crates/kernel/src/assisted/view.rs
+    search: "        self.assisted_as(tx, ctx.tenant, ctx.actor.0, person)\n            .await?\n            .ok_or_else(closed)?;\n"
+    replace: "            // the rules asked once\n"
+    run: cargo test -p kernel --all-features --lib tests::assisted::a_look_opens_only_while_the_yes_and_the_rules_hold
+    fails_with: "STILL OPEN after the tenant took the role off its list"
+    needs: [db]
+
+  - id: bop-assisted-look-ends-on-time
+    rule: ADR-004
+    file: crates/kernel/src/assisted/view.rs
+    search: "     AND accepted AND ends_at > now() AND ended_at IS NULL"
+    replace: "     AND accepted AND ended_at IS NULL"
+    run: cargo test -p kernel --all-features --lib tests::assisted::a_look_opens_only_while_the_yes_and_the_rules_hold
+    fails_with: "OPEN AFTER ITS TIME"
+    needs: [db]
+
+  - id: bop-assisted-look-ends-when-ended
+    rule: ADR-004
+    file: crates/kernel/src/assisted/view.rs
+    search: "     AND accepted AND ends_at > now() AND ended_at IS NULL"
+    replace: "     AND accepted AND ends_at > now()"
+    run: cargo test -p kernel --all-features --lib tests::assisted::a_look_opens_only_while_the_yes_and_the_rules_hold
+    fails_with: "OPEN AFTER IT WAS ENDED"
+    needs: [db]
+
+  - id: bop-assisted-look-needs-the-persons-access
+    rule: ADR-004
+    file: crates/kernel/src/assisted/view.rs
+    search: "            .is_empty()\n        {\n            return Err(closed());"
+    replace: "            .is_empty()\n            && false\n        {\n            return Err(closed());"
+    run: cargo test -p kernel --all-features --lib tests::assisted::a_look_opens_only_while_the_yes_and_the_rules_hold
+    fails_with: "ANOTHER ANSWER for a person whose access is closed"
+    needs: [db]
+
+  - id: bop-assisted-look-is-asked-again-where-it-reads
+    rule: ADR-004
+    file: crates/kernel/src/assisted/view.rs
+    search: "        let person = match self.opens(&tx, ctx, id).await {"
+    replace: "        let again = if route.is_empty() { self.opens(&tx, ctx, id).await } else { tx.query(&built(\"SELECT person_id FROM assisted_requests WHERE tenant_id = $1 AND id = $2\", ctx.tenant, vec![Param::Uuid(id)])).await.map(|r| (r[0].get(0), String::new())) };\n        let person = match again {"
+    run: cargo test -p kernel --all-features --lib tests::assisted::what_ends_while_a_look_waits_opens_nothing
+    fails_with: "OPENED THOUGH ENDED"
+    needs: [db]
+
+  - id: bop-assisted-look-is-ones-own
+    rule: ADR-004
+    file: crates/kernel/src/assisted/view.rs
+    search: "let log = self.assisted_session(ctx, Some(\"view\"), true).await?;"
+    replace: "let log = self.open(ctx, true).await?;"
+    run: cargo test -p kernel --all-features --lib tests::assisted::a_look_is_ones_own
+    fails_with: "ACTING FOR SOMEONE ELSE"
+    needs: [db]
+
+  - id: bop-assisted-look-hides-what-staff-read
+    rule: ADR-004
+    file: crates/kernel/src/assisted/view.rs
+    search: "[\"view\", \"view_summary\"]"
+    replace: "[\"view\", \"view_internal\"]"
+    run: cargo test -p kernel --all-features --lib tests::assisted::a_look_never_shows_what_staff_or_a_guardian_read
+    fails_with: "WHAT ONLY THE STAFF IN CHARGE READ was shown"
+    needs: [db]
+
+  - id: bop-assisted-look-hides-what-a-guardian-reads
+    rule: ADR-004
+    file: crates/kernel/src/assisted/view.rs
+    search: "const LOOKS: [&str; 2] = [\"view\", \"view_summary\"];"
+    replace: "const LOOKS: [&str; 3] = [\"view\", \"view_summary\", \"view_guardian\"];"
+    run: cargo test -p kernel --all-features --lib tests::assisted::a_look_never_shows_what_staff_or_a_guardian_read
+    fails_with: "WHAT ONLY A GUARDIAN READS was shown"
+    needs: [db]
+
+  - id: bop-assisted-look-lists-a-parents-children
+    rule: ADR-004
+    file: crates/kernel/src/assisted/view.rs
+    search: "const LOOKS: [&str; 2] = [\"view\", \"view_summary\"];"
+    replace: "const LOOKS: [&str; 1] = [\"view\"];"
+    run: cargo test -p kernel --all-features --lib tests::assisted::a_look_never_shows_what_staff_or_a_guardian_read
+    fails_with: "A CHILD THE PARENT SEES is missing"
+    needs: [db]
+
+  - id: bop-assisted-look-reads-only
+    rule: ADR-004
+    file: crates/kernel/src/assisted/view.rs
+    search: "let tx = self.begin(ctx.tenant, false).await?;"
+    replace: "let tx = self.begin(ctx.tenant, true).await?;"
+    run: cargo test -p kernel --all-features --lib tests::assisted::a_look_reads_only_and_names_nobody_of_a_closed_table
+    fails_with: "A LOOK'S TRANSACTION can write"
+    needs: [db]
+
+  - id: bop-assisted-look-names-nobody-of-a-closed-table
+    rule: ADR-004
+    file: crates/kernel/src/browse.rs
+    search: "true if !s.within_look(target.name, \"view\") =>"
+    replace: "true if false =>"
+    run: cargo test -p kernel --all-features --lib tests::assisted::a_look_reads_only_and_names_nobody_of_a_closed_table
+    fails_with: "A NAME OF A TABLE NOT LISTED was shown"
+    needs: [db]
+
+  - id: bop-assisted-look-lists-real-tables
+    rule: ADR-004
+    file: crates/kernel/src/principal.rs
+    search: "        self.check_looked_at()?;\n"
+    replace: "        // no table checked\n"
+    run: cargo test -p kernel --all-features --lib tests::assisted::a_pack_lists_real_tables_for_a_look
+    fails_with: "A TABLE THERE IS NOT was taken"
+    needs: [db]
+
+  - id: bop-assisted-look-asks-the-search
+    rule: ADR-004
+    file: crates/server/src/assisted.rs
+    search: "uri.path(), &b.table, q)"
+    replace: "uri.path(), &b.table, kernel::Browse { limit: q.limit, ..Default::default() })"
+    run: cargo test -p server --all-features --test assisted
+    fails_with: "THE SEARCH WAS NOT ASKED"
+    needs: [db]
+
+  - id: bop-assisted-look-is-logged
+    rule: ADR-004
+    file: crates/kernel/src/assisted/view.rs
+    search: "            self.audit(&log, ctx, c).await\n"
+    replace: "            let _ = c;\n            Ok(())\n"
+    run: cargo test -p kernel --all-features --lib tests::assisted::each_look_is_logged_first_and_the_person_reads_the_list
+    fails_with: "A LOOK WITHOUT ITS AUDIT ROW"
+    needs: [db]
+
+  - id: bop-assisted-look-list-is-the-requests
+    rule: ADR-004
+    file: crates/kernel/src/assisted/view.rs
+    search: "to_value ->> 'request' = $3::uuid::text"
+    replace: "$3::uuid IS NOT NULL"
+    run: cargo test -p kernel --all-features --lib tests::assisted::each_look_is_logged_first_and_the_person_reads_the_list
+    fails_with: "ANOTHER REQUEST'S LOOKS in the list"
+    needs: [db]
+
+  - id: bop-assisted-look-is-not-the-family
+    rule: ADR-004
+    file: crates/kernel/src/browse.rs
+    search: "        if s.look.is_some() {\n            return Ok(out);"
+    replace: "        if false {\n            return Ok(out);"
+    run: cargo test -p kernel --all-features --lib tests::assisted::a_look_never_shows_what_a_tutor_shares_with_the_family
+    fails_with: "A CONTACT SHARED WITH THE FAMILY was shown to a member who looks"
+    needs: [db]
+
+  - id: bop-assisted-look-shows-no-added-field
+    rule: ADR-004
+    file: crates/kernel/src/tenant_fields.rs
+    search: "        if s.look.is_some() {\n            return Ok(vec![]);"
+    replace: "        if s.look.is_some() && false {\n            return Ok(vec![]);"
+    run: cargo test -p kernel --all-features --lib tests::assisted::a_look_never_shows_a_field_the_agency_added
+    fails_with: "A FIELD THE AGENCY ADDED was shown"
     needs: [db]

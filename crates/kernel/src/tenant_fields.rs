@@ -236,13 +236,17 @@ impl Catalog {
 }
 
 impl Kernel {
-    /// The active definitions of `t`, in the tenant's order; none for an entity tenants do not extend.
+    /// The active definitions of `t`, in the tenant's order; none for an entity tenants do not extend, and none in a look
+    /// (docs/assisted-access.md): `read_by` gives a field to the person's role, not to a member who looks.
     pub(crate) async fn tenant_defs(
         &self,
         s: &Session,
         ctx: &RequestCtx,
         t: &Table,
     ) -> Result<Vec<Def>, KernelError> {
+        if s.look.is_some() {
+            return Ok(vec![]);
+        }
         let Some(entity) = opened(t) else {
             return Ok(vec![]);
         };

@@ -606,8 +606,7 @@ impl crate::Kernel {
         if !listed.iter().any(|r| s.principal.roles.contains(r)) {
             return Ok(Residual::Never);
         }
-        let map = t.access.as_ref().ok_or(KernelError::Forbidden)?;
-        let theirs = self.residual_as(s, ctx, map, Some(listed), "edit")?;
+        let theirs = self.residual_as(s, ctx, t, Some(listed), "edit")?;
         Ok(crate::access::both(edit, theirs))
     }
 }
