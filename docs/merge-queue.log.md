@@ -1059,3 +1059,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-27 12:53 | `approved/kds/bundle-1/9aadc710c7ee` | 1 | landed | in a batch of 6; main is now 4ef4b7b9d199; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52107242754 |
 | 2026-12-27 12:53 | `approved/kresp/k-lazy-query-filter-panel/77d73b3b7136` | 1 | landed | in a batch of 6; main is now 4ef4b7b9d199; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52107242754 |
 | 2026-12-27 12:53 | `approved/kppl/background-check-file/dad2e63cd338` | 1 | landed | in a batch of 6; main is now 4ef4b7b9d199; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52107242754 |
+| 2026-12-27 12:53 | `approved/kvid/f-ai-session-assistant/53c5a9235683` | 1 | conflict | kvid/f-ai-session-assistant does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52107242754 |
