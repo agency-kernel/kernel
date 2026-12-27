@@ -165,9 +165,159 @@ read only through the fields it filled, never called from a rule. The server cle
 - A contract change: the blueprint key, three reasons and `form` in `/v1/meta`. A pack without `form_rules` behaves
   as before.
 - A client that sends a hidden field with `clear` gets no error; the answer (and the preview) shows the stored value.
-- Not here: rules written by a tenant (they need the config draft and may only narrow), start values copied from
-  another record (k-form-prefill-lock), repeated groups, whole-form variants, and onboarding steps skipped when all
-  their fields are hidden (a change of ADR 032's module).
+- Not here: start values copied from another record (k-form-prefill-lock), repeated groups, whole-form variants, and
+  onboarding steps skipped when all their fields are hidden (a change of ADR 032's module).
+
+## Rules an agency writes (added 26 Dec 2026, k-tenant-conditions)
+
+An agency shows, asks or locks a question under its own condition, without a pack of its own. Decisions 2 to 13 hold
+for its rules too, except where one of these says otherwise. "Pack rule" below is a rule of the blueprint.
+
+14. **A setting, not a second store.** The rules are one value of the config registry, `forms.agency_rules`, of a new
+    type `form_rule_set`, for the whole agency (no org unit, no group) and set by it alone: no pack or platform value.
+    It is declared high risk, so a publish asks for a typed reason. So the rules have the draft, the publish, the
+    versions, the restore and the dry run of every setting (ADR 011, 029), and no table or trail of their own. A
+    blueprint says whether it takes them (`agency_rules: open`); none does until its pack says so.
+    ```yaml
+    - id: ask_school_year             # made by the console; unique in the set, and no pack rule's id
+      entity: individual
+      command: null                   # or a command of the entity: the rule is then on its inputs
+      fields: [level_id, x.school_year]
+      applies_when: { audience: [coordinator] }
+      visible: "record.kind == 'learner'"
+      required: "record.status == 'active'"
+      read_only: "record.status == 'archived'"         # each of the three is optional
+      when_hidden: keep               # keep | clear | refuse (decision 16)
+      place: { page: page.learners, node: school }     # only when made from a section or a tab
+      note: "Asked since the 2027 funding file"        # for the console alone, never served in a form
+    ```
+    `true` and `false` are conditions too. "Shown to coordinators only" is `visible: "false"` for everyone and
+    `visible: "true"` for them: the entry naming more wins (decision 3), as in the pack's own rules.
+15. **It only narrows, by construction.** What a form and a write obey is made of both rules of the field:
+
+    | | |
+    |---|---|
+    | shown | `pack.visible && (agency.visible \|\| pack.required)` |
+    | required | `pack.required \|\| agency.required` |
+    | read-only | `pack.read_only \|\| agency.read_only`, the agency's part as the next paragraph says |
+
+    So an agency never shows what the pack hides, never frees what it locks, and never lifts what it requires by hiding
+    it: while the pack requires the field, it stays shown. A missing pack rule reads as shown, not required, editable.
+    Several agency rules on one field follow decision 3 among themselves, then join the pack's. Each part is joined in
+    parentheses and keeps its own length limit. A failing part gives the answer decision 11 gives it alone, so the
+    joined text is what `/v1/meta` serves and both evaluators run. Access is untouched (decision 9).
+
+    **It leaves a way to save.** On a field that has a `required` rule, the pack's or the agency's, or that is one of
+    ADR 030's kept fields (required on create, or by a command's `requires` or `requires_when`), the agency's
+    `read_only` holds only once the stored value is filled: else the empty field is asked for and refused at once. It is
+    served apart (`read_only_once_filled`). This and the names `record.x.<code>` (a choice by its code, never its
+    label) are the two things both evaluators learn; both go in the shared case file.
+16. **One fate per field.**
+    - The pack's rule has `visible`: its `when_hidden` decides. An agency rule may leave it out, or say the same;
+      another is refused. Where the pack clears, the check warns that the agency's condition will then erase values.
+    - Elsewhere the agency's rule decides, `keep` unless it says so: erasing is a choice the console words as one.
+    - Only `keep` is taken when any part of the joined `visible` has an audience, `pack.required` included (decision 5:
+      who writes never erases); on a field with a pack `read_only` or named by a `locks` entry; and on one that a
+      command's `set`, a `fill`, a copy or an automation writes. A pack rule that clears such a field takes no
+      agency `visible`.
+    - `keep` under an agency rule refuses only a value the caller sent. What a command sets, a copy or an automation
+      writes is stored: an agency hides a question, it does not stop the pack's own commands.
+    - An input has nothing stored: its default is `clear`, `keep` is refused, and a rule by role may clear it, as in
+      the pack's rules.
+17. **What it names.** Fields of the blueprint that a person may write and the agency's own (`x.<code>`, ADR 038), of one
+    entity. Its conditions read what decision 2 lists, and `record.x.<code>`, but no setting: the rule is already the
+    agency's. Role is `applies_when: { audience }`; mode, programme and status are read from the record or one of its
+    single relations, where it has them. What an app says of itself (platform, the mode of a screen) is refused as in
+    a pack rule. Refused as well, on the joined rules like on the pack's: all that decision 10 refuses, and
+    - `visible` on a kept field (decision 15): a command could then never run (`config.form_rule_blocks`). A pack record
+      rule that reads the hidden field is a warning: the check cannot tell what it needs;
+    - `visible` or `required` on a field that follows another record (ADR 046 decision 8);
+    - a condition on a field that some readers of the ruled field may not read, as decision 8 does for an internal
+      one: for an agency's field that means a `read_by` narrower than the ruled field's.
+
+    **It binds who can answer.** For a writer who does not read the ruled field on that row, or whose write goes through a
+    closed list without it (a create's fields, an update's, `self_update`), an agency rule does nothing: it asks
+    nothing, refuses nothing, clears nothing, and its field does not count as touched (decision 8). So no pack command
+    starts to answer `field.hidden`, and nobody learns of an agency's field from a refusal (ADR 038 decisions 4 to 6). A
+    field that an update lists and a create does not is thus asked at the first update that touches the rule.
+18. **A section, a tab, a screen.**
+    - One that lays out questions of a form: the console writes a rule on those fields, with `place`. The server
+      enforces it like any other, and the section goes when its last field does (decision 13). At publish, a field
+      laid out there that the rule does not name is reported (`config.form_rule_place_changed`, a warning): a pack
+      upgrade may have added it.
+    - Any other (a list, a chart): an entry with `place` and no `fields`. It takes `visible` and `applies_when` alone
+      and is **display only**: the console says that it hides a place and protects nothing. Its audience is settled on
+      the server, by the `narrow` of ADR 030, which can only drop. Its condition, on the record the page shows, is served
+      with the node and settled by the renderer, which has the record; there it reads no internal field and no
+      agency field, since a place that goes would tell them. A page that shows no record takes an audience alone.
+    - A whole screen: an audience alone. Its menu entry goes, and opening it answers the screen "not shown to your
+      role", declared once by the kernel's own pages. ADR 030 decision 2 says so too.
+    - It is a drop of its own: a place this hides stays hidden whatever overlay entry, targeted or not, the reader's
+      screen takes, and a place an overlay hides is not brought back by a condition that holds.
+19. **Refused when saved, not found out by a family.** Every write of the value runs one check: the settings document,
+    the draft's save, the publish, the restore of a version, a tenant's creation and the kernel's own setter, besides the
+    dry run of a pack upgrade. Each refusal names the rule and the field:
+    - `config.form_rule_never`: a condition that no record makes true, unless by an error;
+    - `config.form_rule_loop`: a cycle among the joined `visible` conditions; it names the pack rule that takes part. A
+      `required` or `read_only` that reads its own field is no loop;
+    - `config.form_rule_unseen`: a field that can never be both required and shown, for one set of roles. Required
+      always and shown sometimes is an ordinary rule;
+    - `config.form_rule_not_open`, `config.form_rule_unknown` (a field, option, role, page or node that is not there),
+      `config.form_rule_fate` (decision 16), `config.form_rule_reads` and `config.form_rule_blocks` (decision 17),
+      `config.form_rule_tie` (two rules naming as much, for one role), `config.form_rule_format` (a repeated id, a
+      member unknown), `config.form_rule_limit` (decision 22).
+
+    Two warnings are about screens, for a `required` rule: `config.form_rule_kept`, the overlay entries that hide the field
+    from a form and no longer do for the readers the rule binds (ADR 030 decision 5: the rule wins); and
+    `config.form_rule_not_asked`, no form of the entity (or of the command) lays the field out for a role the rule
+    binds, on the screens as that role gets them. It is no refusal: records also come from an import or a call. The
+    answer counts the pack's own rules too, so the console can show both.
+
+    What a condition can meet is what the kernel can prove, field by field, on each alternative of it: two
+    different values at once, a value outside the options, an empty range, null and a value. The literal `false` is meant,
+    and is not refused. A comparison of two fields is taken as possible. A condition that holds only because a part of
+    it fails (`record.n > 10 && record.n < 5` on a record without `n`, decision 11) is refused: nobody means it. The
+    check may miss a condition that cannot hold.
+    An agency condition with more than `forms.rule_alternatives_max` alternatives (64) is refused, so that the check
+    stays short; where the pack's part takes the joined one past it, the check says it could not prove it (a warning).
+
+    A restore is all or nothing: a version with a rule that no longer passes is refused whole, naming the rule.
+20. **When the ground moves.** A pack upgrade, an archived field, a `read_by` changed after the publish or a lowered
+    limit can break a rule that passed. So the pack's rules are resolved and ordered first, without the agency's, and
+    always apply. Then each agency rule that fails any check of decision 19 is left out whole, and a loop or a tie
+    leaves out every agency rule in it: records stay writable, no error reaches a person, and the console marks the rule.
+    What brings the rule back is the field, the option or the reader coming back. The dry run of an upgrade lists the
+    rules the candidate breaks; its export carries the agency's field definitions, or it could not judge `x.<code>`.
+
+    **One rule set per write.** A write reads the set once, in its transaction, and uses it for the masks, the inputs,
+    the form rules and the record rules: a publish in between never mixes two sets. A form opened before a publish
+    gets the ordinary form refusal.
+21. **For the console: one check to call.** `POST /v1/settings/form-rules/check` takes a set of rules, or none for the
+    draft, and optionally an entity, a role and sample answers. It answers the refusals and warnings above, each
+    condition both as a tree (`{ any: [...] }`, `{ all: [...] }`, `{ not: ... }`, `{ read, op, value }`) and as its CEL
+    text, and, with sample answers, what each field would be: shown, required, read-only, and the rule that says so. A
+    condition sent may be either form. Only the text is stored, so the console builds a tree from its sentence, sends
+    it here and saves the text it gets back: the kernel alone reads and writes CEL. The answer also lists the rules
+    added, changed and removed against the live set, by rule id, for the page that shows what a publish would change.
+    The call takes the rights of editing settings, reads no stored record and writes nothing: an answer about a linked
+    record is part of the sample.
+22. **Limits** are declared keys: `forms.agency_rules_max` rules in one entity (50), `forms.expression_max_length`
+    for each condition, the alternatives of decision 19, and `forms.agency_rules_max_bytes` for the whole value as JSON
+    (64 KiB, as an overlay in ADR 030 decision 6): each write, `/v1/meta` and the check read all of it.
+
+Tests, each with its mutation: the three joins of decision 15, one record per cell (the pack hides and the agency shows;
+the pack requires and the agency hides; the pack locks and the agency does not); an empty field both asked for and
+locked, on a create and an update; an agency rule kept, cleared and refused; a command that sets a hidden field; a value
+the pack locks, never cleared; a pack requirement for one role, never cleared by another's write; a writer who does not
+read the ruled field, on an internal one and on an agency's; another agency's rule read by nobody; a role's own rule; a
+field of the agency as subject and as condition; the three proofs of decision 19, with a rule beside each that could
+just hold; a loop that needs one pack rule and one agency rule; each way of decision 20 to break a rule, with the pack's
+rules still on; every writer of the value refused by the check; the shared case file with joined expressions; a tree and
+its text read alike, both ways; a create without the ruled field in its list, never refused for it; a field that a pack
+rule or an agency rule requires, kept in its form under an overlay entry for everyone and a targeted one, published
+before the rule and after it, and gone for a reader the rule does not bind; the entry refused, or warned about, by whom
+the rule binds; a required field that no form lays out, warned about; a value past its limit in bytes; a place hidden
+from the document, under a targeted overlay entry too, while its data stays behind the same access as before.
 
 ## How it is enforced or revisited
 
@@ -178,4 +328,4 @@ read only through the fields it filled, never called from a rule. The server cle
   caller without `view_internal`, and another tenant's related record read as null. Each protection has a mutation in
   `tests/mutations.d/kform.yaml`.
 - Both evaluators against the shared case file; removing a case's rule in one of them fails its test.
-- Revisit when tenants write rules themselves, or if the closed list proves too small for a pack.
+- Revisit if the closed list proves too small for a pack or an agency.

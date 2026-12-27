@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0124_sms_month.sql
+-- Newest migration when written: 0125_volunteer_assessments.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -1732,6 +1732,45 @@ CREATE UNIQUE INDEX IF NOT EXISTS assessments_once_a_year ON assessments (tenant
 CREATE INDEX IF NOT EXISTS assessments_person ON assessments (tenant_id, person_id, assessment_type);
 SELECT kernel_protect('assessments');
 
+CREATE TABLE IF NOT EXISTS volunteer_assessments (
+  tenant_id uuid NOT NULL,
+  id uuid NOT NULL,
+  person_id uuid NOT NULL,
+  site_id uuid NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('start', 'middle', 'end')),
+  school_year int8 NOT NULL CHECK (school_year BETWEEN 2000 AND 2100),
+  commitment_starts_on date NOT NULL,
+  commitment_ends_on date NOT NULL,
+  knows_association text CHECK (knows_association IN ('not_acquired', 'in_progress', 'acquired')),
+  follows_rules text CHECK (follows_rules IN ('not_acquired', 'in_progress', 'acquired')),
+  leads_group text CHECK (leads_group IN ('not_acquired', 'in_progress', 'acquired')),
+  adapts_help text CHECK (adapts_help IN ('not_acquired', 'in_progress', 'acquired')),
+  works_in_team text CHECK (works_in_team IN ('not_acquired', 'in_progress', 'acquired')),
+  shares_information text CHECK (shares_information IN ('not_acquired', 'in_progress', 'acquired')),
+  welcomes_volunteers text CHECK (welcomes_volunteers IN ('not_acquired', 'in_progress', 'acquired')),
+  organises_volunteers text CHECK (organises_volunteers IN ('not_acquired', 'in_progress', 'acquired')),
+  speaks_clearly text CHECK (speaks_clearly IN ('not_acquired', 'in_progress', 'acquired')),
+  talks_with_families text CHECK (talks_with_families IN ('not_acquired', 'in_progress', 'acquired')),
+  keeps_records text CHECK (keeps_records IN ('not_acquired', 'in_progress', 'acquired')),
+  plans_work text CHECK (plans_work IN ('not_acquired', 'in_progress', 'acquired')),
+  sees_progress text CHECK (sees_progress IN ('not_acquired', 'in_progress', 'acquired')),
+  prepares_next text CHECK (prepares_next IN ('not_acquired', 'in_progress', 'acquired')),
+  remarks text,
+  status text NOT NULL,
+  opened_at timestamptz NOT NULL DEFAULT now(),
+  submitted_by uuid,
+  submitted_at timestamptz,
+  validated_at timestamptz,
+  version int8 NOT NULL DEFAULT 1,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT volunteer_assessments_status_values CHECK (status IN ('to_enter', 'submitted', 'validated', 'deleted')),
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS volunteer_assessments_once ON volunteer_assessments (tenant_id, site_id, person_id, kind, school_year);
+CREATE INDEX IF NOT EXISTS volunteer_assessments_person ON volunteer_assessments (tenant_id, person_id, kind);
+CREATE INDEX IF NOT EXISTS volunteer_assessments_site_status ON volunteer_assessments (tenant_id, site_id, status);
+SELECT kernel_protect('volunteer_assessments');
+
 CREATE TABLE IF NOT EXISTS media_items (
   tenant_id uuid NOT NULL,
   id uuid NOT NULL,
@@ -2421,6 +2460,14 @@ BEGIN
   END IF;
   EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS assessments_once_a_year ON %I.assessments (tenant_id, site_id, person_id, assessment_type, school_year, moment)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS assessments_person ON %I.assessments (tenant_id, person_id, assessment_type)', s);
+  IF to_regclass(format('%I.volunteer_assessments', s)) IS NULL THEN
+    EXECUTE format('CREATE TABLE %I.volunteer_assessments (LIKE public.volunteer_assessments INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
+    EXECUTE format('ALTER TABLE %I.volunteer_assessments ADD PRIMARY KEY (tenant_id, id)', s);
+    PERFORM kernel_protect(format('%I.volunteer_assessments', s)::regclass);
+  END IF;
+  EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS volunteer_assessments_once ON %I.volunteer_assessments (tenant_id, site_id, person_id, kind, school_year)', s);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS volunteer_assessments_person ON %I.volunteer_assessments (tenant_id, person_id, kind)', s);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS volunteer_assessments_site_status ON %I.volunteer_assessments (tenant_id, site_id, status)', s);
   IF to_regclass(format('%I.media_items', s)) IS NULL THEN
     EXECUTE format('CREATE TABLE %I.media_items (LIKE public.media_items INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
     EXECUTE format('ALTER TABLE %I.media_items ADD PRIMARY KEY (tenant_id, id)', s);
@@ -2476,7 +2523,7 @@ BEGIN
   -- CHECK constraints follow public (a later migration may have changed them).
   FOR r IN SELECT t.relname, c.conname, pg_get_constraintdef(c.oid) AS def
     FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace
-    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'ui_overlays', 'config_drafts', 'config_snapshots', 'files', 'popups', 'popup_marks', 'org_unit_config_values', 'config_groups', 'config_group_values', 'account_links', 'signup_codes', 'client_diagnostics', 'family_codes', 'family_code_tries', 'contact_points', 'deliveries', 'saved_views', 'user_prefs', 'tenant_field_values', 'jobs', 'command_replays', 'access_policies', 'tenant_secrets', 'inbound_messages', 'tenant_connections', 'ai_calls', 'crm_people', 'crm_runs', 'training_people', 'org_units', 'memberships', 'delegations', 'invitations', 'signups', 'periods', 'series', 'occurrences', 'occurrence_rooms', 'occurrence_boards', 'occurrence_watches', 'occurrence_guest_links', 'occurrence_guest_joins', 'call_ratings', 'call_messages', 'call_chat_reads', 'participations', 'reports', 'learners', 'individuals', 'special_needs', 'background_checks', 'cohorts', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores', 'session_feedback', 'ref_items', 'option_lists', 'option_values', 'tenant_fields', 'programmes', 'vsc_reports', 'assessments', 'media_items', 'site_profiles', 'site_contacts', 'partners', 'legacy_refs', 'event_summaries', 'notification_settings']) LOOP
+    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'ui_overlays', 'config_drafts', 'config_snapshots', 'files', 'popups', 'popup_marks', 'org_unit_config_values', 'config_groups', 'config_group_values', 'account_links', 'signup_codes', 'client_diagnostics', 'family_codes', 'family_code_tries', 'contact_points', 'deliveries', 'saved_views', 'user_prefs', 'tenant_field_values', 'jobs', 'command_replays', 'access_policies', 'tenant_secrets', 'inbound_messages', 'tenant_connections', 'ai_calls', 'crm_people', 'crm_runs', 'training_people', 'org_units', 'memberships', 'delegations', 'invitations', 'signups', 'periods', 'series', 'occurrences', 'occurrence_rooms', 'occurrence_boards', 'occurrence_watches', 'occurrence_guest_links', 'occurrence_guest_joins', 'call_ratings', 'call_messages', 'call_chat_reads', 'participations', 'reports', 'learners', 'individuals', 'special_needs', 'background_checks', 'cohorts', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores', 'session_feedback', 'ref_items', 'option_lists', 'option_values', 'tenant_fields', 'programmes', 'vsc_reports', 'assessments', 'volunteer_assessments', 'media_items', 'site_profiles', 'site_contacts', 'partners', 'legacy_refs', 'event_summaries', 'notification_settings']) LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_constraint c2 JOIN pg_class t2 ON t2.oid = c2.conrelid
       JOIN pg_namespace n2 ON n2.oid = t2.relnamespace WHERE n2.nspname = s AND t2.relname = r.relname
       AND c2.conname = r.conname AND pg_get_constraintdef(c2.oid) = r.def) THEN

@@ -1,0 +1,76 @@
+# Mutation checks of K-RESP's k-bulk-picker-r2 (one list for every picked row, the picker's query, Enter), lane
+# K-RESP; spikes/s4-ui; format and rules: tests/mutations.d/README.md. Rules: docs/lessons.d/kresp-k-bulk-picker-r2.md.
+format: mutations/1
+mutations:
+  # A source listed by a field of each row is asked anyway: the bulk cancel with a reason compiles with no one list.
+  - id: kresp-bp2-depends-on-row
+    rule: kresp-k-bulk-picker-r2-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "            else if (target && byRow.length) out.push({ code: 'ui.bulk.ref_depends_on_row', params: { ...p, on: byRow.join(',') } });"
+    replace: "            else if (target && byRow.length && !byRow) out.push({ code: 'ui.bulk.ref_depends_on_row', params: { ...p, on: byRow.join(',') } });"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-picker-rows.test.ts
+    fails_with: "A REFERENCE LISTED BY A FIELD OF THE ROW IS REFUSED"
+  # What the command fixes is not read: the absence answer, whose party the command fixes, is refused too.
+  - id: kresp-bp2-fixed-by-command
+    rule: kresp-k-bulk-picker-r2-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "            const byRow = (fc?.depends ?? []).filter((on) => !on.startsWith('$') && !cc?.fixed.includes(on));"
+    replace: "            const byRow = (fc?.depends ?? []).filter((on) => !on.startsWith('$'));"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-picker-rows.test.ts
+    fails_with: "A PARTY THE COMMAND FIXES GIVES ONE LIST"
+  # The reference field an input is set into is not known: a command input's depends and list go unread.
+  - id: kresp-bp2-ref-fields
+    rule: kresp-k-bulk-picker-r2-1
+    file: spikes/s4-ui/compiler/src/load.ts
+    search: "    if (m && (b.fields ?? []).find((f: any) => f.name === field)?.ref) out[m[1]] = field;"
+    replace: "    if (m && (b.fields ?? []).find((f: any) => f.name === field)?.ref && !m) out[m[1]] = field;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-picker-rows.test.ts
+    fails_with: "AN INPUT KNOWS THE REFERENCE FIELD IT IS SET INTO"
+  # A list of references is asked as one.
+  - id: kresp-bp2-list-not-asked
+    rule: kresp-k-bulk-picker-r2-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "            if (target && fc?.list) out.push({ code: 'ui.bulk.ref_list_not_asked', params: p });"
+    replace: "            if (target && fc?.list && !fc) out.push({ code: 'ui.bulk.ref_list_not_asked', params: p });"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-picker-rows.test.ts
+    fails_with: "A LIST OF REFERENCES SET BY AN INPUT IS NOT ASKED"
+  # The picker's query is not checked for the target's display: the picker draws records with no name.
+  - id: kresp-bp2-display
+    rule: kresp-k-bulk-picker-r2-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "              for (const need of ['id', ...(tc?.display ?? [])]) if (!(pq.fields ?? []).includes(need)) out.push({ code: 'ui.form.picker_missing_field', params: { node: where, query: String(x.picker.query), field: need } });"
+    replace: "              for (const need of ['id']) if (!(pq.fields ?? []).includes(need)) out.push({ code: 'ui.form.picker_missing_field', params: { node: where, query: String(x.picker.query), field: need } });"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-picker-rows.test.ts
+    fails_with: "THE PICKER QUERY READS THE TARGET DISPLAY"
+  # A list that cannot be searched is accepted as a picker's.
+  - id: kresp-bp2-no-search
+    rule: kresp-k-bulk-picker-r2-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "              if (!tc?.list.search.length) out.push({ code: 'ui.query.no_search', params: { query: String(x.picker.query), entity: target } });"
+    replace: "              if (!tc) out.push({ code: 'ui.query.no_search', params: { query: String(x.picker.query), entity: target } });"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-picker-rows.test.ts
+    fails_with: "A LIST WITH NO SEARCH IS NO PICKER"
+  # Enter in the search box submits the form: the action goes out with the pick made before the search.
+  - id: kresp-bp2-web-enter
+    rule: kresp-k-bulk-picker-r2-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/web.tsx
+    search: "              onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLElement).getAttribute('role') === 'combobox' && e.preventDefault()}>"
+    replace: "              >"
+    dir: spikes/s4-ui
+    run: npm run -s compile && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off bulk-action-form -g "Enter in a bulk picker"
+    fails_with: "BULK PICKER ENTER: ENTER IN THE SEARCH SENT THE ACTION"
+  # The caller's roles read as a field of the row: a source narrowed by role is refused though it is one list.
+  - id: kresp-bp2-roles-one-list
+    rule: kresp-k-bulk-picker-r2-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "            const byRow = (fc?.depends ?? []).filter((on) => !on.startsWith('$') && !cc?.fixed.includes(on));"
+    replace: "            const byRow = (fc?.depends ?? []).filter((on) => !cc?.fixed.includes(on));"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-picker-rows.test.ts
+    fails_with: "A SOURCE BY THE CALLER ROLES IS ONE LIST"

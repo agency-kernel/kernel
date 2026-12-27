@@ -148,6 +148,10 @@ td.num { text-align: right; }
 .theme-preview { flex: 1 1 480px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .eyebrow { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
 .preview-frame { width: 100%; height: 420px; display: block; border: 1px solid #d5dae2; border-radius: 14px; background: #fff; }
+/* the popup preview keeps a phone's or a computer's screen, scaled down to its card (popup-preview.tsx) */
+[data-preview] { min-width: 0; }
+.popup-preview-box { max-width: 100%; overflow: hidden; }
+.popup-preview-frame { display: block; box-sizing: content-box; border: 1px solid var(--line); background: var(--card); transform-origin: 0 0; }
 
 /* modules */
 .modules { display: flex; flex-direction: column; gap: 14px; }

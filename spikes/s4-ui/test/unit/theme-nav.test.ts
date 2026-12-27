@@ -74,7 +74,7 @@ test('native menu items and the side panel read the navigation tokens; a shadow 
   assert.deepEqual(sidebarShadow(base), {});
   const t = compileTheme(core.tokens, core.resolver, { set: { 'nav.item.paddingX': '{space.4}', 'nav.item.radius': '{radius.pill}', 'nav.item.current.weight': '{font.weight.bold}', 'nav.sidebar.shadow': '{shadow.raised}' } }, 'light', 'comfortable');
   assert.deepEqual(navItemShape(t, true, false), { box: { paddingVertical: 6, paddingHorizontal: 16, borderRadius: 999 }, label: { fontWeight: '700' } });
-  assert.deepEqual(sidebarShadow(t), { boxShadow: t['shadow.raised'] });
+  assert.deepEqual(sidebarShadow(t), { boxShadow: t['shadow.raised'], zIndex: 1 });
   const app = readFileSync(join(SPIKE, 'native', 'src', 'NativeApp.tsx'), 'utf8');
   assert.match(app, /navItemShape\(theme, selected, vertical\)/);
   assert.match(app, /\.\.\.sidebarShadow\(theme\)/);

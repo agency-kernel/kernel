@@ -1,7 +1,10 @@
 // DTCG tokens → flat resolved map per (brand overlay, scheme, density). Web turns it into CSS variables,
 // native into a theme object; one source for both (ADR 012 point 5).
 import { SIZE_CLASSES, type ReasonCode } from '@s4/schema';
+import { contrast } from './contrast.ts';
 import { ICON_SET_KEY, ICON_SET_NAMES, TONE_NAMES, TONE_TOKENS } from '@s4/runtime';
+
+export { contrast };
 
 type Flat = Record<string, unknown>;
 
@@ -30,7 +33,7 @@ const lengthCss = (d: any, bareZero = false): string => (bareZero && d.value ===
 function toCss(type: string, v: unknown): string {
   if (typeof v === 'string') return v;
   if (type === 'color' && v && typeof v === 'object') return colorCss(v);
-  if (type === 'dimension' && v && typeof v === 'object') return lengthCss(v);
+  if ((type === 'dimension' || type === 'duration') && v && typeof v === 'object') return lengthCss(v);
   if (type === 'fontFamily' && Array.isArray(v)) return v.map((f) => (/\s/.test(f) ? `"${f}"` : f)).join(', ');
   if (type === 'shadow' && v && typeof v === 'object') {
     const one = (s: any) =>
@@ -161,22 +164,6 @@ export function compileTheme(core: any, resolver: any, overlay: any, scheme: str
   out['mode.density'] = density;
   if (size) out['mode.size'] = size;
   return out;
-}
-
-// WCAG relative luminance contrast
-function lum(hex: string): number {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
-  if (!m) return NaN;
-  const n = parseInt(m[1], 16);
-  const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((c) => {
-    const s = c / 255;
-    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
-}
-export function contrast(a: string, b: string): number {
-  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
-  return (x + 0.05) / (y + 0.05);
 }
 
 /** The surfaces a pill, badge or tile's toned text sits on. */

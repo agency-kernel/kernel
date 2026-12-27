@@ -304,6 +304,25 @@ impl AppState {
         }
     }
 
+    /// Opens the assessments due today for the people of `tenant` who serve a commitment, where the agency asks for it
+    /// (`worker`: everyone's each hour, those of the people just changed each minute).
+    pub async fn open_moments(
+        &self,
+        tenant: TenantId,
+        look: mod_reports::moments::Look,
+    ) -> Result<mod_reports::moments::Opened, PortError> {
+        self.moments().open(&moments_ctx(tenant), look).await
+    }
+
+    pub(crate) fn moments(&self) -> mod_reports::moments::Moments<Arc<Kernel>, Arc<Kernel>> {
+        mod_reports::moments::Moments {
+            records: self.kernel.clone(),
+            settings: self.kernel.clone(),
+            clock: self.clock.clone(),
+            manifest: self.manifest,
+        }
+    }
+
     /// Runs one tenant's due jobs until none is left (test API). A timer job of a module that is off for the
     /// tenant is kept (deferred) and runs once the module is on again (gap 4).
     pub async fn drain_jobs(&self, tenant: TenantId) -> Result<kernel::RunReport, PortError> {
@@ -314,6 +333,11 @@ impl AppState {
 /// The principal that pauses quiet pairs, in `tenant`.
 pub(crate) fn quiet_ctx(tenant: TenantId) -> kernel_api::RequestCtx {
     kernel::automations::principal_ctx(tenant, mod_occurrences::idle::PRINCIPAL)
+}
+
+/// The principal that opens the assessments of who serves a commitment, in `tenant`.
+pub(crate) fn moments_ctx(tenant: TenantId) -> kernel_api::RequestCtx {
+    kernel::automations::principal_ctx(tenant, mod_reports::moments::PRINCIPAL)
 }
 
 /// A port error as an HTTP problem. The status comes from the reason registry.

@@ -2135,6 +2135,11 @@ fn audiences_by_slot_role_sets_and_repeated_keys() {
             "Role::\"coordinator\"",
         ),
         (
+            "packs/tutoring/access/policies.d/volunteer_assessment.cedar",
+            "Role::\"manager\"",
+            "Role::\"coordinator\"",
+        ),
+        (
             "packs/tutoring/access/policies.d/special_need.cedar",
             "Role::\"manager\"",
             "Role::\"coordinator\"",

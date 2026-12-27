@@ -1,0 +1,150 @@
+# The assessment of someone serving a commitment (k-assessments-auto), apart from a pupil's `assessment`: the grid of
+# what they learned, at one moment of the commitment (its `kind`: start, middle, end). One row per kind and school year.
+# It opens by itself (crates/mod-reports/src/moments.rs) or staff open it. The person writes their own; a coordinator of
+# their site for them where the agency allows it (`volunteer_assessment.filled_by`). Staff ranked above whoever submitted
+# it validate, send back or delete it: a manager, for one a coordinator submitted (Cedar), and never one's own. It is
+# written with the command `fill_in` alone, so the one setting decides who writes. Nothing writes it once submitted.
+# Seven sections: association (knows_association, follows_rules), group (leads_group, adapts_help), team
+# (works_in_team, shares_information), other volunteers (welcomes_volunteers, organises_volunteers), communication
+# (speaks_clearly, talks_with_families), paperwork (keeps_records, plans_work), hindsight (sees_progress, prepares_next).
+format: blueprint/1
+entity: volunteer_assessment
+table: volunteer_assessments
+label: entity.volunteer_assessment
+generic_api: true
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  # Whose assessment it is (their user). Fixed after create, like the site, the kind and the commitment's days.
+  - { name: person_id, type: uuid, label: field.volunteer_assessment.person }
+  - { name: site_id, type: uuid, label: field.common.site, ref: org_unit }
+  - { name: kind, type: text, label: field.volunteer_assessment.kind, rules: { options: [start, middle, end] } }
+  # The calendar year its school year began in, as on a pupil's assessment.
+  - { name: school_year, type: int, label: field.volunteer_assessment.school_year, rules: { min: 2000, max: 2100 } }
+  # The commitment as it stood when this was opened: a later change of its days leaves this record as it is.
+  - { name: commitment_starts_on, type: date, label: field.volunteer_assessment.commitment_starts_on }
+  - { name: commitment_ends_on, type: date, label: field.volunteer_assessment.commitment_ends_on }
+  - { name: knows_association, type: text, nullable: true, label: field.volunteer_assessment.knows_association, rules: { options: [not_acquired, in_progress, acquired] } }
+  - { name: follows_rules, type: text, nullable: true, label: field.volunteer_assessment.follows_rules, rules: { options: [not_acquired, in_progress, acquired] } }
+  - { name: leads_group, type: text, nullable: true, label: field.volunteer_assessment.leads_group, rules: { options: [not_acquired, in_progress, acquired] } }
+  - { name: adapts_help, type: text, nullable: true, label: field.volunteer_assessment.adapts_help, rules: { options: [not_acquired, in_progress, acquired] } }
+  - { name: works_in_team, type: text, nullable: true, label: field.volunteer_assessment.works_in_team, rules: { options: [not_acquired, in_progress, acquired] } }
+  - { name: shares_information, type: text, nullable: true, label: field.volunteer_assessment.shares_information, rules: { options: [not_acquired, in_progress, acquired] } }
+  - { name: welcomes_volunteers, type: text, nullable: true, label: field.volunteer_assessment.welcomes_volunteers, rules: { options: [not_acquired, in_progress, acquired] } }
+  - { name: organises_volunteers, type: text, nullable: true, label: field.volunteer_assessment.organises_volunteers, rules: { options: [not_acquired, in_progress, acquired] } }
+  - { name: speaks_clearly, type: text, nullable: true, label: field.volunteer_assessment.speaks_clearly, rules: { options: [not_acquired, in_progress, acquired] } }
+  - { name: talks_with_families, type: text, nullable: true, label: field.volunteer_assessment.talks_with_families, rules: { options: [not_acquired, in_progress, acquired] } }
+  - { name: keeps_records, type: text, nullable: true, label: field.volunteer_assessment.keeps_records, rules: { options: [not_acquired, in_progress, acquired] } }
+  - { name: plans_work, type: text, nullable: true, label: field.volunteer_assessment.plans_work, rules: { options: [not_acquired, in_progress, acquired] } }
+  - { name: sees_progress, type: text, nullable: true, label: field.volunteer_assessment.sees_progress, rules: { options: [not_acquired, in_progress, acquired] } }
+  - { name: prepares_next, type: text, nullable: true, label: field.volunteer_assessment.prepares_next, rules: { options: [not_acquired, in_progress, acquired] } }
+  - { name: remarks, type: text, nullable: true, label: field.volunteer_assessment.remarks, rules: { max_len: 4000 } }
+  - { name: status, type: text, label: field.common.status }
+  - { name: opened_at, type: timestamp, default: now, label: field.volunteer_assessment.opened_at }
+  # Who submitted it: the person, or a coordinator for them.
+  - { name: submitted_by, type: uuid, nullable: true, label: field.volunteer_assessment.submitted_by }
+  - { name: submitted_at, type: timestamp, nullable: true, label: field.volunteer_assessment.submitted_at }
+  - { name: validated_at, type: timestamp, nullable: true, label: field.volunteer_assessment.validated_at }
+indexes:
+  # Opened once, whoever opens it. Per site: whoever may open one there sees every row of the site, so a refused
+  # duplicate never tells of a hidden one.
+  - { name: volunteer_assessments_once, columns: [tenant_id, site_id, person_id, kind, school_year], unique: true }
+  - { name: volunteer_assessments_person, columns: [tenant_id, person_id, kind] }
+  - { name: volunteer_assessments_site_status, columns: [tenant_id, site_id, status] }
+lifecycle:
+  field: status
+  initial: to_enter
+  states:
+    - { id: to_enter, label: state.volunteer_assessment.to_enter }
+    - { id: submitted, label: state.volunteer_assessment.submitted }
+    - { id: validated, label: state.volunteer_assessment.validated }
+    - { id: deleted, label: state.volunteer_assessment.deleted }
+  transitions: []
+commands:
+  fill_in:
+    label: command.volunteer_assessment.fill_in
+    from: [to_enter]
+    to: to_enter
+    by: [user]
+    roles_key: volunteer_assessment.filled_by
+    fields: [knows_association, follows_rules, leads_group, adapts_help, works_in_team, shares_information, welcomes_volunteers, organises_volunteers, speaks_clearly, talks_with_families, keeps_records, plans_work, sees_progress, prepares_next, remarks]
+  # At least one line is marked; what else must be answered is the agency's choice at each moment.
+  hand_in:
+    label: command.volunteer_assessment.hand_in
+    from: [to_enter]
+    to: submitted
+    by: [user]
+    roles_key: volunteer_assessment.filled_by
+    guards:
+      - { require: "record.knows_association != null || record.follows_rules != null || record.leads_group != null || record.adapts_help != null || record.works_in_team != null || record.shares_information != null || record.welcomes_volunteers != null || record.organises_volunteers != null || record.speaks_clearly != null || record.talks_with_families != null || record.keeps_records != null || record.plans_work != null || record.sees_progress != null || record.prepares_next != null", refused: volunteer_assessment.no_mark }
+    requires_when:
+      - { when: { kind: [start] }, fields: [knows_association, follows_rules, leads_group, adapts_help, works_in_team, shares_information, welcomes_volunteers, organises_volunteers, speaks_clearly, talks_with_families, keeps_records, plans_work, sees_progress, prepares_next, remarks], fields_key: volunteer_assessment.required_at_start }
+      - { when: { kind: [middle] }, fields: [knows_association, follows_rules, leads_group, adapts_help, works_in_team, shares_information, welcomes_volunteers, organises_volunteers, speaks_clearly, talks_with_families, keeps_records, plans_work, sees_progress, prepares_next, remarks], fields_key: volunteer_assessment.required_midway }
+      - { when: { kind: [end] }, fields: [knows_association, follows_rules, leads_group, adapts_help, works_in_team, shares_information, welcomes_volunteers, organises_volunteers, speaks_clearly, talks_with_families, keeps_records, plans_work, sees_progress, prepares_next, remarks], fields_key: volunteer_assessment.required_at_end }
+    set:
+      submitted_by: actor
+      submitted_at: now
+  approve:
+    label: command.volunteer_assessment.approve
+    from: [submitted]
+    to: validated
+    by: [user]
+    guards:
+      - { require: "record.person_id != actor", refused: volunteer_assessment.own }  # four eyes: approve
+      - { require: "record.submitted_by != actor", refused: volunteer_assessment.own }  # who submitted: approve
+    set:
+      validated_at: now
+  send_back:
+    label: command.volunteer_assessment.send_back
+    from: [submitted]
+    to: to_enter
+    by: [user]
+    guards:
+      - { require: "record.person_id != actor", refused: volunteer_assessment.own }  # four eyes: send_back
+    set:
+      submitted_by: "null"
+      submitted_at: "null"
+  # Deleted, it still counts as opened: the run does not open it again. Staff may take it back; the person
+  # does not find it any more (Cedar), so nobody takes back their own.
+  discard:
+    label: command.volunteer_assessment.discard
+    from: [to_enter, submitted]
+    to: deleted
+    by: [user]
+    guards:
+      - { require: "record.person_id != actor", refused: volunteer_assessment.own }  # four eyes: discard
+  reinstate:
+    label: command.volunteer_assessment.reinstate
+    from: [deleted]
+    to: to_enter
+    by: [user]
+    set:
+      submitted_by: "null"
+      submitted_at: "null"
+relations:
+  person_site_tutor: { entity: membership, on: person_id, to: actor_id, many: true, where: { role: tutor }, also: { org_unit_id: site_id } }
+rules:
+  - { require: "record.commitment_starts_on < record.commitment_ends_on", refused: volunteer_assessment.days, on_set: [commitment_starts_on, commitment_ends_on] }
+  # The person serves at the site: a tutor membership there that the writer sees.
+  - { require: "related.person_site_tutor.size() > 0", refused: volunteer_assessment.person_not_eligible, on_set: [person_id, site_id] }
+create:
+  fields: [person_id, site_id, kind, school_year, commitment_starts_on, commitment_ends_on]
+# Nothing: the answers are written with `fill_in`, whose setting says by whom.
+update:
+  fields: []
+read_model:
+  lookups:
+    - { name: person_label, entity: individual, by: actor_id, on: person_id, label: field.volunteer_assessment.person_label }
+    - { name: site_label, entity: org_unit, by: id, on: site_id, label: field.volunteer_assessment.site_label }
+list:
+  search: [remarks]
+  filter: [person_id, site_id, kind, school_year, status, commitment_starts_on, commitment_ends_on, opened_at, submitted_at, validated_at]
+  sort: [opened_at, submitted_at, validated_at, kind, school_year, status, person_label, site_label]
+  default_sort: opened_at
+access:
+  entity_type: VolunteerAssessment
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    site: { field: site_id, ref: OrgUnit, closure: org_closure }
+    person: { field: person_id, ref: User }
+    status: { field: status, kind: string }
+    submitted_by: { field: submitted_by, ref: User }

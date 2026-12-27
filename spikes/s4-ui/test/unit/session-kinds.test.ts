@@ -18,8 +18,8 @@ const node = (d: any, id: string): any => {
   const find = (v: any): any => (Array.isArray(v) ? v.map(find).find(Boolean) : v && typeof v === 'object' ? (v.id === id && v.type === 'block' ? v : Object.values(v).map(find).find(Boolean)) : undefined);
   return find(d.root);
 };
-/** What a session is about (G-PCB-14): asked for every kind. */
-const ABOUT = ['programme_id', 'level_ids', 'subject_ids', 'specialty_ids', 'class_name'];
+/** What a session is about (G-PCB-14), and whether it may fall on a closed day (G-PCW-42): asked for every kind. */
+const ABOUT = ['programme_id', 'level_ids', 'subject_ids', 'specialty_ids', 'class_name', 'allow_closed_day'];
 const decl = () => loadCalls()['occurrences.create'] as any;
 
 test('G56: the chooser offers one option per kind, each opening the create form with its kind in the address', () => {

@@ -1,21 +1,24 @@
 /* Only token references (CSS variables from the compiled theme); no tenant CSS exists. */
 *, *::before, *::after { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
-body { background: var(--color-surface-base); }
+body { background: var(--sheet-frame); }
 .app {
   min-height: 100vh;
   display: flex;
   font-family: var(--font-family-body);
   font-size: var(--font-size-body);
   color: var(--color-text-default);
-  background: var(--color-surface-base);
+  background: var(--sheet-frame);
   line-height: var(--font-lineHeight-body);
 }
 .app[data-scheme='dark'] { color-scheme: dark; }
 .app[data-scheme='light'], .app[data-scheme='high-contrast'] { color-scheme: light; }
 :focus-visible { outline: 3px solid var(--color-focus-ring); outline-offset: 2px; }
 .app[data-pattern='bottom-tabs'] { flex-direction: column; padding-bottom: 72px; }
-.body { flex: 1; min-width: 0; padding: 16px; }
+/* the sheet the page sits on (ds-foundations): flat and edge to edge unless the theme gives it a frame */
+.nav-sidebar, .nav-rail { position: relative; z-index: 1; /* the shadow falls on the sheet */ }
+.body { flex: 1; min-width: 0; padding: 16px; background: var(--sheet-background); border-radius: var(--sheet-radius); margin: var(--sheet-margin) var(--sheet-margin) var(--sheet-margin) 0; }
+@media (prefers-reduced-motion: no-preference) { .btn, .nav-link, tr, a { transition: background-color var(--motion-quick), color var(--motion-quick); } }
 .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 /* G-PCC-PW6: from a medium window up a long title does not wrap the bar: it takes the room left and cuts with an
    ellipsis (the page header below shows it whole), counting only its minimum width when the row is laid out.
@@ -137,9 +140,9 @@ button.nav-group-label[aria-expanded='true'] { color: var(--nav-group-expanded-t
   padding: 0 var(--button-paddingX); border-radius: var(--button-radius); border: 1px solid var(--button-border); background: var(--button-background);
   color: var(--button-text); font: inherit; font-weight: var(--button-weight); cursor: pointer; text-decoration: none;
 }
-.btn.primary { background: var(--color-brand-primary); color: var(--color-brand-onPrimary); border-color: transparent; font-weight: var(--button-primary-weight); border-radius: var(--button-primary-radius); box-shadow: var(--button-primary-shadow); }
-.btn.primary:hover { background: var(--color-brand-primaryHover); }
-.btn.primary:active { background: var(--color-brand-primaryActive); }
+.btn.primary { background: var(--button-primary-background); color: var(--button-primary-text); border-color: transparent; font-weight: var(--button-primary-weight); border-radius: var(--button-primary-radius); box-shadow: var(--button-primary-shadow); }
+.btn.primary:hover { background: var(--button-primary-hover); }
+.btn.primary:active { background: var(--button-primary-active); }
 .btn.secondary { background: var(--color-brand-secondary); color: var(--color-brand-onSecondary); border-color: transparent; font-weight: var(--button-secondary-weight); border-radius: var(--button-secondary-radius); }
 .btn.danger { color: var(--color-status-danger); }
 .btn[aria-disabled='true'], .btn:disabled { opacity: 0.45; cursor: not-allowed; }

@@ -15,10 +15,10 @@ export function navItemShape(t: Record<string, string>, selected: boolean, verti
   };
 }
 
-/** The side panel's shadow (sidebar and rail), left out while it draws nothing (today's look). */
-export function sidebarShadow(t: Record<string, string>): { boxShadow?: string } {
+/** The side panel's shadow (sidebar and rail), over the page's sheet; left out while it draws nothing (today's look). */
+export function sidebarShadow(t: Record<string, string>): { boxShadow?: string; zIndex?: number } {
   const v = t['nav.sidebar.shadow'];
-  return clear(v) ? {} : { boxShadow: v };
+  return clear(v) ? {} : { boxShadow: v, zIndex: 1 };
 }
 
 const TRANSFORMS = ['uppercase', 'none', 'capitalize', 'lowercase'] as const;

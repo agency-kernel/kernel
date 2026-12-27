@@ -3,6 +3,7 @@
 # action and entity: one source with the kernel, and a route the manifest does not declare is refused at validation
 # and never sent. `input` is the request body, declared here until the routes manifest carries it (each name is a
 # field of the handler's body; `only_if`: shown and sent only while another input has one of these values;
+# a `bool` is a yes/no box, `required` when one of the two is always sent: it then starts at no;
 # `widget: minutes` on an int: minutes after midnight, drawn as a time of day, G-PCW-36). `at`: the
 # input a refusal is about, for the reasons that name none (the rest show above the form). `affects`: the key of the
 # answer's list of what the write makes or changes; `conflicts`: the reason code listing the clashes it would make
@@ -56,6 +57,8 @@ occurrences.create:
     - { name: subject_ids, type: list, expected: { kind: ['', tutorial] } }
     - { name: specialty_ids, type: list }
     - { name: class_name, type: text }
+    # G-PCW-42: it takes place even on a closed day of the site's calendar
+    - { name: allow_closed_day, type: bool, required: true }
   conflicts: occurrence.conflict
   # G-PCB-13: the tutor's and the learner's availability, and the room's seats
   checks: { available: success, unavailable: warning, unknown: muted, fits: success, too_small: warning }

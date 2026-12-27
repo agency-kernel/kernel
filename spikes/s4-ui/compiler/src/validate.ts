@@ -354,10 +354,23 @@ export function validateBundle(b: Bundle): ReasonCode[] {
             const target = a.update ? c.fields[x.field]?.ref : cc?.refs[x.field];
             const type = a.update ? c.fields[x.field]?.type : cc?.types[x.field];
             const p = { node: where, field: String(x.field) };
+            // one list for every picked row (k-bulk-picker-r2): a single reference (a list of references is not asked),
+            // and a source that depends on a field of the row only where the command fixes that field
+            const fc = a.update ? c.fields[x.field] : cc?.refFields[x.field] ? c.fields[cc.refFields[x.field]] : undefined;
+            // `$roles` is the caller's (ADR 035): resolved once by the server, the same list for every row
+            const byRow = (fc?.depends ?? []).filter((on) => !on.startsWith('$') && !cc?.fixed.includes(on));
+            if (target && fc?.list) out.push({ code: 'ui.bulk.ref_list_not_asked', params: p });
+            else if (target && byRow.length) out.push({ code: 'ui.bulk.ref_depends_on_row', params: { ...p, on: byRow.join(',') } });
             if (target && !x.picker) out.push({ code: 'ui.bulk.ref_needs_picker', params: p });
             if (x.picker && !target && takes.includes(x.field)) out.push({ code: 'ui.bulk.picker_not_a_ref', params: p });
             const pq = x.picker ? queries[x.picker.query] : undefined;
             if (x.picker && target && (!pq || pq.entity !== target || (pq.kind ?? 'list') !== 'list')) out.push({ code: 'ui.bulk.picker_wrong_query', params: { ...p, query: String(x.picker.query), entity: target } });
+            // the picker searches its list and draws each record by the target's display, as a form's picker does
+            else if (x.picker && target && pq) {
+              const tc = core.records?.[target];
+              if (!tc?.list.search.length) out.push({ code: 'ui.query.no_search', params: { query: String(x.picker.query), entity: target } });
+              for (const need of ['id', ...(tc?.display ?? [])]) if (!(pq.fields ?? []).includes(need)) out.push({ code: 'ui.form.picker_missing_field', params: { node: where, query: String(x.picker.query), field: need } });
+            }
             if (x.multiline && type !== undefined && type !== 'text') out.push({ code: 'ui.bulk.multiline_not_text', params: p });
           }
         }

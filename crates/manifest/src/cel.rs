@@ -218,7 +218,39 @@ pub fn inputs_env(c: &CommandDecl) -> Env {
 
 /// Parses a CEL expression. The parser can panic on truncated input (`now <`): a panic is a parse error, never a
 /// crash of the loader (lesson C41).
+///
+/// An expression that parses is kept by source text: the expressions of the packs and of the settings are few, and
+/// each write reads them again (an import parses the same rules for every row; parsing is most of what such a write
+/// costs). A refusal is never kept: its error text can be far larger than its source, and anyone who may save an
+/// expression can make one. Past [`PARSED_MAX`] sources the map starts over, so expressions written by agencies cannot
+/// make it grow without end; the lock is held only to copy a pointer, never to parse or to copy an expression.
 pub fn parse(src: &str) -> Result<IdedExpr, String> {
+    let kept = || {
+        PARSED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    };
+    let hit = kept().get(src).cloned();
+    if let Some(hit) = hit {
+        return Ok((*hit).clone());
+    }
+    let got = parse_anew(src)?;
+    let mut m = kept();
+    if m.len() >= PARSED_MAX {
+        m.clear();
+    }
+    m.insert(src.to_owned(), std::sync::Arc::new(got.clone()));
+    Ok(got)
+}
+
+/// How many parsed sources [`parse`] keeps before it starts over.
+pub const PARSED_MAX: usize = 4096;
+
+type Parsed = std::collections::HashMap<String, std::sync::Arc<IdedExpr>>;
+static PARSED: std::sync::LazyLock<std::sync::Mutex<Parsed>> =
+    std::sync::LazyLock::new(Default::default);
+
+fn parse_anew(src: &str) -> Result<IdedExpr, String> {
     let src = src.to_string();
     std::panic::catch_unwind(move || {
         cel_parser::Parser::default()
@@ -837,5 +869,43 @@ fn call(c: &cel_parser::ast::CallExpr, env: &Env) -> Result<Ty, String> {
             }
         }
         _ => Err(format!("unknown function `{f}`")),
+    }
+}
+
+#[cfg(test)]
+mod parse_tests {
+    use super::{PARSED, PARSED_MAX, parse};
+
+    /// A source parsed once is read back from the map; a refusal is never kept; the map never passes its bound,
+    /// whatever number of sources it is given.
+    #[test]
+    fn a_parsed_source_is_kept_and_the_kept_ones_stay_bounded() {
+        let marked = parse("record.marked == 2").unwrap();
+        PARSED.lock().unwrap().insert(
+            "record.kept == 1".into(),
+            std::sync::Arc::new(marked.clone()),
+        );
+        assert_eq!(
+            parse("record.kept == 1"),
+            Ok(marked),
+            "parse: a kept source is read back, not parsed again"
+        );
+        assert_eq!(parse("record.a == 1"), parse("record.a == 1"));
+        assert!(
+            parse("now <").is_err(),
+            "parse: a truncated expression is refused"
+        );
+        assert!(
+            !PARSED.lock().unwrap().contains_key("now <"),
+            "parse: a refused source is not kept"
+        );
+        for i in 0..PARSED_MAX + 10 {
+            parse(&format!("record.n == {i}")).unwrap();
+        }
+        let kept = PARSED.lock().unwrap().len();
+        assert!(
+            kept <= PARSED_MAX,
+            "parse: the kept sources stay bounded ({kept})"
+        );
     }
 }

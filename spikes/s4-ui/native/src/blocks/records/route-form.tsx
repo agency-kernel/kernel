@@ -14,7 +14,7 @@ import type { CallInput, CheckTone, DocCall, ReasonCode } from '@s4/schema';
 import { useDirectorySearch } from '../../../../web/src/route-form-block.tsx';
 import { Btn, Card, H, Link, Txt, UNREACHABLE, useRecords, useT } from '../kit.tsx';
 import { reasonText } from './logic.ts';
-import { Box, Check } from './inputs.tsx';
+import { Box, Check, YesNo } from './inputs.tsx';
 
 type Values = Record<string, string>;
 export type Answer = { ok: boolean; body?: any; errors?: ReasonCode[]; raw?: any };
@@ -272,6 +272,9 @@ function PlainField({ ctx, call, input: i, formId, label, value, set, errors }: 
         ))}
       </View>
     );
+  // yes or no (G-PCW-42), the records form's box
+  if (i.type === 'bool')
+    return <YesNo a11y={{ nativeID: `${formId}-${i.name}`, 'aria-label': label, 'aria-required': i.required || undefined, 'aria-invalid': errors?.length ? true : undefined }} err={errors?.[0]} label={label} value={value} nullable={!i.required} set={(v) => set(v === null ? '' : String(v))} s={ctx.s} />;
   // a time of day (G-PCW-36) is typed as HH:mm, its minutes sent
   const time = i.type === 'time' || i.widget === 'minutes';
   const numeric = i.type === 'int' && !time ? { inputMode: 'numeric', keyboardType: 'number-pad' } : i.type === 'date' || time ? { inputMode: 'numeric' } : {};

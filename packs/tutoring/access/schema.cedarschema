@@ -227,6 +227,13 @@ entity Assessment {
   status: String,
   tenant: Tenant,
 };
+entity VolunteerAssessment {
+  person: User,
+  site: OrgUnit,
+  status: String,
+  submitted_by?: User,
+  tenant: Tenant,
+};
 entity MediaItem {
   status: String,
   tenant: Tenant,
@@ -345,6 +352,7 @@ action "view", "edit", "create", "view_internal", "view_self", "self_update", "v
     SiteProfile,
     SpecialNeed,
     TenantField,
+    VolunteerAssessment,
     VscReport
   ],
   context: { now: Long },

@@ -55,9 +55,10 @@ export type ScreenDoc = {
  * A `list` holds ids separated by commas (the rows a page selected, or several references picked from a source).
  * `widget: minutes` on an `int`: minutes after local midnight, drawn as a time of day and sent as the int (G-PCW-36, as
  * a records field's G62 widget).
+ * A `bool` is a yes/no box, sent as a boolean: a required one starts at no, as its empty box shows (G-PCW-42).
  * `expected`: the route takes the write without it, but it should have one while every other input named here has one of
  * these values ('' for none chosen; no input named: always). The form warns while it is empty, it never stops the save. */
-export type CallInput = { name: string; type: 'choice' | 'date' | 'time' | 'datetime' | 'int' | 'text' | 'ref' | 'list'; widget?: 'minutes'; required?: boolean; options?: string[]; only_if?: Record<string, string[]>; expected?: Record<string, string[]> };
+export type CallInput = { name: string; type: 'choice' | 'date' | 'time' | 'datetime' | 'int' | 'text' | 'bool' | 'ref' | 'list'; widget?: 'minutes'; required?: boolean; options?: string[]; only_if?: Record<string, string[]>; expected?: Record<string, string[]> };
 /** How a preview's check reads: well, to look at, or nothing to check against. */
 export type CheckTone = 'success' | 'warning' | 'muted';
 /**

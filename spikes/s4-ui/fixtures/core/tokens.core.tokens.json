@@ -326,6 +326,19 @@
       "radius": { "$type": "dimension", "$value": "{radius.none}" }
     }
   },
+  "sheet": {
+    "$description": "The page area (ds-foundations): the frame around it and the sheet the page sits on. By default both are the surface and nothing is rounded: one flat page.",
+    "frame":      { "$type": "color", "$value": "{color.surface.base}" },
+    "background": { "$type": "color", "$value": "{color.surface.base}" },
+    "radius":     { "$type": "dimension", "$value": "{radius.none}" },
+    "margin":     { "$type": "dimension", "$value": "{space.0}" }
+  },
+  "motion": {
+    "$description": "How long a change takes (ds-foundations). `quick`: a colour under the pointer; `enter`: a sheet or menu that opens. Never read when the device asks for less motion.",
+    "quick":  { "$type": "duration", "$value": { "value": 0, "unit": "ms" } },
+    "enter":  { "$type": "duration", "$value": { "value": 160, "unit": "ms" } },
+    "easing": { "$type": "string", "$value": "ease-out" }
+  },
   "button": {
     "background": { "$type": "color", "$value": "{color.surface.base}" },
     "border":     { "$type": "color", "$value": "{color.surface.border}" },
@@ -336,7 +349,11 @@
     "primary": {
       "radius": { "$type": "dimension", "$value": "{radius.card}" },
       "weight": { "$type": "fontWeight", "$value": "{font.weight.strong}" },
-      "shadow": { "$type": "shadow", "$value": "{shadow.none}" }
+      "shadow": { "$type": "shadow", "$value": "{shadow.none}" },
+      "background": { "$type": "color", "$value": "{color.brand.primary}" },
+      "hover":      { "$type": "color", "$value": "{color.brand.primaryHover}" },
+      "active":     { "$type": "color", "$value": "{color.brand.primaryActive}" },
+      "text":       { "$type": "color", "$value": "{color.brand.onPrimary}", "$extensions": { "org.s4.contrast": ["button.primary.background", "button.primary.hover", "button.primary.active"] } }
     },
     "secondary": {
       "radius": { "$type": "dimension", "$value": "{radius.card}" },

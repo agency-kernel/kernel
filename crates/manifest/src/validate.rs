@@ -63,7 +63,7 @@ pub(crate) const ROLE_ID: &str = "role_id";
 /// Named value formats a field rule may use (checked by the kernel, mirrored by clients).
 /// Named value formats and their pattern: the one source for the kernel's check and the clients' (served in the
 /// entity metadata). The pattern uses the syntax shared by Rust `regex` and JavaScript `RegExp`.
-pub const FORMATS: [(&str, &str); 11] = [
+pub const FORMATS: [(&str, &str); 12] = [
     // A stable key other data names: lowercase words of letters and digits joined by single `_` or `-`.
     ("code", r"^[a-z0-9]+([_-][a-z0-9]+)*$"),
     // A stable key a condition reads as a member (`record.x.<name>`): a letter first, then lowercase letters and digits
@@ -105,6 +105,11 @@ pub const FORMATS: [(&str, &str); 11] = [
     ("calling_code", r"^[1-9][0-9]{0,2}$"),
     // How international numbers start: a `+`, then digits without spaces.
     ("phone_prefix", r"^\+[1-9][0-9]{0,14}$"),
+    // A day that comes every year, `MM-DD`: 29 February does not.
+    (
+        "month_day",
+        r"^((0[13578]|1[02])-(0[1-9]|[12][0-9]|3[01])|(0[469]|11)-(0[1-9]|[12][0-9]|30)|02-(0[1-9]|1[0-9]|2[0-8]))$",
+    ),
     // One line people read in a message or its header (a sender name): 1 to 60 characters, no space at either end, no
     // line break, control character, or character that is invisible or turns the text around.
     (

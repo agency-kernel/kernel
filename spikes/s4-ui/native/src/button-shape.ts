@@ -19,3 +19,9 @@ export function buttonShape(t: Record<string, string>, kind: 'default' | 'primar
     label: { fontWeight: (t[`${k}.weight`] ?? '400') as any },
   };
 }
+
+/** The sheet the page sits on (ds-foundations): its fill, and the frame around it when the theme gives one. */
+export function sheetShape(t: Record<string, string>) {
+  const margin = px(t['sheet.margin'], 0);
+  return { backgroundColor: t['sheet.background'], borderRadius: px(t['sheet.radius'], 0), marginVertical: margin, marginEnd: margin };
+}

@@ -261,7 +261,7 @@ test('G56: each chooser option creates a session of its kind, asking only its in
     await expect(page).toHaveURL(new RegExp(`kind=${kind}`));
     const f = form(page, 'New session');
     // the kind (and a meeting's type) is not an input of the form: only that kind's inputs are asked
-    await expect.poll(() => inputs(f)).toEqual([...common, ...own, 'delivery_mode', 'programme_id', 'level_ids', 'subject_ids', 'specialty_ids', 'class_name']);
+    await expect.poll(() => inputs(f)).toEqual([...common, ...own, 'delivery_mode', 'programme_id', 'level_ids', 'subject_ids', 'specialty_ids', 'class_name', 'allow_closed_day']);
     await pick(f, 'site_id', 's1');
     await pick(f, 'provider_id', TUTOR);
     await pick(f, 'beneficiary_id', LEARNER);

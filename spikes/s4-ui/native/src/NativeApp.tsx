@@ -8,7 +8,7 @@ import { languageName, LAYOUT, openingHeader, shellText } from '@s4/runtime';
 import { Icon } from './theme/Icon.tsx';
 import { toHash, useReports, useScreenHost, type Loc, type Selection } from '@s4/runtime/host';
 import { catchCrashes } from './shell/crashes';
-import { buttonShape } from './button-shape.ts';
+import { buttonShape, sheetShape } from './button-shape.ts';
 import { groupLook, navItemShape, sidebarShadow } from './nav-shape.ts';
 import { headingType } from './heading-type.ts';
 import { nativeRegistry, ThemeCtx, webLink } from './registry.tsx';
@@ -260,9 +260,9 @@ export function NativeChrome({ st, Link, children, locale, onSignOut, languages 
   const qa = doc.nav.quick_actions;
   return (
     <ThemeCtx.Provider value={theme}>
-      <View testID="state-ready" style={{ flex: 1, width: '100%', flexDirection: pattern === 'bottom-tabs' ? 'column' : 'row', minHeight: height, backgroundColor: theme['color.surface.base'] }}>
+      <View testID="state-ready" style={{ flex: 1, width: '100%', flexDirection: pattern === 'bottom-tabs' ? 'column' : 'row', minHeight: height, backgroundColor: theme['sheet.frame'] }}>
         {pattern !== 'bottom-tabs' && navView}
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: LAYOUT.pad, paddingBottom: pattern === 'bottom-tabs' ? 88 : LAYOUT.pad }}>
+        <ScrollView style={{ flex: 1, ...sheetShape(theme) }} contentContainerStyle={{ padding: LAYOUT.pad, paddingBottom: pattern === 'bottom-tabs' ? 88 : LAYOUT.pad }}>
           <View role="banner" style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 12 }}>
             {/* G-PCC-PW9: a page that opens with its own page-header@1 shows the title there, once */}
             {openingHeader(doc.root) ? <View style={{ flex: 1 }} /> : (
@@ -289,8 +289,8 @@ export function NativeChrome({ st, Link, children, locale, onSignOut, languages 
             {pattern !== 'bottom-tabs' && qa.length > 0 && (
               <View style={{ flexDirection: 'row', gap: 8 }}>
                 {qa.map((a, i) => (
-                  <Pressable key={i} role="button" onPress={() => ctx.run(a)} style={{ minHeight: 44, justifyContent: 'center', ...buttonShape(theme, 'primary').box, backgroundColor: theme['color.brand.primary'] }}>
-                    <Text style={{ color: theme['color.brand.onPrimary'], fontSize: 16, ...buttonShape(theme, 'primary').label }}>{a.kind === 'command' ? a.label : ''}</Text>
+                  <Pressable key={i} role="button" onPress={() => ctx.run(a)} style={{ minHeight: 44, justifyContent: 'center', ...buttonShape(theme, 'primary').box, backgroundColor: theme['button.primary.background'] }}>
+                    <Text style={{ color: theme['button.primary.text'], fontSize: 16, ...buttonShape(theme, 'primary').label }}>{a.kind === 'command' ? a.label : ''}</Text>
                   </Pressable>
                 ))}
               </View>

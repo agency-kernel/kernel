@@ -118,13 +118,13 @@ export function Btn({ label, name, onPress, disabled, primary, danger, pressed, 
         ...shape.box,
         borderWidth: 1,
         borderColor: on ? 'transparent' : (toned ?? th.c('surface.border')),
-        backgroundColor: on ? th.c('brand.primary') : th.c('surface.base'),
+        backgroundColor: primary ? th.t['button.primary.background'] : on ? th.c('brand.primary') : th.c('surface.base'),
         justifyContent: 'center',
         alignItems: 'center',
         opacity: disabled ? 0.45 : 1,
       }}
     >
-      <Text style={{ color: on ? th.c('brand.onPrimary') : (toned ?? (danger ? th.c('status.danger') : th.c('text.default'))), fontSize: th.font, fontFamily: th.family, ...shape.label }}>{label}</Text>
+      <Text style={{ color: primary ? th.t['button.primary.text'] : on ? th.c('brand.onPrimary') : (toned ?? (danger ? th.c('status.danger') : th.c('text.default'))), fontSize: th.font, fontFamily: th.family, ...shape.label }}>{label}</Text>
     </Pressable>
   );
 }

@@ -79,8 +79,8 @@ test('every native token is a NativeWind variable, and every Paper slot reads a 
 test('a token the native theme does not know fails the build', () => {
   // a new token group with no NativeWind namespace
   const added = clone(core.tokens);
-  added.motion = { duration: { fast: { $type: 'dimension', $value: { value: 120, unit: 'px' } } } };
-  assert.throws(() => buildNativeThemes(added, core.resolver), (e: unknown) => e instanceof TokenError && /motion\.duration\.fast: unknown token/.test(e.message));
+  added.gizmo = { duration: { fast: { $type: 'dimension', $value: { value: 120, unit: 'px' } } } };
+  assert.throws(() => buildNativeThemes(added, core.resolver), (e: unknown) => e instanceof TokenError && /gizmo\.duration\.fast: unknown token/.test(e.message));
   // a token type the native theme cannot convert
   const typed = clone(core.tokens);
   typed.font.lineHeight.body = { $type: 'cubicBezier', $value: [0, 0, 1, 1] };

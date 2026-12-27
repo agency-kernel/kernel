@@ -13,6 +13,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { bothTimes, checksOf, conflictsOf, createPreview, DIRECTORY_MAX_PAGE, DIRECTORY_PAGE, evalArgs, fixedForm, formatValue, interpolate, optionLabel, startValues, summaryOf, type Conflict, type RecordsApi, type WriteOutcome } from '@s4/runtime';
 import { toHash, useBinding, useHoldPopups, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import type { CallInput, CheckTone, DocCall, ReasonCode } from '@s4/schema';
+import { YesNoInput } from './inputs/yes-no.tsx';
 import { MultiPicker } from './multi-picker.tsx';
 
 type Values = Record<string, string>;
@@ -424,6 +425,17 @@ function PlainInput({ ctx, call, input: i, source, formId, label, value, set, er
               </option>
             ))}
         </select>
+        {err}
+      </div>
+    );
+  // yes or no (G-PCW-42), the records form's box: the value is text here, and a boolean once sent (`bodyOf`)
+  if (i.type === 'bool')
+    return (
+      <div className="ff" data-input={i.name}>
+        <label htmlFor={id} id={`${id}-label`} className="ff-label">
+          {label}
+        </label>
+        <YesNoInput common={{ id, 'aria-invalid': errors?.length ? true : undefined, 'aria-describedby': described }} value={value} nullable={!i.required} set={(v) => set(v === null ? '' : String(v))} ctx={ctx} />
         {err}
       </div>
     );

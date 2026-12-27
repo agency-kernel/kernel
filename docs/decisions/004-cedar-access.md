@@ -357,6 +357,14 @@ read a record about that person (`access.readers` of a blueprint, one tenant set
     types, read as `Role::"<role>".hides`, whose pairs a coordinator does not read. Both only narrow what the policy
     opens; planning a pair (`create`) stays the coordinator's. Handing over a pair they would no longer read is the
     manager's: nobody moves a record out of their own reach, so `change_referent` is refused and its `_can` is off.
+- An assessment of someone who serves a commitment is the person's own to write (26 Dec 2026, k-assessments-auto). A
+  coordinator of their site writes it for them where the agency lists coordinators (`volunteer_assessment.filled_by`,
+  the `roles_key` of the two commands that write). Staff decide, never on their own; one a coordinator submitted is
+  decided by a manager, never by whoever submitted it, and stays deleted once a manager deletes it. The rule follows who
+  submitted: a coordinator who wrote lines for the person may decide on it once the person has submitted it, and so
+  answers for it. A deleted one is hidden from the person. It opens by itself under
+  its own principal (`system_commitment_moments`), which views people, roles, sites and periods, creates, and changes
+  nothing.
 - A background check is written by the tutor alone and decided by staff in scope (26 Dec 2026, k-background-check):
   staff hold `edit` for their decisions, so the entry has no plain update and its one command is `subject_only`; every
   decision refuses the person themselves, whatever other role they hold. The record keeps the result (which document,

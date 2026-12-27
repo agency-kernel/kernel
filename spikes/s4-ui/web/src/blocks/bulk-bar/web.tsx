@@ -52,7 +52,9 @@ export function BulkBar({ node, ctx }: NodeProps) {
           {b.tooMany ? (
             <span role="alert">{interpolate(ctx.s('bulk.too_many', 'At most {max} rows at once.'), { max: String(BULK_MAX_ITEMS) })}</span>
           ) : asking ? (
-            <form className="bulk-confirm" role="group" aria-label={b.labelOf(asking)} onSubmit={(e) => (e.preventDefault(), ready && (b.run(asking, answers), close()))}>
+            <form className="bulk-confirm" role="group" aria-label={b.labelOf(asking)} onSubmit={(e) => (e.preventDefault(), ready && (b.run(asking, answers), close()))}
+              // Enter in a picker's search box searches (its options), never sends the action with the pick before it
+              onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLElement).getAttribute('role') === 'combobox' && e.preventDefault()}>
               {asking.confirm && <span>{asking.confirm}</span>}
               {asked.map((x) => (
                 <label key={x.field} data-ask={x.field}>

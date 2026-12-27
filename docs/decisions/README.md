@@ -36,7 +36,7 @@ Format: context, decision, alternatives, consequences, enforcement. Decided by t
 | [030](030-tenant-screen-overlays.md) | Tenant screen overlays: label overrides per language, hide and partial order by id, applied server-side after Cedar field pruning, draft and publish | proposed |
 | [031](031-files.md) | Files: bytes in Postgres under RLS behind a port, a `file` field type with declared limits and sniffed types, read through the owning record, no public URL | proposed |
 | [032](032-onboarding-steps.md) | Onboarding steps: declared per audience, status derived, done only by the right person | proposed |
-| [033](033-form-rules.md) | Form rules: visible, required and read-only declared once on the entity, checked by the server, read by the form; a hidden value is cleared, kept or refused | proposed |
+| [033](033-form-rules.md) | Form rules: visible, required and read-only declared once on the entity, checked by the server, read by the form; a hidden value is cleared, kept or refused; rules an agency writes only narrow the pack's | proposed |
 | [034](034-tenant-secrets.md) | Tenant secrets: AES-256-GCM sealed in a kernel table under RLS, bound to tenant and name, write only through the edge, opened only by an adapter at use, keys from the deployment | proposed |
 | [035](035-field-choice-sources.md) | Field choices: one declared source per field (fixed list, records, connector), id saved with a fixed code beside it, server-checked dependent filters, copies through a closed list of operations | proposed |
 | [036](036-popups.md) | Popups declared as data: the server picks one for the caller by moment, audience and condition under their own view; closing is stored per person | proposed |

@@ -10,6 +10,9 @@ export function shownInputs(decl: DocCall, layout: string[] | undefined, values:
   return pick.filter((i) => !i.only_if || holds(i.only_if, values));
 }
 
+/** A yes/no input's text as the boolean sent; anything else as given, for the route to refuse at the input. */
+const yesNo = (v: string): boolean | string => (v === 'true' ? true : v === 'false' ? false : v);
+
 /** The request body: every shown input with a value, typed as the route reads it (an int as a number, a time with
  * seconds, a time of day as its minutes, a list as an array). An emptied input is left out: the route keeps what is
  * stored. A time of day that does not read as one goes as typed, and the route refuses it at the input. */
@@ -18,7 +21,7 @@ export function bodyOf(inputs: CallInput[], values: Values): Record<string, unkn
   for (const i of inputs) {
     const v = (values[i.name] ?? '').trim();
     if (v === '') continue;
-    out[i.name] = i.widget === 'minutes' ? minutesInput(v) : i.type === 'int' ? Number(v) : i.type === 'time' && /^\d{2}:\d{2}$/.test(v) ? `${v}:00` : i.type === 'datetime' ? instant(v) : i.type === 'list' ? v.split(',').map((x) => x.trim()).filter(Boolean) : v;
+    out[i.name] = i.widget === 'minutes' ? minutesInput(v) : i.type === 'int' ? Number(v) : i.type === 'bool' ? yesNo(v) : i.type === 'time' && /^\d{2}:\d{2}$/.test(v) ? `${v}:00` : i.type === 'datetime' ? instant(v) : i.type === 'list' ? v.split(',').map((x) => x.trim()).filter(Boolean) : v;
   }
   return out;
 }
@@ -130,6 +133,7 @@ function startOf(i: CallInput, v: string): string | null {
   const time = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d+)?)?$/;
   if (i.type === 'text') return v;
   if (i.type === 'choice') return i.options?.includes(v) ? v : null;
+  if (i.type === 'bool') return typeof yesNo(v) === 'boolean' ? v : null;
   if (i.type === 'date') return /^\d{4}-\d{2}-\d{2}$/.test(v) && day(v) ? v : null;
   if (i.type === 'time' || i.widget === 'minutes') return time.test(v) ? v.slice(0, 5) : null;
   if (i.type === 'int') return /^-?\d{1,15}$/.test(v) ? v : null;
@@ -143,10 +147,11 @@ function startOf(i: CallInput, v: string): string | null {
   return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}`;
 }
 
-/** What a form starts with: the first option of each required choice, then the page's `start_values` (route-form@2,
+/** What a form starts with: the first option of each required choice, no for each required yes/no, then the page's `start_values` (route-form@2,
  * G-PCW-12) for the inputs it lays out and does not fix, each only when the input can hold it. */
 export function startValues(decl: DocCall, layout: string[] | undefined, start: Values = {}, fixed: Values = {}): Values {
-  const out: Values = Object.fromEntries(decl.input.filter((i) => i.type === 'choice' && i.required && i.options?.length).map((i) => [i.name, i.options![0]]));
+  const first = (i: CallInput) => (!i.required ? undefined : i.type === 'bool' ? 'false' : i.type === 'choice' ? i.options?.[0] : undefined);
+  const out: Values = Object.fromEntries(decl.input.map((i) => [i.name, first(i)]).filter((e): e is [string, string] => e[1] !== undefined));
   for (const i of decl.input) {
     if (!Object.hasOwn(start, i.name) || Object.hasOwn(fixed, i.name) || (layout && !layout.includes(i.name))) continue;
     const v = start[i.name].trim() && startOf(i, start[i.name].trim());

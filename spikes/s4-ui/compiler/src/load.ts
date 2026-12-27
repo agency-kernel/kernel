@@ -53,7 +53,8 @@ export function loadCalls(file = join(FIXTURES, 'core', 'calls.yaml'), routes = 
 /** A blueprint field as far as lists care: its type, closed list, nullability and reference target. */
 /** `scale`: a `decimal` field's declared decimals (`rules.scale`; x-decimal-ui), null for any other field. */
 /** `list`: a list of references (G79: a json field with `ref` and `rules.multiple`): its picker chooses several. */
-export type RecordField = { options: string[]; type: string; nullable: boolean; ref: string | null; scale?: number | null; list?: boolean };
+/** `depends`: the record's own fields its source's list depends on (ADR 035), when it has a source with any. */
+export type RecordField = { options: string[]; type: string; nullable: boolean; ref: string | null; scale?: number | null; list?: boolean; depends?: string[] };
 
 /** What disappears for a tenant when a module is off: its entities (their queries and commands) and its blocks. */
 export type ModuleDecl = { id: string; entities: string[]; blocks: string[] };
@@ -87,7 +88,9 @@ export type RecordContract = {
   self_update: string[];
   /** Blueprint commands: the fields each sets and its declared inputs (what a command form may lay out); each
    *  input's type, and the target of the reference field its `set` writes it to (G-PCW-50: asked with a picker). */
-  commands: Record<string, { fields: string[]; inputs: string[]; types: Record<string, string>; refs: Record<string, string> }>;
+  /** `refs`: the target entity of each input set as is into a reference field, `refFields` that field; `fixed` the
+   *  fields the command sets to a quoted literal text, whatever the input. */
+  commands: Record<string, { fields: string[]; inputs: string[]; types: Record<string, string>; refs: Record<string, string>; refFields: Record<string, string>; fixed: string[] }>;
   /** Fields whose visibility a form rule decides (ADR 033): a form's own `show_if` on one is refused. */
   ruled: string[];
   states: string[];
@@ -112,6 +115,16 @@ function inputRefs(b: any, c: any): Record<string, string> {
   return out;
 }
 
+/** The reference field each input a command's `set` writes as is (`field: inputs.<name>`) is set into. */
+function inputRefFields(b: any, c: any): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [field, src] of Object.entries<any>(c.set ?? {})) {
+    const m = /^inputs\.([a-z0-9_]+)$/.exec(String(src).trim());
+    if (m && (b.fields ?? []).find((f: any) => f.name === field)?.ref) out[m[1]] = field;
+  }
+  return out;
+}
+
 export function loadRecordContracts(dir = PACKS): Record<string, RecordContract> {
   const out: Record<string, RecordContract> = {};
   if (!existsSync(dir)) return out;
@@ -125,7 +138,7 @@ export function loadRecordContracts(dir = PACKS): Record<string, RecordContract>
       const b = y(join(bdir, f));
       out[b.entity] = {
         served: b.generic_api === true,
-        fields: Object.fromEntries((b.fields ?? []).map((x: any) => [x.name, { options: x.rules?.options ?? [], type: String(x.type), nullable: x.nullable === true, ref: x.ref ?? null, scale: x.type === 'decimal' ? decimalScale(x.rules) : null, ...(x.ref && x.type === 'json' && x.rules?.multiple ? { list: true } : {}) }])),
+        fields: Object.fromEntries((b.fields ?? []).map((x: any) => [x.name, { options: x.rules?.options ?? [], type: String(x.type), nullable: x.nullable === true, ref: x.ref ?? null, scale: x.type === 'decimal' ? decimalScale(x.rules) : null, ...(x.ref && x.type === 'json' && x.rules?.multiple ? { list: true } : {}), ...(x.source?.depends?.length ? { depends: x.source.depends.map((d: any) => String(d.on)) } : {}) }])),
         read: ['labels', 'computed', 'counts', 'lookups'].flatMap((k) => (b.read_model?.[k] ?? []).map((x: any) => x.name))
           // List labels (G-PCA-6), and ratios and ages read as counts (G-PCA2-1).
           .concat(['list_labels', 'ratios', 'ages'].flatMap((k) => (b.read_model?.[k] ?? []).map((x: any) => x.name))),
@@ -133,7 +146,7 @@ export function loadRecordContracts(dir = PACKS): Record<string, RecordContract>
         create: b.create?.fields ?? null,
         update: b.update?.fields ?? null,
         self_update: b.access?.self_update?.fields ?? [],
-        commands: Object.fromEntries(Object.entries<any>(b.commands ?? {}).map(([n, c]) => [n, { fields: c.fields ?? [], inputs: (c.inputs ?? []).map((i: any) => i.name), types: Object.fromEntries((c.inputs ?? []).map((i: any) => [i.name, String(i.type)])), refs: inputRefs(b, c) }])),
+        commands: Object.fromEntries(Object.entries<any>(b.commands ?? {}).map(([n, c]) => [n, { fields: c.fields ?? [], inputs: (c.inputs ?? []).map((i: any) => i.name), types: Object.fromEntries((c.inputs ?? []).map((i: any) => [i.name, String(i.type)])), refs: inputRefs(b, c), refFields: inputRefFields(b, c), fixed: Object.entries<any>(c.set ?? {}).filter(([, v]) => typeof v === 'string' && /^'.*'$/.test(v.trim())).map(([f]) => f) }])),
         ruled: (b.form_rules ?? []).flatMap((r: any) => (r.visible === undefined ? [] : (r.fields ?? []))),
         states: (b.lifecycle?.states ?? []).map((st: any) => st.id),
         status_field: b.lifecycle?.field ?? null,

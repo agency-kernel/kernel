@@ -1,0 +1,42 @@
+# Lane K-DS, kds/look-tokens (rules: docs/lessons.d/kds-look-tokens.md). Browser checks: test/e2e/serial.mjs.
+format: mutations/1
+mutations:
+  # The sheet, drawn after the side panel, covers its shadow on web.
+  - id: kds-lt-shadow
+    rule: kds-lt-1
+    file: spikes/s4-ui/web/src/styles.css
+    search: "position: relative; z-index: 1; /* the shadow falls on the sheet */"
+    replace: "/* the shadow falls on the sheet */"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off side-shadow -g "web"'
+    fails_with: "THE SHADOW IS SEEN on web"
+
+  # And on native.
+  - id: kds-lt-shadow-native
+    rule: kds-lt-1
+    file: spikes/s4-ui/native/src/nav-shape.ts
+    search: "{ boxShadow: v, zIndex: 1 }"
+    replace: "{ boxShadow: v }"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off side-shadow -g "native"'
+    fails_with: "THE SHADOW IS SEEN on native"
+
+  # The main button keeps the brand's colour whatever the theme says.
+  - id: kds-lt-button
+    rule: kds-lt-2
+    file: spikes/s4-ui/web/src/styles.css
+    search: ".btn.primary { background: var(--button-primary-background);"
+    replace: ".btn.primary { background: var(--color-brand-primary);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off look.spec -g "web. a theme gives"'
+    fails_with: "THE MAIN BUTTON FOLLOWS THE THEME"
+
+  # The sheet keeps square corners whatever the theme says.
+  - id: kds-lt-sheet
+    rule: kds-lt-2
+    file: spikes/s4-ui/web/src/styles.css
+    search: "border-radius: var(--sheet-radius);"
+    replace: "border-radius: 0;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off look.spec -g "web. a theme gives"'
+    fails_with: "THE SHEET FOLLOWS THE THEME"

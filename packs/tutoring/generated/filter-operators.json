@@ -1527,6 +1527,62 @@
       "not_in"
     ]
   },
+  "volunteer_assessment": {
+    "id": [
+      "in"
+    ],
+    "person_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "site_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "kind": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "school_year": [
+      "eq",
+      "range"
+    ],
+    "commitment_starts_on": [
+      "range",
+      "relative"
+    ],
+    "commitment_ends_on": [
+      "range",
+      "relative"
+    ],
+    "remarks": [
+      "contains"
+    ],
+    "status": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "opened_at": [
+      "range",
+      "relative"
+    ],
+    "submitted_at": [
+      "range",
+      "relative",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "validated_at": [
+      "range",
+      "relative",
+      "is_empty",
+      "is_not_empty"
+    ]
+  },
   "media_item": {
     "id": [
       "in"
