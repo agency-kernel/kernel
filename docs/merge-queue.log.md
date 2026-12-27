@@ -1045,3 +1045,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-27 09:32 | `approved/kid/guardian-child-3/a61fe00e9227` | 1 | conflict | kid/guardian-child-3 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52087657167 |
 | 2026-12-27 10:00 | `approved/kconn/email-sendgrid/488eacd37687` | 1 | landed | main is now fd3a4a91061d; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52088535262 |
 | 2026-12-27 10:27 | `approved/boui/bundle-13/c68732cb2a76` | 1 | landed | in a batch of 3; main is now 9e0b2799add8; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52091141854 |
+| 2026-12-27 10:27 | `approved/kmob/client-diagnostics-5/7ee13eec5f66` | 1 | landed | in a batch of 3; main is now 9e0b2799add8; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52091141854 |
