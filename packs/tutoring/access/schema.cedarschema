@@ -231,11 +231,12 @@ entity Assessment {
   tenant: Tenant,
 };
 entity VolunteerAssessment {
-  person: User,
-  site: OrgUnit,
+  person?: User,
+  site?: OrgUnit,
   status: String,
   submitted_by?: User,
   tenant: Tenant,
+  written_by?: User,
 };
 entity MediaItem {
   status: String,

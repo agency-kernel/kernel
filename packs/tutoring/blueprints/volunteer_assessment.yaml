@@ -7,6 +7,11 @@
 # Seven sections: association (knows_association, follows_rules), group (leads_group, adapts_help), team
 # (works_in_team, shares_information), other volunteers (welcomes_volunteers, organises_volunteers), communication
 # (speaks_clearly, talks_with_families), paperwork (keeps_records, plans_work), hindsight (sees_progress, prepares_next).
+#
+# Four more kinds are written by staff (k-assessment-kinds): `general` and `named` about a person, `school_board` and
+# `other` about nobody in particular or about someone. Each names its writer (`written_by`, staff the agency lets write
+# that kind), who alone writes it (`write_up`) and submits it (`turn_in`). Every decision on it (validate, send
+# back, delete, take back) is made by a manager who did not write it, a manager's own by another one. The person it is about reads it once validated and never writes it.
 format: blueprint/1
 entity: volunteer_assessment
 table: volunteer_assessments
@@ -15,14 +20,16 @@ generic_api: true
 fields:
   - { name: id, type: uuid, label: field.common.id }
   # Whose assessment it is (their user). Fixed after create, like the site, the kind and the commitment's days.
-  - { name: person_id, type: uuid, label: field.volunteer_assessment.person }
-  - { name: site_id, type: uuid, label: field.common.site, ref: org_unit }
-  - { name: kind, type: text, label: field.volunteer_assessment.kind, rules: { options: [start, middle, end] } }
+  - { name: person_id, type: uuid, nullable: true, label: field.volunteer_assessment.person }
+  - { name: site_id, type: uuid, nullable: true, label: field.common.site, ref: org_unit }
+  - { name: kind, type: text, label: field.volunteer_assessment.kind, rules: { options: [start, middle, end, general, named, school_board, other] } }
+  # The member of staff who writes it; none on the three moments, which are the person's own.
+  - { name: written_by, type: uuid, nullable: true, label: field.volunteer_assessment.written_by }
   # The calendar year its school year began in, as on a pupil's assessment.
   - { name: school_year, type: int, label: field.volunteer_assessment.school_year, rules: { min: 2000, max: 2100 } }
   # The commitment as it stood when this was opened: a later change of its days leaves this record as it is.
-  - { name: commitment_starts_on, type: date, label: field.volunteer_assessment.commitment_starts_on }
-  - { name: commitment_ends_on, type: date, label: field.volunteer_assessment.commitment_ends_on }
+  - { name: commitment_starts_on, type: date, nullable: true, label: field.volunteer_assessment.commitment_starts_on }
+  - { name: commitment_ends_on, type: date, nullable: true, label: field.volunteer_assessment.commitment_ends_on }
   - { name: knows_association, type: text, nullable: true, label: field.volunteer_assessment.knows_association, rules: { options: [not_acquired, in_progress, acquired] } }
   - { name: follows_rules, type: text, nullable: true, label: field.volunteer_assessment.follows_rules, rules: { options: [not_acquired, in_progress, acquired] } }
   - { name: leads_group, type: text, nullable: true, label: field.volunteer_assessment.leads_group, rules: { options: [not_acquired, in_progress, acquired] } }
@@ -37,6 +44,9 @@ fields:
   - { name: plans_work, type: text, nullable: true, label: field.volunteer_assessment.plans_work, rules: { options: [not_acquired, in_progress, acquired] } }
   - { name: sees_progress, type: text, nullable: true, label: field.volunteer_assessment.sees_progress, rules: { options: [not_acquired, in_progress, acquired] } }
   - { name: prepares_next, type: text, nullable: true, label: field.volunteer_assessment.prepares_next, rules: { options: [not_acquired, in_progress, acquired] } }
+  # Asked on a `named` one alone. Internal: its writer and managers read it.
+  - { name: birth_date, type: date, nullable: true, label: field.volunteer_assessment.birth_date }
+  - { name: overall, type: text, nullable: true, label: field.volunteer_assessment.overall, rules: { max_len: 4000 } }
   - { name: remarks, type: text, nullable: true, label: field.volunteer_assessment.remarks, rules: { max_len: 4000 } }
   - { name: status, type: text, label: field.common.status }
   - { name: opened_at, type: timestamp, default: now, label: field.volunteer_assessment.opened_at }
@@ -46,7 +56,7 @@ fields:
   - { name: validated_at, type: timestamp, nullable: true, label: field.volunteer_assessment.validated_at }
 indexes:
   # Opened once, whoever opens it. Per site: whoever may open one there sees every row of the site, so a refused
-  # duplicate never tells of a hidden one.
+  # duplicate never tells of a hidden one, and who it is about opens none (`create.not_caller`).
   - { name: volunteer_assessments_once, columns: [tenant_id, site_id, person_id, kind, school_year], unique: true }
   - { name: volunteer_assessments_person, columns: [tenant_id, person_id, kind] }
   - { name: volunteer_assessments_site_status, columns: [tenant_id, site_id, status] }
@@ -59,6 +69,7 @@ lifecycle:
     - { id: validated, label: state.volunteer_assessment.validated }
     - { id: deleted, label: state.volunteer_assessment.deleted }
   transitions: []
+# The words after a guard (`staff's: fill_in`) only tell equal lines apart, for tests/mutations.d.
 commands:
   fill_in:
     label: command.volunteer_assessment.fill_in
@@ -66,6 +77,8 @@ commands:
     to: to_enter
     by: [user]
     roles_key: volunteer_assessment.filled_by
+    guards:
+      - { require: "record.written_by == null", refused: volunteer_assessment.not_writer }  # staff's: fill_in
     fields: [knows_association, follows_rules, leads_group, adapts_help, works_in_team, shares_information, welcomes_volunteers, organises_volunteers, speaks_clearly, talks_with_families, keeps_records, plans_work, sees_progress, prepares_next, remarks]
   # At least one line is marked; what else must be answered is the agency's choice at each moment.
   hand_in:
@@ -75,11 +88,34 @@ commands:
     by: [user]
     roles_key: volunteer_assessment.filled_by
     guards:
+      - { require: "record.written_by == null", refused: volunteer_assessment.not_writer }  # staff's: hand_in
       - { require: "record.knows_association != null || record.follows_rules != null || record.leads_group != null || record.adapts_help != null || record.works_in_team != null || record.shares_information != null || record.welcomes_volunteers != null || record.organises_volunteers != null || record.speaks_clearly != null || record.talks_with_families != null || record.keeps_records != null || record.plans_work != null || record.sees_progress != null || record.prepares_next != null", refused: volunteer_assessment.no_mark }
     requires_when:
       - { when: { kind: [start] }, fields: [knows_association, follows_rules, leads_group, adapts_help, works_in_team, shares_information, welcomes_volunteers, organises_volunteers, speaks_clearly, talks_with_families, keeps_records, plans_work, sees_progress, prepares_next, remarks], fields_key: volunteer_assessment.required_at_start }
       - { when: { kind: [middle] }, fields: [knows_association, follows_rules, leads_group, adapts_help, works_in_team, shares_information, welcomes_volunteers, organises_volunteers, speaks_clearly, talks_with_families, keeps_records, plans_work, sees_progress, prepares_next, remarks], fields_key: volunteer_assessment.required_midway }
       - { when: { kind: [end] }, fields: [knows_association, follows_rules, leads_group, adapts_help, works_in_team, shares_information, welcomes_volunteers, organises_volunteers, speaks_clearly, talks_with_families, keeps_records, plans_work, sees_progress, prepares_next, remarks], fields_key: volunteer_assessment.required_at_end }
+    set:
+      submitted_by: actor
+      submitted_at: now
+  # The four kinds staff write.
+  write_up:
+    label: command.volunteer_assessment.write_up
+    from: [to_enter]
+    to: to_enter
+    by: [user]
+    guards:
+      - { require: "record.written_by == actor", refused: volunteer_assessment.not_writer }  # its writer: write_up
+    fields: [birth_date, overall, remarks]
+  turn_in:
+    label: command.volunteer_assessment.turn_in
+    from: [to_enter]
+    to: submitted
+    by: [user]
+    guards:
+      - { require: "record.written_by == actor", refused: volunteer_assessment.not_writer }  # its writer: turn_in
+    requires_when:
+      - { when: { kind: [named] }, fields: [birth_date, overall] }
+      - { when: { kind: [general, school_board, other] }, fields: [remarks] }
     set:
       submitted_by: actor
       submitted_at: now
@@ -100,6 +136,7 @@ commands:
     by: [user]
     guards:
       - { require: "record.person_id != actor", refused: volunteer_assessment.own }  # four eyes: send_back
+      - { require: "record.written_by == null || record.written_by != actor", refused: volunteer_assessment.own }  # its writer: send_back
     set:
       submitted_by: "null"
       submitted_at: "null"
@@ -112,32 +149,53 @@ commands:
     by: [user]
     guards:
       - { require: "record.person_id != actor", refused: volunteer_assessment.own }  # four eyes: discard
+      - { require: "record.written_by == null || record.written_by != actor", refused: volunteer_assessment.own }  # its writer: discard
   reinstate:
     label: command.volunteer_assessment.reinstate
     from: [deleted]
     to: to_enter
     by: [user]
+    guards:
+      - { require: "record.written_by == null || record.written_by != actor", refused: volunteer_assessment.own }  # its writer: reinstate
     set:
       submitted_by: "null"
       submitted_at: "null"
 relations:
   person_site_tutor: { entity: membership, on: person_id, to: actor_id, many: true, where: { role: tutor }, also: { org_unit_id: site_id } }
+  writer_coordinates: { entity: membership, on: written_by, to: actor_id, many: true, where: { role: coordinator } }
+  writer_manages: { entity: membership, on: written_by, to: actor_id, many: true, where: { role: manager } }
 rules:
-  - { require: "record.commitment_starts_on < record.commitment_ends_on", refused: volunteer_assessment.days, on_set: [commitment_starts_on, commitment_ends_on] }
+  # A moment is of a commitment, which has its days; the other kinds are of none.
+  - { require: "record.kind in ['start', 'middle', 'end'] ? (record.commitment_starts_on != null && record.commitment_ends_on != null && record.commitment_starts_on < record.commitment_ends_on) : (record.commitment_starts_on == null && record.commitment_ends_on == null)", refused: volunteer_assessment.days, on_set: [kind, commitment_starts_on, commitment_ends_on] }
+  # One about somebody names them and their site.
+  - { require: "record.kind in ['school_board', 'other'] ? (record.person_id == null || record.site_id != null) : (record.person_id != null && record.site_id != null)", refused: volunteer_assessment.person_required, on_set: [kind, person_id, site_id] }
+  - { require: "record.kind in ['start', 'middle', 'end'] || record.kind in settings.kinds", refused: volunteer_assessment.kind_off, on_set: [kind], settings: { kinds: volunteer_assessment.kinds } }
+  # A date of birth is a named one's, and past.
+  - { require: "record.birth_date == null || (record.kind == 'named' && timestamp(string(record.birth_date) + 'T00:00:00Z') < now)", refused: volunteer_assessment.birth_date, on_set: [birth_date] }
+  # The kinds staff write name their writer, who holds a role the agency lets write that kind, and is not who it is about.
+  - { require: "(record.kind in ['start', 'middle', 'end']) == (record.written_by == null)", refused: volunteer_assessment.writer, on_set: [kind, written_by] }
+  - require: "record.written_by == null || (related.writer_coordinates.size() > 0 && 'coordinator' in (record.kind == 'general' ? settings.general : record.kind == 'named' ? settings.named : record.kind == 'school_board' ? settings.board : settings.other)) || (related.writer_manages.size() > 0 && 'manager' in (record.kind == 'general' ? settings.general : record.kind == 'named' ? settings.named : record.kind == 'school_board' ? settings.board : settings.other))"
+    refused: volunteer_assessment.writer
+    on_set: [kind, written_by]
+    settings: { general: volunteer_assessment.general_by, named: volunteer_assessment.named_by, board: volunteer_assessment.school_board_by, other: volunteer_assessment.other_by }
+  - { require: "record.written_by == null || record.person_id == null || record.written_by != record.person_id", refused: volunteer_assessment.own, on_set: [written_by, person_id] }
   # The person serves at the site: a tutor membership there that the writer sees.
-  - { require: "related.person_site_tutor.size() > 0", refused: volunteer_assessment.person_not_eligible, on_set: [person_id, site_id] }
+  - { require: "record.person_id == null || related.person_site_tutor.size() > 0", refused: volunteer_assessment.person_not_eligible, on_set: [person_id, site_id] }
 create:
-  fields: [person_id, site_id, kind, school_year, commitment_starts_on, commitment_ends_on]
-# Nothing: the answers are written with `fill_in`, whose setting says by whom.
+  fields: [person_id, site_id, kind, school_year, commitment_starts_on, commitment_ends_on, written_by]
+  # Nobody opens one about themselves, and so nobody learns that way of one they do not see yet.
+  not_caller: [person_id]
+# Nothing: the answers are written with `fill_in`, whose setting says by whom, or `write_up`, by the writer.
 update:
   fields: []
 read_model:
   lookups:
     - { name: person_label, entity: individual, by: actor_id, on: person_id, label: field.volunteer_assessment.person_label }
+    - { name: writer_label, entity: individual, by: actor_id, on: written_by, label: field.volunteer_assessment.writer_label }
     - { name: site_label, entity: org_unit, by: id, on: site_id, label: field.volunteer_assessment.site_label }
 list:
   search: [remarks]
-  filter: [person_id, site_id, kind, school_year, status, commitment_starts_on, commitment_ends_on, opened_at, submitted_at, validated_at]
+  filter: [person_id, site_id, written_by, kind, school_year, status, commitment_starts_on, commitment_ends_on, opened_at, submitted_at, validated_at]
   sort: [opened_at, submitted_at, validated_at, kind, school_year, status, person_label, site_label]
   default_sort: opened_at
 access:
@@ -148,3 +206,5 @@ access:
     person: { field: person_id, ref: User }
     status: { field: status, kind: string }
     submitted_by: { field: submitted_by, ref: User }
+    written_by: { field: written_by, ref: User }
+  internal: [birth_date]

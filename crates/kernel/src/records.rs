@@ -478,6 +478,7 @@ impl Kernel {
         // Every field refusal of the create at once (422, planning step 5), after the caller's own fields (G35): a
         // create for someone else is refused first and learns nothing of their rows.
         crate::self_edit::as_caller(t, ctx, &mut fields)?;
+        crate::self_edit::not_caller(t, ctx, &fields)?;
         let sent = crate::tenant_fields::take(t, &mut fields);
         invalid_all(self.create_field_refusals(t, &fields)?)?;
         let mut state = None;

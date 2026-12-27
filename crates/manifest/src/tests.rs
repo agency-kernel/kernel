@@ -9756,6 +9756,28 @@ fn as_caller_names_plain_uuid_fields_at_create() {
     refused(NS, update, changed, "create.as_caller actor_id");
 }
 
+/// `create.not_caller` names uuid fields of the blueprint that nothing changes later, at create only.
+#[test]
+fn not_caller_names_fixed_uuid_fields_at_create() {
+    const VA: &str = "packs/tutoring/blueprints/volunteer_assessment.yaml";
+    let is = "  not_caller: [person_id]";
+    for (to, why) in [
+        ("  not_caller: [kind]", "create.not_caller kind"),
+        ("  not_caller: [nowhere]", "create.not_caller nowhere"),
+    ] {
+        refused(VA, is, to, why);
+    }
+    let changed = "update:\n  fields: [person_id]\n";
+    refused(
+        VA,
+        "update:\n  fields: []\n",
+        changed,
+        "create.not_caller person_id",
+    );
+    let update = "update:\n  fields: []\n  not_caller: [person_id]\n";
+    refused(VA, "update:\n  fields: []\n", update, "update.not_caller");
+}
+
 /// One-step create (`create.with`): the child is another generic-API entity a client may create, linked by a fixed
 /// uuid `ref` to this entity; no nesting, no update-time children.
 #[test]

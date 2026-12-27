@@ -1711,6 +1711,27 @@ fn blueprint(
             "update.as_caller: the caller is set at create only".to_string(),
         ));
     }
+    let not_caller = |u: &UpdateDecl| !u.not_caller.is_empty();
+    if b.update.as_ref().is_some_and(not_caller) {
+        return Err(err(
+            f,
+            "update.not_caller: the caller is refused at create only".to_string(),
+        ));
+    }
+    for n in b.create.iter().flat_map(|c| &c.not_caller) {
+        let person = b.field(n).is_some_and(|fd| fd.ty == FieldType::Uuid);
+        // Changed later, it would name the caller after all.
+        let fixed =
+            (b.update.as_ref()).is_some_and(|u| u.fields.as_ref().is_some_and(|v| !v.contains(n)));
+        if !person || !fixed {
+            return Err(err(
+                f,
+                format!(
+                    "create.not_caller {n}: a uuid field of the blueprint, not in update.fields"
+                ),
+            ));
+        }
+    }
     for (c, n) in b
         .create
         .iter()

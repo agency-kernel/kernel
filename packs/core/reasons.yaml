@@ -553,6 +553,11 @@ reasons:
   - { code: volunteer_assessment.no_mark, status: 409 }
   - { code: volunteer_assessment.days, status: 422 }
   - { code: volunteer_assessment.person_not_eligible, status: 422 }
+  - { code: volunteer_assessment.not_writer, status: 409 }
+  - { code: volunteer_assessment.writer, status: 422 }
+  - { code: volunteer_assessment.kind_off, status: 422 }
+  - { code: volunteer_assessment.person_required, status: 422 }
+  - { code: volunteer_assessment.birth_date, status: 422 }
   - { code: vsc_report.own_report, status: 409 }
   - { code: vsc_report.period, status: 422 }
   - { code: vsc_report.person_not_eligible, status: 422 }

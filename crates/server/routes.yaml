@@ -506,6 +506,8 @@ routes:
       background_check.drop_document_file: {}
       volunteer_assessment.fill_in: {}
       volunteer_assessment.hand_in: {}
+      volunteer_assessment.write_up: {}
+      volunteer_assessment.turn_in: {}
       volunteer_assessment.approve: {}
       volunteer_assessment.send_back: {}
       volunteer_assessment.discard: {}

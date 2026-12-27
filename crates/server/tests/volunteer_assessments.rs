@@ -252,10 +252,14 @@ impl W {
             .await
     }
 
-    async fn fill(&self, who: &str, id: &str, mut fields: J) -> (StatusCode, J) {
+    async fn fill(&self, who: &str, id: &str, fields: J) -> (StatusCode, J) {
+        self.write(who, id, "fill_in", fields).await
+    }
+
+    async fn write(&self, who: &str, id: &str, with: &str, mut fields: J) -> (StatusCode, J) {
         let sql = format!("SELECT version FROM volunteer_assessments WHERE id = '{id}'");
         fields["version"] = json!(self.db.scalar(&sql).await);
-        let path = format!("{PATH}/{id}/fill_in");
+        let path = format!("{PATH}/{id}/{with}");
         self.call("POST", &path, who, Some(fields)).await
     }
 
@@ -277,6 +281,33 @@ impl W {
             .await;
         assert_eq!(st, StatusCode::CREATED, "{j}");
         j["id"].as_str().unwrap().into()
+    }
+
+    /// One staff write, in the name of `writer`; about `vol` if `about`.
+    fn staff_body(&self, writer: &str, kind: &str, about: bool) -> J {
+        let mut b = json!({ "kind": kind, "school_year": 2026, "written_by": self.id[writer] });
+        if about {
+            b["person_id"] = json!(self.id["vol"]);
+            b["site_id"] = json!(self.site_a);
+        }
+        b
+    }
+
+    async fn started(&self, who: &str, body: J) -> String {
+        let (st, j) = self.call("POST", PATH, who, Some(body)).await;
+        assert_eq!(st, StatusCode::CREATED, "{who} STARTS ONE: {j}");
+        j["id"].as_str().unwrap().to_string()
+    }
+
+    async fn wrote(&self, who: &str, id: &str, fields: J) {
+        let (st, j) = self.write(who, id, "write_up", fields).await;
+        assert_eq!(st, StatusCode::OK, "{who} WRITES IT: {j}");
+    }
+
+    async fn ran(&self, who: &str, id: &str, command: &str, want: u16) -> J {
+        let (st, j) = self.cmd(who, id, command).await;
+        assert_eq!(st.as_u16(), want, "{who} RAN {command}: {j}");
+        j
     }
 
     fn body_for(&self, who: &str, kind: &str) -> J {
@@ -994,5 +1025,395 @@ async fn the_run_only_opens() {
     let timer = RequestCtx::system(w.tenant, kernel_api::Cause::Timer);
     let r = k.get(&timer, table, RecordId(id)).await;
     assert!(r.is_err(), "THE TIMER READ ONE");
+    w.done().await;
+}
+
+/// The kinds staff write. Each is started in its writer's name, asks its own fields, and is validated above them.
+#[tokio::test]
+async fn staff_write_the_four_other_kinds() {
+    let Some(w) = world().await else { return };
+    for (kind, about, empty, answers) in [
+        ("general", true, "remarks", json!({ "remarks": "Reliable" })),
+        (
+            "named",
+            true,
+            "overall",
+            json!({ "birth_date": "2001-05-04", "overall": "Ready to lead" }),
+        ),
+        (
+            "school_board",
+            false,
+            "remarks",
+            json!({ "remarks": "Four sites" }),
+        ),
+        ("other", false, "remarks", json!({ "remarks": "A visit" })),
+    ] {
+        let id = w
+            .started("coord_a", w.staff_body("coord_a", kind, about))
+            .await;
+        let (st, j) = w.cmd("coord_a", &id, "turn_in").await;
+        assert_eq!(st, StatusCode::CONFLICT, "{kind} SUBMITTED EMPTY: {j}");
+        assert_eq!(j["code"], "command.field_required", "{kind}: {j}");
+        assert!(j.to_string().contains(empty), "{kind} ASKS OTHERWISE: {j}");
+        if kind == "named" {
+            let half = json!({ "overall": "Ready to lead" });
+            w.wrote("coord_a", &id, half).await;
+            let (_, j) = w.cmd("coord_a", &id, "turn_in").await;
+            let asked =
+                j["code"] == "command.field_required" && j.to_string().contains("birth_date");
+            assert!(asked, "NO DATE OF BIRTH ASKED: {j}");
+        }
+        w.wrote("coord_a", &id, answers).await;
+        // The writer and those who coordinate beside them decide nothing; a manager does.
+        w.ran("coord_a", &id, "turn_in", 200).await;
+        w.ran("coord_a", &id, "approve", 409).await;
+        w.ran("coord_a", &id, "discard", 409).await;
+        let other = if about { 403 } else { 404 };
+        w.ran("coord_self", &id, "approve", other).await;
+        w.ran("coord_b", &id, "approve", 404).await;
+        w.ran("manager", &id, "approve", 200).await;
+    }
+    // One a manager wrote is validated by another manager.
+    let id = w
+        .started("manager", w.staff_body("manager", "other", false))
+        .await;
+    w.wrote("manager", &id, json!({ "remarks": "x" })).await;
+    w.ran("manager", &id, "turn_in", 200).await;
+    let j = w.ran("manager", &id, "approve", 409).await;
+    assert_eq!(
+        j["code"], "volunteer_assessment.own",
+        "A MANAGER ALONE: {j}"
+    );
+    let second = ActorId(w.id["coord_b"]);
+    w.db.bootstrap_member(w.tenant, second, w.site_b, "manager", &[])
+        .await;
+    for c in ["send_back", "discard"] {
+        let (_, j) = w.cmd("manager", &id, c).await;
+        let own = "volunteer_assessment.own";
+        assert_eq!(j["code"], own, "DECIDED ON THEIR OWN: {c} {j}");
+    }
+    // Written until it is submitted, by a manager too: never once submitted, validated or deleted.
+    let frozen = async |at: &str| {
+        let text = json!({ "remarks": "y" });
+        let (st, j) = w.write("manager", &id, "write_up", text).await;
+        assert_eq!(st, StatusCode::CONFLICT, "WRITTEN WHEN {at}: {j}");
+        let (st, j) = w.cmd("manager", &id, "turn_in").await;
+        assert_eq!(st, StatusCode::CONFLICT, "SUBMITTED WHEN {at}: {j}");
+    };
+    frozen("submitted").await;
+    w.ran("coord_b", &id, "discard", 200).await;
+    frozen("deleted").await;
+    let (st, j) = w.cmd("manager", &id, "reinstate").await;
+    assert_eq!(st, StatusCode::CONFLICT, "A MANAGER TOOK THEIRS BACK: {j}");
+    w.ran("coord_b", &id, "reinstate", 200).await;
+    w.ran("manager", &id, "turn_in", 200).await;
+    w.ran("coord_b", &id, "approve", 200).await;
+    frozen("validated").await;
+    w.done().await;
+}
+
+/// What a kind needs, and who may start it: a coordinator in their own name, at their sites; a manager for any of them.
+#[tokio::test]
+async fn each_kind_says_what_it_needs_and_who_starts_it() {
+    let Some(w) = world().await else { return };
+    let refused = async |who: &str, body: J, want: &str, why: &str| {
+        let (st, j) = w.call("POST", PATH, who, Some(body)).await;
+        let said = match j["code"].as_str() {
+            _ if st == StatusCode::CREATED => "created",
+            Some(c) => c,
+            None => "",
+        };
+        assert_eq!(said, want, "{why}: {st} {j}");
+    };
+    let with = |mut body: J, key: &str, v: J| {
+        body[key] = v;
+        body
+    };
+    let general = w.staff_body("coord_a", "general", true);
+    let board = w.staff_body("coord_a", "school_board", false);
+    let (person, writer) = (
+        "volunteer_assessment.person_required",
+        "volunteer_assessment.writer",
+    );
+    let nobody = with(general.clone(), "person_id", J::Null);
+    refused("coord_a", nobody, person, "ABOUT NOBODY").await;
+    let nowhere = with(board.clone(), "person_id", json!(w.id["vol"]));
+    refused("coord_a", nowhere, person, "SOMEBODY WITHOUT A SITE").await;
+    let days = with(board.clone(), "commitment_starts_on", json!("2026-09-01"));
+    let no_days = "volunteer_assessment.days";
+    refused("coord_a", days, no_days, "DAYS OF NO COMMITMENT").await;
+    let last = with(board.clone(), "commitment_ends_on", json!("2027-03-01"));
+    refused("coord_a", last, no_days, "A LAST DAY OF NO COMMITMENT").await;
+    let none = with(w.body_for("vol", "start"), "commitment_ends_on", J::Null);
+    refused("coord_a", none, no_days, "A MOMENT WITHOUT DAYS").await;
+    let moment = with(
+        w.body_for("vol", "start"),
+        "written_by",
+        json!(w.id["coord_a"]),
+    );
+    refused("coord_a", moment, writer, "A MOMENT WITH A WRITER").await;
+    let anon = with(board.clone(), "written_by", J::Null);
+    refused("manager", anon, writer, "WITHOUT A WRITER").await;
+    let tutor = with(board.clone(), "written_by", json!(w.id["vol"]));
+    refused("manager", tutor, writer, "WRITTEN BY A VOLUNTEER").await;
+    let pupil = with(general.clone(), "person_id", json!(w.id["child"]));
+    let not = "volunteer_assessment.person_not_eligible";
+    refused("coord_a", pupil, not, "ABOUT A PUPIL").await;
+    let own = with(
+        w.staff_body("coord_self", "general", true),
+        "person_id",
+        json!(w.id["coord_self"]),
+    );
+    let own_code = "volunteer_assessment.own";
+    refused("manager", own, own_code, "ABOUT ITS WRITER").await;
+
+    // In someone else's name, or by someone who is no staff.
+    let theirs = w.staff_body("coord_self", "general", true);
+    let no = "access.forbidden";
+    refused("coord_a", theirs.clone(), no, "IN A COLLEAGUE'S NAME").await;
+    refused("vol2", board.clone(), no, "BY A VOLUNTEER").await;
+    refused("parent", board.clone(), no, "BY A PARENT").await;
+    refused(
+        "manager",
+        theirs,
+        "created",
+        "a manager names a coordinator",
+    )
+    .await;
+    refused("coord_a", general.clone(), "record.duplicate", "TWICE").await;
+    // Nobody named: as many as they write.
+    for _ in 0..2 {
+        refused("coord_a", board.clone(), "created", "for the school board").await;
+    }
+
+    // Kinds the agency does not use, and roles it does not let write one.
+    let kinds = json!(["general", "named", "other"]);
+    w.setting("volunteer_assessment.kinds", kinds).await;
+    let off = "volunteer_assessment.kind_off";
+    refused("coord_a", board.clone(), off, "A KIND NOT USED").await;
+    let all = json!(["general", "named", "school_board", "other"]);
+    w.setting("volunteer_assessment.kinds", all).await;
+    for (kind, about) in [
+        ("general", true),
+        ("named", true),
+        ("school_board", false),
+        ("other", false),
+    ] {
+        let key = format!("volunteer_assessment.{kind}_by");
+        w.setting(&key, json!(["manager"])).await;
+        let mut body = w.staff_body("coord_a", kind, about);
+        if about {
+            body["person_id"] = json!(w.id["coord_self"]);
+        }
+        let why = format!("{kind} BY A ROLE NOT LISTED");
+        refused("coord_a", body.clone(), writer, &why).await;
+        w.setting(&key, json!(["coordinator"])).await;
+        let manager = with(body.clone(), "written_by", json!(w.id["manager"]));
+        let why = format!("{kind} BY A MANAGER NOT LISTED");
+        refused("manager", manager, writer, &why).await;
+        refused("coord_a", body, "created", kind).await;
+    }
+    // A role taken off the list later leaves what was started to its writer.
+    let started = w
+        .started("coord_a", w.staff_body("coord_a", "other", false))
+        .await;
+    let key = "volunteer_assessment.other_by";
+    w.setting(key, json!(["manager"])).await;
+    w.wrote("coord_a", &started, json!({ "remarks": "x" }))
+        .await;
+    w.ran("coord_a", &started, "turn_in", 200).await;
+    // Several people at once are one each.
+    let named = |who: &str| {
+        let mut b = w.staff_body("coord_a", "named", true);
+        b["person_id"] = json!(w.id[who]);
+        b
+    };
+    for who in ["vol", "vol2"] {
+        refused("coord_a", named(who), "created", "one for each person").await;
+    }
+    w.done().await;
+}
+
+/// Its writer alone writes and submits it, and only until it is submitted; the volunteer's command does not reach it, nor
+/// the staff's one theirs.
+#[tokio::test]
+async fn only_its_writer_writes_one() {
+    let Some(w) = world().await else { return };
+    let all = json!(["tutor", "coordinator"]);
+    w.setting("volunteer_assessment.filled_by", all).await;
+    let id = w
+        .started("coord_a", w.staff_body("coord_a", "general", true))
+        .await;
+    let text = json!({ "remarks": "x" });
+    let write = async |who: &str, id: &str, command: &str, want: u16, why: &str| {
+        let (st, j) = w.write(who, id, command, text.clone()).await;
+        assert_eq!(st.as_u16(), want, "{why}: {who} {command} {j}");
+    };
+    write("coord_self", &id, "write_up", 409, "A COLLEAGUE WROTE IT").await;
+    write("manager", &id, "write_up", 409, "A MANAGER WROTE IT").await;
+    write("vol", &id, "write_up", 404, "THE PERSON WROTE IT").await;
+    write(
+        "coord_a",
+        &id,
+        "fill_in",
+        409,
+        "WRITTEN AS THE PERSON'S OWN",
+    )
+    .await;
+    write("coord_a", &id, "write_up", 200, "its writer").await;
+    let (st, j) = w.cmd("manager", &id, "turn_in").await;
+    assert_eq!(st.as_u16(), 409, "A MANAGER SUBMITTED IT: {j}");
+    let (_, j) = w.cmd("coord_a", &id, "hand_in").await;
+    let not = "volunteer_assessment.not_writer";
+    assert_eq!(j["code"], not, "SUBMITTED AS THE PERSON'S OWN: {j}");
+    // A colleague deletes no draft either.
+    let (st, j) = w.cmd("coord_self", &id, "discard").await;
+    assert_eq!(st.as_u16(), 403, "A COLLEAGUE DELETED A DRAFT: {j}");
+    w.ran("coord_a", &id, "turn_in", 200).await;
+    write("coord_a", &id, "write_up", 409, "WRITTEN ONCE SUBMITTED").await;
+    w.ran("manager", &id, "send_back", 200).await;
+    write("coord_a", &id, "write_up", 200, "sent back").await;
+    // Deleted by a manager, its writer does not take it back.
+    w.ran("manager", &id, "discard", 200).await;
+    let (st, j) = w.cmd("coord_a", &id, "reinstate").await;
+    assert_eq!(st.as_u16(), 409, "ITS WRITER TOOK IT BACK: {j}");
+    w.ran("manager", &id, "reinstate", 200).await;
+    let (st, j) = w.cmd("coord_a", &id, "discard").await;
+    assert_eq!(st.as_u16(), 409, "ITS WRITER DELETED IT: {j}");
+    // The date of birth is a named one's, and past.
+    let named = w
+        .started("coord_a", w.staff_body("coord_a", "named", true))
+        .await;
+    for (id, born, why) in [
+        (&id, "2001-05-04", "A DATE OF BIRTH ON A GENERAL ONE"),
+        (&named, "2999-01-01", "BORN LATER"),
+    ] {
+        let fields = json!({ "birth_date": born });
+        let (_, j) = w.write("coord_a", id, "write_up", fields).await;
+        assert_eq!(j["code"], "volunteer_assessment.birth_date", "{why}: {j}");
+    }
+    // A moment is the person's own: no staff command writes it.
+    let own = w.by_hand("vol", "start").await;
+    write("coord_a", &own, "write_up", 409, "STAFF WROTE A MOMENT").await;
+    let (st, j) = w.cmd("coord_a", &own, "turn_in").await;
+    assert!(st.is_client_error(), "STAFF SUBMITTED A MOMENT: {j}");
+    w.done().await;
+}
+
+/// A text of no site names its writer and no unit: who coordinates the whole agency still reaches that person (invites
+/// them), and who coordinates one site, who may not read that text, does not.
+#[tokio::test]
+async fn a_text_of_no_site_leaves_its_writer_within_reach() {
+    let Some(w) = world().await else { return };
+    let invite = async |by: &str| {
+        let body = json!({ "actor_id": w.id["coord_a"], "org_unit_id": w.site_a, "email": "coord@example.test" });
+        let (st, j) = w
+            .call("POST", "/v1/records/invitation", by, Some(body))
+            .await;
+        (
+            st.as_u16(),
+            j["code"].as_str().unwrap_or_default().to_string(),
+        )
+    };
+    assert_eq!(invite("coord_self").await, (201, String::new()));
+    let body =
+        json!({ "kind": "school_board", "school_year": 2026, "written_by": w.id["coord_a"] });
+    let id = w.started("coord_a", body).await;
+    let out = (403, "identity.invitee_out_of_scope".to_string());
+    assert_eq!(
+        invite("coord_self").await,
+        out,
+        "ONE SITE REACHES WHO WROTE FOR NO SITE"
+    );
+    assert_eq!(
+        invite("admin").await,
+        (201, String::new()),
+        "THE WHOLE AGENCY LOST ITS WRITER"
+    );
+    // Nor once it is deleted.
+    w.ran("manager", &id, "discard", 200).await;
+    assert_eq!(invite("admin").await, (201, String::new()));
+    w.done().await;
+}
+
+/// Who reads one: its writer, managers, and who coordinates its site; the person it is about once it is validated, even
+/// if they coordinate the site. The date of birth is for its writer and managers.
+#[tokio::test]
+async fn who_reads_what_staff_write() {
+    let Some(w) = world().await else { return };
+    let mut body = w.staff_body("coord_a", "named", true);
+    body["person_id"] = json!(w.id["coord_self"]);
+    let id = w.started("coord_a", body).await;
+    let answers = json!({ "birth_date": "2001-05-04", "overall": "x" });
+    w.wrote("coord_a", &id, answers).await;
+    let board = w
+        .started("coord_a", w.staff_body("coord_a", "school_board", false))
+        .await;
+    let seen = async |who: &str, id: &str| {
+        let (st, j) = w.call("GET", &format!("{PATH}/{id}"), who, None).await;
+        (st == StatusCode::OK).then_some(j)
+    };
+    for who in ["coord_b", "vol2", "parent", "child", "other"] {
+        assert!(seen(who, &id).await.is_none(), "{who} READS IT");
+    }
+    for who in ["coord_self", "admin", "coord_b", "vol", "other"] {
+        assert!(seen(who, &board).await.is_none(), "{who} READS THE BOARD'S");
+    }
+    assert!(seen("manager", &board).await.is_some());
+    for step in ["to enter", "submitted"] {
+        assert!(seen("coord_self", &id).await.is_none(), "READ WHEN {step}");
+        w.ran("coord_self", &id, "discard", 404).await;
+        if step == "to enter" {
+            w.ran("coord_a", &id, "turn_in", 200).await;
+        }
+    }
+    for (who, born) in [("coord_a", true), ("manager", true), ("admin", false)] {
+        let j = seen(who, &id).await.unwrap();
+        assert_eq!(
+            j["birth_date"] == json!("2001-05-04"),
+            born,
+            "THE DATE OF BIRTH FOR {who}: {j}"
+        );
+    }
+    w.ran("manager", &id, "approve", 200).await;
+    let j = seen("coord_self", &id).await.expect("read once validated");
+    assert_eq!(j["overall"], "x", "{j}");
+    assert_ne!(j["birth_date"], "2001-05-04", "{j}");
+    // Someone who only volunteers: nothing before, the whole of it but the date after.
+    let theirs = w
+        .started("coord_a", w.staff_body("coord_a", "named", true))
+        .await;
+    let answers = json!({ "birth_date": "2001-05-04", "overall": "y" });
+    w.wrote("coord_a", &theirs, answers).await;
+    w.ran("coord_a", &theirs, "turn_in", 200).await;
+    assert!(seen("vol", &theirs).await.is_none(), "vol READS IT EARLY");
+    w.ran("manager", &theirs, "approve", 200).await;
+    let j = seen("vol", &theirs).await.expect("THE PERSON READS THEIRS");
+    assert_eq!(j["overall"], "y", "{j}");
+    assert_ne!(j["birth_date"], "2001-05-04", "{j}");
+    // Opening one about oneself says the same whether there is one or not, whoever writes it.
+    for role in ["coordinator", "manager"] {
+        for (kind, writer) in [("named", "coord_self"), ("general", "coord_a")] {
+            let mut own = w.staff_body(writer, kind, true);
+            own["person_id"] = json!(w.id["coord_self"]);
+            let (st, j) = w.call("POST", PATH, "coord_self", Some(own)).await;
+            assert_eq!(
+                st,
+                StatusCode::FORBIDDEN,
+                "TOLD OF THEIRS, {role} {kind}: {j}"
+            );
+        }
+        let me = ActorId(w.id["coord_self"]);
+        w.db.bootstrap_member(w.tenant, me, w.site_a, "manager", &[])
+            .await;
+    }
+    let person = ActorId(w.id["coord_self"]);
+    w.db.bootstrap_member(w.tenant, person, w.site_b, "manager", &[])
+        .await;
+    let j = seen("coord_self", &id).await.expect("read as a manager");
+    assert_ne!(
+        j["birth_date"], "2001-05-04",
+        "A MANAGER READS THEIR OWN DATE OF BIRTH: {j}"
+    );
     w.done().await;
 }

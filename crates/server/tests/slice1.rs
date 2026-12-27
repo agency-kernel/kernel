@@ -830,6 +830,14 @@ async fn same_tenant_scope_probes() {
             "assessments of volunteers are not in this world: covered by volunteer_assessments.rs the_person_fills_it_in_and_a_coordinator_where_allowed (404 for everyone else)",
         ),
         (
+            "/v1/commands/volunteer_assessments/{id}/write_up",
+            "assessments of volunteers are not in this world: covered by volunteer_assessments.rs only_its_writer_writes_one (404 for everyone else, 409 not_writer)",
+        ),
+        (
+            "/v1/commands/volunteer_assessments/{id}/turn_in",
+            "assessments of volunteers are not in this world: covered by volunteer_assessments.rs only_its_writer_writes_one (404 for everyone else, 409 not_writer)",
+        ),
+        (
             "/v1/commands/volunteer_assessments/{id}/approve",
             "assessments of volunteers are not in this world: covered by volunteer_assessments.rs staff_decide_and_nobody_their_own (404 outside scope, 409 own)",
         ),
