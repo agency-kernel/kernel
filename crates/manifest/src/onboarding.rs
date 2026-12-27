@@ -150,6 +150,10 @@ pub(crate) fn hand_in(m: &Manifest, h: &HandInDecl) -> Result<(), String> {
     Ok(())
 }
 
+/// The state of a member with no onboarding dossier (k-landing-by-state, `GET /v1/me/landing`): no journey status may
+/// take this name, so a dossier status never reads like having none.
+pub const NO_DOSSIER: &str = "member";
+
 fn journey(m: &Manifest, j: &JourneyDecl, step_dates: &BTreeSet<&str>) -> Result<(), String> {
     let b = m
         .blueprint(&j.subject)
@@ -233,6 +237,11 @@ fn journey(m: &Manifest, j: &JourneyDecl, step_dates: &BTreeSet<&str>) -> Result
     for r in &j.status {
         if !rules.insert(r.id.as_str()) {
             return Err(format!("status {} declared twice", r.id));
+        }
+        if r.id == NO_DOSSIER {
+            return Err(format!(
+                "status {NO_DOSSIER} is the state of a member with no dossier"
+            ));
         }
         check_bool(&r.when, &env).map_err(|e| format!("status {}: {e}", r.id))?;
     }

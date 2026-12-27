@@ -149,6 +149,17 @@ impl Kernel {
         Ok(s)
     }
 
+    /// The caller's own roles, under the check of their own preferences' read (Cedar `view` on their `Prefs`, the
+    /// caller acting for themself): what their landing page follows (k-landing-by-state, `GET /v1/me/landing`).
+    pub async fn own_roles(
+        &self,
+        ctx: &RequestCtx,
+    ) -> PortResult<std::collections::BTreeSet<String>> {
+        let s = self.prefs_session(ctx, "view").await?;
+        let roles = s.principal.roles.iter().cloned().collect();
+        Ok(self.finish(s, Ok::<_, KernelError>(roles)).await?)
+    }
+
     /// The caller's own preferences: the kept keys only (Cedar `view` on their `Prefs`).
     pub async fn prefs(&self, ctx: &RequestCtx) -> PortResult<J> {
         let s = self.prefs_session(ctx, "view").await?;

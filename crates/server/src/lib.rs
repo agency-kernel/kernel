@@ -28,6 +28,7 @@ pub mod history;
 pub mod inbound;
 pub mod inbox;
 mod invite;
+pub mod landing;
 pub mod languages;
 pub mod lookup;
 pub mod matching;
@@ -480,6 +481,7 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(diagnostics::routes())
         .merge(failed_messages::routes())
         .merge(prefs::routes())
+        .merge(landing::routes())
         .merge(devices::routes())
         .merge(config_messages::routes())
         .merge(config_modules::routes())

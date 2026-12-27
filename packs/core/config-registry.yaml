@@ -1219,6 +1219,18 @@ keys:
     consumers: [kernel]
     label: config.identity.terms_url
 
+  # Where a member lands by their sign-up state (k-landing-by-state, `GET /v1/me/landing`): `role:state=page` pairs,
+  # `*` for any role. The state is the member's own onboarding dossier status, else `member`. The first pair that
+  # matches one of their roles and their state names the page; none keeps the app's own landing page.
+  - key: identity.landing_by_state
+    owner: server
+    type: text_list
+    format: landing_pair
+    default: []
+    scopes: [platform, pack, tenant]
+    consumers: [server]
+    label: config.identity.landing_by_state
+
   # A guardian adds their own child (f-guardian-child, kernel `identity::children`): the role the child's membership
   # gets, a role of access.role_order below every guardian role (checked at load). Empty: guardians add no children.
   # Pack only: the check runs while the kernel is built, and the kernel writes that membership past the record

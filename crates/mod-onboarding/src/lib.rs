@@ -11,8 +11,8 @@ use std::sync::Arc;
 
 use cel_interpreter::{Context, Program, Value as Cel};
 use kernel_api::{
-    ConfigKey, NaiveDate, PortError, PortResult, Reason, Record, RecordId, Records, RequestCtx,
-    Settings, Uuid, Value,
+    ConfigKey, ListFilter, ListQuery, NaiveDate, PortError, PortResult, Reason, Record, RecordId,
+    Records, RequestCtx, Settings, Uuid, Value,
 };
 use manifest::{JourneyDecl, Manifest, StepBy, StepKind, TrainingPeople};
 
@@ -112,6 +112,32 @@ impl<R: Records, S: Settings> Onboarding<R, S> {
     /// is `onboarding.no_journey`.
     pub async fn dossier(&self, ctx: &RequestCtx, person: Uuid) -> PortResult<Dossier> {
         self.of(&self.read(ctx, person).await?).map(|(_, _, d)| d)
+    }
+
+    /// The caller's own dossier (k-landing-by-state): the journey's subject record whose actor field names the caller,
+    /// read in their own view like [`Self::dossier`]. `None` when they have no such record they may see, or one no
+    /// journey is for: a person with nothing to onboard. Two records naming the caller name nobody: `None` too.
+    pub async fn own(&self, ctx: &RequestCtx) -> PortResult<Option<Dossier>> {
+        let mut read: HashMap<&str, Option<Record>> = HashMap::new();
+        for j in &self.man.onboarding.journeys {
+            if read.contains_key(j.subject.as_str()) {
+                continue;
+            }
+            let q = ListQuery::default()
+                .typed(ListFilter::Eq(j.actor.clone(), Value::Uuid(ctx.actor.0)))
+                .limit(2);
+            let mut rows = self.records.list(ctx, &self.blueprint(j)?.table, q).await?;
+            read.insert(
+                j.subject.as_str(),
+                (rows.len() == 1).then(|| rows.remove(0)),
+            );
+        }
+        match self.of(&read) {
+            Ok((_, _, d)) => Ok(Some(d)),
+            Err(PortError::NotFound) => Ok(None),
+            Err(PortError::Refused(r)) if r.code == NO_JOURNEY => Ok(None),
+            Err(e) => Err(e),
+        }
     }
 
     /// Records step `step` of `person`'s journey done on `on`, as the caller (ADR 032 part 2), and returns the new
