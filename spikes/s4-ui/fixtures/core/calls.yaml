@@ -202,6 +202,18 @@ occurrences.hand:
 occurrences.watch:
   method: GET
   path: /v1/occurrences/{id}/watch
+# Row k-call-guests part 3: an organiser's guest links to the session's call (guests on, the session live, its
+# window not closed; anyone else: not found). A link is given once, when it is made, with the agency's id; the list
+# never shows one. Revoking one of them is final.
+occurrences.guest_links:
+  method: GET
+  path: /v1/occurrences/{id}/guest-links
+occurrences.guest_link_make:
+  method: POST
+  path: /v1/occurrences/{id}/guest-links
+occurrences.guest_link_revoke:
+  method: POST
+  path: /v1/occurrences/{id}/guest-links/{link}/revoke
 # Row k-call-rating: how the call went, 1 to 5 or none for "not now", once per person per session, for the people the
 # join answer says to ask (anyone else: not found). The call posts its own body.
 occurrences.rating:

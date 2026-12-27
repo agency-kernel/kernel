@@ -280,13 +280,14 @@ fn fits(c: &Field, s: &Field) -> Result<(), &'static str> {
 fn rules(m: &Manifest, b: &Blueprint, e: &FollowDecl, sb: &Blueprint) -> Result<(), String> {
     let same = e.from.is_some() && sb.entity == b.entity;
     for r in &b.rules {
-        let mut read = cel::selected(&r.require, "record");
-        read.extend(cel::selected(&r.require, "before"));
+        let srcs = || std::iter::once(&r.require).chain(&r.when);
+        let read = ["record", "before"].map(|v| srcs().flat_map(move |s| cel::selected(s, v)));
+        let read: BTreeSet<String> = read.into_iter().flatten().collect();
         let Some(f) = read.iter().find(|x| e.fields.contains_key(*x)) else {
             continue;
         };
         let own = |x: &String| e.fields.get(x) == Some(x);
-        let names = cel::idents(&r.require);
+        let names: BTreeSet<String> = srcs().flat_map(|s| cel::idents(s)).collect();
         let alone = ["related", "actor", "subject", "now"]
             .iter()
             .all(|v| !names.contains(*v));

@@ -63,6 +63,14 @@ export const VideoCallProps = z
      * may is the server's check (`video.watch.roles`, staff in scope); a role that may not make the call gets no watch
      * button. */
     watch: z.object({ call: CallRef, args: Args.optional() }).strict().optional(),
+    /** An organiser's guest links to the call (row k-call-guests part 3): list, make and revoke, with their path
+     * placeholders (revoke's `{link}` is the link's own id). Shown only where the list answers: who organises, and
+     * whether guests are on, is the server's check (anyone else: not found); a role that may not make the calls gets
+     * no guest links. A made link is shown once, as the guest's address. */
+    guests: z
+      .object({ list: z.object({ call: CallRef }).strict(), make: z.object({ call: CallRef }).strict(), revoke: z.object({ call: CallRef }).strict(), args: Args.optional() })
+      .strict()
+      .optional(),
     /** The route that takes how the call went (row k-call-rating), with its path placeholders: asked after hanging up,
      * once, of a person the join answer says to ask (`room.rating`, the server's `video.rating.ways`). A role that may
      * not make the call is not asked. */

@@ -1937,6 +1937,7 @@ fn blueprint(
             rule_settings(m, b, r).map_err(|e| err(f, format!("{what}: {e}")))?,
         );
         crate::cel::check_bool(&r.require, &env).map_err(|e| err(f, format!("{what}: {e}")))?;
+        rule_when(b, r, &env).map_err(|e| err(f, format!("{what}: when: {e}")))?;
         crate::sources::check_rule(b, r).map_err(|e| err(f, format!("{what}: {e}")))?;
         // An invariant (no `on_set`) is checked again when a related record changes, found by the relation's `to`;
         // a relation through a list (G78) has no such key: only a rule checked on its own writes reads one.
@@ -2910,6 +2911,38 @@ fn shown<'m>(
         }
     }
     Ok(x)
+}
+
+/// A rule's `when`: it reads the row's own visible fields, so that who is refused `field.hidden` tells nothing, and the
+/// rule reads no related record, whose hidden fields are judged before the write for every row.
+fn rule_when(b: &Blueprint, r: &RuleDecl, env: &crate::cel::Env) -> Result<(), String> {
+    let Some(w) = &r.when else {
+        return Ok(());
+    };
+    if r.on_set.is_empty() {
+        return Err("needs on_set".into());
+    }
+    crate::cel::check_bool(w, env).map_err(|e| e.to_string())?;
+    if [w, &r.require]
+        .iter()
+        .any(|src| crate::cel::idents(src).contains("related"))
+    {
+        return Err("the rule reads a related record".into());
+    }
+    // `record['x']`, a list of it or a comparison may read any field, the hidden ones too, and names none.
+    for (part, src) in [("the condition", w), ("require", &r.require)] {
+        for root in ["record", "before"] {
+            if crate::cel::used_whole(src, root) {
+                return Err(format!("{part} uses {root} other than as {root}.<field>"));
+            }
+        }
+    }
+    let mut read = crate::cel::selected(w, "record");
+    read.extend(crate::cel::selected(w, "before"));
+    match read.iter().find(|x| crate::sources::internal(b, x)) {
+        Some(x) => Err(format!("reads internal field {x}")),
+        None => Ok(()),
+    }
 }
 
 /// List labels (G-PCA-6): `of` is a ref list of the blueprint (G79), into a target read as a lookup's is (`shown`).

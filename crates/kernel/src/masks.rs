@@ -43,6 +43,11 @@ fn record_reads<'a>(t: &Table, srcs: impl Iterator<Item = &'a str>) -> BTreeSet<
         .collect()
 }
 
+/// The internal fields of `t` that rule `r` reads.
+pub(crate) fn rule_reads(t: &Table, r: &crate::catalog::RecordRule) -> BTreeSet<&'static str> {
+    record_reads(t, std::iter::once(r.require.as_str()))
+}
+
 /// The internal fields among `keys`.
 fn among<'a>(t: &Table, keys: impl Iterator<Item = &'a str>) -> BTreeSet<&'static str> {
     let keys: BTreeSet<&str> = keys.collect();
@@ -102,6 +107,8 @@ fn row_checks(t: &Table, written: Option<&BTreeSet<&str>>) -> BTreeSet<&'static 
         Some(w) if !r.on_set.is_empty() => r.on_set.iter().any(|f| w.contains(f.as_str())),
         _ => true,
     });
+    // A rule with a `when` is asked on the row as written (`check_record_rules`): which rows it reads is not known here.
+    let rules = rules.filter(|r| r.when.is_none());
     let mut out = record_reads(t, rules.map(|r| r.require.as_str()));
     if let Some(c) = &t.conflicts {
         out.extend(among(

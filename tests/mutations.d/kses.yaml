@@ -1512,6 +1512,180 @@ mutations:
     fails_with: "someone taken off still joins the session"
     needs: [db]
 
+  # Who came to a remote tutorial is its call's to say, and the reason "other" comes with a remark (rem-*).
+  - id: remote-attendance-locked
+    rule: rem-2
+    file: packs/tutoring/blueprints/participation.yaml
+    search: "record.provider_id == actor && related.occurrence.kind == 'tutorial' && related.occurrence.delivery_mode == 'remote'"
+    replace: "false"
+    run: cargo test -p server --all-features --test attendance_rules a_tutor_reads_the_attendance_of_a_remote_tutorial_and_staff_correct_it
+    fails_with: "A TUTOR WRITES A REMOTE ATTENDANCE"
+    needs: [db]
+
+  - id: remote-attendance-tutor-only
+    rule: rem-2
+    file: packs/tutoring/blueprints/participation.yaml
+    search: "record.provider_id == actor && "
+    replace: " "
+    run: cargo test -p server --all-features --test attendance_rules a_tutor_reads_the_attendance_of_a_remote_tutorial_and_staff_correct_it
+    fails_with: "staff correct a remote attendance"
+    needs: [db]
+
+  - id: remote-attendance-tutorial-only
+    rule: rem-2
+    file: packs/tutoring/blueprints/participation.yaml
+    search: "related.occurrence.kind == 'tutorial' && "
+    replace: " "
+    run: cargo test -p server --all-features --test attendance_rules a_tutor_reads_the_attendance_of_a_remote_tutorial_and_staff_correct_it
+    fails_with: "THE EDIT FLAG OF A TUTOR MEETING"
+    needs: [db]
+
+  - id: remote-attendance-remote-only
+    rule: rem-2
+    file: packs/tutoring/blueprints/participation.yaml
+    search: " && related.occurrence.delivery_mode == 'remote'"
+    replace: " "
+    run: cargo test -p server --all-features --test attendance_rules a_tutor_reads_the_attendance_of_a_remote_tutorial_and_staff_correct_it
+    fails_with: "THE EDIT FLAG OF A TUTOR ON SITE"
+    needs: [db]
+
+  # The flag is about what a person may set, not what the call alone writes.
+  - id: edit-flag-edge-fields
+    rule: rem-3
+    file: crates/kernel/src/browse.rs
+    search: "        Ok(match &t.edge_fields {"
+    replace: "        Ok(match &t.update_fields {"
+    run: cargo test -p server --all-features --test attendance_rules a_tutor_reads_the_attendance_of_a_remote_tutorial_and_staff_correct_it
+    fails_with: "THE EDIT FLAG OF A TUTOR REMOTE"
+    needs: [db]
+
+  - id: attendance-remark-asked
+    rule: rem-1
+    file: packs/tutoring/blueprints/participation.yaml
+    search: "record.absence_reason == 'other' || "
+    replace: " "
+    run: cargo test -p server --all-features --test attendance_rules the_reason_other_comes_with_a_remark
+    fails_with: "NO REMARK FOR THE REASON OF THE PLATFORM"
+    needs: [db]
+
+  - id: attendance-remark-own-list
+    rule: rem-1
+    file: packs/tutoring/blueprints/participation.yaml
+    search: " || record.absence_reason_code == 'other'"
+    replace: " "
+    run: cargo test -p server --all-features --test attendance_rules the_reason_other_comes_with_a_remark
+    fails_with: "NO REMARK FOR THE REASON OF THE AGENCY"
+    needs: [db]
+
+  - id: attendance-remark-kept
+    rule: rem-1
+    file: packs/tutoring/blueprints/participation.yaml
+    search: "on_set: [absence_reason, absence_reason_id, attendance_note]"
+    replace: "on_set: [absence_reason, absence_reason_id]"
+    run: cargo test -p server --all-features --test attendance_rules the_reason_other_comes_with_a_remark
+    fails_with: "THE REMARK IS TAKEN BACK"
+    needs: [db]
+
+  - id: rule-when-asked-late
+    rule: rem-1
+    file: crates/kernel/src/masks.rs
+    search: "    let rules = rules.filter(|r| r.when.is_none());\n"
+    replace: " "
+    run: cargo test -p server --all-features --test attendance_rules a_tutor_who_may_not_read_the_remark_still_saves_and_learns_nothing
+    fails_with: "another reason"
+    needs: [db]
+
+  - id: rule-when-blank
+    rule: rem-4
+    file: crates/kernel/src/integrity.rs
+    search: "                said.retain(|_, v| command::present(Some(v)));\n"
+    replace: "                said.retain(|_, _| true);\n"
+    run: cargo test -p server --all-features --test attendance_rules the_reason_other_comes_with_a_remark
+    fails_with: "A BLANK REMARK"
+    needs: [db]
+
+  - id: rule-when-choice-flag
+    rule: rem-1
+    file: crates/manifest/src/sources.rs
+    search: "    read.extend(when.flat_map(|w| crate::cel::selected(w, \"record\")));\n"
+    replace: "    read.extend(when.take(0).cloned());\n"
+    run: cargo test -p manifest --all-features record_rules_are_type_checked_and_their_codes_declared
+    fails_with: "no refusal: reads cancel_reason_needs_detail, so it needs on_set"
+
+  - id: rule-when-created
+    rule: rem-1
+    file: crates/kernel/src/integrity.rs
+    search: "r.when.is_some() && before.is_some()"
+    replace: "r.when.is_some()"
+    run: cargo test -p server --all-features --test attendance_rules a_row_created_without_its_remark_is_told_so
+    fails_with: "A CREATE IS TOLD WHAT IT LACKS"
+    needs: [db]
+
+  - id: rule-when-hides
+    rule: rem-1
+    file: crates/kernel/src/integrity.rs
+    search: "                crate::masks::refuse_hidden(shown, hidden)?;\n"
+    replace: "                let _ = (shown, hidden);\n"
+    run: cargo test -p server --all-features --test attendance_rules a_tutor_who_may_not_read_the_remark_still_saves_and_learns_nothing
+    fails_with: "THE ANSWER TELLS WHETHER THERE IS A REMARK"
+    needs: [db]
+
+  - id: rule-when-internal
+    rule: rem-1
+    file: crates/manifest/src/validate.rs
+    search: "        Some(x) => Err(format!(\"reads internal field {x}\")),\n        None => Ok(()),\n    }\n}\n\n/// List labels"
+    replace: "        Some(_) | None => Ok(()),\n    }\n}\n\n/// List labels"
+    run: cargo test -p manifest --all-features a_rule_when_reads_visible_fields_of_the_row_only
+    fails_with: "no refusal: when: reads internal field attendance_note"
+
+  - id: rule-when-whole
+    rule: rem-1
+    file: crates/manifest/src/validate.rs
+    search: "[(\"the condition\", w), (\"require\", &r.require)]"
+    replace: "[(\"require\", &r.require)]"
+    run: cargo test -p manifest --all-features a_rule_when_reads_visible_fields_of_the_row_only
+    fails_with: "no refusal: when: the condition uses record other than as record.<field>"
+
+  - id: rule-when-whole-require
+    rule: rem-1
+    file: crates/manifest/src/validate.rs
+    search: "[(\"the condition\", w), (\"require\", &r.require)]"
+    replace: "[(\"the condition\", w)]"
+    run: cargo test -p manifest --all-features a_rule_when_reads_visible_fields_of_the_row_only
+    fails_with: "no refusal: when: require uses record other than as record.<field>"
+
+  - id: rule-when-related
+    rule: rem-1
+    file: crates/manifest/src/validate.rs
+    search: "crate::cel::idents(src).contains(\"related\")"
+    replace: "crate::cel::idents(src).contains(\"no such\")"
+    run: cargo test -p manifest --all-features a_rule_when_reads_visible_fields_of_the_row_only
+    fails_with: "no refusal: when: the rule reads a related record"
+
+  - id: rule-when-uses
+    rule: rem-1
+    file: crates/manifest/src/usage.rs
+    search: "                    .chain(&r.when)\n"
+    replace: " "
+    run: cargo test -p manifest --all-features the_uses_of_a_field_and_of_a_value_are_found
+    fails_with: "USES: a rule's when"
+
+  - id: rule-when-follows
+    rule: rem-1
+    file: crates/manifest/src/follows.rs
+    search: "std::iter::once(&r.require).chain(&r.when)"
+    replace: "std::iter::once(&r.require)"
+    run: cargo test -p manifest --all-features each_refusal_of_a_follow_stands_alone
+    fails_with: "FOLLOWS: a rule's when"
+
+  - id: rule-when-on-set
+    rule: rem-1
+    file: crates/manifest/src/validate.rs
+    search: "        return Err(\"needs on_set\".into());\n"
+    replace: "        return Ok(());\n"
+    run: cargo test -p manifest --all-features a_rule_when_reads_visible_fields_of_the_row_only
+    fails_with: "no refusal: when: needs on_set"
+
   - id: through-unknown-state-refused
     rule: rost-2
     file: crates/manifest/src/validate.rs

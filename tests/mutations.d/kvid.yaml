@@ -893,6 +893,111 @@ mutations:
     replace: "            let _ = h;"
     run: cargo test -p server --lib edge::tests::a_guests_join_is_counted_per_link_per_address_and_per_tenant
     fails_with: "ANOTHER LINK FROM THE SAME ADDRESS IS NOT HELD"
+  # k-call-guests part 3 (rule kcg-3): the organiser's guest links on the call page.
+  - id: kcg-page-made-link-names-the-agency
+    rule: kcg-3
+    file: crates/server/src/guests.rs
+    search: "        \"tenant\": c.tenant.0,"
+    replace: "        \"agency\": c.tenant.0,"
+    run: cargo test -p server --all-features --test guest_links a_guest_joins_a_call_with_camera_and_microphone_by_a_link_an_organiser_made
+    fails_with: "THE MADE LINK DOES NOT SAY ITS AGENCY"
+    needs: [db]
+  - id: kcg-page-only-where-listed
+    rule: kcg-3
+    file: spikes/s4-ui/web/src/blocks/video-call/guests-view.tsx
+    search: "(r.ok ? guestLinks(r.body) : l && r.status !== 404 ? l : null)"
+    replace: "(r.ok ? guestLinks(r.body) : (l ?? []))"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-guests -g "anyone the list refuses"'
+    fails_with: "A PERSON THE LIST REFUSES GETS GUEST LINKS"
+  - id: kcg-page-secret-after-the-hash
+    rule: kcg-3
+    file: spikes/s4-ui/web/src/blocks/video-call/logic.ts
+    search: "address: `${u.origin}${u.pathname}?guest#${o.tenant}.${o.link}`"
+    replace: "address: `${u.origin}${u.pathname}?guest=${o.tenant}.${o.link}`"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/guest-links.test.ts
+    fails_with: "THE SECRET IS IN A PART OF THE ADDRESS A SERVER SEES"
+  - id: kcg-page-only-a-link-is-an-address
+    rule: kcg-3
+    file: spikes/s4-ui/web/src/blocks/video-call/logic.ts
+    search: " || typeof o.link !== 'string' || !LINK.test(o.link) || "
+    replace: " || typeof o.link !== 'string' || "
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/guest-links.test.ts
+    fails_with: '{"link":"0190d6f4-1c2b-7a3e-9f00-0000000000aa.'
+  - id: kcg-page-revokes-that-link
+    rule: kcg-3
+    file: spikes/s4-ui/web/src/blocks/video-call/guests-view.tsx
+    search: "<button type=\"button\" disabled={busy} onClick={() => act(() => api.revoke(l.id),"
+    replace: "<button type=\"button\" disabled={busy} onClick={() => act(() => api.revoke(links[0].id),"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-guests -g "an organiser invites a guest"'
+    fails_with: "THE WRONG LINK REVOKED"
+  - id: kcg-page-address-shown-once
+    rule: kcg-3
+    file: spikes/s4-ui/web/src/blocks/video-call/guests-view.tsx
+    search: "act(() => api.revoke(l.id), () => setMade((m) => (m?.id === l.id ? null : m)))"
+    replace: "act(() => api.revoke(l.id), () => undefined)"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-guests -g "an organiser invites a guest"'
+    fails_with: "A REVOKED LINK’S ADDRESS STILL SHOWN"
+  - id: kcg-page-guests-whatever-the-join
+    rule: kcg-3
+    file: spikes/s4-ui/web/src/blocks/video-call/web.tsx
+    search: "      {guests && !watchOnly && <GuestLinks ctx={ctx} api={guests} />}"
+    replace: "      {guests && room && !watchOnly && <GuestLinks ctx={ctx} api={guests} />}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-guests -g "before the window opens"'
+    fails_with: "NO GUEST LINKS BEFORE THE WINDOW OPENS"
+  - id: kcg-page-kept-on-joining
+    rule: kcg-3
+    file: spikes/s4-ui/web/src/blocks/video-call/web.tsx
+    search: "      {guests && !watchOnly && <GuestLinks ctx={ctx} api={guests} />}"
+    replace: "      {guests && !watchOnly && s.phase !== 'in_call' && <GuestLinks ctx={ctx} api={guests} />}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-guests -g "stays on the page when the organiser joins"'
+    fails_with: "JOINING THE CALL LOSES THE ADDRESS JUST MADE"
+  - id: kcg-page-ended-not-revocable
+    rule: kcg-3
+    file: spikes/s4-ui/web/src/blocks/video-call/guests-view.tsx
+    search: "            const open = !l.revoked && l.expiresAt > now;"
+    replace: "            const open = !l.revoked;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-guests -g "an ended link cannot be revoked"'
+    fails_with: "AN ENDED LINK SHOWN AS OPEN"
+  - id: kcg-page-newest-read-only
+    rule: kcg-3
+    file: spikes/s4-ui/web/src/blocks/video-call/guests-view.tsx
+    search: "live.current && n === reads.current && setLinks"
+    replace: "live.current && setLinks"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-guests -g "older list answer arriving late"'
+    fails_with: "A LATE OLDER LIST SHOWS A REVOKED LINK OPEN AGAIN"
+  - id: kcg-page-failed-read-keeps-links
+    rule: kcg-3
+    file: spikes/s4-ui/web/src/blocks/video-call/guests-view.tsx
+    search: "setLinks((l) => (r.ok ? guestLinks(r.body) : l && r.status !== 404 ? l : null))"
+    replace: "setLinks((l) => (r.ok ? guestLinks(r.body) : l && r.status === 0 ? l : null))"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-guests -g "fails after a guest is added"'
+    fails_with: "A FAILED READ LOSES THE ADDRESS JUST MADE"
+  - id: kcg-page-failed-change-keeps-links
+    rule: kcg-3
+    file: spikes/s4-ui/web/src/blocks/video-call/guests-view.tsx
+    search: "setLinks((l) => (r.ok ? guestLinks(r.body) : l && r.status !== 404 ? l : null))"
+    replace: "setLinks((l) => (r.ok ? guestLinks(r.body) : l && r.status === 500 ? l : null))"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-guests -g "connection lost while revoking"'
+    fails_with: "A FAILED REVOKE IS NOT SAID"
+  - id: kcg-page-drawn-in-development
+    rule: kcg-3
+    file: spikes/s4-ui/web/src/blocks/video-call/guests-view.tsx
+    search: "    live.current = true;\n    return () => void (live.current = false);"
+    replace: "    return () => void (live.current = false);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-guests -g "development build too"'
+    fails_with: "NO GUEST LINKS IN A DEVELOPMENT BUILD"
   # f-ai-help-chat (rule kai-1): the help chat asks Cedar, holds the person's words and the platform's text only.
   - id: kai-help-asks-cedar
     rule: kai-1

@@ -209,3 +209,32 @@ export function isWatcher(p: unknown): boolean {
   const a = p && typeof p === 'object' ? (p as { attributes?: unknown }).attributes : undefined;
   return !!a && typeof a === 'object' && (a as Record<string, unknown>).role === 'watcher';
 }
+
+/** One of an organiser's guest links as the list answers it (row k-call-guests part 3): never its secret. */
+export type GuestLink = { id: string; expiresAt: number; revoked: boolean; joins: number };
+
+/** The guest links of a list answer, newest first as the server sends them; an item it cannot read is left out. */
+export function guestLinks(body: unknown): GuestLink[] {
+  const items = body && typeof body === 'object' ? (body as { items?: unknown }).items : undefined;
+  if (!Array.isArray(items)) return [];
+  return items.flatMap((i) => {
+    const o = i && typeof i === 'object' ? (i as Record<string, unknown>) : {};
+    const at = typeof o.expires_at === 'string' ? Date.parse(o.expires_at) : NaN;
+    if (typeof o.id !== 'string' || !Number.isFinite(at)) return [];
+    return [{ id: o.id, expiresAt: at, revoked: typeof o.revoked_at === 'string', joins: typeof o.joins === 'number' ? o.joins : 0 }];
+  });
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const LINK = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[0-9a-f]{64}$/;
+
+/** The guest's address for a link just made: this app's address with the mark `?guest` and, after `#`, the agency's
+ *  id and the link. The fragment never reaches a server (no log or referrer carries it); the guest's page sends it
+ *  only in the body of its join. Null for an answer that is not a link: nothing to hand out. */
+export function guestAddress(href: string, body: unknown): { id: string; address: string; expiresAt: number } | null {
+  const o = body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
+  const at = typeof o.expires_at === 'string' ? Date.parse(o.expires_at) : NaN;
+  if (typeof o.id !== 'string' || typeof o.tenant !== 'string' || !UUID.test(o.tenant) || typeof o.link !== 'string' || !LINK.test(o.link) || !Number.isFinite(at)) return null;
+  const u = new URL(href);
+  return { id: o.id, address: `${u.origin}${u.pathname}?guest#${o.tenant}.${o.link}`, expiresAt: at };
+}

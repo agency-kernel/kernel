@@ -192,6 +192,8 @@ pub struct RuleDependent {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecordRule {
     pub require: String,
+    /// The rows it is about (`RuleDecl::when`).
+    pub when: Option<String>,
     pub refused: String,
     pub conflict: bool,
     /// Checked only on writes that set one of these fields (`RuleDecl::on_set`); never a dependent's rule.
@@ -370,6 +372,8 @@ pub struct Table {
     pub sources: BTreeMap<&'static str, crate::sources::Source>,
     /// Fields a plain update may set (`None`: any writable field).
     pub update_fields: Option<Vec<String>>,
+    /// The ones a person sets on the records edge (`update.edge_fields`, else the same): the `edit` flag is about them.
+    pub edge_fields: Option<Vec<String>>,
     /// Fields a create may set (`None`: any writable field).
     pub create_fields: Option<Vec<String>>,
     /// The create is a module's (`create.module_only`): no generic path makes one (`record.module_only`).
@@ -834,6 +838,7 @@ fn internal(
         ref_where: BTreeMap::new(),
         sources: BTreeMap::new(),
         update_fields: None,
+        edge_fields: None,
         create_fields: None,
         create_with: vec![],
         create_module_only: false,
@@ -2120,6 +2125,7 @@ impl Catalog {
                     .iter()
                     .map(|r| RecordRule {
                         require: r.require.clone(),
+                        when: r.when.clone(),
                         refused: r.refused.clone(),
                         conflict: m.reason(&r.refused).is_some_and(|d| d.status == 409),
                         on_set: r.on_set.clone(),
@@ -2230,6 +2236,7 @@ impl Catalog {
                     })
                     .collect(),
                 update_fields: b.update.as_ref().and_then(|u| u.fields.clone()),
+                edge_fields: b.update.as_ref().and_then(|u| u.edge_list().cloned()),
                 internal: b
                     .access
                     .as_ref()

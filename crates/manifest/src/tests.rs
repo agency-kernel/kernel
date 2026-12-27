@@ -526,6 +526,11 @@ fn the_uses_of_a_field_and_of_a_value_are_found() {
     assert!(mode(Some("remote")).contains(&rule), "the value it holds");
     assert!(!mode(Some("in_person")).contains(&rule), "another value");
 
+    let noted = "participation: rule participation.absence_note_required".to_string();
+    let why = |v| of("participation", "absence_reason", v, UsedBy::Condition);
+    assert!(why(Some("other")).contains(&noted), "USES: a rule's when");
+    assert!(!why(Some("illness")).contains(&noted));
+
     let manager = "individual: rule individual.manager_not_staff".to_string();
     let kind = |v| of("individual", "kind", v, UsedBy::Condition);
     assert!(kind(Some("staff")).contains(&manager), "over a relation");
@@ -3646,6 +3651,10 @@ fn record_rules_are_type_checked_and_their_codes_declared() {
             "needs on_set: [cancel_reason_id]",
         ),
         (
+            "  - { when: \"record.cancel_reason_needs_detail == true\", require: \"record.title != null\", refused: occurrence.ends_before_start, on_set: [cancel_reason_id, title] }",
+            "reads cancel_reason_needs_detail, so it needs on_set",
+        ),
+        (
             "  - { require: \"record.ends_at > record.title\", refused: occurrence.ends_before_start }",
             "timestamp",
         ),
@@ -4292,6 +4301,62 @@ fn occ_lifecycle(kind: &str, mode: &str) -> Lifecycle {
         .expect("one variant")
         .expect("lifecycle")
         .lifecycle
+}
+
+/// A rule's `when` names the rows it is about from what every reader sees; anything else would tell a hidden value by
+/// who is refused.
+#[test]
+fn a_rule_when_reads_visible_fields_of_the_row_only() {
+    const PART: &str = "packs/tutoring/blueprints/participation.yaml";
+    const RULE: &str = "  - { when: \"record.absence_reason == 'other' || record.absence_reason_code == 'other'\",";
+    const ON: &str = "refused: participation.absence_note_required, on_set: [absence_reason, absence_reason_id, attendance_note] }";
+    for (from, to, needle) in [
+        (
+            RULE,
+            "  - { when: \"record.attendance_note != null\",",
+            "when: reads internal field attendance_note",
+        ),
+        (
+            RULE,
+            "  - { when: \"before.attendance_note != null\",",
+            "when: reads internal field attendance_note",
+        ),
+        (
+            RULE,
+            "  - { when: \"related.occurrence.status == 'done'\",",
+            "when: the rule reads a related record",
+        ),
+        (RULE, "  - { when: \"record.absence_reason\",", "when: "),
+        (
+            RULE,
+            "  - { when: \"record['attendance_note'] != null\",",
+            "when: the condition uses record other than as record.<field>",
+        ),
+        (
+            RULE,
+            "  - { when: \"[before].exists(b, b.attendance_note != null)\",",
+            "when: the condition uses before other than as before.<field>",
+        ),
+        (
+            ON,
+            "refused: participation.absence_note_required }",
+            "when: needs on_set",
+        ),
+    ] {
+        refused(PART, from, to, needle);
+    }
+    refused(
+        PART,
+        "require: \"record.attendance_note != null",
+        "require: \"related.occurrence.status != 'done' && record.attendance_note != null",
+        "when: the rule reads a related record",
+    );
+    refused(
+        PART,
+        "require: \"record.attendance_note != null",
+        "require: \"record['attendance_note'] != null",
+        "when: require uses record other than as record.<field>",
+    );
 }
 
 #[test]
@@ -11273,6 +11338,7 @@ fn each_refusal_of_a_follow_stands_alone() {
     fn rule(b: &mut Blueprint, require: &str) {
         b.rules.push(RuleDecl {
             require: require.into(),
+            when: None,
             refused: "a.rule".into(),
             on_set: vec![],
             settings: Default::default(),
@@ -11507,6 +11573,14 @@ fn each_refusal_of_a_follow_stands_alone() {
             "the record before",
             "the record rule a.rule reads billing_city",
             &|b| rule(b, "before.billing_city != 'x'"),
+        ),
+        (
+            "FOLLOWS: a rule's when",
+            "the record rule a.rule reads billing_city",
+            &|b| {
+                rule(b, "record.first_name != 'x'");
+                b.rules.last_mut().unwrap().when = Some("record.billing_city != 'x'".into());
+            },
         ),
         ("the hour", "the record rule a.rule reads city", &|b| {
             same_name(b);

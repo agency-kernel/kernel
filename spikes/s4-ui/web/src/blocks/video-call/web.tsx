@@ -9,7 +9,7 @@
 // test: the route is asked only on that click, since each answer with a room records the watch, and the call is
 // watched in the call shell like any other (no devices, no controls: `live.tsx`). A watch lasts its token: asking
 // again is a new watch, recorded again, so it is never renewed by itself.
-import { useEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import type { RecordsApi } from '@s4/runtime';
 import { evalArgs } from '@s4/runtime';
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';
@@ -18,6 +18,7 @@ import { callShell } from './shell.ts';
 import type { BoardApi, CallAnswer } from './board-view.tsx';
 import type { ChatApi } from './chat-view.tsx';
 import type { HandApi } from './controls.tsx';
+import { GuestLinks, guestsApi } from './guests-view.tsx';
 import './styles.css';
 
 export function VideoCall({ node, ctx }: NodeProps) {
@@ -60,6 +61,10 @@ function CallPage({ node, ctx }: NodeProps) {
   const toRate = useRef(false);
   if (held?.key === key) toRate.current = held.room.rating;
   const [rated, setRated] = useState<RateEnd | null>(null);
+  // Row k-call-guests part 3: the organiser's guest links, whatever the join answers (an organiser may hand links out
+  // before the window opens) and in every phase, last on the page so it stays put when the person joins: an address
+  // just made is not lost by joining. The part draws nothing for anyone the list refuses.
+  const guests = useMemoGuests(p, ctx);
   const watchOnly = !!watch && (s.phase === 'in_call' || s.phase === 'after' ? watched.current : room === null && refused);
   const startWatch = (live: LiveRoom) => {
     watched.current = true;
@@ -121,8 +126,16 @@ function CallPage({ node, ctx }: NodeProps) {
           )}
         </div>
       )}
+      {guests && !watchOnly && <GuestLinks ctx={ctx} api={guests} />}
     </section>
   );
+}
+
+/** The guest-link routes, made once per call page: the part asks its list again only when they change. */
+function useMemoGuests(p: any, ctx: RenderCtx) {
+  const key = JSON.stringify([p.guests ?? null, evalArgs(p.guests?.args, ctx.scope)]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  return useMemo(() => guestsApi(p, ctx), [key, ctx.doc]);
 }
 
 /** The join this page's call comes from: the same call page opened again finds its call by it. */

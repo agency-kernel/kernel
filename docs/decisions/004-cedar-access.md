@@ -209,7 +209,8 @@ read a record about that person (`access.readers` of a blueprint, one tenant set
     sets an internal field or one of its checks reads one (a guard, a lock, a record rule, a command's subject
     field or `set`, a relation keyed by it, a dependent's rule reading it through a relation where the write
     changes what that rule reads; a record rule with `on_set` only on a write that names one of its fields, as it
-    runs only then; on a create, what a rule reads counts only where the create gives the field a value, by name, a
+    runs only then, and one with a `when`, which reads visible fields only, on the rows it names alone, judged on the
+    row as written; on a create, what a rule reads counts only where the create gives the field a value, by name, a
     default, a stamp or a parent's copy, as any other is empty on the new row and the caller knows it), right after the record is found visible and before any check reads the stored
     value: the same answer whatever the field holds. Checks that read a related record's internal field
     (`related.<rel>.<field>`) are refused the same way where the caller may see that record but not
