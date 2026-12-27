@@ -793,6 +793,33 @@ export function validateBundle(b: Bundle): ReasonCode[] {
   return out;
 }
 
+/** A value as text with its object keys sorted, so two equal declarations give the same text. */
+function stable(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stable).join(',')}]`;
+  if (v && typeof v === 'object') return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stable((v as any)[k])}`).join(',')}}`;
+  return JSON.stringify(v) ?? 'null';
+}
+
+/** The read a picker, a command input or a source makes: its declared query with its args (none and `{}` alike). */
+function readKey(query: string, args: unknown): string {
+  const a = args && typeof args === 'object' && Object.keys(args).length ? stable(args) : '';
+  return `pick|${query}|${a}`;
+}
+
+/** The read a folded block makes: its declared query with everything else it declares beside it (args, `filter_from`,
+ *  a calendar layer's `choose`, ...), its id and empty entries aside, so only an identical declaration is the same read. */
+function blockReadKey(query: string, x: Record<string, unknown>): string {
+  const empty = (v: unknown) => v === undefined || v === null || (typeof v === 'object' && !Array.isArray(v) && !Object.keys(v as object).length);
+  const rest = Object.fromEntries(Object.entries(x).filter(([k, v]) => k !== 'id' && !empty(v)));
+  return `block|${query}|${stable(rest)}`;
+}
+
+/** The list a one-load block (a chart) reads in its load besides its counts: its category names, by the same declared
+ *  query with no args as a picker over that list. Its series are counts (`/count`), another read than a list. */
+function oneLoadReads(props: any): string[] {
+  return typeof props?.categories?.query === 'string' ? [readKey(props.categories.query, undefined)] : [];
+}
+
 /**
  * A page's query budget (moved out of validateBundle for the tests, G64): page data entries plus every block-level
  * query anywhere in the tree, fallbacks included, each counted where it sits, so the one tab of filter-preset tabs is
@@ -803,14 +830,20 @@ export function validateBundle(b: Bundle): ReasonCode[] {
  * itself reads its sources with the page: they count there, once per query too. The queries of a region folded at
  * first (`collapsible.collapsed`, G27) are lazy as well: they run when the user opens it. A query that several pickers
  * or inputs name (a ref-picker's search, a command's input) counts once too (G-PCC-LAZY-PICKERS): it is one list the
- * reader searches, whichever field asks; two different queries still count two.
+ * reader searches, whichever field asks; two different queries still count two. More generally the lazy budget counts
+ * each distinct declared read once (G-PCL-32): pickers, inputs and drawer sources by query and args; a folded block by
+ * its query and everything it declares beside it, so two folded tables narrowed by different `filter_from` count two;
+ * and a picker over the list a folded chart names its categories from (same declared query, no args) is not counted
+ * again. A comparing tile's previous period and each chart still count on their own; the limit itself is unchanged.
  */
 export function pageQueries(page: any): { page: number; lazy: number } {
   let queryRefs = Object.keys(page.data ?? {}).length;
   let lazyRefs = 0;
-  const lazySources = new Set<string>();
   const pageSources = new Set<string>();
-  const pickerQueries = new Set<string>();
+  // the lazy reads, by query and args (`readKey`): each distinct one counts once; `chartReads` what folded one-load
+  // blocks read already, counted with their block
+  const lazyReads = new Set<string>();
+  const chartReads = new Set<string>();
   const LAZY = new Set(['picker', 'input']);
   // a budget, not access: counted by key (free-key maps skipped)
   const FREE = new Set<string>(REF_FREE_KEYS);
@@ -822,19 +855,22 @@ export function pageQueries(page: any): { page: number; lazy: number } {
     const folded = lazy || (x.type === 'region' && x.collapsible?.collapsed === true);
     // a block that loads as one (ONE_LOAD_BLOCKS, G-PCA2-8) is one query of the budget: a chart sends at most
     // CHART_MAX_SERIES (8) series counts plus one read of its category names, so one chart is up to 9 reads in one load
-    if (x.type === 'block' && typeof x.block === 'string' && ONE_LOAD_BLOCKS.has(x.block)) return void (folded ? lazyRefs++ : queryRefs++);
+    if (x.type === 'block' && typeof x.block === 'string' && ONE_LOAD_BLOCKS.has(x.block)) {
+      if (folded) oneLoadReads(x.props).forEach((k) => chartReads.add(k));
+      return void (folded ? lazyRefs++ : queryRefs++);
+    }
     for (const [k, y] of Object.entries(x)) {
       if (FREE.has(k)) continue;
       // a tile that compares (f-stats-period) reads its count twice: this period and the one before (one more here)
       const before = k === 'query' && typeof y === 'string' && !picker && x.compare === 'previous';
       if (before) folded ? lazyRefs++ : queryRefs++;
-      if (k === 'sources' && y && typeof y === 'object') Object.values<any>(y).forEach((src) => typeof src?.query === 'string' && (inDrawer || folded ? lazySources : pageSources).add(src.query));
-      else if (k === 'query' && typeof y === 'string') picker ? pickerQueries.add(y) : folded ? lazyRefs++ : queryRefs++;
+      if (k === 'sources' && y && typeof y === 'object') Object.values<any>(y).forEach((src) => typeof src?.query === 'string' && (inDrawer || folded ? lazyReads.add(readKey(src.query, src.args)) : pageSources.add(src.query)));
+      else if (k === 'query' && typeof y === 'string') picker ? lazyReads.add(readKey(y, x.args)) : folded ? lazyReads.add(blockReadKey(y, x)) : queryRefs++;
       else countQueries(y, folded || LAZY.has(k), inDrawer, picker || LAZY.has(k));
     }
   };
   countQueries(page.layout, false, false);
-  lazyRefs += lazySources.size + pickerQueries.size;
+  lazyRefs += [...lazyReads].filter((k) => !chartReads.has(k)).length;
   queryRefs += pageSources.size;
   return { page: queryRefs, lazy: lazyRefs };
 }

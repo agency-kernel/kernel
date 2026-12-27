@@ -6,8 +6,8 @@ mutations:
   - id: kresp-lazy-picker-query-once
     rule: kresp-k-lazy-pickers-once-1
     file: spikes/s4-ui/compiler/src/validate.ts
-    search: "picker ? pickerQueries.add(y) : folded ? lazyRefs++ : queryRefs++;"
-    replace: "folded ? lazyRefs++ : queryRefs++;"
+    search: "picker ? lazyReads.add(readKey(y, x.args)) : folded ? lazyReads.add(blockReadKey(y, x)) : queryRefs++;"
+    replace: "picker ? lazyRefs++ : folded ? lazyReads.add(blockReadKey(y, x)) : queryRefs++;"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/lazy-pickers-once.test.ts
     fails_with: "not ok 1 - G-PCC-LAZY-PICKERS: two pickers on one query count once"
@@ -15,8 +15,37 @@ mutations:
   - id: kresp-lazy-picker-queries-counted
     rule: kresp-k-lazy-pickers-once-1
     file: spikes/s4-ui/compiler/src/validate.ts
-    search: "lazyRefs += lazySources.size + pickerQueries.size;"
-    replace: "lazyRefs += lazySources.size;"
+    search: "lazyRefs += [...lazyReads].filter((k) => !chartReads.has(k)).length;"
+    replace: "lazyRefs += 0;"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/lazy-pickers-once.test.ts
     fails_with: "not ok 2 - G-PCC-LAZY-PICKERS: two pickers on two queries count two"
+  # k-lazy-query-once (G-PCL-32): what a folded chart reads is not left out of the count: the school picker of a
+  # folded section counts again over the list its chart already reads.
+  - id: kresp-lq-chart-reads
+    rule: kresp-k-lazy-query-once-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "      if (folded) oneLoadReads(x.props).forEach((k) => chartReads.add(k));"
+    replace: "      if (folded && !folded) oneLoadReads(x.props).forEach((k) => chartReads.add(k));"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/lazy-query-once.test.ts
+    fails_with: "A LIST THE CHART READS COUNTS ONCE"
+  # Folded block queries are keyed by query and args: counted one by one, two equal reads count twice.
+  - id: kresp-lq-same-args-once
+    rule: kresp-k-lazy-query-once-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "  if (v && typeof v === 'object') return `{${Object.keys(v).sort().map("
+    replace: "  if (v && typeof v === 'object') return `{${Object.keys(v).map("
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/lazy-query-once.test.ts
+    fails_with: "SAME QUERY SAME ARGS COUNTS ONCE"
+  # A folded block keyed by its query and args alone: tables narrowed by different filter_from count as one read and
+  # the lazy limit is bypassed (pre-review F1).
+  - id: kresp-lq-block-narrowed
+    rule: kresp-k-lazy-query-once-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "folded ? lazyReads.add(blockReadKey(y, x)) : queryRefs++;"
+    replace: "folded ? lazyReads.add(readKey(y, x.args)) : queryRefs++;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/lazy-query-once.test.ts
+    fails_with: "FILTER_FROM NARROWS THE READ"
