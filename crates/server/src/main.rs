@@ -166,9 +166,12 @@ fn state(
     };
     // A schedule's fan-out filter that does not check against its table stops start-up, not a firing; a
     // measure's too, not a dashboard.
+    // And a module's write check that nobody registered (every role writes through the same kernel).
+    server::register_write_checks(&kernel, clock.clone(), m);
     kernel
         .check_fanout_filters()
         .and_then(|()| kernel.check_metrics())
+        .and_then(|()| kernel.check_write_checks())
         .unwrap_or_else(|e| panic!("kernel: {e}"));
     let auth = auth(&kernel);
     Arc::new(AppState {

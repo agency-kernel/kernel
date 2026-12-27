@@ -38,6 +38,11 @@ commands:
   reactivate: { label: command.option_value.reactivate, from: [archived], to: active, by: [user] }
 relations:
   list: { entity: option_list, on: list_id }
+  same_label: { entity: option_value, on: list_id, to: list_id, many: true, also: { label: label } }
+rules:
+  # Nobody could tell two values with one label apart. A retired one leaves its label free, and
+  # comes back only while it still is.
+  - { require: "record.status == 'archived' || related.same_label.all(v, v.id == record.id || v.status == 'archived')", refused: option_value.label_taken, on_set: [label, status] }
 create:
   fields: [list_id, code, label, labels, sort_order, needs_detail]
 update:
@@ -45,10 +50,13 @@ update:
 read_model:
   labels:
     - { name: list_label, of: list_id, label: field.option_value.list_label }
+  counts:
+    # How many site contacts have it as their function, for who keeps the list.
+    - { name: contact_count, entity: site_contact, by: function_id, label: field.option_value.contact_count }
 list:
   search: [label, code]
   filter: [list_id, list_code, status, code]
-  sort: [sort_order, label, code]
+  sort: [sort_order, label, code, contact_count]
   default_sort: sort_order
 access:
   entity_type: OptionValue

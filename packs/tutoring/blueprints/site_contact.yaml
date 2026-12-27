@@ -14,6 +14,8 @@ fields:
   - { name: name, type: text, label: field.site_contact.name, rules: { min_len: 1, max_len: 120 } }
   # What they do at the site (head teacher, caretaker, secretary).
   - { name: job_title, type: text, nullable: true, label: field.site_contact.job_title, rules: { max_len: 80 } }
+  # ... or their function from the agency's own list (`contact_function`), and then no text beside it.
+  - { name: function_id, type: uuid, nullable: true, label: field.site_contact.function_id, ref: option_value, ref_where: { list_code: contact_function }, source: { live: [active], other: job_title, code: function_code, search: { fields: [label, code], sort: sort_order, labels: labels } } }
   - { name: email, type: text, nullable: true, label: field.site_contact.email, rules: { max_len: 254, format: email } }
   - { name: phone, type: text, nullable: true, label: field.site_contact.phone, rules: { max_len: 40 } }
   # The first person to call (shown first, offered by default).
@@ -23,16 +25,18 @@ fields:
 indexes:
   - { name: site_contacts_unit, columns: [tenant_id, org_unit_id, sort_order] }
 create:
-  fields: [org_unit_id, name, job_title, email, phone, main, sort_order, notes]
+  fields: [org_unit_id, name, job_title, function_id, email, phone, main, sort_order, notes]
 update:
-  fields: [name, job_title, email, phone, main, sort_order, notes]
+  fields: [name, job_title, function_id, email, phone, main, sort_order, notes]
 read_model:
   labels:
     - { name: org_unit_label, of: org_unit_id, label: field.site_contact.org_unit_label }
+    - { name: function_label, of: function_id, label: field.site_contact.function_label }
+    - { name: function_code, of: function_id, field: code, type: text, label: field.site_contact.function_code }
 list:
   search: [name, job_title, email]
-  filter: [org_unit_id, main]
-  sort: [sort_order, name, org_unit_label]
+  filter: [org_unit_id, main, function_id]
+  sort: [sort_order, name, org_unit_label, function_label]
   default_sort: sort_order
 access:
   entity_type: SiteContact

@@ -1,5 +1,7 @@
 //! The tutoring pack's messages about a series, a pair and a session nobody, or only one side, came to (`session_missed_*`), on a real
 //! database: exactly who is told, and the agency's own help address in the text.
+use std::sync::Arc;
+
 use kernel_api::messaging::Message;
 use kernel_api::{ActorId, Cause, Record, RecordId, Records, RequestCtx, TenantId, Value};
 use serde_json::json;
@@ -158,6 +160,19 @@ async fn a_new_pair_learns_who_it_is() {
     let Some(w) = world_on(manifest::tutoring()).await else {
         return;
     };
+    // The matching module judges every new pair (its own tests, at the server); not what this test is about.
+    let unregistered = w.k.check_write_checks().map_err(|e| e.to_string());
+    assert!(
+        unregistered
+            .as_ref()
+            .is_err_and(|e| e.contains("module matching")),
+        "a module's write check nobody registered passes the start check: {unregistered:?}"
+    );
+    w.k.register_write_check(Arc::new(PairsPass));
+    assert!(
+        w.k.check_write_checks().is_ok(),
+        "the start check with the check registered"
+    );
     let a = w.agency().await;
     help(&w, &a, "https://help.example.test").await;
     let (s, guardian) = ends(&w, &a, "done").await;
@@ -327,4 +342,21 @@ async fn a_series_is_announced_once_and_a_split_is_not() {
     }
     drop(open);
     w.db.drop_db().await;
+}
+
+/// The matching module's write check, letting every pair through.
+struct PairsPass;
+
+impl kernel_api::write_check::WriteCheck for PairsPass {
+    fn module(&self) -> &str {
+        "matching"
+    }
+    fn check<'a>(
+        &'a self,
+        _: &'a RequestCtx,
+        _: kernel_api::write_check::Written<'a>,
+        _: &'a dyn kernel_api::write_check::WriteReads,
+    ) -> kernel_api::write_check::CheckFuture<'a, kernel_api::PortResult<()>> {
+        Box::pin(async { Ok(()) })
+    }
 }

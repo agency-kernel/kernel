@@ -1,0 +1,58 @@
+# Mutation checks of area `kmod-match-pair-by-hand` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # A pair made by hand follows the compatibility rules (k-match-compatibility, the matching module's write check).
+  - id: match-pair-by-hand-declared
+    rule: kmod-match-pair-by-hand-1
+    file: packs/tutoring/modules/matching.yaml
+    search: "  write_checks: [engagement]\n"
+    replace: "  write_checks: []\n"
+    run: cargo test -p server --all-features --test matching a_pair_made_by_hand_follows_the_rules
+    fails_with: "an unchecked pair was made"
+    needs: [db]
+
+  - id: match-pair-by-hand-registered
+    rule: kmod-match-pair-by-hand-1
+    file: crates/server/src/lib.rs
+    search: "    register_write_checks(&state.kernel, state.clock.clone(), state.manifest);\n"
+    replace: "    let _ = ();\n"
+    run: cargo test -p server --all-features --test matching a_pair_made_by_hand_follows_the_rules
+    fails_with: "a pair made by hand that breaks the gender rule"
+    needs: [db]
+
+  - id: match-pair-by-hand-only-parties
+    rule: kmod-match-pair-by-hand-2
+    file: crates/mod-matching/src/write_check.rs
+    search: "    if !h.sides.iter().any(|s| changed(&s.outcome)) {"
+    replace: "    if false {"
+    run: cargo test -p mod-matching an_outcome_write_is_judged_on_create_and_on_a_change_of_party
+    fails_with: "a change of another field"
+
+  - id: match-pair-by-hand-change-of-party
+    rule: kmod-match-pair-by-hand-2
+    file: crates/mod-matching/src/write_check.rs
+    search: "write.before.is_none_or(|b| b.get(f) != write.after.get(f))"
+    replace: "write.before.is_none()"
+    run: cargo test -p mod-matching an_outcome_write_is_judged_on_create_and_on_a_change_of_party
+    fails_with: "a change of provider"
+
+
+  # rev8 #194: the write check runs after the kernel's own refusals (the record rules), which tell nothing.
+  - id: match-pair-by-hand-after-record-rules
+    rule: kmod-match-pair-by-hand-3
+    file: crates/kernel/src/integrity.rs
+    search: "        self.check_record_rules(s, ctx, t, None, &rec, None).await?;\n        // The modules' write checks, on the row as stored (kernel `write_checks`), last: the kernel's own refusals,\n        // which tell nothing of a row out of the writer's sight, answer before a module's rules do.\n        self.check_writes(s, ctx, t, None, &rec).await?;\n"
+    replace: "        self.check_writes(s, ctx, t, None, &rec).await?;\n        self.check_record_rules(s, ctx, t, None, &rec, None).await?;\n"
+    run: cargo test -p server --all-features --test matching a_hidden_provider_by_hand_tells_nothing
+    fails_with: "a hidden tutor.s gender shows in the answer"
+    needs: [db]
+
+  # rev8 #194 point 2: a role that registers no check stops at start, not at each write.
+  - id: match-pair-by-hand-start-check
+    rule: kmod-match-pair-by-hand-4
+    file: crates/kernel/src/write_checks.rs
+    search: ".filter(|m| self.write_check(m).is_none())"
+    replace: ".filter(|_| false)"
+    run: cargo test -p kernel --all-features --lib tests::session_messages::a_new_pair_learns_who_it_is
+    fails_with: "a module's write check nobody registered passes the start check"
+    needs: [db]

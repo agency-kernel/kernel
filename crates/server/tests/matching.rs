@@ -2544,3 +2544,175 @@ async fn pupils_for_a_providers_slot_follow_the_rules() {
         "an `of` that is not a uuid: {j}"
     );
 }
+
+/// k-match-compatibility, a pair made by hand (#172 b): an engagement written on the records edge follows the
+/// same rules as a proposal, with the same refusal that names nobody. A pair already stored is not judged again
+/// until a party changes (here the parties are not updatable; the change rule is a unit test of the module): it
+/// stays readable and editable.
+#[tokio::test]
+async fn a_pair_made_by_hand_follows_the_rules() {
+    let Some(w) = world().await else { return };
+    let (male, female) = (
+        w.provider(w.site_a, 3, 3, 840, 1080).await,
+        w.provider(w.site_a, 3, 3, 840, 1080).await,
+    );
+    let girl = w.id["child"];
+    let n = J::Null;
+    for (actor, kind, gender) in [
+        (male, "tutor", "male"),
+        (female, "tutor", "female"),
+        (girl, "learner", "female"),
+    ] {
+        w.person(false, actor, kind, json!(gender), n.clone(), n.clone())
+            .await;
+    }
+    let pair = |provider: Uuid| {
+        json!({ "site_id": w.site_a, "title": "Maths", "service_type_id": w.st, "delivery_mode": "in_person",
+                "provider_id": provider, "beneficiary_id": girl, "starts_on": "2026-10-07" })
+    };
+    let refused = |st: StatusCode, j: &J, what: &str| {
+        assert_eq!(
+            (st, &j["code"], &j["params"]),
+            (
+                StatusCode::CONFLICT,
+                &json!("matching.incompatible"),
+                &json!({})
+            ),
+            "{what}: {j}"
+        );
+        assert!(
+            !j.to_string().contains("gender"),
+            "the refusal names the rule: {j}"
+        );
+    };
+    let before = w.db.count(w.tenant, "engagements").await;
+    let (st, j) = w
+        .call(
+            "POST",
+            "/v1/records/engagement",
+            "manager",
+            Some(pair(male)),
+        )
+        .await;
+    assert_ne!(st, StatusCode::CREATED, "an unchecked pair was made: {j}");
+    refused(st, &j, "a pair made by hand that breaks the gender rule");
+    assert_eq!(
+        w.db.count(w.tenant, "engagements").await,
+        before,
+        "a refused pair was kept"
+    );
+    let fits = w.create("manager", "engagement", pair(female)).await;
+
+    let patch = async |id: &str, fields: J| {
+        let path = format!("/v1/records/engagement/{id}");
+        let mut body = fields;
+        body["version"] = w.get("manager", "engagement", id).await["version"].clone();
+        w.call("PATCH", &path, "manager", Some(body)).await
+    };
+    assert_eq!(
+        w.get("manager", "engagement", &fits).await["id"],
+        json!(fits)
+    );
+
+    // Made while the rule was off: kept, readable and editable once it is on, until a party changes.
+    let admin = Uuid::new_v4();
+    w.db.bootstrap_member(w.tenant, ActorId(admin), w.net, "coordinator", &[w.net])
+        .await;
+    let set = async |on: bool| {
+        let ctx = RequestCtx::user(w.tenant, ActorId(admin));
+        w.s.kernel
+            .set_tenant_setting(&ctx, "matching.rule.gender", json!(on))
+            .await
+            .unwrap();
+    };
+    set(false).await;
+    let old = w.create("manager", "engagement", pair(male)).await;
+    set(true).await;
+    assert_eq!(w.get("manager", "engagement", &old).await["id"], json!(old));
+    let (st, j) = patch(&old, json!({ "title": "Maths, Tuesdays" })).await;
+    assert_eq!(st, StatusCode::OK, "an existing pair's other fields: {j}");
+}
+
+/// A pair made by hand with a provider the writer does not see (another site's) gets one answer whatever that
+/// person's gender, a tutor or a pupil: the rules judge them as unknown, and the kernel's own refusals answer first.
+/// Judged as the matching principal before the record rules, a man answered 409 and a woman 403; a boy 409 and a
+/// girl 422.
+#[tokio::test]
+async fn a_hidden_provider_by_hand_tells_nothing() {
+    let Some(w) = world().await else { return };
+    let n = J::Null;
+    let girl = w.id["child"];
+    w.person(
+        false,
+        girl,
+        "learner",
+        json!("female"),
+        n.clone(),
+        n.clone(),
+    )
+    .await;
+    let pair = |provider: Uuid| {
+        json!({ "site_id": w.site_a, "title": "Maths", "service_type_id": w.st, "delivery_mode": "in_person",
+                "provider_id": provider, "beneficiary_id": girl, "starts_on": "2026-10-07" })
+    };
+    for kind in ["tutor", "learner"] {
+        let mut out = vec![];
+        for gender in ["male", "female"] {
+            let hidden = w.provider(w.site_b, 3, 3, 840, 1080).await;
+            let body = json!({ "site_id": w.site_b, "first_name": "Hidden", "last_name": "Person", "kind": kind,
+                               "gender": gender });
+            let id = w.create("manager", "individual", body).await;
+            w.db.exec(&format!(
+                "UPDATE individuals SET actor_id = '{hidden}' WHERE tenant_id = '{}' AND id = '{id}'",
+                w.tenant.0
+            ))
+            .await;
+            let (st, _) = w
+                .call(
+                    "GET",
+                    &format!("/v1/records/individual/{id}"),
+                    "coord_a",
+                    None,
+                )
+                .await;
+            assert_eq!(
+                st,
+                StatusCode::NOT_FOUND,
+                "coord_a does not see the {gender} {kind}"
+            );
+            let (st, j) = w
+                .call(
+                    "POST",
+                    "/v1/records/engagement",
+                    "coord_a",
+                    Some(pair(hidden)),
+                )
+                .await;
+            out.push((st, j["code"].clone()));
+        }
+        assert_eq!(
+            out[0], out[1],
+            "a hidden {kind}'s gender shows in the answer"
+        );
+        assert_ne!(
+            out[0].1,
+            json!("matching.incompatible"),
+            "a hidden {kind} judged as seen: {out:?}"
+        );
+    }
+    // A boy the writer sees, sent as the provider: the kernel's own refusal answers before the rules do.
+    let boy = Uuid::new_v4();
+    w.person(false, boy, "learner", json!("male"), n.clone(), n.clone())
+        .await;
+    let (st, j) = w
+        .call("POST", "/v1/records/engagement", "coord_a", Some(pair(boy)))
+        .await;
+    assert_eq!(
+        (st, j["code"].clone()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!("engagement.provider_not_eligible")
+        ),
+        "the write check answered before the record rules: {j}"
+    );
+}

@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0118_family_codes_tries.sql
+-- Newest migration when written: 0119_school_lists.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -1718,7 +1718,7 @@ CREATE TABLE IF NOT EXISTS site_profiles (
   target_volunteers int8 CHECK (target_volunteers BETWEEN 0 AND 1000),
   target_pupils int8 CHECK (target_pupils BETWEEN 0 AND 1000),
   target_service_volunteers int8 CHECK (target_service_volunteers BETWEEN 0 AND 1000),
-  backdating_days int8 CHECK (backdating_days BETWEEN 0 AND 60),
+  backdating_days int8 CHECK (backdating_days BETWEEN 0 AND 365),
   renewal_next_year boolean,
   homework_scheme boolean,
   boarding boolean,
@@ -1726,11 +1726,18 @@ CREATE TABLE IF NOT EXISTS site_profiles (
   relationship_quality text CHECK (relationship_quality IN ('good', 'average', 'difficult')),
   relationship_id uuid,
   social_index numeric(18,1) CHECK (social_index BETWEEN 0 AND 300),
+  priority_network_id uuid,
+  sector_id uuid,
+  calendar_type text CHECK (calendar_type IN ('none', 'weekly', 'ab')),
   priority_neighbourhood boolean,
   status text NOT NULL DEFAULT 'active',
   org_unit_label text,
   relationship_label text,
   relationship_code text,
+  priority_network_label text,
+  priority_network_code text,
+  sector_label text,
+  sector_code text,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT site_profiles_status_values CHECK (status IN ('active', 'suspended', 'closed')),
@@ -1747,12 +1754,15 @@ CREATE TABLE IF NOT EXISTS site_contacts (
   org_unit_id uuid NOT NULL,
   name text NOT NULL,
   job_title text,
+  function_id uuid,
   email text,
   phone text,
   main boolean NOT NULL DEFAULT false,
   sort_order int8 NOT NULL DEFAULT 0 CHECK (sort_order BETWEEN 0 AND 100000),
   notes text,
   org_unit_label text,
+  function_label text,
+  function_code text,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id, id)

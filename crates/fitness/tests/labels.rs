@@ -21,8 +21,10 @@ fn a_compared_label_is_found() {
     let path = "packs/tutoring/blueprints/option_value.yaml";
     let text = src.files.iter().find(|(p, _)| *p == path).unwrap().1;
     let with = |rule: &str| {
-        let t =
-            format!("{text}rules:\n  - {{ require: \"{rule}\", refused: ref_item.link_kind }}\n");
+        let line =
+            format!("\nrules:\n  - {{ require: \"{rule}\", refused: ref_item.link_kind }}\n");
+        let t = text.replacen("\nrules:\n", &line, 1);
+        assert_ne!(t, text, "the rule is added");
         let files = src
             .files
             .iter()
