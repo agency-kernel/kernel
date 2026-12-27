@@ -24,6 +24,7 @@ use kernel::training::Enrolment;
 use kernel::{Dispatcher, Kernel, Stop};
 use kernel_api::{PortError, TenantId};
 use mod_occurrences::idle::QuietPairs;
+use mod_reports::moments::{Look, Moments};
 
 use crate::{AppRunner, AppState};
 
@@ -152,6 +153,9 @@ pub struct Jobs {
     quiet: QuietPairs<Arc<Kernel>, Arc<Kernel>>,
     /// When the quiet pairs were last looked for.
     swept: Mutex<Option<Instant>>,
+    moments: Moments<Arc<Kernel>, Arc<Kernel>>,
+    /// When the assessments due were last opened: everyone's, then those of who had just changed.
+    assessed: Mutex<(Option<Instant>, Option<Instant>)>,
 }
 
 /// How often a worker purges the client diagnostics past their retention.
@@ -159,6 +163,10 @@ const PURGE_EVERY: Duration = Duration::from_secs(3600);
 
 /// How often a worker pauses the pairs with no session for a while, and resumes those that have one again: they are counted in days.
 const SWEEP_EVERY: Duration = Duration::from_secs(24 * 3600);
+/// How often a worker opens the assessments due, and those of the people changed in the last `CHANGED_WITHIN` minutes.
+const MOMENTS_EVERY: Duration = Duration::from_secs(3600);
+const CHANGED_EVERY: Duration = Duration::from_secs(60);
+const CHANGED_WITHIN: i64 = 10;
 
 /// Is a purge due at `now`, the last one at `last` (none yet: due)?
 fn purge_due(last: Option<Instant>, now: Instant) -> bool {
@@ -184,6 +192,8 @@ impl Jobs {
             purged: Mutex::default(),
             quiet: s.quiet_pairs(),
             swept: Mutex::default(),
+            moments: s.moments(),
+            assessed: Mutex::default(),
         })
     }
 }
@@ -237,6 +247,53 @@ impl Jobs {
         pairs.extend(failures("quiet pairs", out));
         pairs
     }
+
+    /// Opens the assessments due today, one tenant at a time: everyone's each hour, so no day passes without a look at
+    /// it, and between two of these, each minute, the first one of who was just changed.
+    async fn open_moments(&self, now: Instant) -> Vec<String> {
+        let clock = || self.assessed.lock().expect("moments clock");
+        let last = *clock();
+        let Some(look) = look_now(last, now) else {
+            return vec![];
+        };
+        let tenants = match self.kernel.tenant_ids().await {
+            Ok(t) => t,
+            Err(e) => return vec![format!("moments: {}", PortError::from(e).reason())],
+        };
+        *clock() = looked(last, look, now);
+        let (mut out, mut people) = (vec![], vec![]);
+        for t in tenants {
+            if self.stop.requested() {
+                break;
+            }
+            let opened = self.moments.open(&crate::moments_ctx(t), look).await;
+            for (id, why) in opened.iter().flat_map(|o| &o.failed) {
+                people.push(format!("moments {t}: person {id}: {why}"));
+            }
+            out.push((t, opened));
+        }
+        people.extend(failures("moments", out));
+        people
+    }
+}
+
+/// Whose assessments to look at `now`: everyone's was last looked at at `all`, those of who had just changed at `changed`.
+fn look_now((all, changed): (Option<Instant>, Option<Instant>), now: Instant) -> Option<Look> {
+    let due = |last: Option<Instant>, every| last.is_none_or(|t| now.duration_since(t) >= every);
+    if due(all, MOMENTS_EVERY) {
+        Some(Look::All)
+    } else {
+        due(changed, CHANGED_EVERY).then_some(Look::Changed(CHANGED_WITHIN))
+    }
+}
+
+/// The two clocks after `look`: one at who changed does not put off the next one at everyone.
+fn looked(
+    (all, _): (Option<Instant>, Option<Instant>),
+    look: Look,
+    now: Instant,
+) -> (Option<Instant>, Option<Instant>) {
+    (if look == Look::All { Some(now) } else { all }, Some(now))
 }
 
 fn failures<T>(what: &str, r: Vec<(TenantId, Result<T, PortError>)>) -> Vec<String> {
@@ -253,6 +310,7 @@ impl Rounds for Jobs {
         out.extend(failures("training", self.training.run_all().await));
         out.extend(self.purge_diagnostics(Instant::now()).await);
         out.extend(self.sweep_quiet_pairs(Instant::now()).await);
+        out.extend(self.open_moments(Instant::now()).await);
         out
     }
 
@@ -289,6 +347,37 @@ mod tests {
     use std::time::Instant;
 
     use super::*;
+
+    /// Everyone's assessments each hour, those of who had just changed each minute in between.
+    #[test]
+    fn everyone_is_looked_at_each_hour_and_who_changed_each_minute() {
+        let t = Instant::now();
+        let at = |s: u64| Some(t + Duration::from_secs(s));
+        let look = |last, s| look_now(last, t + Duration::from_secs(s));
+        assert_eq!(look((None, None), 0), Some(Look::All));
+        assert_eq!(look((at(0), at(0)), 59), None);
+        assert_eq!(
+            look((at(0), at(0)), 60),
+            Some(Look::Changed(10)),
+            "WHO CHANGED WAITS"
+        );
+        assert_eq!(look((at(0), at(3540)), 3599), None);
+        assert_eq!(
+            look((at(0), at(3590)), 3600),
+            Some(Look::All),
+            "EVERYONE WAITS"
+        );
+        let (mut clocks, mut seen) = ((None, None), vec![]);
+        for minute in 0..=60 {
+            let now = t + Duration::from_secs(60 * minute);
+            let l = look_now(clocks, now).unwrap();
+            clocks = looked(clocks, l, now);
+            if l == Look::All {
+                seen.push(minute);
+            }
+        }
+        assert_eq!(seen, [0, 60], "WHO CHANGED PUTS EVERYONE OFF");
+    }
 
     /// A round that takes `takes` (forever if `None`) and records what happened, in order.
     struct Fake {

@@ -6,8 +6,8 @@ id: reporting
 version: 1.0.0
 label: module.reporting
 provides:
-  entities: [report_section, report_score, session_feedback]
-  commands: [report_section.hand_in, report_section.observe, report_section.approve, report_section.send_back, report_section.reopen, report_section.reopen_for_roster, session_feedback.complete, session_feedback.correct, report_section.discard]
+  entities: [report_section, report_score, session_feedback, volunteer_assessment]
+  commands: [report_section.hand_in, report_section.observe, report_section.approve, report_section.send_back, report_section.reopen, report_section.reopen_for_roster, session_feedback.complete, session_feedback.correct, report_section.discard, volunteer_assessment.fill_in, volunteer_assessment.hand_in, volunteer_assessment.approve, volunteer_assessment.send_back, volunteer_assessment.discard, volunteer_assessment.reinstate]
   routes:
     - { method: POST, path: "/v1/reports/{id}/sections" }
     - { method: GET, path: "/v1/report-digest" }
@@ -25,6 +25,20 @@ provides:
     - report.digest_read_max
     - report.period_batch_max
     - feedback.form
+    - volunteer_assessment.moments
+    - volunteer_assessment.roles
+    - volunteer_assessment.start_timing
+    - volunteer_assessment.start_on
+    - volunteer_assessment.start_after_days
+    - volunteer_assessment.middle_timing
+    - volunteer_assessment.middle_on
+    - volunteer_assessment.end_timing
+    - volunteer_assessment.end_on
+    - volunteer_assessment.end_before_days
+    - volunteer_assessment.filled_by
+    - volunteer_assessment.required_at_start
+    - volunteer_assessment.required_midway
+    - volunteer_assessment.required_at_end
   reasons:
     - report_section.incomplete
     - report_section.own_section
@@ -44,6 +58,10 @@ provides:
     - session_feedback.not_offered
     - session_feedback.not_on_form
     - session_feedback.message_too_long
+    - volunteer_assessment.own
+    - volunteer_assessment.no_mark
+    - volunteer_assessment.days
+    - volunteer_assessment.person_not_eligible
 needs:
   modules:
     scheduling: "^1.0"
@@ -55,3 +73,5 @@ needs:
 bindings:
   handover: { entity: report_section, command: hand_in }
   clearance: { entity: report_section, command: approve }
+  # The assessments opened by themselves are the entity handed in with this command.
+  grid: { entity: volunteer_assessment, command: hand_in }

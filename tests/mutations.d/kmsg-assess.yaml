@@ -1,0 +1,548 @@
+# Mutation checks of area `kmsg-assess` (format and rules: tests/mutations.d/README.md): assessments of the people who
+# serve a commitment, opened by themselves (k-assessments-auto).
+format: mutations/1
+mutations:
+  # Only at their site of today: a move opens it again.
+  - id: kmsg-assess-site
+    rule: kmsg-assess-1
+    file: crates/mod-reports/src/moments.rs
+    search: "                .filter(f::PERSON, Op::Eq, Value::Uuid(d.user))\n"
+    replace: "                .filter(f::PERSON, Op::Eq, Value::Uuid(d.user))\n                .filter(f::SITE, Op::Eq, Value::Uuid(d.site))\n"
+    run: cargo test -p server --all-features --test volunteer_assessments each_moment_of_a_commitment_opens_once
+    fails_with: "ANOTHER SITE OPENED IT AGAIN"
+    needs: [db]
+
+  # A moment the agency does not list opens.
+  - id: kmsg-assess-listed
+    rule: kmsg-assess-2
+    file: crates/mod-reports/src/moments.rs
+    search: "if !wanted.contains(m.as_str()) {"
+    replace: "if wanted.is_empty() && !wanted.contains(m.as_str()) {"
+    run: cargo test -p server --all-features --test volunteer_assessments nobody_else_gets_one
+    fails_with: "A MOMENT NOT LISTED"
+    needs: [db]
+
+  # Any volunteer role is assessed.
+  - id: kmsg-assess-role
+    rule: kmsg-assess-2
+    file: crates/mod-reports/src/moments.rs
+    search: "r.as_str().is_some_and(|r| who.contains(r))"
+    replace: "r.as_str().is_some_and(|r| !who.is_empty() && !r.is_empty())"
+    run: cargo test -p server --all-features --test volunteer_assessments nobody_else_gets_one
+    fails_with: "OPENED FOR: another role"
+    needs: [db]
+
+  # A suspended person gets one.
+  - id: kmsg-assess-present
+    rule: kmsg-assess-2
+    file: crates/mod-reports/src/moments.rs
+    search: "            .filter(f::STATUS, Op::Eq, Value::Text(PRESENT.into()))\n"
+    replace: "        // removed\n"
+    run: cargo test -p server --all-features --test volunteer_assessments nobody_else_gets_one
+    fails_with: "OPENED FOR: suspended"
+    needs: [db]
+
+  # Opened before the start's days.
+  - id: kmsg-assess-before
+    rule: kmsg-assess-2
+    file: crates/mod-reports/src/moments.rs
+    search: "Moment::Start => first + Duration::days(self.after),"
+    replace: "Moment::Start => first + Duration::days(self.after.min(0)),"
+    run: cargo test -p server --all-features --test volunteer_assessments each_moment_of_a_commitment_opens_once
+    fails_with: "before the days set"
+    needs: [db]
+
+  # The last days stay out.
+  - id: kmsg-assess-last-day
+    rule: kmsg-assess-2
+    file: crates/mod-reports/src/moments.rs
+    search: "rfind(|m| today >= from(*m))"
+    replace: "rfind(|m| today > from(*m))"
+    run: cargo test -p mod-reports --lib each_moment_has_its_days
+    fails_with: "2026-09-15"
+
+  # The day is the server's, not the agency's.
+  - id: kmsg-assess-zone
+    rule: kmsg-assess-3
+    file: crates/mod-reports/src/moments.rs
+    search: "let today = time::local_date(now, zone);"
+    replace: "let _ = zone;\n        let today = now.date_naive();"
+    run: cargo test -p server --all-features --test volunteer_assessments the_day_and_the_delays_are_the_agencys
+    fails_with: "the 4th there"
+    needs: [db]
+
+  # One read of people only.
+  - id: kmsg-assess-page
+    rule: kmsg-assess-3
+    file: crates/mod-reports/src/moments.rs
+    search: "            if rows.is_empty() {\n                return Ok(out);\n            }\n            out.extend(rows);"
+    replace: "            let done = rows.is_empty() || !out.is_empty();\n            if done {\n                return Ok(out);\n            }\n            out.extend(rows);"
+    run: cargo test -p server --all-features --test volunteer_assessments the_worker_opens_them_all_and_says_what_failed
+    fails_with: "SOME WERE LEFT OUT"
+    needs: [db]
+
+  # What another run opened is a failure.
+  - id: kmsg-assess-duplicate
+    rule: kmsg-assess-1
+    file: crates/mod-reports/src/moments.rs
+    search: "Err(PortError::Refused(r)) if r.code == \"record.duplicate\" => Ok(false),"
+    replace: "Err(PortError::Refused(r)) if r.code == \"none\" => Ok(false),"
+    run: cargo test -p server --all-features --test volunteer_assessments two_runs_at_once_open_one
+    fails_with: "A SECOND RUN FAILS"
+    needs: [db]
+
+  # The worker never opens any.
+  - id: kmsg-assess-worker
+    rule: kmsg-assess-3
+    file: crates/server/src/worker.rs
+    search: "        out.extend(self.open_moments(Instant::now()).await);\n"
+    replace: "        // removed\n"
+    run: cargo test -p server --all-features --test volunteer_assessments the_worker_opens_them_all_and_says_what_failed
+    fails_with: "THE WORKER OPENED NONE"
+    needs: [db]
+
+  # The worker looks at every round.
+  - id: kmsg-assess-daily
+    rule: kmsg-assess-3
+    file: crates/server/src/worker.rs
+    search: "*clock() = looked(last, look, now);"
+    replace: "let _ = looked(last, look, now);"
+    run: cargo test -p server --all-features --test volunteer_assessments the_worker_opens_them_all_and_says_what_failed
+    fails_with: "the worker looks at every round"
+    needs: [db]
+
+  # Validated by the person themselves.
+  - id: kmsg-assess-own-approve
+    rule: kmsg-assess-4
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "\"record.person_id != actor\", refused: volunteer_assessment.own }  # four eyes: approve"
+    replace: "\"true\", refused: volunteer_assessment.own }  # four eyes: approve"
+    run: cargo test -p server --all-features --test volunteer_assessments the_person_fills_it_in
+    fails_with: "VALIDATED THEIR OWN"
+    needs: [db]
+
+  # Returned by the person themselves.
+  - id: kmsg-assess-own-send-back
+    rule: kmsg-assess-4
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "\"record.person_id != actor\", refused: volunteer_assessment.own }  # four eyes: send_back"
+    replace: "\"true\", refused: volunteer_assessment.own }  # four eyes: send_back"
+    run: cargo test -p server --all-features --test volunteer_assessments staff_decide_and_nobody_their_own
+    fails_with: "THE PERSON RAN send_back"
+    needs: [db]
+
+  # Deleted by the person themselves.
+  - id: kmsg-assess-own-discard
+    rule: kmsg-assess-4
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "\"record.person_id != actor\", refused: volunteer_assessment.own }  # four eyes: discard"
+    replace: "\"true\", refused: volunteer_assessment.own }  # four eyes: discard"
+    run: cargo test -p server --all-features --test volunteer_assessments staff_decide_and_nobody_their_own
+    fails_with: "THE PERSON RAN discard"
+    needs: [db]
+
+  # The person still finds a deleted one, and takes it back.
+  - id: kmsg-assess-deleted
+    rule: kmsg-assess-4
+    file: packs/tutoring/access/policies.d/volunteer_assessment.cedar
+    search: "when { resource.status == \"deleted\" && resource.person == principal };"
+    replace: "when { resource.status == \"none\" && resource.person == principal };"
+    run: cargo test -p server --all-features --test volunteer_assessments staff_decide_and_nobody_their_own
+    fails_with: "after discard"
+    needs: [db]
+
+  # A volunteer reads their colleagues'.
+  - id: kmsg-assess-own-only
+    rule: kmsg-assess-4
+    file: packs/tutoring/access/policies.d/volunteer_assessment.cedar
+    search: "when { resource.tenant == principal.tenant && resource.person == principal };"
+    replace: "when { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test volunteer_assessments the_person_fills_it_in_and_a_coordinator_where_allowed
+    fails_with: "vol2 READ IT"
+    needs: [db]
+
+  # A coordinator reads other sites'.
+  - id: kmsg-assess-scope
+    rule: kmsg-assess-4
+    file: packs/tutoring/access/policies.d/volunteer_assessment.cedar
+    search: "action in [Action::\"view\", Action::\"create\"], resource is VolunteerAssessment)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope };"
+    replace: "action in [Action::\"view\", Action::\"create\"], resource is VolunteerAssessment)\nwhen { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test volunteer_assessments the_person_fills_it_in_and_a_coordinator_where_allowed
+    fails_with: "coord_b READ IT"
+    needs: [db]
+
+  # Opened for a pupil.
+  - id: kmsg-assess-eligible
+    rule: kmsg-assess-4
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "\"related.person_site_tutor.size() > 0\", refused: volunteer_assessment.person_not_eligible"
+    replace: "\"true\", refused: volunteer_assessment.person_not_eligible"
+    run: cargo test -p server --all-features --test volunteer_assessments the_person_fills_it_in_and_a_coordinator_where_allowed
+    fails_with: "FOR A PUPIL"
+    needs: [db]
+
+  # The system timer reads them.
+  - id: kmsg-assess-timer
+    rule: kmsg-assess-4
+    file: packs/tutoring/access/policies.d/volunteer_assessment.cedar
+    search: "forbid (principal in Role::\"system_timer\", action, resource is VolunteerAssessment);"
+    replace: "forbid (principal in Role::\"system_timer\", action == Action::\"create\", resource is VolunteerAssessment);"
+    run: cargo test -p server --all-features --test volunteer_assessments the_run_only_opens
+    fails_with: "THE TIMER READ ONE"
+    needs: [db]
+
+  # The start form asks what every form asks.
+  - id: kmsg-assess-form-start
+    rule: kmsg-assess-5
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "fields_key: volunteer_assessment.required_at_start }"
+    replace: "fields_key: volunteer_assessment.required_midway }"
+    run: cargo test -p server --all-features --test volunteer_assessments the_person_fills_it_in_and_a_coordinator_where_allowed
+    fails_with: "start asks for"
+    needs: [db]
+
+  # The middle form asks what every form asks.
+  - id: kmsg-assess-form-middle
+    rule: kmsg-assess-5
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "fields_key: volunteer_assessment.required_midway }"
+    replace: "fields_key: volunteer_assessment.required_at_end }"
+    run: cargo test -p server --all-features --test volunteer_assessments the_person_fills_it_in_and_a_coordinator_where_allowed
+    fails_with: "middle asks for"
+    needs: [db]
+
+  # The end form asks what every form asks.
+  - id: kmsg-assess-form-end
+    rule: kmsg-assess-5
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "fields_key: volunteer_assessment.required_at_end }"
+    replace: "fields_key: volunteer_assessment.required_midway }"
+    run: cargo test -p server --all-features --test volunteer_assessments the_person_fills_it_in_and_a_coordinator_where_allowed
+    fails_with: "end asks for"
+    needs: [db]
+
+  # A day of the year is read as any day after it.
+  - id: kmsg-assess-fixed
+    rule: kmsg-assess-6
+    file: crates/mod-reports/src/moments.rs
+    search: "When::Day(d) => (*d == day).then_some(*m),"
+    replace: "When::Day(d) => (*d <= day).then_some(*m),"
+    run: cargo test -p server --all-features --test volunteer_assessments each_agency_times_its_own
+    fails_with: "HERE ON 2026-09-07"
+    needs: [db]
+
+  # The agency's timing is not read.
+  - id: kmsg-assess-own-timing
+    rule: kmsg-assess-6
+    file: crates/mod-reports/src/moments.rs
+    search: "t if t == FIXED => When::Day("
+    replace: "t if t == FIXED && m != Moment::Start => When::Day("
+    run: cargo test -p server --all-features --test volunteer_assessments each_agency_times_its_own
+    fails_with: "THERE ON 2026-09-07"
+    needs: [db]
+
+  # A moment by the commitment stays due beside the next one.
+  - id: kmsg-assess-half
+    rule: kmsg-assess-6
+    file: crates/mod-reports/src/moments.rs
+    search: "When::Commitment => latest.filter(|l| l == m),"
+    replace: "When::Commitment => latest.and(Some(*m)),"
+    run: cargo test -p server --all-features --test volunteer_assessments nobody_else_gets_one
+    fails_with: "ONE THAT IS PAST"
+    needs: [db]
+
+  # The 29th of February is taken for a day of every year.
+  - id: kmsg-assess-leap
+    rule: kmsg-assess-6
+    file: crates/manifest/src/validate.rs
+    search: "|02-(0[1-9]|1[0-9]|2[0-8]))$\","
+    replace: "|02-(0[1-9]|1[0-9]|2[0-9]))$\","
+    run: cargo test -p server --all-features --test volunteer_assessments each_agency_times_its_own
+    fails_with: "NO DAY OF THE YEAR"
+    needs: [db]
+
+  # Another commitment of the same school year has its own.
+  - id: kmsg-assess-year
+    rule: kmsg-assess-7
+    file: crates/mod-reports/src/moments.rs
+    search: "let mut had = vec![year];"
+    replace: "let mut had = if d.once { vec![year] } else { vec![] };"
+    run: cargo test -p server --all-features --test volunteer_assessments one_of_a_kind_for_a_school_year
+    fails_with: "TWO IN A SCHOOL YEAR"
+    needs: [db]
+
+  # A commitment over two school years has two first ones.
+  - id: kmsg-assess-once
+    rule: kmsg-assess-7
+    file: crates/mod-reports/src/moments.rs
+    search: "            had.extend([begun, same_end]);"
+    replace: "            had.truncate(1);"
+    run: cargo test -p server --all-features --test volunteer_assessments one_of_a_kind_for_a_school_year
+    fails_with: "A SECOND FIRST ONE"
+    needs: [db]
+
+  # A school year put away counts.
+  - id: kmsg-assess-between
+    rule: kmsg-assess-7
+    file: crates/mod-reports/src/moments.rs
+    search: "if read::text(&y, f::STATUS)? == PUT_AWAY {"
+    replace: "if read::text(&y, f::STATUS)?.is_empty() {"
+    run: cargo test -p server --all-features --test volunteer_assessments one_of_a_kind_for_a_school_year
+    fails_with: "BETWEEN TWO YEARS"
+    needs: [db]
+
+  # A look at who changed looks at everyone.
+  - id: kmsg-assess-changed
+    rule: kmsg-assess-8
+    file: crates/mod-reports/src/moments.rs
+    search: "serving = serving.filter(f::CHANGED, Op::Ge, Value::Time(since));"
+    replace: "serving = serving.filter(f::CHANGED, Op::Ge, Value::Time(since - Duration::days(1)));"
+    run: cargo test -p server --all-features --test volunteer_assessments a_commitment_just_entered
+    fails_with: "WHO DID NOT CHANGE"
+    needs: [db]
+
+  # A change opens every moment.
+  - id: kmsg-assess-changed-first
+    rule: kmsg-assess-8
+    file: crates/mod-reports/src/moments.rs
+    search: "if look != Look::All && moment != Moment::Start {"
+    replace: "if look != Look::All && plan.moments.is_empty() {"
+    run: cargo test -p server --all-features --test volunteer_assessments a_commitment_just_entered
+    fails_with: "A CHANGE OPENED ANOTHER ONE"
+    needs: [db]
+
+  # Who changed waits for the hour.
+  - id: kmsg-assess-minute
+    rule: kmsg-assess-8
+    file: crates/server/src/worker.rs
+    search: "due(changed, CHANGED_EVERY).then_some"
+    replace: "due(changed, MOMENTS_EVERY).then_some"
+    run: cargo test -p server --lib everyone_is_looked_at_each_hour
+    fails_with: "WHO CHANGED WAITS"
+
+  # Everyone is looked at once a day.
+  - id: kmsg-assess-hour
+    rule: kmsg-assess-8
+    file: crates/server/src/worker.rs
+    search: "if due(all, MOMENTS_EVERY) {"
+    replace: "if due(all, SWEEP_EVERY) {"
+    run: cargo test -p server --lib everyone_is_looked_at_each_hour
+    fails_with: "EVERYONE WAITS"
+
+  # Staff write for the person without the agency's yes.
+  - id: kmsg-assess-writer
+    rule: kmsg-assess-5
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "    to: to_enter\n    by: [user]\n    roles_key: volunteer_assessment.filled_by\n"
+    replace: "    to: to_enter\n    by: [user]\n"
+    run: cargo test -p server --all-features --test volunteer_assessments the_person_fills_it_in
+    fails_with: "WROTE FOR THEM"
+    needs: [db]
+
+  # Staff submit for the person without the agency's yes.
+  - id: kmsg-assess-submitter
+    rule: kmsg-assess-5
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "    to: submitted\n    by: [user]\n    roles_key: volunteer_assessment.filled_by\n"
+    replace: "    to: submitted\n    by: [user]\n"
+    run: cargo test -p server --all-features --test volunteer_assessments the_person_fills_it_in
+    fails_with: "SUBMITTED FOR THEM"
+    needs: [db]
+
+  # Submitted without a mark.
+  - id: kmsg-assess-mark
+    rule: kmsg-assess-5
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "record.prepares_next != null\", refused: volunteer_assessment.no_mark"
+    replace: "record.prepares_next != null || true\", refused: volunteer_assessment.no_mark"
+    run: cargo test -p server --all-features --test volunteer_assessments the_person_fills_it_in
+    fails_with: "NO MARK"
+    needs: [db]
+
+  # A coordinator decides on what a coordinator submitted.
+  - id: kmsg-assess-above
+    rule: kmsg-assess-4
+    file: packs/tutoring/access/policies.d/volunteer_assessment.cedar
+    search: "  (if resource has submitted_by then"
+    replace: "  (if resource has submitted_by && resource.status != \"submitted\" then"
+    run: cargo test -p server --all-features --test volunteer_assessments the_person_fills_it_in
+    fails_with: "ON A PEER'S"
+    needs: [db]
+
+  # Someone validates what they submitted.
+  - id: kmsg-assess-submitted-own
+    rule: kmsg-assess-4
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "\"record.submitted_by != actor\""
+    replace: "\"true || record.submitted_by != actor\""
+    run: cargo test -p server --all-features --test volunteer_assessments the_person_fills_it_in
+    fails_with: "VALIDATED WHAT THEY SUBMITTED"
+    needs: [db]
+
+  # Staff write it with a plain edit.
+  - id: kmsg-assess-plain-edit
+    rule: kmsg-assess-5
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "update:\n  fields: []"
+    replace: "update:\n  fields: [remarks]"
+    run: cargo test -p server --all-features --test volunteer_assessments the_person_fills_it_in
+    fails_with: "EDITED IT"
+    needs: [db]
+
+  # The person opens their own.
+  - id: kmsg-assess-person-opens
+    rule: kmsg-assess-4
+    file: packs/tutoring/access/policies.d/volunteer_assessment.cedar
+    search: "action in [Action::\"view\", Action::\"edit\"], resource is VolunteerAssessment)\nwhen { resource.tenant == principal.tenant && resource.person"
+    replace: "action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is VolunteerAssessment)\nwhen { resource.tenant == principal.tenant && resource.person"
+    run: cargo test -p server --all-features --test volunteer_assessments the_person_fills_it_in
+    fails_with: "vol2 OPENED ONE"
+    needs: [db]
+
+  # One that fails stops the others.
+  - id: kmsg-assess-stops
+    rule: kmsg-assess-3
+    file: crates/mod-reports/src/moments.rs
+    search: "Err(e) => out.failed.push((user, e.reason().to_string())),"
+    replace: "Err(e) => {\n                        out.failed.push((user, e.reason().to_string()));\n                        return Ok(out);\n                    }"
+    run: cargo test -p server --all-features --test volunteer_assessments the_worker_opens_them_all
+    fails_with: "ONE THAT FAILED STOPPED THE OTHERS"
+    needs: [db]
+
+  # A commitment cut short hides the next one.
+  - id: kmsg-assess-short
+    rule: kmsg-assess-1
+    file: crates/mod-reports/src/moments.rs
+    search: "let begun = theirs().filter(f::OPENED, Op::Ge, Value::Time(d.begins));"
+    replace: "let begun = theirs().filter(f::ENDS, Op::Gt, Value::Date(d.days.0));"
+    run: cargo test -p server --all-features --test volunteer_assessments a_commitment_cut_short
+    fails_with: "HIDDEN BY THE FORMER ONE"
+    needs: [db]
+
+  # Someone who has left gets one.
+  - id: kmsg-assess-gone
+    rule: kmsg-assess-2
+    file: crates/mod-reports/src/moments.rs
+    search: "Some(Value::Date(d)) if *d < today)"
+    replace: "Some(Value::Date(d)) if *d < today && today < *d)"
+    run: cargo test -p server --all-features --test volunteer_assessments nobody_else_gets_one
+    fails_with: "OPENED FOR: gone"
+    needs: [db]
+
+  # An agency without the module gets a failure for each person.
+  - id: kmsg-assess-module-off
+    rule: kmsg-assess-3
+    file: crates/mod-reports/src/moments.rs
+    search: "const MODULE_OFF: &str = \"route.not_found\";"
+    replace: "const MODULE_OFF: &str = \"none\";"
+    run: cargo test -p server --all-features --test volunteer_assessments an_agency_without_the_module
+    fails_with: "route.not_found"
+    needs: [db]
+
+  # Validated before it is submitted.
+  - id: kmsg-assess-approve-early
+    rule: kmsg-assess-4
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "    from: [submitted]\n    to: validated"
+    replace: "    from: [submitted, to_enter]\n    to: validated"
+    run: cargo test -p server --all-features --test volunteer_assessments each_step_has_its_place
+    fails_with: "approve WHEN to enter"
+    needs: [db]
+
+  # A validation undone by taking it back.
+  - id: kmsg-assess-restore-late
+    rule: kmsg-assess-4
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "    from: [deleted]\n    to: to_enter"
+    replace: "    from: [deleted, validated]\n    to: to_enter"
+    run: cargo test -p server --all-features --test volunteer_assessments each_step_has_its_place
+    fails_with: "reinstate WHEN validated"
+    needs: [db]
+
+  # A deleted one is submitted.
+  - id: kmsg-assess-deleted-in
+    rule: kmsg-assess-4
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "    from: [to_enter]\n    to: submitted"
+    replace: "    from: [to_enter, deleted]\n    to: submitted"
+    run: cargo test -p server --all-features --test volunteer_assessments each_step_has_its_place
+    fails_with: "hand_in WHEN deleted"
+    needs: [db]
+
+  # One sent back keeps when it was submitted.
+  - id: kmsg-assess-dates
+    rule: kmsg-assess-4
+    file: packs/tutoring/blueprints/volunteer_assessment.yaml
+    search: "four eyes: send_back\n    set:\n      submitted_by: \"null\"\n      submitted_at: \"null\""
+    replace: "four eyes: send_back\n    set:\n      submitted_by: \"null\""
+    run: cargo test -p server --all-features --test volunteer_assessments each_step_has_its_place
+    fails_with: "THE DATES WHEN sent back"
+    needs: [db]
+
+  # A coordinator takes back what a manager deleted.
+  - id: kmsg-assess-undone
+    rule: kmsg-assess-4
+    file: packs/tutoring/access/policies.d/volunteer_assessment.cedar
+    search: "if resource has submitted_by then resource.submitted_by"
+    replace: "if resource has submitted_by && resource.status != \"deleted\" then resource.submitted_by"
+    run: cargo test -p server --all-features --test volunteer_assessments the_person_fills_it_in
+    fails_with: "UNDONE BELOW"
+    needs: [db]
+
+  # A first day corrected after the opening gives a second first one the next year.
+  - id: kmsg-assess-corrected
+    rule: kmsg-assess-7
+    file: crates/mod-reports/src/moments.rs
+    search: "had.extend([begun, same_end]);"
+    replace: "had.extend([begun, same_end].into_iter().take(1));"
+    run: cargo test -p server --all-features --test volunteer_assessments one_of_a_kind_for_a_school_year
+    fails_with: "CORRECTED, A SECOND ONE"
+    needs: [db]
+
+  # The school whose year began first sets the year.
+  - id: kmsg-assess-latest-year
+    rule: kmsg-assess-7
+    file: crates/mod-reports/src/moments.rs
+    search: "first = first.max(Some(a));"
+    replace: "first = first.or(Some(a)).min(Some(a));"
+    run: cargo test -p server --all-features --test volunteer_assessments one_of_a_kind_for_a_school_year
+    fails_with: "THE OTHER SCHOOL'S YEAR"
+    needs: [db]
+
+  # A look at who changed opens a first one that is past.
+  - id: kmsg-assess-changed-past
+    rule: kmsg-assess-8
+    file: crates/mod-reports/src/moments.rs
+    search: "for moment in plan.due(today, days) {"
+    replace: "let due = if look == Look::All { plan.due(today, days) } else { vec![Moment::Start] };\n            for moment in due {"
+    run: cargo test -p server --all-features --test volunteer_assessments a_commitment_just_entered
+    fails_with: "A PAST ONE AT A CHANGE"
+    needs: [db]
+
+  # Someone on their last day counts as gone.
+  - id: kmsg-assess-leaving
+    rule: kmsg-assess-2
+    file: crates/mod-reports/src/moments.rs
+    search: "Some(Value::Date(d)) if *d < today)"
+    replace: "Some(Value::Date(d)) if *d <= today)"
+    run: cargo test -p server --all-features --test volunteer_assessments nobody_else_gets_one
+    fails_with: "ON THEIR LAST DAY"
+    needs: [db]
+
+  # A look at who changed puts off the one at everyone.
+  - id: kmsg-assess-put-off
+    rule: kmsg-assess-8
+    file: crates/server/src/worker.rs
+    search: "(if look == Look::All { Some(now) } else { all }, Some(now))"
+    replace: "(if look == Look::All { Some(now) } else { all.and(Some(now)) }, Some(now))"
+    run: cargo test -p server --lib everyone_is_looked_at_each_hour
+    fails_with: "WHO CHANGED PUTS EVERYONE OFF"
+
+  # A commitment of one day is refused again at every look.
+  - id: kmsg-assess-one-day
+    rule: kmsg-assess-2
+    file: crates/mod-reports/src/moments.rs
+    search: "|| first >= last {"
+    replace: "{"
+    run: cargo test -p mod-reports --lib each_moment_has_its_days
+    fails_with: "A COMMITMENT OF ONE DAY"

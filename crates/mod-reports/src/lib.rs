@@ -7,6 +7,7 @@
 //! it opens one section per party in a section role and one score row per (section, party in a scored role).
 //! Reminders and the daily notice are automations (`automations.yaml`), never timers of this module.
 pub mod digest;
+pub mod moments;
 pub mod periodic;
 pub mod time;
 

@@ -2676,6 +2676,127 @@ keys:
     scopes: [platform, pack]
     consumers: [mod-reports]
     label: config.report.period_batch_max
+  # Assessments of the people who serve a commitment, opened by themselves (`mod_reports::moments`): at which moments
+  # (none: off), for which volunteers, and how far from the first and the last day.
+  - key: volunteer_assessment.moments
+    owner: mod-reports
+    type: text_list
+    default: []
+    allowed: [start, middle, end]
+    scopes: [platform, pack, tenant]
+    consumers: [mod-reports]
+    label: config.volunteer_assessment.moments
+  - key: volunteer_assessment.roles
+    owner: mod-reports
+    type: text_list
+    default: [civic_service]
+    allowed: [teacher, civic_service, other]
+    scopes: [platform, pack, tenant]
+    consumers: [mod-reports]
+    label: config.volunteer_assessment.roles
+  # When each moment comes: on a day of the year (`*_on`, MM-DD), or by the commitment's own days.
+  - key: volunteer_assessment.start_timing
+    owner: mod-reports
+    type: text
+    default: commitment
+    allowed: [commitment, fixed_day]
+    scopes: [platform, pack, tenant]
+    consumers: [mod-reports]
+    label: config.volunteer_assessment.start_timing
+  - key: volunteer_assessment.start_on
+    owner: mod-reports
+    type: text
+    default: "10-01"
+    format: month_day
+    scopes: [platform, pack, tenant]
+    consumers: [mod-reports]
+    label: config.volunteer_assessment.start_on
+  - key: volunteer_assessment.middle_timing
+    owner: mod-reports
+    type: text
+    default: fixed_day
+    allowed: [commitment, fixed_day]
+    scopes: [platform, pack, tenant]
+    consumers: [mod-reports]
+    label: config.volunteer_assessment.middle_timing
+  - key: volunteer_assessment.middle_on
+    owner: mod-reports
+    type: text
+    default: "02-15"
+    format: month_day
+    scopes: [platform, pack, tenant]
+    consumers: [mod-reports]
+    label: config.volunteer_assessment.middle_on
+  - key: volunteer_assessment.end_timing
+    owner: mod-reports
+    type: text
+    default: fixed_day
+    allowed: [commitment, fixed_day]
+    scopes: [platform, pack, tenant]
+    consumers: [mod-reports]
+    label: config.volunteer_assessment.end_timing
+  - key: volunteer_assessment.end_on
+    owner: mod-reports
+    type: text
+    default: "06-01"
+    format: month_day
+    scopes: [platform, pack, tenant]
+    consumers: [mod-reports]
+    label: config.volunteer_assessment.end_on
+  - key: volunteer_assessment.start_after_days
+    owner: mod-reports
+    type: int
+    default: 0
+    min: 0
+    max: 90
+    scopes: [platform, pack, tenant]
+    consumers: [mod-reports]
+    unit: days
+    label: config.volunteer_assessment.start_after_days
+  - key: volunteer_assessment.end_before_days
+    owner: mod-reports
+    type: int
+    default: 14
+    min: 0
+    max: 90
+    scopes: [platform, pack, tenant]
+    consumers: [mod-reports]
+    unit: days
+    label: config.volunteer_assessment.end_before_days
+  # Who fills one in and submits it (blueprint `roles_key`): the person, and a coordinator for them where listed.
+  - key: volunteer_assessment.filled_by
+    owner: kernel
+    type: text_list
+    default: [tutor]
+    allowed: [tutor, coordinator]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.volunteer_assessment.filled_by
+  # What handing one in requires, at each moment, besides one mark (blueprint `fields_key`).
+  - key: volunteer_assessment.required_at_start
+    owner: kernel
+    type: text_list
+    default: []
+    allowed: [knows_association, follows_rules, leads_group, adapts_help, works_in_team, shares_information, welcomes_volunteers, organises_volunteers, speaks_clearly, talks_with_families, keeps_records, plans_work, sees_progress, prepares_next, remarks]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.volunteer_assessment.required_at_start
+  - key: volunteer_assessment.required_midway
+    owner: kernel
+    type: text_list
+    default: []
+    allowed: [knows_association, follows_rules, leads_group, adapts_help, works_in_team, shares_information, welcomes_volunteers, organises_volunteers, speaks_clearly, talks_with_families, keeps_records, plans_work, sees_progress, prepares_next, remarks]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.volunteer_assessment.required_midway
+  - key: volunteer_assessment.required_at_end
+    owner: kernel
+    type: text_list
+    default: []
+    allowed: [knows_association, follows_rules, leads_group, adapts_help, works_in_team, shares_information, welcomes_volunteers, organises_volunteers, speaks_clearly, talks_with_families, keeps_records, plans_work, sees_progress, prepares_next, remarks]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.volunteer_assessment.required_at_end
   # The name of the software the agency used before, kept with each old id entered (blueprint `create.from_settings`).
   # bo-help-content: where people get help, shown in the apps' help panel (`GET /v1/help`). Empty: not shown. The
   # help texts per audience are pack labels (`help.text.<audience>`) a tenant rewords like any text (ADR 030).

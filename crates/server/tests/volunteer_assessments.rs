@@ -1,0 +1,998 @@
+//! Assessments of the people who serve a commitment (`packs/tutoring/blueprints/volunteer_assessment.yaml`,
+//! `mod_reports::moments`, k-assessments-auto) over HTTP on a real database with a controlled clock: opened once at each
+//! moment the agency lists, when it says, for who serves and nobody else; written by the person, or by a coordinator
+//! where the agency allows it; decided by staff above whoever submitted it, never by the person themselves.
+#![cfg(feature = "testkit")]
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use adapter_channels::CaptureChannels;
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use http_body_util::BodyExt;
+use kernel::SystemClock;
+use kernel::testkit::TestDb;
+use kernel_api::{
+    ActorId, Clock, DateTime, Record, RecordId, Records, RequestCtx, TenantId, Utc, Uuid, Value,
+};
+use serde_json::{Value as J, json};
+use server::{AppState, DevAuth, Shared, app};
+use tower::ServiceExt;
+
+use mod_reports::moments::{Look, Moment};
+use server::worker::Rounds;
+
+/// `vol` and `vol2` serve at site A, `coord_self` too while they coordinate it; `coord_b` coordinates site B; `admin`
+/// changes settings; `other` manages another agency.
+const PEOPLE: [&str; 10] = [
+    "admin",
+    "manager",
+    "coord_a",
+    "coord_self",
+    "coord_b",
+    "vol",
+    "vol2",
+    "parent",
+    "child",
+    "other",
+];
+
+const PATH: &str = "/v1/records/volunteer_assessment";
+
+struct W {
+    s: Shared,
+    db: TestDb,
+    tenant: TenantId,
+    other: (TenantId, Uuid),
+    site_a: Uuid,
+    site_b: Uuid,
+    tok: BTreeMap<&'static str, String>,
+    id: BTreeMap<&'static str, Uuid>,
+}
+
+/// Four people a read, so a run takes several.
+async fn world() -> Option<W> {
+    let db = TestDb::new().await?;
+    let tenant = TenantId(Uuid::new_v4());
+    db.add_tenant(tenant, true).await;
+    let (net, site_a, site_b) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    db.add_org(
+        tenant,
+        &[(net, None), (site_a, Some(net)), (site_b, Some(net))],
+    )
+    .await;
+    let id: BTreeMap<&'static str, Uuid> = PEOPLE.iter().map(|k| (*k, Uuid::new_v4())).collect();
+    let members: [(&str, Uuid, &str, Vec<Uuid>); 10] = [
+        ("admin", net, "coordinator", vec![net]),
+        ("manager", net, "manager", vec![]),
+        ("coord_a", site_a, "coordinator", vec![site_a]),
+        ("coord_self", site_a, "coordinator", vec![site_a]),
+        ("coord_self", site_a, "tutor", vec![]),
+        ("coord_b", site_b, "coordinator", vec![site_b]),
+        ("vol", site_a, "tutor", vec![]),
+        ("vol2", site_a, "tutor", vec![]),
+        ("parent", site_a, "parent", vec![]),
+        ("child", site_a, "learner", vec![]),
+    ];
+    for (who, unit, role, scope) in &members {
+        db.bootstrap_member(tenant, ActorId(id[who]), *unit, role, scope)
+            .await;
+    }
+    let other = (TenantId(Uuid::new_v4()), Uuid::new_v4());
+    db.add_tenant(other.0, true).await;
+    db.add_org(other.0, &[(other.1, None)]).await;
+    let all = [other.1];
+    db.bootstrap_member(other.0, ActorId(id["other"]), other.1, "coordinator", &all)
+        .await;
+    for role in ["manager", "tutor"] {
+        db.bootstrap_member(other.0, ActorId(id["other"]), other.1, role, &[])
+            .await;
+    }
+    let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
+    let clock: Arc<dyn Clock> = test_clock.clone();
+    let man = manifest::tutoring();
+    let kernel = server::edge::widest_rates(man)
+        .into_iter()
+        .fold(db.kernel_on(clock.clone(), man), |k, (key, v)| {
+            k.with_platform_setting(key, v).unwrap()
+        })
+        .with_platform_setting("report.period_batch_max", json!(4))
+        .unwrap();
+    let s = Arc::new(AppState {
+        kernel: Arc::new(kernel),
+        channels: Arc::new(CaptureChannels::new()),
+        clock,
+        manifest: man,
+        occurrence_blueprint: Arc::new(man.blueprint("occurrence").cloned().unwrap()),
+        auth: DevAuth::generate().into(),
+        test_clock,
+        edge: Default::default(),
+    });
+    let mut tok = BTreeMap::new();
+    for who in PEOPLE {
+        let t = if who == "other" { other.0 } else { tenant };
+        tok.insert(who, s.auth.issue(t, ActorId(id[who]), 3600).unwrap());
+    }
+    Some(W {
+        s,
+        db,
+        tenant,
+        other,
+        site_a,
+        site_b,
+        tok,
+        id,
+    })
+}
+
+/// The days of a commitment.
+const HALF_YEAR: (&str, &str) = ("2026-09-01", "2027-03-01");
+
+impl W {
+    async fn call(&self, method: &str, path: &str, who: &str, body: Option<J>) -> (StatusCode, J) {
+        let b = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("content-type", "application/json")
+            .header("authorization", format!("Bearer {}", self.tok[who]));
+        let req = b
+            .body(body.map_or(Body::empty(), |j| Body::from(j.to_string())))
+            .unwrap();
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        let st = resp.status();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        (st, serde_json::from_slice(&bytes).unwrap_or(J::Null))
+    }
+
+    /// Someone of `tenant` who serves at `site` over `days`, with `account` as their user; the id of their record.
+    async fn serves_in(
+        &self,
+        (tenant, site): (TenantId, Uuid),
+        account: Option<Uuid>,
+        (from, to): (&str, &str),
+    ) -> Uuid {
+        let id = Uuid::now_v7();
+        let user = account.map_or("NULL".into(), |a| format!("'{a}'"));
+        self.db
+            .exec(&format!(
+                "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, status, actor_id,
+                   volunteer_roles, engagement_starts_on, engagement_custom_end_on)
+                 VALUES ('{}', '{id}', '{site}', 'Sam', 'Lee', 'tutor', 'active', {user}, '[\"civic_service\"]',
+                   '{from}', '{to}')",
+                tenant.0
+            ))
+            .await;
+        id
+    }
+
+    async fn serves(&self, who: &str, days: (&str, &str)) -> Uuid {
+        self.serves_in((self.tenant, self.site_a), Some(self.id[who]), days)
+            .await
+    }
+
+    async fn set(&self, person: Uuid, what: &str) {
+        let sql = format!("UPDATE individuals SET {what} WHERE id = '{person}'");
+        self.db.exec(&sql).await;
+    }
+
+    async fn setting(&self, key: &str, v: J) {
+        self.setting_of((self.tenant, "admin"), key, v).await;
+    }
+
+    async fn setting_of(&self, (tenant, who): (TenantId, &str), key: &str, v: J) {
+        let ctx = RequestCtx::user(tenant, ActorId(self.id[who]));
+        let k = &self.s.kernel;
+        k.set_tenant_setting(&ctx, key, v).await.unwrap();
+    }
+
+    async fn all_moments(&self) {
+        let all = json!(["start", "middle", "end"]);
+        self.setting("volunteer_assessment.moments", all).await;
+    }
+
+    /// Every moment by the commitment's days, the first and the last one two weeks in.
+    async fn by_commitment(&self) {
+        self.all_moments().await;
+        for m in ["start", "middle", "end"] {
+            let key = format!("volunteer_assessment.{m}_timing");
+            self.setting(&key, json!("commitment")).await;
+        }
+        let after = "volunteer_assessment.start_after_days";
+        self.setting(after, json!(14)).await;
+    }
+
+    async fn school_year(&self, from: &str, to: &str, status: &str) {
+        let sql = format!(
+            "INSERT INTO periods (tenant_id, id, org_unit_id, kind, name, starts_on, ends_on, time_zone, status)
+             VALUES ('{}', '{}', '{}', 'school_year', '{from}', '{from}', '{to}', 'Europe/Paris', '{status}')",
+            self.tenant.0,
+            Uuid::now_v7(),
+            self.site_a
+        );
+        self.db.exec(&sql).await;
+    }
+
+    /// Runs the opening at noon UTC of `day`: who got which.
+    async fn on(&self, day: &str) -> Vec<(Uuid, Moment)> {
+        self.at(&format!("{day}T12:00:00Z")).await
+    }
+
+    async fn at(&self, instant: &str) -> Vec<(Uuid, Moment)> {
+        self.clock(instant);
+        self.look(self.tenant, Look::All).await
+    }
+
+    async fn look(&self, tenant: TenantId, look: Look) -> Vec<(Uuid, Moment)> {
+        let mut r = self.s.open_moments(tenant, look).await.unwrap();
+        assert_eq!(r.failed, vec![]);
+        r.opened.sort_by_key(|(p, _)| *p);
+        r.opened
+    }
+
+    fn clock(&self, instant: &str) {
+        let t: DateTime<Utc> = instant.parse().unwrap();
+        self.s.test_clock.set(self.tenant, t);
+        self.s.test_clock.set(self.other.0, t);
+    }
+
+    /// The assessments of `who`, as `reader` lists them: the moment and the state of each.
+    async fn list(&self, reader: &str, who: &str) -> Vec<J> {
+        let path = format!("{PATH}?limit=50&sort=opened_at");
+        let (st, j) = self.call("GET", &path, reader, None).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        let mut rows = j["items"].as_array().unwrap().clone();
+        rows.retain(|r| r["person_id"] == json!(self.id[who]));
+        rows
+    }
+
+    async fn cmd(&self, who: &str, id: &str, command: &str) -> (StatusCode, J) {
+        let path = format!("{PATH}/{id}/{command}");
+        self.call("POST", &path, who, Some(json!({ "inputs": {} })))
+            .await
+    }
+
+    async fn fill(&self, who: &str, id: &str, mut fields: J) -> (StatusCode, J) {
+        let sql = format!("SELECT version FROM volunteer_assessments WHERE id = '{id}'");
+        fields["version"] = json!(self.db.scalar(&sql).await);
+        let path = format!("{PATH}/{id}/fill_in");
+        self.call("POST", &path, who, Some(fields)).await
+    }
+
+    /// `who` marks one line and submits.
+    async fn submit(&self, who: &str, id: &str) {
+        let (st, j) = self
+            .fill(who, id, json!({ "plans_work": "acquired" }))
+            .await;
+        assert_eq!(st, StatusCode::OK, "{who}: {j}");
+        let (st, j) = self.cmd(who, id, "hand_in").await;
+        assert_eq!(st, StatusCode::OK, "{who}: {j}");
+        assert_eq!(j["status"], "submitted", "{j}");
+    }
+
+    /// An assessment staff open by hand for `who` at site A.
+    async fn by_hand(&self, who: &str, kind: &str) -> String {
+        let (st, j) = self
+            .call("POST", PATH, "manager", Some(self.body_for(who, kind)))
+            .await;
+        assert_eq!(st, StatusCode::CREATED, "{j}");
+        j["id"].as_str().unwrap().into()
+    }
+
+    fn body_for(&self, who: &str, kind: &str) -> J {
+        json!({ "person_id": self.id[who], "site_id": self.site_a, "kind": kind, "school_year": 2026,
+            "commitment_starts_on": HALF_YEAR.0, "commitment_ends_on": HALF_YEAR.1 })
+    }
+
+    async fn done(self) {
+        let W { db, s, .. } = self;
+        drop(s);
+        db.drop_db().await;
+    }
+}
+
+/// Off until the agency lists a moment. By the commitment, each one opens on its days, once, whatever becomes of it: deleted, or the
+/// person at another site since. The days follow the commitment as it is now; the next commitment starts over.
+#[tokio::test]
+async fn each_moment_of_a_commitment_opens_once() {
+    let Some(w) = world().await else { return };
+    let vol = w.id["vol"];
+    let person = w.serves("vol", HALF_YEAR).await;
+    assert_eq!(
+        w.on("2026-09-20").await,
+        vec![],
+        "off by default, one opens"
+    );
+    w.by_commitment().await;
+    assert_eq!(w.on("2026-09-14").await, vec![], "before the days set");
+    let start = vec![(vol, Moment::Start)];
+    assert_eq!(w.on("2026-09-15").await, start);
+    let row = w.list("vol", "vol").await.remove(0);
+    assert_eq!(row["kind"], "start", "{row}");
+    assert_eq!(row["school_year"], 2026, "{row}");
+    assert_eq!(row["status"], "to_enter", "{row}");
+    assert_eq!(row["site_id"], json!(w.site_a), "{row}");
+    assert_eq!(row["commitment_starts_on"], "2026-09-01", "{row}");
+    assert_eq!(row["commitment_ends_on"], "2027-03-01", "{row}");
+    assert_eq!(w.on("2026-09-15").await, vec![], "OPENED TWICE");
+
+    let (st, j) = w
+        .cmd("manager", row["id"].as_str().unwrap(), "discard")
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        w.on("2026-09-16").await,
+        vec![],
+        "A DELETED ONE OPENED AGAIN"
+    );
+    // Its first day corrected, it is the same commitment.
+    w.set(person, "engagement_starts_on = '2026-09-02'").await;
+    assert_eq!(
+        w.on("2026-09-17").await,
+        vec![],
+        "A NEW FIRST DAY OPENED IT AGAIN"
+    );
+
+    let middle = vec![(vol, Moment::Middle)];
+    assert_eq!(w.on("2026-12-02").await, middle);
+    let b = ActorId(vol);
+    w.db.bootstrap_member(w.tenant, b, w.site_b, "tutor", &[])
+        .await;
+    w.set(person, &format!("site_id = '{}'", w.site_b)).await;
+    assert_eq!(
+        w.on("2026-12-03").await,
+        vec![],
+        "ANOTHER SITE OPENED IT AGAIN"
+    );
+
+    // Three months longer: the last one waits for the new last days.
+    w.set(person, "engagement_custom_end_on = '2027-06-01'")
+        .await;
+    assert_eq!(
+        w.on("2027-02-20").await,
+        vec![],
+        "OPENED ON THE FORMER DAYS"
+    );
+    assert_eq!(w.on("2027-05-18").await, vec![(vol, Moment::End)]);
+    // And longer again once it is open: it is not opened twice.
+    w.set(person, "engagement_custom_end_on = '2027-06-20'")
+        .await;
+    assert_eq!(
+        w.on("2027-06-10").await,
+        vec![],
+        "THE LAST ONE OPENED TWICE"
+    );
+
+    w.set(
+        person,
+        "engagement_starts_on = '2027-06-20', engagement_custom_end_on = '2027-12-20'",
+    )
+    .await;
+    let again = w.on("2027-07-05").await;
+    assert_eq!(again, start, "the next commitment has its own");
+    w.done().await;
+}
+
+/// A commitment cut short leaves its old days on what it opened: the next one has its own all the same.
+#[tokio::test]
+async fn a_commitment_cut_short_does_not_hide_the_next() {
+    let Some(w) = world().await else { return };
+    w.by_commitment().await;
+    let start = vec![(w.id["vol"], Moment::Start)];
+    let person = w.serves("vol", ("2026-09-01", "2028-03-01")).await;
+    assert_eq!(w.on("2026-09-20").await, start);
+    w.set(
+        person,
+        "engagement_starts_on = '2027-09-06', engagement_custom_end_on = '2028-06-01'",
+    )
+    .await;
+    assert_eq!(w.on("2027-09-20").await, start, "HIDDEN BY THE FORMER ONE");
+    w.done().await;
+}
+
+/// Nothing opens, and nothing fails, where the agency has turned the module off.
+#[tokio::test]
+async fn an_agency_without_the_module_opens_none() {
+    let Some(w) = world().await else { return };
+    w.all_moments().await;
+    w.serves("vol", HALF_YEAR).await;
+    w.setting("modules.enabled", json!(["scheduling", "roster"]))
+        .await;
+    assert_eq!(w.on("2026-09-20").await, vec![]);
+    w.done().await;
+}
+
+/// Only for who serves now, with an account and a role the agency lists, at a site where they do; at the moment the
+/// agency lists, and never one that is past.
+#[tokio::test]
+async fn nobody_else_gets_one() {
+    let Some(w) = world().await else { return };
+    let yes = w.serves("vol", HALF_YEAR).await;
+    let new_user = async |site: Option<Uuid>| {
+        let u = Uuid::now_v7();
+        if let Some(site) = site {
+            w.db.bootstrap_member(w.tenant, ActorId(u), site, "tutor", &[])
+                .await;
+        }
+        u
+    };
+    let mut no = vec![];
+    for (why, what) in [
+        ("another role", "volunteer_roles = '[\"teacher\"]'"),
+        ("no role", "volunteer_roles = NULL"),
+        ("suspended", "status = 'suspended'"),
+        ("gone", "exited_on = '2026-09-19'"),
+        ("no commitment", "engagement_starts_on = NULL"),
+        (
+            "one that begins later",
+            "engagement_starts_on = '2026-09-25'",
+        ),
+        (
+            "one that is over",
+            "engagement_custom_end_on = '2026-09-19'",
+        ),
+    ] {
+        let u = new_user(Some(w.site_a)).await;
+        let p = w.serves_in((w.tenant, w.site_a), Some(u), HALF_YEAR).await;
+        w.set(p, what).await;
+        no.push((why, u));
+    }
+    let u = new_user(Some(w.site_b)).await;
+    w.serves_in((w.tenant, w.site_a), Some(u), HALF_YEAR).await;
+    no.push(("not at this site", u));
+    let nobody = w.serves_in((w.tenant, w.site_a), None, HALF_YEAR).await;
+
+    w.by_commitment().await;
+    let list = |v: J| w.setting("volunteer_assessment.moments", v);
+    list(json!(["middle", "end"])).await;
+    assert_eq!(w.on("2026-09-20").await, vec![], "A MOMENT NOT LISTED");
+    list(json!(["start"])).await;
+    let opened = w.on("2026-09-20").await;
+    for (why, u) in &no {
+        assert!(!opened.iter().any(|(p, _)| p == u), "OPENED FOR: {why}");
+    }
+    assert_eq!(opened, vec![(w.id["vol"], Moment::Start)]);
+    // On their last day they are still there.
+    let gone = no.iter().find(|(why, _)| *why == "gone").unwrap().1;
+    let last = "UPDATE individuals SET exited_on = '2026-09-20' WHERE actor_id =";
+    w.db.exec(&format!("{last} '{gone}'")).await;
+    let opened = w.on("2026-09-20").await;
+    assert_eq!(opened, vec![(gone, Moment::Start)], "ON THEIR LAST DAY");
+    // Someone gets an account while the moment is on; by midway it is past, and is not opened afterwards beside it.
+    let u = new_user(Some(w.site_a)).await;
+    w.set(nobody, &format!("actor_id = '{u}'")).await;
+    assert_eq!(w.on("2026-09-21").await, vec![(u, Moment::Start)]);
+    let late = new_user(Some(w.site_a)).await;
+    w.serves_in((w.tenant, w.site_a), Some(late), HALF_YEAR)
+        .await;
+    list(json!(["start", "middle"])).await;
+    let midway = w.on("2026-12-20").await;
+    assert!(
+        midway.contains(&(late, Moment::Middle)) && !midway.contains(&(late, Moment::Start)),
+        "ONE THAT IS PAST"
+    );
+
+    // The roles are the agency's choice.
+    w.setting("volunteer_assessment.roles", json!(["teacher"]))
+        .await;
+    w.setting("volunteer_assessment.moments", json!(["middle"]))
+        .await;
+    assert_eq!(w.on("2026-12-20").await, vec![(no[0].1, Moment::Middle)]);
+    let _ = yes;
+    w.done().await;
+}
+
+/// Today is the agency's own day, and the days are its own settings.
+#[tokio::test]
+async fn the_day_and_the_delays_are_the_agencys() {
+    let Some(w) = world().await else { return };
+    w.serves("vol", HALF_YEAR).await;
+    w.by_commitment().await;
+    w.setting("volunteer_assessment.start_after_days", json!(3))
+        .await;
+    w.setting("tenant.time_zone", json!("Pacific/Auckland"))
+        .await;
+    assert_eq!(
+        w.at("2026-09-03T11:00:00Z").await,
+        vec![],
+        "not yet the 4th"
+    );
+    let start = vec![(w.id["vol"], Moment::Start)];
+    assert_eq!(w.at("2026-09-03T13:00:00Z").await, start, "the 4th there");
+    w.setting("volunteer_assessment.end_before_days", json!(60))
+        .await;
+    let end = vec![(w.id["vol"], Moment::End)];
+    assert_eq!(w.on("2027-01-05").await, end);
+    w.done().await;
+}
+
+/// Two agencies, each in its own way. As shipped: the first one as soon as the commitment has begun, the others on their
+/// day of the year, for who serves on that very day.
+#[tokio::test]
+async fn each_agency_times_its_own() {
+    let Some(w) = world().await else { return };
+    let (vol, other) = (w.id["vol"], w.id["other"]);
+    let there = (w.other.0, "other");
+    let year = ("2026-09-07", "2027-06-30");
+    w.serves("vol", year).await;
+    w.serves_in(w.other, Some(other), year).await;
+    let all = json!(["start", "middle", "end"]);
+    w.all_moments().await;
+    w.setting_of(there, "volunteer_assessment.moments", all)
+        .await;
+    for (key, v) in [
+        ("start_timing", json!("fixed_day")),
+        ("start_on", json!("09-21")),
+        ("middle_timing", json!("commitment")),
+        ("end_on", json!("06-15")),
+    ] {
+        let key = format!("volunteer_assessment.{key}");
+        w.setting_of(there, &key, v).await;
+    }
+    w.serves("vol2", ("2027-02-16", "2027-05-31")).await;
+    let vol2 = w.id["vol2"];
+    use Moment::{End, Middle, Start};
+    for (day, here, over_there) in [
+        ("2026-09-06", vec![], vec![]),
+        ("2026-09-07", vec![(vol, Start)], vec![]),
+        ("2026-09-20", vec![], vec![]),
+        ("2026-09-21", vec![], vec![(other, Start)]),
+        ("2027-02-01", vec![], vec![]),
+        // Halfway through theirs.
+        ("2027-02-02", vec![], vec![(other, Middle)]),
+        ("2027-02-14", vec![], vec![]),
+        ("2027-02-15", vec![(vol, Middle)], vec![]),
+        ("2027-02-16", vec![(vol2, Start)], vec![]),
+        ("2027-05-31", vec![], vec![]),
+        ("2027-06-01", vec![(vol, End)], vec![]),
+        ("2027-06-15", vec![], vec![(other, End)]),
+    ] {
+        assert_eq!(w.on(day).await, here, "HERE ON {day}");
+        let theirs = w.look(w.other.0, Look::All).await;
+        assert_eq!(theirs, over_there, "THERE ON {day}");
+    }
+    let ctx = RequestCtx::user(w.tenant, ActorId(w.id["admin"]));
+    for bad in ["02-29", "2-15", "13-01", "15 February"] {
+        let set = (w.s.kernel).set_tenant_setting(&ctx, "volunteer_assessment.end_on", json!(bad));
+        assert!(set.await.is_err(), "NO DAY OF THE YEAR: {bad}");
+    }
+    w.done().await;
+}
+
+/// One of a kind for a school year, and none between two; one put away counts for nothing. By the commitment, one for
+/// all of it, however many years it spans.
+#[tokio::test]
+async fn one_of_a_kind_for_a_school_year() {
+    let Some(w) = world().await else { return };
+    w.all_moments().await;
+    let vol = w.id["vol"];
+    let person = w.serves("vol", ("2026-08-24", "2028-06-30")).await;
+    w.school_year("2026-08-01", "2026-08-30", "archived").await;
+    w.school_year("2026-08-31", "2027-07-03", "planned").await;
+    w.school_year("2027-08-30", "2028-07-01", "planned").await;
+    assert_eq!(w.on("2026-08-25").await, vec![], "BETWEEN TWO YEARS");
+    assert_eq!(w.on("2026-08-31").await, vec![(vol, Moment::Start)]);
+    // Another school is still in the year before: the latest one counts.
+    w.school_year("2025-09-01", "2027-06-30", "planned").await;
+    let middle = vec![(vol, Moment::Middle)];
+    assert_eq!(w.on("2027-02-15").await, middle);
+    let row = w.list("vol", "vol").await.pop().unwrap();
+    assert_eq!(row["school_year"], 2026, "THE OTHER SCHOOL'S YEAR: {row}");
+    // Another commitment in the same school year, at another site, has no second one.
+    w.db.bootstrap_member(w.tenant, ActorId(vol), w.site_b, "tutor", &[])
+        .await;
+    w.set(person, &format!("site_id = '{}'", w.site_b)).await;
+    w.set(person, "engagement_starts_on = '2027-02-10'").await;
+    assert_eq!(w.on("2027-02-15").await, vec![], "TWO IN A SCHOOL YEAR");
+    assert_eq!(
+        w.on("2027-02-20").await,
+        vec![],
+        "A SECOND START IN A SCHOOL YEAR"
+    );
+    w.set(person, "engagement_starts_on = '2026-08-24'").await;
+    assert_eq!(w.on("2027-09-06").await, vec![], "A SECOND FIRST ONE");
+    // Its first day corrected to after the opening, it ends as before.
+    w.set(person, "engagement_starts_on = '2026-09-03'").await;
+    assert_eq!(w.on("2027-09-06").await, vec![], "CORRECTED, A SECOND ONE");
+    assert_eq!(
+        w.on("2028-02-15").await,
+        middle,
+        "the next year has its own"
+    );
+    let row = w.list("vol", "vol").await.pop().unwrap();
+    assert_eq!(row["school_year"], 2027, "{row}");
+    w.done().await;
+}
+
+/// A commitment entered once it has begun gets its first assessment at once: a look at who was just changed opens that
+/// one, never another, and nobody else's.
+#[tokio::test]
+async fn a_commitment_just_entered_gets_its_first_at_once() {
+    let Some(w) = world().await else { return };
+    w.all_moments().await;
+    let (person, other) = (
+        w.serves("vol", HALF_YEAR).await,
+        w.serves("vol2", HALF_YEAR).await,
+    );
+    w.set(person, "updated_at = '2027-02-15T11:55:00Z'").await;
+    w.set(other, "updated_at = '2027-02-15T11:45:00Z'").await;
+    w.clock("2027-02-15T12:00:00Z");
+    let opened = w.look(w.tenant, Look::Changed(10)).await;
+    assert!(
+        !opened.iter().any(|(_, m)| *m != Moment::Start),
+        "A CHANGE OPENED ANOTHER ONE"
+    );
+    assert_eq!(
+        opened,
+        vec![(w.id["vol"], Moment::Start)],
+        "WHO DID NOT CHANGE"
+    );
+    // Midway by the commitment, the first one is past, for this look as for the other.
+    w.by_commitment().await;
+    w.set(other, "updated_at = '2027-01-05T11:59:00Z'").await;
+    w.clock("2027-01-05T12:00:00Z");
+    let opened = w.look(w.tenant, Look::Changed(10)).await;
+    assert_eq!(opened, vec![], "A PAST ONE AT A CHANGE");
+    w.done().await;
+}
+
+/// Every volunteer of the agency, page after page, and no other agency's; one that fails stops none and is said. The
+/// worker does not look again at every round.
+#[tokio::test]
+async fn the_worker_opens_them_all_and_says_what_failed() {
+    let Some(w) = world().await else { return };
+    w.all_moments().await;
+    w.clock("2026-09-20T12:00:00Z");
+    // The database refuses the first one the run comes to.
+    w.serves("vol2", HALF_YEAR).await;
+    let refuses = format!(
+        "CREATE FUNCTION test_refuses() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+           IF NEW.person_id = '{}' THEN RAISE EXCEPTION 'refused by the test'; END IF; RETURN NEW; END $$;
+         CREATE TRIGGER test_refuses BEFORE INSERT ON volunteer_assessments
+           FOR EACH ROW EXECUTE FUNCTION test_refuses()",
+        w.id["vol2"]
+    );
+    w.db.exec(&refuses).await;
+    let mut all = vec![];
+    for _ in 0..5 {
+        let u = Uuid::now_v7();
+        w.db.bootstrap_member(w.tenant, ActorId(u), w.site_a, "tutor", &[])
+            .await;
+        w.serves_in((w.tenant, w.site_a), Some(u), HALF_YEAR).await;
+        all.push(u);
+    }
+    w.serves("vol", HALF_YEAR).await;
+    w.serves_in(w.other, Some(w.id["other"]), HALF_YEAR).await;
+
+    let jobs = server::worker::Jobs::new(&w.s).unwrap();
+    let said = jobs.round().await;
+    let count = async |t: TenantId| {
+        let sql = "SELECT count(*) FROM volunteer_assessments WHERE tenant_id =";
+        w.db.scalar(&format!("{sql} '{}'", t.0)).await
+    };
+    assert!(!said.is_empty(), "THE WORKER OPENED NONE");
+    assert!(
+        count(w.tenant).await > 1,
+        "ONE THAT FAILED STOPPED THE OTHERS"
+    );
+    assert_eq!(
+        count(w.tenant).await,
+        6,
+        "SOME WERE LEFT OUT: five, and vol's"
+    );
+    let vol2 = w.id["vol2"].to_string();
+    assert!(
+        said.len() == 1 && said[0].contains(&vol2),
+        "THE WORKER SAYS OTHERWISE: {said:?}"
+    );
+    assert_eq!(count(w.other.0).await, 0, "ANOTHER AGENCY'S");
+    let u = Uuid::now_v7();
+    w.db.bootstrap_member(w.tenant, ActorId(u), w.site_a, "tutor", &[])
+        .await;
+    w.serves_in((w.tenant, w.site_a), Some(u), HALF_YEAR).await;
+    let again = jobs.round().await;
+    assert_eq!(count(w.tenant).await, 6, "the worker looks at every round");
+    assert_eq!(again, Vec::<String>::new());
+    drop(jobs);
+    w.done().await;
+}
+
+/// What another run opened between this one's look and its write is no failure, and is not opened twice.
+#[tokio::test]
+async fn two_runs_at_once_open_one() {
+    let Some(w) = world().await else { return };
+    w.all_moments().await;
+    w.serves("vol", HALF_YEAR).await;
+    w.clock("2026-09-20T12:00:00Z");
+    // The other run has written it and not finished: this one does not see it, and its own write waits.
+    let sql = format!(
+        "INSERT INTO volunteer_assessments (tenant_id, id, person_id, site_id, kind, school_year, commitment_starts_on,
+           commitment_ends_on, status)
+         VALUES ('{}', '{}', '{}', '{}', 'start', 2026, '2026-09-01', '2027-03-01', 'to_enter')",
+        w.tenant.0,
+        Uuid::now_v7(),
+        w.id["vol"],
+        w.site_a
+    );
+    let other = w.db.hold(&sql).await;
+    let waits = "SELECT count(*) FROM pg_stat_activity
+                 WHERE datname = current_database() AND wait_event_type = 'Lock'";
+    let release = async {
+        for _ in 0..3000 {
+            if w.db.scalar(waits).await > 0 {
+                return other.release().await;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("the run never waited for the other one");
+    };
+    let (run, ()) = tokio::join!(w.s.open_moments(w.tenant, Look::All), release);
+    let run = run.unwrap();
+    assert_eq!(run.failed, vec![], "A SECOND RUN FAILS");
+    assert_eq!(run.opened, vec![], "OPENED TWICE");
+    assert_eq!(w.list("vol", "vol").await.len(), 1);
+    w.done().await;
+}
+
+/// The person fills in and submits theirs, and nobody for them unless the agency lists coordinators: then the one of
+/// their site. One line is marked at least; what else must be answered is the agency's choice at each moment. Everyone
+/// else finds nothing.
+#[tokio::test]
+async fn the_person_fills_it_in_and_a_coordinator_where_allowed() {
+    let Some(w) = world().await else { return };
+    let start = w.by_hand("vol", "start").await;
+    for who in ["vol2", "coord_b", "parent", "child", "other"] {
+        let (st, j) = w.call("GET", &format!("{PATH}/{start}"), who, None).await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "{who} READ IT: {j}");
+        assert_eq!(w.list(who, "vol").await, Vec::<J>::new(), "{who} LISTED IT");
+        let (st, j) = w.fill(who, &start, json!({ "remarks": "x" })).await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "{who} WROTE IT: {j}");
+        let (st, j) = w.cmd(who, &start, "hand_in").await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "{who} SUBMITTED IT: {j}");
+    }
+    // Not staff, nor in any other way than the command, though it is marked and could be submitted.
+    let mark = async |v: J| {
+        let (st, j) = w.fill("vol", &start, json!({ "plans_work": v })).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+    };
+    mark(json!("acquired")).await;
+    let sql = format!("SELECT version FROM volunteer_assessments WHERE id = '{start}'");
+    for who in ["coord_a", "manager"] {
+        let (st, j) = w.fill(who, &start, json!({ "remarks": "x" })).await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "{who} WROTE FOR THEM: {j}");
+        let (st, j) = w.cmd(who, &start, "hand_in").await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "{who} SUBMITTED FOR THEM: {j}");
+        let body = json!({ "remarks": "x", "version": w.db.scalar(&sql).await });
+        let path = format!("{PATH}/{start}");
+        let (st, j) = w.call("PATCH", &path, who, Some(body)).await;
+        assert!(st.is_client_error(), "{who} EDITED IT: {j}");
+    }
+    mark(J::Null).await;
+    for (moment, key, field, v) in [
+        ("start", "required_at_start", "leads_group", "acquired"),
+        ("middle", "required_midway", "plans_work", "in_progress"),
+        ("end", "required_at_end", "remarks", "Ready for more"),
+    ] {
+        let id = match moment {
+            "start" => start.clone(),
+            _ => w.by_hand("vol", moment).await,
+        };
+        let (_, j) = w.cmd("vol", &id, "hand_in").await;
+        assert_eq!(j["code"], "volunteer_assessment.no_mark", "NO MARK: {j}");
+        let key = format!("volunteer_assessment.{key}");
+        w.setting(&key, json!([field])).await;
+        let (st, j) = w.cmd("vol", &id, "hand_in").await;
+        assert_eq!(st, StatusCode::CONFLICT, "{moment} EMPTY: {j}");
+        assert!(j.to_string().contains(field), "{moment} asks for: {j}");
+        let (st, j) = w.fill("vol", &id, json!({ field: v })).await;
+        assert_eq!(st, StatusCode::OK, "{moment}: {j}");
+        w.submit("vol", &id).await;
+        let (st, j) = w.fill("vol", &id, json!({ field: null })).await;
+        assert_eq!(st, StatusCode::CONFLICT, "WRITTEN ONCE SUBMITTED: {j}");
+        w.setting(&key, json!([])).await;
+    }
+    // What it is about never changes, and the person opens none.
+    let (st, j) = w.fill("vol", &start, json!({ "kind": "end" })).await;
+    assert!(st.is_client_error(), "THE KIND CHANGED: {j}");
+    let body = w.body_for("vol2", "start");
+    for who in ["vol2", "vol", "coord_b", "parent", "child"] {
+        let (st, j) = w.call("POST", PATH, who, Some(body.clone())).await;
+        // The other site's coordinator does not even find this one.
+        let want = if who == "coord_b" { 404 } else { 403 };
+        assert_eq!(st.as_u16(), want, "{who} OPENED ONE: {j}");
+    }
+    let (st, j) = w.call("POST", PATH, "coord_a", Some(body.clone())).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let theirs = j["id"].as_str().unwrap().to_string();
+    let mut twice = body;
+    twice["commitment_starts_on"] = json!("2026-10-01");
+    let (st, j) = w.call("POST", PATH, "coord_a", Some(twice)).await;
+    assert_eq!(st, StatusCode::CONFLICT, "THE SAME ONE TWICE: {j}");
+    let mut bad = w.body_for("vol2", "end");
+    bad["commitment_ends_on"] = json!("2026-09-01");
+    let (st, j) = w.call("POST", PATH, "coord_a", Some(bad)).await;
+    assert_eq!(j["code"], "volunteer_assessment.days", "{st} {j}");
+    let (st, j) = w
+        .call("POST", PATH, "coord_a", Some(w.body_for("child", "end")))
+        .await;
+    assert_eq!(
+        j["code"], "volunteer_assessment.person_not_eligible",
+        "FOR A PUPIL: {st} {j}"
+    );
+
+    // Where the agency lists coordinators, theirs writes for them; one above decides.
+    let key = "volunteer_assessment.filled_by";
+    w.setting(key, json!(["tutor", "coordinator"])).await;
+    w.setting("volunteer_assessment.required_at_start", json!([]))
+        .await;
+    let (st, _) = w.fill("coord_b", &theirs, json!({ "remarks": "x" })).await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "ANOTHER SITE'S WROTE IT");
+    w.submit("coord_a", &theirs).await;
+    // Submitted by someone else, it is still about them.
+    let (_, j) = w.cmd("vol2", &theirs, "approve").await;
+    assert_eq!(
+        j["code"], "volunteer_assessment.own",
+        "VALIDATED THEIR OWN: {j}"
+    );
+    for who in ["coord_a", "coord_self"] {
+        for c in ["approve", "send_back", "discard"] {
+            let (st, j) = w.cmd(who, &theirs, c).await;
+            assert!(st.is_client_error(), "{who} RAN {c} ON A PEER'S: {j}");
+        }
+    }
+    assert_eq!(w.list("coord_a", "vol2").await.len(), 1, "still read");
+    // Deleted by a manager, it is a manager's to take back.
+    for (who, c, want) in [
+        ("manager", "discard", 200),
+        ("coord_a", "reinstate", 403),
+        ("manager", "reinstate", 200),
+    ] {
+        let (st, j) = w.cmd(who, &theirs, c).await;
+        assert_eq!(st.as_u16(), want, "UNDONE BELOW: {who} {c}: {j}");
+    }
+    w.submit("coord_a", &theirs).await;
+    let (st, j) = w.cmd("manager", &theirs, "approve").await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    // A manager who coordinates the site too does not validate what they submitted.
+    w.db.bootstrap_member(
+        w.tenant,
+        ActorId(w.id["manager"]),
+        w.site_a,
+        "coordinator",
+        &[w.site_a],
+    )
+    .await;
+    let id = w.by_hand("vol2", "end").await;
+    w.setting("volunteer_assessment.required_at_end", json!([]))
+        .await;
+    w.submit("manager", &id).await;
+    let (_, j) = w.cmd("manager", &id, "approve").await;
+    assert_eq!(
+        j["code"], "volunteer_assessment.own",
+        "VALIDATED WHAT THEY SUBMITTED: {j}"
+    );
+    w.done().await;
+}
+
+/// Staff in scope validate, return, delete and take back; nobody does on their own, whatever other role they hold. The
+/// person no longer finds a deleted one.
+#[tokio::test]
+async fn staff_decide_and_nobody_their_own() {
+    let Some(w) = world().await else { return };
+    let id = w.by_hand("vol", "start").await;
+    let own = w.by_hand("coord_self", "start").await;
+    let go = async |who: &str, id: &str, c: &str, want: &str| {
+        let (st, j) = w.cmd(who, id, c).await;
+        assert_eq!(st, StatusCode::OK, "{who} {c}: {j}");
+        assert_eq!(j["status"], want, "{c}: {j}");
+    };
+    // The one refusal of each decision on one's own, and none for a colleague.
+    for (submitted, c, after) in [
+        (true, "send_back", "to_enter"),
+        (true, "discard", "deleted"),
+        (false, "reinstate", "to_enter"),
+        (true, "approve", "validated"),
+    ] {
+        if submitted {
+            w.submit("vol", &id).await;
+            w.submit("coord_self", &own).await;
+        }
+        let (st, j) = w.cmd("coord_b", &id, c).await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "ANOTHER SITE'S {c}: {j}");
+        if c == "reinstate" {
+            // Hidden from the person, a deleted one is not theirs to take back, whatever other role they hold.
+            let (st, j) = w.cmd("coord_self", &own, c).await;
+            assert_eq!(st, StatusCode::NOT_FOUND, "TOOK THEIRS BACK: {j}");
+        } else {
+            let (st, j) = w.cmd("vol", &id, c).await;
+            assert_eq!(st, StatusCode::CONFLICT, "THE PERSON RAN {c}: {j}");
+            let (_, j) = w.cmd("coord_self", &own, c).await;
+            assert_eq!(j["code"], "volunteer_assessment.own", "RAN {c} ON THEIRS");
+        }
+        go("coord_a", &id, c, after).await;
+        go("manager", &own, c, after).await;
+        let seen = w.list("vol", "vol").await.len();
+        assert_eq!(seen, usize::from(after != "deleted"), "after {c}");
+    }
+    let (st, j) = w.cmd("manager", &id, "discard").await;
+    assert_eq!(st, StatusCode::CONFLICT, "A VALIDATED ONE DELETED: {j}");
+    w.done().await;
+}
+
+/// Each command runs from its own states alone, whoever runs it, and keeps when it was submitted and validated.
+#[tokio::test]
+async fn each_step_has_its_place() {
+    let Some(w) = world().await else { return };
+    let id = w.by_hand("vol", "start").await;
+    let dates = async |submitted: bool, validated: bool, at: &str| {
+        let row = w.list("manager", "vol").await.remove(0);
+        let said = |f: &str| !row[f].is_null();
+        assert_eq!(
+            [
+                said("submitted_at"),
+                said("submitted_by"),
+                said("validated_at")
+            ],
+            [submitted, submitted, validated],
+            "THE DATES WHEN {at}"
+        );
+    };
+    let no = async |who: &str, commands: &[&str], at: &str| {
+        for c in commands {
+            let (st, j) = match *c {
+                "fill_in" => w.fill(who, &id, json!({ "remarks": "x" })).await,
+                c => w.cmd(who, &id, c).await,
+            };
+            assert_eq!(st, StatusCode::CONFLICT, "{c} WHEN {at}: {j}");
+        }
+    };
+    let run = async |c: &str| {
+        let (st, j) = w.cmd("manager", &id, c).await;
+        assert_eq!(st, StatusCode::OK, "{c}: {j}");
+    };
+    no(
+        "manager",
+        &["approve", "send_back", "reinstate"],
+        "to enter",
+    )
+    .await;
+    w.submit("vol", &id).await;
+    dates(true, false, "submitted").await;
+    no("manager", &["reinstate"], "submitted").await;
+    no("vol", &["hand_in", "fill_in"], "submitted").await;
+    run("send_back").await;
+    dates(false, false, "sent back").await;
+    w.submit("vol", &id).await;
+    run("discard").await;
+    no("manager", &["approve", "send_back", "discard"], "deleted").await;
+    let writers = json!(["tutor", "coordinator"]);
+    w.setting("volunteer_assessment.filled_by", writers).await;
+    no("coord_a", &["hand_in", "fill_in"], "deleted").await;
+    run("reinstate").await;
+    dates(false, false, "taken back").await;
+    w.submit("vol", &id).await;
+    run("approve").await;
+    dates(true, true, "validated").await;
+    let staff = ["approve", "send_back", "discard", "reinstate"];
+    no("manager", &staff, "validated").await;
+    no("vol", &["hand_in", "fill_in"], "validated").await;
+    w.done().await;
+}
+
+/// The principal that opens them changes none; the system timer reads none.
+#[tokio::test]
+async fn the_run_only_opens() {
+    let Some(w) = world().await else { return };
+    let id: Uuid = w.by_hand("vol", "start").await.parse().unwrap();
+    let k = &w.s.kernel;
+    let me = kernel::automations::principal_ctx(w.tenant, mod_reports::moments::PRINCIPAL);
+    let table = "volunteer_assessments";
+    k.get(&me, table, RecordId(id)).await.unwrap();
+    let change = Record::from([("remarks".to_string(), Value::Text("x".into()))]);
+    let r = k.update(&me, table, RecordId(id), change).await;
+    assert!(r.is_err(), "THE RUN CHANGED ONE");
+    let timer = RequestCtx::system(w.tenant, kernel_api::Cause::Timer);
+    let r = k.get(&timer, table, RecordId(id)).await;
+    assert!(r.is_err(), "THE TIMER READ ONE");
+    w.done().await;
+}

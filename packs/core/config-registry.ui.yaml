@@ -139,6 +139,20 @@ keys:
   report.period_batch_max: { group: reports, order: 60, risk: low, help: registry.help.report.period_batch_max, level: platform }
   feedback.opens_for: { group: reports, order: 61, risk: medium, help: registry.help.feedback.opens_for, level: advanced }
   feedback.form: { group: reports, order: 62, risk: medium, help: registry.help.feedback.form, level: advanced }
+  volunteer_assessment.moments: { group: reports, order: 63, risk: medium, help: registry.help.volunteer_assessment.moments, level: advanced }
+  volunteer_assessment.roles: { group: reports, order: 64, risk: medium, help: registry.help.volunteer_assessment.roles, level: advanced }
+  volunteer_assessment.start_timing: { group: reports, order: 65, risk: medium, help: registry.help.volunteer_assessment.start_timing, level: advanced }
+  volunteer_assessment.start_on: { group: reports, order: 66, risk: medium, help: registry.help.volunteer_assessment.start_on, level: advanced }
+  volunteer_assessment.start_after_days: { group: reports, order: 67, risk: medium, help: registry.help.volunteer_assessment.start_after_days, level: advanced }
+  volunteer_assessment.middle_timing: { group: reports, order: 68, risk: medium, help: registry.help.volunteer_assessment.middle_timing, level: advanced }
+  volunteer_assessment.middle_on: { group: reports, order: 69, risk: medium, help: registry.help.volunteer_assessment.middle_on, level: advanced }
+  volunteer_assessment.end_timing: { group: reports, order: 71, risk: medium, help: registry.help.volunteer_assessment.end_timing, level: advanced }
+  volunteer_assessment.end_on: { group: reports, order: 72, risk: medium, help: registry.help.volunteer_assessment.end_on, level: advanced }
+  volunteer_assessment.end_before_days: { group: reports, order: 73, risk: medium, help: registry.help.volunteer_assessment.end_before_days, level: advanced }
+  volunteer_assessment.filled_by: { group: reports, order: 74, risk: medium, help: registry.help.volunteer_assessment.filled_by, level: advanced }
+  volunteer_assessment.required_at_start: { group: reports, order: 75, risk: medium, help: registry.help.volunteer_assessment.required_at_start, level: advanced }
+  volunteer_assessment.required_midway: { group: reports, order: 76, risk: medium, help: registry.help.volunteer_assessment.required_midway, level: advanced }
+  volunteer_assessment.required_at_end: { group: reports, order: 77, risk: medium, help: registry.help.volunteer_assessment.required_at_end, level: advanced }
   metrics.own: { group: reports, order: 70, risk: low, help: registry.help.metrics.own, level: advanced }
   matching.candidates_max: { group: matching, order: 10, risk: low, help: registry.help.matching.candidates_max, level: advanced }
   matching.proposals_max: { group: matching, order: 20, risk: low, help: registry.help.matching.proposals_max, level: advanced }

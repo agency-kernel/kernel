@@ -818,6 +818,30 @@ async fn same_tenant_scope_probes() {
             "background checks are not in this world: covered by background_check.rs staff_in_scope_decide_and_nobody_their_own (404 outside scope, 409 own_check)",
         ),
         (
+            "/v1/commands/volunteer_assessments/{id}/fill_in",
+            "assessments of volunteers are not in this world: covered by volunteer_assessments.rs the_person_fills_it_in_and_a_coordinator_where_allowed (404 for everyone else)",
+        ),
+        (
+            "/v1/commands/volunteer_assessments/{id}/hand_in",
+            "assessments of volunteers are not in this world: covered by volunteer_assessments.rs the_person_fills_it_in_and_a_coordinator_where_allowed (404 for everyone else)",
+        ),
+        (
+            "/v1/commands/volunteer_assessments/{id}/approve",
+            "assessments of volunteers are not in this world: covered by volunteer_assessments.rs staff_decide_and_nobody_their_own (404 outside scope, 409 own)",
+        ),
+        (
+            "/v1/commands/volunteer_assessments/{id}/send_back",
+            "assessments of volunteers are not in this world: covered by volunteer_assessments.rs staff_decide_and_nobody_their_own (404 outside scope, 409 own)",
+        ),
+        (
+            "/v1/commands/volunteer_assessments/{id}/discard",
+            "assessments of volunteers are not in this world: covered by volunteer_assessments.rs staff_decide_and_nobody_their_own (404 outside scope, 409 own)",
+        ),
+        (
+            "/v1/commands/volunteer_assessments/{id}/reinstate",
+            "assessments of volunteers are not in this world: covered by volunteer_assessments.rs staff_decide_and_nobody_their_own (404 outside scope, 409 own)",
+        ),
+        (
             "/v1/commands/vsc_reports/{id}/hand_in",
             "service-commitment reports are not in this world: covered by vsc_reports.rs only_the_person_submits_their_own (another tutor, a guardian, a coordinator and the manager cannot)",
         ),
