@@ -1088,3 +1088,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-27 16:30 | `approved/kconn/email-hubspot/b7e08bdb3e04` | 1 | landed | in a batch of 4; main is now 2b66fd1a896b; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52134234060 |
 | 2026-12-27 16:31 | `approved/kresp/k-duration-setting-labels/a4cfdcb97d99` | 1 | landed | in a batch of 4; main is now 2b66fd1a896b; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52134234060 |
 | 2026-12-27 16:31 | `approved/kgap/move-closed-day/3953dcc37f42` | 1 | landed | in a batch of 4; main is now 2b66fd1a896b; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52134234060 |
+| 2026-12-27 16:31 | `approved/krpt/participation-search/5a5a66b1ed12` | 1 | landed | in a batch of 4; main is now 2b66fd1a896b; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52134234060 |
