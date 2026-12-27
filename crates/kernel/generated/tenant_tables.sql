@@ -1760,6 +1760,7 @@ CREATE TABLE IF NOT EXISTS site_profiles (
   address_line2 text,
   postal_code text,
   city text,
+  department text,
   region text,
   country text,
   phone text,

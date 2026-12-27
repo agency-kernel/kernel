@@ -330,8 +330,8 @@ mutations:
   - id: kform-cleared-event
     rule: ADR-033-5
     file: crates/kernel/src/records.rs
-    search: "            fields: fields_all.keys().cloned().collect(),"
-    replace: "            fields: given.keys().cloned().collect(),"
+    search: "            fields: (fields_all.keys().cloned())"
+    replace: "            fields: (given.keys().cloned())"
     run: cargo test -p kernel --lib --all-features form_rules::a_cleared_field_is_a_changed_field
     fails_with: "FORM CLEARED EVENT"
     needs: [db]

@@ -556,6 +556,7 @@ reasons:
   - { code: site_profile.website, status: 422 }
   - { code: site_profile.agreement_dates, status: 422 }
   - { code: option_value.label_taken, status: 409 }
+  - { code: site_profile.department_mismatch, status: 422, params: [field, expected] }
   # Availability windows of a party or a programme (lane KG-CFG, G99).
   - { code: availability.owner_missing, status: 422 }
   - { code: availability.hours_invalid, status: 422 }

@@ -17,6 +17,7 @@ mod browse;
 mod bulk;
 mod cascade;
 pub mod catalog;
+mod coded;
 mod command;
 mod config;
 pub mod config_explain;
