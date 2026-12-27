@@ -1123,3 +1123,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-27 23:39 | `approved/kses/session-states/4ce6ebcf6cbc` | 1 | landed | in a batch of 12; main is now 0f791b03e9e8; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52185583320 |
 | 2026-12-27 23:39 | `approved/kform/onboarding-situation-choices/223f9e7b34e5` | 1 | landed | in a batch of 12; main is now 0f791b03e9e8; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52185583320 |
 | 2026-12-27 23:42 | `approved/kds/paging-web/c46d237f1920` | 1 | conflict | kds/paging-web does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52185583320 |
+| 2026-12-27 23:43 | `approved/kds/phone-scroll/dd78770ad986` | 1 | conflict | kds/phone-scroll does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52185583320 |
