@@ -7,5 +7,5 @@ when { resource.tenant == principal.tenant };
 
 @id("learner-own-series")
 permit (principal in Role::"learner", action == Action::"view", resource is Series)
-when { resource.tenant == principal.tenant && resource.beneficiary == principal };
+when { resource.tenant == principal.tenant && resource has beneficiary && resource.beneficiary == principal };
 // ---- end: messages about sessions ----

@@ -62,3 +62,4 @@ guest_retention 1 b32ace06b44f16ea
 background_check_renew_soon 1 ff859f7abe5b77a1
 background_check_lapses 1 d2daf1d7ca38c6d2
 background_check_lapses_waiting 1 71b5868329437388
+series_planned 2 6dcf4e2e26a24e4e

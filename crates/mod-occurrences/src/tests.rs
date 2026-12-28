@@ -192,7 +192,7 @@ fn new_occ(online: bool, start: DateTime<Utc>) -> NewOccurrence {
     NewOccurrence {
         site_id: Uuid::new_v4(),
         provider_id: Uuid::new_v4(),
-        beneficiary_id: Uuid::new_v4(),
+        beneficiary_id: Some(Uuid::new_v4()),
         substitute_id: None,
         classroom_id: None,
         title: "Maths".into(),
@@ -339,7 +339,7 @@ fn edit_scopes_follow_the_rights_on_the_row_and_its_series() {
         id: RecordId(Uuid::now_v7()),
         site_id: Uuid::nil(),
         provider_id: Uuid::nil(),
-        beneficiary_id: Uuid::nil(),
+        beneficiary_id: Some(Uuid::nil()),
         substitute_id: None,
         status: "planned".into(),
         title: "Maths".into(),

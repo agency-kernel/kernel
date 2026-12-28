@@ -13,7 +13,8 @@ fields:
   - { name: id, type: uuid, label: field.common.id }
   - { name: site_id, type: uuid, label: field.common.site }
   - { name: provider_id, type: uuid, label: field.occurrence.provider }
-  - { name: beneficiary_id, type: uuid, label: field.occurrence.beneficiary }
+  # Whom its sessions are for; none for a series of meetings (record rule below).
+  - { name: beneficiary_id, type: uuid, nullable: true, label: field.occurrence.beneficiary }
   # The period's org unit is the series' site or one of its ancestors (`ref_covers`, on create and on any change of
   # either): whoever writes the period then sees every series in it, so its `period.in_use` locks see them all.
   - { name: period_id, type: uuid, label: field.series.period, ref: period, ref_covers: { target: org_unit_id, unit: site_id } }
@@ -57,11 +58,18 @@ fields:
   - { name: subject_ids, type: json, nullable: true, label: field.occurrence.subject_ids, ref: ref_item, ref_where: { kind: subject }, source: { live: [active], generated_by: split_from, search: { labels: labels } }, rules: { multiple: true } }
   - { name: specialty_ids, type: json, nullable: true, label: field.occurrence.specialty_ids, ref: ref_item, ref_where: { kind: specialty }, source: { live: [active], generated_by: split_from, search: { labels: labels } }, rules: { multiple: true } }
   - { name: class_name, type: text, nullable: true, label: field.occurrence.class_name, rules: { max_len: 80 } }
+  # What its sessions are (k-collective-plan): tutorials, or meetings of one type, for whom, on what and how many. Chosen
+  # with the series and given to every occurrence it generates, which checks them by its own rules.
+  - { name: kind, type: text, default: tutorial, label: field.occurrence.kind, rules: { options: [tutorial, meeting] } }
+  - { name: meeting_type, type: text, nullable: true, label: field.occurrence.meeting_type, rules: { options: [information, welcome, collective] } }
+  - { name: audience, type: text, nullable: true, label: field.occurrence.audience, rules: { options: [tutors, guardians] } }
+  - { name: max_participants, type: int, nullable: true, label: field.occurrence.max_participants, rules: { min: 1, max: 100 } }
+  - { name: theme_id, type: uuid, nullable: true, label: field.occurrence.theme, ref: ref_item }
 indexes:
   - { name: series_tenant_starts, columns: [tenant_id, starts_at DESC] }
 list:
   search: [title]
-  filter: [status, site_id, provider_id, beneficiary_id, period_id]
+  filter: [status, site_id, provider_id, beneficiary_id, period_id, kind, meeting_type]
   sort: [starts_at, title, status]
   default_sort: starts_at
 create: { module_only: true }
@@ -74,8 +82,16 @@ lifecycle:
     - { id: ended, label: state.series.ended }
   transitions:
     - { from: active, to: ended, by: [user, flow] }
+rules:
+  - { require: "record.beneficiary_id != null || record.kind == 'meeting'", refused: occurrence.beneficiary_required, on_set: [beneficiary_id, kind] }
+  # Its theme is one, and in use when it is planned; the part of a series that is split keeps its own.
+  - { require: "record.theme_id == null || related.theme.kind == 'theme'", refused: occurrence.reference_kind, on_set: [theme_id] }
+  - { require: "record.theme_id == null || related.theme.status == 'active' || record.split_from != null", refused: occurrence.reference_archived, on_set: [theme_id] }
+relations:
+  theme: { entity: ref_item, on: theme_id }
 locks:
   - { fields: [engagement_id, delivery_mode], when: "true" }
+  - { fields: [kind, meeting_type], when: "true" }
 # Whom it is for and who teaches it, by name, as on its sessions (ADR 004, `shown_to`).
 # `horizon_end` is the period's end: a series also ends with its last day, or when it is ended.
 read_model:
@@ -97,4 +113,5 @@ erase:
       clear: [title, data]
   stays: [site_id, provider_id, beneficiary_id, period_id, starts_at, time_zone, rrule, duration_minutes, exdates,
           horizon_end, split_from, rules, rdates, closed_day_policy, until_on, roster, classroom_id, engagement_id,
-          delivery_mode, programme_id, level_ids, subject_ids, specialty_ids, class_name]
+          delivery_mode, kind, meeting_type, audience, max_participants, theme_id, programme_id, level_ids,
+          subject_ids, specialty_ids, class_name]

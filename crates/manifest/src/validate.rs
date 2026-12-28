@@ -1974,7 +1974,8 @@ fn blueprint(
         }
     }
     // `create.copy` (G30): from a single `read: kernel` relation (a fixed parent link through a `ref`), into a
-    // non-kernel-owned field of this blueprint with the parent field's type and nullability.
+    // non-kernel-owned field of this blueprint with the parent field's type. A parent that has no value gives none: the
+    // create is then refused for the field, where it needs one.
     for (to, from) in b.create.iter().flat_map(|c| &c.copy) {
         let bad = |why: &str| err(f, format!("create.copy {to}: {why}"));
         let (rel, field) = from
@@ -2000,7 +2001,7 @@ fn blueprint(
             return Err(bad("only its own person sets it"));
         }
         match (source, target) {
-            (Some(s), Some(t)) if s.ty == t.ty && (t.nullable || !s.nullable) => {}
+            (Some(s), Some(t)) if s.ty == t.ty => {}
             _ => return Err(bad("is not a field of the linked record's type")),
         }
     }

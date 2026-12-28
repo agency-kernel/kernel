@@ -1467,6 +1467,7 @@ fn flow_steps_and_template_variants() {
             "automation.report_nudge/v4.tell_provider",
             "automation.pair_matched/v1.tell",
             "automation.series_planned/v1.tell",
+            "automation.series_planned/v2.tell",
             "automation.session_missed_pupil/v1.tell",
             "automation.session_missed_tutor/v1.tell",
             "automation.session_missed_both/v1.tell",
@@ -4290,7 +4291,7 @@ fn onboarding_hand_in_checks_load() {
                 "entity: availability, owner: party_id",
                 "entity: series, owner: provider_id",
             ),
-            "series has no Text field kind",
+            "series has no Text field weekday",
         ),
         (
             (
@@ -4947,7 +4948,7 @@ fn an_effect_opens_only_what_a_session_alone_fills_once() {
             FEEDBACK,
             "provider_id: occurrence.provider_id, ",
             "provider_id: occurrence.substitute_id, ",
-            "is not a field of the linked record's type",
+            bad,
         ),
         (
             OCC,
@@ -9213,8 +9214,8 @@ fn partial_indexes_and_later_locks_are_checked() {
 #[test]
 fn a_partial_unique_index_makes_no_relation_single() {
     const SERIES: &str = "packs/tutoring/blueprints/series.yaml";
-    let from = "locks:\n  - { fields: [engagement_id, delivery_mode], when: \"true\" }\n";
-    let many = "relations:\n  site_periods: { entity: period, on: site_id, to: org_unit_id, many: true }\nlocks:\n  - { fields: [engagement_id, delivery_mode], when: \"true\" }\n";
+    let from = "relations:\n";
+    let many = "relations:\n  site_periods: { entity: period, on: site_id, to: org_unit_id, many: true }\n";
     tutoring_with(SERIES, from, many).expect("a many relation onto the periods of a unit loads");
     let one = many.replace(", many: true", "");
     let e = tutoring_with(SERIES, from, &one)

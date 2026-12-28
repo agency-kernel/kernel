@@ -260,6 +260,7 @@ reasons:
   - { code: participation.remote_attendance, status: 409 }
   - { code: participation.provider_not_the_session, status: 422 }
   - { code: occurrence.meeting_type_not_meeting, status: 422 }
+  - { code: occurrence.beneficiary_required, status: 422 }
   - { code: occurrence.organiser_required, status: 422 }
   - { code: occurrence.entered_too_late, status: 409, params: [earliest] }
   - { code: occurrence.room_too_small, status: 409, params: [seats, expected] }
@@ -317,6 +318,8 @@ reasons:
   - { code: series.time_zone_invalid, status: 422, params: [time_zone] }
   - { code: series.start_nonexistent, status: 422 }
   - { code: series.rrule_invalid, status: 422, params: [detail] }
+  - { code: series.frequency_not_allowed, status: 422, params: [freq] }
+  - { code: series.one_repeat, status: 422, params: [field] }
   - { code: series.duration_range, status: 422, params: [min, max] }
   - { code: series.after_period_end, status: 422, params: [period_end] }
   - { code: series.before_period_start, status: 422, params: [period_start] }

@@ -133,7 +133,8 @@ pub struct Occurrence {
     pub id: RecordId,
     pub site_id: Uuid,
     pub provider_id: Uuid,
-    pub beneficiary_id: Uuid,
+    /// None for a meeting or an event planned for whoever comes.
+    pub beneficiary_id: Option<Uuid>,
     pub substitute_id: Option<Uuid>,
     pub status: String,
     pub title: String,
@@ -161,7 +162,7 @@ impl Occurrence {
             id: RecordId(read::uuid(r, "id")?),
             site_id: read::uuid(r, "site_id")?,
             provider_id: read::uuid(r, "provider_id")?,
-            beneficiary_id: read::uuid(r, "beneficiary_id")?,
+            beneficiary_id: read::opt_uuid(r, "beneficiary_id")?,
             substitute_id: read::opt_uuid(r, "substitute_id")?,
             status: read::text(r, "status")?,
             title: read::text(r, "title")?,
@@ -184,7 +185,7 @@ impl Occurrence {
 pub struct NewOccurrence {
     pub site_id: Uuid,
     pub provider_id: Uuid,
-    pub beneficiary_id: Uuid,
+    pub beneficiary_id: Option<Uuid>,
     pub substitute_id: Option<Uuid>,
     /// The room it takes (a classroom): double booking of the room is refused (step 4).
     pub classroom_id: Option<Uuid>,
@@ -241,12 +242,26 @@ pub const CONTEXT: [&str; 5] = [
     "class_name",
 ];
 
-/// Refuses a teaching context key outside [`CONTEXT`] (the server's body is closed; this keeps the module's own
+/// What the sessions of a series are (k-collective-plan), given to each like its teaching context.
+pub const WHAT: [&str; 5] = [
+    "kind",
+    "meeting_type",
+    "audience",
+    "max_participants",
+    "theme_id",
+];
+
+/// The fields a series gives to every session it generates.
+pub(crate) fn given() -> impl Iterator<Item = &'static str> {
+    CONTEXT.into_iter().chain(WHAT)
+}
+
+/// Refuses a key outside [`given`] (the server's body is closed; this keeps the module's own
 /// promise for a series, whose context every generated occurrence takes).
 pub(crate) fn check_context(context: &Record) -> PortResult<()> {
     let bad: Vec<Reason> = context
         .keys()
-        .filter(|k| !CONTEXT.contains(&k.as_str()))
+        .filter(|k| !given().any(|f| f == k.as_str()))
         .map(|k| Reason::new("field.unknown").with("field", k.as_str()))
         .collect();
     match Reason::gather(bad) {
@@ -542,7 +557,7 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
         let id = |v: Option<Uuid>| v.map_or(Value::Null, Value::Uuid);
         let mut session = new.more.details.clone();
         session.insert("site_id".into(), Value::Uuid(new.site_id));
-        session.insert("beneficiary_id".into(), Value::Uuid(new.beneficiary_id));
+        session.insert("beneficiary_id".into(), id(new.beneficiary_id));
         session.insert("classroom_id".into(), id(new.classroom_id));
         session.insert("parent_id".into(), id(new.parent_id));
         let (r, s, b) = (&self.records, &self.settings, &self.blueprint);
@@ -569,7 +584,10 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
         r.insert("id".into(), Value::Uuid(id));
         r.insert("site_id".into(), Value::Uuid(new.site_id));
         r.insert("provider_id".into(), Value::Uuid(new.provider_id));
-        r.insert("beneficiary_id".into(), Value::Uuid(new.beneficiary_id));
+        r.insert(
+            "beneficiary_id".into(),
+            new.beneficiary_id.map_or(Value::Null, Value::Uuid),
+        );
         r.insert(
             "substitute_id".into(),
             new.substitute_id.map_or(Value::Null, Value::Uuid),

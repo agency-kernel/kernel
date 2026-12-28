@@ -107,7 +107,9 @@ async fn seed(db: &TestDb) -> World {
             people.dedup();
             admin
                 .execute(
-                    "UPDATE occurrences SET kind = $2 WHERE id = $1",
+                    // An event is for nobody in particular.
+                    "UPDATE occurrences SET kind = $2, beneficiary_id = CASE WHEN $2 = 'field_event' THEN NULL
+                     ELSE beneficiary_id END WHERE id = $1",
                     &[&id, &kind],
                 )
                 .await
@@ -322,13 +324,16 @@ fn via_point(
     for r in &w.recs {
         let mut attrs = json!({
             "tenant": ent("Tenant", &r.tenant.to_string()), "site": ent("OrgUnit", &r.o.site.to_string()),
-            "provider": ent("User", &r.o.provider.to_string()), "beneficiary": ent("User", &r.o.beneficiary.to_string()),
+            "provider": ent("User", &r.o.provider.to_string()),
             "status": r.o.status, "starts_at": r.o.starts_at, "ends_at": r.o.starts_at + 3600,
             // The column's default: the seed rows do not set a delivery mode.
             "mode": "in_person",
             "kind": r.kind, "participants": ent("People", &r.id.to_string()),
             "bookers": ent("People", &format!("{}-bookers", r.id)),
         });
+        if r.kind != "field_event" {
+            attrs["beneficiary"] = ent("User", &r.o.beneficiary.to_string());
+        }
         if let Some(s) = r.o.substitute {
             attrs["substitute"] = ent("User", &s.to_string());
         }

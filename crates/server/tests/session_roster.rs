@@ -1,6 +1,6 @@
 //! Who is on a session (k-session-roster-edit): people are added and taken off while it is planned, under way or over;
 //! its tutor may do either only where their agency lets them; "this and following" only adds. Real database, real
-//! HTTP router, controlled clock.
+//! HTTP router, controlled clock. Also who and what a series of meetings gives each of its sessions (k-collective-plan).
 #![cfg(feature = "testkit")]
 
 use std::sync::Arc;
@@ -645,5 +645,261 @@ async fn someone_taken_off_neither_sees_nor_joins_the_session() {
         assert_eq!(left[2], 404, "someone taken off still joins the session");
         assert_eq!(left[1], 200, "the coordinator lost their own view");
     }
+    w.done().await;
+}
+
+/// k-collective-plan: a collective meeting is planned as a series, with several organisers and no pupil, by a plain
+/// repeat or a rule. It stops at the end of the school year, and an agency says which repeats it plans.
+#[tokio::test]
+async fn collective_meetings_are_planned_as_a_series() {
+    let Some(w) = world().await else { return };
+    // One agency plans every repeat, the other only weekly ones.
+    w.set(&w.b, "series.frequencies", json!(["weekly"])).await;
+    for a in [&w.a, &w.b] {
+        let any = a.tenant == w.a.tenant;
+        let (lead, _) = w.people(a).await;
+        let (one, two) = (w.people(a).await.0, w.people(a).await.0);
+        let plan = async |tok: &str, start: &str, more: J| {
+            let mut b = json!({ "site_id": a.site, "provider_id": lead, "period_id": a.period, "title": "Tutors' meeting",
+                "starts_at": start, "time_zone": "Europe/Paris", "duration_minutes": 60, "kind": "meeting",
+                "meeting_type": "collective", "audience": "tutors", "max_participants": 30, "organisers": [two, one, two] });
+            for (k, v) in more.as_object().unwrap() {
+                match v {
+                    J::Null => b.as_object_mut().unwrap().remove(k),
+                    v => b.as_object_mut().unwrap().insert(k.clone(), v.clone()),
+                };
+            }
+            send(&w.s, "POST", "/v1/series", tok, Some(b)).await
+        };
+        for (start, more, days) in [
+            (
+                "2027-01-15T17:00:00Z",
+                json!({ "repeat": "monthly" }),
+                &["01-15", "02-15", "03-15", "04-15", "05-15", "06-15"][..],
+            ),
+            (
+                "2027-02-10T17:00:00Z",
+                json!({ "repeat": "yearly" }),
+                &["02-10"][..],
+            ),
+            (
+                "2027-06-28T20:00:00Z",
+                json!({ "repeat": "daily" }),
+                &["06-28", "06-29", "06-30"][..],
+            ),
+            (
+                "2027-03-10T17:00:00Z",
+                json!({ "rrule": "FREQ=YEARLY" }),
+                &["03-10"][..],
+            ),
+            (
+                "2027-06-14T17:00:00Z",
+                json!({ "repeat": "weekly" }),
+                &["06-14", "06-21", "06-28"][..],
+            ),
+        ] {
+            let weekly = more["repeat"] == json!("weekly");
+            let repeat = more["repeat"].as_str().unwrap_or("by rule").to_string();
+            let (st, j) = plan(&a.staff, start, more).await;
+            if !any && !weekly {
+                assert_eq!(
+                    code(&(st, j)),
+                    (422, "series.frequency_not_allowed"),
+                    "a repeat the agency does not plan"
+                );
+                continue;
+            }
+            assert_eq!(st, 201, "{j}");
+            assert_eq!(j["series"]["beneficiary_id"], J::Null, "{j}");
+            let mut on: Vec<&str> = j["occurrences"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|o| &o["starts_at"].as_str().unwrap()[5..10])
+                .collect();
+            on.sort_unstable();
+            assert_eq!(on, days, "{repeat}: a series runs past the school year");
+            for o in j["occurrences"].as_array().unwrap() {
+                let row = w.state(a, &o["id"]).await;
+                let what = [
+                    "kind",
+                    "meeting_type",
+                    "audience",
+                    "max_participants",
+                    "beneficiary_id",
+                ]
+                .map(|f| &row[f]);
+                let want = [
+                    json!("meeting"),
+                    json!("collective"),
+                    json!("tutors"),
+                    json!(30),
+                    J::Null,
+                ];
+                assert_eq!(
+                    what,
+                    want.each_ref(),
+                    "a session of the series is not what was planned"
+                );
+                let mut there = w.on(a, &o["id"]).await;
+                there.sort_unstable();
+                let mut both = [one, two];
+                both.sort_unstable();
+                assert_eq!(there, both, "the organisers of a session of the series");
+            }
+        }
+        let start = "2027-01-18T17:00:00Z";
+        let weekly = |more: J| {
+            let mut b = json!({ "repeat": "weekly" });
+            for (k, v) in more.as_object().unwrap() {
+                b[k] = v.clone();
+            }
+            b
+        };
+        // Another repeat among several is refused too.
+        let (st, j) = plan(
+            &a.staff,
+            start,
+            weekly(json!({ "until_on": "2027-01-18", "rules": [{ "rrule": "freq=daily", "starts_on": "2027-01-18" }] })),
+        )
+        .await;
+        assert_eq!(st, if any { 201 } else { 422 }, "a second repeat: {j}");
+        let past = plan(&a.staff, "2027-07-05T17:00:00Z", weekly(json!({}))).await;
+        assert_eq!(
+            code(&past),
+            (422, "series.after_period_end"),
+            "a series past the school year"
+        );
+        let late = "2027-05-03T17:00:00Z";
+        for who in [one, lead] {
+            let (st, j) = plan(
+                &w.token(a, who),
+                late,
+                weekly(json!({ "organisers": [who] })),
+            )
+            .await;
+            assert_eq!(st, 403, "someone who may not plan: {j}");
+        }
+        for (more, why) in [
+            (
+                json!({ "organisers": null }),
+                "occurrence.organiser_required",
+            ),
+            (
+                json!({ "organisers": [Uuid::now_v7()] }),
+                "occurrence.organiser_not_a_member",
+            ),
+            (
+                json!({ "roster": [{ "party_id": Uuid::now_v7(), "role": "organiser" }] }),
+                "occurrence.organiser_not_a_member",
+            ),
+            (
+                json!({ "kind": null, "meeting_type": null }),
+                "occurrence.beneficiary_required",
+            ),
+            (json!({ "rrule": "FREQ=WEEKLY" }), "series.one_repeat"),
+            (json!({ "repeat": null }), "series.one_repeat"),
+        ] {
+            let r = plan(&a.staff, late, weekly(more)).await;
+            assert_eq!(code(&r), (422, why), "{}", r.1);
+        }
+    }
+    w.done().await;
+}
+
+/// A series planned while its repeat was allowed goes on when the agency no longer plans it.
+#[tokio::test]
+async fn a_planned_series_goes_on_after_its_repeat_is_no_longer_planned() {
+    let Some(w) = world().await else { return };
+    let (lead, _) = w.people(&w.a).await;
+    let b = json!({ "site_id": w.a.site, "provider_id": lead, "period_id": w.a.period, "title": "Tutors' meeting",
+        "starts_at": "2027-01-15T17:00:00Z", "time_zone": "Europe/Paris", "duration_minutes": 60, "kind": "meeting",
+        "meeting_type": "collective", "organisers": [lead], "repeat": "monthly", "until_on": "2027-02-28" });
+    let j = w.ok(&w.a, "POST", "/v1/series", Some(b)).await;
+    assert_eq!(j["recurrence"]["count"], json!(2), "{j}");
+    w.set(&w.a, "series.frequencies", json!(["weekly"])).await;
+    let path = format!("/v1/series/{}/extend", j["series"]["id"].as_str().unwrap());
+    let more = json!({ "until_on": "2027-04-30" });
+    let j = w.ok(&w.a, "POST", &path, Some(more)).await;
+    let added = j["items"].as_array().unwrap();
+    assert_eq!(added.len(), 2, "a planned series stops: {j}");
+    assert_eq!(added[0]["kind"], json!("meeting"), "{j}");
+    w.done().await;
+}
+
+/// A series keeps the theme it was planned with once that is archived, extended or split; a new one takes only a theme in
+/// use. Its places are asked of its room.
+#[tokio::test]
+async fn a_series_keeps_its_theme_and_fits_its_room() {
+    let Some(w) = world().await else { return };
+    let (lead, _) = w.people(&w.a).await;
+    let item = async |kind: &str| {
+        let id = Uuid::now_v7();
+        w.db.exec(&format!(
+            "INSERT INTO ref_items (tenant_id, id, kind, code, label, status) VALUES ('{}', '{id}', '{kind}', 'news', 'News', 'active')",
+            w.a.tenant.0
+        ))
+        .await;
+        id
+    };
+    let (theme, level) = (item("theme").await, item("level").await);
+    let plan = async |start: &str, more: J| {
+        let mut b = json!({ "site_id": w.a.site, "provider_id": lead, "period_id": w.a.period, "title": "Tutors' meeting",
+            "starts_at": start, "time_zone": "Europe/Paris", "duration_minutes": 60, "kind": "meeting",
+            "meeting_type": "collective", "organisers": [lead], "repeat": "monthly" });
+        for (k, v) in more.as_object().unwrap() {
+            b[k] = v.clone();
+        }
+        send(&w.s, "POST", "/v1/series", &w.a.staff, Some(b)).await
+    };
+    let start = "2027-01-15T17:00:00Z";
+    let r = plan(start, json!({ "theme_id": level })).await;
+    assert_eq!(
+        code(&r),
+        (422, "occurrence.reference_kind"),
+        "a level is no theme"
+    );
+    let until = json!({ "theme_id": theme, "until_on": "2027-03-20" });
+    let (st, j) = plan(start, until).await;
+    assert_eq!(st, 201, "{j}");
+    let archive = format!("UPDATE ref_items SET status = 'archived' WHERE id = '{theme}'");
+    w.db.exec(&archive).await;
+    let path = format!("/v1/series/{}/extend", j["series"]["id"].as_str().unwrap());
+    let more = json!({ "until_on": "2027-04-30" });
+    let (st, more) = send(&w.s, "POST", &path, &w.a.staff, Some(more)).await;
+    assert_eq!(st, 200, "a series stops when its theme is archived: {more}");
+    let added = w.state(&w.a, &more["items"][0]["id"]).await;
+    assert_eq!(added["theme_id"], json!(theme), "{added}");
+    // "This and following": the part split off goes on with its theme.
+    let path = format!(
+        "/v1/occurrences/{}/edit",
+        j["occurrences"][1]["id"].as_str().unwrap()
+    );
+    let later = json!({ "scope": "following", "local_time": "19:00:00" });
+    let (st, split) = send(&w.s, "POST", &path, &w.a.staff, Some(later)).await;
+    assert_eq!(
+        st, 200,
+        "a series cannot be split once its theme is archived: {split}"
+    );
+    let r = plan("2027-05-03T17:00:00Z", json!({ "theme_id": theme })).await;
+    assert_eq!(
+        code(&r),
+        (422, "occurrence.reference_archived"),
+        "a new series takes an archived theme"
+    );
+
+    w.set(&w.a, "occurrence.room_seats_policy", json!("refuse"))
+        .await;
+    let room = json!({ "site_id": w.a.site, "name": "Small", "capacity": 2 });
+    let room = w
+        .ok(&w.a, "POST", "/v1/records/classroom", Some(room))
+        .await;
+    let more = json!({ "classroom_id": room["id"], "max_participants": 3 });
+    let r = plan("2027-05-03T17:00:00Z", more).await;
+    assert_eq!(
+        code(&r),
+        (409, "occurrence.room_too_small"),
+        "a series with more places than its room"
+    );
     w.done().await;
 }

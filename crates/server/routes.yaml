@@ -30,7 +30,8 @@ routes:
     input:
       - { name: site_id, type: ref, required: true, field: site_id }
       - { name: provider_id, type: ref, required: true, field: provider_id }
-      - { name: beneficiary_id, type: ref, required: true, field: beneficiary_id }
+      # none for a meeting or an event planned for whoever comes
+      - { name: beneficiary_id, type: ref, field: beneficiary_id }
       - { name: classroom_id, type: ref, field: classroom_id }
       - { name: title, type: text, required: true, field: title }
       - { name: starts_at, type: datetime, required: true, field: starts_at }
@@ -219,13 +220,16 @@ routes:
     input:
       - { name: site_id, type: ref, required: true, field: site_id }
       - { name: provider_id, type: ref, required: true, field: provider_id }
-      - { name: beneficiary_id, type: ref, required: true, field: beneficiary_id }
+      # none for a series of meetings
+      - { name: beneficiary_id, type: ref, field: beneficiary_id }
       - { name: period_id, type: ref, required: true, field: period_id }
       - { name: classroom_id, type: ref, field: classroom_id }
       - { name: title, type: text, required: true, field: title }
       - { name: starts_at, type: datetime, required: true, field: starts_at }
       - { name: time_zone, type: text, field: time_zone }
-      - { name: rrule, type: text, required: true, field: rrule }
+      # how it repeats: one of the two
+      - { name: repeat, type: choice, options: [daily, weekly, monthly, yearly] }
+      - { name: rrule, type: text, field: rrule }
       - { name: duration_minutes, type: int, required: true, field: duration_minutes }
       - name: rules
         type: list
@@ -236,6 +240,12 @@ routes:
       - name: roster
         type: list
         items: [{ name: party_id, type: ref, required: true }, { name: role, type: text, required: true }]
+      - { name: organisers, type: list, items: ref }
+      - { name: kind, type: choice, options: [tutorial, meeting], field: kind }
+      - { name: meeting_type, type: choice, options: [information, welcome, collective], field: meeting_type }
+      - { name: audience, type: choice, options: [tutors, guardians], field: audience }
+      - { name: max_participants, type: int, field: max_participants }
+      - { name: theme_id, type: ref, field: theme_id }
       - { name: engagement_id, type: ref, field: engagement_id }
       - { name: delivery_mode, type: choice, options: [in_person, remote], field: delivery_mode }
       - { name: programme_id, type: ref, field: programme_id }

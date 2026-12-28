@@ -962,6 +962,13 @@ option.occurrence.phase.closed: "Closed"
 field.occurrence.report_state: "Report hidden"
 option.series.delivery_mode.in_person: "In person"
 option.series.delivery_mode.remote: "Remote"
+option.series.kind.tutorial: "Tutorial"
+option.series.kind.meeting: "Meeting"
+option.series.meeting_type.information: "Information meeting"
+option.series.meeting_type.welcome: "Welcome meeting"
+option.series.meeting_type.collective: "Collective meeting"
+option.series.audience.tutors: "Tutors"
+option.series.audience.guardians: "Guardians"
 # ---- end: occurrence back-office fields ----
 
 # ---- service-commitment reports (back office lane KD6, D15) ----

@@ -209,7 +209,9 @@
     "beneficiary_id": [
       "eq",
       "in",
-      "not_in"
+      "not_in",
+      "is_empty",
+      "is_not_empty"
     ],
     "period_id": [
       "eq",
@@ -223,6 +225,18 @@
       "eq",
       "in",
       "not_in"
+    ],
+    "kind": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "meeting_type": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
     ]
   },
   "occurrence": {
@@ -242,7 +256,9 @@
     "beneficiary_id": [
       "eq",
       "in",
-      "not_in"
+      "not_in",
+      "is_empty",
+      "is_not_empty"
     ],
     "status": [
       "eq",
@@ -288,6 +304,20 @@
       "is_not_empty"
     ],
     "meeting_type": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "audience": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "theme_id": [
       "eq",
       "in",
       "not_in",

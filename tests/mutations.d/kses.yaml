@@ -1054,6 +1054,167 @@ mutations:
 
   # ---- Everyone who runs a session is in one place at a time (the overlap rule's roster) ----
 
+  - id: plan-pupil-required
+    rule: coll-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "record.beneficiary_id != null || record.kind in ['meeting', 'field_event']"
+    replace: "record.beneficiary_id != null || record.kind != 'none'"
+    run: cargo test -p server --all-features --test planning_server a_meeting_and_an_event_are_planned_with_no_pupil
+    fails_with: "a session for nobody"
+    needs: [db]
+
+  - id: coll-series-gives-kind
+    rule: coll-2
+    file: crates/mod-occurrences/src/series.rs
+    search: "context: crate::given()\n"
+    replace: "context: crate::CONTEXT\n                .into_iter()\n"
+    run: cargo test -p server --all-features --test session_roster a_planned_series_goes_on_after_its_repeat_is_no_longer_planned
+    fails_with: "extend: 422 .*occurrence.beneficiary_required"
+    needs: [db]
+
+  - id: coll-series-not-announced
+    rule: coll-4
+    file: packs/tutoring/automations.yaml
+    search: "record.kind == 'tutorial' && record.status == 'active' && record.split_from == null && record.starts_at > now - duration('168h') && record.horizon_end > now"
+    replace: "record.status == 'active' && record.split_from == null && record.starts_at > now - duration('168h') && record.horizon_end > now"
+    run: cargo test -p kernel --all-features --lib tests::session_messages::a_series_is_announced_once_and_a_split_is_not
+    fails_with: "a series of meetings is announced"
+    needs: [db]
+
+  - id: coll-series-organisers
+    rule: coll-2
+    file: crates/mod-occurrences/src/series.rs
+    search: "if !o.roster.iter().any(|r| r.role == crate::ORGANISER)\n"
+    replace: "if o.roster.len() > 99\n"
+    run: cargo test -p server --all-features --test session_roster collective_meetings_are_planned_as_a_series
+    fails_with: "occurrence.organiser_required"
+    needs: [db]
+
+  - id: coll-series-members
+    rule: coll-2
+    file: crates/server/src/api.rs
+    search: "mod_occurrences::ORGANISER => organisers.push(r.party_id),"
+    replace: "\"nobody\" => organisers.push(r.party_id),"
+    run: cargo test -p server --all-features --test session_roster collective_meetings_are_planned_as_a_series
+    fails_with: "occurrence.organiser_not_a_member"
+    needs: [db]
+
+  - id: coll-frequency-refused
+    rule: coll-3
+    file: crates/mod-occurrences/src/series.rs
+    search: "&& !allowed.contains(&f)"
+    replace: "&& allowed.is_empty() && !allowed.contains(&f)"
+    run: cargo test -p server --all-features --test session_roster collective_meetings_are_planned_as_a_series
+    fails_with: "a repeat the agency does not plan"
+    needs: [db]
+
+  - id: coll-frequency-extra-rules
+    rule: coll-3
+    file: crates/mod-occurrences/src/series.rs
+    search: ".chain(more.iter().map(|r| r.rrule.as_str()))"
+    replace: ".chain(more.iter().take(0).map(|r| r.rrule.as_str()))"
+    run: cargo test -p server --all-features --test session_roster collective_meetings_are_planned_as_a_series
+    fails_with: "a second repeat"
+    needs: [db]
+
+  - id: coll-no-pupil-no-report
+    rule: coll-5
+    file: crates/mod-occurrences/src/reports.rs
+    search: "    let Some(pupil) = read::opt_uuid(occurrence, \"beneficiary_id\")? else {\n        return Ok(());\n    };"
+    replace: "    let pupil = read::uuid(occurrence, \"beneficiary_id\")?;"
+    run: cargo test -p server --all-features --test planning_server a_meeting_and_an_event_are_planned_with_no_pupil
+    fails_with: "a meeting that was held settles"
+    needs: [db]
+
+  - id: coll-theme-split
+    rule: coll-3
+    file: packs/tutoring/blueprints/series.yaml
+    search: "related.theme.status == 'active' || record.split_from != null"
+    replace: "related.theme.status == 'active'"
+    run: cargo test -p server --all-features --test session_roster a_series_keeps_its_theme_and_fits_its_room
+    fails_with: "a series cannot be split once its theme is archived"
+    needs: [db]
+
+  - id: coll-meeting-held
+    rule: coll-7
+    file: crates/mod-occurrences/src/assignment.rs
+    search: "had.extend(planned_for(s)?.map(|pupil| (*provider, pupil, id)));"
+    replace: "had.insert((*provider, read::uuid(s, \"beneficiary_id\")?, id));"
+    run: cargo test -p server --all-features --test assignment a_meeting_with_no_pupil_is_with_nobody
+    fails_with: "ASSIGN AFTER A MEETING"
+    needs: [db]
+
+  - id: coll-meeting-part
+    rule: coll-7
+    file: crates/mod-occurrences/src/assignment.rs
+    search: "    let named = read::opt_uuid(s, \"beneficiary_id\")?;\n"
+    replace: "    let named = Some(read::uuid(s, \"beneficiary_id\")?).filter(|_| !s.is_empty());\n"
+    run: cargo test -p server --all-features --test assignment a_meeting_with_no_pupil_is_with_nobody
+    fails_with: "ASSIGN A PART WITH NO PUPIL"
+    needs: [db]
+
+  - id: coll-meeting-part-saved
+    rule: coll-7
+    file: crates/mod-occurrences/src/assignment/save.rs
+    search: "who.extend(read::opt_uuid(s, \"beneficiary_id\")?);"
+    replace: "who.insert(read::uuid(s, \"beneficiary_id\")?);"
+    run: cargo test -p server --all-features --test assignment a_meeting_with_no_pupil_is_with_nobody
+    fails_with: "ASSIGN SAVE BESIDE A MEETING"
+    needs: [db]
+
+  - id: coll-theme-kept
+    rule: coll-3
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "(record.series_id != null && related.series.theme_id"
+    replace: "(record.series_id == null && related.series.theme_id"
+    run: cargo test -p server --all-features --test session_roster a_series_keeps_its_theme_and_fits_its_room
+    fails_with: "a series stops when its theme is archived"
+    needs: [db]
+
+  - id: coll-theme-in-use
+    rule: coll-3
+    file: packs/tutoring/blueprints/series.yaml
+    search: "related.theme.status == 'active' || record.split_from != null"
+    replace: "related.theme.status != 'gone'"
+    run: cargo test -p server --all-features --test session_roster a_series_keeps_its_theme_and_fits_its_room
+    fails_with: "a new series takes an archived theme"
+    needs: [db]
+
+  - id: coll-series-seats
+    rule: coll-6
+    file: crates/mod-occurrences/src/series.rs
+    search: "people.max(seats::places(&draft.context).unwrap_or(0))"
+    replace: "people.max(0)"
+    run: cargo test -p server --all-features --test session_roster a_series_keeps_its_theme_and_fits_its_room
+    fails_with: "a series with more places than its room"
+    needs: [db]
+
+  - id: coll-repeat-yearly
+    rule: coll-6
+    file: crates/server/src/api.rs
+    search: "Repeat::Yearly => \"FREQ=YEARLY\""
+    replace: "Repeat::Yearly => \"FREQ=WEEKLY\""
+    run: cargo test -p server --all-features --test session_roster collective_meetings_are_planned_as_a_series
+    fails_with: "yearly: a series runs past the school year"
+    needs: [db]
+
+  - id: coll-repeat-daily
+    rule: coll-6
+    file: crates/server/src/api.rs
+    search: "Repeat::Daily => \"FREQ=DAILY\""
+    replace: "Repeat::Daily => \"FREQ=WEEKLY\""
+    run: cargo test -p server --all-features --test session_roster collective_meetings_are_planned_as_a_series
+    fails_with: "daily: a series runs past the school year"
+    needs: [db]
+
+  - id: coll-opens-given
+    rule: coll-1
+    file: crates/manifest/src/variants.rs
+    search: "r == from && given(src)"
+    replace: "r == from"
+    run: cargo test -p manifest --all-features --lib an_effect_opens_only_what_a_session_alone_fills_once
+    fails_with: "no refusal: on_enter: session_feedback"
+
   # A person put on a roster is checked against the sessions they already run.
   - id: roster-conflict-on-create
     rule: busy-1

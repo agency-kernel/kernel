@@ -21,8 +21,8 @@ impl Kernel {
     /// Fields a create copies from its parent (blueprint `create.copy`, G30), for those the create leaves out: read
     /// with the kernel's rights through the declared `read: kernel` link (a `ref` the creator was just shown to see,
     /// `check_refs`) and locked `FOR SHARE` with it, so the copy is the parent as the write lands. A value the writer
-    /// sends is kept for the blueprint's record rules to hold against the parent; no parent, no copy (the insert then
-    /// names a missing field).
+    /// sends is kept for the blueprint's record rules to hold against the parent; no parent, or a parent without a value,
+    /// no copy (the insert then names a missing field).
     pub(crate) async fn copy_from_parent(
         &self,
         s: &Session,
@@ -63,11 +63,10 @@ impl Kernel {
                 };
                 parents.insert(c.relation.as_str(), parent);
             }
-            if let Some(Some(p)) = parents.get(c.relation.as_str()) {
-                fields.insert(
-                    c.field.to_string(),
-                    p.get(c.from).cloned().unwrap_or(Value::Null),
-                );
+            let parent = parents.get(c.relation.as_str()).and_then(|p| p.as_ref());
+            let value = parent.and_then(|p| p.get(c.from));
+            if let Some(v) = value.filter(|v| !matches!(v, Value::Null)) {
+                fields.insert(c.field.to_string(), v.clone());
             }
         }
         Ok(())

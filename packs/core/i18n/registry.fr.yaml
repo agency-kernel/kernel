@@ -360,6 +360,7 @@ registry.help.engagement.pause_quiet: "Si un binôme à distance actif sans séa
 registry.help.engagement.quiet_days: "Combien de jours un binôme actif peut rester sans séance tenue ou planifiée avant de se mettre en pause de lui-même. Toute modification du binôme relance le décompte, une nouvelle année scolaire aussi."
 registry.help.series.max_occurrences: "Le nombre maximal de séances qu'une série peut créer. Une série plus longue est refusée, pour qu'une erreur de dates ne remplisse pas le calendrier."
 registry.help.series.monthly_short_month: "Ce que fait une série mensuelle un jour qu'un mois n'a pas (le 31) : sauter ce mois ou prendre son dernier jour."
+registry.help.series.frequencies: "Les répétitions avec lesquelles le personnel peut planifier une série. Les séries déjà planifiées continuent."
 registry.help.series.read_max_occurrences: "Le nombre maximal de séances lues pour une série quand elle est modifiée ou recréée."
 registry.help.occurrence.justify_window_minutes: "Combien de minutes après la fin d'une séance à distance son tuteur peut encore dire si elle a eu lieu et qui était absent. L'équipe peut répondre à tout moment. Plafonné par la valeur de la plateforme."
 registry.help.series.retro_edit_days: "Combien de jours en arrière une séance commencée peut encore être modifiée, jamais avant le début de sa période. Plafonné par la valeur de la plateforme."

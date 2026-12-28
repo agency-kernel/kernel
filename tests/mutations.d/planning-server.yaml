@@ -637,8 +637,8 @@ mutations:
   - id: occurrence-reference-archived-theme
     rule: kd3-1
     file: packs/tutoring/blueprints/occurrence.yaml
-    search: "  - { require: \"record.theme_id == null || related.theme.status == 'active'\""
-    replace: "  - { require: \"true\""
+    search: "  - { require: \"record.theme_id == null || related.theme.status == 'active' ||"
+    replace: "  - { require: \"record.theme_id == null || related.theme.status != 'gone' ||"
     run: cargo test -p server --all-features --test planning_server occurrence_details_organisers_and_delivery_mode
     fails_with: "an archived theme"
     needs: [db]

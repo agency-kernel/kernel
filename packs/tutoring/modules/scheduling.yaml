@@ -71,6 +71,7 @@ provides:
     - feedback.opens_for
     - series.max_occurrences
     - series.monthly_short_month
+    - series.frequencies
     - series.read_max_occurrences
     - series.closed_day_policy
     - series.group_kinds
@@ -119,6 +120,8 @@ provides:
     - series.time_zone_invalid
     - series.start_nonexistent
     - series.rrule_invalid
+    - series.frequency_not_allowed
+    - series.one_repeat
     - series.duration_range
     - series.after_period_end
     - series.before_period_start

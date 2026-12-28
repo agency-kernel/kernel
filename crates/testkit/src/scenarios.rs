@@ -107,7 +107,7 @@ pub async fn series_for_pair<R: Records, S: Settings>(
             NewSeries {
                 site_id: site,
                 provider_id: tutor,
-                beneficiary_id: child,
+                beneficiary_id: Some(child),
                 period_id: period.id.0,
                 title: "Maths".into(),
                 starts_at,
