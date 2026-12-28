@@ -7,7 +7,7 @@ import { actionOffered, tableFilterControl, activeFilters, breaksAnywhere, cardB
 import { NumberedPager } from './pager.tsx';
 import { bindingArgs, bindingQuery, drawerWording, toHash, useBinding, useFormRules, useHoldPopups, useWordedMeta, WordedBy, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, secondLine, tileAccent, tileTone } from './formats.tsx';
-import { isZoneField, pageAtSize, pageSizes, withDeviceZone, decimalScale, decimalText, previousFilter, relabelMeta, rememberKey, shortenHint, toneCssVar, toneOf, trend } from '@s4/runtime';
+import { addressKey, markTyped, plainNames, isZoneField, pageAtSize, pageSizes, withDeviceZone, decimalScale, decimalText, previousFilter, relabelMeta, rememberKey, shortenHint, toneCssVar, toneOf, trend } from '@s4/runtime';
 import { trendText } from './blocks/timeframe/logic.ts';
 import { targetNode } from './blocks/filter-panel/logic.ts';
 import { Icon } from './icons.tsx';
@@ -37,6 +37,7 @@ import { clearable, edited, filledBy, missingWords, newEdit, optionText, otherAs
 import { useAdded, useOnlyOption } from './blocks/picker/hooks.ts';
 import { pickerHint } from './blocks/picker/hint.ts';
 import { BlockState, ErrorState } from './block-state.tsx';
+import { REPEAT_ITEM } from '@s4/schema';
 import { selectionScope, useSelection } from './blocks/bulk-bar/hooks.ts';
 import { RowActionsMenu } from './blocks/table-limits/web.tsx';
 import { splitActions } from './blocks/table-limits/overflow.ts';
@@ -342,31 +343,57 @@ export function filterTargets(root: unknown, id: string): string[] {
   visit(root);
   return [...out];
 }
-const keptFilters = (kept: Record<string, string> | null) =>
-  Object.fromEntries(Object.entries(kept ?? {}).filter(([k]) => k.startsWith('f.')).map(([k, v]) => [k.slice(2), v]));
+/** The kept filters the list still offers: another one would narrow it with no control showing why. */
+const keptFilters = (kept: Record<string, string> | null, offers: { field: string }[] = []) =>
+  Object.fromEntries(Object.entries(kept ?? {}).filter(([k]) => offers.some((f) => k === `f.${f.field}`)).map(([k, v]) => [k.slice(2), v]));
 const keptPage = (kept: Record<string, string> | null) => {
   const n = Number(kept?.page ?? 0);
-  return Number.isInteger(n) && n > 0 ? n : 0;
+  // a page no list has still gives a read the server answers, and the list then goes to its last page
+  return Number.isInteger(n) && n > 0 ? Math.min(n, 1_000_000) : 0;
 };
 
 // A kept list (`remember: session`) is mounted anew for each key: going from one record to another on the same page
 // starts the list from what was kept for that record, its search and its sort, never the last record's (rev8 #57
 // NIT 3). While the page reads its record again (after a command, a refresh) the arguments are missing for a moment:
 // the last key holds, so the list the reader is using stays mounted (rev8 #82).
-export const RecordsTable = (props: NodeProps) => (props.node.props.remember === 'session' ? <KeptTable {...props} /> : <TableBody {...props} />);
-
-function KeptTable(props: NodeProps) {
-  const args = bindingArgs(props.node.props, props.ctx);
+// ds-paging-web: and a list whose address changed under it (Back to an earlier view of it, a link to it) is mounted anew
+// from that address. An address that names nothing for the list (a row's drawer opened on the page) changes nothing:
+// the list stays as it is and writes itself there again.
+export function RecordsTable(props: NodeProps) {
+  const { node, ctx } = props;
+  const args = bindingArgs(node.props, ctx);
   const last = useRef<string | null>(null);
   const prev = last.current;
-  if (args !== null) last.current = rememberKey(props.node.id, args);
+  if (node.props.remember === 'session' && args !== null) last.current = rememberKey(node.id, args);
   const memKey = last.current;
-  // mounted for another record than the one before (not on arrival, not on the same record read again)
-  const moved = prev !== null && memKey !== prev;
-  return <TableBody key={memKey ?? props.node.id} {...props} memKey={memKey} moved={moved} />;
+  // the same list drawn once per item (a repeat) has one name for all of them: none is in the address
+  const address = REPEAT_ITEM in ctx.scope ? undefined : ctx.address;
+  const at = address?.read(node.id) ?? null;
+  // what the list last wrote or read in the address, and how many times it took another one
+  const mine = useRef(addressKey(at));
+  const turn = useRef(0);
+  if (at && addressKey(at) !== mine.current) {
+    mine.current = addressKey(at);
+    turn.current += 1;
+  }
+  const write = (v: Record<string, string>) => {
+    const now = address?.read(node.id) ?? null;
+    // the address moved on (Back pressed again) and this list has not read it yet: it does not write over it
+    if (!address || (now && (addressKey(now) !== mine.current || addressKey(now) === addressKey(v)))) return;
+    address.write(node.id, v);
+    // what the address holds after it: a browser may refuse a change, and the next one writes it
+    const got = address.read(node.id);
+    if (got) mine.current = addressKey(got);
+  };
+  // mounted for another record than the one before (not on arrival, not on the same record read again), or another address
+  const moved = (prev !== null && memKey !== prev) || turn.current > 0;
+  return <TableBody key={`${memKey ?? node.id}#${turn.current}`} {...props} memKey={memKey} moved={moved} at={at} write={write} />;
 }
+const fromAddress = (v: Record<string, string>): Record<string, string> => ({ ...plainNames(v), page: String(Number(v.page) - 1 || 0) });
+const toAddress = (v: Record<string, string>, meta: EntityMeta | null): Record<string, string> => markTyped({ ...v, page: v.page ? String(Number(v.page) + 1) : '' }, meta);
 
-const TableBody = ({ node, ctx, memKey = null, moved = false }: NodeProps & { memKey?: string | null; moved?: boolean }) => {
+type Kept = { memKey: string | null; moved: boolean; at: Record<string, string> | null; write(v: Record<string, string>): void };
+const TableBody = ({ node, ctx, memKey, moved, at, write }: NodeProps & Kept) => {
   const p = node.props;
   // the entity's metadata, worded as this list words its values (G-PCA-21): cells, cards and filters read it
   const entityMeta = useMeta(ctx, p.query);
@@ -374,10 +401,11 @@ const TableBody = ({ node, ctx, memKey = null, moved = false }: NodeProps & { me
   // f-bo-list-tools: a list with `remember: session` starts from what the reader left it at on this page
   // kept per list and per the records it lists: its arguments from the route (a page's record) are in the key, given
   // by KeptTable (none until the record is read: nothing is read or written under the bare list id then)
-  const [kept] = useState(() => (memKey ? (ctx.memory?.read(memKey) ?? null) : null));
+  // the address first (ds-paging-web), then the session's memory
+  const [kept] = useState(() => (at ? fromAddress(at) : memKey ? (ctx.memory?.read(memKey) ?? null) : null));
   const [q, setQ] = useState(kept?.q ?? '');
   const dq = useDebounced(q, 300);
-  const [filters, setFilters] = useState<Record<string, string>>(() => keptFilters(kept));
+  const [filters, setFilters] = useState<Record<string, string>>(() => keptFilters(kept, p.filters));
   // Sort, visible columns and the typed filter may come from page state (filter bar, saved views on this table).
   const [ownSort, setOwnSort] = useState(kept?.sort ?? '');
   const sort = ctx.state?.[stateKey.sort(node.id)] ?? ownSort;
@@ -449,17 +477,33 @@ const TableBody = ({ node, ctx, memKey = null, moved = false }: NodeProps & { me
     for (const [k, v] of Object.entries(filters)) if (v) e[`f.${k}`] = v;
     return e;
   }, [dq, sort, page, size, filters, filter]);
-  // a change of the controls goes back to the first page; the first run is the list arriving, not a change
-  const arrived = useRef(false);
+  // A change of the controls goes back to the first page. The first run is the list arriving, not a change; nor is the
+  // page state taking the list's kept sort and filter in place of others (`restoring`): its kept page stays.
+  const controls = JSON.stringify([dq, sort, filter, filters]);
+  const shownControls = useRef(controls);
+  // mounted for another record, or at an address: what the page still holds from before gives way to it
+  const restoring = useRef((moved || !!at) && (sort !== (kept?.sort ?? '') || (keepsFilter && (pageFilter ?? '') !== (kept?.pf ?? ''))));
   useEffect(() => {
-    if (arrived.current) setPage(0);
-    arrived.current = true;
-  }, [dq, sort, filter, JSON.stringify(filters)]);
+    if (shownControls.current === controls) return;
+    if (!restoring.current) setPage(0);
+    restoring.current = false;
+    shownControls.current = controls;
+  }, [controls]);
+  // the records it lists changed (the page's next record): from the first page, once the page has read its own data
+  const listed = ctx.pageLoading ? null : bindingArgs(p, ctx);
+  const listedKey = listed && JSON.stringify(listed);
+  const lastListed = useRef(listedKey);
+  useEffect(() => {
+    if (!listedKey) return;
+    if (lastListed.current && lastListed.current !== listedKey) setPage(0);
+    lastListed.current = listedKey;
+  }, [listedKey]);
   // the kept sort goes to page state where the sort lives there (a filter bar, saved views), and leaves the table's
   // own copy: a saved view or "No view" that clears the page's sort then clears it (rev8 #51)
   useEffect(() => {
-    // mounted for another record: the page's sort is that record's kept sort, or none (never the last record's)
-    if (moved && ctx.setState) {
+    // mounted for another record: the page's sort is that record's kept sort, or none (never the last record's); so at
+    // an address, whose sort and filter replace what the page held when it was left
+    if ((moved || restoring.current) && ctx.setState) {
       ctx.setState(stateKey.sort(node.id), kept?.sort || null);
       if (keepsFilter) for (const t of coTargets) ctx.setState(stateKey.filter(t), kept?.pf || null);
       setOwnSort('');
@@ -476,6 +520,11 @@ const TableBody = ({ node, ctx, memKey = null, moved = false }: NodeProps & { me
   useEffect(() => {
     if (memKey) ctx.memory?.write(memKey, rememberOf(q, filters, sort, page, picked));
   }, [p.remember, memKey, q, JSON.stringify(filters), sort, page, picked, pageFilter, chosenSize]);
+  // ds-paging-web: and the address shows them, again after a link dropped them; not while the page still reads what the
+  // list depends on or the meta that tells an offered value from a typed one, nor the text while it is typed (`dq`)
+  useEffect(() => {
+    if (listed && asked) write(toAddress(rememberOf(dq, filters, sort, page, picked), entityMeta));
+  }, [ctx, asked, entityMeta, dq, JSON.stringify(filters), sort, page, picked, pageFilter, chosenSize]);
   const read = useBinding(sizing ? { ...p, query: undefined } : p, ctx, extra);
   const { res } = read;
   const loading = read.loading || sizing;
@@ -485,8 +534,8 @@ const TableBody = ({ node, ctx, memKey = null, moved = false }: NodeProps & { me
   // where the server gives the total: a list paged by "more" does not know where it ends
   const known = res.total;
   useEffect(() => {
-    if (!loading && !res.error && known !== undefined && page > 0 && page * size >= known) setPage(Math.max(0, Math.ceil(known / size) - 1));
-  }, [loading, res, page, size, known]);
+    if (!loading && !ctx.pageLoading && !res.error && known !== undefined && page > 0 && page * size >= known) setPage(Math.max(0, Math.ceil(known / size) - 1));
+  }, [loading, ctx.pageLoading, res, page, size, known]);
   // G47: each row's position, from the list's offset, ties on the ranked field sharing one
   const rankOf = useMemo(() => {
     if (!p.rank) return null;

@@ -21,7 +21,7 @@ mutations:
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-remember -g "KEPT WITH THE LIST at 1440"'
     fails_with: "G-PCW-25: THE PANEL SHOWS THE KEPT FILTER"
-  # The list is read once without the kept filter before page state holds it again (and goes back to page 1).
+  # The list does not hold the kept filter until page state does: its coming looks like a change, and the kept page is lost.
   - id: kresp-remember-panel-filter-first-read
     rule: kresp-k-list-remember-filters-1
     file: spikes/s4-ui/web/src/records-blocks.tsx
@@ -29,7 +29,7 @@ mutations:
     replace: "ctx.state?.[filterKey] ?? undefined;"
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-remember -g "KEPT WITH THE LIST at 1440"'
-    fails_with: "G-PCW-25: NEVER READ WITHOUT THE KEPT FILTER"
+    fails_with: "G-PCW-25: THE KEPT PAGE STAYS WITH THE KEPT FILTER"
   # rev6 #195 MUST 2a: going to another record leaves the last record's filter in page state.
   - id: kresp-rf-record-own-filter
     rule: kresp-k-list-remember-filters-1

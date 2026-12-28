@@ -2,6 +2,16 @@
 # tests/mutations.d/README.md). Rules: docs/lessons.d/kds-paging-web.md.
 format: mutations/1
 mutations:
+  # The list never writes its place into the address.
+  - id: kds-pw-address
+    rule: kds-pw-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: '    address.write(node.id, v);'
+    replace: '    void v;'
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-paging -g "Back from another page.*built"'
+    fails_with: "THE ADDRESS HOLDS THE LIST"
+
   # What is typed goes into the address.
   - id: kds-pw-typed
     rule: kds-pw-2
@@ -61,3 +71,13 @@ mutations:
     dir: spikes/s4-ui
     run: 'node --import tsx --test test/unit/list-address.test.ts'
     fails_with: "A PLACE NOT KNOWN COUNTS AS TYPED"
+
+  # A list writes over a place it has not read yet.
+  - id: kds-pw-earlier
+    rule: kds-pw-5
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: '(addressKey(now) !== mine.current || addressKey(now) === addressKey(v))'
+    replace: '(addressKey(now) === addressKey(v))'
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-paging -g "leaves that address alone"'
+    fails_with: "AN EARLIER PLACE IS NEVER WRITTEN OVER"
