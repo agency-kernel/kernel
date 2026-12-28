@@ -70,7 +70,7 @@ mutations:
   - id: field-mask-history-entries
     rule: S66
     file: crates/kernel/src/history.rs
-    search: "                    .filter(|e| hidden.contains(e.action.as_str()))"
+    search: "                    .filter(|e| is_hidden(&e.action))"
     replace: "                    .filter(|_| false)"
     run: cargo test -p server --all-features --test reports families_read_validated_sections_without_internal_fields
     fails_with: "parent reads the return in the history"

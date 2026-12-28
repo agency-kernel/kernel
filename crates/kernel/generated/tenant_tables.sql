@@ -1506,6 +1506,7 @@ CREATE TABLE IF NOT EXISTS report_sections (
   validated_at timestamptz,
   returned_reason text CHECK (returned_reason IN ('incomplete', 'inaccurate', 'correction', 'other')),
   returned_at timestamptz,
+  reminded_at timestamptz,
   occurrence_title text,
   occurrence_starts_at timestamptz,
   occurrence_status text,

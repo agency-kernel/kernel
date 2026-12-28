@@ -539,6 +539,20 @@ pub(crate) fn check_guards(command: &str, c: &CommandDecl, env: &Env) -> Result<
     }
 }
 
+/// Has the command's pause (`not_again`) passed on `row` at `now`? `offsets` holds its setting, in minutes; without a
+/// readable one, a record it ran on is never due again.
+pub(crate) fn rested(c: &CommandDecl, row: &Record, offsets: &Offsets, now: DateTime<Utc>) -> bool {
+    let Some(p) = &c.not_again else { return true };
+    let Some(Value::Time(ran)) = row.get(&p.since) else {
+        return true;
+    };
+    offsets
+        .get(&p.within_key)
+        .and_then(|v| chrono::TimeDelta::try_minutes(*v))
+        .and_then(|pause| ran.checked_add_signed(pause))
+        .is_some_and(|due| now >= due)
+}
+
 /// Whether `v` holds a value for `requires`: not null, not an empty (or blank) text, not an empty list or object.
 pub(crate) fn present(v: Option<&Value>) -> bool {
     match v {
@@ -763,7 +777,7 @@ pub(crate) fn check_locks<'a>(
     }
 }
 
-/// The settings' values, in minutes, of the instants guards name, by instant.
+/// The settings' values, in minutes: of the instants guards name, by instant, and of a command's pause, by its key.
 pub(crate) type Offsets = BTreeMap<String, i64>;
 
 /// Relations the given expressions read (`related.<name>`).
@@ -776,6 +790,27 @@ pub(crate) fn relations_read<'a>(srcs: impl Iterator<Item = &'a str>) -> BTreeSe
 mod tests {
     use super::*;
     use kernel_api::{ActorId, TenantId};
+
+    /// A pause (`not_again`) is over from the very instant its minutes have passed; when they cannot be read, a record
+    /// the command ran on is not due again, and one it never ran on is free.
+    #[test]
+    fn a_pause_ends_at_its_minute_and_never_without_a_setting() {
+        let c: CommandDecl = serde_yaml_ng::from_str(
+            "label: x\nfrom: [draft]\nto: draft\nby: [user]\nnot_again: { since: at, within_key: k, refused: r }\n",
+        )
+        .unwrap();
+        let ran: DateTime<Utc> = "2026-11-04T17:00:00Z".parse().unwrap();
+        let row = Record::from([("at".to_string(), Value::Time(ran))]);
+        let after = |s: i64| ran + chrono::TimeDelta::seconds(s);
+        let hour = Offsets::from([("k".to_string(), 60)]);
+        assert!(!rested(&c, &row, &hour, after(3599)), "TOO SOON");
+        assert!(rested(&c, &row, &hour, after(3600)), "DUE AT ITS MINUTE");
+        assert!(
+            !rested(&c, &row, &Offsets::new(), after(1 << 30)),
+            "NO SETTING"
+        );
+        assert!(rested(&c, &Record::new(), &hour, ran), "NEVER RAN");
+    }
 
     /// `requires_when` (G67): the fields a command requires by the record's declared values, on top of `requires`;
     /// `null` lists no value; a value of another type matches no listed text.

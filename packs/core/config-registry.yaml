@@ -3025,6 +3025,25 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.report.deleted_by
+  - key: report.reminded_by
+    owner: kernel
+    type: text_list
+    default: [coordinator, remote_coordinator, referent, manager]
+    allowed: [coordinator, remote_coordinator, referent, manager]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.report.reminded_by
+  # How long before the author of a report is asked for it again by staff.
+  - key: report.remind_pause_minutes
+    owner: kernel
+    type: int
+    unit: minutes
+    default: 1440
+    min: 60
+    max: 43200
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.report.remind_pause_minutes
   # Participations read to open the sections of one report.
   - key: report.sections_read_max
     owner: mod-reports

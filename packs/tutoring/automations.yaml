@@ -1128,3 +1128,18 @@ automations:
     when: "record.status == 'to_check'"
     actions:
       - command: { name: drop_document_file }
+  # Staff ask for a report that is not handed in (command `remind`).
+  - id: report_section_asked
+    version: 1
+    label: automation.report_section_asked
+    run_as: reminders
+    trigger: { command_run: { entity: report_section, commands: [remind] } }
+    when: "record.status == 'draft'"
+    actions:
+      - notify:
+          id: tell_author
+          to: author_id
+          channel: in_app
+          template: message.report.section_asked
+          purpose: session_updates
+          payload: { due_at: due_at }

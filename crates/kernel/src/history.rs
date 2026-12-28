@@ -174,6 +174,17 @@ impl Kernel {
             } else {
                 crate::masks::actions_setting_internal(t)
             };
+            // ... nor the runs that follow one: they come later, in a transaction of their own.
+            let declared = self.config.as_ref().map(|c| &c.automations.after);
+            let after: Vec<String> = (declared.into_iter().flatten())
+                .filter(|(_, table, cmds)| {
+                    *table == t.name && cmds.iter().any(|c| hidden.contains(c.as_str()))
+                })
+                .map(|(flow, _, _)| format!("{flow}@"))
+                .collect();
+            let is_hidden = |action: &str| {
+                hidden.contains(action) || after.iter().any(|f| action.starts_with(f))
+            };
             // The page and `truncated` count the entries the reader sees: read more rows until the page fills.
             let cap = self.limits.list.max.saturating_mul(16).max(max + 1);
             let mut fetch = max.saturating_add(1);
@@ -187,7 +198,7 @@ impl Kernel {
                 }
                 let hidden_at: BTreeSet<DateTime<Utc>> = all
                     .iter()
-                    .filter(|e| hidden.contains(e.action.as_str()))
+                    .filter(|e| is_hidden(&e.action))
                     .map(|e| e.at)
                     .collect();
                 // With more rows unread, the oldest time read may have more entries of its transaction there.

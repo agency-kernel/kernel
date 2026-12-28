@@ -157,6 +157,8 @@ keys:
   report.validated_by: { group: reports, order: 39, risk: high, help: registry.help.report.validated_by, level: advanced }
   report.corrected_by: { group: reports, order: 45, risk: high, help: registry.help.report.corrected_by, level: advanced }
   report.deleted_by: { group: reports, order: 46, risk: high, help: registry.help.report.deleted_by, level: advanced }
+  report.reminded_by: { group: reports, order: 47, risk: medium, help: registry.help.report.reminded_by, level: advanced }
+  report.remind_pause_minutes: { group: reports, order: 48, risk: medium, help: registry.help.report.remind_pause_minutes, level: advanced }
   report.sections_read_max: { group: reports, order: 40, risk: low, help: registry.help.report.sections_read_max, level: platform }
   report.digest_read_max: { group: reports, order: 50, risk: low, help: registry.help.report.digest_read_max, level: platform }
   report.period_batch_max: { group: reports, order: 60, risk: low, help: registry.help.report.period_batch_max, level: platform }
