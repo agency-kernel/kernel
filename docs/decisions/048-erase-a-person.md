@@ -29,16 +29,23 @@ A read of the whole schema (26 December) shows why this needs a decision and not
    says who the person is, or tells of them in words, goes. The ids stay in other rows and lead to a record that names
    nobody. There is no undo.
 2. **The pack says what goes, for each entity, and the loader refuses silence.** A blueprint has an `erase:` block: for
-   each way a row belongs to someone, what holds the person (`by`: a record, an actor, or the account's issuer and
-   subject) and the fields that go (`clear`). Every other field, whatever its type, is listed under `stays`; only the
-   id, the version and the lifecycle state need no word. A yes or no can be health data, and no type says "personal", so
-   the loader does not guess: a field nobody decided about does not load.
+   each way a row belongs to someone (`of`), the fields that hold the person (`by`) and the fields that go (`clear`).
+   A field in `by` may hold the id of the person's record or their actor: the queue looks for both, so a pack need not
+   say which. It can also be a field of a record this one references (`{ through: engagement_id, field:
+   provider_id }`), or the issuer and subject of a login. Every other field, whatever its type, is listed under `stays`,
+   also in an entity that belongs to nobody; only the id, the version and the lifecycle state need no word. A yes or no
+   can be health data, and no type says "personal", so the loader does not guess: a field nobody decided about does not
+   load. It does know which entities are people (their `by` holds `id`): a reference to one that no `by` names is
+   refused, and so is a `by` that leads to something else. An actor's id has no `ref`, so the loader cannot ask about it.
    What goes depends on whose row it is. The report on a pupil empties when the pupil is erased. When its author is
-   erased it stays: it is the pupil's file, and its author is then an id without a name.
+   erased it stays: it is the pupil's file, and its author is then an id without a name. So do the notes of a pair, a
+   lesson's board and the old ids of a pair and its sessions, which an import needs to know them again: they go with the
+   pupil, not with the tutor. The title of a pair, a series or a session goes with either, because it usually names both;
+   an event loses its title with its organiser too, and staff can type another.
    A field that may be empty becomes null, a required text an empty text, a required json its declared empty value. The
    loader refuses `clear` on a required field that has no empty value or is part of a unique index: two erased people
    would collide. Such a row, or one that is nothing but the person (a message in a chat, an invitation, an id in the
-   old software), is `delete`d. A field a tenant added (ADR 038) is always cleared.
+   old software), is `delete`d; when every way deletes, there is nothing to list under `stays`. A field a tenant added (ADR 038) is always cleared.
 3. **The kernel's own tables have one list in code**, `kernel::erase::TABLES`: every table of the kernel has a line
    that says what happens to it, or that it holds nobody, and why. A test refuses any table without a line: it does not
    filter by kind of column, because a plain text can be an email.
@@ -95,7 +102,8 @@ A read of the whole schema (26 December) shows why this needs a decision and not
 8. **Then the queue empties table after table**, in bounded steps that can be repeated, so a crash continues where it
    was. It writes through its own door: the kernel's own statements, scoped to the tenant, and not the update
    path, so no automation starts and no message leaves. Each emptied row gets a new `version`, and the door rewrites
-   every stored label that copies a cleared field (`managed_by_label`), which `erase:` covers too. No route, module or
+   every stored label that copies a cleared field (`managed_by_label`); which ones, it reads from the entity's
+   `read_model.labels`, so no pack lists them. No route, module or
    pack can call it. It is `done` when a last look over every table finds nothing left and the removals were accepted.
 9. **Who may ask.** For themself: whoever has a role in `people.erase_self_roles` (none by default), signed in as
    themself, never while acting for someone. For someone else: the action `erase` on the record, which a pack gives to
@@ -130,6 +138,12 @@ due, a copied label left as it was, a kept field emptied early.
 
 - **Words others wrote** are emptied where the row is about the person. A name typed into a text about someone else, or
   into the title of a group session, cannot be found by a rule. The screen says so to staff before they confirm.
+- **Contacts of a school or a partner** are text about an organisation, with no person behind them: a name, a job, an
+  email, a phone. Someone who is a pupil or a volunteer and also such a contact is not found there by an erase. The
+  screen names these places to staff before they confirm, and whoever edits the school or the partner removes them.
+- **Lists of people inside one field** (`children` of a membership, the roster of a series, who raised a hand on a
+  board and who drew) cannot be a `by`. The ids in them stay, as everywhere, and name nobody; point 7 takes them out of
+  `children`. What someone drew on a group's board goes with the board's pupil only.
 - **Backups** hold the person until they expire, and ADR 027 sets no expiry today: it needs one before a real agency
   opens. `erasures` is in the same database, so an older backup does not know of a later erase. Finished erasures (ids
   and time, no name) are therefore also written outside the database, and a restore runs that list again before the

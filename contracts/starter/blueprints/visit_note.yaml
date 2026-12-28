@@ -8,6 +8,8 @@ label: entity.visit_note
 fields:
   - { name: id, type: uuid, label: field.common.id }
   - { name: appointment_id, type: uuid, label: field.visit_note.appointment, ref: appointment }
+  # Whom the visit was to: an erase finds the note by it, two references away it could not.
+  - { name: contact_id, type: uuid, label: field.visit_note.contact, ref: contact }
   - { name: author_id, type: uuid, label: field.visit_note.author }
   - { name: summary, type: text, nullable: true, label: field.visit_note.summary, rules: { max_len: 4000 } }
   - { name: body, type: json, schema: visit_note_body, default: "{}", label: field.visit_note.body }
@@ -40,3 +42,10 @@ access:
     tenant: { field: tenant_id, ref: Tenant }
     author: { field: author_id, ref: User }
     status: { field: status, kind: string }
+# When a person is erased (ADR 048): the note empties for the contact it is about, and names its author by id only.
+erase:
+  of:
+    - by: [contact_id]
+      clear: [summary, body]
+    - by: [author_id]
+  stays: [appointment_id, contact_id, author_id, signed_at]

@@ -19,6 +19,9 @@ fn tutoring_with(path: &str, from: &str, to: &str) -> Result<Manifest, ManifestE
         f.1 = crate::form_rules::without_rules(&f.1);
     }
     f.1 = f.1.replacen(from, to, 1);
+    for (_, t) in owned.iter_mut().filter(|(p, _)| p.contains("/blueprints/")) {
+        *t = crate::erase::decided(t);
+    }
     Manifest::from_sources(&Sources {
         files: owned
             .iter()
@@ -122,6 +125,7 @@ fn a_field_source_is_checked_at_load() {
         let labels = "read_model:\n  labels:\n";
         assert!(t.contains(labels), "the labels moved");
         let t = t.replacen(labels, &format!("{labels}{}", copies(fields)), 1);
+        let t = crate::erase::decided(&t);
         let named = |x: &str| {
             let of = |o: &str| format!("option.learner.pick_from.{o}: \"{o}\"\n");
             format!("{x}\n{}{}", of("in_person"), of("remote"))
@@ -277,7 +281,7 @@ fn a_field_source_is_checked_at_load() {
         1,
     );
     let files = src.files.iter().map(|(p, x)| match *p {
-        p if p == path => (p, learner.clone()),
+        p if p == path => (p, crate::erase::decided(&learner)),
         p if p == item => (
             p,
             x.replace("modes, type: json, nullable: true,", "modes, type: json,"),
@@ -361,6 +365,7 @@ fn a_connector_is_checked_at_load() {
                 1,
             )
             .replacen("update:\n  fields: [", "update:\n  fields: [line, town, ", 1);
+        let t = crate::erase::decided(&t);
         Manifest::from_sources(&Sources {
             files: src
                 .files
@@ -435,7 +440,7 @@ fn a_fill_is_checked_at_load() {
   - {{ name: pick_id, {ty}, nullable: true, label: field.learner.notes, ref: ref_item, source: {{ fill: [{fill}] }} }}
 {plain}"
         );
-        let t = text.replacen(plain, &added, 1);
+        let t = crate::erase::decided(&text.replacen(plain, &added, 1));
         Manifest::from_sources(&Sources {
             files: src
                 .files
@@ -1749,6 +1754,9 @@ fn tutoring_with_all(edits: &[(&str, &str, &str)]) -> Result<Manifest, ManifestE
             f.1 = crate::form_rules::without_rules(&f.1);
         }
         f.1 = f.1.replace(from, to);
+    }
+    for (_, t) in owned.iter_mut().filter(|(p, _)| p.contains("/blueprints/")) {
+        *t = crate::erase::decided(t);
     }
     Manifest::from_sources(&Sources {
         files: owned
@@ -3329,6 +3337,9 @@ fn tutoring_edited(
     }
     for (p, t) in extra {
         owned.push((p.to_string(), t.to_string()));
+    }
+    for (_, t) in owned.iter_mut().filter(|(p, _)| p.contains("/blueprints/")) {
+        *t = crate::erase::decided(t);
     }
     Manifest::from_sources(&Sources {
         files: owned
@@ -12773,6 +12784,301 @@ fn a_coded_field_names_its_tables_and_its_setting() {
     for number in ["99000", "130", "013000", "1300a", ""] {
         assert_eq!(table.code(number), None, "THE CODE OF {number}");
     }
+}
+
+/// ADR 048: what an erased person leaves is decided for every field of every blueprint. One accepted block of the
+/// report, one thing changed.
+#[test]
+fn an_erase_that_leaves_a_field_undecided_is_refused_at_load() {
+    let m = tutoring();
+    let report = m.blueprint("report").unwrap();
+    const STAYS: &str =
+        "occurrence_id, site_id, author_id, beneficiary_id, signed_at, engagement_id, progress";
+    const CLEAR: &str = "body, summary, homework, next_steps";
+    let with = |block: &str, change: &dyn Fn(&mut Blueprint)| {
+        let mut b = report.clone();
+        b.erase = Some(serde_yaml_ng::from_str(block).unwrap());
+        change(&mut b);
+        crate::erase::check(m, &b)
+    };
+    let block = |by: &str, clear: &str, stays: &str| {
+        format!(
+            "{{ of: [{{ by: [{by}], clear: [{clear}] }}, {{ by: [author_id] }}], stays: [{stays}] }}"
+        )
+    };
+    let load = |by: &str, clear: &str, stays: &str| with(&block(by, clear, stays), &|_| {});
+    let one = "beneficiary_id";
+    load(one, CLEAR, STAYS).expect("the block every case changes");
+    load(
+        "{ through: engagement_id, field: provider_id }",
+        CLEAR,
+        STAYS,
+    )
+    .expect("through a ref");
+    load(
+        "{ issuer: summary, subject: progress }",
+        "body, homework, next_steps",
+        &format!("{STAYS}, summary"),
+    )
+    .expect("a login");
+    with("{ of: [{ by: [author_id], delete: true }] }", &|_| {}).expect("the record goes whole");
+    let versioned = |b: &mut Blueprint| {
+        let mut v = b.field("summary").unwrap().clone();
+        v.name = "version".into();
+        b.fields.push(v);
+    };
+    with(&block(one, CLEAR, STAYS), &versioned).expect("ERASE: THE VERSION NEEDS A WORD");
+    let ok = block(one, CLEAR, STAYS);
+    let more = format!("{STAYS}, summary");
+    for (name, got, part) in [
+        ("none", with(&ok, &|b| b.erase = None), "missing"),
+        (
+            "undecided",
+            load(one, "body, summary, homework", STAYS),
+            "nobody decided about next_steps",
+        ),
+        (
+            "both",
+            load(one, CLEAR, &more),
+            "summary both stays and goes",
+        ),
+        (
+            "twice",
+            load(one, CLEAR, &format!("{STAYS}, progress")),
+            "progress listed twice",
+        ),
+        (
+            "unknown stays",
+            load(one, CLEAR, &format!("{STAYS}, nope")),
+            "stays: nope",
+        ),
+        (
+            "the state stays",
+            load(one, CLEAR, &format!("{STAYS}, status")),
+            "stays: status",
+        ),
+        (
+            "unknown clear",
+            load(one, &format!("{CLEAR}, nope"), STAYS),
+            "clear: nope",
+        ),
+        (
+            "the id goes",
+            load(one, &format!("{CLEAR}, id"), STAYS),
+            "clear: id is no field to decide about",
+        ),
+        (
+            "the state goes",
+            load(one, &format!("{CLEAR}, status"), STAYS),
+            "clear: status is no field to decide about",
+        ),
+        (
+            "the version goes",
+            with(&block(one, &format!("{CLEAR}, version"), STAYS), &versioned),
+            "clear: version is no field to decide about",
+        ),
+        (
+            "goes twice",
+            load(one, &format!("{CLEAR}, summary"), STAYS),
+            "clear: summary listed twice",
+        ),
+        ("no holder", load("", CLEAR, STAYS), "by names what holds"),
+        (
+            "a text holds",
+            load("summary", CLEAR, STAYS),
+            "cannot hold a person",
+        ),
+        (
+            "no ref",
+            load("{ through: site_id, field: provider_id }", CLEAR, STAYS),
+            "cannot hold a person",
+        ),
+        (
+            "no field there",
+            load("{ through: engagement_id, field: title }", CLEAR, STAYS),
+            "cannot hold a person",
+        ),
+        (
+            "half a login",
+            load("{ issuer: summary, subject: site_id }", CLEAR, STAYS),
+            "cannot hold a person",
+        ),
+        (
+            "the other half of a login",
+            load("{ issuer: site_id, subject: summary }", CLEAR, STAYS),
+            "cannot hold a person",
+        ),
+        (
+            "a login's issuer goes",
+            load("{ issuer: summary, subject: progress }", CLEAR, STAYS),
+            "summary says whose the record is",
+        ),
+        (
+            "a login's subject goes",
+            load("{ issuer: progress, subject: summary }", CLEAR, STAYS),
+            "summary says whose the record is",
+        ),
+        (
+            "what leads to the holder goes",
+            load(
+                "{ through: engagement_id, field: provider_id }",
+                &format!("{CLEAR}, engagement_id"),
+                &STAYS.replace("engagement_id, ", ""),
+            ),
+            "engagement_id says whose the record is",
+        ),
+        (
+            "a pair holds",
+            load("engagement_id", CLEAR, STAYS),
+            "cannot hold a person",
+        ),
+        (
+            "a site there",
+            load("{ through: engagement_id, field: site_id }", CLEAR, STAYS),
+            "cannot hold a person",
+        ),
+        (
+            "a person nobody names",
+            with(&ok, &|b| {
+                let f = b.fields.iter_mut().find(|f| f.name == "site_id");
+                f.unwrap().ref_to = Some("individual".into());
+            }),
+            "site_id holds a person and no `by` names it",
+        ),
+        (
+            "one holder twice",
+            load("author_id", CLEAR, STAYS),
+            "listed twice",
+        ),
+        (
+            "the holder goes",
+            with(
+                &block(
+                    one,
+                    &format!("{CLEAR}, beneficiary_id"),
+                    &STAYS.replace("beneficiary_id, ", ""),
+                ),
+                &|b| {
+                    let mut f = b.fields.iter_mut();
+                    f.find(|f| f.name == one).unwrap().nullable = true;
+                },
+            ),
+            "beneficiary_id says whose the record is",
+        ),
+        (
+            "a required date",
+            with(
+                &block(
+                    one,
+                    &format!("{CLEAR}, signed_at"),
+                    &STAYS.replace("signed_at, ", ""),
+                ),
+                &|b| {
+                    b.fields
+                        .iter_mut()
+                        .find(|f| f.name == "signed_at")
+                        .unwrap()
+                        .nullable = false;
+                },
+            ),
+            "signed_at is required",
+        ),
+        (
+            "a required choice",
+            with(
+                &block(
+                    one,
+                    &format!("{CLEAR}, progress"),
+                    &STAYS.replace(", progress", ""),
+                ),
+                &|b| {
+                    b.fields
+                        .iter_mut()
+                        .find(|f| f.name == "progress")
+                        .unwrap()
+                        .nullable = false;
+                },
+            ),
+            "progress is required",
+        ),
+        (
+            "a required value from a known list",
+            with(&ok, &|b| {
+                let f = b.fields.iter_mut().find(|f| f.name == "summary").unwrap();
+                f.nullable = false;
+                f.rules.value_labels = vec!["x".into()];
+            }),
+            "summary is required",
+        ),
+        (
+            "json with no empty value",
+            with(&ok, &|b| {
+                b.fields
+                    .iter_mut()
+                    .find(|f| f.name == "body")
+                    .unwrap()
+                    .default = None
+            }),
+            "body is required",
+        ),
+        (
+            "two empty texts in a unique index",
+            with(&ok, &|b| {
+                b.fields
+                    .iter_mut()
+                    .find(|f| f.name == "summary")
+                    .unwrap()
+                    .nullable = false;
+                b.indexes[0].columns.push("summary".into());
+            }),
+            "summary is required",
+        ),
+        (
+            "two empty texts in a unique index, newest first",
+            with(&ok, &|b| {
+                b.fields
+                    .iter_mut()
+                    .find(|f| f.name == "summary")
+                    .unwrap()
+                    .nullable = false;
+                b.indexes[0].columns.push("summary DESC".into());
+            }),
+            "summary is required",
+        ),
+        (
+            "all deleted and still a field stays",
+            with(
+                "{ of: [{ by: [author_id], delete: true }], stays: [progress] }",
+                &|_| {},
+            ),
+            "no field stays",
+        ),
+        (
+            "deleted and cleared",
+            with(&ok, &|b| b.erase.as_mut().unwrap().of[0].delete = true),
+            "delete takes the whole record",
+        ),
+    ] {
+        let e = got.expect_err(&format!("ERASE REFUSAL {name}: accepted"));
+        assert!(e.contains(part), "ERASE REFUSAL {name}: {e}");
+    }
+    // The loader asks it of every blueprint.
+    let src = tutoring_sources();
+    let path = "packs/tutoring/blueprints/cohort.yaml";
+    let files = src.files.iter().map(|(p, t)| {
+        let t = if *p == path {
+            t.replace(", name]", "]")
+        } else {
+            t.to_string()
+        };
+        (*p, t)
+    });
+    let files: Vec<_> = files.collect();
+    let e = Manifest::from_sources(&Sources {
+        files: files.iter().map(|(p, t)| (*p, t.as_str())).collect(),
+    });
+    let e = e.expect_err("ERASE: A FIELD NOBODY DECIDED ABOUT LOADED");
+    assert!(e.to_string().contains("nobody decided about name"), "{e}");
 }
 
 /// k-offline-queue: each entity of the tutoring pack's `offline.forms` is one a client writes (a create, an update or

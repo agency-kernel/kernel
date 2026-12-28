@@ -90,3 +90,11 @@ access:
     provider: { field: provider_id, ref: User }
     beneficiary: { field: beneficiary_id, ref: User }
     status: { field: status, kind: string }
+# When a person is erased (ADR 048): what goes, and what stays with an id that names nobody.
+erase:
+  of:
+    - by: [beneficiary_id, provider_id]
+      clear: [title, data]
+  stays: [site_id, provider_id, beneficiary_id, period_id, starts_at, time_zone, rrule, duration_minutes, exdates,
+          horizon_end, split_from, rules, rdates, closed_day_policy, until_on, roster, classroom_id, engagement_id,
+          delivery_mode, programme_id, level_ids, subject_ids, specialty_ids, class_name]

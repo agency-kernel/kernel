@@ -263,3 +263,15 @@ access:
   # family reading their child's validated section sees only what is written for them: the advice and messages to
   # the pupil and the parent, with the section's state and dates (ADR 004 field masks).
   internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, feeling_label, feeling_code, activity_ids, activity_labels, comment, occurrence_kind, occurrence_mode]
+# When a person is erased (ADR 048): what goes, and what stays with an id that names nobody.
+erase:
+  of:
+    - by: [beneficiary_id]
+      clear: [summary, progress, homework, next_steps, cross_curricular, advice_to_pupil, message_to_pupil,
+              message_to_parent, coordinator_observation, comment, returned_reason]
+    - by: [author_id]
+      clear: [returned_reason]
+  stays: [report_id, occurrence_id, site_id, author_id, beneficiary_id, role, subject, rating_overall,
+          rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus,
+          rating_motivation, rating_autonomy, activities, activity_ids, subject_1_id, subject_2_id, subject_3_id,
+          feeling, feeling_id, occurrence_kind, occurrence_mode, due_at, submitted_at, validated_at, returned_at]

@@ -231,3 +231,14 @@ access:
     submitted_by: { field: submitted_by, ref: User }
     written_by: { field: written_by, ref: User }
   internal: [birth_date]
+erase:
+  of:
+    - by: [person_id]
+      clear: [birth_date, overall, remarks]
+    # Whoever wrote it, before or now, or submitted it for them leaves an id.
+    - by: [submitted_by]
+    - by: [written_by]
+  stays: [person_id, site_id, kind, written_by, former_writers, school_year, commitment_starts_on, commitment_ends_on, knows_association,
+          follows_rules, leads_group, adapts_help, works_in_team, shares_information, welcomes_volunteers,
+          organises_volunteers, speaks_clearly, talks_with_families, keeps_records, plans_work, sees_progress,
+          prepares_next, opened_at, submitted_by, submitted_at, validated_at]

@@ -71,3 +71,8 @@ create:
   fields: [org_unit_id, issuer, subject, email, name, message, account_type, track, terms_version, terms_accepted_at]
 update:
   fields: []
+# When a person is erased (ADR 048): what goes, and what stays with an id that names nobody.
+erase:
+  of:
+    - by: [actor_id, { issuer: issuer, subject: subject }]
+      delete: true

@@ -42,6 +42,9 @@ pub(super) fn pack_with(edits: &[(&str, &str, &str)]) -> &'static Manifest {
             f.1 = manifest::form_rules::without_rules(&f.1);
         }
         f.1 = f.1.replacen(from, to, 1);
+        if path.contains("/blueprints/") {
+            f.1 = manifest::erase::decided(&f.1);
+        }
     }
     // A patch adding `locks` to a blueprint that declares some (the occurrence's provider lock) adds to its list.
     for (_, text) in &mut owned {

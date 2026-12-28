@@ -122,3 +122,7 @@ access:
     tenant: { field: tenant_id, ref: Tenant }
     org_unit: { field: org_unit_id, ref: OrgUnit, closure: org_closure }
     status: { field: status, kind: string }
+# No record here belongs to a person the platform knows (ADR 048).
+erase:
+  stays: [org_unit_id, kind, name, code, description, starts_on, ends_on, time_zone, closed_days, is_current, target,
+          zone, scope, recurring, school_year_id]

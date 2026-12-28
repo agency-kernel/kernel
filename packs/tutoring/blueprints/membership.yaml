@@ -59,3 +59,8 @@ access:
     role: { field: role, kind: string }
     # The person the membership is for (a member reads their own roles).
     actor: { field: actor_id, ref: User }
+# When a person is erased (ADR 048): what goes, and what stays with an id that names nobody.
+erase:
+  of:
+    - by: [actor_id]
+  stays: [actor_id, org_unit_id, role, scope, children, groups, areas, ends_at]

@@ -79,3 +79,8 @@ access:
   attrs:
     tenant: { field: tenant_id, ref: Tenant }
     site: { field: site_id, ref: OrgUnit, closure: org_closure }
+# When a person is erased (ADR 048): nothing here names one. A guest has no account and no record, so nobody can be asked
+# for by it; `erase_guest` empties a guest at a family's word, and every guest once `keep_days` are over.
+erase:
+  stays: [occurrence_id, site_id, first_name, last_name, phone, email, guardian_name, ends_at, keep_days, place_no,
+          erased_at, created_at]

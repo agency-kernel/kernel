@@ -91,3 +91,10 @@ access:
     beneficiary: { field: beneficiary_id, ref: User }
     mode: { field: delivery_mode, kind: string }
     status: { field: status, kind: string }
+# When a person is erased (ADR 048): what goes, and what stays with an id that names nobody.
+erase:
+  of:
+    - by: [beneficiary_id, provider_id]
+      clear: [title, refusal_reason]
+  stays: [site_id, service_type_id, delivery_mode, provider_id, beneficiary_id, weekday, start_minute, end_minute,
+          starts_on, score, reasons, expires_at, engagement_id]

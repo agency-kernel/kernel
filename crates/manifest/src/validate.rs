@@ -2123,6 +2123,7 @@ fn blueprint(
     }
     crate::form_rules::check(m, b).map_err(|e| err(f, format!("form_rules: {e}")))?;
     crate::follows::check(m, b).map_err(|e| err(f, format!("follows: {e}")))?;
+    crate::erase::check(m, b).map_err(|e| err(f, format!("erase: {e}")))?;
     for r in &b.rules {
         let what = format!("rule `{}`", r.require);
         if let Some(fd) = r.on_set.iter().find(|fd| b.field(fd).is_none()) {

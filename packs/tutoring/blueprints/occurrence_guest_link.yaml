@@ -28,3 +28,8 @@ access:
   entity_type: OccurrenceGuestLink
   attrs:
     tenant: { field: tenant_id, ref: Tenant }
+# When a person is erased (ADR 048): the link names its organisers by id only, and nothing of who used it.
+erase:
+  of:
+    - by: [created_by, revoked_by]
+  stays: [occurrence_id, created_by, created_at, expires_at, secret_hash, revoked_at, revoked_by]

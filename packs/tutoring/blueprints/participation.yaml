@@ -168,3 +168,11 @@ access:
   # masks), like a report section's review fields; a learner reading their own row sees their attendance and the
   # absence reason, never the note.
   internal: [attendance_note]
+# When a person is erased (ADR 048): what goes, and what stays with an id that names nobody.
+erase:
+  of:
+    - by: [party_id]
+      clear: [attendance_note]
+    - by: [provider_id, booked_by]
+  stays: [occurrence_id, site_id, party_id, role, joined_at, left_at, attendance, absence_reason, absence_reason_id,
+          provider_id, removed_at, booked_by, given_back]

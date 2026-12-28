@@ -19,3 +19,6 @@ access:
   entity_type: OccurrenceGuestJoin
   attrs:
     tenant: { field: tenant_id, ref: Tenant }
+# No record here belongs to a person the platform knows (ADR 048): a guest is nobody in the agency.
+erase:
+  stays: [link_id, occurrence_id, joined_at]

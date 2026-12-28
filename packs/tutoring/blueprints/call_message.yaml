@@ -20,3 +20,8 @@ access:
   entity_type: CallMessage
   attrs:
     tenant: { field: tenant_id, ref: Tenant }
+# When a person is erased (ADR 048): what goes, and what stays with an id that names nobody.
+erase:
+  of:
+    - by: [author_id]
+      delete: true

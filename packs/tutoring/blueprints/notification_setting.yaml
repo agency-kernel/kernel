@@ -32,3 +32,8 @@ access:
     tenant: { field: tenant_id, ref: Tenant }
     # The member: the only reader and writer (the Cedar block).
     actor: { field: actor_id, ref: User }
+# When a person is erased (ADR 048): what goes, and what stays with an id that names nobody.
+erase:
+  of:
+    - by: [actor_id]
+      delete: true

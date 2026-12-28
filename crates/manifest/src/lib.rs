@@ -12,6 +12,7 @@ mod config_unit;
 pub mod connections;
 pub mod content;
 pub mod crm;
+pub mod erase;
 pub mod expr;
 pub mod fanout;
 pub mod follows;

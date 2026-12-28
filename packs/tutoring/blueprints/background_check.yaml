@@ -155,3 +155,10 @@ access:
   # The document is the tutor's to give or take back: staff who decide do not upload one for them.
   self_update: { by: person, fields: [document_file] }
   own_only: [document_file]
+# When a person is erased (ADR 048): what goes, and what stays with an id that names nobody.
+erase:
+  of:
+    - by: [person_id]
+      clear: [refused_reason, document_file, document_file_at]
+    - by: [decided_by]
+  stays: [person_id, site_id, document, issued_on, sworn, decided_by, decided_at]

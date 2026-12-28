@@ -223,3 +223,13 @@ access:
   # G3: a tutor delivering an active pair reads its beneficiary's learner record (name and level; policies.d/
   # provider-beneficiary.cedar), never once the pair is paused or ended.
   pairs: { role: tutor, by: provider, to: beneficiary, states: [active] }
+# When a person is erased (ADR 048): what goes, and what stays with an id that names nobody.
+erase:
+  of:
+    - by: [beneficiary_id]
+      clear: [title, notes]
+    - by: [provider_id]
+      clear: [title]
+    - by: [referent_id]
+  stays: [site_id, service_type_id, delivery_mode, provider_id, beneficiary_id, referent_id, starts_on,
+          commitment_ends_on, end_kind, end_reason_id, end_explained, ended_at, weekly_hours, auto_paused]

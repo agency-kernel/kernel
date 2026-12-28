@@ -60,3 +60,9 @@ access:
   attrs:
     tenant: { field: tenant_id, ref: Tenant }
     status: { field: status, kind: string }
+# When a person is erased (ADR 048): the title may name them, the rest counts.
+erase:
+  of:
+    - by: [contact_id]
+      clear: [title]
+  stays: [contact_id, item_id, starts_on, ends_on, end_kind, ended_at]
