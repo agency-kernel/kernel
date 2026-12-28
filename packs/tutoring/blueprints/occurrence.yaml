@@ -127,7 +127,7 @@ read_model:
     # asked for a new one), `justified` once it has one, null for any other session. It does not follow the window.
     - { name: justification, expr: "kind != 'tutorial' || delivery_mode != 'remote' ? null : (rejustify_allowed ? 'to_justify' : (justified_at != null ? 'justified' : (status == 'beneficiary_absent' || status == 'provider_absent' || status == 'missed' ? 'to_justify' : null)))", label: field.occurrence.justification }
     # The state a screen shows: `to_launch` from the moment its call opens until its start, `closed` once its report is
-    # validated, else its state. A session cancelled or put away says that first.
+    # validated (in person only), else its state. A session cancelled or put away says that first.
     - { name: stage, expr: "status == 'in_progress' && phase == 'to_launch' ? 'to_launch' : (phase == 'closed' && status != 'planned' && status != 'in_progress' && status != 'cancelled' && status != 'archived' ? 'closed' : status)", label: field.occurrence.stage }
   counts:
     # Who takes part (its participations): a field event's head count.
@@ -384,12 +384,12 @@ instants:
   - { name: justify_until, field: ends_at, offset_key: occurrence.justify_window_minutes }
 # Where a session stands within its state (`stage` above, which says in which states it counts), written with every
 # derivation and when its report changes. Its report is validated once every section of it is, the deleted ones left out;
-# one with no section, once it is signed.
+# one with no section, once it is signed. A remote session keeps its state shown: it is what says who was absent.
 marks:
   - field: phase
     rules:
       - { value: to_launch, when: "(kind == 'tutorial' || kind == 'meeting') && delivery_mode == 'remote' && status == 'in_progress' && now < starts_at" }
-      - { value: closed, when: "related.sections.exists(s, s.status != 'deleted') ? related.sections.all(s, s.status == 'deleted' || s.status == 'validated') : related.reports.exists(r, r.signed_at != null)" }
+      - { value: closed, when: "delivery_mode == 'in_person' && (related.sections.exists(s, s.status != 'deleted') ? related.sections.all(s, s.status == 'deleted' || s.status == 'validated') : related.reports.exists(r, r.signed_at != null))" }
   # Two marks, one per person: one who joins, or is missing later than the other, says nothing of the other again.
   # Whoever has an attendance recorded is accounted for. Someone already missing stays so when the agency makes its
   # delay longer during the session, or they would be told of twice.

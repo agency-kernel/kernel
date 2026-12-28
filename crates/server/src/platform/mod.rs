@@ -7,6 +7,7 @@
 //! left and asks the kernel, which decides by the operator policies. No `X-Tenant` and no acting-for header is read.
 mod audit;
 mod connections;
+mod first_settings;
 mod overview;
 mod packs;
 mod requests;
@@ -25,9 +26,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Extension, Json, Router};
 use kernel::platform::Operator;
-use kernel_api::{ActorId, PortError, Reason, TenantId, Uuid};
+use kernel_api::{ActorId, PortError, TenantId, Uuid};
 
-use crate::auth::{Auth, SignIn};
+use crate::auth::SignIn;
 use crate::edge::{Class, Limits, rate_limited};
 use crate::oidc::{OidcConfig, OidcVerifier};
 use crate::{Problem, Shared};
@@ -95,6 +96,7 @@ pub fn routes(state: Shared) -> Router<Shared> {
             "/v1/platform/tenants",
             get(tenants::list).post(tenants::create),
         )
+        .route("/v1/platform/tenant-settings", get(first_settings::list))
         .route("/v1/platform/tenants/{id}/status", put(tenants::set_status))
         .route("/v1/platform/support", get(support::list))
         .route("/v1/platform/tenants/{id}/support", post(support::request))
@@ -143,16 +145,11 @@ async fn guard(State(s): State<Shared>, req: Request, next: Next) -> Response {
 
 async fn admit(s: &Shared, req: &Parts) -> Result<Operator, Box<Response>> {
     let no = |e: PortError| Box::new(Problem(e).into_response());
-    let door = match &s.auth {
-        Auth::Oidc(i) => i.operators.as_ref(),
-        _ => None,
-    };
-    let door = door.ok_or_else(|| no(PortError::Refused(Reason::new("route.not_found"))))?;
     let token = req
         .headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok());
-    let id = door.verify(token).await.map_err(no)?;
+    let id = s.auth.operator(token).await.map_err(no)?;
     let o = s
         .kernel
         .operator_sign_in(&id.issuer, &id.subject)

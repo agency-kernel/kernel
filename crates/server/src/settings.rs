@@ -21,7 +21,7 @@ const VERSION: &str = "version";
 const VALUES: &str = "values";
 const REASON: &str = "reason";
 /// The reader's language for the labels (`?locale=`, as `/v1/meta` takes it).
-const LOCALE: &str = "locale";
+pub(crate) const LOCALE: &str = "locale";
 const CONFIRMED: &str = "confirmed";
 
 pub fn routes() -> Router<Shared> {

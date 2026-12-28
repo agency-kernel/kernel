@@ -85,7 +85,7 @@ use mod_onboarding::Onboarding;
 
 pub use auth::Auth;
 #[cfg(feature = "testkit")]
-pub use auth::DevAuth;
+pub use auth::{DevAuth, OPERATOR_ISSUER};
 
 /// What the handlers share. Ports are `Arc`s of one kernel and the adapters.
 pub struct AppState {

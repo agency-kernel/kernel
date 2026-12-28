@@ -1599,3 +1599,19 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/route-form.test.ts
     fails_with: "A PERSON-RECORD REFUSAL IS NOT SHOWN AT THE PERSON"
+  - id: kbf-call-ask-multiline-only-a-text
+    rule: kbf-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "            const type = call ? call.input.find((y) => y.name === String(x.field))?.type : a.update"
+    replace: "            const type = call ? undefined : a.update"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-bar.test.ts
+    fails_with: "OVER SEVERAL LINES"
+  - id: kbf-call-ticked-yes-is-sent-as-yes
+    rule: kbf-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/web.tsx
+    search: "onChange={(e) => set(e.target.checked)} />;"
+    replace: "onChange={() => set(false)} />;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off bulk-call-input -g "web: a bulk call asks a yes/no"'
+    fails_with: "BULK CALL WEB: A TICKED YES/NO DOES NOT STAY TICKED"

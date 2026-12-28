@@ -108,7 +108,7 @@ fn texts(v: Option<&serde_json::Value>) -> Vec<&str> {
 
 impl Kernel {
     /// The declared keys a tenant may set, in registry order.
-    fn tenant_keys(&self) -> Result<Vec<&KeyDecl>, KernelError> {
+    pub(crate) fn tenant_keys(&self) -> Result<Vec<&KeyDecl>, KernelError> {
         let cfg = self
             .config
             .as_ref()

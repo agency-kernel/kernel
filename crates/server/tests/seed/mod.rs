@@ -10,6 +10,8 @@
 //! - `steps`: `{key?, as, method?, path, body?, idempotency_key?, status?}`, real requests through the app as
 //!   member `as` (commands, `/test/clock`, `/test/timers/run`); `status` is the expected one (default: a success).
 //!
+//! `operators` (beside `tenants`): `[role, ...]`, the platform's own people (ADR 029), one per role; see [`operators`].
+//!
 //! `@key` strings (whole values in records and bodies, `/`-separated segments and query values in paths) are replaced
 //! by the uuid of that org unit, member, record or step result. A step answering `{id}` names it `key`; one answering
 //! `{series, occurrences}` (series create) names the series `key` and its occurrences `key.0`, `key.1`, ...;
@@ -27,7 +29,7 @@ use kernel::SystemClock;
 use kernel::testkit::TestDb;
 use kernel_api::{ActorId, Clock, Records, RequestCtx, TenantId, Uuid};
 use serde_json::{Value as J, json};
-use server::{AppState, DevAuth, Shared, app};
+use server::{AppState, DevAuth, OPERATOR_ISSUER, Shared, app};
 use tower::ServiceExt;
 
 /// The scenario set of the planning cut (docs/planning-module.md §5 step 15, §6), at two agencies.
@@ -70,6 +72,16 @@ impl Seeded {
 
 /// A throw-away database (`KERNEL_TEST_DB`) and the app state over it, with the test clock and captured channels.
 pub async fn world() -> Option<(TestDb, Shared)> {
+    world_of(DevAuth::generate()).await
+}
+
+/// As [`world`], for a spec with `operators`: the platform routes open to an operator's token. Without them there is no
+/// such door, as in a deployment that names no operator audience.
+pub async fn world_with_operators() -> Option<(TestDb, Shared)> {
+    world_of(DevAuth::generate().with_operators()).await
+}
+
+async fn world_of(auth: DevAuth) -> Option<(TestDb, Shared)> {
     let db = TestDb::new().await?;
     let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
     let clock: Arc<dyn Clock> = test_clock.clone();
@@ -80,7 +92,7 @@ pub async fn world() -> Option<(TestDb, Shared)> {
         clock,
         manifest: m,
         occurrence_blueprint: Arc::new(m.blueprint("occurrence").cloned().expect("pack")),
-        auth: DevAuth::generate().into(),
+        auth: auth.into(),
         edge: Default::default(),
         test_clock,
     });
@@ -173,6 +185,22 @@ pub async fn seed(db: &TestDb, s: &Shared, spec: &J) -> Vec<(String, Seeded)> {
     for t in spec["tenants"].as_array().expect("tenants") {
         let key = t["key"].as_str().expect("tenant key").to_string();
         out.push((key, seed_tenant(db, s, t).await));
+    }
+    out
+}
+
+/// The operators `spec` asks for: per role a listed operator and a token of theirs, valid as long as a member's. They
+/// are no member of any tenant, and their tokens open the platform routes only.
+pub async fn operators(db: &TestDb, s: &Shared, spec: &J) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    let Some(roles) = spec.get("operators") else {
+        return out;
+    };
+    for role in roles.as_array().expect("operators: a list of roles") {
+        let role = role.as_str().expect("operator role");
+        db.add_operator(OPERATOR_ISSUER, role, role).await;
+        let token = s.auth.issue_operator(role, 86_400).expect("operator token");
+        out.insert(role.to_string(), token);
     }
     out
 }

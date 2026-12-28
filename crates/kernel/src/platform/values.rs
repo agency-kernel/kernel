@@ -287,7 +287,7 @@ impl Kernel {
 
     /// What a value may be made of: the declared choices, or the ids the pack declares for a key that names automations
     /// or modules; an automation that always runs is none of them. The roles of `role:id` entries are no choices of the list itself.
-    fn choices_of(&self, d: &KeyDecl) -> Vec<String> {
+    pub(super) fn choices_of(&self, d: &KeyDecl) -> Vec<String> {
         match (d.ty, &self.config) {
             (KeyType::FlowSet, Some(c)) => {
                 let a = &c.automations;

@@ -10,6 +10,7 @@ mod across;
 pub mod audit;
 pub mod connections;
 pub mod create;
+pub mod first_settings;
 pub mod overview;
 pub mod packs;
 pub mod requests;

@@ -103,6 +103,22 @@ impl Auth {
             Auth::Dev(d) => d.verify(header(h, "authorization"), acting_for),
         }
     }
+
+    /// The subject an operator token proves (ADR 029); without an operator door, no platform route exists.
+    pub(crate) async fn operator(&self, token: Option<&str>) -> Result<IdpIdentity, PortError> {
+        let closed = || PortError::Refused(Reason::new("route.not_found"));
+        match self {
+            Auth::Oidc(s) => {
+                let door = s.operators.as_ref().ok_or_else(closed)?;
+                door.verify(token).await
+            }
+            Auth::Closed => Err(closed()),
+            #[cfg(feature = "testkit")]
+            Auth::Dev(d) if d.has_operators() => d.verify_operator(token),
+            #[cfg(feature = "testkit")]
+            Auth::Dev(_) => Err(closed()),
+        }
+    }
 }
 
 #[cfg(feature = "testkit")]
@@ -119,6 +135,14 @@ impl Auth {
             _ => Err(PortError::Refused(Reason::new(
                 "test_api.production_tenant",
             ))),
+        }
+    }
+
+    /// A dev token of the operator `subject` ([`DevAuth::with_operators`]).
+    pub fn issue_operator(&self, subject: &str, ttl_seconds: i64) -> Result<String, PortError> {
+        match self {
+            Auth::Dev(d) => d.issue_operator(subject, ttl_seconds),
+            _ => Err(PortError::Refused(Reason::new("route.not_found"))),
         }
     }
 
@@ -672,7 +696,7 @@ impl SignIn {
 }
 
 #[cfg(feature = "testkit")]
-pub use dev::DevAuth;
+pub use dev::{DevAuth, OPERATOR_ISSUER};
 
 /// Dev JWT auth. HS256 with a key generated at start-up (or by the test); the token's `tenant` claim is the
 /// tenant, `sub` the actor.
@@ -683,7 +707,12 @@ mod dev {
     use rand::RngCore;
     use serde::{Deserialize, Serialize};
 
+    use crate::oidc::IdpIdentity;
+
     const ISSUER: &str = "agency-platform-dev";
+    /// The issuer of dev operator tokens. It tells the two kinds apart, as the audience does in production: each side
+    /// refuses the other's.
+    pub const OPERATOR_ISSUER: &str = "agency-platform-dev-operators";
 
     #[derive(Debug, Serialize, Deserialize)]
     pub struct Claims {
@@ -693,9 +722,17 @@ mod dev {
         pub exp: i64,
     }
 
+    #[derive(Debug, Serialize, Deserialize)]
+    struct OperatorClaims {
+        sub: String,
+        iss: String,
+        exp: i64,
+    }
+
     pub struct DevAuth {
         enc: EncodingKey,
         dec: DecodingKey,
+        operators: bool,
     }
 
     impl DevAuth {
@@ -706,7 +743,68 @@ mod dev {
             Self {
                 enc: EncodingKey::from_secret(&key),
                 dec: DecodingKey::from_secret(&key),
+                operators: false,
             }
+        }
+
+        /// Opens the operator door for dev operator tokens. Without it there is none, as in a deployment that names no
+        /// operator audience.
+        pub fn with_operators(mut self) -> Self {
+            self.operators = true;
+            self
+        }
+
+        pub(super) fn has_operators(&self) -> bool {
+            self.operators
+        }
+
+        fn expiry(ttl_seconds: i64) -> i64 {
+            chrono::Utc::now().timestamp() + ttl_seconds
+        }
+
+        fn sign(&self, claims: &impl Serialize) -> Result<String, PortError> {
+            jsonwebtoken::encode(&Header::new(Algorithm::HS256), claims, &self.enc)
+                .map_err(|e| PortError::Internal(e.to_string()))
+        }
+
+        /// The claims of a dev token of `issuer`, not expired.
+        fn claims<T: serde::de::DeserializeOwned>(
+            &self,
+            header: Option<&str>,
+            issuer: &str,
+        ) -> Result<T, PortError> {
+            let token = crate::oidc::bearer(header).ok_or_else(crate::oidc::missing_token)?;
+            let mut v = Validation::new(Algorithm::HS256);
+            v.set_issuer(&[issuer]);
+            v.set_required_spec_claims(&["exp", "iss", "sub"]);
+            jsonwebtoken::decode::<T>(token, &self.dec, &v)
+                .map(|t| t.claims)
+                .map_err(|_| PortError::Invalid(Reason::new("auth.invalid_token")))
+        }
+
+        pub(super) fn issue_operator(
+            &self,
+            subject: &str,
+            ttl_seconds: i64,
+        ) -> Result<String, PortError> {
+            self.sign(&OperatorClaims {
+                sub: subject.into(),
+                iss: OPERATOR_ISSUER.into(),
+                exp: Self::expiry(ttl_seconds),
+            })
+        }
+
+        pub(super) fn verify_operator(
+            &self,
+            header: Option<&str>,
+        ) -> Result<IdpIdentity, PortError> {
+            let c: OperatorClaims = self.claims(header, OPERATOR_ISSUER)?;
+            Ok(IdpIdentity {
+                issuer: c.iss,
+                subject: c.sub,
+                org: None,
+                expires_at: c.exp,
+            })
         }
 
         pub fn issue(
@@ -715,14 +813,12 @@ mod dev {
             actor: ActorId,
             ttl_seconds: i64,
         ) -> Result<String, PortError> {
-            let c = Claims {
+            self.sign(&Claims {
                 sub: actor.0,
                 tenant: tenant.0,
                 iss: ISSUER.into(),
-                exp: chrono::Utc::now().timestamp() + ttl_seconds,
-            };
-            jsonwebtoken::encode(&Header::new(Algorithm::HS256), &c, &self.enc)
-                .map_err(|e| PortError::Internal(e.to_string()))
+                exp: Self::expiry(ttl_seconds),
+            })
         }
 
         /// Verifies `Authorization: Bearer <jwt>` and builds the request context.
@@ -731,14 +827,7 @@ mod dev {
             header: Option<&str>,
             acting_for: Option<&str>,
         ) -> Result<RequestCtx, PortError> {
-            let unauthorised = |code: &str| PortError::Invalid(Reason::new(code));
-            let token = crate::oidc::bearer(header).ok_or_else(crate::oidc::missing_token)?;
-            let mut v = Validation::new(Algorithm::HS256);
-            v.set_issuer(&[ISSUER]);
-            v.set_required_spec_claims(&["exp", "iss", "sub"]);
-            let c = jsonwebtoken::decode::<Claims>(token, &self.dec, &v)
-                .map_err(|_| unauthorised("auth.invalid_token"))?
-                .claims;
+            let c: Claims = self.claims(header, ISSUER)?;
             super::acting(TenantId(c.tenant), ActorId(c.sub), acting_for)
         }
     }

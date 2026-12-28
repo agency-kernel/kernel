@@ -1,0 +1,40 @@
+# Mutation checks of area `kmod-file-once` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # A file written once takes its first upload and no other (lessons kmod-file-once-1).
+  - id: file-once-second-put-allowed
+    rule: kmod-file-once-1
+    file: crates/kernel/src/files/mod.rs
+    search: "            if !s.tx.query(&held).await?.is_empty() {\n"
+    replace: "            if s.tx.query(&held).await?.is_empty() && false {\n"
+    run: cargo test -p server --all-features --test files a_file_written_once_is_never_replaced_or_deleted
+    needs: [db]
+    fails_with: "a second upload replaces the first"
+
+  - id: file-once-delete-allowed
+    rule: kmod-file-once-1
+    file: crates/kernel/src/files/mod.rs
+    search: "        if file_field(self, at)?.1.once {\n"
+    replace: "        if file_field(self, at)?.1.once && false {\n"
+    run: cargo test -p server --all-features --test files a_file_written_once_is_never_replaced_or_deleted
+    needs: [db]
+    fails_with: "a delete removes a file written once"
+
+  # No command clears a file written once (refused at load).
+  - id: file-once-cleared-by-command
+    rule: kmod-file-once-1
+    file: crates/manifest/src/validate.rs
+    search: "                .is_some_and(|d| d.once)\n"
+    replace: "                .is_some_and(|d| d.once && false)\n"
+    run: cargo test -p manifest --lib a_file_stamp_and_what_a_command_clears_are_checked_at_load
+    fails_with: "a file written once is never cleared"
+
+  # The held check comes after the record's access: before it, a caller with no access would learn the file is there.
+  - id: file-once-held-before-access
+    rule: kmod-file-once-1
+    file: crates/kernel/src/files/mod.rs
+    search: "        let port = Record::from([(at.field.clone(), Value::Json(json))]);\n        self.s_update_as(s, ctx, &at.entity, at.id, fields, port)\n            .await?;\n"
+    replace: "        let port = Record::from([(at.field.clone(), Value::Json(json))]);\n        if once && !s.tx.query(&Built { sql: HELD.into(), params: key(at, ctx) }).await?.is_empty() {\n            return Err(written_once(at));\n        }\n        self.s_update_as(s, ctx, &at.entity, at.id, fields, port)\n            .await?;\n"
+    run: cargo test -p server --all-features --test files a_file_written_once_is_never_replaced_or_deleted
+    needs: [db]
+    fails_with: "the record exists and holds one"

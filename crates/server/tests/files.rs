@@ -32,6 +32,37 @@ struct W {
 }
 
 async fn world() -> Option<W> {
+    world_with(manifest::tutoring()).await
+}
+
+/// The tutoring pack with the partner's agreement written once (`file.once`).
+fn agreement_once() -> &'static manifest::Manifest {
+    let owned: Vec<(String, String)> = manifest::tutoring_sources()
+        .files
+        .iter()
+        .map(|(p, t)| {
+            let t = match *p {
+                "packs/tutoring/blueprints/partner.yaml" => {
+                    let from = "file: { max_mb: 10, types: [pdf] }";
+                    assert!(t.contains(from), "the partner's agreement changed");
+                    t.replacen(from, "file: { max_mb: 10, types: [pdf], once: true }", 1)
+                }
+                _ => t.to_string(),
+            };
+            (p.to_string(), t)
+        })
+        .collect();
+    let m = manifest::Manifest::from_sources(&manifest::Sources {
+        files: owned
+            .iter()
+            .map(|(p, t)| (p.as_str(), t.as_str()))
+            .collect(),
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    Box::leak(Box::new(m))
+}
+
+async fn world_with(man: &'static manifest::Manifest) -> Option<W> {
     let db = TestDb::new().await?;
     let tenant = TenantId(Uuid::new_v4());
     db.add_tenant(tenant, true).await;
@@ -64,9 +95,8 @@ async fn world() -> Option<W> {
     .await;
     let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
     let clock: Arc<dyn Clock> = test_clock.clone();
-    let man = manifest::tutoring();
     let kernel = db
-        .kernel(clock.clone())
+        .kernel_on(clock.clone(), man)
         .with_platform_setting("edge.body_max_bytes", json!(EDGE_MAX))
         .unwrap()
         .with_platform_setting("files.max_bytes", json!(FILE_MAX))
@@ -261,4 +291,81 @@ async fn an_upload_takes_the_files_limit_not_the_json_one() {
         .expect("ADR 031: a declared length over files.max_bytes was read");
     assert_eq!(a.status, StatusCode::PAYLOAD_TOO_LARGE);
     assert_eq!(a.json()["params"]["max"], FILE_MAX, "{}", a.json());
+}
+
+/// A field written once (`file.once`, a signed copy): its first upload stays. A second upload and a delete are refused
+/// `file.written_once`, by the manager as by anyone, and the first bytes still download; of two first uploads at
+/// once, one is kept and the other refused.
+#[tokio::test]
+async fn a_file_written_once_is_never_replaced_or_deleted() {
+    let Some(w) = world_with(agreement_once()).await else {
+        return;
+    };
+    let id = w.partner().await;
+    let path = format!("/v1/files/partner/{id}/agreement");
+    let up = format!("{path}?name=signed.pdf");
+    let a = w.call("PUT", &up, "manager", pdf(2000)).await;
+    assert_eq!(a.status, StatusCode::OK, "the first upload: {}", a.json());
+    let a = w.call("PUT", &up, "manager", pdf(1500)).await;
+    assert_eq!(
+        (a.status, a.json()["code"].clone()),
+        (StatusCode::CONFLICT, json!("file.written_once")),
+        "a second upload replaces the first"
+    );
+    let a = w.call("DELETE", &path, "manager", vec![]).await;
+    assert_eq!(
+        (a.status, a.json()["code"].clone()),
+        (StatusCode::CONFLICT, json!("file.written_once")),
+        "a delete removes a file written once"
+    );
+    let a = w.call("GET", &path, "manager", vec![]).await;
+    assert_eq!(
+        (a.status, a.body.len()),
+        (StatusCode::OK, 2000),
+        "the first upload is still there, unchanged"
+    );
+    assert_eq!(a.body, pdf(2000), "the first upload's bytes");
+    // Who may not see or edit the record learns nothing of its file: the same answer with a file or without one.
+    let bare = w.partner().await;
+    let bare_up = format!("/v1/files/partner/{bare}/agreement?name=signed.pdf");
+    for who in ["coord", "tutor", "other"] {
+        let held = w.call("PUT", &up, who, pdf(1500)).await.status;
+        let none = w.call("PUT", &bare_up, who, pdf(1500)).await.status;
+        assert_eq!(
+            held, none,
+            "a held file tells {who} the record exists and holds one"
+        );
+        assert_ne!(held, StatusCode::OK, "{who} replaced the file");
+    }
+
+    // Two first uploads at once: one is kept, the other refused, and the kept one is whole.
+    let id = w.partner().await;
+    let path = format!("/v1/files/partner/{id}/agreement");
+    let up = format!("{path}?name=signed.pdf");
+    let (x, y) = tokio::join!(
+        w.call("PUT", &up, "manager", pdf(1000)),
+        w.call("PUT", &up, "manager", pdf(3000))
+    );
+    let ok: Vec<usize> = [(&x, 1000), (&y, 3000)]
+        .iter()
+        .filter(|(a, _)| a.status == StatusCode::OK)
+        .map(|(_, n)| *n)
+        .collect();
+    assert_eq!(
+        ok.len(),
+        1,
+        "two first uploads both kept: {} {}",
+        x.status,
+        y.status
+    );
+    for a in [&x, &y] {
+        assert!(
+            a.status == StatusCode::OK || a.status == StatusCode::CONFLICT,
+            "the other upload: {} {}",
+            a.status,
+            a.json()
+        );
+    }
+    let a = w.call("GET", &path, "manager", vec![]).await;
+    assert_eq!(a.body, pdf(ok[0]), "the kept upload's bytes");
 }

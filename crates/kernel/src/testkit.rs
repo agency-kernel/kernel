@@ -190,6 +190,20 @@ impl TestDb {
             .expect("tenant row");
     }
 
+    /// Adds a platform operator (ADR 029), as the database owner adds the first one: `<subject>@example.test`.
+    pub async fn add_operator(&self, issuer: &str, subject: &str, role: &str) -> Uuid {
+        let id = Uuid::new_v4();
+        self.owner()
+            .await
+            .execute(
+                "INSERT INTO platform_operators (id, issuer, subject, email, role) VALUES ($1, $2, $3, $4, $5)",
+                &[&id, &issuer, &subject, &format!("{subject}@example.test"), &role],
+            )
+            .await
+            .expect("operator row");
+        id
+    }
+
     /// Switches a tenant between test and production (control plane), as an operator would.
     pub async fn set_test(&self, tenant: TenantId, test: bool) {
         self.owner()

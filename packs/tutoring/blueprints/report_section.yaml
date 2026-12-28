@@ -190,7 +190,7 @@ relations:
   subject_1: { entity: ref_item, on: subject_1_id }
   subject_2: { entity: ref_item, on: subject_2_id }
   subject_3: { entity: ref_item, on: subject_3_id }
-# A session is closed while every section on it is validated (`marks` of occurrence): opening, validating or reopening
+# A session held in person is closed while every section on it is validated (`marks` of occurrence): opening, validating or reopening
 # one says so again.
 cascades:
   - { relation: occurrence, rederive: true, marks_only: true, on_set: [status] }
