@@ -43,6 +43,8 @@ pub struct Manifest {
     pub targeted_config: Vec<TargetedValue>,
     /// Routes, pages and overlays (`ui/`).
     pub ui: Ui,
+    /// The pack's look (`ui/theme.yaml`): values for core design tokens, under the agency's own colours.
+    pub theme: crate::theme::Theme,
     /// Matchers (`matching.yaml`, ADR 022).
     pub matching: MatchingFile,
     /// The pack's measures (`metrics.yaml`, ADR 025).

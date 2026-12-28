@@ -241,6 +241,7 @@ impl Kernel {
             KeyType::MessageTexts => self.check_message_texts(v),
             KeyType::MessageSet => self.check_message_set(v),
             KeyType::MessageChannels => self.check_message_channels(v),
+            KeyType::Palette => self.check_palette(v),
             _ => Ok(()),
         };
         match deep {

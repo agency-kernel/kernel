@@ -3564,3 +3564,12 @@ keys:
     scopes: [platform, tenant]
     consumers: [kernel]
     label: config.config.group_values_max
+  # The agency's own colours over the pack's look: `{ set: { <palette colour>: "#rrggbb" }, schemes: { <scheme>: {...} } }`.
+  # Refused when a text would be too faint in any scheme (docs/ui-config.md).
+  - key: brand.palette
+    owner: kernel
+    type: palette
+    default: {}
+    scopes: [tenant]
+    consumers: [server]
+    label: config.brand.palette

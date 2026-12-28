@@ -184,6 +184,11 @@ reasons:
   - { code: module.version_conflict, status: 422, params: [module, needs, range, found] }
   - { code: module.cycle, status: 422, params: [cycle] }
   - { code: module.set_invalid, status: 409, params: [refusal] }
+  # An agency's own colours (`brand.palette`).
+  - { code: theme.colour_unknown, status: 422, params: [colour] }
+  - { code: theme.scheme_unknown, status: 422, params: [scheme] }
+  - { code: theme.not_a_colour, status: 422, params: [colour] }
+  - { code: theme.contrast_low, status: 422, params: [scheme, text, ground, ratio] }
   - { code: route.not_found, status: 404 }
   # Edge limits (ADR 026): the client waits `retry_after` seconds (also the Retry-After header) and sends again.
   - { code: edge.rate_limited, status: 429, params: [class, scope, retry_after] }

@@ -1020,3 +1020,8 @@ reason.occurrence.justify_window_closed: "The time to justify this session is ov
 reason.occurrence.own_session: "You cannot reopen the justification of your own session"
 reason.occurrence.report_validated: "The report of this session is validated: who took part no longer changes"
 reason.occurrence.participant_fixed: "The tutor and the pupil a session is planned for stay on it: cancel the session instead"
+config.brand.palette: "The agency's own colours"
+reason.theme.colour_unknown: "{colour} is not a colour you can change"
+reason.theme.scheme_unknown: "There is no display mode {scheme}"
+reason.theme.not_a_colour: "{colour} needs a plain colour such as #2457d6"
+reason.theme.contrast_low: "In {scheme}, {text} would be too faint on {ground} ({ratio} to 1)"

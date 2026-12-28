@@ -50,6 +50,14 @@ after_merge = "regenerate"
 scope = "root"
 
 [[generator]]
+name = "theme-tokens"
+run = ["sh", "tools/regen/theme_tokens.sh"]
+outputs = ["crates/manifest/generated/*"]
+from = "spikes/s4-ui/fixtures/core/tokens.core.tokens.json and tokens.resolver.json (the DTCG design tokens)"
+after_merge = "regenerate"
+scope = "root"
+
+[[generator]]
 name = "pack-names"
 run = ["cargo", "test", "-q", "-p", "fitness", "--test", "pack_names", "pack_names_json_is_fresh"]
 env = { FITNESS_WRITE_GENERATED = "1" }

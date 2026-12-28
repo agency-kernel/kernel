@@ -1020,3 +1020,8 @@ reason.occurrence.justify_window_closed: "Le délai pour justifier cette séance
 reason.occurrence.own_session: "Vous ne pouvez pas rouvrir la justification de votre propre séance"
 reason.occurrence.report_validated: "Le compte rendu de cette séance est validé : les participants ne changent plus"
 reason.occurrence.participant_fixed: "Le tuteur et l'élève pour qui une séance est prévue y restent : annulez plutôt la séance"
+config.brand.palette: "Les couleurs de l'agence"
+reason.theme.colour_unknown: "{colour} n'est pas une couleur modifiable"
+reason.theme.scheme_unknown: "Il n'y a pas de mode d'affichage {scheme}"
+reason.theme.not_a_colour: "{colour} attend une couleur simple comme #2457d6"
+reason.theme.contrast_low: "En {scheme}, {text} serait trop pâle sur {ground} ({ratio} pour 1)"

@@ -142,6 +142,7 @@ fn value_refusal(m: &Manifest, key: &str, v: &Json, level: Level<'_>) -> Option<
             .resolve_modules(&strings(v), &kernel_api::CAPABILITIES)
             .err()
             .map(crate::modules::refusal),
+        KeyType::Palette => crate::theme::palette_refusal(&m.theme, v),
         _ => None,
     };
     deep.map(|x| {

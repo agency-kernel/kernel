@@ -84,6 +84,7 @@ mod tenant_fields;
 pub mod tenant_fields_meta;
 #[cfg(any(test, feature = "testkit"))]
 pub mod testkit;
+mod theme;
 pub mod training;
 mod tree;
 mod turns;

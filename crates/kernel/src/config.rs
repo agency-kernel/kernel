@@ -51,6 +51,8 @@ pub(crate) struct ConfigSource {
     pub(crate) crm: manifest::CrmPeople,
     /// Who the pack lets leave for a training platform (`training.yaml`, ADR 044).
     pub(crate) training: manifest::TrainingPeople,
+    /// The pack's look, under an agency's own colours.
+    pub(crate) theme: manifest::theme::Theme,
 }
 
 /// Admin roles may publish policies and set tenant config.
@@ -275,6 +277,9 @@ impl Kernel {
         }
         if d.ty == manifest::KeyType::MessageChannels {
             self.check_message_channels(&value)?;
+        }
+        if d.ty == manifest::KeyType::Palette {
+            self.check_palette(&value)?;
         }
         let s = self.open(ctx, true).await?;
         let r = async {
