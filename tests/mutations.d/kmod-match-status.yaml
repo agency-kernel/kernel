@@ -60,3 +60,76 @@ mutations:
     replace: "(None, Some(n)) => target.is_some_and(|x| x.field(n).is_some_and(|fd| fd.ty == FieldType::Int)),"
     run: cargo test -p manifest --lib sums_ratios_and_ages_read_only_what_they_may
     fails_with: "a sum of an internal number"
+
+  # Each other condition of a fill's load check (rev5 #296): of a plain count, over a count, capped by a count.
+  - id: match-status-fill-of-a-sum-refused
+    rule: kmod-match-status-field-1
+    file: crates/manifest/src/validate.rs
+    search: "if !plain || !count(&c.over) || !room || c.over_default == 0 {"
+    replace: "if !count(&c.over) || !room || c.over_default == 0 {"
+    run: cargo test -p manifest --lib sums_ratios_and_ages_read_only_what_they_may
+    fails_with: "a fill of a sum: loaded"
+
+  - id: match-status-fill-over-a-count-refused
+    rule: kmod-match-status-field-1
+    file: crates/manifest/src/validate.rs
+    search: "if !plain || !count(&c.over) || !room || c.over_default == 0 {"
+    replace: "if !plain || !room || c.over_default == 0 {"
+    run: cargo test -p manifest --lib sums_ratios_and_ages_read_only_what_they_may
+    fails_with: "a fill over no count: loaded"
+
+  - id: match-status-fill-room-a-count-refused
+    rule: kmod-match-status-field-1
+    file: crates/manifest/src/validate.rs
+    search: "if !plain || !count(&c.over) || !room || c.over_default == 0 {"
+    replace: "if !plain || !count(&c.over) || c.over_default == 0 {"
+    run: cargo test -p manifest --lib sums_ratios_and_ages_read_only_what_they_may
+    fails_with: "a fill capped by no count: loaded"
+
+  # With no ledger the reader sees, the places are the default and nothing caps them.
+  - id: match-status-no-ledger-uncapped
+    rule: kmod-match-status-field-1
+    file: crates/kernel/src/query.rs
+    search: "CASE WHEN _f._d = 0 OR _f._r IS NULL THEN"
+    replace: "CASE WHEN _f._r IS NULL THEN"
+    run: cargo test -p server --all-features --test people a_person_reads_their_matching_status_under_their_view
+    needs: [db]
+    fails_with: "no pair, not matched"
+
+  # A paused pair holds its place, an ended one none (rev5 #296).
+  - id: match-status-paused-holds-none
+    rule: kmod-match-status-field-1
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "- { name: pairs_provided, entity: engagement, by: provider_id, on: actor_id, where: { status: [active, paused] }"
+    replace: "- { name: pairs_provided, entity: engagement, by: provider_id, on: actor_id, where: { status: [active] }"
+    run: cargo test -p server --all-features --test people a_person_reads_their_matching_status_under_their_view
+    needs: [db]
+    fails_with: "a paused pair holds a place"
+
+  - id: match-status-ended-holds-one
+    rule: kmod-match-status-field-1
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "- { name: pairs_provided, entity: engagement, by: provider_id, on: actor_id, where: { status: [active, paused] }"
+    replace: "- { name: pairs_provided, entity: engagement, by: provider_id, on: actor_id, where: { status: [active, paused, ended] }"
+    run: cargo test -p server --all-features --test people a_person_reads_their_matching_status_under_their_view
+    needs: [db]
+    fails_with: "an ended pair holds no place"
+
+  # A fill with no `room` is capped by nothing (first pass F1), and what is left is never less than nothing (F2).
+  - id: match-status-roomless-capped
+    rule: kmod-match-status-field-1
+    file: crates/kernel/src/query.rs
+    search: "CASE WHEN _f._d = 0 OR _f._r IS NULL THEN"
+    replace: "CASE WHEN _f._d = 0 THEN"
+    run: cargo test -p server --all-features --test people a_fill_without_room_reads_the_places_less_the_pairs
+    fails_with: "WITHOUT ROOM: capped by nothing"
+    needs: [db]
+
+  - id: match-status-left-below-zero
+    rule: kmod-match-status-field-1
+    file: crates/kernel/src/query.rs
+    search: "ELSE least(greatest(_f._p - _f._n, 0), greatest(_f._r, 0)) END AS _left"
+    replace: "ELSE least(_f._p - _f._n, greatest(_f._r, 0)) END AS _left"
+    run: cargo test -p server --all-features --test people a_person_reads_their_matching_status_under_their_view
+    fails_with: "more pairs than places: full, not partly"
+    needs: [db]
