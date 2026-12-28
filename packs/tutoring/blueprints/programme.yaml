@@ -21,6 +21,8 @@ fields:
   - { name: sort_order, type: int, default: 0, label: field.programme.sort_order, rules: { min: 0, max: 100000 } }
   - { name: starts_on, type: date, nullable: true, label: field.programme.starts_on }
   - { name: ends_on, type: date, nullable: true, label: field.programme.ends_on }
+  # Read only: a list may start with the newest.
+  - { name: created_at, type: timestamp, default: now, label: field.programme.created_at }
   # Who sees it (none or empty: every member). A member in none of these roles does not see the programme: no list,
   # search or filter shows it, and a record that names it shows no name (access policy, ADR 004). Managers always do.
   - { name: roles, type: json, nullable: true, label: field.programme.roles, rules: { multiple: true, options: [learner, parent, tutor, referent, remote_coordinator, coordinator] } }
@@ -50,9 +52,9 @@ create:
 update:
   fields: [label, code, description, delivery, track, sort_order, starts_on, ends_on, roles]
 list:
-  search: [label, code]
+  search: [label, code, description]
   filter: [status, delivery, track, starts_on, ends_on]
-  sort: [sort_order, label, code, starts_on, ends_on, status]
+  sort: [sort_order, label, code, starts_on, ends_on, status, created_at]
   default_sort: sort_order
 access:
   entity_type: Programme

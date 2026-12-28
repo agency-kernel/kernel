@@ -1497,6 +1497,9 @@
     "code": [
       "contains"
     ],
+    "description": [
+      "contains"
+    ],
     "delivery": [
       "eq",
       "in",

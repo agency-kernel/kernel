@@ -1,0 +1,21 @@
+format: mutations/1
+# The programmes are found by what they are about (k-programmes).
+mutations:
+  - id: programme-search-description
+    rule: rpr-31
+    file: packs/tutoring/blueprints/programme.yaml
+    search: "  search: [label, code, description]\n"
+    replace: "  search: [label, code]\n"
+    run: cargo test -p server --all-features --test reference_data programmes_are_found_by_description
+    fails_with: "BY DESCRIPTION for manager"
+    needs: [db]
+
+  # ... and those there before the column keep their order.
+  - id: programme-created-from-id
+    rule: rpr-31
+    file: crates/kernel/migrations/NEXT_programme_created_at.sql
+    search: "AND x.made < p.created_at"
+    replace: "AND x.made > p.created_at"
+    run: cargo test -p server --all-features --test reference_data programmes_already_there_take
+    fails_with: "NEWEST FIRST of those already in public"
+    needs: [db]

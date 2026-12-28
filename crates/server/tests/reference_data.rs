@@ -505,6 +505,51 @@ async fn programmes_follow_their_lifecycle() {
     );
 }
 
+/// The programmes are searched by what they are about, not by their name alone, and listed newest first where a screen
+/// asks: a description is found by whoever reads its programme, and by nobody else.
+#[tokio::test]
+async fn programmes_are_found_by_description_and_listed_newest_first() {
+    let Some(w) = world().await else { return };
+    let listed = async |who: &str, query: &str| {
+        let path = format!("/v1/records/programme?{query}");
+        let (st, j) = w.call("GET", &path, who, None).await;
+        assert_eq!(st, StatusCode::OK, "{who} {path}: {j}");
+        let rows = j["items"].as_array().unwrap().iter();
+        rows.map(|r| r["label"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+    for (label, about, roles) in [
+        ("Zebra", "Reading aloud, twice a week", J::Null),
+        ("Alpha", "Homework help", J::Null),
+        ("Middle", "Reading for tutors", json!(["tutor"])),
+    ] {
+        let b = json!({ "label": label, "description": about, "roles": roles });
+        w.create("manager", "programme", b).await;
+    }
+    for (who, found, newest) in [
+        (
+            "manager",
+            vec!["Middle", "Zebra"],
+            vec!["Middle", "Alpha", "Zebra"],
+        ),
+        ("coord", vec!["Zebra"], vec!["Alpha", "Zebra"]),
+    ] {
+        let mut by_text = listed(who, "q=reading").await;
+        by_text.sort();
+        assert_eq!(by_text, found, "BY DESCRIPTION for {who}");
+        assert_eq!(
+            listed(who, "sort=-created_at").await,
+            newest,
+            "NEWEST FIRST for {who}"
+        );
+    }
+    let mine = json!({ "label": "Backdated", "created_at": "2020-01-01T00:00:00Z" });
+    let (st, j) = w
+        .call("POST", "/v1/records/programme", "manager", Some(mine))
+        .await;
+    assert!(st.is_client_error(), "NOBODY SETS IT: {st} {j}");
+}
+
 /// A programme limited to some roles (k-programmes): a member in none of them does not see it anywhere. No list, count,
 /// search, export, detail or history shows it, a record that names it shows no name, and they cannot choose it; a
 /// record they keep that already names it stays theirs to edit. Managers always see it, an emptied list opens it again.
@@ -1058,5 +1103,67 @@ async fn non_managers_cannot_run_the_reference_commands() {
             (StatusCode::OK, Some(to)),
             "manager POST {path}: {j}"
         );
+    }
+}
+
+/// Programmes there before the column take the moment their id was made, in the shared tables and in an own schema, so
+/// "newest first" is true of them too; one whose id tells no moment takes the migration's. A second run changes nothing.
+/// The test's database owner passes row-level security by, so the tenant the script sets for each agency is not proven
+/// here.
+#[tokio::test]
+async fn programmes_already_there_take_the_moment_their_id_was_made() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let (_, script) = kernel::migrate::MIGRATIONS
+        .iter()
+        .find(|(n, _)| n.ends_with("_programme_created_at.sql"))
+        .expect("the migration");
+    let [shared, own] = [0; 2].map(|_| TenantId(Uuid::new_v4()));
+    for t in [shared, own] {
+        db.add_tenant(t, true).await;
+    }
+    // Two ids of the kernel's (3 and 5 March 2026, UTC), and one made up.
+    let rows = |schema: &str, t: TenantId| {
+        [
+            ("First", "019cb391-c200-7000-8000-000000000001"),
+            ("Second", "019cbdde-7a00-7000-8000-000000000002"),
+            ("Seeded", "5d1f3a52-9c1e-4b7a-8a55-000000000003"),
+        ]
+        .map(|(label, id)| {
+            format!(
+                "INSERT INTO {schema}.programmes (tenant_id, id, label, status) VALUES ('{}', '{id}', '{label}', 'active');",
+                t.0
+            )
+        })
+        .concat()
+    };
+    db.exec(&format!(
+        "SELECT kernel_create_tenant_schema('t_programmes');
+         UPDATE tenants SET placement = 'own_schema', schema_name = 't_programmes' WHERE id = '{}'; {}{}
+         ALTER TABLE programmes DROP COLUMN created_at;
+         ALTER TABLE t_programmes.programmes DROP COLUMN created_at;",
+        own.0,
+        rows("public", shared),
+        rows("t_programmes", own),
+    ))
+    .await;
+    db.exec(script).await;
+    db.exec(script).await;
+    for (schema, t) in [("public", shared), ("t_programmes", own)] {
+        let of = |what: &str| {
+            format!(
+                "(SELECT string_agg({what}, ' ' ORDER BY created_at DESC, id) FROM {schema}.programmes WHERE tenant_id = '{}')",
+                t.0
+            )
+        };
+        let day = "label || '=' || CASE WHEN created_at > now() - interval '1 hour' THEN 'now' \
+                   ELSE to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') END";
+        let is = of(day);
+        db.exec(&format!(
+            "DO $$ BEGIN IF {is} IS DISTINCT FROM 'Seeded=now Second=2026-03-05 First=2026-03-03' \
+             THEN RAISE EXCEPTION 'NEWEST FIRST of those already in {schema}: %', {is}; END IF; END $$"
+        ))
+        .await;
     }
 }
