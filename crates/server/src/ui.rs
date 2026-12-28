@@ -51,6 +51,17 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    /// The bytes of one file of the build, shared.
+    pub(crate) fn file(&self, path: &str) -> Option<Bytes> {
+        self.files.get(path).cloned()
+    }
+
+    /// The files under `prefix`, by their path under it.
+    pub(crate) fn under(&self, prefix: &str) -> impl Iterator<Item = (&str, &Bytes)> {
+        let files = self.files.iter();
+        files.filter_map(move |(p, b)| Some((p.strip_prefix(prefix)?, b)))
+    }
+
     /// Reads the build in `dir`, or why it cannot be served.
     pub fn load(dir: &Path) -> Result<Snapshot, String> {
         Self::load_within(dir, MAX_FILES, MAX_BYTES)
@@ -149,25 +160,42 @@ static NATIVE_APP: LazyLock<Option<Arc<Snapshot>>> = LazyLock::new(|| {
     )
 });
 
-/// The web app's routes, serving the build `AP_UI_DIR` names, with the browser sign-in settings
-/// (`crate::web_signin`).
-pub fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
-    routes_with(
-        Mount::Web,
-        APP.clone(),
-        Some(crate::web_signin::WEB.clone()),
-    )
+/// The builds a server serves.
+#[derive(Clone, Default)]
+pub struct Builds {
+    pub web: Option<Arc<Snapshot>>,
+    pub native: Option<Arc<Snapshot>>,
 }
 
-/// The usager app's routes, serving the build `AP_NATIVE_DIR` names, and its sign-in settings
-/// (`crate::web_signin::for_native`: through the web app when it is served).
-pub fn native_routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
-    let signin = crate::web_signin::for_native(
+impl Builds {
+    /// The builds `AP_UI_DIR` and `AP_NATIVE_DIR` name.
+    pub fn from_env() -> Self {
+        Builds {
+            web: APP.clone(),
+            native: NATIVE_APP.clone(),
+        }
+    }
+}
+
+/// The web app's routes, with the browser sign-in settings (`crate::web_signin`), and the usager app's, with its own
+/// (`crate::web_signin::for_native`: through the web app when it is served); their theme files in each agency's own
+/// colours (`crate::look`).
+pub fn routes(builds: &Builds, state: &crate::Shared) -> Router<crate::Shared> {
+    let web = Some(crate::web_signin::WEB.clone());
+    let native = crate::web_signin::for_native(
         &crate::web_signin::WEB,
-        APP.is_some(),
+        builds.web.is_some(),
         cfg!(feature = "testkit"),
     );
-    routes_with(Mount::Native, NATIVE_APP.clone(), Some(signin))
+    let mounted = |mount, app: &Option<Arc<Snapshot>>, signin| {
+        let r = routes_with(mount, app.clone(), signin);
+        crate::look::drawn(r, mount, app.clone(), state)
+    };
+    mounted(Mount::Web, &builds.web, web).merge(mounted(
+        Mount::Native,
+        &builds.native,
+        Some(native),
+    ))
 }
 
 /// The routes of `mount` over `app` (none: every path under it is an unknown route). Each mount's paths are written
@@ -313,7 +341,7 @@ fn not_found() -> Response {
 }
 
 /// A percent-decoded path, or `None` when it is no UTF-8 text or holds a NUL.
-fn decode(raw: &str) -> Option<String> {
+pub(crate) fn decode(raw: &str) -> Option<String> {
     let b = raw.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;

@@ -2,18 +2,25 @@
 //! readable with it. The rules are the UI compiler's (`spikes/s4-ui/compiler/src/tokens.ts`, `validateTheme`), asked
 //! here because a value set over the API never passes the compiler; both run `tests/theme.cases.json`. The core token
 //! files are the UI's, copied by `tools/regen.sh` (`theme-tokens`).
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
 
+use crate::look::{self, Look, LookBrand};
 use crate::model::Json;
 
-type Values = BTreeMap<String, Json>;
+pub(crate) type Values = BTreeMap<String, Json>;
 
 /// Values for core token names: for every scheme, then for one. A pack also has values per size class.
 #[derive(Debug, Clone, PartialEq, Default, Deserialize, Serialize)]
 pub struct Theme {
+    /// The look it chooses, and what it gives it: see [`Theme::base`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<String>,
+    #[serde(default)]
+    pub brand: LookBrand,
     #[serde(default)]
     pub set: Values,
     #[serde(default)]
@@ -66,6 +73,7 @@ struct Token {
 struct Core {
     tokens: BTreeMap<String, Token>,
     schemes: BTreeMap<String, Values>,
+    looks: BTreeMap<String, Look>,
     min_contrast: f64,
 }
 
@@ -108,6 +116,7 @@ fn core(tokens: &str, resolver: &str) -> Option<Core> {
     Some(Core {
         tokens: out,
         schemes: serde_json::from_value(r["modifiers"]["scheme"].clone()).ok()?,
+        looks: serde_json::from_value(r["looks"].clone()).ok()?,
         min_contrast: r["constraints"]["min_contrast"]["text"].as_f64()?,
     })
 }
@@ -136,12 +145,13 @@ fn flatten(tree: &Json, prefix: &str, out: &mut BTreeMap<String, Token>) {
     }
 }
 
-fn alias(v: &Json) -> Option<&str> {
+/// The token a value names (`{ref.color.primary.600}`).
+pub(crate) fn alias(v: &Json) -> Option<&str> {
     v.as_str()?.strip_prefix('{')?.strip_suffix('}')
 }
 
 /// `#rrggbb` as its three channels.
-fn channels(s: &str) -> Option<[u8; 3]> {
+pub(crate) fn channels(s: &str) -> Option<[u8; 3]> {
     let h = s.strip_prefix('#')?;
     if h.len() != 6 || !h.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
@@ -206,7 +216,7 @@ fn luminance(c: [u8; 3]) -> f64 {
     0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
-fn contrast(a: [u8; 3], b: [u8; 3]) -> f64 {
+pub(crate) fn contrast(a: [u8; 3], b: [u8; 3]) -> f64 {
     let (a, b) = (luminance(a), luminance(b));
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
@@ -274,6 +284,18 @@ fn drawn<'a>(
     raw.keys().map(|k| (*k, ink(end(k)))).collect()
 }
 
+impl Theme {
+    /// The values this pack is drawn with: those of the look it chooses, with its brand, or its own.
+    pub fn base(&self) -> Cow<'_, Theme> {
+        look::drawn_from(self, &CORE.looks, CORE.min_contrast)
+    }
+
+    /// The name of the look it is drawn in, as a build writes it.
+    pub fn look_name(&self) -> &str {
+        self.look.as_deref().unwrap_or("classic")
+    }
+}
+
 impl Palette {
     /// `v` as an agency's colours; none for any other shape.
     pub fn of(v: &Json) -> Option<Self> {
@@ -282,17 +304,20 @@ impl Palette {
         serde_json::from_value(v.clone()).ok()
     }
 
-    /// The colours an agency may change: the palette's own, not the see-through ones.
-    pub fn tokens() -> impl Iterator<Item = &'static str> {
+    /// The colours an agency may change over `pack`: the palette's own, not the see-through ones, and those the pack's
+    /// look mixes from the agency's colour.
+    pub fn tokens(pack: &Theme) -> BTreeSet<&'static str> {
         let palette = CORE.tokens.iter().filter(|(k, _)| k.starts_with(PALETTE));
         let solid = palette.filter(|(_, t)| matches!(ink(Some(&t.value)), Ink::Solid(_)));
-        solid.map(|(k, _)| k.as_str())
+        let look = pack.look.as_ref().and_then(|l| CORE.looks.get(l));
+        let mixed = look.map(Look::mixed).unwrap_or_default();
+        solid.map(|(k, _)| k.as_str()).chain(mixed).collect()
     }
 
     /// Whether these colours may be set over `pack`'s look: known names and schemes, plain colours, and every text
     /// readable in every scheme and size class. The first refusal, names before colours before contrast.
     pub fn check(&self, pack: &Theme) -> Result<(), ThemeRefusal> {
-        let known: BTreeSet<&str> = Self::tokens().collect();
+        let known = Self::tokens(pack);
         let layers = || {
             std::iter::once(&self.set)
                 .chain(self.schemes.values())
@@ -307,7 +332,7 @@ impl Palette {
         if let Some((k, _)) = layers().find(|(_, v)| channels(v).is_none()) {
             return Err(ThemeRefusal::NotAColour(k.clone()));
         }
-        let pairs = pairs();
+        let (pairs, pack) = (pairs(), &pack.base());
         let sizes = pack.sizes.keys().map(|z| Some(z.as_str()));
         for size in std::iter::once(None).chain(sizes) {
             for scheme in CORE.schemes.keys() {
@@ -315,6 +340,27 @@ impl Palette {
             }
         }
         Ok(())
+    }
+
+    /// Every core colour as this palette over `pack`'s look draws it, in CSS; the half see-through ones, which no
+    /// palette changes, are left out.
+    pub fn colours(
+        &self,
+        pack: &Theme,
+        scheme: &str,
+        size: Option<&str>,
+    ) -> BTreeMap<&'static str, String> {
+        let base = pack.base();
+        let drawn = drawn(&base, self, scheme, size);
+        let css = |(k, _): (&'static String, _)| {
+            let colour = match drawn.get(k.as_str())? {
+                Ink::Solid([r, g, b]) => format!("#{r:02x}{g:02x}{b:02x}"),
+                Ink::Clear => "transparent".to_string(),
+                Ink::Unknown => return None,
+            };
+            Some((k.as_str(), colour))
+        };
+        CORE.tokens.iter().filter_map(css).collect()
     }
 
     fn readable(
@@ -364,6 +410,15 @@ mod tests {
     struct Cases {
         pairs: Vec<(String, String)>,
         cases: Vec<Case>,
+        looks: Vec<LookCase>,
+    }
+
+    /// A pack that chooses a look, and the colours the UI compiler mixes for it.
+    #[derive(Deserialize)]
+    struct LookCase {
+        name: String,
+        pack: Theme,
+        mixed: Palette,
     }
 
     #[derive(Deserialize)]
@@ -411,6 +466,83 @@ mod tests {
                 low.is_empty(),
                 "{}",
                 case.name
+            );
+        }
+    }
+
+    #[test]
+    fn a_look_is_mixed_as_the_ui_compiler_mixes_it() {
+        let cases = cases().looks;
+        assert_eq!(cases.len(), 18, "a look case left the file, or a new one");
+        for LookCase { name, pack, mixed } in cases {
+            let base = pack.base();
+            let look = &CORE.looks["modern"];
+            for (k, v) in &mixed.set {
+                assert_eq!(base.set[k], v.as_str(), "ANOTHER COLOUR: {name} {k}");
+            }
+            for (s, values) in &mixed.schemes {
+                for (k, v) in values {
+                    assert_eq!(
+                        base.schemes[s][k],
+                        v.as_str(),
+                        "ANOTHER COLOUR: {name} {s} {k}"
+                    );
+                }
+            }
+            let all = mixed
+                .set
+                .keys()
+                .chain(mixed.schemes.values().flat_map(|v| v.keys()));
+            let all: BTreeSet<&str> = all.map(String::as_str).collect();
+            assert_eq!(all, look.mixed(), "NOT ALL IT MIXES: {name}");
+            assert_eq!(
+                Palette::default().check(&pack),
+                Ok(()),
+                "FAINT AS BUILT: {name}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_look_stands_in_the_place_of_its_packs_values() {
+        let own = Palette::default();
+        let primary = |t: &Theme| own.colours(t, "light", None)["color.brand.primary"].clone();
+        let theme = |v: serde_json::Value| serde_json::from_value::<Theme>(v).expect("theme");
+        let set = serde_json::json!({ "ref.color.primary.600": "#ff8c00" });
+        let modern =
+            serde_json::json!({ "look": "modern", "brand": { "color": "#0f766e" }, "set": set });
+        assert_eq!(primary(&theme(modern)), "#0f766e", "THE OLD LOOK SHOWS");
+        for look in ["classic", "nothing"] {
+            let t = theme(
+                serde_json::json!({ "look": look, "brand": { "color": "#0f766e" }, "set": set }),
+            );
+            assert_eq!(primary(&t), "#ff8c00", "NOT THE PACK'S OWN: {look}");
+        }
+        // Readable over the old look's ground only: the look's own ground decides.
+        let old = serde_json::json!({ "color.surface.base": "#000000", "color.surface.raised": "#000000" });
+        let faint = serde_json::json!({ "set": { "ref.color.neutral.900": "#eeeeee" } });
+        let faint = Palette::of(&faint).expect("shape");
+        let t = theme(serde_json::json!({ "look": "modern", "set": old }));
+        let got = faint.check(&t);
+        let plain = faint.check(&theme(serde_json::json!({ "look": "modern" })));
+        assert!(
+            got.is_err() && got == plain,
+            "CHECKED OVER THE OLD LOOK: {got:?}"
+        );
+        // The colours a look mixes are an agency's to change where that look is drawn, and nowhere else.
+        for k in ["color.brand.text", "sheet.frame", "panel.background"] {
+            let p = serde_json::json!({ "schemes": { "light": { k: "#ffffff" } } });
+            let p = Palette::of(&p).expect("shape");
+            let modern = theme(serde_json::json!({ "look": "modern" }));
+            assert_ne!(
+                p.check(&modern),
+                Err(ThemeRefusal::UnknownToken(k.into())),
+                "THE LOOK'S OWN COLOUR REFUSED: {k}"
+            );
+            assert_eq!(
+                p.check(&Theme::default()),
+                Err(ThemeRefusal::UnknownToken(k.into())),
+                "TAKEN WITHOUT THE LOOK: {k}"
             );
         }
     }

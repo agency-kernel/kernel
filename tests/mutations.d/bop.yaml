@@ -1776,3 +1776,219 @@ mutations:
     replace: "KeyType::Palette => None,"
     run: cargo test -p kernel --all-features --lib tests::pack_upgrade::colours_too_faint_over_the_candidates_look_are_reported
     fails_with: "AN UPGRADE HIDES"
+
+  - id: bop-look-read-once-in-a-while
+    rule: ADR-012
+    file: crates/server/src/look.rs
+    search: "asked.at.is_none_or(|t| now - t >= ttl)"
+    replace: "asked.at.is_none_or(|t| now - t >= ttl * 0)"
+    run: cargo test -p server --all-features --test look the_app_opens_in_the_agencys_own_colours
+    fails_with: "READ AGAIN before its time"
+    needs: [db]
+
+  - id: bop-look-waits-no-longer
+    rule: ADR-012
+    file: crates/server/src/look.rs
+    search: "tokio::time::timeout(left, news.changed())"
+    replace: "tokio::time::timeout(left * 1000, news.changed())"
+    run: cargo test -p server --all-features --test look a_slow_or_failing_database_costs_one_read_and_no_colours
+    fails_with: "HANGS WITH THE DATABASE"
+    needs: [db]
+
+  - id: bop-look-failure-keeps-colours
+    rule: ADR-012
+    file: crates/server/src/look.rs
+    search: "let Ok(own) = palette else { return };"
+    replace: "let own = palette.unwrap_or_default();"
+    run: cargo test -p server --all-features --test look a_slow_or_failing_database_costs_one_read_and_no_colours
+    fails_with: "A FAILED READ"
+    needs: [db]
+
+  - id: bop-look-each-agency-its-own
+    rule: ADR-012
+    file: crates/server/src/look.rs
+    search: "self.agencies.get(name)?"
+    replace: "self.agencies.get(name).and(self.agencies.get(\"one\"))?"
+    run: cargo test -p server --all-features --test look the_app_opens_in_the_agencys_own_colours
+    fails_with: "ANOTHER AGENCY'S COLOURS"
+    needs: [db]
+
+  - id: bop-look-same-pack-only
+    rule: ADR-012
+    file: crates/server/src/look.rs
+    search: "let ours = look[\"pack\"] == state.manifest.pack.as_str()"
+    replace: "let ours = look[\"pack\"].is_string()"
+    run: cargo test -p server --all-features --test look the_app_opens_in_the_agencys_own_colours
+    fails_with: "OVER A LOOK"
+    needs: [db]
+
+  - id: bop-look-unreadable-as-built
+    rule: ADR-012
+    file: crates/server/src/look.rs
+    search: "own != Palette::default() && own.check(&state.manifest.theme).is_ok();"
+    replace: "own != Palette::default();"
+    run: cargo test -p server --all-features --test look colours_follow_the_look_of_the_day
+    fails_with: "AN UNREADABLE PALETTE"
+    needs: [db]
+
+  - id: bop-look-over-the-packs-look
+    rule: ADR-012
+    file: crates/server/src/look.rs
+    search: "own.colours(pack, &scheme, size.as_deref())"
+    replace: "own.colours(&{ let _ = pack; Theme::default() }, &scheme, size.as_deref())"
+    run: cargo test -p server --all-features --test look the_app_opens_in_the_agencys_own_colours
+    fails_with: "NOT THE PACK'S LOOK"
+    needs: [db]
+
+  - id: bop-look-its-own-scheme
+    rule: ADR-012
+    file: crates/server/src/look.rs
+    search: "own.colours(pack, &scheme, size.as_deref())"
+    replace: "own.colours(pack, scheme.get(..0).unwrap_or(&scheme), size.as_deref())"
+    run: cargo test -p server --all-features --test look the_app_opens_in_the_agencys_own_colours
+    fails_with: "NOT ITS SCHEME'S COLOUR"
+    needs: [db]
+
+  - id: bop-look-its-own-size
+    rule: ADR-012
+    file: crates/server/src/look.rs
+    search: "own.colours(pack, &scheme, size.as_deref())"
+    replace: "own.colours(pack, &scheme, size.as_deref().filter(|_| false))"
+    run: cargo test -p server --all-features --test look colours_follow_the_look_of_the_day
+    fails_with: "NOT ITS SIZE'S COLOUR"
+    needs: [db]
+
+  - id: bop-look-in-both-apps
+    rule: ADR-012
+    file: crates/server/src/ui.rs
+    search: "crate::look::drawn(r, mount, app.clone(), state)"
+    replace: "if mount == Mount::Web { crate::look::drawn(r, mount, app.clone(), state) } else { r }"
+    run: cargo test -p server --all-features --test look the_app_opens_in_the_agencys_own_colours
+    fails_with: "NOT IN THE USAGER APP"
+    needs: [db]
+
+  - id: bop-look-read-by-its-own-task
+    rule: ADR-026
+    file: crates/server/src/look.rs
+    search: '                start(agency.clone(), read(self.state.clone(), agency.clone()));'
+    replace: '                drop((agency.clone(), read(self.state.clone(), agency.clone())));'
+    run: cargo test -p server --all-features --test look a_slow_or_failing_database_costs_one_read_and_no_colours
+    fails_with: "ONE READ EACH"
+    needs: [db]
+
+  - id: bop-look-same-look-only
+    rule: ADR-012
+    file: crates/server/src/look.rs
+    search: "&& look[\"look\"] == state.manifest.theme.look_name();"
+    replace: "&& look[\"look\"].is_string();"
+    run: cargo test -p server --all-features --test look a_modern_app_keeps_its_look_under_the_agencys_colours
+    fails_with: "OVER ANOTHER LOOK"
+    needs: [db]
+
+  - id: bop-look-drawn-in-the-packs-place
+    rule: ADR-012
+    file: crates/manifest/src/theme.rs
+    search: "        let drawn = drawn(&base, self, scheme, size);"
+    replace: "        let drawn = drawn(if base.set.is_empty() { &base } else { pack }, self, scheme, size);"
+    run: cargo test -p manifest --lib theme::tests::a_look_stands_in_the_place_of_its_packs_values
+    fails_with: "THE OLD LOOK SHOWS"
+
+  - id: bop-look-readable-over-it
+    rule: ADR-012
+    file: crates/manifest/src/theme.rs
+    search: "let (pairs, pack) = (pairs(), &pack.base());"
+    replace: "let pairs = pairs();"
+    run: cargo test -p manifest --lib theme::tests::a_look_stands_in_the_place_of_its_packs_values
+    fails_with: "CHECKED OVER THE OLD LOOK"
+
+  - id: bop-look-mixed-until-readable
+    rule: ADR-012
+    file: crates/manifest/src/look.rs
+    search: "g.is_some_and(|g| contrast(c, g) >= min)"
+    replace: "g.is_some_and(|g| contrast(c, g) >= min / 2.0)"
+    run: cargo test -p manifest --lib theme::tests::a_look_is_mixed_as_the_ui_compiler_mixes_it
+    fails_with: "ANOTHER COLOUR"
+
+  - id: bop-look-colours-of-its-own-only
+    rule: ADR-012
+    file: crates/manifest/src/theme.rs
+    search: "let look = pack.look.as_ref().and_then(|l| CORE.looks.get(l));"
+    replace: "let look = pack.look.as_ref().and_then(|l| CORE.looks.get(l)).or(CORE.looks.values().next());"
+    run: cargo test -p manifest --lib theme::tests::a_look_stands_in_the_place_of_its_packs_values
+    fails_with: "TAKEN WITHOUT THE LOOK"
+
+  - id: bop-look-on-its-schemes-ground
+    rule: ADR-012
+    file: crates/manifest/src/look.rs
+    search: "all.extend(own.clone());"
+    replace: "all.extend(own.clone().into_iter().take(0));"
+    run: cargo test -p manifest --lib look::tests::a_scheme_is_mixed_on_its_own_grounds_and_a_size_keeps_its_values
+    fails_with: "MIXED ON ANOTHER SCHEME'S GROUND"
+
+  - id: bop-look-keeps-its-sizes
+    rule: ADR-012
+    file: crates/manifest/src/look.rs
+    search: "sizes: self.sizes.clone(),"
+    replace: "sizes: BTreeMap::new(),"
+    run: cargo test -p manifest --lib look::tests::a_scheme_is_mixed_on_its_own_grounds_and_a_size_keeps_its_values
+    fails_with: "NO VALUES for a size"
+
+  - id: bop-look-one-read-at-a-time
+    rule: ADR-026
+    file: crates/server/src/look.rs
+    search: 'asked.reading.is_none() && asked.at'
+    replace: 'asked.at'
+    run: cargo test -p server --all-features --test look a_slow_or_failing_database_costs_one_read_and_no_colours
+    fails_with: "ANOTHER READ beside one that hangs"
+    needs: [db]
+
+  - id: bop-look-one-wait-for-all
+    rule: ADR-026
+    file: crates/server/src/look.rs
+    search: 'wait.checked_sub(t.elapsed())'
+    replace: 'wait.checked_sub(t.elapsed() * 0)'
+    run: cargo test -p server --all-features --test look a_slow_or_failing_database_costs_one_read_and_no_colours
+    fails_with: "EACH READER WAITS"
+    needs: [db]
+
+  - id: bop-look-panic-ends-the-read
+    rule: ADR-026
+    file: crates/server/src/look.rs
+    search: 'if tokio::spawn(read).await.is_err() {'
+    replace: 'if tokio::spawn(read).await.is_err_and(|e| e.is_cancelled()) {'
+    run: cargo test -p server --all-features --lib look::tests::a_read_that_panics_is_over
+    fails_with: "NEVER READ AGAIN"
+
+  - id: bop-look-brand-from-the-packs-values
+    rule: ADR-012
+    file: crates/manifest/src/look.rs
+    search: 'let mut v = own(token).or_else(|| own(palette))?;'
+    replace: 'let mut v = own(token).or_else(|| own(palette).filter(|_| false))?;'
+    run: cargo test -p manifest --lib theme::tests::a_look_is_mixed_as_the_ui_compiler_mixes_it
+    fails_with: "ANOTHER COLOUR: its palette"
+
+  - id: bop-look-brand-in-light
+    rule: ADR-012
+    file: crates/manifest/src/look.rs
+    search: 'light.and_then(|l| l.get(k))'
+    replace: 'light.and_then(|l| l.get(k)).filter(|_| false)'
+    run: cargo test -p manifest --lib theme::tests::a_look_is_mixed_as_the_ui_compiler_mixes_it
+    fails_with: "ANOTHER COLOUR: the light scheme"
+
+  - id: bop-look-told-to-the-page
+    rule: ADR-012
+    file: crates/server/src/config_theme.rs
+    search: '"look": t.look, "brand": t.brand,'
+    replace: '"look": J::Null, "brand": J::Null,'
+    run: cargo test -p server --all-features --test config_theme a_packs_look_and_its_own_colours_are_told
+    fails_with: "THE LOOK is not told"
+    needs: [db]
+
+  - id: bop-look-offers-its-colours
+    rule: ADR-012
+    file: crates/server/src/config_theme.rs
+    search: 'Palette::tokens(t)'
+    replace: 'Palette::tokens(&{ let _ = t; manifest::theme::Theme::default() })'
+    run: cargo test -p server --all-features --test config_theme a_packs_look_and_its_own_colours_are_told
+    fails_with: "OWN COLOURS are not offered"
+    needs: [db]

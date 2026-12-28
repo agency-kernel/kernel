@@ -7,7 +7,8 @@ use crate::{Kernel, KernelError};
 
 /// A name as sent, cut at the longest one there is: the answer never repeats a whole document.
 fn named(s: String) -> String {
-    let longest = Palette::tokens().map(str::len).max().unwrap_or_default();
+    let all = Palette::tokens(&Theme::default());
+    let longest = all.into_iter().map(str::len).max().unwrap_or_default();
     s.chars().take(longest).collect()
 }
 

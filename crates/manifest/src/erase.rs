@@ -60,6 +60,15 @@ pub struct EraseThrough {
     pub field: String,
 }
 
+impl EraseDecl {
+    /// Whether the record is the file of the person `w` finds: they take all that anyone takes. Only with them go the
+    /// fields the agency added and what staff typed in its commands.
+    pub fn is_file_of(&self, w: &EraseWay) -> bool {
+        let all = |o: &EraseWay| !o.delete && o.clear.iter().all(|f| w.clear.contains(f));
+        w.delete || self.of.iter().all(all)
+    }
+}
+
 const ID: &str = "id";
 /// Set by the kernel on every write.
 const VERSION: &str = "version";
@@ -125,6 +134,11 @@ pub(crate) fn check(m: &Manifest, b: &Blueprint) -> Result<(), String> {
                 ));
             }
         }
+    }
+    if !e.of.is_empty() && !e.of.iter().any(|w| e.is_file_of(w)) {
+        return Err(
+            "of: no way takes all that the others take, so whose file it is stays unsaid".into(),
+        );
     }
     // Emptying what holds the person would hide the record from the rest of the work.
     let held = e.of.iter().flat_map(|w| &w.by).flat_map(|by| match by {

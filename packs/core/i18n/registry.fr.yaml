@@ -483,3 +483,5 @@ registry.help.filters.values_page_max: "Le nombre maximal de valeurs qu'un filtr
 registry.help.filters.values_find_min: "Le nombre de lettres à saisir avant de chercher dans les valeurs d'un filtre."
 registry.help.filters.values_ms: "Au-delà de cette durée, la lecture des valeurs d'un filtre est arrêtée et le lecteur est invité à restreindre la liste."
 registry.help.brand.palette: "Vos propres couleurs à la place des couleurs standard, pour tous les modes d'affichage ou pour un seul. Les couleurs qui rendraient un texte trop pâle sont refusées. Retirez une couleur pour reprendre la couleur standard."
+registry.help.ui.look_cache_seconds: "Combien de temps l'application garde les couleurs d'une agence avant de les relire. Un changement publié se voit au chargement de page suivant ce délai."
+registry.help.ui.look_wait_ms: "Combien de temps l'application attend les couleurs d'une agence à l'ouverture. Ensuite elle s'ouvre avec les dernières connues, ou l'apparence standard."

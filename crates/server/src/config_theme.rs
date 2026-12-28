@@ -32,9 +32,9 @@ async fn read(
     let t = &s.manifest.theme;
     Ok(Json(json!({
         "version": d.version,
-        "pack": { "id": s.manifest.pack, "set": t.set, "schemes": t.schemes, "sizes": t.sizes },
+        "pack": { "id": s.manifest.pack, "look": t.look, "brand": t.brand, "set": t.set, "schemes": t.schemes, "sizes": t.sizes },
         // The colours an agency may change.
-        "colours": manifest::theme::Palette::tokens().collect::<Vec<_>>(),
+        "colours": manifest::theme::Palette::tokens(t),
         "overlay": { "set": layer("set"), "schemes": layer("schemes") },
     })))
 }

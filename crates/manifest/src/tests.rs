@@ -13640,6 +13640,17 @@ fn an_erase_that_leaves_a_field_undecided_is_refused_at_load() {
             "no field stays",
         ),
         (
+            "nobody's file",
+            with(
+                &format!(
+                    "{{ of: [{{ by: [{one}], clear: [body, summary] }}, \
+                     {{ by: [author_id], clear: [homework, next_steps] }}], stays: [{STAYS}] }}"
+                ),
+                &|_| {},
+            ),
+            "whose file it is",
+        ),
+        (
             "deleted and cleared",
             with(&ok, &|b| b.erase.as_mut().unwrap().of[0].delete = true),
             "delete takes the whole record",

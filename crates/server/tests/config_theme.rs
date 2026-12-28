@@ -18,10 +18,13 @@ use tower::ServiceExt;
 const PATH: &str = "/v1/config/theme";
 
 async fn world() -> Option<(TestDb, Shared)> {
+    world_of(manifest::tutoring()).await
+}
+
+async fn world_of(man: &'static manifest::Manifest) -> Option<(TestDb, Shared)> {
     let db = TestDb::new().await?;
     let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
     let clock: Arc<dyn Clock> = test_clock.clone();
-    let man = manifest::tutoring();
     let s = Arc::new(AppState {
         kernel: Arc::new(db.kernel(clock.clone()).with_manifest(man)),
         channels: Arc::new(CaptureChannels::new()),
@@ -144,6 +147,31 @@ async fn each_agency_has_its_own_colours() {
 
     let (st, j) = call(&s, "GET", PATH, &tutor, None).await;
     assert_eq!(st, 403, "A TUTOR READS THE SETTINGS: {j}");
+    drop(s);
+    db.drop_db().await;
+}
+
+/// A pack that chooses a look: the page is told which, from what brand, and the colours that look lets an agency change.
+#[tokio::test]
+async fn a_packs_look_and_its_own_colours_are_told() {
+    let mut man = manifest::tutoring().clone();
+    let look = json!({ "look": "modern", "brand": { "color": "#0f766e" } });
+    let look: manifest::theme::Theme = serde_json::from_value(look).unwrap();
+    (man.theme.look, man.theme.brand) = (look.look, look.brand);
+    let Some((db, s)) = world_of(Box::leak(Box::new(man))).await else {
+        return;
+    };
+    let (a, ..) = agency(&db, &s).await;
+    let (st, page) = call(&s, "GET", PATH, &a, None).await;
+    assert_eq!(st, 200, "{page}");
+    let told = (&page["pack"]["look"], &page["pack"]["brand"]);
+    let want = (&json!("modern"), &json!({ "color": "#0f766e" }));
+    assert_eq!(told, want, "THE LOOK is not told");
+    let colours = page["colours"].as_array().unwrap();
+    assert!(
+        colours.contains(&json!("sheet.frame")),
+        "THE LOOK'S OWN COLOURS are not offered"
+    );
     drop(s);
     db.drop_db().await;
 }

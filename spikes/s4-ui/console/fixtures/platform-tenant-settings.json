@@ -1,0 +1,130 @@
+{
+  "items": [
+    {
+      "key": "occurrence.late_alert_minutes",
+      "type": "int",
+      "label": "Time after the start before a late provider is reported",
+      "value": 5,
+      "min": 0,
+      "max": 120,
+      "options": [],
+      "pairs": false,
+      "unit": "minutes",
+      "format": null,
+      "member_of": null
+    },
+    {
+      "key": "occurrence.missing_alerts",
+      "type": "text_list",
+      "label": "Who is reported when they have not joined, or are late",
+      "value": [
+        "pupil",
+        "provider"
+      ],
+      "min": null,
+      "max": null,
+      "options": [
+        "pupil",
+        "provider"
+      ],
+      "pairs": false,
+      "unit": null,
+      "format": null,
+      "member_of": null
+    },
+    {
+      "key": "series.monthly_short_month",
+      "type": "text",
+      "label": "Monthly series on a day a month lacks: skip or use the last day",
+      "value": "last_day",
+      "min": null,
+      "max": null,
+      "options": [
+        "skip",
+        "last_day"
+      ],
+      "pairs": false,
+      "unit": null,
+      "format": null,
+      "member_of": null
+    },
+    {
+      "key": "calendar.closed_days",
+      "type": "date_list",
+      "label": "Closed days (holidays) of this unit, added to those it inherits",
+      "value": [],
+      "min": null,
+      "max": 400,
+      "options": [],
+      "pairs": false,
+      "unit": null,
+      "format": null,
+      "member_of": null
+    },
+    {
+      "key": "occurrence.within_commitment",
+      "type": "bool",
+      "label": "Sessions are planned within the commitment dates of the tutor and the pair only",
+      "value": true,
+      "min": null,
+      "max": null,
+      "options": [],
+      "pairs": false,
+      "unit": null,
+      "format": null,
+      "member_of": null
+    },
+    {
+      "key": "tenant.time_zone",
+      "type": "time_zone",
+      "label": "Default time zone",
+      "value": "UTC",
+      "min": null,
+      "max": null,
+      "options": [],
+      "pairs": false,
+      "unit": null,
+      "format": null,
+      "member_of": null
+    },
+    {
+      "key": "identity.terms_version",
+      "type": "text",
+      "label": "Version of the terms a person accepts when asking to join",
+      "value": "",
+      "min": null,
+      "max": null,
+      "options": [],
+      "pairs": false,
+      "unit": null,
+      "format": null,
+      "member_of": null
+    },
+    {
+      "key": "messaging.quiet_hours_start",
+      "type": "time_of_day",
+      "label": "Start of quiet hours, HH:MM in the tenant's time zone",
+      "value": "21:00",
+      "min": null,
+      "max": null,
+      "options": [],
+      "pairs": false,
+      "unit": null,
+      "format": null,
+      "member_of": null
+    },
+    {
+      "key": "brand.palette",
+      "type": "palette",
+      "label": "The agency's own colours",
+      "value": {},
+      "min": null,
+      "max": null,
+      "options": [],
+      "pairs": false,
+      "unit": null,
+      "format": null,
+      "member_of": null
+    }
+  ]
+}

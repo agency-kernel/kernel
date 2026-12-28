@@ -32,6 +32,7 @@ pub mod inbox;
 mod invite;
 pub mod landing;
 pub mod languages;
+pub mod look;
 pub mod lookup;
 pub mod matching;
 pub mod memberships;
@@ -444,9 +445,14 @@ impl IntoResponse for Problem {
 /// (`/livez`, `/readyz`) are merged after the layers: probes carry no token and are not rate-limited. No origin
 /// check: in-process callers and tests; the `api` role serves [`served`].
 pub fn app(state: Shared) -> axum::Router {
+    app_with(state, ui::Builds::from_env())
+}
+
+/// [`app`] with the given builds in place of the environment's.
+pub fn app_with(state: Shared, builds: ui::Builds) -> axum::Router {
     install_checks(&state.kernel);
     register_write_checks(&state.kernel, state.clock.clone(), state.manifest);
-    routes(state.clone())
+    routes(state.clone(), builds)
         .merge(health::routes())
         .with_state(state)
 }
@@ -468,7 +474,7 @@ pub fn served(
     origin: origin::OriginCheck,
     role: Arc<role_check::RoleCheck>,
 ) -> axum::Router {
-    routes(state.clone())
+    routes(state.clone(), ui::Builds::from_env())
         .layer(axum::middleware::from_fn_with_state(
             role,
             role_check::guard,
@@ -481,7 +487,7 @@ pub fn served(
         .with_state(state)
 }
 
-fn routes(state: Shared) -> axum::Router<Shared> {
+fn routes(state: Shared, builds: ui::Builds) -> axum::Router<Shared> {
     let r = api::routes()
         .merge(assisted::routes())
         .merge(records::routes())
@@ -533,10 +539,9 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(children::routes())
         .merge(invite::routes())
         .merge(family_codes::routes())
-        .merge(ui::routes())
+        .merge(ui::routes(&builds, &state))
         .merge(usage::routes())
-        .merge(filter_catalogue::routes())
-        .merge(ui::native_routes());
+        .merge(filter_catalogue::routes());
     #[cfg(feature = "testkit")]
     let r = r.merge(testapi::routes());
     // Routes of a module that is off for the caller's tenant answer like unknown ones (gap 4).

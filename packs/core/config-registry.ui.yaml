@@ -436,3 +436,5 @@ keys:
   config.groups_max: { group: organisation, order: 26, risk: low, help: registry.help.config.groups_max, level: advanced }
   config.group_values_max: { group: organisation, order: 27, risk: low, help: registry.help.config.group_values_max, level: advanced }
   brand.palette: { group: brand, order: 10, risk: medium, help: registry.help.brand.palette, level: advanced }
+  ui.look_cache_seconds: { group: brand, order: 20, risk: low, help: registry.help.ui.look_cache_seconds, level: platform }
+  ui.look_wait_ms: { group: brand, order: 30, risk: low, help: registry.help.ui.look_wait_ms, level: platform }

@@ -483,3 +483,5 @@ registry.help.filters.values_page_max: "The most values a filter shows at once. 
 registry.help.filters.values_find_min: "How many letters a reader types before a filter's values are searched."
 registry.help.filters.values_ms: "When reading the values of a filter takes longer than this, it is stopped and the reader is asked to narrow the list."
 registry.help.brand.palette: "Your own colours over the standard look, for every display mode or for one. Colours that would leave a text too faint to read are refused. Remove a colour to use the standard one again."
+registry.help.ui.look_cache_seconds: "How long the app keeps an agency's colours before it reads them again. A published change shows at the next page load after this time."
+registry.help.ui.look_wait_ms: "How long the app waits for an agency's colours when it opens. After that it opens with the last ones it had, or the standard look."
