@@ -111,13 +111,15 @@ test('the fixtures build adds the shown row only, says no invitation is made, an
   expect(asked).toEqual([]);
 });
 
-// four of the settings a local run of the seeded server answers, and one list of choices this form does not edit
+// seven of the settings a local run of the seeded server answers: the colours and a list of pairs are not edited here
 const FIRST = { items: [
   {key: "occurrence.late_alert_minutes", type: "int", label: "Time after the start before a late provider is reported", value: 5, min: 0, max: 120, options: [], pairs: false, unit: "minutes", format: null, member_of: null},
   {key: "occurrence.within_commitment", type: "bool", label: "Sessions are planned within the commitment dates of the tutor and the pair only", value: true, min: null, max: null, options: [], pairs: false, unit: null, format: null, member_of: null},
   {key: "messaging.quiet_hours_start", type: "time_of_day", label: "Start of quiet hours, HH:MM in the tenant's time zone", value: "21:00", min: null, max: null, options: [], pairs: false, unit: null, format: null, member_of: null},
   {key: "occurrence.missing_alerts", type: "text_list", label: "Who is reported when they have not joined, or are late", value: ["pupil", "provider"], min: null, max: null, options: ["pupil", "provider"], pairs: false, unit: null, format: null, member_of: null},
-  {key: "calendar.closed_days", type: "date_list", label: "Closed days (holidays) of this unit, added to those it inherits", value: [], min: null, max: 400, options: [], pairs: false, unit: null, format: null, member_of: null}
+  {key: "calendar.closed_days", type: "date_list", label: "Closed days (holidays) of this unit, added to those it inherits", value: [], min: null, max: 400, options: [], pairs: false, unit: null, format: null, member_of: null},
+  {key: "brand.palette", type: "palette", label: "The agency's own colours", value: {}, min: null, max: null, options: [], pairs: false, unit: null, format: null, member_of: null},
+  {key: "training.groups", type: "text_list", label: "Group of each mode on the training platform", value: [], min: null, max: 100, options: ["in_person", "remote"], pairs: true, unit: null, format: null, member_of: null}
 ] };
 type Asked = { auth?: string; tenant?: string };
 async function first(page: Page, answer: { status: number; json: unknown }) {
@@ -145,10 +147,19 @@ test('a new agency starts with what was changed in the form, and only that: a va
   await expect(starts(page).locator('summary')).toHaveText('What it starts with: 2 changed');
   await within.check();
   await expect(starts(page).locator('summary'), 'A VALUE CHANGED BACK STILL COUNTS AS CHANGED').toHaveText('What it starts with: 1 changed');
-  // a list of choices: its value, set later on the agency's own pages
-  const list = starts(page).locator('[data-setting="occurrence.missing_alerts"]');
-  await expect(list).toContainText('pupil, provider · Set on its own pages once it is added');
-  await expect(list.locator('input, select')).toHaveCount(0);
+  // a list of choices: one box each, as on Settings
+  const list = starts(page).getByRole('group', { name: label(3) });
+  await expect(list.getByRole('checkbox'), 'A LIST OF CHOICES IS NOT EDITED HERE').toHaveCount(2);
+  await list.getByRole('checkbox', { name: 'provider' }).uncheck();
+  await expect(starts(page).locator('summary')).toHaveText('What it starts with: 2 changed');
+  // the colours: their value, set later on the agency's own pages
+  const colours = starts(page).locator('[data-setting="brand.palette"]');
+  await expect(colours).toContainText('· Set on its own pages once it is added');
+  await expect(colours.locator('input, select')).toHaveCount(0);
+  // a list of pairs (`choice=name`): a box per choice would drop its names
+  const pairs = starts(page).locator('[data-setting="training.groups"]');
+  await expect(pairs, 'A LIST OF PAIRS GETS BOXES').toContainText('Set on its own pages once it is added');
+  await expect(pairs.locator('input, select')).toHaveCount(0);
   // by its words, which its key does not hold
   await starts(page).getByLabel('Find a setting').fill('Late provider');
   await expect(starts(page).locator('[data-setting]'), 'A SETTING IS NOT FOUND BY ITS LABEL').toHaveCount(1);
@@ -157,7 +168,7 @@ test('a new agency starts with what was changed in the form, and only that: a va
   await expect(starts(page).locator('[data-setting]')).toHaveCount(1);
   await add(page).getByRole('button', { name: 'Add the agency' }).click();
   await expect(add(page).getByRole('status')).toContainText('Served East is added.');
-  const body = { name: 'Served East', environment: 'staging', admin_email: 'first@example.test', reason: 'New contract', settings: { 'occurrence.late_alert_minutes': 10 } };
+  const body = { name: 'Served East', environment: 'staging', admin_email: 'first@example.test', reason: 'New contract', settings: { 'occurrence.late_alert_minutes': 10, 'occurrence.missing_alerts': ['pupil'] } };
   expect(posts.map((p) => p.body)).toEqual([body]);
   expect(asked[0], 'THE LIST IS ASKED FOR AN AGENCY').toEqual({ auth: 'Bearer test-token', tenant: undefined });
 });

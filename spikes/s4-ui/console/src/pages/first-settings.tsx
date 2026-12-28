@@ -9,15 +9,16 @@ import { Control } from './settings';
  * the settings an operator may set for it, each with the value it would read. Only those changed here are sent, in
  * the new agency's `settings`; for the others it reads the platform's, as every agency does.
  */
-export type FirstSetting = { key: string; type: string; label: string; value: unknown; min: number | null; max: number | null; options: string[] };
+export type FirstSetting = { key: string; type: string; label: string; value: unknown; min: number | null; max: number | null; options: string[]; pairs?: boolean };
 export type FirstSettings = { items: FirstSetting[] };
 /** What was changed here, by key. */
 export type Chosen = Record<string, unknown>;
 
-// what this form edits; a list of choices, the messages, the colours: on the agency's own pages once it is added
+// what this form edits, with the Settings page's control: a list of choices is one box each. A list of pairs with
+// choices (`choice=name`), the messages, the colours: on the agency's own pages once it is added
 const SCALAR = ['int', 'text', 'bool', 'time_of_day', 'time_zone'];
 const LISTS = ['text_list', 'date_list'];
-const editable = (s: FirstSetting) => SCALAR.includes(s.type) || (LISTS.includes(s.type) && !s.options.length);
+const editable = (s: FirstSetting) => SCALAR.includes(s.type) || (LISTS.includes(s.type) && !(s.options.length && s.pairs));
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 export function FirstSettingsPicker({ v, t, chosen, disabled, onChange }: {
