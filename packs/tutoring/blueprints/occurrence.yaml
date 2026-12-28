@@ -100,6 +100,8 @@ fields:
   - { name: rejustify_allowed, type: bool, default: false, label: field.occurrence.rejustify_allowed }
   # Set once it is over and has a report (null: neither yet, or none): its tutor is asked for the report then.
   - { name: has_report, type: bool, nullable: true, label: field.occurrence.has_report }
+  # When it was: once the session was settled after its end, later when somebody said so later, and again when a report out of sight comes back.
+  - { name: report_asked_at, type: timestamp, nullable: true, label: field.occurrence.report_asked_at }
   # Where it stands within its state, for the screens (`marks` below): the call is open before its start, its report is
   # validated after. Lists show and filter on `stage`.
   - { name: phase, type: text, nullable: true, label: field.occurrence.phase, rules: { options: [to_launch, closed] } }
@@ -803,4 +805,5 @@ erase:
           kind, parent_id, meeting_type, audience, max_participants, theme_id, event_type_id, activity_id,
           budget_other, staff_fte, staff_unit_cost, programme_id, level_ids, subject_ids, specialty_ids, class_name,
           absent_party, absence_reason, absence_reason_id, cancel_reason_id, cancel_explained, justified_at,
-          rejustify_allowed, has_report, report_state, phase, provider_alert, pupil_alert, cancel_counted_at]
+          rejustify_allowed, has_report, report_state, phase, provider_alert, pupil_alert, cancel_counted_at,
+          report_asked_at]

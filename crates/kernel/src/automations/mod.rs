@@ -170,6 +170,8 @@ pub(crate) struct Declarations {
     pub ids: std::collections::BTreeSet<String>,
     /// Those whose live version `always_runs`: no `flow_set` key may name one, and a run reads none for it.
     pub always: std::collections::BTreeSet<String>,
+    /// The flows of `internal` automations (any version): their trail entries tell an internal field.
+    pub internal: std::collections::BTreeSet<String>,
     /// Reason codes declared `rerun_cures` (`reasons.yaml`): a job refused with one is retried, never
     /// dead-lettered.
     pub rerun_cures: std::collections::BTreeSet<String>,
@@ -206,6 +208,10 @@ impl Declarations {
             .automations
             .iter()
             .map(|a| a.id.clone())
+            .collect();
+        d.internal = (m.automations.automations.iter())
+            .filter(|a| a.internal)
+            .map(|a| a.flow())
             .collect();
         d.always = m.always_running().map(String::from).collect();
         d.rerun_cures = m
@@ -913,14 +919,15 @@ pub(crate) mod cel {
         event: &serde_json::Value,
         now: DateTime<Utc>,
     ) -> Result<bool, String> {
-        holds_with(src, record, Cel::Null, event, now)
+        holds_with(src, record, Cel::Null, Cel::Null, event, now)
     }
 
-    /// The same, with the parent records the condition reads (`related`).
+    /// The same, with the parent records and the tenant's settings the condition reads (`related`, `settings`).
     pub(crate) fn holds_with(
         src: &str,
         record: &Record,
         related: Cel,
+        settings: Cel,
         event: &serde_json::Value,
         now: DateTime<Utc>,
     ) -> Result<bool, String> {
@@ -931,6 +938,7 @@ pub(crate) mod cel {
             let mut c = Context::default();
             c.add_variable_from_value("record", rec);
             c.add_variable_from_value("related", related);
+            c.add_variable_from_value("settings", settings);
             c.add_variable_from_value("event", event);
             c.add_variable_from_value("now", Cel::Timestamp(now.fixed_offset()));
             match p.execute(&c) {

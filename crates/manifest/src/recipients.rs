@@ -2,12 +2,12 @@
 //! names exists and holds what the set reads from it. A set reads no internal field (ADR 004: being messaged would tell
 //! a person what the field says), but for the Party the step names itself (`to`, `field`): it tells that person of
 //! their own part, as a report's reminder to its author.
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::Manifest;
 use crate::model::{
-    Blueprint, Fallback, FieldType, KeyDecl, KeyType, Notify, PersonIs, PersonNames, RecipientSet,
-    TemplateDecl, Trigger, VarType,
+    AlreadyDone, Blueprint, Fallback, FieldType, KeyDecl, KeyType, Notify, PersonIs, PersonNames,
+    RecipientSet, RelationDecl, TemplateDecl, Trigger, VarType,
 };
 
 /// A field of `b` of type `ty`.
@@ -37,6 +37,55 @@ fn except(b: &Blueprint, fields: &[String]) -> Result<(), String> {
     fields.iter().try_for_each(shown)
 }
 
+/// The rows of `of` that reference a record of `b` by `by` and hold these values.
+fn rows_of(
+    b: &Blueprint,
+    of: &Blueprint,
+    by: &str,
+    where_in: &BTreeMap<String, Vec<String>>,
+) -> Result<(), String> {
+    readable(of, by, FieldType::Uuid)?;
+    let field = of.field(by).and_then(|f| f.single_ref());
+    let relation = |r: &RelationDecl| r.on == by && !r.many && r.to == "id" && r.entity == b.entity;
+    if field != Some(b.entity.as_str()) && !of.relations.values().any(relation) {
+        return Err(format!(
+            "{by} of {} does not reference {}",
+            of.entity, b.entity
+        ));
+    }
+    for (f, values) in where_in {
+        readable(of, f, FieldType::Text)?;
+        if values.is_empty() {
+            return Err(format!("where {f} lists no value"));
+        }
+    }
+    Ok(())
+}
+
+/// Who already did what the message asks. A value the field's options or states do not have would leave nobody out, in
+/// silence.
+fn unless(m: &Manifest, b: &Blueprint, d: &AlreadyDone) -> Result<(), String> {
+    let of = (m.blueprint(&d.entity)).ok_or_else(|| format!("unknown entity {}", d.entity))?;
+    if let Some(p) = &d.party {
+        typed(of, p, FieldType::Uuid)?;
+    }
+    rows_of(b, of, &d.by, &d.where_in)?;
+    if d.where_in.is_empty() {
+        return Err("where names no field".into());
+    }
+    for (f, values) in &d.where_in {
+        let state = of.lifecycle.as_ref().filter(|lc| lc.field == *f);
+        let known = |v: &&String| match state {
+            Some(lc) => lc.has_state(v),
+            None => (of.field(f)).is_some_and(|x| x.rules.options.contains(v)),
+        };
+        if let Some(v) = values.iter().find(|v| !known(v)) {
+            return Err(format!("{v} is no value of {f}"));
+        }
+    }
+    Ok(())
+}
+
 fn set(m: &Manifest, b: &Blueprint, s: &RecipientSet) -> Result<(), String> {
     let entity = |e: &str| m.blueprint(e).ok_or_else(|| format!("unknown entity {e}"));
     match s {
@@ -48,20 +97,8 @@ fn set(m: &Manifest, b: &Blueprint, s: &RecipientSet) -> Result<(), String> {
         }
         RecipientSet::Related(r) => {
             let of = entity(&r.entity)?;
-            readable(of, &r.by, FieldType::Uuid)?;
             readable(of, &r.party, FieldType::Uuid)?;
-            if of.field(&r.by).and_then(|f| f.single_ref()) != Some(b.entity.as_str()) {
-                return Err(format!(
-                    "{} of {} does not reference {}",
-                    r.by, r.entity, b.entity
-                ));
-            }
-            for (f, values) in &r.where_in {
-                readable(of, f, FieldType::Text)?;
-                if values.is_empty() {
-                    return Err(format!("where {f} lists no value"));
-                }
-            }
+            rows_of(b, of, &r.by, &r.where_in)?;
             except(b, &r.except)?;
             r.person.as_ref().map_or(Ok(()), |p| {
                 person_is(entity(&p.entity)?, p).map_err(|e| format!("person: {e}"))
@@ -180,6 +217,20 @@ pub(crate) fn check(
         if n.fallback == Fallback::Guardian {
             return Err("except_actor with a guardian fallback: name guardians_of instead".into());
         }
+    }
+    if n.once && trigger.is_none() {
+        return Err("once is for an automation's step".into());
+    }
+    if !n.unless.is_empty() {
+        if trigger.is_none() {
+            return Err("unless is for an automation's step".into());
+        }
+        // Whom it reaches is known at send time only, and they may have done it.
+        if matches!(n.fallback, Fallback::Guardian) {
+            return Err("unless with a guardian fallback: name guardians_of instead".into());
+        }
+        let each = |d| unless(m, b, d).map_err(|e| format!("unless: {e}"));
+        n.unless.iter().try_for_each(each)?;
     }
     match &n.reply_to {
         None => {}

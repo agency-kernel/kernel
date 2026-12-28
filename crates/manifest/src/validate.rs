@@ -1116,6 +1116,7 @@ fn automations(
         if let Some(w) = &a.when {
             cel_parses(w).map_err(|e| err(f, format!("{what}: when: {e}")))?;
         }
+        condition_settings(m, a).map_err(|e| err(f, format!("{what}: {e}")))?;
         let command = |x: &crate::model::Action| matches!(x, crate::model::Action::Command(_));
         if a.always_runs && !(a.mode.is_live() && a.actions.iter().all(command)) {
             return Err(err(
@@ -4202,10 +4203,41 @@ fn hidden_cascade(
     Ok(())
 }
 
+/// The settings an automation's condition reads: each name it uses is declared, and is a key a tenant may set.
+fn condition_settings(m: &Manifest, a: &crate::model::AutomationDecl) -> Result<(), String> {
+    let w = a.when.as_deref().unwrap_or("true");
+    if crate::cel::used_whole(w, "settings") {
+        return Err("when uses settings other than as settings.<name>".into());
+    }
+    let read = crate::cel::selected(w, "settings");
+    if let Some(n) = read.iter().find(|n| !a.settings.contains_key(*n)) {
+        return Err(format!("when reads settings.{n}, which is not declared"));
+    }
+    for (name, key) in &a.settings {
+        if !read.contains(name) {
+            return Err(format!("settings.{name} is read by no condition"));
+        }
+        setting_read(m, name, key)?;
+    }
+    Ok(())
+}
+
+/// The type of a key read as `settings.<name>`.
+fn setting_read(m: &Manifest, name: &str, key: &str) -> Result<crate::cel::Ty, String> {
+    m.key(key)
+        .filter(|d| d.scopes.contains(&crate::Scope::Tenant))
+        .and_then(|d| crate::cel::setting_ty(d.ty))
+        .ok_or(format!(
+            "settings.{name}: {key} is no int, bool, text or text_list key of a tenant"
+        ))
+}
+
 /// ADR 004 field masks: an automation's run is on its record's trail (`<flow>@v<n>`), read by anyone who may see the
 /// record. A run that follows an internal field (fires on its change, at an instant from it, after a write that may
 /// set one, or by a condition or a fan-out filter reading it) would time or reveal what a reader without
-/// `view_internal` may not see, so such a shape is refused at load (as a payload carrying one is).
+/// `view_internal` may not see, so such a shape is refused at load (as a payload carrying one is). Only an `internal`
+/// automation's condition may read its record's own: its runs are hidden from that reader (`Kernel::history`), its
+/// messages reach only who may read the field, and it runs no command, whose write everyone would see.
 fn hidden_run(m: &Manifest, b: &Blueprint, a: &crate::model::AutomationDecl) -> Result<(), String> {
     // A condition may read a parent of the record through a fixed link only (`read: kernel`), so its answer never
     // depends on what the principal may see, and none of the parent's internal fields.
@@ -4234,7 +4266,10 @@ fn hidden_run(m: &Manifest, b: &Blueprint, a: &crate::model::AutomationDecl) -> 
         .map(|x| &x.internal)
         .filter(|i| !i.is_empty())
     else {
-        return Ok(());
+        return match a.internal {
+            true => Err(format!("internal, but {} has no internal field", b.entity)),
+            false => Ok(()),
+        };
     };
     let is_internal = |n: &str| internal.iter().any(|i| i == n);
     let reads = |src: &str| {
@@ -4243,8 +4278,30 @@ fn hidden_run(m: &Manifest, b: &Blueprint, a: &crate::model::AutomationDecl) -> 
             .find(|n| is_internal(n))
     };
     let sets_internal = |c: &CommandDecl| sets_internal(b, c);
-    if let Some(n) = a.when.as_deref().and_then(reads) {
-        return Err(format!("when reads internal field {n}"));
+    let hidden = a.when.as_deref().and_then(reads);
+    match (&hidden, a.internal) {
+        (Some(n), false) => return Err(format!("when reads internal field {n}")),
+        (None, true) => return Err("internal, but its condition reads no internal field".into()),
+        _ => {}
+    }
+    // `record['x']` may read any field, the internal ones too, and names none.
+    if (a.when.as_deref()).is_some_and(|w| crate::cel::used_whole(w, "record")) {
+        return Err("when uses record other than as record.<field>".into());
+    }
+    let command = |x: &crate::model::Action| matches!(x, crate::model::Action::Command(_));
+    if a.internal && a.actions.iter().any(command) {
+        return Err("internal, so it runs no command: everyone would see what it wrote".into());
+    }
+    let own_address = |x: &crate::model::Action| matches!(x, crate::model::Action::Notify(n) if n.address.is_some());
+    if a.internal && a.actions.iter().any(own_address) {
+        return Err(
+            "internal, so it writes to no address of its record: whoever has it may read nothing"
+                .into(),
+        );
+    }
+    // Its runs and messages are hidden from whoever may not read those fields, whatever starts them.
+    if a.internal {
+        return Ok(());
     }
     // A condition on the write's changed fields can tell whether an internal one was written (a create lists the
     // fields it sets): on an entity with internal fields, no condition reads them.
@@ -5334,13 +5391,7 @@ fn tenant_settings(
 ) -> Result<crate::cel::Ty, String> {
     let mut out = BTreeMap::new();
     for (name, key) in names {
-        let ty = m
-            .key(key)
-            .filter(|d| d.scopes.contains(&crate::Scope::Tenant))
-            .and_then(|d| crate::cel::setting_ty(d.ty))
-            .ok_or(format!(
-                "settings.{name}: {key} is no int, bool, text or text_list key of a tenant"
-            ))?;
+        let ty = setting_read(m, name, key)?;
         out.insert(name.clone(), ty);
     }
     Ok(crate::cel::Ty::Object("settings".into(), out))

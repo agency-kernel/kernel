@@ -57,6 +57,16 @@ automations:
   holds a value of a `text_list` key. Once a run has acted for a `by`, none does again for it within `days`
   (`automation.count_not_reached`), whatever order the records were committed in; a shadow run acted for nobody.
   `count` and `days` name `int` keys, so each agency chooses; at a count of 0 it never runs.
+- **Settings of the condition** (`settings`, optional): `{ low: report.low_rating_max }` lets the condition read
+  `settings.low`, the agency's value when the job runs. Every name it reads is declared, every declared name is read, and
+  the key is an int, bool, text or text_list one that a tenant may set.
+- **Internal** (`internal: true`, optional): the condition reads internal fields of its own record (ADR 004 field masks), and the
+  trigger may follow them.
+  What such a run says is hidden with them: its entries are in the record's history only for who may `view_internal` the
+  record, its messages reach only them (judged when each is sent, like the right to view the record) and show only to them
+  in the inbox, the failed messages and a connection's log, and it runs no command and writes to no `address` of its
+  record. The condition is judged when the job runs, not again when a message held until morning is sent. Without it, a condition reading an internal field is refused at load, and so is `internal` on a condition that
+  reads none.
 - **Actions**: `command: { name, inputs }` (a blueprint command whose `by` includes `flow`, with the inputs it
   declares: required ones given, each value of its type and options) and `notify: {...}` (a message
   step, same shape and checks as a blueprint timer's `notify`, and `recipients` for several people (`staff` takes its roles from the step, `roles`, or from an agency setting, `roles_key`)

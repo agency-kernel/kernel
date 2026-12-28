@@ -167,6 +167,7 @@ pub(crate) fn static_sql() -> Vec<&'static str> {
         MONTH_COUNT,
         CODE_LEFT,
         SAME_MESSAGE,
+        super::once::TOLD,
     ];
     v.extend(OUTBOX.static_sql());
     v.extend(CHECKS.static_sql());
@@ -590,6 +591,7 @@ impl Dispatcher {
             fallback,
             table,
             viewers_only,
+            internal,
             address: by_address,
             due,
             reply_to,
@@ -666,7 +668,7 @@ impl Dispatcher {
         // to their own access.
         if *viewers_only
             && !k
-                .may_view(tenant, reached, table, c.uuid("record_id"))
+                .may_view(tenant, reached, table, c.uuid("record_id"), *internal)
                 .await?
         {
             return Ok(Err(Hold::Refuse(

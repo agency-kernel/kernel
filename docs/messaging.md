@@ -112,6 +112,19 @@ A blueprint timer's step says `to`.
 (nobody acts) and with `fallback: guardian` (whom that reaches is known at send time only, and may be the actor: name
 `guardians_of`).
 
+`unless` leaves out whoever already did what the message asks, read when it is queued:
+
+```yaml
+unless:
+  - { entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, validated] } }
+  - { entity: report, by: occurrence_id, where: { status: [signed] } }   # no party: one such row, and nobody is told
+```
+
+Use it rather than the automation's `when` for what one person did: `when` decides whether the run happens, and a run is
+on the record's history, where everyone who sees the record could read who was late. A run that leaves everyone out looks
+like any other. `party` may be an internal field, `by` and the fields of `where` may not. Load also refuses a value the
+field cannot hold, a blueprint timer's step, and `fallback: guardian` (name `guardians_of`).
+
 Being named is not being allowed. When an automation's message is sent, whoever it reaches must be able to view its
 record under their own live access, a guardian under theirs and not the child's; else the row is `refused` with
 `messaging.recipient_not_allowed`. A person with no membership views nothing. Blueprint timers and the kernel's own
@@ -135,6 +148,10 @@ same channel and purpose. It is read when the message is sent and never stored; 
 internal field is refused at load. A person who opted out, or may no longer view the record, gets no replies and the
 message goes without. A step that declares `reply_to` shares that person's address with everyone it reaches: ask the
 owner before you ship one.
+
+`once: true` sends a step to each person once for its record, however often the automation runs on it (a report handed in
+again after it was sent back), across the versions the automation has had. One that was refused or given up reached
+nobody, so a later run writes again. Without it each run writes again.
 
 A staff copy is a second `notify` of the same automation: its own people, template and delivery. `link: { page:
 page.sessions, arg: id }` fills the template's one `link` variable with `<messaging.app_url>#/<page>?<arg>=<record>`,

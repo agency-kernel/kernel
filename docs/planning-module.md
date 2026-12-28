@@ -407,8 +407,13 @@ scores are then written through the generic records edge. Validation and correct
 complete section (`hand_in`, subject only), a coordinator of the site validates it (`approve`) or sends it back with a reason, and
 reopens a validated one for a correction; nobody does either to their own section (four eyes, the only way to keep
 validation to staff with Cedar's view/edit/create). Deadlines: the occurrence's end plus `report.section_due_days`
-local days, stamped when the section opens. Reminders and the daily notice are automations
-(`report_section_overdue`, `staff_report_digest`); the daily site staff report itself is `GET /v1/report-digest`
+local days, stamped when the section opens. Reminders and the daily notice are automations: each tutor of the session who
+has not handed theirs in is asked twice, `report.reminder_first_minutes` and `report.reminder_second_minutes` after
+the report is asked for (`report_asked_at`: once the session is over, or when somebody says later that it took place) (`report_reminder_first`, `report_reminder_second`), anybody else who writes a section at its deadline
+(`report_section_overdue`), and an author hears that theirs is validated (`report_validated`). A section handed in with an overall rating of
+`report.low_rating_max` or less is told once to the coordinators of its school, before it is validated
+(`report_low_rating`): it says that a low rating was given, so an email held overnight still leaves when the rating was
+corrected meanwhile, and a report already out of sight when it would be told is not told later; `staff_report_digest`; the daily site staff report itself is `GET /v1/report-digest`
 (per site: overdue, due today, returned, waiting for validation, validated that local day), read under the reader's
 view. Left: G3 (attendance locked once validated) and G17 (a roster change reopens a handed-in section) need an
 extension point for a module to lock or act on another module's entity (rep-8, rep-9); the report's own `sign` is

@@ -805,8 +805,8 @@ mutations:
   - id: archive-no-reminder
     rule: arch-2
     file: packs/tutoring/automations.yaml
-    search: "!(related.occurrence.status in ['cancelled', 'archived'])"
-    replace: "related.occurrence.status != 'cancelled'"
+    search: "report_asked_at == null) && !(related.occurrence.status in ['cancelled', 'archived'])"
+    replace: "report_asked_at == null) && related.occurrence.status != 'cancelled'"
     run: cargo test -p server --all-features --test report_rules a_cancelled_session_opens_no_report_and_freezes_an_open_one
     fails_with: "REMINDED of an archived session"
     needs: [db]

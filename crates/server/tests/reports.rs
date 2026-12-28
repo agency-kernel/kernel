@@ -2036,7 +2036,10 @@ when { resource.tenant == principal.tenant && Role::"parent".children.contains(r
         );
         assert_eq!(status(i).await, json!("deleted"));
     }
-    // Nobody is reminded of it at its deadline: only the two drafts are still asked for.
+    // Nobody is reminded of it at its deadline: only the two drafts are still asked for (written beside the tutor, who
+    // has reminders of their own: report_messages.rs).
+    w.db.exec("UPDATE report_sections SET role = 'organiser'")
+        .await;
     w.clock(at("2026-11-12T12:00:00Z")).await;
     w.run_timers().await;
     let late = w.sent("message.report.section_overdue").await;
@@ -2653,15 +2656,38 @@ async fn reminders_and_the_daily_notice_are_automations() {
         w.sent("message.report.section_overdue").await.is_empty(),
         "nothing before the deadline"
     );
-    // Past both deadlines (7 Nov 17:00 local): only the draft's author is reminded, once.
+    // The deadline's reminder is for somebody who writes beside the tutor: the tutor's own section, still a draft on
+    // another session, is asked for by the session's reminders (report_messages.rs), once its session says since when.
+    // The first one, settled before that existed, has no such moment and keeps the deadline's.
+    for (who, role) in [("tutor_b", "provider"), ("tutor2", "organiser")] {
+        let parts = [(who, "provider"), ("child2", "beneficiary")];
+        let (occ, rep) = w
+            .session(w.site_b, who, "child2", &parts, "2026-11-05T16:00:00Z")
+            .await;
+        w.open(rep, who).await;
+        w.db.exec(&format!(
+            "UPDATE occurrences SET report_asked_at = '2026-11-05T16:00:00Z' WHERE id = '{occ}'; \
+             UPDATE report_sections SET role = '{role}' WHERE report_id = '{rep}'"
+        ))
+        .await;
+    }
+    w.db.exec(&format!(
+        "UPDATE occurrences SET has_report = true, report_asked_at = NULL \
+         WHERE id = (SELECT occurrence_id FROM reports WHERE id = '{late}')"
+    ))
+    .await;
+    // Past the deadlines (7 Nov 17:00 local): only the draft's author is reminded, once.
     w.clock(at("2026-11-07T16:01:00Z")).await;
     w.run_timers().await;
     w.run_timers().await;
     let sent = w.sent("message.report.section_overdue").await;
+    let mut to: Vec<String> = sent.iter().map(|(to, _)| w.key_of(*to)).collect();
+    to.sort();
+    assert!(to.iter().any(|t| t == "tutor"), "SETTLED BEFORE: {sent:?}");
     assert_eq!(
-        sent.iter().map(|(to, _)| w.key_of(*to)).collect::<Vec<_>>(),
-        ["tutor"],
-        "{sent:?}"
+        to,
+        ["tutor", "tutor2"],
+        "ONLY WHO WRITES BESIDE THE TUTOR: {sent:?}"
     );
     // the deadline as the agency's wall time and zone (k-timezone-badge part C): 16:00Z is 17:00 in Paris
     assert_eq!(sent[0].1["due_at"], "2026-11-07 17:00 (Europe/Paris)");
@@ -4996,11 +5022,19 @@ async fn a_unique_index_naming_a_hidden_field_answers_alike() {
 /// rest (GQ1).
 #[tokio::test]
 async fn history_leaves_out_writes_that_may_set_a_hidden_field_and_their_transaction() {
-    let man = without_conflicts(&[(
-        "packs/tutoring/blueprints/report_section.yaml",
-        "    label: command.report_section.approve\n",
-        "    label: command.report_section.approve\n    fields: [returned_reason]\n",
-    )]);
+    // Approving may then set a hidden field, so no shipped automation may tell of it (refused at load).
+    let man = without_conflicts(&[
+        (
+            "packs/tutoring/blueprints/report_section.yaml",
+            "    label: command.report_section.approve\n",
+            "    label: command.report_section.approve\n    fields: [returned_reason]\n",
+        ),
+        (
+            "packs/tutoring/automations.yaml",
+            "state_entered: { entity: report_section, states: [validated] }",
+            "record_created: { entity: report_section }",
+        ),
+    ]);
     let Some(w) = world_on(man).await else { return };
     w.clock(at("2026-11-04T17:00:00Z")).await;
     let s = complete_sections(&w, &["child"]).await.remove(0);

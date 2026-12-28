@@ -3065,6 +3065,39 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [mod-occurrences]
     label: config.report.opens_for
+  # How long after a session's report is asked for its tutors are reminded of one not written, twice. To send none, an agency turns
+  # the message off (`messaging.off`).
+  - key: report.reminder_first_minutes
+    owner: kernel
+    type: int
+    unit: minutes
+    default: 1440
+    min: 60
+    max: 20160
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.report.reminder_first_minutes
+  - key: report.reminder_second_minutes
+    owner: kernel
+    type: int
+    unit: minutes
+    default: 5760
+    min: 60
+    max: 43200
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.report.reminder_second_minutes
+  # The highest overall rating of a session that counts as low: its school's coordinators are told when the report is handed
+  # in. To send none, an agency turns the message off (`messaging.off`).
+  - key: report.low_rating_max
+    owner: kernel
+    type: int
+    default: 2
+    min: 1
+    max: 5
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.report.low_rating_max
   # What handing in a report requires, per form: a session by video, one on site, a meeting (blueprint `fields_key`).
   - key: report.required_by_video
     owner: kernel

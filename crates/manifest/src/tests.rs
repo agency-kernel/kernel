@@ -1501,6 +1501,15 @@ fn flow_steps_and_template_variants() {
             "automation.session_planned/v1.tell",
             "automation.report_section_overdue/v2.tell_author",
             "automation.report_section_overdue/v3.tell_author",
+            "automation.report_reminder_first/v1.tell",
+            "automation.report_reminder_first/v1.mail",
+            "automation.report_reminder_second/v1.tell",
+            "automation.report_reminder_second/v1.mail",
+            "automation.report_section_overdue/v4.tell_author",
+            "automation.report_validated/v1.tell_author",
+            "automation.report_validated/v1.mail_author",
+            "automation.report_low_rating/v1.tell_coordinators",
+            "automation.report_low_rating/v1.mail_coordinators",
             "automation.session_cancelled/v5.tell_beneficiary",
             "automation.session_cancelled/v5.tell_provider",
             "automation.session_cancelled_family/v3.tell_family",
@@ -2806,7 +2815,7 @@ fn the_guests_of_an_event_fit_one_read() {
 #[test]
 fn automations_resolve_in_the_pack() {
     let m = tutoring();
-    assert_eq!(m.live_automations().len(), 49);
+    assert_eq!(m.live_automations().len(), 53);
     assert_eq!(m.principal("planning").unwrap().role(), "system_planning");
     refused(
         AUTO,
@@ -5684,6 +5693,67 @@ const FAMILY: &str = "{ family_of: { party: beneficiary_id, except: [provider_id
 const RELATED: &str = "{ related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [beneficiary] } } }";
 const THROUGH: &str = "{ through: { on: engagement_id, field: referent_id } }";
 
+/// Who already did what a message asks: rows of the step's own record, with values their field can hold, on an
+/// automation's step alone.
+#[test]
+fn a_step_leaves_out_who_already_did_it() {
+    const AUTO: &str = "packs/tutoring/automations.yaml";
+    const DONE: &str = "{ entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, validated, deleted] } }";
+    let with = |from: &str, to: &str, needle: &str| {
+        refused(AUTO, DONE, &DONE.replace(from, to), needle);
+    };
+    with(
+        "entity: report_section",
+        "entity: nothing",
+        "unless: unknown entity nothing",
+    );
+    with(
+        "by: occurrence_id",
+        "by: report_id",
+        "report_id of report_section does not reference occurrence",
+    );
+    with(
+        "party: author_id",
+        "party: role",
+        "role of report_section is Text",
+    );
+    with(
+        "status: [submitted, validated, deleted]",
+        "status: []",
+        "where status lists no value",
+    );
+    with("submitted,", "sent,", "sent is no value of status");
+    with(
+        "status: [submitted, validated, deleted]",
+        "role: [tutor]",
+        "tutor is no value of role",
+    );
+    with(
+        "status: [submitted, validated, deleted]",
+        "summary: [x]",
+        "summary of report_section is internal",
+    );
+    with(
+        "where: { status: [submitted, validated, deleted] }",
+        "where: {}",
+        "where names no field",
+    );
+    refused(
+        "packs/tutoring/blueprints/occurrence.yaml",
+        "to: provider_id",
+        &format!("to: provider_id\n        unless: [{DONE}]"),
+        "unless is for an automation's step",
+    );
+    refused(
+        AUTO,
+        "          to: beneficiary_id\n          channel: sms\n",
+        &format!(
+            "          to: beneficiary_id\n          unless: [{DONE}]\n          channel: sms\n"
+        ),
+        "unless with a guardian fallback",
+    );
+}
+
 /// What is asked of a participant's own record: closed lists it shows, and values among their options.
 #[test]
 fn a_set_asks_a_person_only_for_options_they_show() {
@@ -6062,6 +6132,105 @@ fn automations_follow_no_internal_field() {
             "{e} does not refuse a run following a hidden field: {needle}"
         );
     }
+}
+
+/// Only an `internal` automation's condition reads its record's internal fields, and then it does nothing a reader
+/// without them could see; the settings a condition reads are declared and a tenant's.
+#[test]
+fn an_internal_condition_is_declared_and_runs_no_command() {
+    const AUTO: &str = "packs/tutoring/automations.yaml";
+    const LOW: &str = "    internal: true\n    settings: { low: report.low_rating_max }\n    when: \"record.rating_overall != null && record.rating_overall <= settings.low\"\n";
+    let declared = "    settings: { low: report.low_rating_max }\n";
+    let rated =
+        "    when: \"record.rating_overall != null && record.rating_overall <= settings.low\"\n";
+    let command = format!("{LOW}    actions:\n      - command: {{ name: reopen_for_roster }}\n");
+    let hidden = "    internal: true\n    when: ";
+    for (from, to, needle) in [
+        (
+            LOW,
+            format!("{declared}{rated}"),
+            "when reads internal field rating_overall",
+        ),
+        (
+            LOW,
+            format!("{hidden}\"record.status == 'submitted'\"\n"),
+            "internal, but its condition reads no internal field",
+        ),
+        (
+            LOW,
+            format!("{hidden}\"record['rating_overall'] == 1\"\n"),
+            "internal, but its condition reads no internal field",
+        ),
+        (
+            LOW,
+            format!(
+                "{hidden}\"record.rating_overall == 1 && record['returned_reason'] == null\"\n"
+            ),
+            "when uses record other than as record.<field>",
+        ),
+        (
+            &format!("{LOW}    actions:\n"),
+            command,
+            "internal, so it runs no command",
+        ),
+        (
+            LOW,
+            format!("    internal: true\n{rated}"),
+            "when reads settings.low, which is not declared",
+        ),
+        (
+            LOW,
+            format!("    internal: true\n{declared}    when: \"record.rating_overall == 1\"\n"),
+            "settings.low is read by no condition",
+        ),
+        (
+            LOW,
+            format!(
+                "    internal: true\n{declared}    when: \"record.rating_overall <= settings['low']\"\n"
+            ),
+            "when uses settings other than as settings.<name>",
+        ),
+        (
+            LOW,
+            LOW.replace("report.low_rating_max", "report.sections_read_max"),
+            "settings.low: report.sections_read_max is no int, bool, text or text_list key of a tenant",
+        ),
+    ] {
+        let e = tutoring_with(AUTO, from, &to).expect_err(&format!("no refusal: {needle}"));
+        assert!(e.to_string().contains(needle), "{e} is not: {needle}");
+    }
+    // Its trigger may follow the hidden fields too: a report sent back sets when and why.
+    let hand_in = "{ command_run: { entity: report_section, commands: [hand_in] } }";
+    let back = "{ command_run: { entity: report_section, commands: [send_back] } }";
+    assert!(
+        tutoring_with(AUTO, hand_in, back).is_ok(),
+        "an internal trigger"
+    );
+    // The holder of a record's own address may read nothing of it, so no such message tells a hidden field.
+    let contact = "  - { name: contact, type: text, nullable: true, label: field.report_section.returned_at, rules: { format: email, max_len: 254 } }\n";
+    let section = "packs/tutoring/blueprints/report_section.yaml";
+    let status = "fields:\n";
+    let step = "          id: mail_coordinators\n          recipients: [{ staff: { roles: [coordinator], at: site_id } }]\n          except_actor: true\n          once: true\n          channel: email\n";
+    let own = "          id: mail_coordinators\n          to: beneficiary_id\n          address: contact\n          channel: email\n";
+    let e = tutoring_with_all(&[
+        (section, status, &format!("{status}{contact}")),
+        (AUTO, step, own),
+    ])
+    .expect_err("no refusal: an internal step with an address");
+    assert!(
+        e.to_string().contains("writes to no address of its record"),
+        "{e}"
+    );
+    let digest = "    when: \"record.role in ['coordinator', 'manager']\"\n";
+    let e = tutoring_with(AUTO, digest, &format!("    internal: true\n{digest}")).unwrap_err();
+    let needle = "internal, but membership has no internal field";
+    assert!(e.to_string().contains(needle), "{e}");
+    refused(
+        "packs/tutoring/blueprints/occurrence.yaml",
+        "to: provider_id",
+        "to: provider_id\n        once: true",
+        "once is for an automation's step",
+    );
 }
 
 /// ... and so is a write a form rule (ADR 033) clears an internal field with, and whatever else it clears.

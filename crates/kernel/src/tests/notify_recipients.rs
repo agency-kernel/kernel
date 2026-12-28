@@ -680,6 +680,9 @@ async fn the_shipped_steps_reach_people_who_may_see_their_records() {
         a.id.0, a.here
     ))
     .await;
+    let coordinator = Uuid::new_v4();
+    w.db.bootstrap_member(a.id, ActorId(coordinator), a.here, "coordinator", &[a.here])
+        .await;
     // A guardian booked the child's place on a meeting, and a tutor's sign-up goes on.
     let (place, person) = (Uuid::new_v4(), Uuid::new_v4());
     w.db.exec(&format!(
@@ -721,6 +724,9 @@ async fn the_shipped_steps_reach_people_who_may_see_their_records() {
                     (s.id, vec![s.beneficiary, guardian, s.provider])
                 }
                 ("occurrence", "") if auto.id.starts_with("meeting_") => (s.id, vec![guardian]),
+                ("occurrence", "") if auto.id.starts_with("report_reminder_") => {
+                    (s.id, vec![s.provider])
+                }
                 ("occurrence", "") if auto.id == "pupil_missing" => {
                     (s.id, vec![s.provider, s.beneficiary, guardian, a.admin.0])
                 }
@@ -736,6 +742,7 @@ async fn the_shipped_steps_reach_people_who_may_see_their_records() {
                 ("occurrence", "provider_id") => (s.id, vec![s.provider]),
                 ("engagement", "beneficiary_id") => (pair, vec![s.beneficiary]),
                 ("engagement", "provider_id") => (pair, vec![s.provider]),
+                ("report_section", "") => (section, vec![coordinator]),
                 ("report_section", "author_id") => (section, vec![s.provider]),
                 ("membership", "actor_id") => (seat, vec![manager]),
                 ("daily_report", "") => (report, vec![manager]),
@@ -748,7 +755,10 @@ async fn the_shipped_steps_reach_people_who_may_see_their_records() {
             }
             let table = &m.blueprint(entity).unwrap().table;
             for p in people {
-                let ok = w.k.may_view(a.id, p, table, id).await.unwrap();
+                let ok =
+                    w.k.may_view(a.id, p, table, id, auto.internal)
+                        .await
+                        .unwrap();
                 assert!(ok, "{} {} would be refused", auto.id, n.id);
             }
         }

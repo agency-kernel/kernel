@@ -1001,6 +1001,143 @@ automations:
           purpose: session_updates
           payload: { due_at: due_at }
 
+  # The report of a session is not written: each tutor of the session is asked again, twice (G-TRI-SESJ-6). Counted from
+  # the moment it is asked for (`report_asked_at`: once the session is over, or when somebody says later that it took place), not
+  # from a section: until somebody opens the report there is none. Whoever handed theirs in, or
+  # had it deleted by staff, is left out (`unless`), and nobody is asked once the report is signed, which freezes every
+  # section. The session's history shows the same run either way.
+  - id: report_reminder_first
+    version: 1
+    label: automation.report_reminder_first
+    run_as: reminders
+    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_first_minutes } } }
+    when: "record.report_state != 'withheld' && !(record.status in ['cancelled', 'archived'])"
+    actions:
+      - notify:
+          id: tell
+          recipients:
+            - field: provider_id
+            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [provider], status: [active] } }
+          unless:
+            - { entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, validated, deleted] } }
+            - { entity: report, by: occurrence_id, where: { status: [signed] } }
+          channel: in_app
+          template: message.report.reminder_first
+          purpose: session_updates
+          payload: { title: title, starts_at: starts_at }
+          names: { pupil_name: beneficiary_label }
+      - notify:
+          id: mail
+          recipients:
+            - field: provider_id
+            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [provider], status: [active] } }
+          unless:
+            - { entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, validated, deleted] } }
+            - { entity: report, by: occurrence_id, where: { status: [signed] } }
+          channel: email
+          template: message.report.reminder_first
+          purpose: session_updates
+          payload: { title: title, starts_at: starts_at }
+          names: { pupil_name: beneficiary_label }
+  - id: report_reminder_second
+    version: 1
+    label: automation.report_reminder_second
+    run_as: reminders
+    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_second_minutes } } }
+    when: "record.report_state != 'withheld' && !(record.status in ['cancelled', 'archived'])"
+    actions:
+      - notify:
+          id: tell
+          recipients:
+            - field: provider_id
+            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [provider], status: [active] } }
+          unless:
+            - { entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, validated, deleted] } }
+            - { entity: report, by: occurrence_id, where: { status: [signed] } }
+          channel: in_app
+          template: message.report.reminder_second
+          purpose: session_updates
+          payload: { title: title, starts_at: starts_at }
+          names: { pupil_name: beneficiary_label }
+      - notify:
+          id: mail
+          recipients:
+            - field: provider_id
+            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [provider], status: [active] } }
+          unless:
+            - { entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, validated, deleted] } }
+            - { entity: report, by: occurrence_id, where: { status: [signed] } }
+          channel: email
+          template: message.report.reminder_second
+          purpose: session_updates
+          payload: { title: title, starts_at: starts_at }
+          names: { pupil_name: beneficiary_label }
+  # The tutors' sections are asked for above; at its deadline only somebody else who writes one is reminded.
+  - id: report_section_overdue
+    version: 4
+    label: automation.report_section_overdue
+    run_as: reminders
+    trigger: { relative_time: { entity: report_section, field: due_at, offset: { minutes: 0 } } }
+    when: "record.status == 'draft' && (record.role != 'provider' || related.occurrence.report_asked_at == null) && !(related.occurrence.status in ['cancelled', 'archived'])"
+    actions:
+      - notify:
+          id: tell_author
+          to: author_id
+          channel: in_app
+          template: message.report.section_overdue
+          purpose: session_updates
+          payload: { due_at: due_at }
+  # Staff validated a section: whoever wrote it is told, each time it is.
+  - id: report_validated
+    version: 1
+    label: automation.report_validated
+    run_as: reminders
+    trigger: { state_entered: { entity: report_section, states: [validated] } }
+    actions:
+      - notify:
+          id: tell_author
+          to: author_id
+          channel: in_app
+          template: message.report.validated
+          purpose: session_updates
+          payload: { title: occurrence.title, starts_at: occurrence.starts_at }
+      - notify:
+          id: mail_author
+          to: author_id
+          channel: email
+          template: message.report.validated
+          purpose: session_updates
+          payload: { title: occurrence.title, starts_at: occurrence.starts_at }
+  # A tutor hands in a section with a low overall rating: the coordinators of its school are told before anybody
+  # validates it, once per section. The rating is internal, so are the runs.
+  - id: report_low_rating
+    version: 1
+    label: automation.report_low_rating
+    run_as: reminders
+    trigger: { command_run: { entity: report_section, commands: [hand_in] } }
+    internal: true
+    settings: { low: report.low_rating_max }
+    when: "record.rating_overall != null && record.rating_overall <= settings.low"
+    actions:
+      - notify:
+          id: tell_coordinators
+          recipients: [{ staff: { roles: [coordinator], at: site_id } }]
+          except_actor: true
+          once: true
+          channel: in_app
+          template: message.report.low_rating
+          purpose: session_updates
+          link: { page: page.report, arg: id }
+      - notify:
+          id: mail_coordinators
+          recipients: [{ staff: { roles: [coordinator], at: site_id } }]
+          except_actor: true
+          once: true
+          channel: email
+          template: message.report.low_rating
+          purpose: session_updates
+          link: { page: page.report, arg: id }
+
   # A cancelled session, by where it takes place (G-TRI-SESJ-8). Whoever cancelled is not told of their own act.
   # A remote tutorial is `session_cancelled_remote`'s; every other one tells the pupil and the tutor in the app.
   - id: session_cancelled

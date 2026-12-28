@@ -941,6 +941,7 @@ CREATE TABLE IF NOT EXISTS occurrences (
   justified_at timestamptz,
   rejustify_allowed boolean NOT NULL DEFAULT false,
   has_report boolean,
+  report_asked_at timestamptz,
   phase text CHECK (phase IN ('to_launch', 'closed')),
   report_state text CHECK (report_state IN ('withheld')),
   provider_alert text CHECK (provider_alert IN ('missing')),

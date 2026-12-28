@@ -18,6 +18,7 @@ pub(crate) mod failed;
 pub(crate) mod held;
 pub(crate) mod links;
 mod names;
+pub(crate) mod once;
 pub(crate) mod policy;
 mod recipient_sets;
 pub(crate) mod recipients;
@@ -68,12 +69,17 @@ pub(crate) struct StepDecl {
     pub table: String,
     /// The people it reaches, worked out from the record when an automation queues it.
     pub recipients: Vec<recipient_sets::Source>,
+    /// Who is left out of them: they did what the step asks.
+    pub unless: Vec<recipient_sets::Done>,
     /// The field of its record that holds the address, instead of the person's contact points.
     pub address: Option<String>,
     /// When a message to that address is still sent.
     pub due: address::Due,
     /// An automation's step: whoever it reaches must be able to view its record when it is sent.
     pub viewers_only: bool,
+    /// A step of an `internal` automation: they must also be able to see the record's internal fields, which the message
+    /// tells of.
+    pub internal: bool,
     /// Whose address replies go to.
     pub reply_to: Option<recipient_sets::Source>,
     /// The page its link opens.
@@ -115,6 +121,10 @@ pub(crate) struct LocaleSource {
 
 impl Declarations {
     pub(crate) fn from_manifest(m: &Manifest) -> Self {
+        let internal: std::collections::BTreeSet<String> = (m.automations.automations.iter())
+            .filter(|a| a.internal)
+            .map(|a| a.flow())
+            .collect();
         let steps = m
             .flow_steps()
             .iter()
@@ -130,6 +140,7 @@ impl Declarations {
                         entity: s.blueprint.entity.clone(),
                         table: s.blueprint.table.clone(),
                         recipients: recipient_sets::sources(m, s.blueprint, s.notify),
+                        unless: recipient_sets::unless(m, s.notify),
                         reply_to: s
                             .notify
                             .reply_to
@@ -143,6 +154,7 @@ impl Declarations {
                         },
                         names: s.notify.names.clone(),
                         settings: s.notify.settings.clone(),
+                        internal: internal.contains(s.flow()),
                         // A person written to at the record's own address (an invited one) has no access yet.
                         viewers_only: s.notify.address.is_none()
                             && m.automations.automations.iter().any(|a| a.flow() == s.flow),

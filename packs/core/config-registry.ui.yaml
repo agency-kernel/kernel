@@ -157,6 +157,9 @@ keys:
   report.section_roles: { group: reports, order: 10, risk: medium, help: registry.help.report.section_roles, level: advanced }
   report.scored_roles: { group: reports, order: 20, risk: medium, help: registry.help.report.scored_roles, level: advanced }
   report.section_due_days: { group: reports, order: 30, risk: low, help: registry.help.report.section_due_days, level: simple, sentence: registry.sentence.report.section_due_days, effect: registry.effect.report.section_due_days, words: registry.words.report.section_due_days }
+  report.reminder_first_minutes: { group: reports, order: 47, risk: low, help: registry.help.report.reminder_first_minutes, level: advanced }
+  report.reminder_second_minutes: { group: reports, order: 48, risk: low, help: registry.help.report.reminder_second_minutes, level: advanced }
+  report.low_rating_max: { group: reports, order: 49, risk: low, help: registry.help.report.low_rating_max, level: simple, sentence: registry.sentence.report.low_rating_max }
   report.opens_in: { group: reports, order: 32, risk: medium, help: registry.help.report.opens_in, level: advanced }
   report.withheld_in: { group: reports, order: 42, risk: medium, help: registry.help.report.withheld_in, level: advanced }
   report.opens_for: { group: reports, order: 34, risk: medium, help: registry.help.report.opens_for, level: advanced }
