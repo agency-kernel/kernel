@@ -7,7 +7,7 @@ mutations:
   - id: acceptance-p6-learner-own
     rule: GQ1
     file: packs/tutoring/access/policies.cedar
-    search: "permit (principal in Role::\"learner\", action == Action::\"view\", resource is Occurrence)\nwhen { resource.tenant == principal.tenant && resource.beneficiary == principal };"
+    search: "permit (principal in Role::\"learner\", action == Action::\"view\", resource is Occurrence)\nwhen { resource.tenant == principal.tenant && resource has beneficiary && resource.beneficiary == principal };"
     replace: "permit (principal in Role::\"learner\", action == Action::\"view\", resource is Occurrence)\nwhen { resource.tenant == principal.tenant };"
     run: cargo test -p server --all-features --test acceptance_full p6_a_child_never_reads_a_siblings_occurrence
     fails_with: "a child reads a sibling's occurrence"

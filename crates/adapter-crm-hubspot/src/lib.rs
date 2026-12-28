@@ -45,6 +45,7 @@ pub const DECLARATION: ProviderDecl = ProviderDecl {
     }],
     secrets: &[TOKEN.0],
     hosts: &[HOST],
+    templates: None,
 };
 
 pub struct HubSpot {

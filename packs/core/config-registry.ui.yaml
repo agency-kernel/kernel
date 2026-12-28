@@ -135,6 +135,10 @@ keys:
   event_guest.contacts: { group: sessions, order: 87, risk: high, help: registry.help.event_guest.contacts, level: advanced }
   event_guest.keep_days: { group: sessions, order: 88, risk: high, help: registry.help.event_guest.keep_days, level: advanced }
   event_guest.per_event_max: { group: sessions, order: 89, risk: low, help: registry.help.event_guest.per_event_max, level: advanced }
+  series.frequencies: { group: sessions, order: 117, risk: low, help: registry.help.series.frequencies, level: advanced }
+  booking.several_types: { group: sessions, order: 111, risk: low, help: registry.help.booking.several_types, level: advanced }
+  booking.several_cancel: { group: sessions, order: 112, risk: low, help: registry.help.booking.several_cancel, level: advanced }
+  booking.closes_hours: { group: sessions, order: 113, risk: low, help: registry.help.booking.closes_hours, level: advanced }
   engagement.pause_quiet: { group: sessions, order: 92, risk: medium, help: registry.help.engagement.pause_quiet, level: advanced }
   engagement.quiet_days: { group: sessions, order: 93, risk: medium, help: registry.help.engagement.quiet_days, level: advanced }
   occurrence.organiser_required_for: { group: sessions, order: 90, risk: medium, help: registry.help.occurrence.organiser_required_for, level: advanced }
@@ -423,6 +427,7 @@ keys:
   offline.forms: { group: edge, order: 330, risk: medium, help: registry.help.offline.forms, level: advanced }
   offline.keep_days: { group: edge, order: 340, risk: medium, help: registry.help.offline.keep_days, level: advanced }
   offline.queue_max: { group: edge, order: 350, risk: low, help: registry.help.offline.queue_max, level: advanced }
+  client.min_version: { group: edge, order: 360, risk: high, help: registry.help.client.min_version, level: platform }
   config.group_name_max_length: { group: organisation, order: 28, risk: low, help: registry.help.config.group_name_max_length, level: platform }
   config.group_units_max: { group: organisation, order: 29, risk: low, help: registry.help.config.group_units_max, level: platform }
   config.groups_max: { group: organisation, order: 26, risk: low, help: registry.help.config.groups_max, level: advanced }

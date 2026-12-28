@@ -169,7 +169,8 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
                 continue;
             }
             let mut who = then[&read::uuid(s, "id")?].clone();
-            who.insert(read::uuid(s, "beneficiary_id")?);
+            // A meeting may be for nobody in particular.
+            who.extend(read::opt_uuid(s, "beneficiary_id")?);
             // the places a session keeps for people not named yet
             let named = i64::try_from(who.len()).unwrap_or(i64::MAX);
             people += named.max(seats::places(s).unwrap_or(0));

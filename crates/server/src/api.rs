@@ -438,7 +438,8 @@ pub(crate) fn credential(body: J) -> axum::response::Response {
 pub struct CreateOccurrence {
     site_id: Uuid,
     provider_id: Uuid,
-    beneficiary_id: Uuid,
+    /// Required but for a meeting or an event planned for whoever comes.
+    beneficiary_id: Option<Uuid>,
     title: String,
     starts_at: DateTime<Utc>,
     ends_at: DateTime<Utc>,
@@ -875,12 +876,15 @@ async fn series(
 pub struct CreateSeries {
     site_id: Uuid,
     provider_id: Uuid,
-    beneficiary_id: Uuid,
+    /// Required but for a series of meetings.
+    beneficiary_id: Option<Uuid>,
     period_id: Uuid,
     title: String,
     starts_at: DateTime<Utc>,
     time_zone: Option<String>,
-    rrule: String,
+    /// The repeat, as a rule or as one of the plain ones (`repeat`): exactly one of the two.
+    rrule: Option<String>,
+    repeat: Option<Repeat>,
     duration_minutes: i64,
     /// The room (a classroom) every occurrence takes.
     classroom_id: Option<Uuid>,
@@ -895,6 +899,15 @@ pub struct CreateSeries {
     until_on: Option<NaiveDate>,
     #[serde(default)]
     roster: Vec<RosterBody>,
+    /// Party ids, each an organiser of every session; required for collective meetings.
+    #[serde(default)]
+    organisers: Vec<Uuid>,
+    /// What the sessions are: `tutorial` (the default) or `meeting` with its type, audience, places and theme.
+    kind: Option<J>,
+    meeting_type: Option<J>,
+    audience: Option<J>,
+    max_participants: Option<J>,
+    theme_id: Option<J>,
     /// The teaching context every occurrence takes (G-PCB-4): programme, levels, subjects, specialties and class, typed by the kernel.
     programme_id: Option<J>,
     level_ids: Option<J>,
@@ -950,6 +963,27 @@ async fn extend_series(
     )))
 }
 
+/// A plain repeat, from the first session's own day.
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Repeat {
+    Daily,
+    Weekly,
+    Monthly,
+    Yearly,
+}
+
+impl Repeat {
+    fn rule(&self) -> &'static str {
+        match self {
+            Repeat::Daily => "FREQ=DAILY",
+            Repeat::Weekly => "FREQ=WEEKLY",
+            Repeat::Monthly => "FREQ=MONTHLY",
+            Repeat::Yearly => "FREQ=YEARLY",
+        }
+    }
+}
+
 async fn create_series(
     State(s): State<Shared>,
     h: HeaderMap,
@@ -959,6 +993,34 @@ async fn create_series(
 ) -> Result<(StatusCode, Json<J>), Problem> {
     let c = ctx(&s, &h, signed.as_deref()).await?;
     let run = crate::modules::run_of(&p)?;
+    let rrule = match (b.rrule, b.repeat) {
+        (Some(r), None) => r,
+        (None, Some(r)) => r.rule().to_string(),
+        _ => return Err(bad("series.one_repeat", "rrule")),
+    };
+    let mut organisers = b.organisers;
+    let mut roster: Vec<RosterEntry> = vec![];
+    for r in b.roster {
+        match r.role.as_str() {
+            mod_occurrences::ORGANISER => organisers.push(r.party_id),
+            _ => roster.push(RosterEntry {
+                party_id: r.party_id,
+                role: r.role,
+            }),
+        }
+    }
+    // Members the caller sees, like a single session's.
+    let known = s.kernel.visible_members(&c, &organisers).await?;
+    if organisers.iter().any(|o| !known.contains(o)) {
+        return Err(bad("occurrence.organiser_not_a_member", "organisers"));
+    }
+    // Each once, in one order: every row locks its person.
+    organisers.sort_unstable();
+    organisers.dedup();
+    roster.extend(organisers.into_iter().map(|party_id| RosterEntry {
+        party_id,
+        role: mod_occurrences::ORGANISER.into(),
+    }));
     let (se, occ) = s
         .planner()?
         .with_run(run)
@@ -972,7 +1034,7 @@ async fn create_series(
                 title: b.title,
                 starts_at: b.starts_at,
                 time_zone: b.time_zone,
-                rrule: b.rrule,
+                rrule,
                 duration_minutes: b.duration_minutes,
                 options: SeriesOptions {
                     classroom_id: b.classroom_id,
@@ -991,14 +1053,7 @@ async fn create_series(
                         .map(ClosedDays::parse)
                         .transpose()?,
                     until_on: b.until_on,
-                    roster: b
-                        .roster
-                        .into_iter()
-                        .map(|r| RosterEntry {
-                            party_id: r.party_id,
-                            role: r.role,
-                        })
-                        .collect(),
+                    roster,
                     engagement_id: b.engagement_id,
                     delivery_mode: b.delivery_mode,
                     context: details(
@@ -1009,6 +1064,11 @@ async fn create_series(
                             ("subject_ids", b.subject_ids),
                             ("specialty_ids", b.specialty_ids),
                             ("class_name", b.class_name),
+                            ("kind", b.kind),
+                            ("meeting_type", b.meeting_type),
+                            ("audience", b.audience),
+                            ("max_participants", b.max_participants),
+                            ("theme_id", b.theme_id),
                         ],
                     )?,
                 },

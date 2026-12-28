@@ -21,6 +21,7 @@ pub const DECLARATION: ProviderDecl = ProviderDecl {
     settings: &[],
     secrets: &[KEY.0],
     hosts: &[],
+    templates: None,
 };
 
 pub type Events = BTreeMap<Uuid, Event>;

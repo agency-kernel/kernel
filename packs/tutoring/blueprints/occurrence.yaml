@@ -14,7 +14,8 @@ fields:
   - { name: id, type: uuid, label: field.common.id }
   - { name: site_id, type: uuid, label: field.common.site, ref: org_unit }
   - { name: provider_id, type: uuid, label: field.occurrence.provider }
-  - { name: beneficiary_id, type: uuid, label: field.occurrence.beneficiary }
+  # Whom it is for; none for a meeting or an event planned for whoever comes (record rule below).
+  - { name: beneficiary_id, type: uuid, nullable: true, label: field.occurrence.beneficiary }
   - { name: substitute_id, type: uuid, nullable: true, label: field.occurrence.substitute }
   - { name: status, type: text, label: field.common.status }
   - { name: title, type: text, label: field.common.title }
@@ -161,6 +162,8 @@ indexes:
   - { name: occ_parent, columns: [tenant_id, parent_id] }
   # A pair's sessions, and those still to come (its counts, the share of pairs that have one).
   - { name: occ_engagement_starts, columns: [tenant_id, engagement_id, starts_at] }
+  # Sessions of a site: the counts of a site's list read them for every row.
+  - { name: occ_site, columns: [tenant_id, site_id] }
   # Overlap lookups of the conflict rule (step 4), one per `conflicts.over` field.
   - { name: occ_classroom_starts, columns: [tenant_id, classroom_id, starts_at] }
   - { name: occ_provider_starts, columns: [tenant_id, provider_id, starts_at] }
@@ -168,7 +171,7 @@ indexes:
 # Fields lists and declared filters (a schedule's fan-out filter, docs/automations.md) may filter on.
 list:
   search: [title]
-  filter: [status, starts_at, site_id, provider_id, beneficiary_id, engagement_id, delivery_mode, kind, series_id, parent_id, meeting_type, event_type_id, activity_id, programme_id, legacy_id, justification, cancel_reason_id, stage]
+  filter: [status, starts_at, site_id, provider_id, beneficiary_id, engagement_id, delivery_mode, kind, series_id, parent_id, meeting_type, audience, theme_id, event_type_id, activity_id, programme_id, legacy_id, justification, cancel_reason_id, stage]
   sort: [starts_at, title, status]
   default_sort: starts_at
   measure:
@@ -415,6 +418,7 @@ relations:
   reports: { entity: report, on: id, to: occurrence_id, many: true }
   sections: { entity: report_section, on: id, to: occurrence_id, many: true }
   theme: { entity: ref_item, on: theme_id }
+  series: { entity: series, on: series_id }
   event_type: { entity: ref_item, on: event_type_id }
   activity: { entity: ref_item, on: activity_id }
   # Whether a tutor's background check holds, and until when, whoever plans (they may not see the check itself).
@@ -662,6 +666,8 @@ rules:
   - { require: "record.ends_at > record.starts_at", refused: occurrence.ends_before_start }
   # The agency says which of its reasons need a detail (`needs_detail` of the value).
   - { require: "record.cancel_reason_needs_detail != true || record.cancel_explained == true", refused: occurrence.cancel_detail_required, on_set: [cancel_reason_id] }
+  # A session is for someone; a meeting and an event may be planned with nobody named (k-collective-plan).
+  - { require: "record.beneficiary_id != null || record.kind in ['meeting', 'field_event']", refused: occurrence.beneficiary_required, on_set: [beneficiary_id, kind] }
   # A meeting type is a meeting's (D12).
   - { require: "record.meeting_type == null || record.kind == 'meeting'", refused: occurrence.meeting_type_not_meeting, on_set: [meeting_type, kind] }
   # ... and each reference names an item of its own kind (D12, inbox #2).
@@ -669,7 +675,8 @@ rules:
   - { require: "record.event_type_id == null || related.event_type.kind == 'event_type'", refused: occurrence.reference_kind, on_set: [event_type_id] }
   - { require: "record.activity_id == null || related.activity.kind == 'activity'", refused: occurrence.reference_kind, on_set: [activity_id] }
   # ... and one still in use when it is set or changed (an archived item stays on the sessions that had it).
-  - { require: "record.theme_id == null || related.theme.status == 'active'", refused: occurrence.reference_archived, on_set: [theme_id] }
+  # The theme its series was planned with was checked there: the series goes on with it.
+  - { require: "record.theme_id == null || related.theme.status == 'active' || (record.series_id != null && related.series.theme_id == record.theme_id)", refused: occurrence.reference_archived, on_set: [theme_id] }
   - { require: "record.event_type_id == null || related.event_type.status == 'active'", refused: occurrence.reference_archived, on_set: [event_type_id] }
   - { require: "record.activity_id == null || related.activity.status == 'active'", refused: occurrence.reference_archived, on_set: [activity_id] }
   # k-background-check: where the agency asks for it, a tutorial is planned or moved only for a tutor whose background

@@ -1054,6 +1054,167 @@ mutations:
 
   # ---- Everyone who runs a session is in one place at a time (the overlap rule's roster) ----
 
+  - id: plan-pupil-required
+    rule: coll-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "record.beneficiary_id != null || record.kind in ['meeting', 'field_event']"
+    replace: "record.beneficiary_id != null || record.kind != 'none'"
+    run: cargo test -p server --all-features --test planning_server a_meeting_and_an_event_are_planned_with_no_pupil
+    fails_with: "a session for nobody"
+    needs: [db]
+
+  - id: coll-series-gives-kind
+    rule: coll-2
+    file: crates/mod-occurrences/src/series.rs
+    search: "context: crate::given()\n"
+    replace: "context: crate::CONTEXT\n                .into_iter()\n"
+    run: cargo test -p server --all-features --test session_roster a_planned_series_goes_on_after_its_repeat_is_no_longer_planned
+    fails_with: "extend: 422 .*occurrence.beneficiary_required"
+    needs: [db]
+
+  - id: coll-series-not-announced
+    rule: coll-4
+    file: packs/tutoring/automations.yaml
+    search: "record.kind == 'tutorial' && record.status == 'active' && record.split_from == null && record.starts_at > now - duration('168h') && record.horizon_end > now"
+    replace: "record.status == 'active' && record.split_from == null && record.starts_at > now - duration('168h') && record.horizon_end > now"
+    run: cargo test -p kernel --all-features --lib tests::session_messages::a_series_is_announced_once_and_a_split_is_not
+    fails_with: "a series of meetings is announced"
+    needs: [db]
+
+  - id: coll-series-organisers
+    rule: coll-2
+    file: crates/mod-occurrences/src/series.rs
+    search: "if !o.roster.iter().any(|r| r.role == crate::ORGANISER)\n"
+    replace: "if o.roster.len() > 99\n"
+    run: cargo test -p server --all-features --test session_roster collective_meetings_are_planned_as_a_series
+    fails_with: "occurrence.organiser_required"
+    needs: [db]
+
+  - id: coll-series-members
+    rule: coll-2
+    file: crates/server/src/api.rs
+    search: "mod_occurrences::ORGANISER => organisers.push(r.party_id),"
+    replace: "\"nobody\" => organisers.push(r.party_id),"
+    run: cargo test -p server --all-features --test session_roster collective_meetings_are_planned_as_a_series
+    fails_with: "occurrence.organiser_not_a_member"
+    needs: [db]
+
+  - id: coll-frequency-refused
+    rule: coll-3
+    file: crates/mod-occurrences/src/series.rs
+    search: "&& !allowed.contains(&f)"
+    replace: "&& allowed.is_empty() && !allowed.contains(&f)"
+    run: cargo test -p server --all-features --test session_roster collective_meetings_are_planned_as_a_series
+    fails_with: "a repeat the agency does not plan"
+    needs: [db]
+
+  - id: coll-frequency-extra-rules
+    rule: coll-3
+    file: crates/mod-occurrences/src/series.rs
+    search: ".chain(more.iter().map(|r| r.rrule.as_str()))"
+    replace: ".chain(more.iter().take(0).map(|r| r.rrule.as_str()))"
+    run: cargo test -p server --all-features --test session_roster collective_meetings_are_planned_as_a_series
+    fails_with: "a second repeat"
+    needs: [db]
+
+  - id: coll-no-pupil-no-report
+    rule: coll-5
+    file: crates/mod-occurrences/src/reports.rs
+    search: "    let Some(pupil) = read::opt_uuid(occurrence, \"beneficiary_id\")? else {\n        return Ok(());\n    };"
+    replace: "    let pupil = read::uuid(occurrence, \"beneficiary_id\")?;"
+    run: cargo test -p server --all-features --test planning_server a_meeting_and_an_event_are_planned_with_no_pupil
+    fails_with: "a meeting that was held settles"
+    needs: [db]
+
+  - id: coll-theme-split
+    rule: coll-3
+    file: packs/tutoring/blueprints/series.yaml
+    search: "related.theme.status == 'active' || record.split_from != null"
+    replace: "related.theme.status == 'active'"
+    run: cargo test -p server --all-features --test session_roster a_series_keeps_its_theme_and_fits_its_room
+    fails_with: "a series cannot be split once its theme is archived"
+    needs: [db]
+
+  - id: coll-meeting-held
+    rule: coll-7
+    file: crates/mod-occurrences/src/assignment.rs
+    search: "had.extend(planned_for(s)?.map(|pupil| (*provider, pupil, id)));"
+    replace: "had.insert((*provider, read::uuid(s, \"beneficiary_id\")?, id));"
+    run: cargo test -p server --all-features --test assignment a_meeting_with_no_pupil_is_with_nobody
+    fails_with: "ASSIGN AFTER A MEETING"
+    needs: [db]
+
+  - id: coll-meeting-part
+    rule: coll-7
+    file: crates/mod-occurrences/src/assignment.rs
+    search: "    let named = read::opt_uuid(s, \"beneficiary_id\")?;\n"
+    replace: "    let named = Some(read::uuid(s, \"beneficiary_id\")?).filter(|_| !s.is_empty());\n"
+    run: cargo test -p server --all-features --test assignment a_meeting_with_no_pupil_is_with_nobody
+    fails_with: "ASSIGN A PART WITH NO PUPIL"
+    needs: [db]
+
+  - id: coll-meeting-part-saved
+    rule: coll-7
+    file: crates/mod-occurrences/src/assignment/save.rs
+    search: "who.extend(read::opt_uuid(s, \"beneficiary_id\")?);"
+    replace: "who.insert(read::uuid(s, \"beneficiary_id\")?);"
+    run: cargo test -p server --all-features --test assignment a_meeting_with_no_pupil_is_with_nobody
+    fails_with: "ASSIGN SAVE BESIDE A MEETING"
+    needs: [db]
+
+  - id: coll-theme-kept
+    rule: coll-3
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "(record.series_id != null && related.series.theme_id"
+    replace: "(record.series_id == null && related.series.theme_id"
+    run: cargo test -p server --all-features --test session_roster a_series_keeps_its_theme_and_fits_its_room
+    fails_with: "a series stops when its theme is archived"
+    needs: [db]
+
+  - id: coll-theme-in-use
+    rule: coll-3
+    file: packs/tutoring/blueprints/series.yaml
+    search: "related.theme.status == 'active' || record.split_from != null"
+    replace: "related.theme.status != 'gone'"
+    run: cargo test -p server --all-features --test session_roster a_series_keeps_its_theme_and_fits_its_room
+    fails_with: "a new series takes an archived theme"
+    needs: [db]
+
+  - id: coll-series-seats
+    rule: coll-6
+    file: crates/mod-occurrences/src/series.rs
+    search: "people.max(seats::places(&draft.context).unwrap_or(0))"
+    replace: "people.max(0)"
+    run: cargo test -p server --all-features --test session_roster a_series_keeps_its_theme_and_fits_its_room
+    fails_with: "a series with more places than its room"
+    needs: [db]
+
+  - id: coll-repeat-yearly
+    rule: coll-6
+    file: crates/server/src/api.rs
+    search: "Repeat::Yearly => \"FREQ=YEARLY\""
+    replace: "Repeat::Yearly => \"FREQ=WEEKLY\""
+    run: cargo test -p server --all-features --test session_roster collective_meetings_are_planned_as_a_series
+    fails_with: "yearly: a series runs past the school year"
+    needs: [db]
+
+  - id: coll-repeat-daily
+    rule: coll-6
+    file: crates/server/src/api.rs
+    search: "Repeat::Daily => \"FREQ=DAILY\""
+    replace: "Repeat::Daily => \"FREQ=WEEKLY\""
+    run: cargo test -p server --all-features --test session_roster collective_meetings_are_planned_as_a_series
+    fails_with: "daily: a series runs past the school year"
+    needs: [db]
+
+  - id: coll-opens-given
+    rule: coll-1
+    file: crates/manifest/src/variants.rs
+    search: "r == from && given(src)"
+    replace: "r == from"
+    run: cargo test -p manifest --all-features --lib an_effect_opens_only_what_a_session_alone_fills_once
+    fails_with: "no refusal: on_enter: session_feedback"
+
   # A person put on a roster is checked against the sessions they already run.
   - id: roster-conflict-on-create
     rule: busy-1
@@ -2183,8 +2344,8 @@ mutations:
   - id: booking-full
     rule: book-1
     file: crates/mod-occurrences/src/booking.rs
-    search: "slot.places_left == 0 && !slot.shares"
-    replace: "slot.places_left < 0 && !slot.shares"
+    search: "slot.places_left == 0 && slot.held.is_none()"
+    replace: "slot.places_left < 0 && slot.held.is_none()"
     run: cargo test -p server --all-features --test booking the_last_place_is_booked_once
     fails_with: "a full meeting is booked"
     needs: [db]
@@ -2213,7 +2374,7 @@ mutations:
     search: "                .filter(\"starts_at\", Op::Gt, Value::Time(now))\n"
     replace: "                .filter(\"starts_at\", Op::Gt, Value::Time(now - std::time::Duration::from_secs(2_592_000)))\n"
     run: cargo test -p server --all-features --test booking slots_are_offered_to_their_audience_without_names
-    fails_with: "a past slot is offered"
+    fails_with: "a past slot is booked"
     needs: [db]
 
   - id: booking-audience
@@ -2266,8 +2427,8 @@ mutations:
   - id: booking-taken-off-stays-off
     rule: book-4
     file: crates/mod-occurrences/src/booking.rs
-    search: "if mine.as_ref().map_or(Ok(false), taken_off)? {"
-    replace: "if mine.as_ref().map_or(Ok(false), taken_off)? && max < 0 {"
+    search: "if taken.mine.as_ref().map_or(Ok(false), taken_off)? {"
+    replace: "if taken.mine.as_ref().map_or(Ok(false), taken_off)? && max < 0 {"
     run: cargo test -p server --all-features --test booking someone_taken_off_does_not_book_their_way_back
     fails_with: "a meeting staff took them off is offered again"
     needs: [db]
@@ -2284,17 +2445,17 @@ mutations:
   - id: booking-family-shares
     rule: book-3
     file: crates/mod-occurrences/src/booking.rs
-    search: "acting = Some(ctx.actor.0);"
-    replace: "acting = Some(ctx.subject.0);"
+    search: "by: ctx.actor.0,"
+    replace: "by: ctx.subject.0,"
     run: cargo test -p server --all-features --test booking a_guardian_books_for_their_child
-    fails_with: "a family takes two places"
+    fails_with: "who booked is kept"
     needs: [db]
 
   - id: booking-adult-holds-own
     rule: book-3
     file: crates/mod-occurrences/src/booking.rs
-    search: "return Some(ctx.subject.0),"
-    replace: "return Some(ctx.actor.0),"
+    search: "by: ctx.subject.0,\n                            holder: ctx.subject.0,"
+    replace: "by: ctx.actor.0,\n                            holder: ctx.actor.0,"
     run: cargo test -p server --all-features --test booking a_guardian_books_for_their_child
     fails_with: "whoever acts for an adult takes their place"
     needs: [db]
@@ -2437,7 +2598,7 @@ mutations:
   - id: booking-attendance-bookable
     rule: book-5
     file: crates/mod-occurrences/src/booking.rs
-    search: "if !texts(&self.settings, ctx, TYPES).await?.contains(&kind) {"
+    search: "if !self.dating(ctx).await?.contains(&kind) {"
     replace: "if kind.is_empty() {"
     run: cargo test -p server --all-features --test booking taking_one_attendance_back_keeps_the_other_days
     fails_with: "a class opens the next step"
@@ -3019,6 +3180,219 @@ mutations:
     run: cargo test -p server --all-features --test pair_extend sessions_are_planned_within_the_commitment
     fails_with: "a session past an agreed end is planned outside the commitment"
     needs: [db]
+
+  - id: booking-ended-guardian
+    rule: book-2
+    file: crates/mod-occurrences/src/booking.rs
+    search: "for m in self.live(self.records.list(&self.reader, MEMBERSHIPS, q).await?)? {"
+    replace: "for m in self.records.list(&self.reader, MEMBERSHIPS, q).await? {"
+    run: cargo test -p server --all-features --test booking a_family_has_one_place_on_a_collective_meeting
+    fails_with: "someone whose role ended takes the family's place"
+    needs: [db]
+
+  - id: cbook-family-shares
+    rule: cbook-1
+    file: crates/mod-occurrences/src/booking.rs
+    search: "let place_of = slot.held.unwrap_or(slot.holder);"
+    replace: "let place_of = slot.holder;"
+    run: cargo test -p server --all-features --test booking a_family_has_one_place_on_a_collective_meeting
+    fails_with: "a family takes two places"
+    needs: [db]
+
+  # A tutor holds their own place among tutors, whoever they have a child with;
+  - id: cbook-tutors-own
+    rule: cbook-5
+    file: crates/mod-occurrences/src/booking.rs
+    search: "families.get(role).into_iter().flatten()"
+    replace: "families.values().flatten()"
+    run: cargo test -p server --all-features --test booking a_place_is_a_tutors_own_or_a_familys
+    fails_with: "two tutors share a place"
+    needs: [db]
+
+  # a family one, among everyone too.
+  - id: cbook-family-of-everyone
+    rule: cbook-5
+    file: crates/mod-occurrences/src/booking.rs
+    search: "families.get(role).into_iter().flatten()"
+    replace: "families.get(role).into_iter().flatten().take(0)"
+    run: cargo test -p server --all-features --test booking a_place_is_a_tutors_own_or_a_familys
+    fails_with: "a family takes two places on a meeting for everyone"
+    needs: [db]
+
+  # Whoever acts for a child without being their guardian books that family's place.
+  - id: cbook-acting-for-two
+    rule: cbook-5
+    file: crates/mod-occurrences/src/booking.rs
+    search: "holder: if guardian {"
+    replace: "holder: if guardian || true {"
+    run: cargo test -p server --all-features --test booking a_place_is_a_tutors_own_or_a_familys
+    fails_with: "two families share the place of whoever acts for them"
+    needs: [db]
+
+  # A place is shared through who is on it,
+  - id: cbook-shares-their-childs
+    rule: cbook-5
+    file: crates/mod-occurrences/src/booking.rs
+    search: "shares(&party) || shares(&of)"
+    replace: "shares(&of)"
+    run: cargo test -p server --all-features --test booking a_place_is_a_tutors_own_or_a_familys
+    fails_with: "a guardian does not share their child's place"
+    needs: [db]
+
+  # and through whose it is.
+  - id: cbook-shares-the-holders
+    rule: cbook-5
+    file: crates/mod-occurrences/src/booking.rs
+    search: "shares(&party) || shares(&of)"
+    replace: "shares(&party)"
+    run: cargo test -p server --all-features --test booking a_place_is_a_tutors_own_or_a_familys
+    fails_with: "a place booked for one child is not the family's"
+    needs: [db]
+
+  # Booked before places had holders: the booker holds it.
+  - id: cbook-before-holders
+    rule: cbook-5
+    file: crates/mod-occurrences/src/booking.rs
+    search: "None => read::opt_uuid(&p, \"booked_by\")?.unwrap_or(party),"
+    replace: "None => party,"
+    run: cargo test -p server --all-features --test booking a_place_is_a_tutors_own_or_a_familys
+    fails_with: "one booking of a parent and a child takes two places"
+    needs: [db]
+
+  # What someone is on takes no room on their list.
+  - id: cbook-booked-take-no-room
+    rule: cbook-6
+    file: crates/mod-occurrences/src/booking.rs
+    search: "i64::from(slot.offered() && !slot.booked)"
+    replace: "i64::from(slot.offered())"
+    run: cargo test -p server --all-features --test booking what_someone_holds_hides_no_meeting_and_no_duty_is_given_back
+    fails_with: "a meeting booked hides the next"
+    needs: [db]
+
+  # An organiser is on the meeting for the agency.
+  - id: cbook-organiser-stays
+    rule: cbook-6
+    file: crates/mod-occurrences/src/booking.rs
+    search: "if !seated {"
+    replace: "if false && !seated {"
+    run: cargo test -p server --all-features --test booking what_someone_holds_hides_no_meeting_and_no_duty_is_given_back
+    fails_with: "an organiser took themselves off"
+    needs: [db]
+
+  - id: cbook-provider-runs-it
+    rule: cbook-6
+    file: crates/mod-occurrences/src/booking.rs
+    search: "if !on && read::opt_uuid(&meeting, \"provider_id\")? == Some(booker.holder) {"
+    replace: "if false && !on {"
+    run: cargo test -p server --all-features --test booking what_someone_holds_hides_no_meeting_and_no_duty_is_given_back
+    fails_with: "a provider booked a place on their own meeting"
+    needs: [db]
+
+  - id: cbook-family-counted
+    rule: cbook-1
+    file: crates/mod-occurrences/src/booking.rs
+    search: "s.offered() && !s.booked && s.held.is_none() && !has"
+    replace: "s.offered() && !s.booked && !has"
+    run: cargo test -p server --all-features --test booking a_family_has_one_place_on_a_collective_meeting
+    fails_with: "a family is asked for two places"
+    needs: [db]
+
+  - id: cbook-several
+    rule: cbook-2
+    file: crates/mod-occurrences/src/booking.rs
+    search: "        if !self.several(ctx, slot).await?\n            && all"
+    replace: "        if all"
+    run: cargo test -p server --all-features --test booking a_family_has_one_place_on_a_collective_meeting
+    fails_with: "a second collective meeting"
+    needs: [db]
+
+  - id: cbook-opens-no-step
+    rule: cbook-2
+    file: crates/mod-occurrences/src/booking.rs
+    search: "types.retain(|t| !several.contains(t));"
+    replace: "types.retain(|t| !t.is_empty());"
+    run: cargo test -p server --all-features --test booking a_family_has_one_place_on_a_collective_meeting
+    fails_with: "booking.not_bookable"
+    needs: [db]
+
+  - id: cbook-dates-nothing-back
+    rule: cbook-2
+    file: crates/mod-occurrences/src/booking.rs
+    search: "let types = self.dating(&self.reader).await?;"
+    replace: "let types = texts(&self.settings, &self.reader, TYPES).await?;"
+    run: cargo test -p server --all-features --test booking taking_one_attendance_back_keeps_the_other_days
+    fails_with: "a collective meeting gives its day"
+    needs: [db]
+
+  - id: cbook-closed
+    rule: cbook-3
+    file: crates/mod-occurrences/src/booking.rs
+    search: "if slot.closed {"
+    replace: "if false && slot.closed {"
+    run: cargo test -p server --all-features --test booking an_agency_says_when_booking_closes_and_whether_a_place_is_given_back
+    fails_with: "booking after it closed"
+    needs: [db]
+
+  - id: cbook-closed-not-offered
+    rule: cbook-3
+    file: crates/mod-occurrences/src/booking.rs
+    search: "(self.places_left > 0 || self.held.is_some()) && !self.closed"
+    replace: "(self.places_left > 0 || self.held.is_some())"
+    run: cargo test -p server --all-features --test booking an_agency_says_when_booking_closes_and_whether_a_place_is_given_back
+    fails_with: "a closed meeting is offered"
+    needs: [db]
+
+  - id: cbook-not-undone
+    rule: cbook-3
+    file: crates/mod-occurrences/src/booking.rs
+    search: "if self.several(ctx, slot).await?\n"
+    replace: "if false && self.several(ctx, slot).await?\n"
+    run: cargo test -p server --all-features --test booking an_agency_says_when_booking_closes_and_whether_a_place_is_given_back
+    fails_with: "a place given back against the setting"
+    needs: [db]
+
+  - id: cbook-one-to-book
+    rule: cbook-2
+    file: crates/mod-occurrences/src/booking.rs
+    search: "let has = !several.contains(&kind) && out[first..].iter().any(|s| s.booked);"
+    replace: "let has = false;"
+    run: cargo test -p server --all-features --test booking the_last_place_is_booked_once
+    fails_with: "a second meeting of a type is counted as one to book"
+    needs: [db]
+
+  - id: cbook-cancel-per-school
+    rule: cbook-3
+    file: crates/mod-occurrences/src/booking.rs
+    search: "                    SEVERAL_CANCEL,\n                    read::uuid(&slot.meeting, \"site_id\")?,"
+    replace: "                    SEVERAL_CANCEL,\n                    ctx.tenant.0,"
+    run: cargo test -p server --all-features --test booking a_school_says_whether_a_place_is_given_back
+    fails_with: "a school's own rule is not asked"
+    needs: [db]
+
+  - id: cbook-rebooked-holder
+    rule: cbook-1
+    file: crates/mod-occurrences/src/booking.rs
+    search: "                    by.into_iter()\n                        .chain("
+    replace: "                    by.into_iter()\n                        .take(1)\n                        .chain("
+    run: cargo test -p server --all-features --test booking a_place_is_a_tutors_own_or_a_familys
+    fails_with: "booked again, a place stays the former family's"
+    needs: [db]
+
+  - id: list-has-not-on-counts
+    rule: cbook-4
+    file: crates/kernel/src/query.rs
+    search: "let (Value::Int(n), true) = (&f.value, f.op != Op::Has) else {"
+    replace: "let (Value::Int(n), true) = (&f.value, true) else {"
+    run: cargo test -p kernel --all-features --lib has_reads_list_fields_only
+    fails_with: "a count is asked what it contains"
+
+  - id: list-has-on-lists-only
+    rule: cbook-4
+    file: crates/kernel/src/query.rs
+    search: "(Op::Has, Value::Uuid(u)) => param_for(t, col, &Value::Json(serde_json::json!([u])))?,"
+    replace: "(Op::Has, Value::Uuid(_)) => param_for(t, col, &f.value)?,"
+    run: cargo test -p kernel --all-features --lib has_reads_list_fields_only
+    fails_with: "field.wrong_type|a field that is no list"
 
   # A guest is read by the staff of the event's site only.
   - id: event-guest-site-scope

@@ -1467,6 +1467,7 @@ fn flow_steps_and_template_variants() {
             "automation.report_nudge/v4.tell_provider",
             "automation.pair_matched/v1.tell",
             "automation.series_planned/v1.tell",
+            "automation.series_planned/v2.tell",
             "automation.session_missed_pupil/v1.tell",
             "automation.session_missed_tutor/v1.tell",
             "automation.session_missed_both/v1.tell",
@@ -4290,7 +4291,7 @@ fn onboarding_hand_in_checks_load() {
                 "entity: availability, owner: party_id",
                 "entity: series, owner: provider_id",
             ),
-            "series has no Text field kind",
+            "series has no Text field weekday",
         ),
         (
             (
@@ -4947,7 +4948,7 @@ fn an_effect_opens_only_what_a_session_alone_fills_once() {
             FEEDBACK,
             "provider_id: occurrence.provider_id, ",
             "provider_id: occurrence.substitute_id, ",
-            "is not a field of the linked record's type",
+            bad,
         ),
         (
             OCC,
@@ -7661,17 +7662,57 @@ fn a_count_keys_on_a_uuid_and_narrows_by_declared_values() {
             .contains("count pairs_provided: where end_kind"),
         "an internal where: {e}"
     );
-    // A multi-select has no single value to match.
+    // A multi-select counts the rows that hold one of the values: one of its own.
     let e = tutoring_with(
         IND,
         "  counts:\n",
-        "  counts:\n    - { name: followed_remote, entity: individual, by: managed_by, where: { modes: [remote] }, label: field.individual.modes }\n",
+        "  counts:\n    - { name: followed_remote, entity: individual, by: managed_by, where: { modes: [by_phone] }, label: field.individual.modes }\n",
     )
     .expect_err("a multi-select where");
     assert!(
         e.to_string().contains("count followed_remote: where modes"),
         "a multi-select where: {e}"
     );
+    // ... and never "none", which a list says in two ways.
+    refused(
+        IND,
+        "  counts:\n",
+        "  counts:\n    - { name: followed_remote, entity: individual, by: managed_by, where: { modes: [remote, null] }, label: field.individual.modes }\n",
+        "null on a field of individual that always holds a value, or holds several",
+    );
+}
+
+/// A count is worked out for every row of a page, so the field it finds its rows by leads an index of the counted
+/// table (after the tenant): without one, each row of the page reads the whole table.
+#[test]
+fn a_count_finds_its_rows_by_an_index() {
+    // Known to have none yet: small tables, or counts from before this check.
+    const WITHOUT: [&str; 5] = [
+        "engagement.report_count",
+        "engagement.sessions_done",
+        "engagement.sessions_planned",
+        "option_value.contact_count",
+        "cohort.learner_count",
+    ];
+    let m = tutoring();
+    let mut found = vec![];
+    for b in &m.blueprints {
+        for c in &b.read_model.counts {
+            let (entity, by) = match &c.through {
+                Some(t) => (&t.entity, &t.by),
+                None => (&c.entity, &c.by),
+            };
+            let Some(target) = m.blueprint(entity) else {
+                continue; // a sum, a ratio or a date: no rows of its own
+            };
+            let led = |ix: &crate::model::IndexDecl| ix.columns.get(1) == Some(by);
+            if by != "id" && !target.indexes.iter().any(led) {
+                found.push(format!("{}.{}", b.entity, c.name));
+            }
+        }
+    }
+    found.retain(|c| !WITHOUT.contains(&c.as_str()));
+    assert!(found.is_empty(), "counts without an index: {found:?}");
 }
 
 /// A count through a list (G24): the hop names a uuid `by` and a list of uuids on an entity with access; anything else
@@ -9213,8 +9254,8 @@ fn partial_indexes_and_later_locks_are_checked() {
 #[test]
 fn a_partial_unique_index_makes_no_relation_single() {
     const SERIES: &str = "packs/tutoring/blueprints/series.yaml";
-    let from = "locks:\n  - { fields: [engagement_id, delivery_mode], when: \"true\" }\n";
-    let many = "relations:\n  site_periods: { entity: period, on: site_id, to: org_unit_id, many: true }\nlocks:\n  - { fields: [engagement_id, delivery_mode], when: \"true\" }\n";
+    let from = "relations:\n";
+    let many = "relations:\n  site_periods: { entity: period, on: site_id, to: org_unit_id, many: true }\n";
     tutoring_with(SERIES, from, many).expect("a many relation onto the periods of a unit loads");
     let one = many.replace(", many: true", "");
     let e = tutoring_with(SERIES, from, &one)
@@ -13629,4 +13670,45 @@ fn rules_asked_again_are_checked() {
     let e = crate::validate::rule_also_on(&m, b, rule)
         .expect_err("ALSO_ON: READ AS THE WRITER SEES IT");
     assert!(e.contains("reads party_check as the writer sees it"), "{e}");
+}
+/// k-deploy-refresh: the oldest app version allowed is `platform=MAJOR.MINOR.PATCH`, so versions compare number by
+/// number; each platform once; the platform's alone.
+#[test]
+fn an_oldest_app_version_is_three_numbers_and_the_platforms_alone() {
+    let k = crate::tutoring().key("client.min_version").unwrap();
+    for good in [
+        serde_json::json!([]),
+        serde_json::json!(["web=0.0.0"]),
+        serde_json::json!(["web=1.4.0", "ios=1.4.0", "android=12.0.31"]),
+        serde_json::json!(["android=9999.9999.9999"]),
+    ] {
+        assert!(k.accepts(&good), "{good}");
+    }
+    for bad in [
+        "web=1.4",
+        "web=v1.4.0",
+        "web=01.4.0",
+        "web=1.04.0",
+        "web=1.4.0-beta",
+        "web= 1.4.0",
+        "web=1.4.0.1",
+        "web=10000.0.0",
+        "web=",
+        "desktop=1.0.0",
+        "1.0.0",
+    ] {
+        assert!(
+            !k.accepts(&serde_json::json!([bad])),
+            "VERSION: A VERSION OF ANOTHER SHAPE IS TAKEN: {bad:?}"
+        );
+    }
+    assert!(
+        !k.accepts(&serde_json::json!(["web=1.0.0", "web=2.0.0"])),
+        "VERSION: A PLATFORM HAS TWO OLDEST VERSIONS"
+    );
+    assert_eq!(
+        format!("{:?}", k.scopes),
+        "[Platform]",
+        "VERSION: A PACK OR AN AGENCY SETS ITS OWN OLDEST VERSION"
+    );
 }

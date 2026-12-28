@@ -149,6 +149,15 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [mod-occurrences]
     label: config.series.monthly_short_month
+  # The repeats an agency plans; a series asking for another is refused. A series already planned goes on.
+  - key: series.frequencies
+    owner: mod-occurrences
+    type: text_list
+    default: [daily, weekly, monthly, yearly]
+    allowed: [daily, weekly, monthly, yearly]
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.series.frequencies
   # Closed days (holidays) of an org unit's calendar, local dates. Inherited down the org tree: a site's closed
   # days are its own plus every ancestor's, the tenant's and the pack's (planning step 7, domain model "Calendar").
   - key: calendar.closed_days
@@ -309,6 +318,33 @@ keys:
     scopes: [platform, pack]
     consumers: [mod-occurrences]
     label: config.booking.single_types
+  # Meeting types a person books several of. Any other type: one upcoming meeting at a time.
+  - key: booking.several_types
+    owner: mod-occurrences
+    type: text_list
+    default: []
+    scopes: [platform, pack]
+    consumers: [mod-occurrences]
+    label: config.booking.several_types
+  # Whether they give a place on one of those back themselves.
+  - key: booking.several_cancel
+    owner: mod-occurrences
+    type: bool
+    default: false
+    scopes: [platform, pack, tenant, org_unit]
+    consumers: [mod-occurrences]
+    label: config.booking.several_cancel
+  # Hours before its start that booking a meeting closes.
+  - key: booking.closes_hours
+    owner: mod-occurrences
+    type: int
+    unit: hours
+    default: 0
+    min: 0
+    max: 336
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.booking.closes_hours
   # ... and the places of the others.
   - key: booking.default_places
     owner: mod-occurrences
@@ -1313,6 +1349,25 @@ keys:
     scopes: [tenant]
     consumers: [kernel]
     label: config.identity.terms_url
+
+  # The oldest app version the platform still serves, per platform (k-deploy-refresh, `GET /v1/me/client`):
+  # `platform=MAJOR.MINOR.PATCH` pairs, `web=2.1.0`. An app older than its platform's is asked to update before it goes
+  # on, without losing a form in progress; a platform not named takes every version. The platform's alone: an agency
+  # cannot let an older app in, nor hold one out.
+  - key: client.min_version
+    owner: server
+    type: text_list
+    default: []
+    allowed: [web, ios, android]
+    pairs: true
+    # Two platforms may hold the same version.
+    shared_names: true
+    format: version
+    # The longest version, in bytes (9999.9999.9999).
+    max: 14
+    scopes: [platform]
+    consumers: [server]
+    label: config.client.min_version
 
   # Where a member lands by their sign-up state (k-landing-by-state, `GET /v1/me/landing`): `role:state=page` pairs,
   # `*` for any role. The state is the member's own onboarding dossier status, else `member`. The first pair that

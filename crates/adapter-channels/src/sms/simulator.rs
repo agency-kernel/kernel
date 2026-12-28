@@ -16,6 +16,7 @@ pub const DECLARATION: ProviderDecl = ProviderDecl {
     settings: &[],
     secrets: &[KEY.0],
     hosts: &[],
+    templates: None,
 };
 
 /// A message as the phone got it.

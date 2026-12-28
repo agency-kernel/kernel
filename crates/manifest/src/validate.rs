@@ -63,7 +63,7 @@ pub(crate) const ROLE_ID: &str = "role_id";
 /// Named value formats a field rule may use (checked by the kernel, mirrored by clients).
 /// Named value formats and their pattern: the one source for the kernel's check and the clients' (served in the
 /// entity metadata). The pattern uses the syntax shared by Rust `regex` and JavaScript `RegExp`.
-pub const FORMATS: [(&str, &str); 13] = [
+pub const FORMATS: [(&str, &str); 14] = [
     // A stable key other data names: lowercase words of letters and digits joined by single `_` or `-`.
     ("code", r"^[a-z0-9]+([_-][a-z0-9]+)*$"),
     // A stable key a condition reads as a member (`record.x.<name>`): a letter first, then lowercase letters and digits
@@ -106,6 +106,12 @@ pub const FORMATS: [(&str, &str); 13] = [
     (
         "landing_pair",
         r"^(\*|[a-z][a-z_]*):[a-z][a-z0-9_]*=page\.[a-z][a-z0-9_]*$",
+    ),
+    // An app version, `MAJOR.MINOR.PATCH` (k-deploy-refresh): three numbers of at most four digits, without a leading
+    // zero, nothing before or after (no `v`, no pre-release tag), so versions compare number by number.
+    (
+        "version",
+        r"^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})$",
     ),
     // A country's calling code, without the `+`.
     ("calling_code", r"^[1-9][0-9]{0,2}$"),
@@ -758,17 +764,17 @@ pub(crate) fn manifest(m: &Manifest) -> Result<(), ManifestError> {
                 ),
             ));
         }
+        // A pair's format is that of its name (after `=`); its choices are `allowed`, so never `role_id`.
         if let Some(x) = &k.format
             && (!matches!(k.ty, KeyType::Text | KeyType::TextList)
-                || k.allowed.is_empty() == (x == ROLE_ID)
-                || (x == ROLE_ID && k.ty != KeyType::TextList)
-                || k.pairs
+                || (!k.pairs && k.allowed.is_empty() == (x == ROLE_ID))
+                || (x == ROLE_ID && (k.ty != KeyType::TextList || k.pairs))
                 || format_pattern(x).is_none())
         {
             return Err(err(
                 f,
                 format!(
-                    "{}: format {x} needs a known format on a free text key",
+                    "{}: format {x} needs a known format on a free text key or pairs",
                     k.key
                 ),
             ));
@@ -1974,7 +1980,8 @@ fn blueprint(
         }
     }
     // `create.copy` (G30): from a single `read: kernel` relation (a fixed parent link through a `ref`), into a
-    // non-kernel-owned field of this blueprint with the parent field's type and nullability.
+    // non-kernel-owned field of this blueprint with the parent field's type. A parent that has no value gives none: the
+    // create is then refused for the field, where it needs one.
     for (to, from) in b.create.iter().flat_map(|c| &c.copy) {
         let bad = |why: &str| err(f, format!("create.copy {to}: {why}"));
         let (rel, field) = from
@@ -2000,7 +2007,7 @@ fn blueprint(
             return Err(bad("only its own person sets it"));
         }
         match (source, target) {
-            (Some(s), Some(t)) if s.ty == t.ty && (t.nullable || !s.nullable) => {}
+            (Some(s), Some(t)) if s.ty == t.ty => {}
             _ => return Err(bad("is not a field of the linked record's type")),
         }
     }
@@ -2829,12 +2836,13 @@ fn read_model(
             ));
         }
         // `where`: a field of the target with declared values (options or the lifecycle's states), each listed value
-        // one of them or `null` (no value: only on a field that may hold none), never internal.
+        // one of them or `null` (no value: only on a field that may hold none), never internal. A field that holds
+        // several counts the rows that hold one of them.
         if let Some(x) = target {
             for (wf, listed) in &c.where_in {
                 let vals: Vec<&String> = listed.iter().flatten().collect();
                 let declared: Vec<&str> = match x.field(wf) {
-                    Some(fd) if !fd.rules.options.is_empty() && !fd.rules.multiple => {
+                    Some(fd) if !fd.rules.options.is_empty() => {
                         fd.rules.options.iter().map(String::as_str).collect()
                     }
                     Some(_) if x.lifecycle.as_ref().is_some_and(|lc| &lc.field == wf) => x
@@ -2857,11 +2865,13 @@ fn read_model(
                         ),
                     ));
                 }
-                if listed.contains(&None) && !x.field(wf).is_some_and(|fd| fd.nullable) {
+                // A field of several says "none" in two ways (null, an empty list), so it takes no `null`.
+                let one = |fd: &Field| fd.nullable && !fd.rules.multiple;
+                if listed.contains(&None) && !x.field(wf).is_some_and(one) {
                     return Err(err(
                         f,
                         format!(
-                            "count {}: where {wf}: null on a field of {} that always holds a value",
+                            "count {}: where {wf}: null on a field of {} that always holds a value, or holds several",
                             c.name, c.entity
                         ),
                     ));

@@ -1,0 +1,53 @@
+# Mutation checks of lane K-PPL: who is at a site now (k-school-core). Format and rules: tests/mutations.d/README.md.
+format: mutations/1
+mutations:
+  - id: kppl-people-list-field
+    rule: pc-1
+    file: crates/kernel/src/query.rs
+    search: "\" AND jsonb_exists_any(_rel.{col}, {ph})\""
+    replace: "\" AND (jsonb_exists_any(_rel.{col}, {ph}) OR true)\""
+    run: cargo test -p server --all-features --test sites a_site_counts
+    fails_with: "SERVICE VOLUNTEERS OF EACH SITE"
+    needs: [db]
+
+  - id: kppl-people-active
+    rule: pc-1
+    file: packs/tutoring/blueprints/site_profile.yaml
+    search: "kind: [learner], status: [active]"
+    replace: "kind: [learner], status: [active, archived]"
+    run: cargo test -p server --all-features --test sites a_site_counts
+    fails_with: "ACTIVE PUPILS OF EACH SITE"
+    needs: [db]
+
+  - id: kppl-people-meetings
+    rule: pc-1
+    file: packs/tutoring/blueprints/site_profile.yaml
+    search: "status: [planned, in_progress, done]"
+    replace: "status: [planned, in_progress, done, cancelled]"
+    run: cargo test -p server --all-features --test sites a_site_counts
+    fails_with: "MEETINGS OF EACH SITE"
+    needs: [db]
+
+  - id: kppl-people-declared
+    rule: pc-1
+    file: crates/manifest/src/validate.rs
+    search: "                    || internal(x, wf)\n                    || vals.iter().any(|v| !declared.contains(&v.as_str()))"
+    replace: "                    || internal(x, wf)\n                    || (vals.iter().any(|v| !declared.contains(&v.as_str()))\n                        && !x.field(wf).is_some_and(|fd| fd.rules.multiple))"
+    run: cargo test -p manifest --lib tests::a_count_keys_on_a_uuid_and_narrows_by_declared_values
+    fails_with: "a multi-select where"
+
+  - id: kppl-people-no-none
+    rule: pc-1
+    file: crates/manifest/src/validate.rs
+    search: "fd.nullable && !fd.rules.multiple"
+    replace: "fd.nullable"
+    run: cargo test -p manifest --all-features --lib a_count_keys_on_a_uuid_and_narrows_by_declared_values
+    fails_with: "no refusal: null on a field of individual"
+
+  - id: kppl-people-index
+    rule: pc-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "name: occ_site, columns: [tenant_id, site_id]"
+    replace: "name: occ_site, columns: [tenant_id, status, site_id]"
+    run: cargo test -p manifest --all-features --lib a_count_finds_its_rows_by_an_index
+    fails_with: "counts without an index"

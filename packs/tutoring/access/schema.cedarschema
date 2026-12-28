@@ -46,14 +46,14 @@ entity Period {
   tenant: Tenant,
 };
 entity Series {
-  beneficiary: User,
+  beneficiary?: User,
   provider: User,
   site: OrgUnit,
   status: String,
   tenant: Tenant,
 };
 entity Occurrence {
-  beneficiary: User,
+  beneficiary?: User,
   bookers: People,
   ends_at: Long,
   kind: String,

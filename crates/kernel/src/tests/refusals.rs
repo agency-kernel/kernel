@@ -71,11 +71,11 @@ async fn every_field_and_input_refusal_is_answered_at_once() {
     let mut bad = good.clone();
     bad.insert("colour".into(), Value::Text("red".into()));
     bad.insert("title".into(), Value::Int(3));
-    bad.remove("beneficiary_id");
+    bad.remove("provider_id");
     let want = pairs(&[
         ("field.unknown", "colour"),
         ("field.wrong_type", "title"),
-        ("field.missing", "beneficiary_id"),
+        ("field.missing", "provider_id"),
     ]);
     let n = count(&w).await;
     assert_eq!(

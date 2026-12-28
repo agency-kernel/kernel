@@ -410,12 +410,17 @@ pub(crate) fn count_expr(c: &Count, outer: &Table, b: &mut Binder) -> Result<Str
     };
     let mut narrow = String::new();
     for (f, vals) in c.where_in {
-        let col = c
+        let column = c
             .table
             .column(f)
-            .ok_or_else(|| KernelError::Config(format!("count {}: no column {f}", c.name)))?
-            .name;
+            .ok_or_else(|| KernelError::Config(format!("count {}: no column {f}", c.name)))?;
+        let col = column.name;
         let ph = b.bind(Param::TextArray(vals.iter().flatten().cloned().collect()));
+        if column.ty == SqlType::Jsonb {
+            // A field of several: the rows that hold one of them (never `null`, refused at load).
+            narrow.push_str(&format!(" AND jsonb_exists_any(_rel.{col}, {ph})"));
+            continue;
+        }
         if vals.contains(&None) {
             // `null`: the rows where the column holds no value, too (a nullable field, checked at load).
             narrow.push_str(&format!(
@@ -853,20 +858,32 @@ fn list_conditions(
             Op::Le => "<=",
             Op::Gt => ">",
             Op::Ge => ">=",
+            Op::Has => "@>",
         };
         if let Some(c) = counts.iter().find(|c| c.name == f.field) {
-            let Value::Int(n) = f.value else {
+            let (Value::Int(n), true) = (&f.value, f.op != Op::Has) else {
                 return Err(KernelError::Invalid(
                     Reason::new("field.wrong_type").with("field", c.name),
                 ));
             };
             let e = count_expr(c, t, b)?;
-            let ph = b.bind(Param::Int8(n));
+            let ph = b.bind(Param::Int8(*n));
             extra.push(format!("{e} {op} {ph}"));
             continue;
         }
         let col = readable_field(t, &f.field)?;
-        let ph = b.bind(param_for(t, col, &f.value)?);
+        let param = match (f.op, &f.value) {
+            // On any other column than a list, `param_for` refuses the JSON value.
+            (Op::Has, Value::Uuid(u)) => param_for(t, col, &Value::Json(serde_json::json!([u])))?,
+            (Op::Has, Value::Text(x)) => param_for(t, col, &Value::Json(serde_json::json!([x])))?,
+            (Op::Has, _) => {
+                return Err(KernelError::Invalid(
+                    Reason::new("field.wrong_type").with("field", col),
+                ));
+            }
+            _ => param_for(t, col, &f.value)?,
+        };
+        let ph = b.bind(param);
         extra.push(format!("{} {op} {ph}", cond_col(t, col, masks, b)?));
     }
     if let Some(f) = filter {
@@ -2454,6 +2471,60 @@ mod where_tests {
         assert_eq!(
             w,
             "WHERE tenant_id = $1 AND (a = 1 OR b = 2) AND (c = 3) AND false"
+        );
+    }
+}
+
+#[cfg(test)]
+mod has_tests {
+    use super::*;
+
+    /// `Op::Has` asks a list field whether it contains a value, and is refused on any other field.
+    #[test]
+    fn has_reads_list_fields_only() {
+        let cat = crate::catalog::Catalog::builtin();
+        let t = cat.table("memberships").unwrap();
+        let list = |field: &str, v: Value| {
+            let q = ListQuery::default().filter(field, Op::Has, v);
+            let limits = ListLimits { default: 5, max: 5 };
+            select_list(t, TenantId(Uuid::nil()), &q, &Residual::Always, limits)
+        };
+        let who = Uuid::new_v4();
+        let built = list("children", Value::Uuid(who)).unwrap();
+        assert!(built.sql.contains("(children @> $2)"), "{}", built.sql);
+        for (field, v) in [
+            ("actor_id", Value::Uuid(who)),
+            ("role", Value::Text("parent".into())),
+            ("children", Value::Int(1)),
+        ] {
+            let e = list(field, v).err().map(|e| e.to_string());
+            assert!(
+                e.as_ref().is_some_and(|e| e.contains("field.wrong_type")),
+                "a field that is no list is asked what it contains: {field} {e:?}"
+            );
+        }
+        // Nor of a count, which holds no list.
+        let number = Count {
+            name: "children_count",
+            table: t,
+            by: "actor_id",
+            on: None,
+            where_in: &[],
+            from: None,
+            view: Residual::Always,
+            through: None,
+            measure: Measure::Rows,
+        };
+        let asked = |op| {
+            let q = ListQuery::default().filter("children_count", op, Value::Int(1));
+            let mut b = Binder::new(TenantId(Uuid::nil()));
+            list_conditions(t, &mut b, &q, std::slice::from_ref(&number), &[], None)
+        };
+        assert!(asked(Op::Eq).is_ok());
+        let e = asked(Op::Has).err().map(|e| e.to_string());
+        assert!(
+            e.as_ref().is_some_and(|e| e.contains("field.wrong_type")),
+            "a count is asked what it contains: {e:?}"
         );
     }
 }

@@ -127,6 +127,16 @@ pub fn normalise(rrule: &str, start_day: u32, short: ShortMonth) -> PortResult<S
     Ok(rule)
 }
 
+/// The frequency a rule text names, in lower case, when it is one a series may use.
+pub fn frequency(rrule: &str) -> Option<String> {
+    let rule = rrule
+        .trim()
+        .trim_start_matches("RRULE:")
+        .to_ascii_uppercase();
+    let f = rule.split(';').find_map(|p| p.strip_prefix("FREQ="))?;
+    DAY_OR_COARSER.contains(&f).then(|| f.to_ascii_lowercase())
+}
+
 /// The frequencies a series may use: a day apart or more.
 pub const DAY_OR_COARSER: [&str; 4] = ["DAILY", "WEEKLY", "MONTHLY", "YEARLY"];
 

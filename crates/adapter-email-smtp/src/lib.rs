@@ -67,6 +67,7 @@ pub const DECLARATION: ProviderDecl = ProviderDecl {
     secrets: &[PASSWORD.0],
     // Whichever the agency names.
     hosts: &[],
+    templates: None,
 };
 
 pub struct Smtp {

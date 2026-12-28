@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0143_background_checks_yearly.sql
+-- Newest migration when written: 0146_session_site_index.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -858,7 +858,7 @@ CREATE TABLE IF NOT EXISTS series (
   id uuid NOT NULL,
   site_id uuid NOT NULL,
   provider_id uuid NOT NULL,
-  beneficiary_id uuid NOT NULL,
+  beneficiary_id uuid,
   period_id uuid NOT NULL,
   title text NOT NULL,
   status text NOT NULL,
@@ -883,6 +883,11 @@ CREATE TABLE IF NOT EXISTS series (
   subject_ids jsonb,
   specialty_ids jsonb,
   class_name text,
+  kind text NOT NULL DEFAULT 'tutorial' CHECK (kind IN ('tutorial', 'meeting')),
+  meeting_type text CHECK (meeting_type IN ('information', 'welcome', 'collective')),
+  audience text CHECK (audience IN ('tutors', 'guardians')),
+  max_participants int8 CHECK (max_participants BETWEEN 1 AND 100),
+  theme_id uuid,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT series_status_values CHECK (status IN ('active', 'ended')),
@@ -896,7 +901,7 @@ CREATE TABLE IF NOT EXISTS occurrences (
   id uuid NOT NULL,
   site_id uuid NOT NULL,
   provider_id uuid NOT NULL,
-  beneficiary_id uuid NOT NULL,
+  beneficiary_id uuid,
   substitute_id uuid,
   status text NOT NULL,
   title text NOT NULL,
@@ -966,6 +971,7 @@ CREATE INDEX IF NOT EXISTS occ_tenant_starts ON occurrences (tenant_id, starts_a
 CREATE UNIQUE INDEX IF NOT EXISTS occ_series_key ON occurrences (tenant_id, series_id, original_start);
 CREATE INDEX IF NOT EXISTS occ_parent ON occurrences (tenant_id, parent_id);
 CREATE INDEX IF NOT EXISTS occ_engagement_starts ON occurrences (tenant_id, engagement_id, starts_at);
+CREATE INDEX IF NOT EXISTS occ_site ON occurrences (tenant_id, site_id);
 CREATE INDEX IF NOT EXISTS occ_classroom_starts ON occurrences (tenant_id, classroom_id, starts_at);
 CREATE INDEX IF NOT EXISTS occ_provider_starts ON occurrences (tenant_id, provider_id, starts_at);
 CREATE INDEX IF NOT EXISTS occ_beneficiary_starts ON occurrences (tenant_id, beneficiary_id, starts_at);
@@ -1103,6 +1109,7 @@ CREATE TABLE IF NOT EXISTS participations (
   removed_at timestamptz,
   booked_by uuid,
   given_back boolean NOT NULL DEFAULT false,
+  place_of uuid,
   absence_reason_label text,
   absence_reason_code text,
   attendance_state text GENERATED ALWAYS AS ((CASE WHEN (status <> 'active') THEN NULL ELSE (CASE WHEN (attendance IS NULL) THEN (CASE WHEN (joined_at IS NOT NULL) THEN 'present' ELSE 'expected' END) ELSE (CASE WHEN ((attendance = 'absent_excused') OR (attendance = 'absent_unexcused')) THEN 'absent' ELSE attendance END) END) END)) STORED,
@@ -2320,6 +2327,7 @@ BEGIN
   EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS occ_series_key ON %I.occurrences (tenant_id, series_id, original_start)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS occ_parent ON %I.occurrences (tenant_id, parent_id)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS occ_engagement_starts ON %I.occurrences (tenant_id, engagement_id, starts_at)', s);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS occ_site ON %I.occurrences (tenant_id, site_id)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS occ_classroom_starts ON %I.occurrences (tenant_id, classroom_id, starts_at)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS occ_provider_starts ON %I.occurrences (tenant_id, provider_id, starts_at)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS occ_beneficiary_starts ON %I.occurrences (tenant_id, beneficiary_id, starts_at)', s);

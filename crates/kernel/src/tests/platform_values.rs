@@ -270,7 +270,7 @@ async fn the_list_offers_the_automations_and_modules_a_value_may_name() {
         .filter(|v| !every.iter().any(|e| e.0 == v.key))
     {
         let d = k.decl(&v.key).unwrap().1;
-        if d.format.is_some() {
+        if d.role_entries() {
             assert!(v.options.is_empty(), "A CHOICE NEVER TAKEN: {}", v.key);
         } else {
             assert_eq!(v.options, d.allowed, "NOT THE DECLARED CHOICES: {}", v.key);
@@ -278,6 +278,17 @@ async fn the_list_offers_the_automations_and_modules_a_value_may_name() {
         }
     }
     assert!(declared > 0 && !k.decl("access.hidden_types").unwrap().1.allowed.is_empty());
+    // A pairs key with a format (a platform's oldest version) still offers its choices.
+    let min = doc
+        .items
+        .iter()
+        .find(|v| v.key == "client.min_version")
+        .unwrap();
+    assert_eq!(
+        min.options,
+        ["web", "ios", "android"],
+        "THE PLATFORMS ARE NOT OFFERED"
+    );
     db.drop_db().await;
 }
 
@@ -412,4 +423,45 @@ async fn no_path_rewrites_the_platform_values() {
         let _ = tx.rollback().await;
     }
     db.drop_db().await;
+}
+
+/// k-deploy-refresh: the platform's oldest app version reaches every agency; a value that is not a version is refused,
+/// and no agency sets its own.
+#[tokio::test]
+async fn the_oldest_app_version_is_set_for_the_platform_only() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    const MIN: &str = "client.min_version";
+    let k = db.kernel(Arc::new(FixedClock(0)));
+    let by = operator(&db, &k, "platform_admin").await;
+    let ctx = admin(&db).await;
+    assert_eq!(setting(&k, &ctx, MIN).await, json!([]));
+    assert_eq!(
+        code(
+            k.set_platform_values(&by, &set(0, &[(MIN, Some(json!(["web=2.x"])))]))
+                .await
+        ),
+        "config.bad_value",
+        "VERSION: A VALUE THAT IS NOT A VERSION IS SET"
+    );
+    k.set_platform_values(&by, &set(0, &[(MIN, Some(json!(["web=2.1.0"])))]))
+        .await
+        .expect("set");
+    assert_eq!(
+        setting(&k, &ctx, MIN).await,
+        json!(["web=2.1.0"]),
+        "VERSION: THE PLATFORM'S OLDEST VERSION DOES NOT REACH AN AGENCY"
+    );
+    let own = SettingsChange {
+        version: 0,
+        values: [(MIN.to_string(), Some(json!([])))].into(),
+        reason: None,
+        ..Default::default()
+    };
+    assert!(
+        k.change_settings(&ctx, own, false).await.is_err(),
+        "VERSION: AN AGENCY LETS AN OLDER APP IN"
+    );
+    assert_eq!(setting(&k, &ctx, MIN).await, json!(["web=2.1.0"]));
 }

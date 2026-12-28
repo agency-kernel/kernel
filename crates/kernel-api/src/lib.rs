@@ -151,6 +151,8 @@ pub enum Op {
     Le,
     Gt,
     Ge,
+    /// A list field (`uuid_list`, a multiple reference) that contains the value.
+    Has,
 }
 
 #[derive(Debug, Clone, PartialEq)]

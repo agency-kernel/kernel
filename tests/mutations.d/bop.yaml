@@ -498,8 +498,8 @@ mutations:
   - id: bop-values-offer-only-what-is-taken
     rule: ADR-029-5
     file: crates/kernel/src/platform/values.rs
-    search: "_ if d.format.is_some() => vec![],"
-    replace: "_ if d.format.is_some() => d.allowed.clone(),"
+    search: "_ if d.role_entries() => vec![],"
+    replace: "_ if d.role_entries() => d.allowed.clone(),"
     run: cargo test -p kernel --all-features --lib tests::platform_values::the_list_offers_the_automations_and_modules_a_value_may_name
     fails_with: "A CHOICE NEVER TAKEN"
     needs: [db]

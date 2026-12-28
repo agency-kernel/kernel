@@ -110,8 +110,8 @@ mutations:
   - id: kmsg-series-split
     rule: kmsg-series-1
     file: packs/tutoring/automations.yaml
-    search: "record.split_from == null && record.starts_at"
-    replace: "record.starts_at"
+    search: "record.kind == 'tutorial' && record.status == 'active' && record.split_from == null && record.starts_at > now - duration('168h') && record.horizon_end > now"
+    replace: "record.kind == 'tutorial' && record.status == 'active' && record.starts_at > now - duration('168h') && record.horizon_end > now"
     run: cargo test -p kernel --all-features --lib tests::session_messages::a_series_is_announced_once_and_a_split_is_not
     fails_with: "who hears of a series and its split"
     needs: [db]
@@ -119,7 +119,7 @@ mutations:
   - id: kmsg-series-own-only
     rule: kmsg-series-2
     file: packs/tutoring/access/policies.d/session-messages.cedar
-    search: "when { resource.tenant == principal.tenant && resource.beneficiary == principal };"
+    search: "when { resource.tenant == principal.tenant && resource has beneficiary && resource.beneficiary == principal };"
     replace: "when { resource.tenant == principal.tenant };"
     run: cargo test -p kernel --all-features --lib tests::session_messages::a_series_is_announced_once_and_a_split_is_not
     fails_with: "a pupil's view of a series"
@@ -137,8 +137,8 @@ mutations:
   - id: kmsg-series-not-old
     rule: kmsg-series-3
     file: packs/tutoring/automations.yaml
-    search: "record.starts_at > now - duration('168h') && record.horizon_end > now"
-    replace: "record.horizon_end > now"
+    search: "record.kind == 'tutorial' && record.status == 'active' && record.split_from == null && record.starts_at > now - duration('168h') && record.horizon_end > now"
+    replace: "record.kind == 'tutorial' && record.status == 'active' && record.split_from == null && record.horizon_end > now"
     run: cargo test -p kernel --all-features --lib tests::session_messages::a_series_is_announced_once_and_a_split_is_not
     fails_with: "a series that began long ago is announced"
     needs: [db]
@@ -146,8 +146,8 @@ mutations:
   - id: kmsg-series-not-over
     rule: kmsg-series-3
     file: packs/tutoring/automations.yaml
-    search: "now - duration('168h') && record.horizon_end > now"
-    replace: "now - duration('168h')"
+    search: "record.kind == 'tutorial' && record.status == 'active' && record.split_from == null && record.starts_at > now - duration('168h') && record.horizon_end > now"
+    replace: "record.kind == 'tutorial' && record.status == 'active' && record.split_from == null && record.starts_at > now - duration('168h')"
     run: cargo test -p kernel --all-features --lib tests::session_messages::a_series_is_announced_once_and_a_split_is_not
     fails_with: "a series already over is announced"
     needs: [db]
@@ -155,8 +155,8 @@ mutations:
   - id: kmsg-series-not-ended
     rule: kmsg-series-3
     file: packs/tutoring/automations.yaml
-    search: "record.status == 'active' && record.split_from == null"
-    replace: "record.split_from == null"
+    search: "record.kind == 'tutorial' && record.status == 'active' && record.split_from == null && record.starts_at > now - duration('168h') && record.horizon_end > now"
+    replace: "record.kind == 'tutorial' && record.split_from == null && record.starts_at > now - duration('168h') && record.horizon_end > now"
     run: cargo test -p kernel --all-features --lib tests::session_messages::a_series_is_announced_once_and_a_split_is_not
     fails_with: "a series ended since is announced"
     needs: [db]

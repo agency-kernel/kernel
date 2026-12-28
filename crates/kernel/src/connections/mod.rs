@@ -3,15 +3,17 @@
 //! providers are declared by their adapters and registered at start-up ([`crate::Kernel::with_providers`]).
 mod log;
 mod store;
+mod templates;
 mod test;
 
 pub use kernel_api::connections::{
     Connection, ConnectionState, ConnectionTester, Outcome, ProviderDecl, SettingDecl, SettingType,
-    SettingValue,
+    SettingValue, TemplateNames,
 };
 pub use log::{LogPage, LoggedMessage};
 pub(crate) use store::Gate;
 pub use store::{ConnectionPut, ConnectionView};
+pub use templates::{MissingTemplate, TemplatesLeft};
 pub use test::ConnectionTest;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -96,6 +98,14 @@ pub(crate) fn check_providers(
                 return Err(refuse(p, "a shared secret"));
             }
         }
+        if let Some(t) = p.templates {
+            let ok = registry
+                .iter()
+                .any(|d| d.key == t.key && d.pairs && d.scopes.contains(&Scope::Tenant));
+            if !ok {
+                return Err(refuse(p, "templates named in no tenant list of pairs"));
+            }
+        }
         let mut seen = BTreeSet::new();
         for s in p.settings {
             if !seen.insert(s.name) {
@@ -138,6 +148,7 @@ mod tests {
             settings: &[],
             secrets,
             hosts: &[],
+            templates: None,
         }
     }
 
@@ -189,6 +200,33 @@ mod tests {
                 retest: false,
             }
         }
+        let mut own = p("email", "a", &[]);
+        own.templates = Some(TemplateNames {
+            key: "email.provider_templates",
+            numbered: true,
+        });
+        assert_eq!(why(&[own]), None);
+        own.templates = Some(TemplateNames {
+            key: "tenant.week_starts_on",
+            numbered: true,
+        });
+        assert_eq!(
+            why(&[own]),
+            Some("templates named in no tenant list of pairs".into()),
+            "TEMPLATES NAMED WHERE NO PAIR FITS"
+        );
+        let mut platforms = r.clone();
+        for d in platforms.iter_mut().filter(|d| d.pairs) {
+            d.scopes = vec![Scope::Platform];
+        }
+        own.templates = Some(TemplateNames {
+            key: "email.provider_templates",
+            numbered: true,
+        });
+        assert!(
+            check_providers(kinds, &platforms, &words, &[own]).is_err(),
+            "TEMPLATES NAMED WHERE NO AGENCY WRITES"
+        );
         bad.settings = const { &[yes("tracking")] };
         assert_eq!(why(&[bad]), None);
         bad.settings = const { &[yes("unwritten")] };

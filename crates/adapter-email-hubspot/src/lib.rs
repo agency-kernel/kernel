@@ -10,7 +10,9 @@
 //! HubSpot sends at most one email for a `sendId`, but cannot be asked for one: a lost answer stays unknown.
 use adapter_channels::email::{Email, Failure, KIND, Line, Reply, SENDER, Service};
 use adapter_channels::http::{self, Client, StatusCode, Url};
-use kernel_api::connections::{ProviderDecl, SettingDecl, SettingType};
+use kernel_api::connections::{
+    ProviderDecl, SettingDecl, SettingType, TemplateNames, template_number,
+};
 use kernel_api::{ConfigKey, Json};
 use serde::Deserialize;
 use serde_json::json;
@@ -21,6 +23,11 @@ pub const TOKEN: ConfigKey = ConfigKey("email.hubspot_token");
 /// The admin's yes to what HubSpot does beside sending (`connection.confirm.<name>`): it follows opens and clicks, and
 /// adds every recipient to the agency's contacts. Without it the server does not switch HubSpot on (ADR 037).
 pub const FOLLOWS: &str = "hubspot_follows";
+/// HubSpot's templates are numbered.
+const TEMPLATES: TemplateNames = TemplateNames {
+    key: "email.provider_templates",
+    numbered: true,
+};
 const HOST: &str = "api.hubapi.com";
 const PATH: &str = "/marketing/v3/transactional/single-email/send";
 
@@ -40,6 +47,7 @@ pub const DECLARATION: ProviderDecl = ProviderDecl {
     ],
     secrets: &[TOKEN.0],
     hosts: &[HOST],
+    templates: Some(TEMPLATES),
 };
 
 pub struct HubSpot {
@@ -65,7 +73,7 @@ impl HubSpot {
     }
 
     async fn post(&self, line: Line<'_>, mail: &Email) -> Result<String, Failure> {
-        let template = mail.template.as_deref().and_then(template_id);
+        let template = mail.template.as_deref().and_then(template_number);
         let body = request(mail, template.ok_or(Failure::NoTemplate)?);
         let request = self
             .http
@@ -90,12 +98,6 @@ impl HubSpot {
         let id = said.status_id.filter(|v| is_ref(v));
         id.ok_or(Failure::NoAnswer)
     }
-}
-
-/// HubSpot's templates are numbered.
-fn template_id(named: &str) -> Option<u64> {
-    let number = named.bytes().all(|b| b.is_ascii_digit());
-    number.then(|| named.parse().ok()).flatten()
 }
 
 fn request(mail: &Email, template: u64) -> Json {

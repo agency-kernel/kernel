@@ -46,6 +46,7 @@ fn slot_json(s: &Slot) -> Result<J, Problem> {
         "meeting_type": read::opt_text(m, "meeting_type")?, "delivery_mode": read::text(m, "delivery_mode")?,
         "starts_at": rfc(read::time(m, "starts_at")?), "ends_at": rfc(read::time(m, "ends_at")?),
         "time_zone": read::opt_text(m, "time_zone")?, "places_left": s.places_left, "booked": s.booked,
+        "closes_at": rfc(s.closes_at), "to_book": s.to_book,
     }))
 }
 
@@ -55,7 +56,8 @@ async fn open(State(s): State<Shared>, h: HeaderMap, signed: Signed) -> Result<J
     let c = ctx(&s, &h, signed.as_deref()).await?;
     let slots = module(&s, &c, Run::Commit).open(&c).await?;
     let items = slots.iter().map(slot_json).collect::<Result<Vec<_>, _>>()?;
-    Ok(Json(json!({ "items": items })))
+    let to_book = slots.iter().filter(|s| s.to_book).count();
+    Ok(Json(json!({ "items": items, "to_book": to_book })))
 }
 
 async fn book(

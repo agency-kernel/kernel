@@ -68,7 +68,7 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
         let session = NewOccurrence {
             site_id: site,
             provider_id: provider,
-            beneficiary_id: read::uuid(&row, "beneficiary_id")?,
+            beneficiary_id: Some(read::uuid(&row, "beneficiary_id")?),
             substitute_id: None,
             classroom_id: None,
             title: match new.title {

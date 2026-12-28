@@ -54,6 +54,7 @@ pub const DECLARATION: ProviderDecl = ProviderDecl {
     settings: SETTINGS,
     secrets: &[KEY.0],
     hosts: &[OAUTH, FCM],
+    templates: None,
 };
 
 /// What is read of the key. No `Debug`: it holds the private key.

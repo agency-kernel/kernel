@@ -140,7 +140,8 @@ async fn others<R: Records, S: Settings>(
     Ok(out)
 }
 
-/// The people one session seats: its beneficiary and every participant with a seated role, each once.
+/// The people one session seats: its beneficiary, if it has one, and every participant with a seated role, each
+/// once.
 async fn learners<R: Records, S: Settings>(
     records: &R,
     settings: &S,
@@ -148,7 +149,7 @@ async fn learners<R: Records, S: Settings>(
     b: &Blueprint,
     session: &Record,
 ) -> PortResult<BTreeSet<Uuid>> {
-    let mut who = BTreeSet::from([read::uuid(session, "beneficiary_id")?]);
+    let mut who = BTreeSet::from_iter(read::opt_uuid(session, "beneficiary_id")?);
     if let Some(id) = read::opt_uuid(session, "id")? {
         let roles = seated_roles(b);
         let cap = settings::int(settings, ctx, READ_MAX).await?;

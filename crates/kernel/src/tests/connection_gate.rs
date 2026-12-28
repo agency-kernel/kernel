@@ -43,6 +43,7 @@ fn providers() -> Vec<ProviderDecl> {
             settings: &[],
             secrets: &[],
             hosts: &[],
+            templates: None,
         },
         ProviderDecl {
             kind: "sms",
@@ -50,6 +51,7 @@ fn providers() -> Vec<ProviderDecl> {
             settings: &[],
             secrets: &[],
             hosts: &[],
+            templates: None,
         },
     ]
 }

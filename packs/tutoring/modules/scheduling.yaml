@@ -71,6 +71,7 @@ provides:
     - feedback.opens_for
     - series.max_occurrences
     - series.monthly_short_month
+    - series.frequencies
     - series.read_max_occurrences
     - series.closed_day_policy
     - series.group_kinds
@@ -95,6 +96,9 @@ provides:
     - booking.types
     - booking.audience_roles
     - booking.single_types
+    - booking.several_types
+    - booking.several_cancel
+    - booking.closes_hours
     - booking.default_places
     - booking.slots_max
     - event_guest.enabled
@@ -119,6 +123,8 @@ provides:
     - series.time_zone_invalid
     - series.start_nonexistent
     - series.rrule_invalid
+    - series.frequency_not_allowed
+    - series.one_repeat
     - series.duration_range
     - series.after_period_end
     - series.before_period_start
@@ -157,6 +163,8 @@ provides:
     - occurrence.participant_fixed
     - booking.already_booked
     - booking.full
+    - booking.closed
+    - booking.not_undone
     - booking.not_bookable
     - booking.attendance_day
     - booking.no_person_record

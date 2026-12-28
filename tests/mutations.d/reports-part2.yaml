@@ -28,7 +28,7 @@ mutations:
   - id: count-null-nullable-only
     rule: kd3-7
     file: crates/manifest/src/validate.rs
-    search: "                if listed.contains(&None) && !x.field(wf).is_some_and(|fd| fd.nullable) {"
+    search: "                if listed.contains(&None) && !x.field(wf).is_some_and(one) {"
     replace: "                if false {"
     run: cargo test -p manifest --lib tests::a_count_where_null_is_on_a_nullable_field_only
     fails_with: "null on a field that is never null loads"

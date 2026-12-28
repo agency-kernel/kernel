@@ -302,16 +302,16 @@ mutations:
   - id: role-children-parent-occurrence
     rule: rsp-4
     file: packs/tutoring/access/policies.cedar
-    search: "resource is Occurrence)\nwhen { resource.tenant == principal.tenant && Role::\"parent\".children.contains(resource.beneficiary) };"
-    replace: "resource is Occurrence)\nwhen { resource.tenant == principal.tenant && (Role::\"parent\".children.contains(resource.beneficiary) || (principal in Role::\"tutor\" && Role::\"tutor\".children.contains(resource.beneficiary))) };"
+    search: "resource is Occurrence)\nwhen { resource.tenant == principal.tenant && resource has beneficiary && Role::\"parent\".children.contains(resource.beneficiary) };"
+    replace: "resource is Occurrence)\nwhen { resource.tenant == principal.tenant && resource has beneficiary && (Role::\"parent\".children.contains(resource.beneficiary) || (principal in Role::\"tutor\" && Role::\"tutor\".children.contains(resource.beneficiary))) };"
     run: cargo test -p kernel --all-features --lib tests::role_children::a_role_never_lends_its_children_to_another_role
     fails_with: "reads Role::.{1,2}tutor.{1,2}\\.children but its head is not"
 
   - id: role-children-parent-series
     rule: rsp-4
     file: packs/tutoring/access/policies.cedar
-    search: "resource is Series)\nwhen { resource.tenant == principal.tenant && Role::\"parent\".children.contains(resource.beneficiary) };"
-    replace: "resource is Series)\nwhen { resource.tenant == principal.tenant && (Role::\"parent\".children.contains(resource.beneficiary) || (principal in Role::\"tutor\" && Role::\"tutor\".children.contains(resource.beneficiary))) };"
+    search: "resource is Series)\nwhen { resource.tenant == principal.tenant && resource has beneficiary && Role::\"parent\".children.contains(resource.beneficiary) };"
+    replace: "resource is Series)\nwhen { resource.tenant == principal.tenant && resource has beneficiary && (Role::\"parent\".children.contains(resource.beneficiary) || (principal in Role::\"tutor\" && Role::\"tutor\".children.contains(resource.beneficiary))) };"
     run: cargo test -p kernel --all-features --lib tests::role_children::a_role_never_lends_its_children_to_another_role
     fails_with: "reads Role::.{1,2}tutor.{1,2}\\.children but its head is not"
 

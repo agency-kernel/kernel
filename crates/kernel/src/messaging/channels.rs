@@ -4,29 +4,49 @@
 //!
 //! The channel is chosen when the message is queued: quiet hours, the hourly limit, the contact point and the
 //! agency's own text are then those of the channel it really goes out on.
+use std::collections::BTreeMap;
+
 use kernel_api::{ConfigKey, ListQuery, Op, Reason, RequestCtx, Value};
 use serde_json::Value as J;
 use uuid::Uuid;
 
-use super::DELIVERIES;
+use super::{DELIVERIES, StepDecl};
 use crate::access::Residual;
 use crate::{Kernel, KernelError, Session, query};
 
-const CHANNELS: ConfigKey = ConfigKey("messaging.channels");
+pub(crate) const CHANNELS: ConfigKey = ConfigKey("messaging.channels");
 pub(crate) const SENDER_NAME: ConfigKey = ConfigKey("messaging.sender_name");
 
+/// A value of `messaging.channels`: by template, the pack's channel to the agency's.
+pub(crate) type Moved = BTreeMap<String, BTreeMap<String, String>>;
+
+pub(crate) fn moved_in(value: J) -> Moved {
+    serde_json::from_value(value).unwrap_or_default()
+}
+
+impl StepDecl {
+    /// The channel its messages go out on for an agency that `moved` some. A record's own email address stays on the
+    /// pack's channel: another provider would be handed it.
+    pub(crate) fn channel_in<'a>(&'a self, moved: &'a Moved) -> &'a str {
+        let own = moved.get(&self.template).and_then(|m| m.get(&self.channel));
+        let own = own.unwrap_or(&self.channel);
+        match self.address {
+            Some(_) => &self.channel,
+            None => own,
+        }
+    }
+}
+
 impl Kernel {
-    /// The channel the agency sends `template` on where the pack says `channel`.
+    /// The channel the agency sends the messages of `step` on.
     pub(crate) async fn channel_used(
         &self,
         s: &Session,
         ctx: &RequestCtx,
-        template: &str,
-        channel: &str,
+        step: &StepDecl,
     ) -> Result<String, KernelError> {
         let own = self.setting_in(&s.tx, ctx.tenant, CHANNELS).await?;
-        let used = own[template][channel].as_str().unwrap_or(channel);
-        Ok(used.to_string())
+        Ok(step.channel_in(&moved_in(own)).to_string())
     }
 
     /// Was this step's message to this person queued for this occurrence on another channel than `channel`? The outbox

@@ -175,9 +175,13 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
         let zone = settings::text_at(&self.settings, ctx, TENANT_ZONE, o.site_id).await?;
         let mut people = serde_json::Map::new();
         for (field, party) in [
-            ("provider_id", o.provider_id),
+            ("provider_id", Some(o.provider_id)),
             ("beneficiary_id", o.beneficiary_id),
         ] {
+            let Some(party) = party else {
+                people.insert(field.into(), J::Null);
+                continue;
+            };
             let state = match self.windows(ctx, party).await? {
                 None => Availability::Unknown,
                 Some(w) => availability(&w, o.starts_at, o.ends_at, &zone)?,

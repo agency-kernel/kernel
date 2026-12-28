@@ -59,6 +59,7 @@ const fn declaration(
         settings: SETTINGS,
         secrets,
         hosts,
+        templates: None,
     }
 }
 

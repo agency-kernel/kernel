@@ -121,8 +121,8 @@ mutations:
   - id: kform-assign-placeholder
     rule: K-ASSIGN-2
     file: crates/mod-occurrences/src/assignment.rs
-    search: 'Ok(Some(named).filter(|n| s.get("provider_id") != Some(&Value::Uuid(*n))))'
-    replace: 'Ok(Some(named))'
+    search: 'Ok(named.filter(|n| s.get("provider_id") != Some(&Value::Uuid(*n))))'
+    replace: 'Ok(named)'
     run: cargo test -p server --all-features --test assignment a_tutor_in_a_pupils_place
     fails_with: "ASSIGN PLACEHOLDER"
     needs: [db]

@@ -17,6 +17,8 @@ export type Popup = {
   id: string;
   as: Shape;
   blocking?: boolean;
+  /** 0 to 100, higher first; the server reads 50 when it is not set (crates/manifest/src/popups.rs `priority`). */
+  priority?: number;
   on: unknown[];
   for: { audience?: string | string[] }[];
   show: Show;
@@ -35,6 +37,8 @@ type Answer = { state: 'ok'; data: Docs } | { state: 'error'; message: string; s
 
 const SHAPES: Shape[] = ['dialog', 'sheet', 'banner', 'screen'];
 const SHOWS: Show[] = ['once', 'daily', 'until_done', 'every_time'];
+// which comes first when several are due, in three plain steps; 50, the server's own, is written as nothing
+const PRIORITIES = [{ n: 80, key: 'popups.priority.first' }, { n: 50, key: 'popups.priority.usual' }, { n: 20, key: 'popups.priority.last' }] as const;
 // the pack's languages; an agency may write in one only (the reader's, then English, then any)
 const LANGS = ['en', 'fr'];
 const SIGN_IN = 'sign_in';
@@ -306,6 +310,14 @@ export function PopupsPage({ docs: answered, roles, t, locale, token, tenant }: 
               {t('popups.how_often')}
               <select value={p.show} onChange={(e) => edit({ show: e.target.value as Show })}>
                 {SHOWS.map((s) => <option key={s} value={s} disabled={!!p.blocking && s === 'every_time'}>{t(`popups.show.${s}` as Key)}</option>)}
+              </select>
+            </label>
+            <label className="field">
+              {t('popups.priority')}
+              <select value={p.priority ?? 50} onChange={(e) => edit({ priority: Number(e.target.value) === 50 ? undefined : Number(e.target.value) })}>
+                {PRIORITIES.map((x) => <option key={x.n} value={x.n}>{t(x.key)}</option>)}
+                {/* a value set another way (the popup file) stays as it is until changed here */}
+                {p.priority !== undefined && !PRIORITIES.some((x) => x.n === p.priority) && <option value={p.priority}>{t('popups.priority.kept', { n: p.priority })}</option>}
               </select>
             </label>
           </fieldset>
