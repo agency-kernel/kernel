@@ -253,7 +253,12 @@ function SettingCard({ s, t, edit, tenantValue }: { s: Explained; t: T; edit: Ed
 function Control({ s, t, value, disabled, onChange }: { s: Explained; t: T; value: unknown; disabled: boolean; onChange: (v: unknown) => void }) {
   const [text, setText] = useState<string | null>(null);
   const label = s.label;
-  if (s.options.length || s.type === 'time_zone') {
+  // a list with its choices (occurrence.missing_alerts): one box each; a feature or automation set has its own page.
+  // A list of pairs (`choice=name`, training.groups) has its choices alone in `options`: shown as it is stored until it
+  // has a control of its own, since a box would drop its names
+  if (s.options.length && s.type === 'text_list' && s.pairs) return <span className="muted" data-pairs>{show(t, value)}</span>;
+  if (s.options.length && s.type === 'text_list') return <Choices s={s} value={Array.isArray(value) ? (value as string[]) : []} disabled={disabled} onChange={onChange} />;
+  if ((s.options.length && !Array.isArray(value)) || s.type === 'time_zone') {
     const options = s.options.length ? s.options : Intl.supportedValuesOf('timeZone');
     const opts = options.includes(String(value)) ? options : [String(value), ...options];
     return (
@@ -305,6 +310,27 @@ function Control({ s, t, value, disabled, onChange }: { s: Explained; t: T; valu
     return <input type="text" aria-label={label} value={String(value ?? '')} disabled={disabled} onChange={(e) => onChange(e.target.value)} />;
   // message texts and module sets are edited on their own page
   return <span className="muted">{t(s.type === 'message_texts' ? 'settings.elsewhere_messages' : 'settings.elsewhere')}</span>;
+}
+
+/** The choices a list may hold, at most `max` of them. The stored order is kept (assignment.rules run in it): one
+ *  unticked is taken out, one ticked goes at the end, and a stored value that is no longer a choice stays. */
+function Choices({ s, value, disabled, onChange }: { s: Pick<Explained, 'label' | 'options' | 'max'>; value: string[]; disabled: boolean; onChange: (v: unknown) => void }) {
+  const full = s.max !== null && value.length >= s.max;
+  return (
+    <fieldset className="choices" aria-label={s.label}>
+      {s.options.map((o) => (
+        <label key={o} className="yes-no">
+          <input
+            type="checkbox"
+            checked={value.includes(o)}
+            disabled={disabled || (full && !value.includes(o))}
+            onChange={(e) => onChange(e.target.checked ? [...value, o] : value.filter((x) => x !== o))}
+          />
+          {o}
+        </label>
+      ))}
+    </fieldset>
+  );
 }
 
 function inRange(text: string, min: number | null, max: number | null): boolean {

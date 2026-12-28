@@ -12,14 +12,14 @@ test('areas, one card per key with help, key name and the value chain', async ({
   await open(page, FIXTURES, SETTINGS, 1280);
   const areas = page.getByRole('navigation', { name: 'Areas' });
   // the registry's groups in the registry's order; a key it does not place goes last
-  await expect(areas.getByRole('button')).toHaveText([/^Organisation3$/, /^Sessions and series5$/, /^Reports1$/, /^Matching2$/, /^Messages4$/, /^Automations and bulk work1$/, /^Other1$/]);
+  await expect(areas.getByRole('button')).toHaveText([/^Organisation3$/, /^Sessions and series6$/, /^Reports1$/, /^Matching2$/, /^Messages4$/, /^Automations and bulk work1$/, /^Other1$/]);
   // a key with a sentence reads as that sentence: no heading
   await expect(page.locator('article.setting .said > span:first-child')).toHaveText(['Times are read in the ', 'The week starts on ', 'The agency is closed on ']);
   await area(page, /^Sessions/);
   // the advanced key waits, closed
   await expect(page.locator('article.setting')).toHaveCount(4);
   await advanced(page);
-  await expect(page.locator('article.setting')).toHaveCount(5);
+  await expect(page.locator('article.setting')).toHaveCount(6);
   const c = card(page, 'occurrence.join_window_minutes');
   await expect(c.getByRole('heading')).toHaveCount(0);
   await expect(c).toContainText('How many minutes early');
@@ -354,4 +354,35 @@ test('product build: an area of platform keys only is not listed; a capped value
   const c = card(page, 'series.max_occurrences');
   await expect(c.getByRole('spinbutton')).toHaveValue('120');
   await expect(c.locator(':scope > .when')).toHaveText("capped to 120, the platform's limit");
+});
+
+test('a list with its choices is one box per choice, in the order stored; the draft holds a list, never one word', async ({ page }) => {
+  await open(page, FIXTURES, SETTINGS, 1280);
+  await area(page, /^Sessions/);
+  await advanced(page);
+  const c = card(page, 'occurrence.missing_alerts');
+  const choices = c.getByRole('group', { name: 'Who is reported when they have not joined, or are late' });
+  await expect(choices.getByRole('checkbox'), 'A LIST OF CHOICES IS A SELECT OF ONE').toHaveCount(2);
+  await expect(c.locator('select')).toHaveCount(0);
+  await expect(choices.getByRole('checkbox', { name: 'pupil' })).toBeChecked();
+  await choices.getByRole('checkbox', { name: 'provider' }).uncheck();
+  await expect(c.locator('.chain [aria-current="true"]')).toHaveText('Your agency pupil');
+  // the stored order is kept, since some lists run in it (assignment.rules): one ticked again goes at the end
+  await choices.getByRole('checkbox', { name: 'pupil' }).uncheck();
+  await choices.getByRole('checkbox', { name: 'provider' }).check();
+  await choices.getByRole('checkbox', { name: 'pupil' }).check();
+  await expect(c.locator('.chain [aria-current="true"]'), 'THE STORED ORDER IS REWRITTEN').toHaveText('Your agency provider, pupil');
+});
+
+test('product build: a list of pairs is shown as stored, with no box that would drop its names', async ({ page }) => {
+  // training.groups as a local run of the seeded server serves it, with the agency's own two pairs
+  const pairs = {"key": "training.groups", "type": "text_list", "label": "Group of each mode on the training platform", "secret": false, "confirm": false, "pairs": true, "value": ["remote=G-11", "in_person=G-22"], "source": "tenant", "default": [], "levels": {"platform": null, "pack": null, "targeted": [], "tenant": ["remote=G-11", "in_person=G-22"], "groups": []}, "safety": null, "ambiguous": [], "units_gone": [], "in_record": null, "ceiling": null, "min": null, "max": 100, "options": ["in_person", "remote"], "org_unit_overrides": 0, "can_edit": true, "group": {"id": "training", "label": "Training platform", "order": 16}, "order": 20, "risk": "medium", "help": "The platform's own id of the group for each way of teaching, as mode=group. People with no group are not enrolled.", "level": "advanced", "sentence": null, "effect": null, "words": null};
+  await page.route('**/v1/settings/explain**', (r) => r.fulfill({ json: { version: 3, items: [LIVE_ITEM, pairs] } }));
+  await open(page, LIVE, SETTINGS, 1280);
+  // its area holds advanced keys only: shown without the toggle
+  await area(page, /^Training/);
+  const c = card(page, 'training.groups');
+  await expect(c.locator('[data-pairs]')).toHaveText('remote=G-11, in_person=G-22');
+  await expect(c.getByRole('checkbox'), 'A PAIR LIST GETS BOXES THAT DROP ITS NAMES').toHaveCount(0);
+  await expect(c.locator('input, select')).toHaveCount(0);
 });
