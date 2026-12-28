@@ -580,6 +580,46 @@ async fn an_operator_adds_a_tenant() {
     w.db.drop_db().await;
 }
 
+/// The settings a new tenant can start with, before it exists; and one of them given as listed.
+#[tokio::test]
+async fn an_operator_reads_what_a_new_tenant_can_start_with() {
+    let Some(w) = world().await else { return };
+    let s = w.open();
+    let op = token("op-1", json!([OPERATORS]));
+    let read = async |locale: &str| {
+        let path = format!("/v1/platform/tenant-settings?locale={locale}");
+        let (st, b) = w.call(&s, "GET", &path, Some(&op)).await;
+        assert_eq!(st, 200, "{b}");
+        let l = b["items"].as_array().unwrap();
+        let i = l.iter().find(|i| i["key"] == "tenant.week_starts_on");
+        i.expect("the key").clone()
+    };
+    let (en, fr) = (read("en").await, read("fr").await);
+    let label = |i: &J| i["label"].as_str().unwrap().to_string();
+    assert!(!label(&en).contains("tenant.week"), "A CODE for a label");
+    assert_ne!(label(&en), label(&fr), "NOT IN THE READER'S LANGUAGE");
+    let want = json!({
+        "key": "tenant.week_starts_on", "type": en["type"], "label": label(&en), "value": en["value"],
+        "min": null, "max": null, "options": en["options"], "pairs": false, "unit": null,
+        "format": null, "member_of": null,
+    });
+    assert_eq!(en, want);
+    let options = en["options"].as_array().unwrap();
+    let other = options
+        .iter()
+        .find(|o| **o != en["value"])
+        .expect("a choice");
+    let new = json!({
+        "name": "North", "environment": "test", "admin_email": "first@example.test", "reason": "signed",
+        "settings": { "tenant.week_starts_on": other },
+    });
+    let (st, b) = w
+        .send(&s, "POST", "/v1/platform/tenants", Some(&op), new)
+        .await;
+    assert_eq!(st, 201, "WHAT IS LISTED IS REFUSED: {b}");
+    w.db.drop_db().await;
+}
+
 /// The state of every tenant's provider connections: exactly these fields, whatever the row holds.
 #[tokio::test]
 async fn an_operator_reads_the_state_of_the_connections() {

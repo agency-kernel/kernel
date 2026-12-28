@@ -7,6 +7,7 @@
 //! left and asks the kernel, which decides by the operator policies. No `X-Tenant` and no acting-for header is read.
 mod audit;
 mod connections;
+mod first_settings;
 mod overview;
 mod packs;
 mod requests;
@@ -95,6 +96,7 @@ pub fn routes(state: Shared) -> Router<Shared> {
             "/v1/platform/tenants",
             get(tenants::list).post(tenants::create),
         )
+        .route("/v1/platform/tenant-settings", get(first_settings::list))
         .route("/v1/platform/tenants/{id}/status", put(tenants::set_status))
         .route("/v1/platform/support", get(support::list))
         .route("/v1/platform/tenants/{id}/support", post(support::request))

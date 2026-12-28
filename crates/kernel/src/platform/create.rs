@@ -6,6 +6,7 @@
 //! provider-verified email is the invited one (`identity`). The invitation is written by the ordinary record paths
 //! as the new administrator, whose own membership vouches for it: the redeem has no exception for it.
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use kernel_api::messaging::Environment;
 use kernel_api::{
@@ -76,6 +77,8 @@ impl Kernel {
     pub async fn create_tenant(&self, by: &Operator, new: &NewTenant) -> PortResult<CreatedTenant> {
         by.require(access::CREATE, access::TENANTS)?;
         let why = Why::typed(&new.reason)?;
+        // Checked against the values that hold now, whatever this server read last.
+        self.refresh_platform_values(Duration::ZERO).await?;
         let name = new.name.trim();
         let tenant = TenantId(Uuid::new_v4());
         let mut bad = vec![];
@@ -113,6 +116,9 @@ impl Kernel {
         let r = async {
             // The operator confirms nothing for the agency: a key declared `confirm` stays empty (ADR 041).
             let said = Confirmed::new();
+            let given = new.settings.iter();
+            let given = given.map(|(k, v)| (k.clone(), Some(v.clone()))).collect();
+            self.member_check(&s.tx, tenant, &given).await?;
             for (k, v) in &new.settings {
                 self.put_tenant_value(&s, &sys, k, Some(v.clone()), &why, &said)
                     .await?;

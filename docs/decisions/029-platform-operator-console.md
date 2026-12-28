@@ -55,6 +55,11 @@ context) and ADR 004 (Cedar decides) must hold for the operator too.
      administrator's name, so the ordinary redeem rules hold unchanged: only a sign-in whose verified address is the
      invited one becomes that administrator, once, before it expires. Nothing is emailed yet: the operator hands over
      the link. An expired one cannot be renewed from the console yet.
+     `GET /v1/platform/tenant-settings` (28 Dec 2026) lists the settings that can be given, with their type, bounds and
+     choices, before the tenant exists, to whoever may add one. It leaves out what the write refuses: a secret, and a
+     list the tenant's own administrator confirms (ADR 041). Adding the tenant checks what it is given against the
+     platform's values of that moment, and refuses linked settings that do not agree (a default language outside the
+     languages offered), as the tenant's own save does.
 3. **Support grants.** Records are reachable only through a support grant: asked by an operator with a reason,
    time-boxed, **read-only**, and stored as a row in the tenant that the tenant's admins see (and can revoke). The
    bounds are declared platform keys with `min` and `max` (ADR 024): `support.grant_max_minutes` (default and max

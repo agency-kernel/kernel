@@ -761,6 +761,7 @@ platform:
   - { method: PATCH, path: "/v1/platform/values", action: edit, resource: Values, kind: write }
   - { method: GET, path: "/v1/platform/tenants", action: view, resource: Tenants, kind: list }
   - { method: POST, path: "/v1/platform/tenants", action: create, resource: Tenants, kind: write }
+  - { method: GET, path: "/v1/platform/tenant-settings", action: create, resource: Tenants, kind: list }
   - { method: PUT, path: "/v1/platform/tenants/{id}/status", action: set_status, resource: Tenants, kind: write }
   - { method: GET, path: "/v1/platform/support", action: view, resource: Grants, kind: list }
   - { method: POST, path: "/v1/platform/tenants/{id}/support", action: request, resource: Grants, kind: write }

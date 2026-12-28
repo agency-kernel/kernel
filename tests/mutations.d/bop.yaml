@@ -258,6 +258,88 @@ mutations:
     fails_with: "A SUSPENSION WITHOUT its audit row"
     needs: [db]
 
+  # The settings a new tenant can start with.
+  - id: bop-first-settings-asks-the-policies
+    rule: ADR-029-2
+    file: crates/kernel/src/platform/first_settings.rs
+    search: "        by.require(access::CREATE, access::TENANTS)?;"
+    replace: "        by.require(access::VIEW, access::TENANTS)?;"
+    run: cargo test -p kernel --all-features --lib tests::platform_first_settings::only_who_adds_tenants_reads_the_list
+    fails_with: "who adds no tenant"
+    needs: [db]
+
+  - id: bop-first-settings-no-secret
+    rule: ADR-034-3
+    file: crates/kernel/src/platform/first_settings.rs
+    search: "filter(|d| !d.secret && !d.confirm)"
+    replace: "filter(|d| !d.confirm)"
+    run: cargo test -p kernel --all-features --lib tests::platform_first_settings::the_list_is_what_adding_a_tenant_takes
+    fails_with: "A SECRET OFFERED"
+    needs: [db]
+
+  - id: bop-first-settings-nothing-the-admin-confirms
+    rule: ADR-041
+    file: crates/kernel/src/platform/first_settings.rs
+    search: "filter(|d| !d.secret && !d.confirm)"
+    replace: "filter(|d| !d.secret)"
+    run: cargo test -p kernel --all-features --lib tests::platform_first_settings::the_list_is_what_adding_a_tenant_takes
+    fails_with: "only the tenant's admin can confirm it"
+    needs: [db]
+
+  - id: bop-first-settings-bounds-are-the-writes
+    rule: ADR-029-2
+    file: crates/kernel/src/platform/first_settings.rs
+    search: "            let (min, max) = self.shown_bounds(d)?;"
+    replace: "            let (min, max) = (d.min, d.max);"
+    run: cargo test -p kernel --all-features --lib tests::platform_first_settings::the_list_follows_the_platforms_values
+    fails_with: "MORE THAN THE PLATFORM ALLOWS is offered"
+    needs: [db]
+
+  - id: bop-first-settings-read-the-newest-values
+    rule: ADR-029-2
+    file: crates/kernel/src/platform/first_settings.rs
+    search: "        self.refresh_platform_values(Duration::ZERO).await?;"
+    replace: "        self.refresh_platform_values(Duration::MAX).await?;"
+    run: cargo test -p kernel --all-features --lib tests::platform_first_settings::the_list_follows_the_platforms_values
+    fails_with: "AN OLD VALUE is shown as what a new tenant gets"
+    needs: [db]
+
+  - id: bop-first-settings-value-is-the-packs
+    rule: ADR-029-2
+    file: crates/kernel/src/platform/first_settings.rs
+    search: "value: self.tenant_wide_value(d, None)?.0,"
+    replace: "value: d.default.clone(),"
+    run: cargo test -p kernel --all-features --lib tests::platform_first_settings::each_field_says_what_a_new_tenant_has
+    fails_with: "NOT WHAT THE PACK GIVES"
+    needs: [db]
+
+  - id: bop-first-settings-tells-linked-keys
+    rule: ADR-029-2
+    file: crates/kernel/src/platform/first_settings.rs
+    search: "member_of: d.member_of.clone(),"
+    replace: "member_of: None,"
+    run: cargo test -p kernel --all-features --lib tests::platform_first_settings::each_field_says_what_a_new_tenant_has
+    fails_with: "A LINKED KEY NOT TOLD"
+    needs: [db]
+
+  - id: bop-tenant-created-within-current-bounds
+    rule: ADR-029-2
+    file: crates/kernel/src/platform/create.rs
+    search: "        self.refresh_platform_values(Duration::ZERO).await?;"
+    replace: "        self.refresh_platform_values(Duration::MAX).await?;"
+    run: cargo test -p kernel --all-features --lib tests::platform_first_settings::a_tenant_is_added_within_the_bounds_that_hold_now
+    fails_with: "ADDED ABOVE the platform's ceiling"
+    needs: [db]
+
+  - id: bop-tenant-created-with-agreeing-settings
+    rule: ADR-029-2
+    file: crates/kernel/src/platform/create.rs
+    search: "            self.member_check(&s.tx, tenant, &given).await?;"
+    replace: "            let _: std::collections::BTreeMap<String, Option<serde_json::Value>> = given;"
+    run: cargo test -p kernel --all-features --lib tests::platform_first_settings::linked_settings_must_agree_when_a_tenant_is_added
+    fails_with: "ADDED WITH a default language it does not offer"
+    needs: [db]
+
   - id: bop-own-database-tenant-suspended-in-both
     rule: ADR-029-2
     file: crates/kernel/src/platform/tenants.rs
