@@ -637,3 +637,72 @@ async fn a_bulk_update_stores_what_the_single_update_stores() {
     );
     w.done().await;
 }
+
+/// ADR 048 decision 3: what was typed for a bulk command or a bulk update goes once the job has ended, whichever way it
+/// ended, a bounded number of jobs per round; and the key still tells the same request from another.
+#[tokio::test]
+async fn an_ended_bulk_change_keeps_nothing_typed() {
+    let Some(w) = world(&[("automations.batch", json!(1))]).await else {
+        return;
+    };
+    let update = "/v1/bulk/individual/update";
+    let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
+    let told = |id: Uuid, detail: &str| json!({ "items": [{ "id": id, "inputs": { "reason": "provider_unavailable", "detail": detail } }] });
+    let moved = |id: Uuid, name: &str| json!({ "items": [{ "id": id, "fields": { "last_name": name, "version": 1 } }] });
+    let send = async |path: &str, key: &str, body: J| {
+        w.call("POST", path, &w.manager, Some(key), Some(body))
+            .await
+    };
+    let ended = [
+        (BULK, "done", told(a, "Quilldone")),
+        (BULK, "dead", told(a, "Quilldead")),
+        (update, "skipped", moved(a, "Quillskipped")),
+    ];
+    let mut ids = vec![];
+    for (path, state, body) in &ended {
+        let (st, job) = send(path, state, body.clone()).await;
+        assert_eq!(st, StatusCode::ACCEPTED, "{job}");
+        let id = uuid(&job["id"]);
+        w.db.hold(&format!(
+            "UPDATE jobs SET state = '{state}' WHERE id = '{id}'"
+        ))
+        .await
+        .release()
+        .await;
+        ids.push(id);
+    }
+    let mut rounds = vec![];
+    for _ in 0..4 {
+        rounds.push(w.s.kernel.purge_copies(w.tenant).await.unwrap());
+    }
+    for (_, state, _) in &ended {
+        assert_eq!(
+            w.db.holding(w.tenant, "jobs", &format!("Quill{state}"))
+                .await,
+            0,
+            "A JOB THAT ENDED {state} KEEPS WHAT WAS TYPED"
+        );
+    }
+    assert_eq!(rounds, [1, 1, 1, 0], "A ROUND EMPTIES MORE THAN ITS SHARE");
+    for ((path, key, body), id) in ended.iter().zip(&ids) {
+        let (st, again) = send(path, key, body.clone()).await;
+        assert_eq!(
+            (st, &again["id"]),
+            (StatusCode::ACCEPTED, &json!(id)),
+            "{again}"
+        );
+    }
+    for (path, key, body, what) in [
+        (BULK, "done", told(b, "Quilldone"), "RECORD"),
+        (BULK, "done", told(a, "Quillother"), "INPUT"),
+        (update, "skipped", moved(b, "Quillskipped"), "RECORD"),
+        (update, "skipped", moved(a, "Quillother"), "FIELD"),
+    ] {
+        let (_, j) = send(path, key, body).await;
+        assert_eq!(
+            j["code"], "command.replay_mismatch",
+            "ANOTHER {what} GOT THE ANSWER OF THE FIRST: {j}"
+        );
+    }
+    w.done().await;
+}

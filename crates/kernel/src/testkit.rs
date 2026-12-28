@@ -464,6 +464,11 @@ impl TestDb {
 
     /// Number of rows of a table for a tenant (owner read; `table` must be a catalog table).
     pub async fn count(&self, tenant: TenantId, table: &str) -> i64 {
+        self.holding(tenant, table, "").await
+    }
+
+    /// Rows of a tenant in `table` that hold `word` in any column.
+    pub async fn holding(&self, tenant: TenantId, table: &str, word: &str) -> i64 {
         assert!(
             Catalog::builtin().table(table).is_some(),
             "unknown table {table}"
@@ -471,8 +476,10 @@ impl TestDb {
         self.owner()
             .await
             .query_one(
-                &format!("SELECT count(*) FROM {table} WHERE tenant_id = $1"),
-                &[&tenant.0],
+                &format!(
+                    "SELECT count(*) FROM {table} r WHERE tenant_id = $1 AND strpos(r::text, $2) > 0"
+                ),
+                &[&tenant.0, &word],
             )
             .await
             .expect("count")

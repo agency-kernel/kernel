@@ -207,9 +207,10 @@ impl Jobs {
 }
 
 impl Jobs {
-    /// Purges every tenant's diagnostics past its retention when the last purge is `PURGE_EVERY` old, one tenant at
-    /// a time (a failing tenant does not stop the others), and not once a stop is requested.
-    async fn purge_diagnostics(&self, now: Instant) -> Vec<String> {
+    /// Purges every tenant's diagnostics past its retention, and the copies no repeat can need, when the last purge is
+    /// `PURGE_EVERY` old, one tenant at a time (a failing tenant does not stop the others), and not once a stop is
+    /// requested.
+    async fn purge(&self, now: Instant) -> Vec<String> {
         if !purge_due(*self.purged.lock().expect("purge clock"), now) {
             return vec![];
         }
@@ -219,17 +220,20 @@ impl Jobs {
             Err(e) => return vec![format!("diagnostics: {}", PortError::from(e).reason())],
         };
         *self.purged.lock().expect("purge clock") = Some(now);
-        let mut out = vec![];
+        let (mut out, mut copies) = (vec![], vec![]);
         for t in tenants {
             if self.stop.requested() {
                 break;
             }
             out.push((t, self.kernel.purge_diagnostics(t).await));
+            copies.push((t, self.kernel.purge_copies(t).await));
         }
-        failures("diagnostics", out)
+        let mut out = failures("diagnostics", out);
+        out.extend(failures("copies", copies));
+        out
     }
 
-    /// Pauses and resumes every tenant's quiet pairs, as [`Jobs::purge_diagnostics`] purges: one tenant at
+    /// Pauses and resumes every tenant's quiet pairs, as [`Jobs::purge`] purges: one tenant at
     /// a time, once a day.
     async fn sweep_quiet_pairs(&self, now: Instant) -> Vec<String> {
         let last = *self.swept.lock().expect("sweep clock");
@@ -342,7 +346,7 @@ impl Rounds for Jobs {
         out.extend(failures("outbox", self.dispatcher.dispatch_all().await));
         out.extend(failures("crm", self.crm.run_all().await));
         out.extend(failures("training", self.training.run_all().await));
-        out.extend(self.purge_diagnostics(Instant::now()).await);
+        out.extend(self.purge(Instant::now()).await);
         out.extend(self.sweep_quiet_pairs(Instant::now()).await);
         out.extend(self.open_moments(Instant::now()).await);
         out.extend(self.open_daily_reports(Instant::now()).await);

@@ -120,11 +120,11 @@ impl Kernel {
             if !new.settings.is_empty() {
                 self.bump_settings_version(&s.tx, tenant).await?;
             }
-            // The keys only: each value has its own row, which hides a secret one.
+            // The keys only: each value has its own row, which hides a secret one. Not the invited email: this log
+            // can never let a person go (ADR 048), the invitation can.
             let keys: Vec<&String> = new.settings.keys().collect();
             let to = serde_json::json!({
-                "name": name, "environment": new.environment, "admin_email": new.admin_email.trim(),
-                "settings": keys,
+                "name": name, "environment": new.environment, "settings": keys,
             });
             s.tx.query(&super::audit::operator_row(
                 by,

@@ -351,6 +351,55 @@ fn a_placeholder_migration_never_ships() {
     );
 }
 
+/// ADR 048: the row of an agency made before keeps everything but its first administrator's email, for every agency;
+/// a second run changes nothing.
+#[tokio::test]
+async fn the_audit_migration_takes_the_email_out_of_old_rows() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let a = db.admin().await;
+    let sql = MIGRATIONS
+        .iter()
+        .find(|(n, _)| n.contains("audit_names_nobody"))
+        .expect("the audit migration")
+        .1;
+    for _ in 0..2 {
+        let t = Uuid::new_v4();
+        a.execute("INSERT INTO tenants (id, name) VALUES ($1, 'old')", &[&t])
+            .await
+            .unwrap();
+        a.execute(
+            "INSERT INTO audit_log (id, tenant_id, by_operator, actor_id, actor_email, action, object, to_value, \
+             reason, reason_generated) VALUES ($1, $1, true, $1, 'op@example.test', 'tenant.create', 'tenant', \
+             '{\"name\": \"old\", \"admin_email\": \"first@example.test\"}', 'signed', false)",
+            &[&t],
+        )
+        .await
+        .unwrap();
+    }
+    // Row-level security holds for who runs it, as for the owner of a hosted database: a superuser would pass it.
+    a.batch_execute("GRANT SELECT, UPDATE ON audit_log TO kernel_app")
+        .await
+        .unwrap();
+    for _ in 0..2 {
+        let as_app = format!("BEGIN; SET LOCAL ROLE kernel_app; {sql}; COMMIT");
+        a.batch_execute(&as_app).await.unwrap();
+        let rows = a
+            .query("SELECT to_value, reason FROM audit_log", &[])
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 2);
+        for r in rows {
+            assert_eq!(
+                (r.get::<_, serde_json::Value>(0), r.get::<_, &str>(1)),
+                (serde_json::json!({ "name": "old" }), "signed"),
+                "AN OLD AUDIT ROW STILL HOLDS AN EMAIL"
+            );
+        }
+    }
+}
+
 /// G11: a database that already holds online occurrences keeps their links in `data.video`, readable by every viewer.
 /// The occurrence-rooms migration moves each link to its room record and takes `video` out of `data`, in the shared
 /// tables and in an own-schema placement alike; a second run changes nothing.

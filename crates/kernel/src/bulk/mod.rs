@@ -16,7 +16,8 @@
 //!   starts after the last committed result. Messages are sent after commit by the dispatcher.
 //! - **Idempotent replay.** A request with a replay key is stored under a per-actor job key: the same key again
 //!   answers the same job and plans nothing; the same key with another table, command or items is
-//!   `command.replay_mismatch`.
+//!   `command.replay_mismatch`. Once a job has ended its items lose what they held, and a digest answers for them
+//!   (`crate::copies`).
 //! - **Status.** A job is visible only to the actor who sent it, while they may still view its table; anyone else
 //!   gets `record.not_found` (ADR 024: 404 = not visible).
 //! - **Bulk create** (lane KD4, D18: CSV import). The command name `create` ([`CREATE`]), on a table that declares no
@@ -45,6 +46,7 @@ use kernel_api::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as J};
+use sha2::{Digest, Sha256};
 
 use crate::access::Residual;
 use crate::automations::{JOBS, JobKind, asap};
@@ -84,6 +86,9 @@ pub(crate) struct Spec {
     items: Vec<Item>,
     #[serde(default)]
     results: Vec<Done>,
+    /// The job has ended and its items were emptied ([`without_values`]): what they held, as one digest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    digest: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -245,6 +250,7 @@ impl Kernel {
                 })
                 .collect(),
             results: vec![],
+            digest: None,
         };
         let out: Result<BulkJob, KernelError> = unit!(self, ctx, true, |s| self
             .s_submit(s, ctx, t, &job_key, &spec)
@@ -328,12 +334,19 @@ impl Kernel {
             .await?;
         let held = db::decode(jobs, rows.first().ok_or(KernelError::NotFound)?)?;
         let first = spec_of(&held)?;
-        let same = crate::text_of(&held, "entity").as_deref() == Some(t.name)
+        let Some(Value::Uuid(held_id)) = held.get("id") else {
+            return Err(KernelError::Db("bulk job without id".into()));
+        };
+        let same = match &first.digest {
+            Some(d) => *d == digest(*held_id, spec)?,
+            None => same_items(&first.items, &spec.items, spec.create),
+        };
+        let same = same
+            && crate::text_of(&held, "entity").as_deref() == Some(t.name)
             && first.command == spec.command
             && first.create == spec.create
             && first.update == spec.update
-            && first.preview == spec.preview
-            && same_items(&first.items, &spec.items, spec.create);
+            && first.preview == spec.preview;
         if !same {
             return Err(KernelError::Invalid(Reason::new("command.replay_mismatch")));
         }
@@ -571,6 +584,47 @@ fn creates(t: &Table, command: &str) -> bool {
 /// Whether `command` on `t` is a bulk update: the name [`UPDATE`], which the table does not declare as a command.
 fn updates(t: &Table, command: &str) -> bool {
     command == UPDATE && !t.commands.contains_key(UPDATE)
+}
+
+/// The same values in one order of keys: the database gives them back in an order of its own.
+fn ordered(v: &J) -> J {
+    match v {
+        J::Object(m) => {
+            let sorted: BTreeMap<_, _> = m.iter().map(|(k, v)| (k.clone(), ordered(v))).collect();
+            J::Object(sorted.into_iter().collect())
+        }
+        J::Array(a) => a.iter().map(ordered).collect(),
+        v => v.clone(),
+    }
+}
+
+/// What the items hold, compared as [`same_items`] compares them. The job's own id is part of it: two jobs with the
+/// same file have different digests.
+fn digest(job: Uuid, spec: &Spec) -> Result<String, KernelError> {
+    let items: Vec<_> = (spec.items.iter())
+        .map(|i| {
+            (
+                if spec.create { None } else { Some(i.id) },
+                &i.inputs,
+                &i.fields,
+            )
+        })
+        .collect();
+    let all = serde_json::to_value((job, items))
+        .map_err(|e| KernelError::Db(format!("bulk digest: {e}")))?;
+    Ok(format!("{:x}", Sha256::digest(ordered(&all).to_string())))
+}
+
+/// The spec of a job that has ended, with the ids and results of its items and none of their values.
+pub(crate) fn without_values(job: Uuid, spec: J) -> Result<J, KernelError> {
+    let bad = |e| KernelError::Db(format!("bulk job spec: {e}"));
+    let mut spec: Spec = serde_json::from_value(spec).map_err(bad)?;
+    spec.digest = Some(digest(job, &spec)?);
+    for i in &mut spec.items {
+        i.inputs.clear();
+        i.fields.clear();
+    }
+    serde_json::to_value(spec).map_err(bad)
 }
 
 /// The same request's items: for a create, the same fields and inputs in the same order (the ids are the kernel's,

@@ -120,7 +120,10 @@ async fn the_invited_person_alone_becomes_the_first_administrator() {
         (row.actor, row.action.as_str(), row.reason.as_str()),
         (by.id(), "tenant.create", "signed")
     );
-    assert_eq!(row.to.as_ref().unwrap()["admin_email"], json!(FIRST));
+    assert!(
+        !format!("{log:?}").contains(FIRST),
+        "THE AUDIT LOG HOLDS THE FIRST ADMINISTRATOR'S EMAIL"
+    );
     assert_eq!(db.count(t, "memberships").await, 1, "one administrator");
     assert_eq!(db.count(t, "org_units").await, 1, "one root unit");
     db.drop_db().await;

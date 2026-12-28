@@ -739,6 +739,54 @@ async fn t6_provider_move_inputs_guards_access_messages_and_timers() {
     w.done().await;
 }
 
+/// An expired key deleted between its read and its lock: the command starts again, and the key is taken anew.
+#[tokio::test]
+async fn t6_an_expired_key_purged_meanwhile_is_taken_anew() {
+    let Some(w) = world().await else {
+        return;
+    };
+    let (tutor, tok) = w.tutor().await;
+    let (_, child, _) = w.family().await;
+    w.clock(at("2026-12-01T10:00:00Z")).await;
+    let id = w
+        .occurrence(tutor, child, "2026-12-08T16:00:00Z", "2026-12-08T17:00:00Z")
+        .await;
+    let path = format!("/v1/commands/occurrences/{id}/move");
+    let to = |day: &str| {
+        mv(
+            &format!("{day}T16:00:00Z"),
+            &format!("{day}T17:00:00Z"),
+            "schedule_change",
+        )
+    };
+    let (st, j) = w.call(&path, &tok, Some("k"), Some(to("2026-12-09"))).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    w.clock(at("2026-12-02T10:01:00Z")).await;
+
+    // Another worker has the key of the day before, about to delete it.
+    let purge = w.db.hold("SELECT 1 FROM command_replays FOR UPDATE").await;
+    let waits = "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() \
+                 AND wait_event_type = 'Lock' AND query LIKE '%command_replays%'";
+    let goes = async {
+        while w.db.scalar(waits).await == 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        purge.exec("DELETE FROM command_replays").await;
+        purge.release().await;
+    };
+    let both = async { tokio::join!(w.call(&path, &tok, Some("k"), Some(to("2026-12-10"))), goes) };
+    let ((st, j), ()) = tokio::time::timeout(std::time::Duration::from_secs(30), both)
+        .await
+        .expect("the command waits for the key");
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "A KEY PURGED MEANWHILE FAILS THE COMMAND: {j}"
+    );
+    assert_eq!(j["replayed"], false, "{j}");
+    assert_eq!(w.db.count(w.tenant, "command_replays").await, 1);
+}
+
 /// T6, replay: the same move with the same `Idempotency-Key` within the window answers the first result and
 /// writes and sends nothing; the key with another body is refused; another caller's key is theirs; after the
 /// window the key runs the command again (here refused: the session is already at that slot).
@@ -826,6 +874,15 @@ async fn t6_move_replay_key_answers_the_first_result_once() {
         (st.as_u16(), j["code"].clone()),
         (422, json!("command.replay_key_invalid"))
     );
+    // A key within its window is kept, and so is its answer; after it, the record it holds goes.
+    let keys = async || w.db.count(w.tenant, "command_replays").await;
+    let held = keys().await;
+    w.s.kernel.purge_copies(w.tenant).await.unwrap();
+    assert_eq!(keys().await, held, "A KEY WENT BEFORE ITS WINDOW");
+    let (_, again) = w
+        .call(&path, &tutor_tok, Some("move-1"), Some(good.clone()))
+        .await;
+    assert_eq!(again["replayed"], true, "{again}");
     // After the window (declared, 1440 minutes by default) the tutor's key runs again.
     w.clock(at("2026-12-02T10:01:00Z")).await;
     let back = mv(
@@ -838,6 +895,12 @@ async fn t6_move_replay_key_answers_the_first_result_once() {
         (st.as_u16(), j["code"].clone()),
         (409, json!("occurrence.same_slot")),
         "after the window the key runs again: {j}"
+    );
+    w.s.kernel.purge_copies(w.tenant).await.unwrap();
+    assert_eq!(
+        keys().await,
+        0,
+        "A RECORD IS KEPT FOR A REPEAT THAT CANNOT COME"
     );
     // A refused command keeps no key: the first body under a fresh key, refused, then valid, runs once.
     let (st, j) = w

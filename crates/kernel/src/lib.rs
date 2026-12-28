@@ -29,6 +29,7 @@ mod conflicts;
 pub mod connections;
 mod contact_codes;
 mod contacts;
+mod copies;
 mod creators;
 pub mod crm;
 mod db;

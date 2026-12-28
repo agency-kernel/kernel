@@ -4,7 +4,8 @@
 //! together or not at all: a refused or rolled-back command leaves no key, and a retry runs again. Two requests
 //! racing on one key are serialised by the unique index (the second waits for the first to commit, then reads its
 //! result). Keys are per actor: one caller can never read another caller's result by reusing their key. The same
-//! key with a different command, record, inputs or fields is refused with `command.replay_mismatch`. A key names
+//! key with a different command, record, inputs or fields is refused with `command.replay_mismatch`. A key is
+//! deleted after its window (`crate::copies`): it holds a whole record. A key names
 //! the command, not the route: `/v1/commands/...` and `/v1/records/.../{command}` with the same command, record,
 //! inputs and fields share it, and each route wraps the stored record in its own body. A replay is answered only to
 //! a caller who still sees the record (re-read under their view, else `record.not_found`).
@@ -21,7 +22,7 @@ use crate::{Kernel, KernelError, db, query};
 /// The kernel's replay ledger (`catalog::kernel_tables`).
 pub(crate) const TABLE: &str = "command_replays";
 /// How long a key answers with its first result (declared, bounded).
-const WINDOW: ConfigKey = ConfigKey("command.replay_window_minutes");
+pub(crate) const WINDOW: ConfigKey = ConfigKey("command.replay_window_minutes");
 /// Longest key accepted (characters; declared, bounded).
 pub(crate) const KEY_MAX: ConfigKey = ConfigKey("command.replay_key_max_length");
 
@@ -51,6 +52,11 @@ fn fingerprint(entity: &str, id: RecordId, name: &str, inputs: &Record, fields: 
         record_json(inputs),
         record_json(fields)
     )
+}
+
+/// An expired key was purged between two statements (`crate::copies`): the command starts again, and takes the key.
+fn gone() -> KernelError {
+    KernelError::Contended("replay key purged meanwhile".into())
 }
 
 pub(crate) fn check_key(key: &str, max: i64) -> Result<(), PortError> {
@@ -115,9 +121,7 @@ impl Kernel {
                         self.limits.list,
                     )?)
                     .await?;
-                let first = found
-                    .first()
-                    .ok_or_else(|| KernelError::Db("replay key vanished".into()))?;
+                let first = found.first().ok_or_else(gone)?;
                 let held = db::decode(t, first)?;
                 let Some(Value::Uuid(held_id)) = held.get("id").cloned() else {
                     return Err(KernelError::Db("replay row without id".into()));
@@ -131,12 +135,7 @@ impl Kernel {
                         &Residual::Always,
                     )?)
                     .await?;
-                let held = db::decode(
-                    t,
-                    locked
-                        .first()
-                        .ok_or_else(|| KernelError::Db("replay key vanished".into()))?,
-                )?;
+                let held = db::decode(t, locked.first().ok_or_else(gone)?)?;
                 let fresh = matches!(held.get("created_at"),
                     Some(Value::Time(at)) if *at + chrono::TimeDelta::minutes(window) > now);
                 if fresh {
