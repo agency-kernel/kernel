@@ -200,3 +200,32 @@ fn walk(e: &IdedExpr, rel: &str, neg: bool) -> Result<(), String> {
         _ => Err("an expression kind the check does not know".into()),
     }
 }
+
+/// A relation whose `on` is a list of references (a membership's scope): many, read by the caller, and asked by record
+/// rules on the moment a field is set only. A rule that must always hold is checked again from the related record,
+/// which finds its readers by one id; so do cascades.
+pub(crate) fn list_relation(
+    b: &Blueprint,
+    rel: &str,
+    r: &crate::model::RelationDecl,
+) -> Result<(), String> {
+    let at = |what: String| format!("relation {rel} (on a list): {what}");
+    if !r.many || r.through.is_some() || r.read != crate::model::RelationRead::Caller {
+        return Err(at("many, read by the caller, without through".into()));
+    }
+    if (b.cascades.iter()).any(|c| c.follows(rel)) {
+        return Err(at("a cascade's relation".into()));
+    }
+    // Any use counts, `size` included, and an expression the walk cannot follow counts as one.
+    let reads = |src: &str| crate::cel::parse(src).map_or(true, |e| names(&e, rel).unwrap_or(true));
+    if let Some((what, _)) = (other_expressions(b).into_iter()).find(|(_, src)| reads(src)) {
+        return Err(at(format!("read by {what}; record rules only")));
+    }
+    if b.rules
+        .iter()
+        .any(|r| r.on_set.is_empty() && reads(&r.require))
+    {
+        return Err(at("read by a rule that must always hold".into()));
+    }
+    Ok(())
+}

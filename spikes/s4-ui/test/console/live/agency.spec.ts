@@ -1,6 +1,7 @@
 // An agency's console against the real server, no fixture (seed.json: two publishes, then a direct change).
 // Tests in this file run in order and share the server: the admin drafts, the manager reads that draft, the admin
-// publishes and restores it from the review page; the last ones publish behind the page's back.
+// publishes and restores it from the review page; the next ones publish behind the page's back, and the last one
+// publishes a colour from the Theme page.
 import { expect, test, type Page } from '@playwright/test';
 import { apiLog, as, seeded } from './seeded.ts';
 
@@ -200,4 +201,33 @@ test('someone publishes behind the page: the next change says so and shows what 
   );
   // nothing of the refused change is kept as if saved
   await expect(bar(page)).toHaveAttribute('data-count', '0');
+});
+
+test('the admin: a main colour on the Theme page is drafted, published and drawn back by the server', async ({ page, request }) => {
+  const log = apiLog(page);
+  await as(page, 'admin', '#/agency/{agency}/theme');
+  await loaded(page);
+  const main = page.getByLabel('Main colour');
+  await expect(main).toBeEnabled();
+  const saved = page.waitForResponse((r) => r.url().endsWith('/v1/settings/draft') && r.request().method() === 'PUT');
+  await main.fill('#0f766e');
+  // the server takes the palette the page mixes: every shade is one of its `colours`, checked as it saves
+  expect((await saved).status(), 'THE SERVER REFUSES THE PALETTE THE PAGE MAKES').toBe(200);
+  const drafted = (await (await request.get('/v1/settings/draft', { headers: api() })).json()).draft.changes['brand.palette'];
+  expect(drafted.set['ref.color.primary.600']).toBe('#0f766e');
+  await page.getByTestId('theme-publish').click();
+  await loaded(page);
+  await expect(page.locator('main')).toContainText('Main #0f766e');
+  await page.getByRole('textbox', { name: /reason/i }).fill('Our own colour');
+  await page.getByRole('button', { name: /^Publish version \d+$/ }).click();
+  await expect(page.getByRole('status').filter({ hasText: /Version \d+ is live/ })).toBeVisible();
+  // live: GET /v1/config/theme answers it as the agency's, and the page reads it back after a reload
+  const theme = await (await request.get('/v1/config/theme', { headers: api() })).json();
+  expect(theme.overlay.set).toEqual(drafted.set);
+  await as(page, 'admin', '#/agency/{agency}/theme');
+  await page.reload();
+  await loaded(page);
+  await expect(page.getByLabel('Main colour')).toHaveValue('#0f766e');
+  await expect(page.getByTestId('theme-publish')).toHaveText('No theme changes');
+  expect(log).toEqual(expect.arrayContaining(['GET /v1/config/theme 200', 'PUT /v1/settings/draft 200', 'POST /v1/settings/draft/publish 200']));
 });

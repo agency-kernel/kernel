@@ -2189,3 +2189,132 @@ async fn schools_are_picked_by_name_department_and_stage() {
         );
     }
 }
+
+/// Who is assigned to a site depends on where the agency stands with it (k-school-core): its people once it is a
+/// partner, its coordinator from the first contact on. A site without a profile, or whose profile has no stage, is open.
+#[tokio::test]
+async fn people_come_to_a_site_at_the_stages_the_agency_allows() {
+    let Some(w) = world().await else { return };
+    let mut n = 0u128;
+    let mut seat = async |who: &str, unit: Uuid, role: &str, scope: J| {
+        n += 1;
+        let rec: kernel_api::Record = [
+            (
+                "actor_id",
+                kernel_api::Value::Uuid(Uuid::from_u128(0xA551 + n)),
+            ),
+            ("org_unit_id", kernel_api::Value::Uuid(unit)),
+            ("role", kernel_api::Value::Text(role.into())),
+            ("scope", kernel_api::Value::Json(scope)),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v))
+        .collect();
+        let made = w.s.kernel.create(&w.ctx(who), "memberships", rec).await;
+        match made {
+            Ok(_) => "ok".to_string(),
+            Err(e) => e.to_string(),
+        }
+    };
+    macro_rules! assign {
+        ($who:expr, $unit:expr, $role:expr) => {{
+            let scope = match $role {
+                "coordinator" => json!([$unit]),
+                _ => json!([]),
+            };
+            seat($who, $unit, $role, scope).await
+        }};
+    }
+    let body = json!({ "org_unit_id": w.north.to_string() });
+    let north = w.create("manager", "site_profile", body).await;
+    assert_eq!(assign!("manager", w.south, "tutor"), "ok", "NO PROFILE");
+    for (stage, tutor, coordinator) in [
+        ("none", false, false),
+        ("contacted", false, true),
+        ("meeting_planned", false, true),
+        ("declined", false, false),
+        ("partner", true, true),
+    ] {
+        w.db.exec(&format!(
+            "UPDATE site_profiles SET prospection_status = '{stage}' WHERE id = '{north}'"
+        ))
+        .await;
+        for (role, open) in [("tutor", tutor), ("coordinator", coordinator)] {
+            let got = assign!("manager", w.north, role);
+            assert!(
+                (got == "ok") == open && (open || got.contains("site_profile.not_open")),
+                "A {role} AT STAGE {stage}: {got}"
+            );
+        }
+    }
+    w.db.exec("UPDATE site_profiles SET prospection_status = 'none'")
+        .await;
+    let got = assign!("coord", w.north, "learner");
+    assert!(got.contains("not_open"), "BY ITS COORDINATOR: {got}");
+    // Given through the scope of a seat elsewhere, alone or among open sites, it is held back the same; a scope over
+    // the whole agency covers its sites whatever their stage.
+    for scope in [json!([w.north]), json!([w.south, w.north])] {
+        let got = seat("manager", w.south, "coordinator", scope).await;
+        assert!(got.contains("not_open"), "THROUGH THE SCOPE: {got}");
+    }
+    for (who, scope, what) in [
+        ("manager", json!([w.south]), "AN OPEN SCOPE"),
+        ("admin", json!([w.net]), "THE WHOLE AGENCY"),
+    ] {
+        let got = seat(who, w.south, "coordinator", scope).await;
+        assert_eq!(got, "ok", "{what}");
+    }
+    // A scope names as many sites as the agency has: more of them than one relation reads is no refusal.
+    let many: Vec<Uuid> = (0..51).map(|i| Uuid::from_u128(0x5CE0 + i)).collect();
+    let (nodes, tenant) = (
+        many.iter().map(|u| (*u, Some(w.net))),
+        w.ctx("manager").tenant,
+    );
+    w.db.add_org(tenant, &nodes.collect::<Vec<_>>()).await;
+    for site in &many {
+        w.db.exec(&format!(
+            "INSERT INTO org_closure (tenant_id, ancestor, descendant) VALUES ('{}', '{}', '{site}')",
+            tenant.0, w.net
+        ))
+        .await;
+        let unit = [("org_unit_id".to_string(), kernel_api::Value::Uuid(*site))];
+        let ctx = w.ctx("manager");
+        let made = w.s.kernel.create(&ctx, "site_profiles", unit.into()).await;
+        made.unwrap();
+    }
+    for (stage, open) in [("partner", true), ("none", false)] {
+        w.db.exec(&format!(
+            "UPDATE site_profiles SET prospection_status = '{stage}'"
+        ))
+        .await;
+        let got = seat("manager", w.south, "coordinator", json!(many)).await;
+        assert!(
+            (got == "ok") == open && (open || got.contains("not_open")),
+            "FIFTY-ONE SITES AT STAGE {stage}: {got}"
+        );
+    }
+    w.db.exec("UPDATE site_profiles SET prospection_status = NULL")
+        .await;
+    let got = assign!("coord", w.north, "learner");
+    assert_eq!(got, "ok", "A PROFILE FROM BEFORE THE STEPS");
+    // The agency's own list: a role it does not name is never held back, and an empty one holds nobody.
+    w.db.exec("UPDATE site_profiles SET prospection_status = 'none'")
+        .await;
+    for (list, tutor, learner) in [
+        (json!(["learner:partner"]), true, false),
+        (json!(["tutor:none", "learner:partner"]), true, false),
+        (json!([]), true, true),
+    ] {
+        w.s.kernel
+            .set_tenant_setting(&w.ctx("admin"), "site.assign_steps", list.clone())
+            .await
+            .unwrap();
+        for (who, role, open) in [("manager", "tutor", tutor), ("coord", "learner", learner)] {
+            let got = assign!(who, w.north, role);
+            assert!(
+                (got == "ok") == open && (open || got.contains("site_profile.not_open")),
+                "A {role} UNDER {list}: {got}"
+            );
+        }
+    }
+}

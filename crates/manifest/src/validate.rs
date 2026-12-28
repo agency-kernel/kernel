@@ -1620,7 +1620,12 @@ fn blueprint(
         if !ident(name) {
             return Err(err(f, format!("relation {name} is not an identifier")));
         }
-        field_of(&r.on, FieldType::Uuid, &format!("relation {name}"))?;
+        // `on` holds one id, or a list of references: then the records of each of them.
+        if b.field(&r.on).and_then(Field::ref_list).is_some() {
+            crate::visible::list_relation(b, name, r).map_err(|e| err(f, e))?;
+        } else {
+            field_of(&r.on, FieldType::Uuid, &format!("relation {name}"))?;
+        }
         match target.field(&r.to) {
             Some(fd) if fd.ty == FieldType::Uuid => {}
             _ => {

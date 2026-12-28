@@ -3555,6 +3555,16 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.site.prospection_moves
+  # Who may be assigned to a site at each prospection stage (role:stage). A role no entry names is never held back;
+  # empty: nobody is. Read by the rule of a membership.
+  - key: site.assign_steps
+    owner: packs/tutoring
+    type: text_list
+    default: []
+    allowed: ["learner:none", "learner:contacted", "learner:meeting_planned", "learner:partner", "learner:declined", "parent:none", "parent:contacted", "parent:meeting_planned", "parent:partner", "parent:declined", "tutor:none", "tutor:contacted", "tutor:meeting_planned", "tutor:partner", "tutor:declined", "referent:none", "referent:contacted", "referent:meeting_planned", "referent:partner", "referent:declined", "remote_coordinator:none", "remote_coordinator:contacted", "remote_coordinator:meeting_planned", "remote_coordinator:partner", "remote_coordinator:declined", "coordinator:none", "coordinator:contacted", "coordinator:meeting_planned", "coordinator:partner", "coordinator:declined", "manager:none", "manager:contacted", "manager:meeting_planned", "manager:partner", "manager:declined"]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.site.assign_steps
   # The table a site's department is read from by its postal code (kernel `coded`); none: it is typed by hand.
   - key: site.department_table
     owner: kernel

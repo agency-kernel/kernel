@@ -7207,6 +7207,52 @@ fn a_relation_narrows_by_declared_fields_only() {
     );
 }
 
+/// A relation on a list of references reads the records of each of them for record rules on the moment a field is set.
+/// Every use that would find the reader again from the related record is refused at load, naming the relation.
+#[test]
+fn a_relation_on_a_list_is_asked_when_a_field_is_set_only() {
+    const M: &str = "packs/tutoring/blueprints/membership.yaml";
+    refused(
+        M,
+        "on_set: [role, scope], settings",
+        "settings",
+        "relation scope_sheets (on a list): read by a rule that must always hold",
+    );
+    // However it is asked: how many there are counts too.
+    for asked in [
+        "related.scope_sheets.size() < 3",
+        "size(related.scope_sheets) < 3",
+    ] {
+        let rule =
+            format!("rules:\n  - {{ require: \"{asked}\", refused: site_profile.not_open }}\n");
+        let got = tutoring_with(M, "rules:\n", &rule).map_err(|e| e.to_string());
+        assert!(
+            matches!(&got, Err(e) if e.contains("scope_sheets (on a list): read by a rule")),
+            "ASKED HOW MANY: {asked}: {:?}",
+            got.err()
+        );
+    }
+    for to in [
+        "on: scope, to: org_unit_id",
+        "on: scope, to: org_unit_id, many: true, read: visible",
+        "on: scope, to: org_unit_id, many: true, read: kernel",
+    ] {
+        refused(
+            M,
+            "on: scope, to: org_unit_id, many: true",
+            to,
+            "relation scope_sheets (on a list): many, read by the caller",
+        );
+    }
+    // A text or a list that names no entity is no key.
+    refused(
+        M,
+        "on: scope, to: org_unit_id",
+        "on: role, to: org_unit_id",
+        "role is not a Uuid field",
+    );
+}
+
 /// `read: visible` (lesson ia-3): a relation the writer reads only partly is asked one question, whether a visible
 /// row matches. Every other use is refused at load, naming the relation: a negation, a size, a comparison, an
 /// `all`/`filter`, a ternary condition, a guard or another expression than a record rule, a cascade.
