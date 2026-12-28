@@ -844,6 +844,11 @@ pub struct AccessDecl {
     /// field; their policies read it as `Role::"<role>".rights.contains("<field>")`. See [`PersonRight`].
     #[serde(default)]
     pub person_rights: BTreeMap<String, PersonRight>,
+    /// The text fields that tell one person from another (k-tutor-creates-pupil): a person the kernel brings in
+    /// (`Write::Person`) is refused as `identity.same_person` when a record of the same kind the caller sees holds the
+    /// same values, trimmed and without case. A record they do not see is never told of. Needs `person_status`.
+    #[serde(default)]
+    pub same_person: Vec<String>,
     /// Live pairs (G3): a caller who holds `role` and is a row's `by` attribute (a `User`) while the row's lifecycle
     /// state is one of `states` has the row's `to` attribute (a `User`) among their `Role::"<role>".paired`, read per
     /// request. Only that role's own policies read it (`access::roles`), to tie another entity's person to the

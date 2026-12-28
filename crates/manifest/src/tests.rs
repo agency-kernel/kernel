@@ -8426,6 +8426,30 @@ fn a_person_right_is_a_bool_staff_set_on_a_kind_that_carries_its_roles() {
     assert!(e.to_string().contains("names no kind or no role"), "{e}");
 }
 
+/// `access.same_person` (k-tutor-creates-pupil): text fields, each once.
+#[test]
+fn a_same_person_names_text_fields_once() {
+    const IND: &str = "packs/tutoring/blueprints/individual.yaml";
+    let pack = "  same_person: [first_name, last_name]";
+    tutoring_with(IND, pack, pack).expect("the pack's same_person loads");
+    for (to, needle) in [
+        (
+            "  same_person: [first_name, adds_pupils]",
+            "same_person: adds_pupils is not a text field",
+        ),
+        (
+            "  same_person: [first_name, first_name]",
+            "same_person: first_name is named twice",
+        ),
+    ] {
+        let e = tutoring_with(IND, pack, to).expect_err(needle);
+        assert!(
+            e.to_string().contains(needle),
+            "{e} does not mention {needle}"
+        );
+    }
+}
+
 /// Who creates which kind of record (`create.by_role`): a required closed list, with a list of roles for each option.
 #[test]
 fn create_by_role_is_checked() {

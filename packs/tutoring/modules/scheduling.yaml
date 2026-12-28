@@ -22,6 +22,7 @@ provides:
     - { method: POST, path: "/v1/occurrences/{id}/participants/remove" }
     - { method: POST, path: "/v1/occurrences/{id}/guests" }
     - { method: GET, path: "/v1/occurrences/{id}/assignment" }
+    - { method: POST, path: "/v1/occurrences/{id}/pupils" }
     - { method: PUT, path: "/v1/occurrences/{id}/assignment" }
     - { method: GET, path: "/v1/occurrences/{id}/join" }
     - { method: GET, path: "/v1/occurrences/{id}/board" }

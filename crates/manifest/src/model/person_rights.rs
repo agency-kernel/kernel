@@ -62,3 +62,23 @@ pub fn check_person_rights(
     }
     Ok(())
 }
+
+/// Checks `access.same_person`: text fields of the blueprint, each once, on a blueprint with `person_status` (whose
+/// kind a match must share).
+pub fn check_same_person(b: &Blueprint, a: &AccessDecl) -> Result<(), String> {
+    if a.same_person.is_empty() {
+        return Ok(());
+    }
+    if a.person_status.is_none() {
+        return Err("same_person needs person_status (the kind a match must share)".into());
+    }
+    for (i, f) in a.same_person.iter().enumerate() {
+        if !b.field(f).is_some_and(|x| x.ty == FieldType::Text) {
+            return Err(format!("same_person: {f} is not a text field"));
+        }
+        if a.same_person[..i].contains(f) {
+            return Err(format!("same_person: {f} is named twice"));
+        }
+    }
+    Ok(())
+}

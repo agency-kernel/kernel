@@ -305,6 +305,8 @@ pub struct PersonStatusDecl {
     /// `access.person_rights` (k-tutor-creates-pupil): each right's `bool` column, the kinds whose records give it and
     /// the roles that carry it.
     pub rights: Vec<PersonRightDecl>,
+    /// `access.same_person`: the columns a person the kernel brings in must not share with a record the caller sees.
+    pub same: Vec<&'static str>,
 }
 
 /// One right of `access.person_rights`: see [`PersonStatusDecl::rights`].
@@ -2412,6 +2414,7 @@ impl Catalog {
                                 roles: r.roles.clone(),
                             })
                             .collect(),
+                        same: a.same_person.iter().map(|f| intern(f)).collect(),
                     })
                 }),
                 self_update: b

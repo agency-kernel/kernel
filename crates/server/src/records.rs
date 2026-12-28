@@ -595,7 +595,7 @@ async fn detail(
     Ok(Json(j))
 }
 
-fn body_record(s: &Shared, b: &Blueprint, body: &J) -> Result<Record, Problem> {
+pub(crate) fn body_record(s: &Shared, b: &Blueprint, body: &J) -> Result<Record, Problem> {
     let obj = body.as_object().ok_or_else(|| {
         Problem(PortError::Invalid(
             Reason::new("field.wrong_type").with("field", "body"),

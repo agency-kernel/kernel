@@ -784,7 +784,7 @@ impl<R: Records, S: Settings> Planner<R, S> {
                 Write::Create { entity, .. }
                 | Write::Update { entity, .. }
                 | Write::Command { entity, .. } => entity == crate::ENTITY,
-                Write::Deliver(_) | Write::Timer(_) => false,
+                Write::Deliver(_) | Write::Timer(_) | Write::Person { .. } => false,
             })
             .collect();
         // The record each write changes: a later write of a record whose earlier write was refused meets the version

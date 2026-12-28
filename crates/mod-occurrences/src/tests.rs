@@ -161,7 +161,7 @@ impl Records for Fake {
                     self.command(ctx, &entity, id, &command, inputs, fields)
                         .await
                 }
-                Write::Deliver(_) | Write::Timer(_) => Ok(Record::new()),
+                Write::Deliver(_) | Write::Timer(_) | Write::Person { .. } => Ok(Record::new()),
             };
             match r {
                 Ok(r) => out.push(r),

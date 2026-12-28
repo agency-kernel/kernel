@@ -91,6 +91,40 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
         self.write(ctx, writes).await
     }
 
+    /// A person the session's own provider meets there and brings in (k-tutor-creates-pupil): their record of `entity`
+    /// at the session's site (`Write::Person`: the kernel mints them and makes them a member there) and their place on
+    /// it with `role`, a seated one, in one unit of work. Only the provider, only in person, only while the roster is
+    /// open. Unlike `add_participant` the site's `occurrence.provider_adds_people` is not asked: who may bring someone in
+    /// is the record's access rules' (a tutor given the right on their own record), not every provider of the site.
+    /// Returns the person's record, then their participation.
+    pub async fn add_new_person(
+        &self,
+        ctx: &RequestCtx,
+        occurrence: RecordId,
+        role: &str,
+        entity: &str,
+        fields: Record,
+    ) -> PortResult<Vec<Record>> {
+        let o = self.records.get(ctx, ENTITY, occurrence).await?;
+        let own = read::uuid(&o, "provider_id")? == ctx.actor.0;
+        let in_person = read::text(&o, "delivery_mode")? == IN_PERSON;
+        if !own || !in_person || !seats::seated_roles(&self.blueprint).contains(role) {
+            return Err(PortError::Forbidden);
+        }
+        self.check_open(ctx, &o).await?;
+        // The batch's name for the person: the kernel puts the id it mints in its place in the participation.
+        let name = Uuid::now_v7();
+        let person = Write::Person {
+            entity: entity.to_string(),
+            fields,
+            actor: name,
+            unit: read::uuid(&o, "site_id")?,
+        };
+        let seat = self.seat(ctx, &o, name, role).await?;
+        let seat = seat.ok_or_else(|| PortError::Internal("a new person already seated".into()))?;
+        self.write(ctx, vec![person, seat]).await
+    }
+
     /// Takes `party` off `occurrence`, and off no other session. The people the session is planned for (its provider,
     /// its substitute, its beneficiary) stay on it. The sections of its report handed in are reopened by the pack's own cascade.
     pub async fn remove_participant(

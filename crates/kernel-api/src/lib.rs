@@ -392,6 +392,18 @@ pub enum Write {
     /// record the caller can see, planned in the same transaction: inside a timer job's unit of work it commits
     /// with the job. Keyed by (kind, record, instant): planning it again adds nothing and returns `{duplicate: true}`.
     Timer(TimerJob),
+    /// A person the caller brings in (k-tutor-creates-pupil): their record of `entity`, a blueprint with
+    /// `person_status`, created as the caller with no account, at `unit`. Then the kernel's own writes mint the
+    /// person's id, give it the one role the record's kind carries at that unit, and make it the record's person.
+    /// Acting as themself only, at a unit where they hold a role, with the access rules and rules of a plain create.
+    /// Refused as `identity.same_person` when a record of that kind the caller sees bears the same `same_person`
+    /// values. `actor` is only a name: later writes of the batch that hold it get the minted id in its place.
+    Person {
+        entity: String,
+        fields: Record,
+        actor: Uuid,
+        unit: Uuid,
+    },
 }
 
 pub trait Records: Send + Sync {

@@ -232,6 +232,23 @@ The review of each branch and the deployment configuration remain the controls f
 - Whoever holds the link reads this. Its id is random, and attempts are limited per client address, in the redeem's own
   window (`identity.redeem_per_minute_address`).
 
+## Amendment: a person someone brings in (27 Dec 2026, k-tutor-creates-pupil)
+
+A tutor adds a pupil they meet at their own in-person session, in one step (`POST /v1/occurrences/{id}/pupils`). The
+pupil has no account yet; the session's participation needs a user id. So a batch may hold `Write::Person`:
+- The record is created as the caller, with no person, and the pack's access rules and rules judge it as any create
+  (`tutor-adds-pupil` refuses `resource has actor`: no account of someone's).
+- Then the kernel's own writes mint the person's id, give it a membership in the one role the record's kind carries
+  (`person_status.roles`) at the record's unit, and make it the record's person. The record's unit is the one the write
+  names, where the caller holds a role, so the membership and the record are at the same place by construction.
+- The batch names the person with an id of its own choosing, which is never stored: later writes that hold it get the
+  minted id in its place. A caller-chosen id could be an account of another agency, which a tenant's read cannot tell.
+- Acting for someone, nobody brings anyone in.
+- `access.same_person` (`first_name`, `last_name` here): a record of that kind the caller reads, as a record read
+  judges it (its view, or its summary such as a guardian's child), with the same values, trimmed and without case,
+  refuses it as `identity.same_person`; one they do not read is never told of (lesson ia-1).
+  Whether a hidden match should refuse too is the owner's decision, not taken.
+
 ## How it is enforced or revisited
 
 Login flows covered by E2E on golden tenants. API-only use: licence gate check 5 (amendment of 27 Nov 2026).

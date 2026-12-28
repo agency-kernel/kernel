@@ -1553,6 +1553,7 @@ fn blueprint(
     }
     if let Some(a) = &b.access {
         check_person_rights(b, a, &a.person_rights).map_err(|e| err(f, e))?;
+        check_same_person(b, a).map_err(|e| err(f, e))?;
     }
 
     // `summary` (G41): stored fields, labels or computed columns of the blueprint, never internal fields (those stay

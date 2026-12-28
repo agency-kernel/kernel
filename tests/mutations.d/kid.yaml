@@ -1231,6 +1231,149 @@ mutations:
     run: cargo test -p server --all-features --test create_roles a_tutor_adds_pupils_only_with_their_own_right
     fails_with: "STAFF GIVE THEMSELF THE RIGHT AT CREATE"
 
+  # A person the caller brings in (Write::Person, k-tutor-creates-pupil part 2).
+  - id: kid-person-in-acting
+    rule: kid-tp-2
+    file: crates/kernel/src/identity/people.rs
+    search: "        if ctx.cause != Cause::User || ctx.actor != ctx.subject {"
+    replace: "        if ctx.cause != Cause::User {"
+    run: cargo test -p server --all-features --test session_roster a_tutor_brings_in_a_pupil_met_at_their_session
+    fails_with: "A PUPIL IS BROUGHT IN BY SOMEONE ACTING FOR ANOTHER"
+
+  - id: kid-person-in-account
+    rule: kid-tp-2
+    file: crates/kernel/src/identity/people.rs
+    search: "        for f in [t.id_column, ps.by] {"
+    replace: "        for f in [t.id_column] {"
+    run: cargo test -p server --all-features --test session_roster bringing_in_a_person_is_the_kernels_write
+    fails_with: "AN ACCOUNT OF SOMEONE'S IS BROUGHT IN"
+
+  - id: kid-person-in-chosen-id
+    rule: kid-tp-2
+    file: crates/kernel/src/identity/people.rs
+    search: "        for f in [t.id_column, ps.by] {"
+    replace: "        for f in [ps.by] {"
+    run: cargo test -p server --all-features --test session_roster a_tutor_brings_in_a_pupil_met_at_their_session
+    fails_with: "A PUPIL IS BROUGHT IN WITH AN ID THE TUTOR CHOSE"
+
+  - id: kid-person-in-asked
+    rule: kid-tp-2
+    file: crates/kernel/src/identity/people.rs
+    search: "        crate::tenant_fields::asked(t, &mut fields);\n        for f in"
+    replace: "        for f in"
+    run: cargo test -p server --all-features --test session_roster a_tutor_brings_in_a_pupil_met_at_their_session
+    fails_with: "A PUPIL IS BROUGHT IN WITHOUT THE AGENCY'S REQUIRED FIELD"
+
+  - id: kid-person-in-form-blank
+    rule: kid-tp-2
+    file: crates/server/src/api.rs
+    search: "    let fields = crate::records::body_record(&s, bp, &J::Object(b.fields))?;"
+    replace: "    let fields = (b.fields.iter()).map(|(k, v)| Ok((k.clone(), s.kernel.value_of(entity, k, v)?))).collect::<Result<kernel_api::Record, kernel_api::PortError>>()?;"
+    run: cargo test -p server --all-features --test session_roster a_tutor_brings_in_a_pupil_met_at_their_session
+    fails_with: "AN EMPTY OPTIONAL TEXT FROM A FORM IS REFUSED"
+
+  - id: kid-person-in-one-role
+    rule: kid-tp-2
+    file: crates/kernel/src/identity/people.rs
+    search: "            Some([role]) => role.clone(),"
+    replace: "            Some([role, ..]) => role.clone(),"
+    run: cargo test -p server --all-features --test session_roster bringing_in_a_person_is_the_kernels_write
+    fails_with: "A KIND OF SEVERAL ROLES IS BROUGHT IN"
+
+  - id: kid-person-in-unit
+    rule: kid-tp-2
+    file: crates/kernel/src/identity/people.rs
+    search: "            Some(Value::Uuid(u)) if *u == unit => {}"
+    replace: "            Some(Value::Uuid(_)) => {}"
+    run: cargo test -p server --all-features --test session_roster bringing_in_a_person_is_the_kernels_write
+    fails_with: "A PERSON IS BROUGHT IN AT ANOTHER SITE THAN THE UNIT"
+
+  - id: kid-person-in-held
+    rule: kid-tp-2
+    file: crates/kernel/src/identity/people.rs
+    search: "        if !p.roles.iter().any(|r| p.units_of(r).contains(&unit)) {"
+    replace: "        if p.roles.is_empty() {"
+    run: cargo test -p server --all-features --test session_roster bringing_in_a_person_is_the_kernels_write
+    fails_with: "A PERSON IS BROUGHT IN WHERE THE CALLER HOLDS NO ROLE"
+
+  - id: kid-person-in-same-wired
+    rule: kid-tp-2
+    file: crates/kernel/src/identity/people.rs
+    search: "        self.check_same_person(s, ctx, t, &kind, &fields).await?;"
+    replace: "        let _ = &kind;"
+    run: cargo test -p server --all-features --test session_roster bringing_in_a_person_is_the_kernels_write
+    fails_with: "A PERSON OF THE SAME NAME THE CALLER SEES IS BROUGHT IN"
+
+  - id: kid-person-in-same-hidden
+    rule: kid-tp-2
+    file: crates/kernel/src/identity/people.rs
+    search: "        let q = query::same_person(t, ctx.tenant, (ps.kind, kind), &values, &sight)?;"
+    replace: "        let q = query::same_person(t, ctx.tenant, (ps.kind, kind), &values, &crate::access::Residual::Always)?;"
+    run: cargo test -p server --all-features --test session_roster a_tutor_brings_in_a_pupil_met_at_their_session
+    fails_with: "A HIDDEN PERSON OF THE SAME NAME CHANGES THE ANSWER"
+
+  - id: kid-person-in-same-summary
+    rule: kid-tp-2
+    file: crates/kernel/src/identity/people.rs
+    search: "        let sight = self.summary_rows(s, ctx, t, view)?;"
+    replace: "        let sight = view;"
+    run: cargo test -p server --all-features --test session_roster a_tutor_brings_in_a_pupil_met_at_their_session
+    fails_with: "A PERSON OF THE SAME NAME THE TUTOR SEES IS BROUGHT IN"
+  - id: kid-person-in-same-kind
+    rule: kid-tp-2
+    file: crates/kernel/src/query.rs
+    search: "    let mut conds = vec![format!(\"{kind_col} = {k}\")];"
+    replace: "    let mut conds = vec![format!(\"{k} = {k}\")];"
+    run: cargo test -p server --all-features --test session_roster bringing_in_a_person_is_the_kernels_write
+    fails_with: "a person of another kind is no match"
+  - id: kid-person-in-named
+    rule: kid-tp-2
+    file: crates/kernel/src/identity/people.rs
+    search: "                *u = *minted;"
+    replace: "                let _ = minted;"
+    run: cargo test -p server --all-features --test session_roster a_tutor_brings_in_a_pupil_met_at_their_session
+    fails_with: "THE PERSON ON THE SESSION IS NOT THE ONE BROUGHT IN"
+
+  - id: kid-person-in-remote
+    rule: kid-tp-2
+    file: crates/mod-occurrences/src/participants.rs
+    search: "        if !own || !in_person || !seats::seated_roles(&self.blueprint).contains(role) {"
+    replace: "        if !own || !seats::seated_roles(&self.blueprint).contains(role) {"
+    run: cargo test -p server --all-features --test session_roster a_tutor_brings_in_a_pupil_met_at_their_session
+    fails_with: "A PUPIL IS BROUGHT IN ON A REMOTE SESSION"
+
+  - id: kid-person-in-seated
+    rule: kid-tp-2
+    file: crates/mod-occurrences/src/participants.rs
+    search: "        if !own || !in_person || !seats::seated_roles(&self.blueprint).contains(role) {"
+    replace: "        if !own || !in_person {"
+    run: cargo test -p server --all-features --test session_roster a_tutor_brings_in_a_pupil_met_at_their_session
+    fails_with: "A PUPIL IS BROUGHT IN AS AN ORGANISER"
+
+  - id: kid-same-person-text
+    rule: kid-tp-2
+    file: crates/manifest/src/model/person_rights.rs
+    search: "        if !b.field(f).is_some_and(|x| x.ty == FieldType::Text) {"
+    replace: "        if b.field(f).is_none() {"
+    run: cargo test -p manifest --lib a_same_person_names_text_fields_once
+    fails_with: "same_person: adds_pupils is not a text field"
+
+  - id: kid-person-in-own
+    rule: kid-tp-2
+    file: crates/mod-occurrences/src/participants.rs
+    search: "        let own = read::uuid(&o, \"provider_id\")? == ctx.actor.0;"
+    replace: "        let own = read::uuid(&o, \"provider_id\").is_ok();"
+    run: cargo test -p server --all-features --test session_roster a_tutor_brings_in_a_pupil_met_at_their_session
+    fails_with: "A PUPIL IS BROUGHT IN BY SOMEONE NOT THE SESSION'S PROVIDER"
+
+  - id: kid-person-in-open
+    rule: kid-tp-2
+    file: crates/mod-occurrences/src/participants.rs
+    search: "        self.check_open(ctx, &o).await?;\n        // The batch's name for the person"
+    replace: "        // The batch's name for the person"
+    run: cargo test -p server --all-features --test session_roster a_tutor_brings_in_a_pupil_met_at_their_session
+    fails_with: "A PUPIL IS BROUGHT IN ON A CANCELLED SESSION"
+
   - id: kid-guardian-no-until
     rule: kid-gc-1
     file: crates/manifest/src/validate.rs
