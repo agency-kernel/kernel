@@ -697,6 +697,13 @@ async fn the_shipped_steps_reach_people_who_may_see_their_records() {
         a.id.0, a.here
     ))
     .await;
+    let check = Uuid::now_v7();
+    w.db.exec(&format!(
+        "INSERT INTO background_checks (tenant_id, id, person_id, site_id, document, issued_on, sworn, status) \
+         VALUES ('{}', '{check}', '{}', '{}', 'criminal_record', '2026-09-01', true, 'validated')",
+        a.id.0, s.provider, a.here
+    ))
+    .await;
     let m = manifest::tutoring();
     for auto in m.live_automations() {
         for act in &auto.actions {
@@ -733,6 +740,7 @@ async fn the_shipped_steps_reach_people_who_may_see_their_records() {
                 ("membership", "actor_id") => (seat, vec![manager]),
                 ("daily_report", "") => (report, vec![manager]),
                 ("individual", "actor_id") => (person, vec![s.provider]),
+                ("background_check", "person_id") => (check, vec![s.provider]),
                 other => panic!("{}: list who {other:?} is", auto.id),
             };
             if n.fallback == manifest::Fallback::Guardian {

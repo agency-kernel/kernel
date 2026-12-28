@@ -275,6 +275,14 @@ fn config_keys_are_declared_and_consumed() {
         .flat_map(|r| r.settings.values())
         .map(String::as_str)
         .collect();
+    // Named by a command's `settings`, read by the kernel when it works out the command's `set`.
+    let command_set_keys: BTreeSet<&str> = m
+        .blueprints
+        .iter()
+        .flat_map(|b| b.commands.values())
+        .flat_map(|c| c.settings.values())
+        .map(String::as_str)
+        .collect();
     // Named by a blueprint's `access.readers`, read by the kernel's `readers`.
     let reader_keys: BTreeSet<&str> = m
         .blueprints
@@ -356,6 +364,8 @@ fn config_keys_are_declared_and_consumed() {
                 creator_keys.contains(k.key.as_str()) && src.contains("create_by_role");
             let via_record_rule =
                 record_rule_keys.contains(k.key.as_str()) && src.contains("&r.settings");
+            let via_command_set =
+                command_set_keys.contains(k.key.as_str()) && src.contains("cmd.settings.iter()");
             let via_readers =
                 reader_keys.contains(k.key.as_str()) && src.contains("[&r.roles, &r.lists]");
             let via_hand_in =
@@ -382,6 +392,7 @@ fn config_keys_are_declared_and_consumed() {
                     || via_hand_in
                     || via_person
                     || via_record_rule
+                    || via_command_set
                     || literal
                     || via_timer
                     || via_weight

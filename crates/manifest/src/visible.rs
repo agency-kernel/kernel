@@ -52,22 +52,32 @@ pub(crate) fn other_expressions(b: &Blueprint) -> Vec<(String, &str)> {
 
 pub(crate) fn check(b: &Blueprint, rel: &str) -> Result<(), String> {
     let at = |what: String| format!("relation {rel} (read: visible): {what}");
+    rules_on_set_only(b, rel).map_err(at)?;
+    for r in &b.rules {
+        let e = crate::cel::parse(&r.require).map_err(|e| at(e.to_string()))?;
+        if names(&e, rel).map_err(at)? {
+            walk(&e, rel, false).map_err(|e| at(format!("rule {:?}: {e}", r.require)))?;
+        }
+    }
+    Ok(())
+}
+
+/// `rel` is read by record rules with `on_set` and nothing else: no guard, lock, `set`, derived rule, timer or cascade.
+pub(crate) fn rules_on_set_only(b: &Blueprint, rel: &str) -> Result<(), String> {
     if b.cascades.iter().any(|c| c.follows(rel)) {
-        return Err(at("a cascade's relation".into()));
+        return Err("a cascade's relation".into());
     }
     for (where_, src) in other_expressions(b) {
-        let e = crate::cel::parse(src).map_err(|e| at(e.to_string()))?;
-        if names(&e, rel).map_err(|e| at(format!("{where_}: {e}")))? {
-            return Err(at(format!("read by {where_}; record rules only")));
+        let e = crate::cel::parse(src).map_err(|e| format!("{where_}: {e}"))?;
+        if names(&e, rel).map_err(|e| format!("{where_}: {e}"))? {
+            return Err(format!("read by {where_}; record rules only"));
         }
     }
     for r in &b.rules {
-        let e = crate::cel::parse(&r.require).map_err(|e| at(e.to_string()))?;
-        if names(&e, rel).map_err(|e| at(format!("rule {:?}: {e}", r.require)))? {
-            if r.on_set.is_empty() {
-                return Err(at(format!("rule {:?} has no on_set", r.require)));
-            }
-            walk(&e, rel, false).map_err(|e| at(format!("rule {:?}: {e}", r.require)))?;
+        let e = crate::cel::parse(&r.require).map_err(|e| e.to_string())?;
+        let reads = names(&e, rel).map_err(|e| format!("rule {:?}: {e}", r.require))?;
+        if reads && r.on_set.is_empty() {
+            return Err(format!("rule {:?} has no on_set", r.require));
         }
     }
     Ok(())
@@ -137,7 +147,7 @@ pub(crate) fn visit(
 }
 
 /// `related.<rel>`, the expression the relation's rows come from.
-fn is_rel(e: &IdedExpr, rel: &str) -> bool {
+pub(crate) fn is_rel(e: &IdedExpr, rel: &str) -> bool {
     matches!(&e.expr, Expr::Select(s)
         if s.field == rel && matches!(&s.operand.expr, Expr::Ident(n) if n == "related"))
 }

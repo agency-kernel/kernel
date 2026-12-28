@@ -892,6 +892,15 @@
       "not_in",
       "is_empty",
       "is_not_empty"
+    ],
+    "in_force": [
+      "eq"
+    ],
+    "next_check_at": [
+      "range",
+      "relative",
+      "is_empty",
+      "is_not_empty"
     ]
   },
   "cohort": {

@@ -551,7 +551,8 @@ pub(crate) fn check_expr(
     cel::check_bool(src, env)?;
     for rel in cel::selected(src, "related") {
         let r = &b.relations[&rel]; // declared: `check_bool` refused any other
-        if r.many || r.through.is_some() || r.read == RelationRead::Kernel {
+        let own_rights = matches!(r.read, RelationRead::Caller | RelationRead::Visible);
+        if r.many || r.through.is_some() || !own_rights {
             return Err(format!(
                 "relation {rel} is not a single record read with the caller's rights"
             ));

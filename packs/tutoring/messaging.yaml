@@ -366,6 +366,11 @@ templates:
       link: link
     variants:
       - { id: default, text: message.background_check.pending }
+  - key: message.background_check.renew_soon
+    label: message_name.background_check.renew_soon
+    variables: {}
+    variants:
+      - { id: default, text: message.background_check.renew_soon }
   - key: message.site.assignment_refused
     label: message_name.site.assignment_refused
     variables:

@@ -100,8 +100,8 @@ mutations:
   - id: record-rules-dependents-old-key
     rule: cw-4
     file: crates/kernel/src/integrity.rs
-    search: "            if let Some(b) = before.and_then(|b| b.get(d.to))"
-    replace: "            if let Some(b) = None::<&Record>.and_then(|b| b.get(d.to))"
+    search: "        if let Some(b) = before.and_then(|b| b.get(d.to))"
+    replace: "        if let Some(b) = None::<&Record>.and_then(|b| b.get(d.to))"
     run: cargo test -p kernel --all-features --lib tests::integrity::a_dependent_is_found_by_the_old_key_too
     fails_with: "the occurrence moved away from the report that reads it by the old key"
     needs: [db]

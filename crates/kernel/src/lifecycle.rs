@@ -181,6 +181,8 @@ impl Kernel {
                 // A fixed link to a parent declared `read: kernel` (checked at load): the caller chose
                 // nothing, so the child is held to its parent whoever writes it.
                 _ if rel.kernel_read => Residual::Always,
+                // What a rule may know of a person's record, whoever writes: the declared fields only, below.
+                _ if !rel.facts.is_empty() => Residual::Always,
                 Some(_) => self.residual(s, ctx, target, "view")?,
                 None => Residual::Never,
             };
@@ -197,7 +199,11 @@ impl Kernel {
                 return Err(KernelError::Forbidden);
             }
             for row in &visible {
-                rows.push(command::record_cel(target, &db::decode(target, row)?));
+                let mut r = db::decode(target, row)?;
+                if !rel.facts.is_empty() {
+                    r.retain(|c, _| rel.facts.contains(&c.as_str()));
+                }
+                rows.push(command::record_cel(target, &r));
             }
         }
         let v = if rel.many {
@@ -582,7 +588,11 @@ impl Kernel {
             .env(s, ctx, t, &cur, srcs)
             .await?
             .with("inputs", command::inputs_cel(cmd, &inputs))
-            .with_instants(t, &offsets, &cur);
+            .with_instants(t, &offsets, &cur)
+            .with(
+                "settings",
+                self.settings_read(s, ctx, cmd.settings.iter()).await?,
+            );
         // Declared `requires` first (one refusal per empty field), then the guards.
         let mut given = cur.clone();
         given.extend(fields.iter().map(|(k, v)| (k.clone(), v.clone())));

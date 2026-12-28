@@ -46,8 +46,8 @@ mutations:
   - id: kform-load-kernel-read
     rule: ADR-033-10
     file: crates/manifest/src/form_rules.rs
-    search: "r.through.is_some() || r.read == RelationRead::Kernel {"
-    replace: "r.through.is_some() || (false && r.read == RelationRead::Kernel) {"
+    search: "r.through.is_some() || !own_rights {"
+    replace: "r.through.is_some() || (false && !own_rights) {"
     run: cargo test -p manifest --lib form_rules_follow_what
     fails_with: "FORM LOAD: no refusal: relation occurrence"
   # A shown field follows whether a related record is found: it tells that an internal field is set.

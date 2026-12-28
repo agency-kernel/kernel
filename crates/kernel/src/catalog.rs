@@ -196,13 +196,27 @@ pub struct RecordRule {
     pub when: Option<String>,
     pub refused: String,
     pub conflict: bool,
-    /// Checked only on writes that set one of these fields (`RuleDecl::on_set`); never a dependent's rule.
+    /// Checked only on writes that set one of these fields (`RuleDecl::on_set`); a dependent's rule only by `also_on`.
     pub on_set: Vec<String>,
+    /// Asked again of the rows pointing at a related record, by relation, when these fields of it change
+    /// (`RuleDecl::also_on`).
+    pub also_on: BTreeMap<String, AlsoOn>,
     /// The tenant settings it reads, `settings.<name>` to the key (`RuleDecl::settings`).
     pub settings: BTreeMap<String, String>,
 }
 
+/// `manifest::AlsoOn` with catalog names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AlsoOn {
+    pub fields: Vec<String>,
+    pub where_eq: Vec<(&'static str, String)>,
+}
+
 impl RecordRule {
+    /// Asked again when a record it reads through `relation` changes: an invariant, or a rule that says so.
+    pub fn asked_through(&self, relation: &str) -> bool {
+        self.invariant() || self.also_on.contains_key(relation)
+    }
     /// An invariant (no `on_set`): checked again when a related record changes.
     pub fn invariant(&self) -> bool {
         self.on_set.is_empty()
@@ -672,6 +686,8 @@ pub struct Relation {
     /// Only the rows the caller sees, hidden ones neither refusing nor counting (`read: visible`, record rules
     /// asking whether a visible row exists; checked at load).
     pub visible: bool,
+    /// Read whoever writes, and only these fields of the record (`read: facts`, checked at load); empty: not one.
+    pub facts: Vec<&'static str>,
     /// Narrowing conditions (`where`): a target column equal to a text literal.
     pub where_eq: Vec<(&'static str, String)>,
     /// Narrowing conditions (`also`): a target column equal to a column of the reading record.
@@ -2127,6 +2143,7 @@ impl Catalog {
                                 many: r.many,
                                 kernel_read: r.read == manifest::RelationRead::Kernel,
                                 visible: r.read == manifest::RelationRead::Visible,
+                                facts: r.shows.iter().map(|f| intern(f)).collect(),
                                 where_eq: r
                                     .where_eq
                                     .iter()
@@ -2220,6 +2237,19 @@ impl Catalog {
                         refused: r.refused.clone(),
                         conflict: m.reason(&r.refused).is_some_and(|d| d.status == 409),
                         on_set: r.on_set.clone(),
+                        also_on: r
+                            .also_on
+                            .iter()
+                            .map(|(rel, a)| {
+                                let where_eq =
+                                    a.where_eq.iter().map(|(k, v)| (intern(k), v.clone()));
+                                let a = AlsoOn {
+                                    fields: a.fields.clone(),
+                                    where_eq: where_eq.collect(),
+                                };
+                                (rel.clone(), a)
+                            })
+                            .collect(),
                         settings: r.settings.clone(),
                     })
                     .collect(),
@@ -2732,12 +2762,18 @@ impl Catalog {
         let rule_deps: Vec<(&'static str, RuleDependent)> = tables
             .iter()
             .flat_map(|t| {
-                // Rules about the moment a field is set (`on_set`) are not invariants of the related rows.
-                let read = crate::command::relations_read(
+                // Rules about the moment a field is set (`on_set`) are not invariants of the related rows, unless they
+                // name the related fields that ask them again (`also_on`).
+                let mut read = crate::command::relations_read(
                     t.record_rules
                         .iter()
                         .filter(|r| r.invariant())
                         .map(|r| r.require.as_str()),
+                );
+                read.extend(
+                    t.record_rules
+                        .iter()
+                        .flat_map(|r| r.also_on.keys().cloned()),
                 );
                 t.relations
                     .iter()
