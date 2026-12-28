@@ -107,6 +107,19 @@ fn chooses(look: &str) -> bool {
 }
 
 impl FilterItem {
+    /// Is it a choice among values?
+    pub(super) fn chooses(&self) -> bool {
+        chooses(&self.look)
+    }
+
+    /// Does its field take `v` as one of its values?
+    pub(super) fn takes(&self, v: &str, o: &Offer<'_>, lim: &filter::FilterLimits) -> bool {
+        match self.holding(&[v.to_string()]) {
+            Some(Filter::Term(t)) => o.reads.check(&t, lim).is_ok(),
+            _ => false,
+        }
+    }
+
     /// The term the filter sends for `value`, in the shape its default is written in.
     fn term(&self, value: &J) -> Option<Filter> {
         let mut o = match (self.op.as_str(), value) {
@@ -149,6 +162,12 @@ impl FilterItem {
         };
         picked.iter().map(String::as_str).chain(start).collect()
     }
+}
+
+/// The records `x` names, as ids.
+fn ids(x: &FilterItem) -> Vec<Uuid> {
+    let all = x.named().into_iter();
+    all.filter_map(|i| Uuid::parse_str(i).ok()).collect()
 }
 
 fn valid_id(id: &str) -> bool {
@@ -269,7 +288,12 @@ pub(super) fn check(
 }
 
 /// What is wrong with `x`, a filter on the entry `o`: its look, its operator, its choices, what it starts with.
-fn one(x: &FilterItem, path: &str, o: &Offer<'_>, lim: &filter::FilterLimits) -> Vec<Reason> {
+pub(super) fn one(
+    x: &FilterItem,
+    path: &str,
+    o: &Offer<'_>,
+    lim: &filter::FilterLimits,
+) -> Vec<Reason> {
     let e = &o.entry;
     if !e.looks.contains(&x.look.as_str()) {
         return vec![at("ui.overlay.filter_look", path, x).with("look", x.look.as_str())];
@@ -371,15 +395,14 @@ impl Kernel {
         Ok(out)
     }
 
-    /// Every refusal of a publish of `doc`'s filters.
-    pub(super) async fn check_filters(
+    /// The catalogue of each entity `doc` has filters on.
+    pub(super) async fn offers_of(
         &self,
         s: &Session,
         ctx: &RequestCtx,
         m: &Manifest,
         doc: &OverlayDoc,
-        timed: &Timed,
-    ) -> Result<Vec<Reason>, KernelError> {
+    ) -> Result<BTreeMap<String, Vec<Offer<'_>>>, KernelError> {
         let mut offers = BTreeMap::new();
         for e in doc.filters.iter().filter_map(|f| entity(m, f).ok()) {
             if let (false, Some(b)) = (offers.contains_key(e), m.blueprint(e)) {
@@ -389,6 +412,19 @@ impl Kernel {
                 );
             }
         }
+        Ok(offers)
+    }
+
+    /// Every refusal of a publish of `doc`'s filters.
+    pub(super) async fn check_filters(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        m: &Manifest,
+        doc: &OverlayDoc,
+        timed: &Timed,
+    ) -> Result<Vec<Reason>, KernelError> {
+        let offers = self.offers_of(s, ctx, m, doc).await?;
         let mut out = check(doc, m, &offers, self.limits.overlay, &self.limits.filter);
         for (i, f) in doc.filters.iter().enumerate() {
             let offered = entity(m, f).ok().and_then(|e| offers.get(e));
@@ -408,40 +444,59 @@ impl Kernel {
 
     /// Is each id `x` names a record the publisher sees and the field may hold (`ref_where`), or a value in use of the
     /// agency's own list? An id of the wrong shape is the type check's to refuse.
-    async fn names_records(
+    pub(super) async fn names_records(
         &self,
         s: &Session,
         ctx: &RequestCtx,
         x: &FilterItem,
         o: &Offer<'_>,
     ) -> Result<bool, KernelError> {
-        let ids = |v: BTreeSet<&str>| -> Vec<Uuid> {
-            v.into_iter()
-                .filter_map(|i| Uuid::parse_str(i).ok())
-                .collect()
-        };
+        let seen = self.records_of(s, ctx, x, o).await?;
+        Ok(seen.is_none_or(|k| ids(x).iter().all(|i| k.contains(i))))
+    }
+
+    /// The records among those `x` names that the caller sees; none when its values are not records.
+    pub(super) async fn records_of(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        x: &FilterItem,
+        o: &Offer<'_>,
+    ) -> Result<Option<BTreeSet<Uuid>>, KernelError> {
+        let ids = ids(x);
         match &o.reads {
-            Reads::Own { list: Some(l), .. } => self.chosen_from(s, ctx, *l, &ids(x.named())).await,
-            Reads::Own { .. } => Ok(true),
+            Reads::Own { list: Some(l), .. } => {
+                if self.chosen_from(s, ctx, *l, &ids).await? {
+                    return Ok(Some(ids.into_iter().collect()));
+                }
+                let mut seen = BTreeSet::new();
+                for i in ids {
+                    if self.chosen_from(s, ctx, *l, &[i]).await? {
+                        seen.insert(i);
+                    }
+                }
+                Ok(Some(seen))
+            }
+            Reads::Own { .. } => Ok(None),
             Reads::Column { table, name } => {
-                let ids = ids(x.named());
-                let Some(to) = filter::target(table, name).filter(|_| !ids.is_empty()) else {
-                    return Ok(true);
+                let Some(to) = filter::target(table, name) else {
+                    return Ok(None);
                 };
                 let fixed = table.ref_where.get(name.as_str());
                 let fixed = fixed.or(table.ref_lists.get(name.as_str()).map(|l| &l.r#where));
                 let fixed = fixed.into_iter().flatten().map(|(c, v)| (*c, v.clone()));
                 let fixed: Vec<(&str, String)> = fixed.collect();
                 let to = self.internal(to)?;
-                let seen = match to.exposed {
+                let view = match to.exposed {
                     true => self.residual(s, ctx, to, "view")?,
                     false => Residual::Always,
                 };
-                if seen == Residual::Never {
-                    return Ok(false);
+                if ids.is_empty() || view == Residual::Never {
+                    return Ok(Some(BTreeSet::new()));
                 }
-                let q = query::ids_matching_where(to, ctx.tenant, &ids, &seen, &fixed)?;
-                Ok(s.tx.query(&q).await?.len() == ids.len())
+                let q = query::ids_matching_where(to, ctx.tenant, &ids, &view, &fixed)?;
+                let rows = s.tx.query(&q).await?;
+                Ok(Some(rows.iter().map(|r| r.get(0)).collect()))
             }
         }
     }

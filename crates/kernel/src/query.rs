@@ -572,6 +572,25 @@ pub(crate) struct Named {
     pub over: Option<OverCols>,
 }
 
+impl Count<'_> {
+    /// Does the caller read any record it is made of?
+    pub(crate) fn read(&self) -> bool {
+        let through = self.through.as_ref();
+        let made_of = match &self.measure {
+            Measure::Ratio(of, over) => of.read() && over.read(),
+            _ => true,
+        };
+        through.is_none_or(|t| t.view != Residual::Never) && made_of && self.view != Residual::Never
+    }
+}
+
+impl Lookup<'_> {
+    /// Is it shown to the caller on any row: by their view of its table, or because rows may name them?
+    pub(crate) fn read(&self) -> bool {
+        self.view != Residual::Never || !self.named.is_empty()
+    }
+}
+
 impl Named {
     fn sql(&self, t: &Table, b: &mut Binder) -> Result<String, KernelError> {
         let col = |c: &str| match t.column(c) {
@@ -2862,4 +2881,66 @@ pub(crate) fn calendar_span(
         t.name, t.id_column
     );
     Ok(b.finish(sql))
+}
+
+#[cfg(test)]
+mod read_tests {
+    use super::*;
+
+    /// A count is read where its records are, and where all it is made of is: the list it goes through, both parts of a
+    /// ratio. A lookup, also where a row may name the reader.
+    #[test]
+    fn a_figure_is_read_where_all_it_is_made_of_is() {
+        let cat = crate::catalog::Catalog::builtin();
+        let t = cat.table("report_sections").unwrap();
+        let count = |view, through: Option<Residual>, measure| Count {
+            name: "probe",
+            table: t,
+            by: t.id_column,
+            on: None,
+            where_in: &[],
+            from: None,
+            view,
+            through: through.map(|view| Through {
+                table: t,
+                by: t.id_column,
+                list: t.id_column,
+                view,
+            }),
+            measure,
+        };
+        let (yes, no) = (Residual::Always, Residual::Never);
+        let rows = |view: &Residual| Box::new(count(view.clone(), None, Measure::Rows));
+        let ratio = |a, b| count(yes.clone(), None, Measure::Ratio(rows(a), rows(b)));
+        assert!(count(yes.clone(), Some(yes.clone()), Measure::Rows).read());
+        assert!(!rows(&no).read(), "RECORDS NEVER READ");
+        let through = count(yes.clone(), Some(no.clone()), Measure::Rows);
+        assert!(!through.read(), "A LIST NEVER READ");
+        assert!(ratio(&yes, &yes).read());
+        assert!(!ratio(&no, &yes).read(), "THE UPPER PART OF A RATIO");
+        assert!(!ratio(&yes, &no).read(), "THE LOWER PART OF A RATIO");
+
+        let lookup = |view, named| Lookup {
+            name: "probe",
+            table: t,
+            by: t.id_column,
+            on: None,
+            field: None,
+            ty: SqlType::Text,
+            view,
+            named,
+            shared: None,
+            list: false,
+        };
+        let me = || Named {
+            column: t.id_column,
+            ids: vec![Uuid::nil()],
+            from: None,
+            until: None,
+            over: None,
+        };
+        assert!(lookup(yes, vec![]).read());
+        assert!(lookup(no.clone(), vec![me()]).read(), "NAMED BY A ROW");
+        assert!(!lookup(no, vec![]).read(), "A RECORD NEVER READ");
+    }
 }

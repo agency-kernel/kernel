@@ -2,7 +2,19 @@
 // page load, each distinct report once, nothing without a sink, and a sink that fails is let go.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { codeOf, listenForCrashes, MAX_REPORTS, reportCall, reportCrash, resetReports, routeOf, setReportSink, type DiagnosticReport } from '@s4/runtime';
+import {
+  codeOf,
+  keptReports,
+  listenForCrashes,
+  MAX_REPORTS,
+  reportCall,
+  reportCrash,
+  resetReports,
+  routeOf,
+  setReportPage,
+  setReportSink,
+  type DiagnosticReport,
+} from '@s4/runtime';
 
 const APP = { client: 'web', app_version: '1.4.0', platform: 'web' } as const;
 function sink(page = 'page.sessions', fail = false) {
@@ -61,7 +73,11 @@ test("the window's uncaught errors and rejections are reported until stopped", (
   t.dispatchEvent(Object.assign(new Event('unhandledrejection'), { reason: new Error('rejected') }));
   stop();
   t.dispatchEvent(Object.assign(new Event('error'), { error: new Error('after') }));
-  assert.deepEqual(sent.map((r) => r.message), ['thrown', 'rejected'], 'DIAGNOSTICS: THE WINDOW IS LISTENED TO');
+  assert.deepEqual(
+    sent.map((r) => r.message),
+    ['thrown', 'rejected'],
+    'DIAGNOSTICS: THE WINDOW IS LISTENED TO',
+  );
   setReportSink(null);
 });
 
@@ -79,7 +95,11 @@ test("on a device, React Native's global handler reports and still calls the han
     const stop = catchCrashes();
     const e = new Error('on a device');
     handler(e, true);
-    assert.deepEqual(sent.map((r) => r.message), ['on a device'], 'DIAGNOSTICS: A DEVICE CRASH IS NOT REPORTED');
+    assert.deepEqual(
+      sent.map((r) => r.message),
+      ['on a device'],
+      'DIAGNOSTICS: A DEVICE CRASH IS NOT REPORTED',
+    );
     assert.deepEqual(before, [e], "DIAGNOSTICS: THE DEVICE'S OWN HANDLER NO LONGER RUNS");
     stop();
     assert.equal(handler, first, 'stopping puts the handler before back');
@@ -95,4 +115,70 @@ test('a sign-out stops the reports: none leaves with the API of who signed out',
   signOut({ sessionStorage: { removeItem: () => undefined }, location: { pathname: '/', assign: () => undefined } });
   reportCrash(new Error('after the sign-out'));
   assert.deepEqual(sent, [], 'DIAGNOSTICS: A REPORT LEAVES AFTER THE SIGN-OUT');
+});
+
+test('what breaks before the first sink is sent with it, at most MAX_REPORTS, with no page before one is drawn', () => {
+  resetReports();
+  for (let i = 0; i < MAX_REPORTS + 2; i++) reportCrash(new Error(`starting ${i % (MAX_REPORTS + 1)}`));
+  const kept = keptReports();
+  const sent = [] as DiagnosticReport[];
+  setReportSink({ send: async (r) => sent.push(r), app: APP, page: () => 'page.sessions' });
+  assert.deepEqual(
+    sent.map((r) => [r.kind, r.message, r.route]),
+    Array.from({ length: MAX_REPORTS }, (_, i) => ['crash', `starting ${i}`, undefined]),
+    'DIAGNOSTICS: A CRASH BEFORE THE FIRST SINK IS LOST',
+  );
+  assert.deepEqual(sent[0].client, 'web', 'DIAGNOSTICS: A KEPT CRASH HAS NO APP');
+  assert.match((sent[0] as { stack?: string }).stack ?? '', /starting 0/, 'DIAGNOSTICS: A KEPT CRASH HAS NO STACK');
+  assert.equal(kept, MAX_REPORTS, 'DIAGNOSTICS: A CRASH LOOP BEFORE THE FIRST SINK KEEPS WITHOUT BOUND');
+});
+
+test('a crash on the first page, before the sink, names that page', () => {
+  resetReports();
+  let page: string | undefined = 'page.sessions';
+  setReportPage(() => page);
+  reportCrash(new Error('the first page breaks'));
+  page = 'page.home';
+  const sent = [] as DiagnosticReport[];
+  setReportSink({ send: async (r) => sent.push(r), app: APP, page: () => page });
+  assert.deepEqual(
+    sent.map((r) => [r.message, r.route]),
+    [['the first page breaks', 'page.sessions']],
+    'DIAGNOSTICS: A CRASH ON THE FIRST PAGE NAMES NO PAGE',
+  );
+  resetReports();
+  reportCrash(new Error('after a reset'));
+  setReportSink({ send: async (r) => sent.push(r), app: APP, page: () => undefined });
+  assert.equal(sent.at(-1)?.route, undefined, 'DIAGNOSTICS: A RESET KEEPS THE PAGE OF THE PAGE LOAD BEFORE');
+});
+
+test('none as the first call keeps nothing for the next sink', () => {
+  resetReports();
+  setReportSink(null);
+  reportCrash(new Error('nowhere'));
+  const sent = [] as DiagnosticReport[];
+  setReportSink({ send: async (r) => sent.push(r), app: APP, page: () => 'page.x' });
+  assert.deepEqual(sent, [], 'DIAGNOSTICS: A CRASH AFTER A FIRST NONE IS KEPT');
+});
+
+test('after a sign-out nothing is kept for the next sink', () => {
+  const first = sink();
+  setReportSink(null);
+  reportCrash(new Error('signed out'));
+  const next = [] as DiagnosticReport[];
+  setReportSink({ send: async (r) => next.push(r), app: APP, page: () => 'page.x' });
+  assert.deepEqual([first, next], [[], []], "DIAGNOSTICS: A CRASH AFTER A SIGN-OUT LEAVES WITH THE NEXT PERSON'S API");
+});
+
+test('a crash repeated while the app starts is kept once, and leaves room for the others', () => {
+  resetReports();
+  for (let i = 0; i < 10; i++) reportCrash(new Error('loop'));
+  reportCrash(new Error('other'));
+  const sent = [] as DiagnosticReport[];
+  setReportSink({ send: async (r) => sent.push(r), app: APP, page: () => 'page.x' });
+  assert.deepEqual(
+    sent.map((r) => r.message),
+    ['loop', 'other'],
+    'DIAGNOSTICS: A REPEATED START-UP CRASH CROWDS OUT THE OTHERS',
+  );
 });

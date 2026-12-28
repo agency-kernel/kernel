@@ -1,0 +1,223 @@
+# The filters a reader is given (ADR 039, crates/kernel/src/ui_overlays/served.rs): who is told what, and what the settings'
+# editors are told of the ones that broke.
+format: mutations/1
+mutations:
+  - id: filter-given-derived
+    rule: S67
+    file: crates/kernel/src/ui_overlays/served.rs
+    search: 'let mut read = derived.contains(by);'
+    replace: 'let mut read = !by.is_empty();'
+    run: cargo test -p server --all-features --test tenant_fields a_count_or_a_lookup_is_given
+    fails_with: 'MADE OF WHAT tutor NEVER READS'
+    needs: [db]
+
+  - id: filter-given-derived-internal
+    rule: S67
+    file: crates/kernel/src/ui_overlays/served.rs
+    search: 'for on in &o.entry.internal_on {'
+    replace: 'for on in o.entry.internal_on.iter().take(0) {'
+    run: cargo test -p server --all-features --test tenant_fields a_count_or_a_lookup_is_given
+    fails_with: 'COUNTED BY AN INTERNAL FIELD'
+    needs: [db]
+
+  - id: filter-given-count-view
+    rule: S67
+    file: crates/kernel/src/query.rs
+    search: '&& made_of && self.view != Residual::Never'
+    replace: '&& made_of'
+    run: cargo test -p kernel --all-features --lib a_figure_is_read
+    fails_with: 'RECORDS NEVER READ'
+
+  - id: filter-given-count-through
+    rule: S67
+    file: crates/kernel/src/query.rs
+    search: 'through.is_none_or(|t| t.view != Residual::Never)'
+    replace: 'through.is_none_or(|t| !t.by.is_empty())'
+    run: cargo test -p kernel --all-features --lib a_figure_is_read
+    fails_with: 'A LIST NEVER READ'
+
+  - id: filter-given-count-ratio
+    rule: S67
+    file: crates/kernel/src/query.rs
+    search: 'Measure::Ratio(of, over) => of.read() && over.read(),'
+    replace: 'Measure::Ratio(_, over) => over.read(),'
+    run: cargo test -p kernel --all-features --lib a_figure_is_read
+    fails_with: 'THE UPPER PART OF A RATIO'
+
+  - id: filter-given-count-ratio-lower
+    rule: S67
+    file: crates/kernel/src/query.rs
+    search: 'Measure::Ratio(of, over) => of.read() && over.read(),'
+    replace: 'Measure::Ratio(of, _) => of.read(),'
+    run: cargo test -p kernel --all-features --lib a_figure_is_read
+    fails_with: 'THE LOWER PART OF A RATIO'
+
+  - id: filter-given-lookup-named
+    rule: S67
+    file: crates/kernel/src/query.rs
+    search: 'self.view != Residual::Never || !self.named.is_empty()'
+    replace: 'self.view != Residual::Never'
+    run: cargo test -p kernel --all-features --lib a_figure_is_read
+    fails_with: 'NAMED BY A ROW'
+
+  - id: filter-given-summary
+    rule: S67
+    file: crates/kernel/src/ui_overlays/served.rs
+    search: 'if (summary && !t.summary.contains(&by))'
+    replace: 'if (summary && by.is_empty())'
+    run: cargo test -p server --all-features --test tenant_fields a_summary_reader_is_given
+    fails_with: 'A FILTER THE SUMMARY REFUSES'
+    needs: [db]
+
+  - id: filter-given-sensitive
+    rule: S67
+    file: crates/kernel/src/ui_overlays/served.rs
+    search: 'o.entry.refused.is_none() && one(&x, "", o, lim).is_empty()).then_some(x)'
+    replace: '!x.id.is_empty() && one(&x, "", o, lim).is_empty()).then_some(x)'
+    run: cargo test -p server --all-features --test tenant_fields a_filter_the_pack_broke
+    fails_with: 'left: \["email", "code"'
+    needs: [db]
+
+  - id: filter-given-misfit
+    rule: S67
+    file: crates/kernel/src/ui_overlays/served.rs
+    search: 'o.entry.refused.is_none() && one(&x, "", o, lim).is_empty()).then_some(x)'
+    replace: 'o.entry.refused.is_none()).then_some(x)'
+    run: cargo test -p server --all-features --test tenant_fields a_filter_the_pack_broke
+    fails_with: 'left: \["misfit", "code"'
+    needs: [db]
+
+  - id: filter-given-gone-code
+    rule: S67
+    file: crates/kernel/src/ui_overlays/served.rs
+    search: 'shown && y.takes(v, o, lim)'
+    replace: 'shown'
+    run: cargo test -p server --all-features --test tenant_fields a_filter_the_pack_broke
+    fails_with: 'left: \["starts", "south", "mode", "secret"\]'
+    needs: [db]
+
+  - id: filter-given-start
+    rule: S67
+    file: crates/kernel/src/ui_overlays/served.rs
+    search: 'Some(J::String(v)) => ok(&v).then_some(J::String(v)),'
+    replace: 'Some(J::String(v)) => Some(J::String(v)),'
+    run: cargo test -p server --all-features --test tenant_fields a_filter_the_pack_broke
+    fails_with: 'left: \(String\(.*, Bool\(true\)\)'
+    needs: [db]
+
+  - id: filter-given-starts
+    rule: S67
+    file: crates/kernel/src/ui_overlays/served.rs
+    search: '.filter(|v| v.as_str().is_some_and(ok))'
+    replace: '.filter(|v| v.is_string())'
+    run: cargo test -p server --all-features --test tenant_fields a_reader_is_given
+    fails_with: 'left: \["notes", "level", "group", "mode"\]'
+    needs: [db]
+
+  - id: filter-given-locked
+    rule: S67
+    file: crates/kernel/src/ui_overlays/served.rs
+    search: 'x.locked &= x.default.is_some();'
+    replace: 'x.locked &= !x.id.is_empty();'
+    run: cargo test -p server --all-features --test tenant_fields a_filter_the_pack_broke
+    fails_with: 'left: \["code", "mode", "secret"\]'
+    needs: [db]
+
+  - id: filter-given-role
+    rule: S67
+    file: crates/kernel/src/ui_overlays/served.rs
+    search: 'let (true, true, Some(o)) = (device, role, offer) else {'
+    replace: 'let (true, _, Some(o)) = (device, role, offer) else {'
+    run: cargo test -p server --all-features --test tenant_fields a_reader_is_given
+    fails_with: 'left: \["notes", "site", "south", "level"'
+    needs: [db]
+
+  - id: filter-given-hop
+    rule: S67
+    file: crates/kernel/src/ui_overlays/served.rs
+    search: 'Group::Linked => self.residual(s, ctx, far, "view")? != Residual::Never,'
+    replace: 'Group::Linked => !far.name.is_empty(),'
+    run: cargo test -p server --all-features --test tenant_fields a_reader_is_given
+    fails_with: 'left: \["group", "mode"\]'
+    needs: [db]
+
+  - id: filter-given-page
+    rule: S67
+    file: crates/kernel/src/ui_overlays/mod.rs
+    search: 'filters.retain(|f| f.page == page.page);'
+    replace: 'filters.retain(|f| !f.page.is_empty());'
+    run: cargo test -p server --all-features --test tenant_fields a_filter_the_pack_broke
+    fails_with: 'THE FILTERS OF ANOTHER PAGE'
+    needs: [db]
+
+  - id: filter-given-draft
+    rule: S67
+    file: crates/kernel/src/ui_overlays/mod.rs
+    search: 'self.broken_filters(s, ctx, m, &o.draft).await?,'
+    replace: 'Broken::default(),'
+    run: cargo test -p server --all-features --test tenant_fields a_filter_the_pack_broke
+    fails_with: 'THE DRAFT: '
+    needs: [db]
+
+  - id: filter-given-told-sensitive
+    rule: S67
+    file: crates/kernel/src/ui_overlays/served.rs
+    search: 'Some(o) if o.entry.refused.is_none() && one(x, "", o, lim).is_empty() => {'
+    replace: 'Some(o) if one(x, "", o, lim).is_empty() => {'
+    run: cargo test -p server --all-features --test tenant_fields a_filter_the_pack_broke
+    fails_with: 'left: Array \[String\("filters.0.items.1"\)'
+    needs: [db]
+
+  - id: filter-given-told-misfit
+    rule: S67
+    file: crates/kernel/src/ui_overlays/served.rs
+    search: 'Some(o) if o.entry.refused.is_none() && one(x, "", o, lim).is_empty() => {'
+    replace: 'Some(o) if o.entry.refused.is_none() => {'
+    run: cargo test -p server --all-features --test tenant_fields a_filter_the_pack_broke
+    fails_with: 'left: Array \[String\("filters.0.items.0"\), String\("filters.1.page"\)'
+    needs: [db]
+
+  - id: filter-given-told-page
+    rule: S67
+    file: crates/kernel/src/ui_overlays/served.rs
+    search: 'out.stale.push(format!("filters.{i}.{what}"));'
+    replace: 'let _ = what;'
+    run: cargo test -p server --all-features --test tenant_fields a_filter_the_pack_broke
+    fails_with: 'left: Array \[String\("filters.0.items.0"\), String\("filters.0.items.1"\), String\("filters.0.items.2"\)\]'
+    needs: [db]
+
+  - id: filter-given-unseen
+    rule: S67
+    file: crates/kernel/src/ui_overlays/served.rs
+    search: 'if !self.names_records(s, ctx, x, o).await? {'
+    replace: 'if x.id.is_empty() {'
+    run: cargo test -p server --all-features --test tenant_fields a_filter_the_pack_broke
+    fails_with: 'GONE OR HIDDEN, TO chief'
+    needs: [db]
+
+  - id: filter-given-unseen-own
+    rule: S67
+    file: crates/kernel/src/ui_overlays/served.rs
+    search: 'None if x.field.split(''.'').next() == Some(tenant_fields::PREFIX) => {'
+    replace: 'None if x.id.is_empty() => {'
+    run: cargo test -p server --all-features --test tenant_fields a_filter_the_pack_broke
+    fails_with: 'String\("filters.0.items.6"\), String\("filters.0.items.8"\), String\("filters.1.page"\)'
+    needs: [db]
+
+  - id: filter-given-derived-own-table
+    rule: S67
+    file: crates/kernel/src/ui_overlays/served.rs
+    search: 'for on in &o.entry.internal_on {'
+    replace: 'for on in o.entry.internal_on.iter().filter(|x| **x != t.name) {'
+    run: cargo test -p server --all-features --test tenant_fields a_count_or_a_lookup_is_given
+    fails_with: 'LOOKED UP BY AN INTERNAL FIELD'
+    needs: [db]
+
+  - id: filter-given-less-whom
+    rule: S67
+    file: crates/server/src/screens.rs
+    search: 'o.retain(|k, _| !["labels", "devices", "roles"].contains(&k.as_str()));'
+    replace: 'o.retain(|k, _| k != "labels");'
+    run: cargo test -p server --all-features --test tenant_fields a_reader_is_given
+    fails_with: 'WHOM A FILTER IS FOR IS TOLD'
+    needs: [db]

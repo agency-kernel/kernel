@@ -8,13 +8,16 @@ use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
+use kernel::filter_catalogue::Label;
 use kernel::ui_overlays::{
     CALLER_TARGETS, HELP_TEXT_PREFIX, NodeOverlay, OverlayDoc, PUBLIC_PAGES, SCREENS_ENTITY,
-    ScreenOverlays, Surface, Texts, kept_fields, menu, narrow, replace_words,
+    ScreenOverlays, ServedFilter, ServedFilters, Surface, Texts, kept_fields, menu, narrow,
+    replace_words,
 };
 use kernel_api::targets::{Dimension, Targets};
 use kernel_api::{PortError, Reason};
 use manifest::Manifest;
+use manifest::i18n::own_text;
 use manifest::ui::{Node, ResolvedNode};
 use serde_json::{Value as J, json};
 
@@ -80,12 +83,16 @@ fn doc_json(m: &Manifest, o: &ScreenOverlays) -> J {
             Some(json!({ "route": id, "page": page.page, "entity": entity, "names": names, "draft_changed": changed }))
         })
         .collect();
+    let [live, draft] = &o.broken_filters;
     json!({
         "version": o.version,
         "draft": o.draft,
         "live": o.live,
-        "stale": o.live.stale(m),
-        "draft_stale": o.draft.stale(m),
+        "stale": ([o.live.stale(m), live.stale.clone()].concat()),
+        "draft_stale": ([o.draft.stale(m), draft.stale.clone()].concat()),
+        // Filters on a record or a field of the agency that is gone or that this reader may not see, not said which.
+        "unseen_filters": live.unseen,
+        "draft_unseen_filters": draft.unseen,
         // Filters just published that are slow on the agency's own data: a warning, by their place in the document.
         "slow_filters": o.slow,
         "languages": m.languages(),
@@ -391,16 +398,45 @@ async fn page(
     let route = p
         .get("route")
         .ok_or_else(|| invalid(Reason::new("field.missing").with("field", "route")))?;
-    let page = s.kernel.screen_for(&c, s.manifest, route, &t).await?;
+    let locale = p.get("locale").map(String::as_str);
+    let (page, filters) = s
+        .kernel
+        .screen_for(&c, s.manifest, route, &t, locale)
+        .await?;
     if page.entity != b.entity {
         return Err(Problem(PortError::NotFound));
     }
     let over = s.kernel.screen_labels(&c).await?;
-    let locale = p.get("locale").map(String::as_str);
     Ok(Json(json!({
         "route": page.route, "page": page.page, "entity": page.entity,
         "root": node_json(s.manifest, &page.entity, &page.root, &over, locale, false),
+        "filters": filters_json(s.manifest, &filters, &over, locale),
     })))
+}
+
+/// The filters an agency chose, as a reader gets them (ADR 039), each with its name in the reader's language. A block
+/// that is not here shows the pack's.
+fn filters_json(m: &Manifest, all: &[ServedFilters], over: &Texts, locale: Option<&str>) -> Vec<J> {
+    let word = |x: &ServedFilter| match (own_text(&x.item.labels, locale), &x.label) {
+        (Some(t), _) => t.to_string(),
+        (None, Label::Text(t)) => t.clone(),
+        (None, Label::Key(k)) => over
+            .text(m, k, locale, Surface::App)
+            .or_else(|| m.label_in(k, locale).map(str::to_string))
+            .unwrap_or_else(|| k.clone()),
+    };
+    // As the document writes it, less who it is for.
+    let one = |x: &ServedFilter| {
+        let mut j = json!(x.item);
+        (j["label"], j["entity"]) = (word(x).into(), json!(x.entity));
+        if let Some(o) = j.as_object_mut() {
+            o.retain(|k, _| !["labels", "devices", "roles"].contains(&k.as_str()));
+        }
+        j
+    };
+    all.iter()
+        .map(|f| json!({ "page": f.page, "node": f.node, "items": f.items.iter().map(one).collect::<Vec<_>>() }))
+        .collect()
 }
 
 /// `GET /v1/screens/{entity}/live?locale=` (ADR 030 decision 11): the live changes an app applies over its own
@@ -420,7 +456,8 @@ async fn live(
     let m = s.manifest;
     // a caller who may not view the entity gets the answer of an unknown entity: nothing tells the two apart
     let t = targets_of(&p, &["locale"])?;
-    let l = match s.kernel.screen_live(&c, m, &e, &t).await {
+    let locale = p.get("locale").map(String::as_str);
+    let l = match s.kernel.screen_live(&c, m, &e, &t, locale).await {
         Err(PortError::Forbidden | PortError::NotFound) => {
             return Err(invalid(
                 Reason::new("entity.unknown").with("entity", e.as_str()),
@@ -445,7 +482,6 @@ async fn live(
             keys
         })
         .collect();
-    let locale = p.get("locale").map(String::as_str);
     let pack = Texts::default();
     let changed = |key: &str| {
         let t = l.texts.text(m, key, locale, Surface::App)?;
@@ -476,6 +512,7 @@ async fn live(
     let hidden: Vec<String> = l.menu.hidden.iter().filter_map(|r| page_of(r)).collect();
     Ok(Json(json!({
         "version": l.version, "nodes": l.nodes, "labels": labels,
+        "filters": filters_json(m, &l.filters, &l.texts, locale),
         "menu": { "order": order, "hidden": hidden },
     })))
 }
@@ -524,7 +561,7 @@ async fn read(
     signed: Option<axum::Extension<crate::auth::SignedIn>>,
 ) -> Res {
     let c = ctx(&s, &h, signed.as_deref()).await?;
-    let o = s.kernel.screen_overlays(&c).await?;
+    let o = s.kernel.screen_overlays(&c, s.manifest).await?;
     Ok(Json(doc_json(s.manifest, &o)))
 }
 
@@ -538,7 +575,7 @@ async fn screen(
     Query(p): Query<BTreeMap<String, String>>,
 ) -> Res {
     let c = ctx(&s, &h, signed.as_deref()).await?;
-    let o = s.kernel.screen_overlays(&c).await?;
+    let o = s.kernel.screen_overlays(&c, s.manifest).await?;
     let targets = targets_of(&p, &["roles", "locale"])?;
     let m = s.manifest;
     let page =
@@ -663,7 +700,10 @@ async fn save(
         Some(d) => d.clone(),
         None => serde_json::to_value(OverlayDoc::default()).unwrap_or(J::Null),
     };
-    let o = s.kernel.save_screen_draft(&c, version, &draft).await?;
+    let o = s
+        .kernel
+        .save_screen_draft(&c, s.manifest, version, &draft)
+        .await?;
     Ok(Json(doc_json(s.manifest, &o)))
 }
 

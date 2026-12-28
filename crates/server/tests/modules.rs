@@ -244,7 +244,7 @@ async fn two_tenants_one_build_module_on_and_off() {
     let targets = kernel_api::targets::Targets::default();
     let screen = |c| {
         w.s.kernel
-            .screen_for(c, w.s.manifest, "route.learners", &targets)
+            .screen_for(c, w.s.manifest, "route.learners", &targets, None)
     };
     let refused = screen(&w.b.admin)
         .await

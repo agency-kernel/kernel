@@ -13,6 +13,7 @@ mod filters;
 mod help;
 mod narrow;
 mod public;
+mod served;
 mod terms;
 
 pub use doc::{FORMAT, Labels, OverlayDoc, OverlayLimits, label_in, override_in};
@@ -26,6 +27,7 @@ pub use narrow::{
     partial_order, required_fields,
 };
 pub use public::{PAGES as PUBLIC_PAGES, PREFIX as PUBLIC_PREFIX, PublicPage};
+pub use served::{Broken, ServedFilter, ServedFilters};
 pub use terms::{Surface, TermEntry, Terms, Texts, Words, replace_words};
 
 use std::collections::BTreeSet;
@@ -59,6 +61,8 @@ pub struct ScreenOverlays {
     pub version: i64,
     /// Filters just published that are slow on the agency's own data (`filters.<i>.items.<j>`): a warning.
     pub slow: Vec<String>,
+    /// The filters to look at in the live document, then in the draft.
+    pub broken_filters: [Broken; 2],
 }
 
 /// The stored row: its id (none before the first save) and documents.
@@ -142,18 +146,24 @@ impl Kernel {
                 live: decode_doc(r.get("live"))?,
                 version: *version,
                 slow: vec![],
+                broken_filters: Default::default(),
             },
         ))
     }
 
     /// `GET /v1/screen-overlays`: the caller must be allowed to view the tenant's settings.
-    pub async fn screen_overlays(&self, ctx: &RequestCtx) -> PortResult<ScreenOverlays> {
+    pub async fn screen_overlays(
+        &self,
+        ctx: &RequestCtx,
+        m: &Manifest,
+    ) -> PortResult<ScreenOverlays> {
         let s = self.open(ctx, false).await?;
         let r = async {
             if !self.settings_allowed(&s, ctx, "view")? {
                 return Err(KernelError::Forbidden);
             }
-            Ok(self.overlay_row(&s, ctx, false).await?.1)
+            let o = self.overlay_row(&s, ctx, false).await?.1;
+            self.with_broken(&s, ctx, m, o).await
         }
         .await;
         Ok(self.finish(s, r).await?)
@@ -164,6 +174,20 @@ impl Kernel {
         let s = self.open(ctx, false).await?;
         let r = async { Ok(self.overlay_row(&s, ctx, false).await?.1.live.texts()) }.await;
         Ok(self.finish(s, r).await?)
+    }
+
+    async fn with_broken(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        m: &Manifest,
+        mut o: ScreenOverlays,
+    ) -> Result<ScreenOverlays, KernelError> {
+        o.broken_filters = [
+            self.broken_filters(s, ctx, m, &o.live).await?,
+            self.broken_filters(s, ctx, m, &o.draft).await?,
+        ];
+        Ok(o)
     }
 
     /// Access, then the version, on the row (locked for a write): nothing about the documents is told to a caller who
@@ -211,6 +235,7 @@ impl Kernel {
     pub async fn save_screen_draft(
         &self,
         ctx: &RequestCtx,
+        m: &Manifest,
         version: i64,
         draft: &serde_json::Value,
     ) -> PortResult<ScreenOverlays> {
@@ -223,7 +248,7 @@ impl Kernel {
                 self.overlay_put(s, ctx, (id, version), set, SAVE, Record::new())
                     .await?;
                 cur.version += 1;
-                Ok(cur)
+                self.with_broken(s, ctx, m, cur).await
             }
             .await
         })?)
@@ -313,7 +338,8 @@ impl Kernel {
         m: &Manifest,
         route: &str,
         targets: &Targets,
-    ) -> PortResult<ResolvedPage> {
+        locale: Option<&str>,
+    ) -> PortResult<(ResolvedPage, Vec<ServedFilters>)> {
         let s = self.open(ctx, false).await?;
         let r = async {
             if !m.ui.routes.contains_key(route) {
@@ -348,7 +374,11 @@ impl Kernel {
             let mut t = targets.clone();
             t.audience = roles;
             narrow(&mut page.root, &page.page, &live.nodes, &required, &t);
-            Ok(page)
+            let mut filters = self
+                .filters_for(&s, ctx, m, &page.entity, &live, (targets, locale))
+                .await?;
+            filters.retain(|f| f.page == page.page);
+            Ok((page, filters))
         }
         .await;
         Ok(self.finish(s, r).await?)
@@ -368,6 +398,7 @@ impl Kernel {
         m: &Manifest,
         entity: &str,
         targets: &Targets,
+        locale: Option<&str>,
     ) -> PortResult<LiveScreens> {
         let s = self.open(ctx, false).await?;
         let r = async {
@@ -409,12 +440,15 @@ impl Kernel {
                     routes.insert(id.clone());
                 }
             }
+            known_targets(m, targets)?;
             let kept = kept_fields(b);
             let row = self.overlay_row(&s, ctx, false).await?.1;
+            let filters = self
+                .filters_for(&s, ctx, m, entity, &row.live, (targets, locale))
+                .await?;
             let mut menu = row.live.menu.clone();
             menu.order.retain(|r| routes.contains(r));
             menu.hidden.retain(|r| routes.contains(r));
-            known_targets(m, targets)?;
             let mut chosen = targets.clone();
             chosen.audience = s.principal.roles.iter().cloned().collect();
             let nodes = entries_for(&row.live.nodes, &chosen)
@@ -443,6 +477,7 @@ impl Kernel {
             Ok(LiveScreens {
                 version: row.version,
                 nodes,
+                filters,
                 menu,
                 routes,
                 internal: hidden.iter().map(|f| f.to_string()).collect(),
@@ -471,6 +506,8 @@ fn known_targets(m: &Manifest, t: &Targets) -> Result<(), KernelError> {
 pub struct LiveScreens {
     pub version: i64,
     pub nodes: Vec<NodeOverlay>,
+    /// The filters of those pages the agency chose, for this caller.
+    pub filters: Vec<ServedFilters>,
     pub menu: MenuOverlay,
     /// The routes the caller may open (the only ones the menu names).
     pub routes: BTreeSet<String>,

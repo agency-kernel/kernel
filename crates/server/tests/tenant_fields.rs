@@ -2340,3 +2340,444 @@ async fn a_filter_through_a_module_that_is_off_is_unknown() {
         "A LINK INTO A MODULE THAT IS OFF"
     );
 }
+
+impl W {
+    /// Signs in `chief`, who may publish the agency's screens; answers the South site, which `coord` never sees.
+    async fn chief(&mut self) -> Uuid {
+        let (_, j) = self
+            .call("GET", "/v1/records/org_unit", "manager", None)
+            .await;
+        let unit = |name: &str| -> Uuid {
+            let all = j["items"].as_array().unwrap().iter();
+            let u = all.clone().find(|u| u["name"] == name).unwrap();
+            u["id"].as_str().unwrap().parse().unwrap()
+        };
+        let (net, who) = (unit("Network"), ActorId(Uuid::new_v4()));
+        self._db
+            .bootstrap_member(self.tenant, who, net, "coordinator", &[net])
+            .await;
+        let token = self.s.auth.issue(self.tenant, who, 3600).unwrap();
+        self.tok.insert("chief", token);
+        self.id.insert("chief", who.0);
+        unit("South site")
+    }
+
+    async fn publish_as_chief(&self, filters: J) {
+        let (_, j) = self.call("GET", "/v1/screen-overlays", "chief", None).await;
+        let doc = json!({ "format": "screen-overlays/1", "filters": filters });
+        let body = Some(json!({ "version": j["version"], "draft": doc }));
+        let (st, j) = self
+            .call("PUT", "/v1/screen-overlays/draft", "chief", body)
+            .await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        let body = Some(json!({ "version": j["version"], "reason": "filters" }));
+        let (st, j) = self
+            .call("POST", "/v1/screen-overlays/publish", "chief", body)
+            .await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+    }
+
+    /// Puts `filters` live as an earlier release accepted them: nothing checks them against today's pack.
+    async fn accepted_before(&self, filters: J) {
+        self.publish_as_chief(json!([])).await;
+        let doc = json!({ "format": "screen-overlays/1", "filters": filters });
+        self._db
+            .exec(&format!("UPDATE ui_overlays SET live = '{doc}'"))
+            .await;
+    }
+
+    /// The filters `who` is given on the pages of `entity`.
+    async fn given(&self, who: &str, entity: &str) -> J {
+        let path = format!("/v1/screens/{entity}/live?locale=fr");
+        let (st, j) = self.call("GET", &path, who, None).await;
+        assert_eq!(st, StatusCode::OK, "{who}: {j}");
+        j["filters"].clone()
+    }
+}
+
+/// The ids of the filters of a page's first block.
+fn ids(f: &J) -> Vec<String> {
+    let all = f[0]["items"].as_array().expect("a block").iter();
+    all.map(|x| x["id"].as_str().unwrap().to_string()).collect()
+}
+
+/// ADR 039: a page carries only the filters for the reader's roles and device, on fields they may read, with the values
+/// they see. What is left out is never told; the pack's filters show when nothing is set, and an earlier document put
+/// back brings its own.
+#[tokio::test]
+async fn a_reader_is_given_the_filters_of_their_role_device_and_rights() {
+    let Some(mut w) = world().await else { return };
+    let south = json!(w.chief().await);
+    let north = json!(w.site);
+    let served = async |who: &str, on: &str| -> J {
+        let path = format!("/v1/screens/learner/live?locale=fr{on}");
+        let (st, j) = w.call("GET", &path, who, None).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        let path = format!("/v1/screens/learner?route=route.learners&locale=fr{on}");
+        let (st, page) = w.call("GET", &path, who, None).await;
+        assert_eq!(st, StatusCode::OK, "{page}");
+        assert_eq!(page["filters"], j["filters"], "both answers");
+        j["filters"].clone()
+    };
+    assert_eq!(
+        served("manager", "").await,
+        json!([]),
+        "the pack's own show"
+    );
+
+    let first = json!([{ "page": "page.learners", "node": "filters", "items": [
+        { "id": "notes", "field": "notes", "look": "text", "op": "contains" },
+        { "id": "site", "field": "site_id", "look": "list", "op": "in", "values": { "pick": [south, north] },
+          "default": [south], "locked": true, "parent": "notes" },
+        { "id": "south", "field": "site_id", "look": "list", "op": "in", "values": { "pick": [south] } },
+        { "id": "level", "field": "level", "look": "chips", "op": "in", "roles": ["coordinator"],
+          "labels": { "en": "Stage", "fr": "Palier" } },
+        { "id": "group", "field": "group_id.name", "look": "text", "op": "contains", "devices": ["mobile"], "parent": "site" },
+        { "id": "mode", "field": "mode", "look": "chips", "op": "in", "parent": "notes" },
+    ] }]);
+    w.publish_as_chief(first.clone()).await;
+    let boss = served("manager", "&platform=mobile").await;
+    assert_eq!(
+        ids(&boss),
+        ["notes", "site", "south", "group", "mode"],
+        "{boss}"
+    );
+    let items = &boss[0]["items"];
+    assert_eq!(items[1]["values"], json!({ "pick": [south, north] }));
+    assert_eq!(items[1]["default"], json!([south]));
+    assert_eq!(
+        (&items[1]["locked"], &items[1]["parent"]),
+        (&json!(true), &json!("notes"))
+    );
+    assert_eq!(items[3]["entity"], "cohort", "{boss}");
+    let coord = served("coord", "&platform=mobile").await;
+    let all = [&boss, &coord].map(|f| f[0]["items"].as_array().unwrap());
+    for x in all.into_iter().flatten() {
+        let told: Vec<&str> = x.as_object().unwrap().keys().map(String::as_str).collect();
+        let known = [
+            "id", "field", "look", "op", "values", "default", "locked", "parent", "label", "entity",
+        ];
+        let kept = told.iter().all(|k| known.contains(k));
+        assert!(kept, "WHOM A FILTER IS FOR IS TOLD: {x}");
+    }
+    assert!(ids(&coord).contains(&"level".to_string()), "{coord}");
+    assert_ne!(items[3]["label"], "field.cohort.name", "{boss}");
+    for on in ["", "&platform=web"] {
+        let got = ids(&served("manager", on).await);
+        assert_eq!(
+            got,
+            ["notes", "site", "south", "mode"],
+            "a filter of another device {on}"
+        );
+    }
+    let (st, j) = w
+        .call(
+            "GET",
+            "/v1/screens/learner/live?platform=watch",
+            "manager",
+            None,
+        )
+        .await;
+    assert_eq!(
+        (st.as_u16(), &j["code"]),
+        (422, &json!("config.unknown_target")),
+        "{j}"
+    );
+
+    // A tutor reads notes on no record: the filter is not told, nor named as the parent of another.
+    let got = served("tutor", "&platform=mobile").await;
+    let told = "an internal field for who reads it on no row";
+    assert_eq!(ids(&got), ["mode"], "{told}: {got}");
+    let parent = &got[0]["items"][0]["parent"];
+    assert_eq!(parent, &J::Null, "a parent the reader is not served");
+
+    // A coordinator of the north reads notes on some records, so it is offered, and never sees the south.
+    let got = served("coord", "&platform=mobile").await;
+    assert_eq!(
+        ids(&got),
+        ["notes", "site", "level", "group", "mode"],
+        "of what a reader may not see: {got}"
+    );
+    let items = &got[0]["items"];
+    let site = &items[1];
+    assert_eq!(
+        site["values"],
+        json!({ "pick": [north] }),
+        "of what a reader may not see: {got}"
+    );
+    assert_eq!(
+        (&site["default"], &site["locked"], &site["parent"]),
+        (&J::Null, &J::Null, &json!("notes")),
+        "A LIST THAT STARTS ON A HIDDEN RECORD"
+    );
+    assert_eq!(items[2]["label"], "Palier", "{got}");
+    assert!(!got.to_string().contains(south.as_str().unwrap()), "{got}");
+    assert_eq!(served("other", "").await, json!([]), "another agency");
+
+    w.publish_as_chief(json!([{ "page": "page.learners", "node": "filters", "items": [] }]))
+        .await;
+    let none = served("manager", "").await;
+    assert_eq!(ids(&none), [""; 0], "an agency that wants no filter");
+    w.publish_as_chief(json!([])).await;
+    assert_eq!(
+        served("manager", "").await,
+        json!([]),
+        "the pack's own again"
+    );
+    w.publish_as_chief(first).await;
+    assert_eq!(
+        served("manager", "&platform=mobile").await,
+        boss,
+        "the earlier filters are back"
+    );
+
+    // A pack upgrade took a field away: the filter is skipped and told to the settings' editors.
+    let old = "UPDATE ui_overlays SET live = jsonb_set(live, '{filters,0,items,0,field}', '\"shoe_size\"')";
+    w._db.exec(old).await;
+    let got = served("manager", "").await;
+    assert_eq!(
+        ids(&got),
+        ["site", "south", "mode"],
+        "a field that is gone: {got}"
+    );
+    assert_eq!(got[0]["items"][0]["parent"], J::Null);
+    let (st, j) = w.call("GET", "/v1/records/learner", "manager", None).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (_, j) = w.call("GET", "/v1/screen-overlays", "chief", None).await;
+    assert_eq!(j["stale"], json!(["filters.0.items.0"]), "{j}");
+    assert_eq!(j["draft_stale"], json!([]));
+}
+
+/// ADR 039 decision 7: a filter on a count or a lookup is told only to who reads what it is made of: they would learn
+/// that it exists, from a control that finds nothing.
+#[tokio::test]
+async fn a_count_or_a_lookup_is_given_to_who_reads_what_it_is_made_of() {
+    let filters = json!([
+        { "page": "page.sessions", "node": "filters", "items": [
+            { "id": "old", "field": "legacy_id", "look": "text", "op": "eq" },
+            { "id": "mode", "field": "delivery_mode", "look": "chips", "op": "in" } ] },
+        { "page": "page.reports", "node": "filters", "items": [
+            { "id": "scores", "field": "score_count", "look": "range", "op": "range" },
+            { "id": "status", "field": "status", "look": "chips", "op": "in" } ] },
+    ]);
+    let Some(mut w) = world().await else { return };
+    w.chief().await;
+    w.publish_as_chief(filters.clone()).await;
+    for (who, entity, want) in [
+        ("manager", "occurrence", &["old", "mode"][..]),
+        ("tutor", "occurrence", &["mode"]),
+        ("coord", "occurrence", &["mode"]),
+        ("manager", "report_section", &["scores", "status"]),
+        ("tutor", "report_section", &["scores", "status"]),
+        ("parent", "report_section", &["status"]),
+    ] {
+        let got = ids(&w.given(who, entity).await);
+        assert_eq!(got, want, "MADE OF WHAT {who} NEVER READS: {entity}");
+    }
+
+    // The scores are now counted by a field the pack marks internal, which a tutor reads on none of them.
+    let mut man = manifest::tutoring().clone();
+    let sections = man.blueprint("report_section").unwrap();
+    let count = sections.read_model.counts.iter();
+    let by = count
+        .clone()
+        .find(|c| c.name == "score_count")
+        .unwrap()
+        .by
+        .clone();
+    let scores = man
+        .blueprints
+        .iter_mut()
+        .find(|b| b.entity == "report_score");
+    let access = scores.unwrap().access.as_mut().unwrap();
+    access.internal.push(by);
+    let Some(mut w) = world_of(Box::leak(Box::new(man))).await else {
+        return;
+    };
+    w.chief().await;
+    w.accepted_before(filters).await;
+    let got = ids(&w.given("tutor", "report_section").await);
+    assert_eq!(got, ["status"], "COUNTED BY AN INTERNAL FIELD");
+
+    // A lookup found by a field of the listed record itself: internal there, whoever reads the record it leads to.
+    let filters = json!([{ "page": "page.sessions", "node": "filters", "items": [
+        { "id": "school", "field": "site_label", "look": "text", "op": "contains" },
+        { "id": "mode", "field": "delivery_mode", "look": "chips", "op": "in" } ] }]);
+    let open = manifest::tutoring().clone();
+    let mut shut = open.clone();
+    let sessions = shut
+        .blueprints
+        .iter_mut()
+        .find(|b| b.entity == "occurrence");
+    let access = sessions.unwrap().access.as_mut().unwrap();
+    access.internal.push("site_id".into());
+    let both = ["school", "mode"];
+    for (man, want) in [(open, &both[..]), (shut, &both[1..])] {
+        let Some(mut w) = world_of(Box::leak(Box::new(man))).await else {
+            return;
+        };
+        w.chief().await;
+        w.accepted_before(filters.clone()).await;
+        let got = ids(&w.given("tutor", "occurrence").await);
+        assert_eq!(got, want, "LOOKED UP BY AN INTERNAL FIELD");
+    }
+}
+
+/// ADR 039 decision 10: a filter that a pack upgrade broke is left out of the page, or cut to what still holds, and the
+/// settings' editors are told where. A record or a field of the agency that is gone reads like one the editor may not
+/// see, or the settings would tell which records exist.
+#[tokio::test]
+async fn a_filter_the_pack_broke_is_left_out_and_its_place_is_told() {
+    let mut man = manifest::tutoring().clone();
+    let learner = man.blueprints.iter_mut().find(|b| b.entity == "learner");
+    let access = learner.unwrap().access.as_mut().unwrap();
+    access.sensitive.push("email".into());
+    let mut second = man.ui.pages["page.learners"].clone();
+    second.id = "page.second".into();
+    man.ui.pages.insert(second.id.clone(), second);
+    let Some(mut w) = world_of(Box::leak(Box::new(man))).await else {
+        return;
+    };
+    let south = w.chief().await;
+    w.define("secret", "text", json!({ "entity": "learner" }))
+        .await;
+    let site = |id: &str, on: J| {
+        let mut x = json!({ "id": id, "field": "site_id", "look": "list", "op": "in" });
+        x.as_object_mut()
+            .unwrap()
+            .extend(on.as_object().unwrap().clone());
+        x
+    };
+    let mode = json!({ "id": "mode", "field": "mode", "look": "chips", "op": "in" });
+    let email = json!({ "id": "email", "field": "email", "look": "text", "op": "contains" });
+    let items = json!([
+        email,
+        { "id": "misfit", "field": "level", "look": "chips", "op": "range" },
+        { "id": "code", "field": "level", "look": "chips", "op": "in", "values": { "pick": ["gone", "high"] } },
+        site("starts", json!({ "op": "eq", "default": south, "locked": true })),
+        site("south", json!({ "values": { "pick": [south] } })),
+        site("nowhere", json!({ "values": { "pick": [Uuid::new_v4()] } })),
+        { "id": "own", "field": "x.gone", "look": "text", "op": "contains" },
+        mode,
+        { "id": "secret", "field": "x.secret", "look": "text", "op": "contains" },
+    ]);
+    let block =
+        |page: &str, node: &str, items: J| json!({ "page": page, "node": node, "items": items });
+    w.accepted_before(json!([
+        block("page.learners", "filters", items),
+        block("page.gone", "filters", json!([mode])),
+        block("page.learners", "gone", json!([mode])),
+        block("page.second", "filters", json!([mode])),
+    ]))
+    .await;
+
+    let got = w.given("chief", "learner").await;
+    let all = ["code", "starts", "south", "mode", "secret"];
+    assert_eq!(ids(&got), all, "WHAT THE PACK BROKE IS SERVED: {got}");
+    let code = &got[0]["items"][0]["values"];
+    assert_eq!(code, &json!({ "pick": ["high"] }), "A CODE THAT IS GONE");
+    assert_eq!(got[0]["items"][1]["default"], json!(south));
+    let pages: Vec<&J> = got.as_array().unwrap().iter().map(|f| &f["page"]).collect();
+    assert_eq!(pages, ["page.learners", "page.second"], "{got}");
+    let one = "/v1/screens/learner?route=route.learners";
+    let (_, j) = w.call("GET", one, "chief", None).await;
+    let blocks = j["filters"].as_array().unwrap();
+    assert_eq!(blocks.len(), 1, "THE FILTERS OF ANOTHER PAGE: {j}");
+    // The one that starts on a site the reader never sees starts empty, and can be cleared.
+    let got = w.given("coord", "learner").await;
+    assert_eq!(ids(&got), ["code", "starts", "mode", "secret"], "{got}");
+    let starts = &got[0]["items"][1];
+    let cut = (&starts["default"], &starts["locked"]);
+    assert_eq!(cut, (&J::Null, &J::Null), "A HIDDEN START: {got}");
+
+    // From here on a coordinator reads no internal field of a pupil: `x.secret` is there, and not for them.
+    let set = format!(
+        "{}\n{}",
+        w.s.manifest.policies,
+        r#"
+@id("probe-no-internal")
+forbid (principal in Role::"coordinator", action == Action::"view_internal", resource is Learner);
+"#
+    );
+    let admin = kernel_api::RequestCtx::user(w.tenant, ActorId(w.id["chief"]));
+    w.s.kernel.publish_policies(&admin, &set).await.unwrap();
+    let stale = json!([
+        "filters.0.items.0",
+        "filters.0.items.1",
+        "filters.0.items.2",
+        "filters.1.page",
+        "filters.2.node"
+    ]);
+    for (who, unseen) in [
+        ("chief", &[5, 6, 8][..]),
+        ("coord", &[3, 4, 5, 6, 8]),
+        ("manager", &[5, 6]),
+    ] {
+        let (_, j) = w.call("GET", "/v1/screen-overlays", who, None).await;
+        assert_eq!(j["stale"], stale, "WHAT THE PACK BROKE, TO {who}: {j}");
+        let unseen: Vec<String> = unseen
+            .iter()
+            .map(|i| format!("filters.0.items.{i}"))
+            .collect();
+        assert_eq!(
+            j["unseen_filters"],
+            json!(unseen),
+            "GONE OR HIDDEN, TO {who}"
+        );
+        assert_eq!(j["draft_stale"], json!([]));
+        assert_eq!(j["draft_unseen_filters"], json!([]));
+    }
+    // A draft says the same of itself, as it is saved and as it is read.
+    let (_, j) = w.call("GET", "/v1/screen-overlays", "chief", None).await;
+    let gone = site("nowhere", json!({ "values": { "pick": [Uuid::new_v4()] } }));
+    let draft = json!({ "format": "screen-overlays/1",
+        "filters": [block("page.learners", "filters", json!([email, gone]))] });
+    let body = json!({ "version": j["version"], "draft": draft });
+    let path = "/v1/screen-overlays/draft";
+    let (st, saved) = w.call("PUT", path, "chief", Some(body)).await;
+    assert_eq!(st, StatusCode::OK, "{saved}");
+    let (_, read) = w.call("GET", "/v1/screen-overlays", "chief", None).await;
+    for j in [saved, read] {
+        let told = (&j["draft_stale"], &j["draft_unseen_filters"]);
+        let want = (&json!(["filters.0.items.0"]), &json!(["filters.0.items.1"]));
+        assert_eq!(told, want, "THE DRAFT: {j}");
+        assert_eq!(j["stale"], stale, "{j}");
+    }
+}
+
+/// ADR 039 decision 6: a reader who reads some rows as a summary is given only the filters on what a summary shows, since
+/// the list refuses the others.
+#[tokio::test]
+async fn a_summary_reader_is_given_the_filters_of_the_summary() {
+    let mut man = manifest::tutoring().clone();
+    let mut people = man.ui.pages["page.learners"].clone();
+    (people.id, people.entity) = ("page.people".into(), "individual".into());
+    man.ui.pages.insert(people.id.clone(), people);
+    let Some(mut w) = world_of(Box::leak(Box::new(man))).await else {
+        return;
+    };
+    w.chief().await;
+    w.publish_as_chief(
+        json!([{ "page": "page.people", "node": "filters", "items": [
+        { "id": "kind", "field": "kind", "look": "chips", "op": "in" },
+        { "id": "hours", "field": "hours_target", "look": "range", "op": "range" },
+    ] }]),
+    )
+    .await;
+    let both = ["kind", "hours"];
+    assert_eq!(ids(&w.given("coord", "individual").await), both);
+    let set = format!(
+        "{}\n{}",
+        w.s.manifest.policies,
+        r#"
+@id("probe-people-summary")
+permit (principal in Role::"coordinator", action == Action::"view_summary", resource is Individual)
+when { resource.tenant == principal.tenant };
+"#
+    );
+    let admin = kernel_api::RequestCtx::user(w.tenant, ActorId(w.id["chief"]));
+    w.s.kernel.publish_policies(&admin, &set).await.unwrap();
+    let got = ids(&w.given("coord", "individual").await);
+    assert_eq!(got, ["kind"], "A FILTER THE SUMMARY REFUSES");
+    assert_eq!(ids(&w.given("manager", "individual").await), both);
+}
