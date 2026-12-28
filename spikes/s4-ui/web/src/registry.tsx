@@ -1,7 +1,7 @@
 // Web registry: React DOM components for the 6 primitives and the spike blocks.
 import { Component, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react';
 import { REPEAT_ITEM, type DocAction, type DocNode } from '@s4/schema';
-import { bothTimes, activePreset, breaksAnywhere, cardBadgeFormat, cardBadgeIcons, celBool, columnFor, columnValue, fieldLabel, fieldOf, formatValue, getPath, interpolate, presetState } from '@s4/runtime';
+import { bothTimes, activePreset, breaksAnywhere, cardBadgeFormat, cardBadgeIcons, captionText, celBool, columnFor, columnValue, fieldLabel, fieldOf, formatValue, getPath, interpolate, presetState } from '@s4/runtime';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, secondLine, tileAccent, tileTone } from './formats.tsx';
 import { Icon } from './icons.tsx';
 import { DetailSection } from './sections.tsx';
@@ -484,13 +484,14 @@ const MockTile = ({ node, ctx }: NodeProps) => {
   // G-PCL-9: the label above the value when the theme says so (reading order follows the drawing order)
   const labelFirst = ctx.theme['tile.label.placement'] === 'before';
   const labelEl = <span className="tile-label">{label}</span>;
+  const caption = captionText(p, row, ctx.locale, formatOptions(ctx));
   const body = (
     <>
       {p.icon ? <Icon name={p.icon} size={24} /> : null}
       {labelFirst ? labelEl : null}
       <span className="tile-value">{formatValue(value, p.format, ctx.locale, formatOptions(ctx))}</span>
       {labelFirst ? null : labelEl}
-      {p.caption ? <span className="tile-caption">{p.caption}</span> : null}
+      {caption ? <span className="tile-caption">{caption}</span> : null}
       {flagged !== 'neutral' && <span className="tile-flag">{ctx.s('runtime.attention')}</span>}
     </>
   );

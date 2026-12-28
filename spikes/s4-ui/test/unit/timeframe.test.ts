@@ -3,6 +3,7 @@
 // one period back and shows the change, with no trend when the period before counted nothing or for all time.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { pageQueries } from '@s4/compiler';
 import { BLOCK_PROPS } from '@s4/schema';
 import { timeframeChoice, timeframeState, previousFilter, previousTerm, stateKey, tableFilter, trend } from '@s4/runtime';
 import { choiceOptions, trendText } from '../../web/src/blocks/timeframe/logic.ts';
@@ -74,10 +75,13 @@ test('the compiler: targets of any entity on a field that takes relative; a tile
   const budget = (f: any) => {
     page(ok)(f);
     const kpis = f.pages['page.learners'].layout.children.find((n: any) => n.id === 'kpis');
-    for (const i of [1, 2, 3]) kpis.children.push({ type: 'block', id: `extra_${i}`, block: 'tile@1', props: { query: 'q.sessions.count', label: 'Sessions', value: 'count' } });
+    for (let i = 1; i <= 10; i++) kpis.children.push({ type: 'block', id: `extra_${i}`, block: 'tile@1', props: { query: 'q.sessions.count', label: 'Sessions', value: 'count' } });
   };
-  // the page's own data entry, 2 for the comparing tile, 1 for the other, 3 more: 7 reads over a budget of 6
-  assert.ok(bundleFor(t, budget).errors.some((e) => e.code === 'ui.limit.queries' && e.params.count === '7'), 'PERIOD: A COMPARING TILE IS TWO READS');
+  // 2 for the comparing tile, 1 for the other, 10 more: 13 figures over a budget of 12
+  assert.ok(bundleFor(t, budget).errors.some((e) => e.code === 'ui.limit.figures' && e.params.count === '13'), 'PERIOD: A COMPARING TILE IS TWO READS');
+  // folded at first, it stays in the budget of what opens later, and still counts twice
+  const folded = { type: 'region', id: 'more', collapsible: { collapsed: true }, children: [{ type: 'block', id: 'kpi', block: 'tile@1', props: { query: 'q.sessions.count', compare: 'previous' } }] };
+  assert.deepEqual(pageQueries({ layout: folded }, new Set(['q.sessions.count'])), { page: 0, lazy: 2, figures: 0 }, 'PERIOD: A FOLDED COMPARING TILE IS TWO READS');
   const twice = bundleFor(t, (f) => (page(ok)(f), f.pages['page.learners'].layout.children.unshift({ type: 'block', id: 'period2', block: 'timeframe@1', props: { targets: ['kpi_active'], field: 'created_at' } }))).errors;
   assert.ok(twice.some((e) => e.code === 'ui.timeframe.two_periods' && e.params.target === 'kpi_active'), `PERIOD: A SECOND PERIOD SILENTLY WINS ${JSON.stringify(twice)}`);
   const alone = bundleFor(t, page(null)).errors;

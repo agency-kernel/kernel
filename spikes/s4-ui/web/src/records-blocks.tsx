@@ -5,6 +5,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from '
 import type { DocAction, DocNode } from '@s4/schema';
 import { actionOffered, tableFilterControl, activeFilters, breaksAnywhere, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, celBool, detailSubtitle, columnFor, columnValue, createPreview, DEFAULT_SPANS, formFieldMeta, tenantDetail, changedOwn, savedOver, tenantForm, formWrite, sentBody, describedIds, fieldHelp, drawnValues, shownFields, undrawn, shutFields, savedAsIs, unanswered, writeFields, type FieldState, hiddenFields, sentFields, requiredIf, formKey, formValues, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, countText, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
 import { cardColumns, tenantTable } from '@s4/runtime';
+import { captionText } from '@s4/runtime';
 import { NumberedPager } from './pager.tsx';
 import { bindingArgs, bindingQuery, drawerWording, toHash, useBinding, useFormRules, useHoldPopups, useWordedMeta, WordedBy, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, secondLine, tileAccent, tileTone } from './formats.tsx';
@@ -1375,6 +1376,7 @@ export const RecordsTile = ({ node, ctx }: NodeProps) => {
   // G-PCL-9: the label above the value when the theme says so (reading order follows the drawing order)
   const labelFirst = ctx.theme['tile.label.placement'] === 'before';
   const labelEl = <span className="tile-label">{p.label}</span>;
+  const caption = captionText(p, res.error ? undefined : row, ctx.locale, formatOptions(ctx));
   const body = (
     <>
       {p.icon ? <Icon name={p.icon} size={24} /> : null}
@@ -1384,11 +1386,11 @@ export const RecordsTile = ({ node, ctx }: NodeProps) => {
       ) : loading && !row ? (
         <BlockState kind="loading" ctx={ctx} />
       ) : (
-        <span className="tile-value">{row ? formatValue(value, p.format ?? 'integer', ctx.locale, formatOptions(ctx)) : '…'}</span>
+        <span className="tile-value">{row ? formatValue(value, p.format ?? 'number', ctx.locale, formatOptions(ctx)) : '…'}</span>
       )}
       {change ? <span className="tile-trend" data-trend={change.dir}>{trendText(ctx, change)}</span> : null}
       {labelFirst ? null : labelEl}
-      {p.caption ? <span className="tile-caption">{p.caption}</span> : null}
+      {caption ? <span className="tile-caption">{caption}</span> : null}
     </>
   );
   return (

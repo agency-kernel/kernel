@@ -1,0 +1,85 @@
+# Mutation checks of krpt/metric-tiles (row k-dashboard-measures; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/krpt-metric-tiles.md.
+format: mutations/1
+mutations:
+  # (1) A figure with nothing to tell becomes 0: "0 %" where nothing was counted.
+  - id: metric-tiles-absent-is-not-zero
+    rule: krpt-metric-tiles-1
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "q.measure === 'sum' ? 0 : null;"
+    replace: "q.measure === 'sum' ? 0 : 0;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/metric-tiles.test.ts
+    fails_with: "AN ABSENT FIGURE BECAME A NUMBER"
+  # (2) A caption is not checked against the figures it names.
+  - id: metric-tiles-caption-checked
+    rule: krpt-metric-tiles-2
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "          for (const text of texts)\n"
+    replace: "          for (const text of texts.slice(0, 0))\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/metric-tiles.test.ts
+    fails_with: "A LANGUAGE WITHOUT ITS FIGURES PASSED"
+  # (3) The figures of a page have no limit.
+  - id: metric-tiles-budget
+    rule: krpt-metric-tiles-3
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "    if (figures > LIMITS.figures)"
+    replace: "    if (figures > 1000)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/metric-tiles.test.ts
+    fails_with: "A THIRTEENTH FIGURE PASSED"
+  # (3) A measure the pack does not declare for the entity is accepted.
+  - id: metric-tiles-known-measure
+    rule: krpt-metric-tiles-3
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "          out.push({ code: 'ui.query.unknown_metric', params: { query: id, entity: String(q.entity), metric: String(q.metric ?? '') } });\n"
+    replace: "\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/metric-tiles.test.ts
+    fails_with: "AN UNKNOWN MEASURE PASSED"
+  # (3) A cut the measure does not declare is accepted: the server would refuse the read.
+  - id: metric-tiles-dimension
+    rule: krpt-metric-tiles-3
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "if (!m.by.includes(g)) out.push"
+    replace: "if (!g) out.push"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/metric-tiles.test.ts
+    fails_with: "A FIELD THE MEASURE IS NOT CUT BY PASSED"
+  # (1) A category without records reads as unknown where records are summed: a dash beside a known total.
+  - id: metric-tiles-empty-category
+    rule: krpt-metric-tiles-1
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "q.measure === 'sum' ? 0 : null;"
+    replace: "q.measure === 'none' ? 0 : null;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/metric-tiles.test.ts
+    fails_with: "NO RECORD OF A CATEGORY: sum"
+  # (2) A share is quoted as a fraction in the caption of a tile that shows a percentage.
+  - id: metric-tiles-share-format
+    rule: krpt-metric-tiles-2
+    file: spikes/s4-ui/runtime/src/core.ts
+    search: "k === 'whole' ? 'number' : (p.format ?? 'number')"
+    replace: "k === 'whole' ? 'number' : 'number'"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/metric-tiles.test.ts
+    fails_with: "A SHARE IN A CAPTION IS A FRACTION"
+  # (3) A chart over a measure is accepted: it can only show an error.
+  - id: metric-tiles-only-tiles
+    rule: krpt-metric-tiles-3
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "    figureReads(page.layout);\n"
+    replace: "\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/metric-tiles.test.ts
+    fails_with: "A CHART OVER A MEASURE PASSED"
+  # (3) A comparing tile that loads with the page counted once: its second read escapes the budget of figures.
+  - id: metric-tiles-two-reads
+    rule: krpt-metric-tiles-3
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "      figures += x.props.compare === 'previous' ? 2 : 1;"
+    replace: "      figures += 1;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/timeframe.test.ts
+    fails_with: "PERIOD: A COMPARING TILE IS TWO READS"

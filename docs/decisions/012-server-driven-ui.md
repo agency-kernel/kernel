@@ -94,7 +94,8 @@ layer with untyped config.
 ## How it is enforced or revisited
 
 - Validation at save and publish: structure (schema generated from the Rust types), references and CEL types,
-  responsive coverage incl. 320 px reflow, accessibility lint, limits (depth ≤ 8, ≤ 40 blocks, ≤ 6 queries,
+  responsive coverage incl. 320 px reflow, accessibility lint, limits (depth ≤ 8, ≤ 40 blocks, ≤ 6 queries
+  and beside them ≤ 12 figures read by tiles,
   screen document ≤ 32 KB gzipped), impact analysis.
 - Security property test on every publish: with all visibility rules removed, every reference in every compiled
   document is allowed by Cedar (independent oracle in tests, mutation check); the API never reads UI config.
@@ -141,3 +142,8 @@ sets a hundred values of the look it was made for, so a new look laid under it w
 from the agency's colour are computed when the theme is built, so every renderer gets plain values, and are moved until
 they pass the contrast check. The look is part of the theme file, so changing it is a theme publish. One page for all of
 it: `docs/design-system.md`.
+
+**Added 28 Dec 2026 (figures on tiles, lessons krpt-metric-tiles-1 to -3):** a query may read one of the pack's declared
+measures (`kind: metric`, ADR 025); the compiler checks its id, its fields and its cuts against `metrics.yaml`. A tile's
+own count or measure answers one row, so it counts against a budget of figures (12 a page), not against the six queries:
+six was set for lists. A page that needs more reads one grouped count through its `data` and shares it between tiles.

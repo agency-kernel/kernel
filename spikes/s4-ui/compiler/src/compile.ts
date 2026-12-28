@@ -23,6 +23,13 @@ export function buildBundle(core: Core, files: TenantFiles): { bundle: Bundle; e
   const errors: ReasonCode[] = [];
   const pages: Record<string, any> = {};
   for (const [id, p] of Object.entries(files.pages)) pages[id] = expandPage(p, core.presets, errors);
+  // G-PCW-11: a figure's query says what it measures, from the pack: the app reads a missing category by it
+  for (const q of Object.values<any>(files.tenant.queries ?? {}))
+    if (q?.kind === 'metric') {
+      delete q.measure;
+      const m = core.records?.[q.entity]?.metrics ?? {};
+      if (typeof q.metric === 'string' && Object.hasOwn(m, q.metric)) q.measure = m[q.metric].measure;
+    }
   const strings: Record<string, Record<string, string>> = {};
   // a tenant's count text without its singular keeps its own wording for one too (overlayStrings)
   for (const l of files.tenant.locales) strings[l] = overlayStrings(core.i18n[l] ?? {}, files.i18n[l] ?? {});

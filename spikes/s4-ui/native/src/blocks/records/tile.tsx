@@ -2,7 +2,7 @@
 // caption and a tone accent (the tile's tone; the web records tile uses no threshold either), and the route it opens.
 // Same props as the web block (schema/src/blocks/tile.ts).
 import { View } from 'react-native';
-import { evalArgs, formatValue, previousFilter, tableFilter, toneValue, trend, type EntityMeta, type Row } from '@s4/runtime';
+import { captionText, evalArgs, formatValue, previousFilter, tableFilter, toneValue, trend, type EntityMeta, type Row } from '@s4/runtime';
 import { trendText } from '../../../../web/src/blocks/timeframe/logic.ts';
 import { bindingQuery, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { BlockState, ErrorState, Link, TileIcon, Txt, useMeta, useRecords, useT, type Records } from '../kit.tsx';
@@ -28,7 +28,8 @@ export function TileView({ node, ctx, data, meta, before }: { node: any; ctx: Re
   const value = row ? row[p.value] : undefined;
   const change = before ? trend(value, before[p.value]) : null;
   const tone = tileTone('neutral', p.tone);
-  const text = row ? formatValue(value, p.format ?? 'integer', ctx.locale, formatOptions(ctx.doc)) : '…';
+  const caption = captionText(p, row, ctx.locale, formatOptions(ctx.doc));
+  const text = row ? formatValue(value, p.format ?? 'number', ctx.locale, formatOptions(ctx.doc)) : '…';
   const figure = <Txt style={{ fontSize: th.title * 1.3, fontWeight: '700', fontFamily: th.figure }}>{text}</Txt>;
   // G-PCL-9: the label above the value when the theme says so (reading order follows the drawing order)
   const labelFirst = th.t['tile.label.placement'] === 'before';
@@ -45,7 +46,7 @@ export function TileView({ node, ctx, data, meta, before }: { node: any; ctx: Re
       )}
       {labelFirst ? figure : null}
       {change ? <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{trendText(ctx, change)}</Txt> : null}
-      {p.caption ? <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{p.caption}</Txt> : null}
+      {caption ? <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{caption}</Txt> : null}
     </View>
   );
   return (

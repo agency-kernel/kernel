@@ -2973,12 +2973,29 @@
          "list",
          "one",
          "count",
+         "metric",
          "history",
          "settings",
          "directory",
          "inbox",
          "onboarding",
          "bookings"
+        ]
+       },
+       "metric": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*$"
+       },
+       "measure": {
+        "type": "string",
+        "enum": [
+         "count",
+         "distinct",
+         "sum",
+         "average",
+         "median",
+         "share",
+         "ratio"
         ]
        },
        "args": {
