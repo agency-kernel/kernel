@@ -593,6 +593,19 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
       const offered = Array.isArray(j?.offered) ? j.offered.filter((l: unknown): l is string => typeof l === 'string') : [];
       return { offered, default: typeof j?.default === 'string' ? j.default : 'en' };
     },
+    /** k-deploy-refresh: the platform's oldest app version per platform (`GET /v1/me/client`); undefined when it
+     *  cannot be read (offline, refused), which changes nothing. */
+    async client(): Promise<Record<string, string> | undefined> {
+      try {
+        const r = await fetch(`${base}/v1/me/client`, { headers: headers() });
+        if (!r.ok) return undefined;
+        const m = (await r.json())?.min_version;
+        if (!m || typeof m !== 'object' || Array.isArray(m)) return undefined;
+        return Object.fromEntries(Object.entries(m).filter(([, v]) => typeof v === 'string')) as Record<string, string>;
+      } catch {
+        return undefined;
+      }
+    },
     /**
      * k-user-prefs: the signed-in person's own preferences (`GET /v1/me/prefs`: kept keys and their texts, the kernel
      * reads the caller's row only); null when they cannot be read (offline, refused), so the device's choice stays.

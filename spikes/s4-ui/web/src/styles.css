@@ -13,6 +13,8 @@ body { background: var(--sheet-frame); }
 }
 .app[data-scheme='dark'] { color-scheme: dark; }
 .app[data-scheme='light'], .app[data-scheme='high-contrast'] { color-scheme: light; }
+/* k-deploy-refresh: the app is too old, the update is asked once what is in progress is finished */
+.update-soon { margin: 0 0 var(--space-3); padding: var(--space-2) var(--space-3); border: var(--border-width-thin) solid var(--color-surface-border); border-radius: var(--radius-sm); background: var(--color-surface-base); color: var(--color-text-default); }
 :focus-visible { outline: 3px solid var(--color-focus-ring); outline-offset: 2px; }
 .app[data-pattern='bottom-tabs'] { flex-direction: column; padding-bottom: 72px; }
 /* the sheet the page sits on (ds-foundations): flat and edge to edge unless the theme gives it a frame */

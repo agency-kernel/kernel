@@ -6,9 +6,9 @@ import { familyFor, Text } from './text.tsx';
 import { useBrandFonts } from './shell/brand-fonts';
 import type { ClientManifest, DocNavItem } from '@s4/schema';
 import { useLanguageChoice, useShownLanguage } from './shell/use-language.ts';
-import { languageName, LAYOUT, openingHeader, shellText } from '@s4/runtime';
+import { languageName, LAYOUT, openingHeader, shellText, type DeployState } from '@s4/runtime';
 import { Icon } from './theme/Icon.tsx';
-import { toHash, useReports, useScreenHost, type Loc, type Selection } from '@s4/runtime/host';
+import { toHash, useDeploy, useReports, useScreenHost, type Loc, type Selection } from '@s4/runtime/host';
 import { catchCrashes } from './shell/crashes';
 import { PageScrollView } from './scroll/PageScroll.tsx';
 import { buttonShape, sheetShape } from './button-shape.ts';
@@ -131,7 +131,9 @@ export function NativeApp({ base, sel: start, asked, manifest, location, onSignO
   // k-client-diagnostics: what breaks is reported to our own server, naming the page shown, never the person
   useEffect(catchCrashes, []);
   useReports(st.status === 'ready' ? (st.ctx.api as any) : undefined, { client: 'native', app_version: manifest.app_version, platform: Platform.OS }, st.status === 'ready' ? st.doc.page : undefined);
-  return <NativeChrome st={st} Link={Link} locale={sel.locale} onSignOut={onSignOut} languages={languages} />;
+  // k-deploy-refresh: the platform's oldest version for this phone
+  const deploy = useDeploy(st.status === 'ready' ? (st.ctx.api as any) : undefined, { app_version: manifest.app_version, platform: manifest.platform });
+  return <NativeChrome st={st} Link={Link} locale={sel.locale} onSignOut={onSignOut} languages={languages} deploy={deploy} />;
 }
 
 /** The app's chrome around the document on screen: the navigation in the document's pattern (bottom tabs, rail or
@@ -139,7 +141,7 @@ export function NativeApp({ base, sel: start, asked, manifest, location, onSignO
  *  router app renders it from the route on screen); `Link` renders the navigation's links. */
 /** `onSignOut` (G105): how this app signs out (its entry knows: a browser tab forgets its token and leaves; a device
  *  has no sign-in yet); absent, the document's Sign out is not drawn. */
-export function NativeChrome({ st, Link, children, locale, onSignOut, languages }: { st: Host; Link: (p: NavLinkProps) => ReactNode; children?: ReactNode; locale?: string; languages?: { offered: string[]; choose: (l: string) => void }; onSignOut?: (endSession?: string) => void }) {
+export function NativeChrome({ st, Link, children, locale, onSignOut, languages, deploy }: { st: Host; deploy?: DeployState | null; Link: (p: NavLinkProps) => ReactNode; children?: ReactNode; locale?: string; languages?: { offered: string[]; choose: (l: string) => void }; onSignOut?: (endSession?: string) => void }) {
   const { height } = useWindowDimensions();
   const [moreOpen, setMoreOpen] = useState(false);
   const [groupChoices, setGroupChoices] = useState<GroupChoices>({});
@@ -185,6 +187,15 @@ export function NativeChrome({ st, Link, children, locale, onSignOut, languages 
       <View testID="state-ready" style={{ padding: 16 }}>
         <View role="main">
           <Text role="alert">{st.doc.text}</Text>
+        </View>
+      </View>
+    );
+  // k-deploy-refresh: too old, and nothing in progress any more (the banner told them first); its store updates it
+  if (deploy?.asking)
+    return (
+      <View testID="state-ready" style={{ padding: LAYOUT.pad }}>
+        <View role="main" testID="deploy-update">
+          <Text role="alert">{shellText(locale).updateNeeded}</Text>
         </View>
       </View>
     );
@@ -268,6 +279,11 @@ export function NativeChrome({ st, Link, children, locale, onSignOut, languages 
       <View testID="state-ready" style={{ flex: 1, width: '100%', flexDirection: pattern === 'bottom-tabs' ? 'column' : 'row', minHeight: height, backgroundColor: theme['sheet.frame'] }}>
         {pattern !== 'bottom-tabs' && navView}
         <PageScrollView style={{ flex: 1, ...sheetShape(theme) }} contentContainerStyle={{ padding: LAYOUT.pad, paddingBottom: pattern === 'bottom-tabs' ? 88 : LAYOUT.pad }} page={doc.page} refresh={ctx.refresh} label={doc.strings['state.loading'] ?? 'state.loading'} tint={theme['color.brand.primary']}>
+          {deploy?.tooOld && !deploy.asking ? (
+            <Text role="status" testID="deploy-too-old" style={{ marginBottom: LAYOUT.gap, color: theme['color.text.default'] }}>
+              {shellText(locale).updateSoon}
+            </Text>
+          ) : null}
           <View role="banner" style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 12 }}>
             {/* G-PCC-PW9: a page that opens with its own page-header@1 shows the title there, once */}
             {openingHeader(doc.root) ? <View style={{ flex: 1 }} /> : (
