@@ -760,6 +760,7 @@ impl Kernel {
             let measure = match &c.measure {
                 M::Rows => query::Measure::Rows,
                 M::SumMinutes { from, to } => query::Measure::SumMinutes { from, to },
+                M::SumOf { of } => query::Measure::SumOf { of },
                 M::Distinct { of, with } => query::Measure::Distinct { of, with },
                 // Ratios come after the counts they read (catalog order).
                 M::Ratio { of, over } => {
@@ -769,6 +770,30 @@ impl Kernel {
                         })
                     };
                     query::Measure::Ratio(Box::new(find(of)?), Box::new(find(over)?))
+                }
+                // Fills too (catalog order).
+                M::Fill {
+                    of,
+                    over,
+                    room,
+                    over_default,
+                } => {
+                    let find = |n: &str| {
+                        counts
+                            .iter()
+                            .find(|x| x.name == n)
+                            .cloned()
+                            .map(Box::new)
+                            .ok_or_else(|| {
+                                KernelError::Config(format!("fill {}: no count {n}", c.name))
+                            })
+                    };
+                    query::Measure::Fill {
+                        of: find(of)?,
+                        over: find(over)?,
+                        room: room.map(find).transpose()?,
+                        over_default: *over_default,
+                    }
                 }
                 M::MonthsSince { of } => query::Measure::MonthsSince {
                     of,

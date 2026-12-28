@@ -4,6 +4,7 @@
 export { useAppLanguages } from './use-languages.ts';
 export { useReports } from './use-reports.ts';
 import { setReportSink } from './diagnostics.ts';
+import { forgetOffline } from './offline.ts';
 import { fetchRetrying } from './retry.ts';
 import { forgetRemembered, listMemory, principalOf, tabStore, type ListMemory } from './remember.ts';
 import { createContext, createElement, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
@@ -526,6 +527,7 @@ function stored(w: { sessionStorage: Storage }): string | undefined {
  */
 export function signOut(w: { sessionStorage: Pick<Storage, 'removeItem'>; location: { pathname: string; assign(url: string): void } }, endSession?: string, keys: readonly string[] = [], start?: string): void {
   setReportSink(null); // k-client-diagnostics: no report leaves with the API of who signed out (rev6 kmob #265 NIT 3)
+  void forgetOffline(); // k-offline-queue: no write of who signed out waits on the phone
   forgetRemembered(w.sessionStorage);
   for (const k of [TOKEN_KEY, ...keys]) {
     try {

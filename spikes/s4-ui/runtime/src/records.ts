@@ -20,6 +20,7 @@ import type { Shorten } from './shorten.ts';
 import type { Paging } from './pager.ts';
 import { popupAnswerOf, type MarkAnswer, type PopupAnswer, type PopupMark } from './popups.ts';
 import { DIRECTORY_REFUSED, peopleDirectory, presentOf, routeTransport, type DirectoryTransport } from './people.ts';
+import { offlineSettingsOf, type OfflineSettings } from './offline.ts';
 
 export type QueryDecl = { entity: string; kind?: 'list' | 'one' | 'count' | 'history' | 'settings' | 'directory' | 'inbox' | 'onboarding' | 'bookings'; fields: string[]; args?: Record<string, string> };
 /** A tenant as the renderer knows it. `cedar` (the spike's mock Cedar answers) is the tests' only: the product app
@@ -245,6 +246,17 @@ export function liveParams(opts: Pick<RecordsApiOptions, 'locale' | 'targets'>):
     if (v) q.set(k, v);
   }
   return q;
+}
+
+/** k-offline-queue: a fresh replay key (`Idempotency-Key`): random, never derived from the person or the record. */
+export function replayKey(c: Pick<Crypto, 'getRandomValues'> & Partial<Pick<Crypto, 'randomUUID'>> = globalThis.crypto): string {
+  if (c.randomUUID) return c.randomUUID();
+  // an address without TLS on the local network has no randomUUID: the same 122 random bits by hand
+  const b = c.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const x = [...b].map((v) => v.toString(16).padStart(2, '0')).join('');
+  return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20)}`;
 }
 
 export function createRecordsApi(t: RecordsTenant, roles: string[], base: string, token: string, opts: RecordsApiOptions = {}) {
@@ -698,8 +710,20 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
       const r = await fetch(`${base}${filePath(entity, id, field)}`, { method: 'DELETE', headers: headers() });
       return r.ok ? { ok: true } : { ok: false, error: await problem(r) };
     },
+    /** k-offline-queue: what this person's phone may keep without network (`GET /v1/me/offline`); none when it cannot
+     *  be read, and then nothing waits. */
+    async offline(): Promise<OfflineSettings | null> {
+      try {
+        const r = await fetch(`${base}/v1/me/offline`, { headers: headers() });
+        return r.ok ? offlineSettingsOf(await r.json()) : null;
+      } catch {
+        return null;
+      }
+    },
     /** Runs a write; with `dryRun`, its preview (`?dry_run=true`): the same checks and refusals, nothing written. */
-    async command(id: string, args: Record<string, string>, body?: Record<string, unknown>, opts: { dryRun?: boolean } = {}): Promise<CommandResult & { record?: Row; field?: string; errors?: ReasonCode[] }> {
+    /** k-offline-queue: every write (never a preview) carries a replay key, `opts.key` or a fresh one, so a resend
+     *  with the same key is written once. A refusal carries the answer's `status`; a lost network throws. */
+    async command(id: string, args: Record<string, string>, body?: Record<string, unknown>, opts: { dryRun?: boolean; key?: string } = {}): Promise<CommandResult & { record?: Row; field?: string; errors?: ReasonCode[]; status?: number }> {
       if (!decide(t.cedar, roles, 'command', id)) return { ok: false, error: { code: 'access.command_denied', params: { command: id } } };
       const [entity, name] = id.split('.');
       const { id: rid, ...rest } = args;
@@ -710,11 +734,12 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
           : name === 'update'
             ? ['PATCH', `${base}/v1/records/${entity}/${encodeURIComponent(rid ?? '')}`]
             : ['POST', `${base}/v1/records/${entity}/${encodeURIComponent(rid ?? '')}/${name}`];
-      const r = await fetch(opts.dryRun ? `${url}?dry_run=true` : url, { method, headers: headers(), body: JSON.stringify(payload) });
+      const keyed: Record<string, string> = opts.dryRun ? {} : { 'idempotency-key': opts.key ?? replayKey() };
+      const r = await fetch(opts.dryRun ? `${url}?dry_run=true` : url, { method, headers: { ...headers(), ...keyed }, body: JSON.stringify(payload) });
       if (!r.ok) {
         const errors = await problems(r);
         const error = errors[0];
-        return { ok: false, error, errors, field: error.params.field ?? error.params.input };
+        return { ok: false, error, errors, field: error.params.field ?? error.params.input, status: r.status };
       }
       const j = await r.json();
       if (!opts.dryRun) written.forEach((f) => f(id));

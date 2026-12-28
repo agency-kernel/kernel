@@ -1025,6 +1025,9 @@ async fn meta(
             .chain(b.read_model.counts.iter().map(|c| json!({ "name": c.name, "kind": "count", "type": "int", "entity": counted(&c.entity), "label": label(&c.label) })))
             // A ratio (whole percent of two counts) and an age (whole months since a date) read as counts (G-PCA2-1).
             .chain(b.read_model.ratios.iter().map(|c| json!({ "name": c.name, "kind": "ratio", "type": "int", "of": c.of, "over": c.over, "label": label(&c.label) })))
+            // A fill (G-PCW-41): the level 0, 1 or 2 of one count against another (capped by `room`), each level's label in order.
+            .chain(b.read_model.fills.iter().map(|c| json!({ "name": c.name, "kind": "fill", "type": "int", "of": c.of, "over": c.over, "room": c.room,
+                "levels": c.levels.iter().map(|l| label(l)).collect::<Vec<_>>(), "label": label(&c.label) })))
             .chain(b.read_model.ages.iter().map(|c| json!({ "name": c.name, "kind": "age", "type": "int", "of": c.of, "unit": "months", "label": label(&c.label) })))
             // A lookup (G73): read at query time under the reader's view, `of` the field it is found by (null: the
             // id); its target entity is named only while that module is on, as a count's.

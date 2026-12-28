@@ -289,8 +289,8 @@ pub(crate) struct Count<'a> {
     pub measure: Measure<'a>,
 }
 
-/// The value of a count column: the rows' number, a sum over them, a ratio of two counts of the same row (each
-/// rendered under its own view, as listed), or whole months since a date of the listed row to the tenant's today.
+/// The value of a count column: the rows' number, a sum over them, a ratio or a fill of two counts of the same row
+/// (each rendered under its own view, as listed), or whole months since a date of the listed row to the tenant's today.
 #[derive(Clone)]
 pub(crate) enum Measure<'a> {
     Rows,
@@ -298,7 +298,19 @@ pub(crate) enum Measure<'a> {
         from: &'static str,
         to: &'static str,
     },
+    /// The sum of a whole-number column of the counted rows (G-PCW-41).
+    SumOf {
+        of: &'static str,
+    },
     Ratio(Box<Count<'a>>, Box<Count<'a>>),
+    /// How far one count fills another, capped by a third (G-PCW-41), each rendered under its own view, as listed:
+    /// 0, 1 or 2.
+    Fill {
+        of: Box<Count<'a>>,
+        over: Box<Count<'a>>,
+        room: Option<Box<Count<'a>>>,
+        over_default: u32,
+    },
     MonthsSince {
         of: &'static str,
         today: chrono::NaiveDate,
@@ -333,6 +345,29 @@ pub(crate) fn count_expr(c: &Count, outer: &Table, b: &mut Binder) -> Result<Str
                  FROM (SELECT {n} AS _n, {d} AS _d) AS _r)"
             ));
         }
+        // The counts as listed, so the level shows nothing they do not. As the matching module grades (ADR 022):
+        // places are `over`, or the default when it is 0 (then uncapped); what is left is places less `of`, capped
+        // by `room`; full when nothing is left, none when nothing is held and every place is left.
+        Measure::Fill {
+            of,
+            over,
+            room,
+            over_default,
+        } => {
+            let n = count_expr(of, outer, b)?;
+            let d = count_expr(over, outer, b)?;
+            let r = match room {
+                Some(r) => count_expr(r, outer, b)?,
+                None => "NULL::int8".to_string(),
+            };
+            return Ok(format!(
+                "(SELECT CASE WHEN _l._left = 0 THEN 2 WHEN _l._n = 0 AND _l._left = _l._p THEN 0 ELSE 1 END::int8 \
+                 FROM (SELECT _f._n, _f._p, CASE WHEN _f._d = 0 OR _f._r IS NULL THEN greatest(_f._p - _f._n, 0) \
+                 ELSE least(greatest(_f._p - _f._n, 0), greatest(_f._r, 0)) END AS _left \
+                 FROM (SELECT _c._n, _c._d, _c._r, CASE WHEN _c._d = 0 THEN {over_default} ELSE _c._d END AS _p \
+                 FROM (SELECT {n} AS _n, {d} AS _d, {r} AS _r) AS _c) AS _f) AS _l)"
+            ));
+        }
         Measure::MonthsSince { of, today } => {
             let col = outer
                 .column(of)
@@ -345,7 +380,10 @@ pub(crate) fn count_expr(c: &Count, outer: &Table, b: &mut Binder) -> Result<Str
                 o = outer.name
             ));
         }
-        Measure::Rows | Measure::SumMinutes { .. } | Measure::Distinct { .. } => {}
+        Measure::Rows
+        | Measure::SumMinutes { .. }
+        | Measure::SumOf { .. }
+        | Measure::Distinct { .. } => {}
     }
     let access = match &c.view {
         // A distinct count still counts the listed row's own people (they are read with it), none of the rows.
@@ -455,6 +493,14 @@ pub(crate) fn count_expr(c: &Count, outer: &Table, b: &mut Binder) -> Result<Str
                 col(to)?,
                 col(from)?
             )
+        }
+        Measure::SumOf { of } => {
+            let col = c
+                .table
+                .column(of)
+                .ok_or_else(|| KernelError::Config(format!("count {}: no column {of}", c.name)))?
+                .name;
+            format!("coalesce(sum(_rel.{col}), 0)::int8")
         }
         _ => "count(*)".to_string(),
     };

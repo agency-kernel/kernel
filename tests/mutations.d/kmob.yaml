@@ -1464,3 +1464,276 @@ mutations:
     replace: "                [_one] => serde_json::Value::Array(all.clone()),\n"
     run: cargo test -p server --all-features --test commands -- t6_a_replay_is_answered_only_under_the_callers_view
     fails_with: "REPLAY: A COMMAND'S RESULT IS KEPT AS A LIST"
+  # k-offline-queue part 2: the client's waiting writes (runtime/src/offline.ts, test/unit/offline-queue.test.ts).
+  - id: kmob-offline-client-key
+    rule: kmob-30
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "opts.dryRun ? {} : { 'idempotency-key': opts.key ?? replayKey() }"
+    replace: "{}"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/offline-queue.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) OFFLINE: EVERY WRITE CARRIES A KEY, A PREVIEW NONE"
+  - id: kmob-offline-client-waits
+    rule: kmob-30
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: "        return { ok: false, waiting: true };\n      });"
+    replace: "        throw new TypeError('lost');\n      });"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-queue.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) OFFLINE: A WRITE WITHOUT NETWORK WAITS"
+  - id: kmob-offline-client-key-kept
+    rule: kmob-30
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: "r = await send(w.command, w.args, w.body, { key: w.key });"
+    replace: "r = await send(w.command, w.args, w.body, { key: o.newKey() });"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/offline-queue.test.ts
+    fails_with: "OFFLINE: A RESENT WRITE TAKES A NEW KEY"
+  - id: kmob-offline-client-forms
+    rule: kmob-30
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: "settings.forms.includes(command.split('.')[0])"
+    replace: "true"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/offline-queue.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) OFFLINE: A WRITE OF ANOTHER FORM NEVER WAITS"
+  - id: kmob-offline-client-order
+    rule: kmob-30
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: ".sort((a, b) => a.seq - b.seq)"
+    replace: ".sort((a, b) => a.at - b.at)"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test --test-name-pattern=\"ORDER\" test/unit/offline-queue.test.ts"
+    fails_with: "OFFLINE: WAITING WRITES LEAVE IN CLOCK OR KEY ORDER"
+  - id: kmob-offline-client-refused-goes-on
+    rule: kmob-30
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: "} else await drop(r.error ?? { code: 'internal.error', params: {} });"
+    replace: "} else break;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/offline-queue.test.ts
+    fails_with: "OFFLINE: A REFUSED WRITE BLOCKS THE REST"
+  - id: kmob-offline-client-unanswered-kept
+    rule: kmob-30
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: "      if (!r || undecided(r.status)) break;"
+    replace: "      if (!r) break;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/offline-queue.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) OFFLINE: NO NETWORK AGAIN KEEPS THE WRITE AND THE ONES BEHIND IT"
+  - id: kmob-offline-client-known-offline
+    rule: kmob-30
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: "        if (!networked()) return kept();\n"
+    replace: "      // the phone's own offline mark is not read\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/offline-queue.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) OFFLINE: A PHONE THAT KNOWS IT IS OFFLINE SENDS NOTHING"
+  - id: kmob-offline-client-unsure
+    rule: kmob-30
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: "if (w.reached !== undefined && (old || now() - w.reached > settings.replay_window_minutes * MINUTE)) {"
+    replace: "if (w.reached !== undefined && old) {"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/offline-queue.test.ts
+    fails_with: "OFFLINE: RESENT AFTER THE SERVER FORGOT ITS KEY"
+  - id: kmob-offline-client-expired
+    rule: kmob-30
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: "      if (old) {\n"
+    replace: "      if (false) {\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/offline-queue.test.ts
+    fails_with: "OFFLINE: A WRITE OLDER THAN THE AGENCY ALLOWS IS SENT"
+  - id: kmob-offline-client-queue-max
+    rule: kmob-30
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: "if (waiting.length >= settings!.queue_max)"
+    replace: "if (false)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/offline-queue.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) OFFLINE: AT MOST queue_max WRITES WAIT"
+  - id: kmob-offline-client-signout
+    rule: kmob-30
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "  void forgetOffline(); // k-offline-queue: no write of who signed out waits on the phone\n"
+    replace: "  // the waiting writes are left\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/offline-queue.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) OFFLINE: SIGN-OUT EMPTIES THE ACCOUNT'S WAITING WRITES"
+  - id: kmob-offline-client-reached-earliest
+    rule: kmob-30
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: "put({ ...w, reached: w.reached ?? now() });"
+    replace: "put({ ...w, reached: now() });"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 --test-name-pattern="FAILED RESEND" test/unit/offline-queue.test.ts
+    fails_with: "OFFLINE: RESENT PAST THE WINDOW OF ITS FIRST SEND"
+  - id: kmob-offline-client-undecided
+    rule: kmob-30
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: "status === 401 || status === 408 || status === 429 || "
+    replace: "false || "
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 --test-name-pattern="429" test/unit/offline-queue.test.ts
+    fails_with: "OFFLINE: A 429 DROPS A WAITING WRITE"
+  - id: kmob-offline-client-closed
+    rule: kmob-30
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: "const put = (w: Waiting) => (closed ? Promise.resolve() : store.put(w));"
+    replace: "const put = (w: Waiting) => store.put(w);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 --test-name-pattern="SIGN-OUT DURING" test/unit/offline-queue.test.ts
+    fails_with: "OFFLINE: A 429 AFTER SIGN-OUT PUTS THE WRITE BACK"
+  - id: kmob-offline-client-no-settings
+    rule: kmob-30
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: "if (!settings || !networked()) return done;"
+    replace: "if (!networked()) return done;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 --test-name-pattern="WITHOUT SETTINGS" test/unit/offline-queue.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) OFFLINE: WITHOUT SETTINGS NOTHING IS SENT OR DROPPED"
+  - id: kmob-offline-client-serial
+    rule: kmob-30
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: "const r = chain.then(f, f);"
+    replace: "const r = Promise.resolve().then(f);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 --test-name-pattern="IN FLIGHT" test/unit/offline-queue.test.ts
+    fails_with: "OFFLINE: A WRITE IS SENT MORE THAN IT NEEDS"
+  - id: kmob-offline-client-behind-waiting
+    rule: kmob-30
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: "        if (waiting.length) {"
+    replace: "        if (false) {"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 --test-name-pattern="BEHIND THE WRITES" test/unit/offline-queue.test.ts
+    fails_with: "OFFLINE: A WRITE GOES AHEAD OF WAITING ONES"
+  - id: kmob-offline-client-store-gone
+    rule: kmob-30
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: "put: (w) => (gone ? Promise.resolve() :"
+    replace: "put: (w) => (false ? Promise.resolve() :"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 --test-name-pattern="PHONE STORE" test/unit/offline-queue.test.ts
+    fails_with: "OFFLINE: A WRITE AFTER SIGN-OUT RECREATES THE ACCOUNT STORE"
+  - id: kmob-offline-client-store-let-go
+    rule: kmob-30
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: "          r.result.close();\n"
+    replace: "          void 0;\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 --test-name-pattern="PHONE STORE" test/unit/offline-queue.test.ts
+    fails_with: "OFFLINE: ANOTHER PAGE KEEPS A SIGNED-OUT STORE"
+  - id: kmob-offline-client-leave-moment
+    rule: kmob-30
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: "const leave = (w: Waiting) => put({ ...w, reached: w.reached ?? now() });"
+    replace: "const leave = (w: Waiting) => put(w);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 --test-name-pattern="A PAGE CLOSED DURING A SEND" test/unit/offline-queue.test.ts
+    fails_with: "OFFLINE: A WRITE IN FLIGHT AT CLOSE IS SENT AGAIN PAST ITS WINDOW"
+  - id: kmob-offline-client-take-back
+    rule: kmob-30
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: "    if (undecided(r.status) && !mayHaveWritten(r.status)) await put(w);\n"
+    replace: "    void mayHaveWritten;\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-queue.test.ts
+    fails_with: "OFFLINE: A 429 KEEPS THE WRITE AS IF IT MAY BE WRITTEN"
+  - id: kmob-offline-client-told
+    rule: kmob-30
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: "    if (done.sent > 0 || done.refused.length > 0) o.onFlushed?.(done);\n"
+    replace: "    void done;\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-queue.test.ts
+    fails_with: "OFFLINE: A DROPPED WRITE IS TOLD TO NOBODY"
+  - id: kmob-offline-client-gone-seen
+    rule: kmob-30
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: "const shut = () => closed || !!store.gone?.();"
+    replace: "const shut = () => closed;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-queue.test.ts
+    fails_with: "OFFLINE: A WRITE SAYS IT WAITS IN A STORE ANOTHER PAGE EMPTIED"
+  - id: kmob-offline-client-gone-said
+    rule: kmob-30
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: "    gone: () => gone,\n"
+    replace: "    gone: () => false,\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-queue.test.ts
+    fails_with: "OFFLINE: A STORE ANOTHER PAGE EMPTIED DOES NOT SAY SO"
+  - id: kmob-offline-client-unsure-old
+    rule: kmob-30
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: "(old || now() - w.reached"
+    replace: "(now() - w.reached"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-queue.test.ts
+    fails_with: "OFFLINE: A WRITE THE SERVER MAY HOLD IS CALLED EXPIRED, A WINDOW LONGER THAN keep_days"
+  - id: kmob-offline-client-unsure-first
+    rule: kmob-30
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: "      const old = now() - w.at > settings.keep_days * DAY;\n"
+    replace: "      const old = now() - w.at > settings.keep_days * DAY;\n      if (old) {\n        await drop({ code: 'offline.expired', params: { days: String(settings.keep_days) } });\n        continue;\n      }\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-queue.test.ts
+    fails_with: "OFFLINE: A WRITE THE SERVER MAY HOLD IS CALLED EXPIRED, A WINDOW SHORTER THAN keep_days"
+  - id: kmob-offline-client-first-send-kept
+    rule: kmob-30
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: "        if (!(await leave(w).then(ok, no))) return direct();\n        const r = await go(w).catch(() => null);\n"
+    replace: "        const r = await send(command, args, body, { key }).catch(() => null);\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-queue.test.ts
+    fails_with: "OFFLINE: A WRITE IN ITS FIRST SEND IS NOT KEPT"
+  - id: kmob-offline-client-store-refused-read
+    rule: kmob-30
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: "        const waiting = await store.all().catch(() => null);\n"
+    replace: "        const waiting = await store.all();\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-queue.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) OFFLINE: A CLOSED STORE STILL SENDS AN ONLINE WRITE, ONCE"
+  - id: kmob-offline-client-store-refused-put
+    rule: kmob-30
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: "        if (!(await leave(w).then(ok, no))) return direct();\n"
+    replace: "        await leave(w);\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-queue.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) OFFLINE: A FULL STORE STILL SENDS AN ONLINE WRITE, ONCE"
+  - id: kmob-offline-client-store-refused-remove
+    rule: kmob-30
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: "          await remove(w.key).catch(() => undefined);\n"
+    replace: "          await remove(w.key);\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-queue.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) OFFLINE: A WRITE THE PHONE CANNOT FORGET STILL ANSWERS WHAT THE SERVER SAID"
+  - id: kmob-offline-client-store-refused-kept
+    rule: kmob-30
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: "          if (!(await put(w).then(ok, no))) {\n"
+    replace: "          await put(w).catch(() => undefined);\n          if (false) {\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-queue.test.ts
+    fails_with: "OFFLINE: A WRITE THE PHONE COULD NOT KEEP SAYS IT WAITS"
+  - id: kmob-offline-client-unkept-after
+    rule: kmob-30
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: "            if (left > 0) throw new TypeError('Failed to fetch');\n"
+    replace: "            void pass;\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-queue.test.ts
+    fails_with: "OFFLINE: A WRITE THE PHONE COULD NOT KEEP OVERTAKES ONE THAT CANNOT LEAVE"
+  - id: kmob-offline-client-unkept-after-sent
+    rule: kmob-30
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: "const left = waiting.length ? await pass().then(remaining, () => 1) : 0;"
+    replace: "const left = 1;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-queue.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) OFFLINE: A WRITE THE PHONE CANNOT KEEP IS SENT ONCE THE WAITING ONES WENT"

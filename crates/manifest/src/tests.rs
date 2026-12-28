@@ -10089,8 +10089,9 @@ fn a_decimal_field_is_checked_at_load() {
     );
 }
 
-/// G-PCA2-1: a summing count adds two visible timestamps of the counted entity, a ratio divides two plain counts of
-/// the blueprint, an age reads a visible date of the record. Each refusal names its case.
+/// G-PCA2-1: a summing count adds two visible timestamps of the counted entity (or, G-PCW-41, one visible whole number),
+/// a ratio divides two plain counts of the blueprint, a fill measures a plain count against a count, an age reads a
+/// visible date of the record. Each refusal names its case.
 #[test]
 fn sums_ratios_and_ages_read_only_what_they_may() {
     const INDIVIDUAL: &str = "packs/tutoring/blueprints/individual.yaml";
@@ -10100,7 +10101,8 @@ fn sums_ratios_and_ages_read_only_what_they_may() {
         Ok(_) => panic!("{what}: loaded"),
         Err(e) => assert!(e.to_string().contains(needle), "{what}: {e}"),
     };
-    tutoring_with(INDIVIDUAL, "", "").expect("the tutoring pack loads with its sum, ratio and age");
+    tutoring_with(INDIVIDUAL, "", "")
+        .expect("the tutoring pack loads with its sums, ratio, fill and age");
     refused_as(
         "a sum over a field that is no timestamp",
         "minutes_between: [starts_at, ends_at]",
@@ -10130,6 +10132,64 @@ fn sums_ratios_and_ages_read_only_what_they_may() {
         "of: attendance_present,",
         "of: minutes_given,",
         "ratio attendance_rate: of and over must be counts of individual (not sums)",
+    );
+    // G-PCW-41: a sum of a whole-number field, and a fill of a plain count against a count, over 0 read as at least 1.
+    let sum_of = "count places_offered: sum: minutes_between must name two visible timestamp fields of capacity, or of one visible int field, on a count without through";
+    refused_as(
+        "a sum of a field that is no number",
+        "sum: { of: slots }",
+        "sum: { of: note }",
+        sum_of,
+    );
+    refused_as(
+        "a sum of both a number and a time span",
+        "sum: { of: slots }",
+        "sum: { of: slots, minutes_between: [starts_at, ends_at] }",
+        sum_of,
+    );
+    refused_as("a sum of nothing", "sum: { of: slots }", "sum: {}", sum_of);
+    // A sum of an internal number would tell its reader what the field holds.
+    let e = tutoring_with_all(&[(
+        "packs/tutoring/blueprints/capacity.yaml",
+        "    status: { field: status, kind: string }\n",
+        "    status: { field: status, kind: string }\n  internal: [remaining]\n",
+    )])
+    .expect_err("a sum of an internal number: loaded");
+    assert!(
+        e.to_string()
+            .contains(&sum_of.replace("places_offered", "places_left")),
+        "a sum of an internal number: {e}"
+    );
+    let fill = "fill matching_status: of must be a plain count of individual, over and room counts of it, over_default at least 1";
+    refused_as(
+        "a fill of a sum",
+        "of: pairs_provided, over: places_offered",
+        "of: places_offered, over: places_offered",
+        fill,
+    );
+    refused_as(
+        "a fill over no count",
+        "over: places_offered, room",
+        "over: entered_on, room",
+        fill,
+    );
+    refused_as(
+        "a fill capped by no count",
+        "room: places_left,",
+        "room: entered_on,",
+        fill,
+    );
+    refused_as(
+        "a fill whose over may read 0",
+        "over_default: 1,",
+        "over_default: 0,",
+        fill,
+    );
+    refused_as(
+        "a fill with a level no language names",
+        "field.individual.matching_status.partly,",
+        "field.individual.matching_status.half,",
+        "field.individual.matching_status.half",
     );
     refused_as(
         "an age of a field that is no date",

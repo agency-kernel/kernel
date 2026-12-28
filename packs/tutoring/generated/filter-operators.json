@@ -799,7 +799,19 @@
       "eq",
       "range"
     ],
+    "places_offered": [
+      "eq",
+      "range"
+    ],
+    "places_left": [
+      "eq",
+      "range"
+    ],
     "attendance_rate": [
+      "eq",
+      "range"
+    ],
+    "matching_status": [
       "eq",
       "range"
     ],

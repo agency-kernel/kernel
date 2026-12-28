@@ -516,6 +516,10 @@ reason.form.too_many_followers: "Too many records already follow this one (at mo
 reason.record.constraint: "The change breaks a rule of the data"
 reason.record.duplicate: "This record already exists"
 reason.record.stale: "Someone else changed this record since you opened it; reload it and apply your change again"
+# k-offline-queue: a waiting write the phone could not send (runtime/src/offline.ts)
+reason.offline.queue_full: "The phone already keeps {max} changes waiting for the network; send them before writing more"
+reason.offline.expired: "This change waited more than {days} days without network and was not sent; enter it again"
+reason.offline.unsure: "This change may have been saved before the network was lost; check it before entering it again"
 reason.popup.blocking: "This message needs an answer before you go on"
 reason.popup.snooze_not_allowed: "This message cannot be put off again"
 reason.popup.no_acknowledge: "This message asks for no agreement"

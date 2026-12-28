@@ -516,6 +516,10 @@ reason.form.too_many_followers: "Trop de fiches suivent déjà celle-ci ({max} a
 reason.record.constraint: "Ce changement enfreint une règle des données"
 reason.record.duplicate: "Cet enregistrement existe déjà"
 reason.record.stale: "Quelqu'un d'autre a modifié cet enregistrement depuis que vous l'avez ouvert ; rechargez-le et refaites votre modification"
+# k-offline-queue: a waiting write the phone could not send (runtime/src/offline.ts)
+reason.offline.queue_full: "Le téléphone garde déjà {max} modifications en attente du réseau ; envoyez-les avant d'en écrire d'autres"
+reason.offline.expired: "Cette modification a attendu le réseau plus de {days} jours et n'a pas été envoyée ; saisissez-la à nouveau"
+reason.offline.unsure: "Cette modification a peut-être été enregistrée avant la perte du réseau ; vérifiez-la avant de la saisir à nouveau"
 reason.popup.blocking: "Ce message attend une réponse avant de continuer"
 reason.popup.snooze_not_allowed: "Ce message ne peut plus être reporté"
 reason.popup.no_acknowledge: "Ce message ne demande pas d'accord"

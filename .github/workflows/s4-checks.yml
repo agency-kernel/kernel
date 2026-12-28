@@ -137,6 +137,8 @@ jobs:
         run: node --import tsx --test test/unit/remember.test.ts
       - name: the apps' crash and call reports, each once, at most a few a page load (k-client-diagnostics)
         run: node --import tsx --test test/unit/diagnostics.test.ts
+      - name: a write of an offline form waits on the phone with its key, is sent once in order, never past its window (k-offline-queue)
+        run: node --import tsx --test --test-timeout=60000 test/unit/offline-queue.test.ts
       - name: asset names across two builds (GO5a)
         run: npm run -s compile && npm run -s check:assets
       - name: native code uses no DOM outside its declared browser-only files (native/web-only.json)

@@ -42,7 +42,11 @@ the Cedar filter), measured in slice work.
   (`/v1/matching/status`): its live outcomes against its places (a fixed number or a ledger field), `unassigned`,
   `partial` or `assigned` and how many are left. The lists are the caller's own, so a hidden pair is not counted;
   on a ledger side what is left is capped by the ledger's `remaining`, so the status agrees with what an accept
-  allows. At most `matching.candidates_max` parties per call.
+  allows. At most `matching.candidates_max` parties per call. The same grade on the person list (27 Dec,
+  G-PCW-41): `matching_status` is a read-model fill (`fills:` of a blueprint: one count against another, capped by
+  a third, 0, 1 or 2 with a label each), the pairs that hold a place against the active ledger's `slots`, capped
+  by its `remaining`, one place with no ledger. It sorts and filters like a count and reads under the reader's view
+  like the counts it is made of, so the list and the matching page agree for one reader.
 - The slot check (`holds.slot`, `/v1/matching/slot-check`): a party's agreed proposals whose slot overlaps the one
   asked (the pair does not carry the slot, its proposal does), kept while their linked outcome is live (a second
   typed list, `id in [...]`), so an ended pair frees its slot. The caller's own lists only.

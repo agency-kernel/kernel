@@ -612,7 +612,7 @@ pub struct CountCol {
     pub measure: Measure,
 }
 
-/// The value of a read-model count column. A ratio or an age has no related table of its own: its `table` is the
+/// The value of a read-model count column. A ratio, a fill or an age has no related table of its own: its `table` is the
 /// listed table itself and its `by` the id, never read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Measure {
@@ -621,6 +621,19 @@ pub enum Measure {
     SumMinutes {
         from: &'static str,
         to: &'static str,
+    },
+    /// The sum of a whole-number column `of` of the counted rows, 0 when there is none (G-PCW-41).
+    SumOf {
+        of: &'static str,
+    },
+    /// How far the count `of` fills the count `over`, what is left capped by the count `room` (G-PCW-41, the matching
+    /// module's grade): 2 when nothing is left, 0 when `of` is 0 and every place is, else 1; an `over` of 0 reads as
+    /// `over_default` (and no cap).
+    Fill {
+        of: &'static str,
+        over: &'static str,
+        room: Option<&'static str>,
+        over_default: u32,
     },
     /// `of` over `over` (two counts of the same table) as a whole percentage, null when `over` is 0.
     Ratio {
@@ -2524,10 +2537,21 @@ impl Catalog {
                                 }),
                             },
                             measure: match (&c.sum, &c.distinct) {
-                                (Some(sum), _) => Measure::SumMinutes {
-                                    from: intern(&sum.minutes_between[0]),
-                                    to: intern(&sum.minutes_between[1]),
+                                (Some(manifest::CountSum { of: Some(of), .. }), _) => {
+                                    Measure::SumOf { of: intern(of) }
+                                }
+                                (
+                                    Some(manifest::CountSum {
+                                        minutes_between: Some(m),
+                                        ..
+                                    }),
+                                    _,
+                                ) => Measure::SumMinutes {
+                                    from: intern(&m[0]),
+                                    to: intern(&m[1]),
                                 },
+                                // Neither (refused at load).
+                                (Some(_), _) => return None,
                                 (None, Some(d)) => Measure::Distinct {
                                     of: intern(&d.of),
                                     with: d.with.iter().map(|n| intern(n)).collect(),
@@ -2548,6 +2572,23 @@ impl Catalog {
                             measure: Measure::Ratio {
                                 of: intern(&c.of),
                                 over: intern(&c.over),
+                            },
+                        })
+                    }))
+                    .chain(b.read_model.fills.iter().filter_map(|c| {
+                        Some(CountCol {
+                            name: intern(&c.name),
+                            table: table_of(&b.entity)?,
+                            by: "id",
+                            on: None,
+                            where_in: vec![],
+                            from_today: None,
+                            through: None,
+                            measure: Measure::Fill {
+                                of: intern(&c.of),
+                                over: intern(&c.over),
+                                room: c.room.as_deref().map(intern),
+                                over_default: c.over_default,
                             },
                         })
                     }))
