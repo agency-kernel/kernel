@@ -45,12 +45,19 @@ A read of the whole schema (26 December) shows why this needs a decision and not
    A field that may be empty becomes null, a required text an empty text, a required json its declared empty value. The
    loader refuses `clear` on a required field that has no empty value or is part of a unique index: two erased people
    would collide. Such a row, or one that is nothing but the person (a message in a chat, an invitation, an id in the
-   old software), is `delete`d; when every way deletes, there is nothing to list under `stays`. A field a tenant added (ADR 038) is always cleared.
+   old software), is `delete`d; when every way deletes, there is nothing to list under `stays`. 
+   The record is the file of whoever's way takes all that the others take (the pupil, for a report); the loader refuses
+   a block where nobody does. Only with that person go the fields a tenant added (ADR 038) and the words typed into the
+   record's commands. A record that only names someone by id loses nothing, not even in the trail.
 3. **The kernel's own tables have one list in code**, `kernel::erase::TABLES`: every table of the kernel has a line
    that says what happens to it, or that it holds nobody, and why. A test refuses any table without a line: it does not
    filter by kind of column, because a plain text can be an email.
-   - Deleted: links to an account, contact points, devices, codes, preferences, saved views, popup marks, files.
-   - Emptied: parameters and addresses of messages, typed text and `changes` in the trail.
+   - Deleted: links to an account, contact points, devices, codes, preferences, popup marks, files, saved views. A view shared
+     with a role is the agency's list: it stays, and its author is an id without a name.
+   - Emptied: parameters and addresses of messages, typed text and `changes` in the trail. A message or a job still waiting is
+     closed first, with the reason `record.forgotten`, and a message whose fate is unknown is not asked about again. One
+     that a worker holds at that moment is waited for, and its record with it: a deleted record would leave no way to
+     find it.
    - Replays hold whole records, also under the staff member who sent the command. They are deleted for everyone when
      their window ends, and at an erase by the record as well as by the actor.
    - A bulk job holds many people. When it ends, in any final state, the typed values of its items are emptied for
@@ -66,6 +73,7 @@ A read of the whole schema (26 December) shows why this needs a decision and not
    a closed type. Typed text and the digests of files go from every entry about a record the erase emptied or deleted.
    So does the whole of `changes` (ADR 018), whatever the type of the field: an old birth date, gender or choice is the
    person's own, and "inputs of a closed type" above speaks of what a command was given, not of these values.
+   Of a record that is not the person's file and only loses some fields, the values of those fields go.
    The erase writes one entry of its own: who asked, when, for which record, and how many rows.
    `audit_log` is not emptied: the application cannot change it, by design. So it must hold no person of an agency. It
    holds settings, the emails of operators, and today also the email of an agency's first administrator, in the row of
@@ -138,6 +146,8 @@ due, a copied label left as it was, a kept field emptied early.
 
 - **Words others wrote** are emptied where the row is about the person. A name typed into a text about someone else, or
   into the title of a group session, cannot be found by a rule. The screen says so to staff before they confirm.
+- **A colleague's copy** of the name in the stored answer of a command, about a colleague's own record, goes when that
+  answer's window ends, as for everyone. An erase does not find it earlier.
 - **Contacts of a school or a partner** are text about an organisation, with no person behind them: a name, a job, an
   email, a phone. Someone who is a pupil or a volunteer and also such a contact is not found there by an erase. The
   screen names these places to staff before they confirm, and whoever edits the school or the partner removes them.

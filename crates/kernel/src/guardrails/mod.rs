@@ -11,6 +11,7 @@ pub fn kernel_static_sql() -> Vec<&'static str> {
         crate::app_role::APP_ROLE_PROPERTIES,
     ];
     v.extend(crate::assisted::static_sql());
+    v.extend(crate::erase::static_sql());
     v.extend(crate::messaging::static_sql());
     v.extend(crate::connections::static_sql());
     v.extend(crate::automations::static_sql());

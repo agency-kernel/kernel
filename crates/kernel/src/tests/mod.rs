@@ -15,6 +15,7 @@ mod config_groups;
 mod connection_gate;
 mod copies;
 mod diagnostics;
+mod erase;
 mod files;
 mod filter_cost;
 mod filters;

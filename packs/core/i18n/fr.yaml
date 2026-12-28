@@ -523,6 +523,7 @@ reason.form.field_hidden: "{field} n'est pas demandé ici : laissez-le vide ou i
 reason.form.field_required: "{field} est obligatoire ici"
 reason.form.field_read_only: "{field} ne peut pas être modifié ici"
 reason.form.too_many_followers: "Trop de fiches suivent déjà celle-ci ({max} au maximum)"
+reason.record.forgotten: "La fiche a été effacée"
 reason.record.constraint: "Ce changement enfreint une règle des données"
 reason.record.duplicate: "Cet enregistrement existe déjà"
 reason.record.stale: "Quelqu'un d'autre a modifié cet enregistrement depuis que vous l'avez ouvert ; rechargez-le et refaites votre modification"

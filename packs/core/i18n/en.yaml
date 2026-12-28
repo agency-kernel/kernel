@@ -523,6 +523,7 @@ reason.form.field_hidden: "{field} is not asked here: leave it empty or unchange
 reason.form.field_required: "{field} is required here"
 reason.form.field_read_only: "{field} cannot be changed here"
 reason.form.too_many_followers: "Too many records already follow this one (at most {max})"
+reason.record.forgotten: "The record was erased"
 reason.record.constraint: "The change breaks a rule of the data"
 reason.record.duplicate: "This record already exists"
 reason.record.stale: "Someone else changed this record since you opened it; reload it and apply your change again"

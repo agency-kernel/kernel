@@ -90,3 +90,265 @@ mutations:
     replace: "to.is_none_or(|e| entity(m, e).is_some())"
     run: cargo test -p manifest --lib an_erase_that_leaves_a_field_undecided_is_refused_at_load
     fails_with: "ERASE REFUSAL a pair holds: accepted"
+
+  - id: erase-door-others
+    rule: ADR 048
+    file: crates/kernel/src/erase.rs
+    search: 'AND ({held}){}'
+    replace: 'AND ({held} OR true){}'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase
+    fails_with: 'ERASE TOOK SOMEBODY ELSE''S'
+
+  - id: erase-door-every-page
+    rule: ADR 048
+    file: crates/kernel/src/erase.rs
+    search: 'next: next.or(next_part)'
+    replace: 'next: next_part'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase
+    fails_with: '"occurrences:title:gone'
+
+  - id: erase-door-copied-label
+    rule: ADR 048
+    file: crates/kernel/src/erase.rs
+    search: 'if t.label_dependents.is_empty() || emptied.is_empty()'
+    replace: 'if !t.label_dependents.is_empty() || emptied.is_empty()'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase
+    fails_with: '"label:.*:gone'
+
+  - id: erase-door-typed-inputs
+    rule: ADR 048
+    file: crates/kernel/src/erase.rs
+    search: 'WHERE e.key = ANY($4))'
+    replace: 'WHERE e.key = ANY($4) OR true)'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase
+    fails_with: '"trail:inputs:gone'
+
+  - id: erase-door-trail-changes
+    rule: ADR 048
+    file: crates/kernel/src/erase.rs
+    search: 'UPDATE trail SET changes = NULL, inputs'
+    replace: 'UPDATE trail SET changes = changes, inputs'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase
+    fails_with: '"trail:changes:gone'
+
+  - id: erase-door-trail-changes-fields
+    rule: ADR 048
+    file: crates/kernel/src/erase.rs
+    search: 'changes ?| $4::text[] RETURNING id'
+    replace: 'changes ?| $4::text[] AND false RETURNING id'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase
+    fails_with: '"trail_changes:[a-z_]+:gone'
+
+  - id: erase-door-files
+    rule: ADR 048
+    file: crates/kernel/src/erase.rs
+    search: '($4::text[] IS NULL OR field = ANY($4))'
+    replace: '($4::text[] IS NULL OR field = ANY($4) AND false)'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase
+    fails_with: '"files:bytes:gone'
+
+  - id: erase-door-other-files
+    rule: ADR 048
+    file: crates/kernel/src/erase.rs
+    search: '($4::text[] IS NULL OR field = ANY($4))'
+    replace: '($4::text[] IS NULL OR field = ANY($4) OR true)'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase
+    fails_with: '"files:sha256:gone'
+
+  - id: erase-door-replay-by-record
+    rule: ADR 048
+    file: crates/kernel/src/erase.rs
+    search: 'result->>''id'' = ANY($2::uuid[]::text[])'
+    replace: 'result->>''none'' = ANY($2::uuid[]::text[])'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase
+    fails_with: '"command_replays:replay_key:gone'
+
+  - id: erase-door-last-look
+    rule: ADR 048
+    file: crates/kernel/src/erase.rs
+    search: 'AND ({}) RETURNING id'
+    replace: 'AND ({} OR true) RETURNING id'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase
+    fails_with: 'THE LAST LOOK FOUND SOMETHING'
+
+  - id: erase-door-every-table
+    rule: ADR 048
+    file: crates/kernel/src/erase.rs
+    search: '("crm_runs", What::Nobody("a day"))'
+    replace: '("crm_people", What::Nobody("a day"))'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase
+    fails_with: 'ERASE: A TABLE OF THE KERNEL HAS NO LINE'
+
+  - id: erase-loader-whose-file
+    rule: ADR 048
+    file: crates/manifest/src/erase.rs
+    search: 'if !e.of.is_empty() && !e.of.iter()'
+    replace: 'if e.of.len() > 99 && !e.of.iter()'
+    run: cargo test -p manifest --lib an_erase_that_leaves_a_field_undecided_is_refused_at_load
+    fails_with: 'ERASE REFUSAL nobody''s file: accepted'
+
+  - id: erase-door-clear-left-out
+    rule: ADR 048
+    file: crates/kernel/src/erase.rs
+    search: 'let own = clear.iter().filter_map('
+    replace: 'let own = clear.iter().filter(|f| f.as_str() != "phone").filter_map('
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase
+    fails_with: '"individuals:phone:gone'
+
+  - id: erase-door-label-of-a-ref
+    rule: ADR 048
+    file: crates/kernel/src/erase.rs
+    search: 'labels.filter(|l| clear.contains(&l.of))'
+    replace: 'labels.filter(|l| l.of.is_empty())'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase
+    fails_with: '"individuals:establishment_label:gone'
+
+  - id: erase-door-closes-what-waits
+    rule: ADR 048
+    file: crates/kernel/src/erase.rs
+    search: 'THEN ''skipped'' ELSE state END'
+    replace: 'THEN state ELSE state END'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase
+    fails_with: 'ERASE LEFT A MESSAGE OR A JOB WAITING'
+
+  - id: erase-door-waits-for-a-worker
+    rule: ADR 048
+    file: crates/kernel/src/erase.rs
+    search: 'Ok(rows(s, sql, params).await? > 0)'
+    replace: 'Ok(rows(s, sql, params).await? > 9)'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase
+    fails_with: 'ERASE DID NOT WAIT FOR deliveries'
+
+  - id: erase-door-whose-file
+    rule: ADR 048
+    file: crates/kernel/src/erase.rs
+    search: 'if w.file {'
+    replace: 'if w.file || !w.file {'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase
+    fails_with: '"trail:'
+
+  - id: erase-door-shared-view
+    rule: ADR 048
+    file: crates/kernel/src/erase.rs
+    search: 'AND role IS NULL ORDER'
+    replace: 'AND (role IS NULL OR true) ORDER'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase
+    fails_with: '"saved_views:name:gone'
+
+  - id: erase-door-issuer
+    rule: ADR 048
+    file: crates/kernel/src/erase.rs
+    search: '({issuer} = {i} AND'
+    replace: '(({issuer} = {i} OR true) AND'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase
+    fails_with: 'TOOK SOMEBODY ELSE.S: colleague'
+
+  - id: erase-door-version
+    rule: ADR 048
+    file: crates/kernel/src/erase.rs
+    search: 'version = version + 1'
+    replace: 'version = version'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase
+    fails_with: 'KEEPS ITS VERSION'
+
+  - id: erase-door-agency
+    rule: ADR 048
+    file: crates/kernel/src/erase.rs
+    search: 'DELETE FROM {} WHERE tenant_id = {} AND id'
+    replace: 'DELETE FROM {} WHERE id <> {} AND id'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase
+    fails_with: 'ERASE: A STATEMENT WITHOUT ITS AGENCY'
+
+  - id: erase-door-way-there-first
+    rule: ADR 048
+    file: crates/kernel/src/erase.rs
+    search: 'first.chain(then)'
+    replace: 'then.chain(first)'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase
+    fails_with: 'ERASE: NOTHING FOUND THROUGH ANOTHER COMES FIRST'
+
+  - id: erase-door-by-person-leaves-a-workers
+    rule: ADR 048
+    file: crates/kernel/src/erase.rs
+    search: 'AND state NOT IN (''sending'', ''checking'') AND id IN'
+    replace: 'AND id IN'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase
+    fails_with: 'ERASE TOOK A MESSAGE TO THE PERSON FROM A WORKER'
+
+  - id: erase-door-asks-the-row-it-changes
+    rule: ADR 048
+    file: crates/kernel/src/erase.rs
+    search: 'AND state NOT IN (''sending'', ''checking'') AND id IN (SELECT id FROM deliveries \'
+    replace: 'AND id IN (SELECT id FROM deliveries WHERE state NOT IN (''sending'', ''checking'') INTERSECT SELECT id FROM deliveries \'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase
+    fails_with: 'ERASE EMPTIED A MESSAGE A WORKER HAD JUST TAKEN'
+
+  - id: erase-door-waits-while-one-is-asked-about
+    rule: ADR 048
+    file: crates/kernel/src/erase.rs
+    search: 'OR reached_id = ANY($2)) AND state IN (''sending'', ''checking'') LIMIT 1'
+    replace: 'OR reached_id = ANY($2)) AND state IN (''sending'') LIMIT 1'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase
+    fails_with: 'ERASE DID NOT WAIT FOR A MESSAGE TO THE PERSON: checking'
+
+  - id: erase-door-by-record-leaves-a-workers
+    rule: ADR 048
+    file: crates/kernel/src/erase.rs
+    search: 'record_id = ANY($2) AND state NOT IN (''sending'', ''checking'') AND'
+    replace: 'record_id = ANY($2) AND'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase
+    fails_with: 'ERASE TOOK FROM A WORKER deliveries'
+
+  - id: erase-door-leaves-a-job-at-work
+    rule: ADR 048
+    file: crates/kernel/src/erase.rs
+    search: 'record_id = ANY($2) AND state <> ''running'' \'
+    replace: 'record_id = ANY($2) \'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase
+    fails_with: 'ERASE TOOK FROM A WORKER jobs'
+
+  - id: erase-door-changes-of-this-entity
+    rule: ADR 048
+    file: crates/kernel/src/erase.rs
+    search: 'WHERE tenant_id = $1 AND entity = $2 AND record_id = ANY($3) AND changes ?|'
+    replace: 'WHERE tenant_id = $1 AND $2::text IS NOT NULL AND record_id = ANY($3) AND changes ?|'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase
+    fails_with: '"trail_of_another:'
+
+  - id: erase-door-lint-reads-each
+    rule: ADR 048
+    file: crates/kernel/src/erase.rs
+    search: |2
+              TENANT_FIELDS,
+              REPLAYS,
+    replace: |2
+              TENANT_FIELDS,
+    run: cargo test -p kernel --lib --all-features tests::erase
+    fails_with: 'ERASE: THE LINT DOES NOT READ REPLAYS'

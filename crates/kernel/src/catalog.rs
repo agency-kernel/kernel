@@ -479,6 +479,8 @@ pub struct Table {
     pub tree: Option<Tree>,
     /// The `file` fields and what each takes (ADR 031): written by the files port only (kernel `files`).
     pub files: BTreeMap<&'static str, manifest::FileDecl>,
+    /// Each way a record belongs to a person and what goes when they are erased (ADR 048, kernel `erase`).
+    pub erase: Vec<crate::erase::Way>,
 }
 
 /// Records that are the nodes of a closure: `parent` names the parent node, fixed once created.
@@ -955,6 +957,7 @@ fn internal(
         related: vec![],
         tree: None,
         files: BTreeMap::new(),
+        erase: vec![],
     }
 }
 
@@ -1502,6 +1505,13 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                     unique: false,
                     partial: None,
                 },
+                // What an erase finds by the record it empties.
+                Index {
+                    name: "deliveries_record",
+                    columns: vec!["tenant_id", "record_id"],
+                    unique: false,
+                    partial: None,
+                },
                 Index {
                     name: "deliveries_sent_to",
                     columns: vec!["tenant_id", "reached_id", "channel", "sent_at"],
@@ -1649,6 +1659,13 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 Index {
                     name: "jobs_due",
                     columns: vec!["tenant_id", "state", "next_at"],
+                    unique: false,
+                    partial: None,
+                },
+                // What an erase finds by the record it empties.
+                Index {
+                    name: "jobs_record",
+                    columns: vec!["tenant_id", "record_id"],
                     unique: false,
                     partial: None,
                 },
@@ -2540,6 +2557,7 @@ impl Catalog {
                         })
                     })
                     .collect(),
+                erase: crate::erase::ways(b, &|e| table_of(e)),
                 label_dependents: vec![],
                 rule_dependents: vec![],
                 counts: b

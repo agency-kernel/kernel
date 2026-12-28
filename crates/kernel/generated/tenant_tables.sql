@@ -538,6 +538,7 @@ CREATE TABLE IF NOT EXISTS deliveries (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS deliveries_once ON deliveries (tenant_id, flow, step, recipient_id, channel, record_id, occurrence_key);
 CREATE INDEX IF NOT EXISTS deliveries_due ON deliveries (tenant_id, state, next_at);
+CREATE INDEX IF NOT EXISTS deliveries_record ON deliveries (tenant_id, record_id);
 CREATE INDEX IF NOT EXISTS deliveries_sent_to ON deliveries (tenant_id, reached_id, channel, sent_at);
 CREATE INDEX IF NOT EXISTS deliveries_log ON deliveries (tenant_id, channel, created_at, id);
 CREATE INDEX IF NOT EXISTS deliveries_sent_on ON deliveries (tenant_id, channel, sent_at);
@@ -605,6 +606,7 @@ CREATE TABLE IF NOT EXISTS jobs (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS jobs_once ON jobs (tenant_id, job_key);
 CREATE INDEX IF NOT EXISTS jobs_due ON jobs (tenant_id, state, next_at);
+CREATE INDEX IF NOT EXISTS jobs_record ON jobs (tenant_id, record_id);
 SELECT kernel_protect('jobs');
 
 CREATE TABLE IF NOT EXISTS command_replays (
@@ -2187,6 +2189,7 @@ BEGIN
   END IF;
   EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS deliveries_once ON %I.deliveries (tenant_id, flow, step, recipient_id, channel, record_id, occurrence_key)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS deliveries_due ON %I.deliveries (tenant_id, state, next_at)', s);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS deliveries_record ON %I.deliveries (tenant_id, record_id)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS deliveries_sent_to ON %I.deliveries (tenant_id, reached_id, channel, sent_at)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS deliveries_log ON %I.deliveries (tenant_id, channel, created_at, id)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS deliveries_sent_on ON %I.deliveries (tenant_id, channel, sent_at)', s);
@@ -2216,6 +2219,7 @@ BEGIN
   END IF;
   EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS jobs_once ON %I.jobs (tenant_id, job_key)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS jobs_due ON %I.jobs (tenant_id, state, next_at)', s);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS jobs_record ON %I.jobs (tenant_id, record_id)', s);
   IF to_regclass(format('%I.command_replays', s)) IS NULL THEN
     EXECUTE format('CREATE TABLE %I.command_replays (LIKE public.command_replays INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
     EXECUTE format('ALTER TABLE %I.command_replays ADD PRIMARY KEY (tenant_id, id)', s);
