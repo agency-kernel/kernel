@@ -3698,3 +3698,21 @@ mutations:
     replace: ";"
     run: cargo test -p manifest --test usage a_blueprint_uses
     fails_with: "a field a cascade assigns"
+
+  - id: guest-contacts-sensitive
+    rule: guest-contacts-1
+    file: packs/tutoring/blueprints/event_guest.yaml
+    search: "  sensitive: [phone, email, guardian_name]\n"
+    replace: "  sensitive: [phone, email]\n"
+    run: cargo test -p kernel --all-features --lib filter_catalogue::tests::the_contacts_of_a_guest_are_no_filter
+    fails_with: "A GUEST'S CONTACT"
+
+  # The migration that takes the closed mark off remote sessions leaves those held in person as they are.
+  - id: remote-closed-migration-mode
+    rule: guest-contacts-2
+    file: crates/kernel/migrations/0142_remote_sessions_closed.sql
+    search: "WHERE tenant_id = $1 AND delivery_mode = ''remote'' AND phase = ''closed''"
+    replace: "WHERE tenant_id = $1 AND phase = ''closed''"
+    run: cargo test -p server --all-features --test reports remote_sessions_closed_before_show_their_outcome_again
+    fails_with: "STILL CLOSED in public"
+    needs: [db]
