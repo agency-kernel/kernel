@@ -88,6 +88,36 @@ test('fixture settings-explain: each setting it holds is one the server has, wit
   expect(diff).toEqual([]);
 });
 
+const PLATFORM: [string, string][] = [
+  ['platform-tenants', '/v1/platform/tenants'],
+  ['platform-operators', '/v1/platform/operators'],
+  ['platform-connections', '/v1/platform/connections'],
+  ['platform-operator-requests', '/v1/platform/operator-requests'],
+  ['platform-audit', '/v1/platform/audit'],
+  ['platform-values', '/v1/platform/values'],
+  ['platform-overview', '/v1/platform/overview'],
+  ['platform-packs', '/v1/platform/packs'],
+  ['platform-support', '/v1/platform/support'],
+];
+test("the platform's fixtures have the shape of what the server answers its admin", async ({ request }) => {
+  const all = JSON.parse(readFileSync(new URL('../../../out/console-seeded.json', import.meta.url), 'utf8'));
+  const headers = { authorization: `Bearer ${all.operators.tokens.platform_admin}` };
+  // a spare agency, added and suspended: the audit log then holds what those write (`from` and `to` as objects)
+  const made = await request.post('/v1/platform/tenants', { headers, data: { name: `Spare ${Date.now()}`, environment: 'staging', admin_email: 'spare@example.test', reason: 'fixture check' } });
+  expect(made.status()).toBe(201);
+  const { tenant } = (await made.json()) as { tenant: { id: string } };
+  const closed = await request.put(`/v1/platform/tenants/${tenant.id}/status`, { headers, data: { suspended: true, reason: 'fixture check' } });
+  expect(closed.status()).toBe(200);
+  const diff: Record<string, string[]> = {};
+  for (const [f, path] of PLATFORM) {
+    const res = await request.get(path, { headers });
+    expect(res.status(), path).toBe(200);
+    const d = differ(shape(fixture(f)), shape(await res.json()));
+    if (d.length) diff[f] = d;
+  }
+  expect(diff).toEqual({});
+});
+
 test('fixtures settings-connections and settings-secrets have the shape of the served lists', async ({ request }) => {
   for (const [f, path] of [['settings-connections', '/v1/settings/connections'], ['settings-secrets', '/v1/settings/secrets']])
     expect(differ(shape(fixture(f)), shape(await answer(request, path))), f).toEqual([]);
