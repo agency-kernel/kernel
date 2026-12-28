@@ -51,6 +51,12 @@ automations:
   not once per session it cancelled; `follow` for a record that moved with the one it follows, ADR 046) and `now` (the tenant's clock). It is evaluated when the job runs, on the record as it is then. A
   result that is not a boolean, an unknown field or an interpreter panic dead-letters the job with
   `automation.condition_error`; it is never a silent false.
+- **Too often** (`repeated: { by, at, except?, count, days }`, optional): the run goes on once the records with the same
+  `by` reference whose `at` is within the last `days` are `count` or more, its own among them. They are counted as the
+  kernel, so one archived since still counts; `except: { field, key }` leaves out those whose field (or stored label)
+  holds a value of a `text_list` key. Once a run has acted for a `by`, none does again for it within `days`
+  (`automation.count_not_reached`), whatever order the records were committed in; a shadow run acted for nobody.
+  `count` and `days` name `int` keys, so each agency chooses; at a count of 0 it never runs.
 - **Actions**: `command: { name, inputs }` (a blueprint command whose `by` includes `flow`, with the inputs it
   declares: required ones given, each value of its type and options) and `notify: {...}` (a message
   step, same shape and checks as a blueprint timer's `notify`, and `recipients` for several people (`staff` takes its roles from the step, `roles`, or from an agency setting, `roles_key`)

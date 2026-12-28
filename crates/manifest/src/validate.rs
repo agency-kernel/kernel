@@ -1207,6 +1207,9 @@ fn automations(
             }
         }
         hidden_run(m, b, a).map_err(|e| err(f, format!("{what}: {e}")))?;
+        if let Some(r) = &a.repeated {
+            repeated(m, b, r).map_err(|e| err(f, format!("{what}: repeated: {e}")))?;
+        }
         if a.actions.is_empty() {
             return Err(err(f, format!("{what}: no action")));
         }
@@ -1240,6 +1243,37 @@ fn automations(
                     notify_step(m, b, &format!("{}/{}", a.flow(), a.step(&n.id)), n, true)?;
                 }
             }
+        }
+    }
+    Ok(())
+}
+
+/// What an automation counts: declared fields of their types, none internal (a message would tell what they hold), and
+/// two keys that give whole numbers.
+fn repeated(m: &Manifest, b: &Blueprint, r: &crate::model::Repeated) -> Result<(), String> {
+    let internal = internal_of(b);
+    let field = |name: &str, ty: FieldType| match b.field(name) {
+        Some(x) if x.ty == ty && !internal.iter().any(|x| x == name) => Ok(()),
+        _ => Err(format!("{name} is no visible {ty:?} field")),
+    };
+    field(&r.by, FieldType::Uuid)?;
+    field(&r.at, FieldType::Timestamp)?;
+    if let Some(x) = &r.except {
+        let copied = b.read_model.labels.iter().any(|l| l.name == x.field);
+        if !copied {
+            field(&x.field, FieldType::Text)?;
+        }
+        if internal.contains(&x.field) {
+            return Err(format!("{} is internal", x.field));
+        }
+        if !m.key(&x.key).is_some_and(|d| d.ty == KeyType::TextList) {
+            return Err(format!("{} is no text_list key", x.key));
+        }
+    }
+    for (key, least) in [(&r.count, 0), (&r.days, 1)] {
+        let fits = |d: &KeyDecl| d.ty == KeyType::Int && d.min.is_some_and(|x| x >= least);
+        if !m.key(key).is_some_and(fits) {
+            return Err(format!("{key} is no int key with a min of {least} or more"));
         }
     }
     Ok(())
@@ -3209,10 +3243,21 @@ fn handed_over(b: &Blueprint, relation: &str) -> bool {
         .any(|c| c.relation == relation && c.run_as.is_some())
 }
 
-/// Does a mark read `relation`?
+/// Do marks read `relation`, and nothing else? What a guard, a lock or a record rule reads must be there.
 fn marked(b: &Blueprint, relation: &str) -> bool {
-    (b.marks.iter().flat_map(|k| &k.rules))
-        .any(|r| crate::cel::selected(&r.when, "related").contains(relation))
+    let reads = |x: &str| crate::cel::selected(x, "related").contains(relation);
+    let rules = b.rules.iter();
+    let ruled = rules.flat_map(|r| std::iter::once(&r.require).chain(&r.when));
+    let mut by_marks = false;
+    for (place, x) in crate::visible::other_expressions(b) {
+        if reads(x) {
+            if !place.starts_with("mark ") {
+                return false;
+            }
+            by_marks = true;
+        }
+    }
+    by_marks && !ruled.into_iter().any(|x| reads(x))
 }
 
 /// A declaration that reaches a module's entity is gated by that module: it belongs to an entity the same module
@@ -3635,7 +3680,7 @@ fn hidden_derived(m: &Manifest, b: &Blueprint) -> Result<(), String> {
         }
     }
     for r in b.marks.iter().flat_map(|k| &k.rules) {
-        if let Some(f) = reads(&r.when) {
+        if let Some(f) = r.expressions().find_map(&reads) {
             return Err(format!("mark {} reads internal field {f}", r.value));
         }
     }

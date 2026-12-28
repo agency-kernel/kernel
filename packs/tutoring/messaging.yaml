@@ -96,6 +96,36 @@ templates:
     variables: { pupil_name: text, tutor_name: text, starts_at: time, ends_at: time }
     variants:
       - { id: default, text: message.occurrence.scheduled }
+  - key: message.occurrence.pupil_missing
+    label: message_name.occurrence.pupil_missing
+    variables: { pupil_name: text, starts_at: time }
+    variants:
+      - { id: default, text: message.occurrence.pupil_missing }
+  - key: message.occurrence.join_now
+    label: message_name.occurrence.join_now
+    variables: { pupil_name: text, starts_at: time }
+    variants:
+      - { id: default, text: message.occurrence.join_now }
+  - key: message.occurrence.pupil_missing_staff
+    label: message_name.occurrence.pupil_missing_staff
+    variables: { pupil_name: text, tutor_name: text, starts_at: time }
+    variants:
+      - { id: default, text: message.occurrence.pupil_missing_staff }
+  - key: message.occurrence.provider_missing_staff
+    label: message_name.occurrence.provider_missing_staff
+    variables: { pupil_name: text, tutor_name: text, starts_at: time }
+    variants:
+      - { id: default, text: message.occurrence.provider_missing_staff }
+  - key: message.occurrence.cancelled_often
+    label: message_name.occurrence.cancelled_often
+    variables: { pupil_name: text }
+    variants:
+      - { id: default, text: message.occurrence.cancelled_often }
+  - key: message.occurrence.cancelled_often_staff
+    label: message_name.occurrence.cancelled_often_staff
+    variables: { pupil_name: text, tutor_name: text }
+    variants:
+      - { id: default, text: message.occurrence.cancelled_often_staff }
   - key: message.occurrence.missed_beneficiary
     label: message_name.occurrence.missed_beneficiary
     variables: { pupil_name: text, starts_at: time, help_link: text }

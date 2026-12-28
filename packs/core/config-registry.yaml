@@ -12,6 +12,53 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [mod-occurrences]
     label: config.occurrence.late_alert_minutes
+  # The same for a pupil, and who the agency wants to be told is missing.
+  - key: occurrence.pupil_late_minutes
+    owner: mod-occurrences
+    type: int
+    unit: minutes
+    default: 5
+    min: 0
+    max: 120
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.occurrence.pupil_late_minutes
+  - key: occurrence.missing_alerts
+    owner: mod-occurrences
+    type: text_list
+    default: [pupil, provider]
+    allowed: [pupil, provider]
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.occurrence.missing_alerts
+  # A pair that cancels too often (`repeated` of the pack's automations): how many, over how many days. 0 never tells.
+  - key: occurrence.cancel_alert_count
+    owner: kernel
+    type: int
+    default: 3
+    min: 0
+    max: 50
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.occurrence.cancel_alert_count
+  - key: occurrence.cancel_alert_days
+    owner: kernel
+    type: int
+    unit: days
+    default: 30
+    min: 1
+    max: 366
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.occurrence.cancel_alert_days
+  # The codes of the agency's own cancellation reasons that say nothing of the pair, a closed site first.
+  - key: occurrence.cancel_alert_ignores
+    owner: kernel
+    type: text_list
+    default: [site_closed]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.occurrence.cancel_alert_ignores
   # Derived instants (blueprint `instants`): the join window before the start, the overrun grace after the end.
   - key: occurrence.join_window_minutes
     owner: mod-occurrences

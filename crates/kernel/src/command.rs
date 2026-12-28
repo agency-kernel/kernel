@@ -1007,6 +1007,7 @@ mod tests {
             set_fields(t, &c, &env(start)).unwrap(),
             Record::from([
                 ("overridden".into(), Value::Bool(true)),
+                ("cancel_counted_at".into(), Value::Time(start)),
                 ("cancel_reason_id".into(), Value::Null),
                 ("cancel_explained".into(), Value::Null),
             ])

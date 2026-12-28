@@ -104,6 +104,12 @@ fields:
   - { name: phase, type: text, nullable: true, label: field.occurrence.phase, rules: { options: [to_launch, closed] } }
   # `withheld` while nobody can say it took place (`report.withheld_in`): its report is out of sight, its answers kept.
   - { name: report_state, type: text, nullable: true, label: field.occurrence.report_state, rules: { options: [withheld] } }
+  # Who has not joined a remote tutorial under way (`marks` below): the banner of whoever is there, and what the alerts
+  # start from. Empty again as soon as they join.
+  - { name: provider_alert, type: text, nullable: true, label: field.occurrence.provider_alert, rules: { options: [missing] } }
+  - { name: pupil_alert, type: text, nullable: true, label: field.occurrence.pupil_alert, rules: { options: [missing] } }
+  # When it was cancelled: what "cancelled too often" counts by. Empty when the closed reason `site_closed` was given.
+  - { name: cancel_counted_at, type: timestamp, nullable: true, label: field.occurrence.cancel_counted_at }
 read_model:
   labels:
     - { name: theme_label, of: theme_id, label: field.occurrence.theme_label }
@@ -257,7 +263,7 @@ variants:
         - { from: in_progress, to: missed, by: [timer] }
       derived:
         applies_in: [planned, in_progress]
-        at: [opens_at, starts_at, ends_at]
+        at: [opens_at, starts_at, provider_due_at, pupil_due_at, ends_at]
         rules:
           - state: done
             when: "now >= ends_at && participations.exists(p, p.role == 'provider' && p.joined) && participations.exists(p, p.role == 'beneficiary' && p.joined)"
@@ -369,6 +375,9 @@ variants:
 instants:
   - { name: opens_at, field: starts_at, before: true, offset_key: occurrence.join_window_minutes }
   - { name: closes_at, field: ends_at, offset_key: occurrence.overrun_grace_minutes }
+  # From when someone who has not joined a remote tutorial is missing.
+  - { name: provider_due_at, field: starts_at, offset_key: occurrence.late_alert_minutes }
+  - { name: pupil_due_at, field: starts_at, offset_key: occurrence.pupil_late_minutes }
   # Until when the provider of a remote tutorial may justify an absence (guards read it as `instants.justify_until`).
   - { name: justify_until, field: ends_at, offset_key: occurrence.justify_window_minutes }
 # Where a session stands within its state (`stage` above, which says in which states it counts), written with every
@@ -379,6 +388,21 @@ marks:
     rules:
       - { value: to_launch, when: "(kind == 'tutorial' || kind == 'meeting') && delivery_mode == 'remote' && status == 'in_progress' && now < starts_at" }
       - { value: closed, when: "related.sections.exists(s, s.status != 'deleted') ? related.sections.all(s, s.status == 'deleted' || s.status == 'validated') : related.reports.exists(r, r.signed_at != null)" }
+  # Two marks, one per person: one who joins, or is missing later than the other, says nothing of the other again.
+  # Whoever has an attendance recorded is accounted for. Someone already missing stays so when the agency makes its
+  # delay longer during the session, or they would be told of twice.
+  - field: provider_alert
+    listed: { key: occurrence.missing_alerts, value: provider }
+    rules:
+      - value: missing
+        when: "kind == 'tutorial' && delivery_mode == 'remote' && status == 'in_progress' && now >= provider_due_at && !participations.exists(p, p.role == 'provider' && (p.joined || p.attendance != null))"
+        stays: "kind == 'tutorial' && delivery_mode == 'remote' && status == 'in_progress' && now >= starts_at && !participations.exists(p, p.role == 'provider' && (p.joined || p.attendance != null))"
+  - field: pupil_alert
+    listed: { key: occurrence.missing_alerts, value: pupil }
+    rules:
+      - value: missing
+        when: "kind == 'tutorial' && delivery_mode == 'remote' && status == 'in_progress' && now >= pupil_due_at && !participations.exists(p, p.role == 'beneficiary' && (p.joined || p.attendance != null))"
+        stays: "kind == 'tutorial' && delivery_mode == 'remote' && status == 'in_progress' && now >= starts_at && !participations.exists(p, p.role == 'beneficiary' && (p.joined || p.attendance != null))"
 # Records derived rules and guards may read as `related.<name>`.
 relations:
   attendance: { entity: participation, on: id, to: occurrence_id, many: true }
@@ -555,6 +579,10 @@ commands:
     set:
       overridden: "true"
       cancel_reason_id: inputs.reason_id
+      # A day the site closes says nothing of how the two get on. The agency's own such reasons are a setting
+      # (`occurrence.cancel_alert_ignores`), read when they are counted. Nor does a commitment that got shorter: the
+      # planner gives such a date back to its series before it cancels it, and a session a person cancels keeps it.
+      cancel_counted_at: "inputs.reason == 'site_closed' || (record.series_id != null && record.original_start == null) ? null : now"
       cancel_explained: "inputs.reason_id == null ? null : inputs.detail != null"
   # Puts a finished or cancelled session away: from then on only coordinators read it and nobody changes it, its report or
   # its attendance (`hide-archived`, `archived-read-only`, the locks of those records). So only they archive: the kernel
@@ -704,6 +732,7 @@ timers:
   - id: provider_late
     field: starts_at
     offset_key: occurrence.late_alert_minutes
+    listed: { key: occurrence.missing_alerts, value: provider }
     when: "kind != 'joint' && status in ['planned', 'in_progress'] && !participations.exists(p, p.role == 'provider' && p.joined && p.joined_at <= deadline)"
     # Each entry is one flow step (`provider_late.<id>`): sent once per (recipient, channel, occurrence, instant).
     # `payload` maps the template's typed variables to fields (checked against messaging.yaml at load).

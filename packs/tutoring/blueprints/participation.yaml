@@ -128,6 +128,8 @@ relations:
 # derived again when one changes (a remote session's state is settled by who joined, and stays).
 cascades:
   - { relation: occurrence, rederive: true, on_set: [attendance, status] }
+  # Someone who joins is not missing any more (`marks` of occurrence); the outcome waits for its own instants.
+  - { relation: occurrence, rederive: true, marks_only: true, on_set: [joined_at] }
   # Taking someone off a session, or putting them back, reopens the sections handed in on it, then marks their score
   # rows so a hand-in does not wait for them. In this order: a score row is frozen while its section is not a draft, so
   # a section validated meanwhile refuses the change.

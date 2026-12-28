@@ -58,8 +58,8 @@ mutations:
   - id: kmsg-missed-tutor-only
     rule: kmsg-missed-1
     file: packs/tutoring/automations.yaml
-    search: "          recipients: [{ field: provider_id }]\n"
-    replace: "          recipients: [{ field: provider_id }, { guardians_of: beneficiary_id }]\n"
+    search: "          recipients: [{ field: provider_id }]\n          channel: in_app\n          template: message.occurrence.missed_provider\n"
+    replace: "          recipients: [{ field: provider_id }, { guardians_of: beneficiary_id }]\n          channel: in_app\n          template: message.occurrence.missed_provider\n"
     run: cargo test -p kernel --all-features --lib tests::session_messages::each_kind_of_absence_tells_exactly_its_people
     fails_with: "who is told of provider_absent"
     needs: [db]

@@ -679,15 +679,26 @@ pub struct Derived {
 pub struct Mark {
     /// A nullable text field with options.
     pub field: String,
+    /// Only while this `text_list` key lists this value: else it is empty.
+    pub listed: Option<Listed>,
     pub rules: Vec<MarkRule>,
 }
 
-/// See [`Mark`]: `when` is CEL over what a derived rule reads.
+/// See [`Mark`]: `when` and `stays` are CEL over what a derived rule reads.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MarkRule {
     pub value: String,
     pub when: String,
+    /// A mark that has this value keeps it while this holds, whatever `when` says by then: a setting changed meanwhile
+    /// does not take back what people were told.
+    pub stays: Option<String>,
+}
+
+impl MarkRule {
+    pub fn expressions(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.when.as_str()).chain(self.stays.as_deref())
+    }
 }
 
 /// Who gets the message when the recipient has no usable contact point (GM8).

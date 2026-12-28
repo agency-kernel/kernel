@@ -323,6 +323,8 @@ pub struct TimerDecl {
     pub field: String,
     /// Declared config key giving minutes after `field`.
     pub offset_key: Option<String>,
+    /// Only while this `text_list` key lists this value.
+    pub listed: Option<Listed>,
     pub when: String,
     pub notify: Vec<Notify>,
 }

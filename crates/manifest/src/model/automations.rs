@@ -197,6 +197,9 @@ pub struct AutomationDecl {
     /// the write) and `now`; absent = always.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub when: Option<String>,
+    /// Only when there are too many like it over a period, and that was not told yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repeated: Option<Repeated>,
     #[serde(with = "serde_yaml_ng::with::singleton_map_recursive")]
     pub actions: Vec<Action>,
     /// `shadow`: runs evaluate and record what they would do, and write and send nothing (ADR 008, GC3). Part of
@@ -210,6 +213,35 @@ pub struct AutomationDecl {
     /// selects, however many (`automations.fanout_max` cuts others).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub always_runs: bool,
+}
+
+/// "Too often": the run goes on once the records that share something with its own, over the last `days`, are `count` or
+/// more, and no run of this automation has acted for them within those days. A pair that goes on so is told of again a
+/// period later, not at each one.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Repeated {
+    /// The reference they share. A record without it is never counted.
+    pub by: String,
+    /// The timestamp they are placed in time by. A record without it is not counted.
+    pub at: String,
+    /// The records left out: those whose field holds a value the agency lists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub except: Option<LeftOut>,
+    /// An `int` key with a `min` of 0 or more: how many. At 0 the automation never runs.
+    pub count: String,
+    /// An `int` key with a `min` of 1 or more: over how many days.
+    pub days: String,
+}
+
+/// See [`Repeated::except`].
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct LeftOut {
+    /// A text field, or a stored label.
+    pub field: String,
+    /// A `text_list` key.
+    pub key: String,
 }
 
 /// How a version runs.

@@ -337,6 +337,7 @@ mod derived {
     /// Declared defaults: join window 10 minutes, overrun grace 15 minutes.
     const WINDOW: i64 = 10;
     const GRACE: i64 = 15;
+    const LATE: i64 = 5;
 
     #[tokio::test]
     async fn a_field_event_is_done_by_the_clock_after_the_grace() {
@@ -473,7 +474,13 @@ mod derived {
         assert_eq!(w.derive_at(on_site).await, [start, closes]);
         assert_eq!(
             w.derive_at(remote).await,
-            [start - TimeDelta::minutes(WINDOW), start, end]
+            [
+                start - TimeDelta::minutes(WINDOW),
+                start,
+                start + TimeDelta::minutes(LATE),
+                end
+            ],
+            "a remote one is looked at again when whoever has not joined is late"
         );
         w.attended(on_site, a, start + TimeDelta::minutes(5)).await;
         w.attended(remote, b, start + TimeDelta::minutes(5)).await;

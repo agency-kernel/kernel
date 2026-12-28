@@ -12,7 +12,7 @@ use kernel_api::{
     Cause, ConfigKey, Dir, ListQuery, NoTimers, Op, PortError, PortResult, Reason, Record,
     RecordId, RequestCtx, TenantId, TimerHandler, TimerJob, Value, settings,
 };
-use manifest::{Action, AutomationDecl, RunMode, Trigger};
+use manifest::{Action, AutomationDecl, Repeated, RunMode, Trigger};
 use uuid::Uuid;
 
 use super::{
@@ -22,7 +22,7 @@ use crate::access::Residual;
 use crate::catalog::Table;
 use crate::db::{self, Param};
 use crate::lease::{ClaimSpec, Release, Stop, backoff};
-use crate::query::{self, Binder};
+use crate::query::{self, Binder, Built};
 use crate::{Kernel, KernelError, Session};
 
 const BATCH: ConfigKey = ConfigKey("automations.batch");
@@ -375,6 +375,130 @@ impl Kernel {
     }
 }
 
+/// One at a time per tenant, automation and what its records share, so two runs never both find nothing told yet.
+pub(crate) const REPEATED_LOCK: &str = "SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text || '/repeated/' \
+     || $2 || '/' || $3::uuid::text, 0))";
+
+impl Kernel {
+    /// Is it "too often", and not told yet (`repeated`)? Counted as the kernel, whoever may read the records: one put
+    /// away since still happened. A run of this automation that acted for the same `by` in the period has told it.
+    async fn reaches(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        rec: &Record,
+        job: &ClaimedJob,
+        r: &Repeated,
+    ) -> Result<bool, KernelError> {
+        let mut limits = vec![];
+        for key in [&r.count, &r.days] {
+            let v = self.setting_in_str(&s.tx, ctx.tenant, key).await?;
+            let bad = || KernelError::Config(format!("{key} is not an int"));
+            limits.push(v.as_i64().ok_or_else(bad)?);
+        }
+        let [count, days] = limits[..] else {
+            return Ok(false);
+        };
+        let (Some(Value::Time(at)), Some(by @ Value::Uuid(shared))) =
+            (rec.get(&r.at), rec.get(&r.by))
+        else {
+            return Ok(false);
+        };
+        if count == 0 {
+            return Ok(false);
+        }
+        s.tx.query(&Built {
+            sql: REPEATED_LOCK.to_string(),
+            params: vec![
+                Param::Uuid(ctx.tenant.0),
+                Param::Text(job.flow.clone()),
+                Param::Uuid(*shared),
+            ],
+        })
+        .await?;
+        let period = chrono::TimeDelta::days(days);
+        let now = self.clock.now(ctx.tenant);
+        if !s
+            .tx
+            .query(&told(
+                t,
+                ctx.tenant,
+                &job.flow,
+                &r.by,
+                *shared,
+                now - period,
+            ))
+            .await?
+            .is_empty()
+        {
+            return Ok(false);
+        }
+        let mut left_out = vec![];
+        if let Some(x) = &r.except {
+            let v = self.setting_in_str(&s.tx, ctx.tenant, &x.key).await?;
+            let listed = v.as_array().into_iter().flatten();
+            left_out.extend(listed.filter_map(|v| v.as_str().map(str::to_string)));
+        }
+        let counts = |row: &Record| match r.except.as_ref().and_then(|x| row.get(&x.field)) {
+            Some(Value::Text(v)) => !left_out.contains(v),
+            _ => true,
+        };
+        let q = ListQuery::default()
+            .filter(&r.by, Op::Eq, by.clone())
+            .filter(&r.at, Op::Gt, Value::Time(*at - period))
+            .order(&r.at, Dir::Desc)
+            .limit(self.limits.list.max);
+        let q = query::select_list_with(
+            t,
+            ctx.tenant,
+            &q,
+            None,
+            &Residual::Always,
+            self.limits.list,
+            &[],
+            &self.unmasked_labels(t)?,
+            &[],
+        )?;
+        let (mut n, mut mine) = (0, false);
+        for row in &s.tx.query(&q).await? {
+            let row = db::decode(t, row)?;
+            if counts(&row) {
+                n += 1;
+                mine |= row.get(t.id_column) == rec.get(t.id_column);
+            }
+        }
+        Ok(mine && n >= count)
+    }
+}
+
+/// The runs of `flow` that acted since `since` on a record holding `shared` in `by`. Not the shadow ones (they carry a
+/// reason): they told nobody.
+pub(crate) fn told(
+    t: &Table,
+    tenant: TenantId,
+    flow: &str,
+    by: &str,
+    shared: Uuid,
+    since: DateTime<Utc>,
+) -> Built {
+    let mut b = Binder::new(tenant);
+    let state = b.bind(Param::Text(Settled::Done.as_str().into()));
+    let since = b.bind(Param::Time(since));
+    let flow = b.bind(Param::Text(flow.into()));
+    let shared = b.bind(Param::Uuid(shared));
+    let sql = format!(
+        "SELECT j.id FROM jobs AS j JOIN {r} AS r ON r.{rt} = j.tenant_id AND r.{ri} = j.record_id \
+         WHERE j.tenant_id = {one} AND r.{rt} = {one} AND j.state = {state} AND j.next_at > {since} \
+         AND j.flow = {flow} AND j.reason IS NULL AND r.{by} = {shared} LIMIT 1",
+        r = t.name,
+        rt = t.tenant_column,
+        ri = t.id_column,
+        one = Binder::TENANT,
+    );
+    b.finish(sql)
+}
+
 impl<H: TimerHandler> Automations<H> {
     /// The same runner, running the timer jobs `timers` handles.
     pub fn with_timers<T: TimerHandler>(self, timers: T) -> Automations<T> {
@@ -616,6 +740,11 @@ impl<H: TimerHandler> Automations<H> {
                     ));
                 }
             }
+        }
+        if let Some(r) = &spec.repeated
+            && !k.reaches(s, ctx, t, &rec, job, r).await?
+        {
+            return Ok(skipped("automation.count_not_reached"));
         }
         // Shadow (declared on the version, or listed for the tenant or the platform): the actions run with every
         // check inside a savepoint that is rolled back, so their refusals are the live ones, and nothing they write
