@@ -2,6 +2,7 @@
 // 6 Dec): the selection as page state, the items one action sends, and the summary of a job's results.
 import { BULK_MAX_ITEMS, selectionKey, versionsKey } from '@s4/schema';
 import type { BulkItem, BulkJob } from '@s4/runtime';
+import type { CallInput } from '@s4/schema';
 
 /** The selected ids from page state (a JSON list of strings); anything else is no selection. */
 export function selectionOf(state: Record<string, string> | undefined, table: string): string[] {
@@ -148,4 +149,23 @@ export const without = <T,>(o: Record<string, T>, keys: readonly string[]): Reco
 export const askedValues = (fixed: Record<string, unknown>, answers: Record<string, unknown>): Record<string, unknown> => ({
   ...fixed,
   ...Object.fromEntries(Object.entries(answers).filter(([, v]) => v !== undefined && v !== '' && !(Array.isArray(v) && !v.length))),
+});
+
+/** G-PCW-66: what a call action asks, typed from the call's own input (`fixtures/core/calls.yaml`), as a command's is
+ *  from its declared input: a day gets a date field, a choice its options, each worded as the route form words them
+ *  (`call.<call>.<input>`, `call.<call>.<input>.<option>`). A yes/no is a box that is always answered: a required one
+ *  starts at no (`start`), as the route form sends it, and an optional one untouched is left out. The compiler lets a
+ *  bar ask only these types (`ui.bulk.call_input_not_asked`). An input the call does not take stays a text. */
+export function callAsked(input: CallInput | undefined, call: string, s: (key: string, text: string) => string): { label?: string; type: string; required: boolean; options: { value: string; label: string }[]; start?: boolean } {
+  if (!input) return { type: 'text', required: false, options: [] };
+  const options = input.type === 'choice' ? (input.options ?? []).map((o) => ({ value: o, label: s(`call.${call}.${input.name}.${o}`, o) })) : [];
+  const label = s(`call.${call}.${input.name}`, input.name);
+  if (input.type === 'bool') return { label, type: 'bool', required: false, options, ...(input.required ? { start: false } : {}) };
+  return { label, type: input.type, required: input.required === true, options };
+}
+
+/** What a call action sends of what it asked: a required yes/no left untouched as its start (no), the rest as answered. */
+export const callValues = (asked: readonly { field: string; start?: boolean }[], values: Record<string, unknown>): Record<string, unknown> => ({
+  ...Object.fromEntries(asked.filter((x) => x.start !== undefined).map((x) => [x.field, x.start])),
+  ...values,
 });

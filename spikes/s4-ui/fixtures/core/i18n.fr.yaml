@@ -422,6 +422,7 @@ bulk.selected.one: '{n} sélectionné'
 bulk.summary: '{ok} réussi(s), {refused} refusé(s)'
 bulk.title: Lignes sélectionnées
 bulk.too_many: Au plus {max} lignes à la fois.
+bulk.yes: "Oui"
 calendar.show_day: Afficher {day}
 chart.empty: Rien à afficher pour l'instant.
 chart.error: Ce graphique n'a pas pu être chargé.

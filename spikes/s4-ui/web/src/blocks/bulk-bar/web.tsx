@@ -29,7 +29,7 @@ function AskInput({ a, value, set, ctx, shown, values, picked, meta }: { a: Aske
         ))}
       </select>
     );
-  if (a.type === 'bool') return <input type="checkbox" checked={value === true} onChange={(e) => set(e.target.checked)} />;
+  if (a.type === 'bool') return <input type="checkbox" checked={(value ?? a.start) === true} onChange={(e) => set(e.target.checked)} />;
   return <input type={a.type === 'date' ? 'date' : 'text'} value={String(value ?? '')} required={a.required} onChange={(e) => set(e.target.value || undefined)} />;
 }
 

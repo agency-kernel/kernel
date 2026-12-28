@@ -5,14 +5,14 @@ import { commandOf, evalArgs, formFieldMeta, interpolate, localDay, type BulkJob
 import type { RenderCtx } from '@s4/runtime/host';
 import { selectionKey, versionsKey } from '@s4/schema';
 import { runJob } from './client.ts';
-import { actionItems, bulkTargeted, callJob, fixedValues, itemsOf, pageState, readPicked, selectionOf, selectionValue, summary, toggle, toggleAll, versionsOf, versionsValue } from './logic.ts';
+import { actionItems, bulkTargeted, callAsked, callJob, callValues, fixedValues, itemsOf, pageState, readPicked, selectionOf, selectionValue, summary, toggle, toggleAll, versionsOf, versionsValue } from './logic.ts';
 
 /** One value an action asks for, as its form draws it: a command's input or a field of the entity (G-PCW-40). */
 /** G-PCW-50: `picker` chooses a reference as a form's ref-picker does (`m`, the field as the form describes it);
  *  `multiline` writes a text over several lines. */
 /** G-PCW-57: `every` (`picker.rows: every`): a list that depends on a field of each row offers what fits every picked
  *  row, read from the table's query. */
-export type Asked = { field: string; label: string; type: string; required: boolean; options: { value: string; label: string }[]; picker?: { query: string; placeholder?: string }; multiline?: boolean; m?: FieldMeta; every?: boolean };
+export type Asked = { field: string; label: string; type: string; required: boolean; options: { value: string; label: string }[]; picker?: { query: string; placeholder?: string }; multiline?: boolean; m?: FieldMeta; every?: boolean; start?: boolean };
 export { selectionScope } from './logic.ts';
 
 function targetQuery(root: unknown, id: string): string | undefined {
@@ -47,9 +47,15 @@ export function useBulkBar(node: any, ctx: RenderCtx) {
   const reason = (code: string, params: Record<string, string> = {}) => interpolate(ctx.s(`reason.${code}`, meta?.messages?.[`reason.${code}`] ?? code), params);
   const labelOf = (a: any) => a.label ?? meta?.commands?.[String(a.command).split('.')[1]]?.label ?? a.command;
   const keyOf = (a: any): string => (a.update ? 'update' : String(a.call ?? a.command));
-  /** What `a` asks, typed from the meta: a command's declared input, or a field for an update. */
+  /** What `a` asks, typed from the meta: a command's declared input, or a field for an update; a call's from its own
+   *  input (G-PCW-66). */
   const asks = (a: any): Asked[] =>
     (a.ask ?? []).map((x: any) => {
+      // a call takes no picker (ui.bulk.picker_not_a_ref): its ask is typed from its input alone
+      if (a.call) {
+        const c = callAsked(ctx.doc.calls?.[a.call]?.input.find((i) => i.name === x.field), String(a.call), ctx.s);
+        return { field: x.field, label: x.label ?? c.label ?? x.field, type: c.type, required: x.required ?? c.required, options: c.options, ...(c.start !== undefined ? { start: c.start } : {}), ...(x.multiline ? { multiline: true } : {}) };
+      }
       const m: any = a.update ? meta?.fields.find((f) => f.name === x.field) : commandOf(meta, String(a.command))?.inputs?.find((i) => i.name === x.field);
       const fm = a.update ? (m as FieldMeta | undefined) : formFieldMeta(meta, String(a.command), x.field);
       return { field: x.field, label: x.label ?? m?.label ?? x.field, type: String(m?.type ?? 'text'), required: x.required ?? m?.required ?? false, options: m?.options ?? [], ...(x.picker ? { picker: x.picker, m: fm } : {}), ...(x.multiline ? { multiline: true } : {}), ...(x.picker?.rows === 'every' ? { every: true } : {}) };
@@ -60,7 +66,7 @@ export function useBulkBar(node: any, ctx: RenderCtx) {
   const run = async (a: any, answers: Record<string, unknown> = {}) => {
     if (!entity) return;
     const values = { ...fixed(a), ...answers };
-    if (a.call) return runCall(a, values);
+    if (a.call) return runCall(a, callValues(asks(a), values));
     const items = actionItems(ids, a, values, versionsOf(ctx.state, table));
     if (!items || ('missing' in items)) return items && setResult({ command: keyOf(a), error: ctx.s('bulk.no_version', 'Some picked rows are no longer on the list: pick them again.') });
     if (!items.length) return;

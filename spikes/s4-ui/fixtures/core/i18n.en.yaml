@@ -405,6 +405,7 @@ bulk.selected: '{n} selected'
 bulk.summary: '{ok} succeeded, {refused} refused'
 bulk.title: Selected rows
 bulk.too_many: At most {max} rows at once.
+bulk.yes: "Yes"
 calendar.show_day: Show {day}
 chart.empty: Nothing to show yet.
 chart.error: This chart could not be loaded.
