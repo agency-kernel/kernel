@@ -134,6 +134,8 @@ registry.help.edge.tenant_write_per_minute: "Écritures et actions que toute l'o
 registry.help.edge.write_burst: "Écritures et actions qu'une personne peut envoyer d'un coup."
 registry.help.edge.write_per_minute: "Écritures et actions qu'une personne peut envoyer par minute. Plafonné par la valeur de la plateforme."
 registry.help.forms.expression_max_length: "La plus longue condition d'une règle de formulaire, en caractères. Vérifiée au chargement d'un pack."
+registry.help.forms.agency_rules_max: "Le nombre maximal de règles de formulaire qu'une agence peut écrire sur une entité, comme les personnes. Vérifié à chaque enregistrement des règles."
+registry.help.forms.agency_rules_max_bytes: "La taille maximale, en octets, de toutes les règles de formulaire d'une agence. Elles sont lues à chaque enregistrement d'un formulaire, elles restent donc petites."
 registry.help.forms.followers_max: "Combien de fiches peuvent reprendre les valeurs d'une même fiche, comme les enfants qui vivent à l'adresse d'un responsable. Vérifié quand une fiche de plus commence à la suivre ; la fiche suivie peut toujours être enregistrée."
 registry.help.forms.rules_max: "Le nombre maximal de règles de formulaire qu'une entité peut déclarer. Vérifié au chargement d'un pack."
 registry.help.identity.code_attempts_max: "Codes faux permis avant qu'un code ne serve plus et qu'il faille en demander un autre. Plus bas rend la devinette plus difficile."

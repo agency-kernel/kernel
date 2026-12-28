@@ -55,14 +55,23 @@ pub struct FieldForm {
     pub required: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub read_only: Option<String>,
+    /// Read-only too while it holds, but only once the stored value is filled: an agency's lock on a field that is
+    /// asked for (decision 15).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub read_only_once_filled: Option<String>,
     pub when_hidden: WhenHidden,
 }
 
 impl FieldForm {
     pub fn exprs(&self) -> impl Iterator<Item = &str> {
-        [&self.visible, &self.required, &self.read_only]
-            .into_iter()
-            .filter_map(|e| e.as_deref())
+        [
+            &self.visible,
+            &self.required,
+            &self.read_only,
+            &self.read_only_once_filled,
+        ]
+        .into_iter()
+        .filter_map(|e| e.as_deref())
     }
 }
 
@@ -126,6 +135,7 @@ pub fn resolve(
                     visible,
                     required,
                     read_only,
+                    read_only_once_filled: None,
                     when_hidden: hidden_policy(rules, f),
                 },
             );

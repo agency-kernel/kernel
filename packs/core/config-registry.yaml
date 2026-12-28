@@ -2519,6 +2519,24 @@ keys:
     min: 1
     max: 500
     label: config.forms.rules_max
+  - key: forms.agency_rules_max
+    owner: kernel
+    type: int
+    default: 50
+    scopes: [pack]
+    consumers: [manifest]
+    min: 1
+    max: 200
+    label: config.forms.agency_rules_max
+  - key: forms.agency_rules_max_bytes
+    owner: kernel
+    type: int
+    default: 65536
+    scopes: [pack]
+    consumers: [manifest]
+    min: 1024
+    max: 262144
+    label: config.forms.agency_rules_max_bytes
   - key: forms.followers_max
     owner: kernel
     type: int

@@ -1,0 +1,116 @@
+# Mutation checks of the form rules an agency writes (lane K-FORM, ADR 033 decisions 14, 15, 19 and 22; format and
+# rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # A set of any size is read at each write of a form.
+  - id: kform-agency-bytes
+    rule: ADR-033-22
+    file: crates/manifest/src/form_rules_agency.rs
+    search: "    if set.to_string().len() > bytes {"
+    replace: "    if false && set.to_string().len() > bytes {"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY RULES BYTES"
+  # An agency writes as many rules on one entity as it likes.
+  - id: kform-agency-count
+    rule: ADR-033-22
+    file: crates/manifest/src/form_rules_agency.rs
+    search: "        if *n > max {"
+    replace: "        if false && *n > max {"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY RULES MAX"
+  # A condition an agency nests without end is parsed, and the parser overflows its stack.
+  - id: kform-agency-too-deep
+    rule: ADR-033-22
+    file: crates/manifest/src/form_rules_agency.rs
+    search: "    cel::bounded(src, max).map_err(|e| (Why::Limit, e))?;"
+    replace: "    cel::bounded(src, max).ok();"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY CONDITION LIMIT"
+  # Two rules have one id, and a refusal names both.
+  - id: kform-agency-ids
+    rule: ADR-033-19
+    file: crates/manifest/src/form_rules_agency.rs
+    search: "        if !id.is_empty() && !ids.insert(id) {"
+    replace: "        if false && !ids.insert(id) {"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY RULES IDS|AGENCY SET ALL"
+  # An answer of a command is locked, where nothing is stored.
+  - id: kform-agency-input-locked
+    rule: ADR-033-19
+    file: crates/manifest/src/form_rules_agency.rs
+    search: "    if r.command.is_some() && r.read_only.is_some() {"
+    replace: "    if false && r.read_only.is_some() {"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY SET an input read-only"
+  # A condition an agency saves closes its brackets and opens others.
+  - id: kform-agency-condition-whole
+    rule: ADR-033-15
+    file: crates/manifest/src/form_rules_agency.rs
+    search: "    let said = ["
+    replace: "    let said: [(&str, &Option<String>); 0] = [];\n    let _ = ["
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY CONDITION WHOLE"
+  # An agency's text closes its brackets and shows what the pack hides.
+  - id: kform-agency-leaves-brackets
+    rule: ADR-033-15
+    file: crates/manifest/src/form_rules_agency.rs
+    search: "        cel::parse(part)?;"
+    replace: "        cel::parse(part).ok();"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "JOIN LEAVES ITS BRACKETS"
+  # A comment at the end of a condition takes in the closing bracket: the pack's part fails, and shows.
+  - id: kform-agency-comment
+    rule: ADR-033-15
+    file: crates/manifest/src/form_rules_agency.rs
+    search: "    let end = if src.contains(\"//\") { \"\\n\" } else { \"\" };"
+    replace: "    let end = \"\";"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "JOIN COMMENT"
+  # An agency shows what the pack hides.
+  - id: kform-agency-shows-hidden
+    rule: ADR-033-15
+    file: crates/manifest/src/form_rules_agency.rs
+    search: "{} && {}"
+    replace: "{} || {}"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "JOIN VISIBLE"
+  # An agency hides a field while the pack asks for it.
+  - id: kform-agency-hides-asked
+    rule: ADR-033-15
+    file: crates/manifest/src/form_rules_agency.rs
+    search: "        .map(|_| or(&agency.visible, &p.required).unwrap_or_default());"
+    replace: "        .cloned();"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "JOIN ASKED AND HIDDEN"
+  # An agency frees what the pack requires.
+  - id: kform-agency-frees-asked
+    rule: ADR-033-15
+    file: crates/manifest/src/form_rules_agency.rs
+    search: "        required: or(&p.required, &agency.required),"
+    replace: "        required: agency.required.clone().or_else(|| p.required.clone()),"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "JOIN REQUIRED"
+  # An agency frees what the pack locks.
+  - id: kform-agency-frees-locked
+    rule: ADR-033-15
+    file: crates/manifest/src/form_rules_agency.rs
+    search: "        read_only: or(&p.read_only, &always),"
+    replace: "        read_only: always.or_else(|| p.read_only.clone()),"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "JOIN READ ONLY"
+  # An empty field is asked for and locked at once.
+  - id: kform-agency-locked-empty
+    rule: ADR-033-15
+    file: crates/manifest/src/form_rules_agency.rs
+    search: "    let asked = asked || p.required.is_some() || agency.required.is_some();"
+    replace: "    let asked = asked || (false && p.required.is_some());"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "JOIN ASKED BY THE PACK"
+  # A field that another role must fill is locked while it is empty.
+  - id: kform-agency-locked-elsewhere
+    rule: ADR-033-15
+    file: crates/manifest/src/form_rules_agency.rs
+    search: "    let asked = asked || p.required"
+    replace: "    let asked = (false && asked) || p.required"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "JOIN ASKED ELSEWHERE"

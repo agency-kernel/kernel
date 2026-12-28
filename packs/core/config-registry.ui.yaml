@@ -340,6 +340,8 @@ keys:
   screens.overlay_max_nodes: { group: lists, order: 200, risk: low, help: registry.help.screens.overlay_max_nodes, level: platform }
   forms.expression_max_length: { group: lists, order: 210, risk: low, help: registry.help.forms.expression_max_length, level: platform }
   forms.rules_max: { group: lists, order: 220, risk: low, help: registry.help.forms.rules_max, level: platform }
+  forms.agency_rules_max: { group: lists, order: 222, risk: low, help: registry.help.forms.agency_rules_max, level: platform }
+  forms.agency_rules_max_bytes: { group: lists, order: 223, risk: low, help: registry.help.forms.agency_rules_max_bytes, level: platform }
   forms.followers_max: { group: lists, order: 225, risk: low, help: registry.help.forms.followers_max, level: platform }
   popups.condition_max_length: { group: lists, order: 230, risk: low, help: registry.help.popups.condition_max_length, level: platform }
   popups.counts_max: { group: lists, order: 240, risk: low, help: registry.help.popups.counts_max, level: platform }
