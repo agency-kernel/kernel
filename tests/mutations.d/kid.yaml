@@ -1247,3 +1247,59 @@ mutations:
     run: cargo test -p server --all-features --test guardian_view a_guardian_leaves_a_validated_files_answers_to_staff
     fails_with: "A GUARDIAN CHANGES AN ANSWER OF A VALIDATED FILE"
     needs: [db]
+
+  # k-person-picture: a person sets their own picture (the self-edit grant, `access.self_update`), a guardian reads their child's as they
+  # read the child's name (`access.summary`), and a file get reads the record as the caller does.
+  - id: kid-picture-self-set
+    rule: kid-pp-1
+    file: packs/tutoring/access/policies.cedar
+    search: "@id(\"self-edit-tutor\")\npermit (principal in Role::\"tutor\", action == Action::\"self_update\""
+    replace: "@id(\"self-edit-tutor\")\nforbid (principal in Role::\"tutor\", action == Action::\"self_update\""
+    run: cargo test -p server --all-features --test person_picture a_person_sets_shows_and_removes_their_own_picture
+    fails_with: "A PERSON SETS THEIR OWN PICTURE"
+    needs: [db]
+
+  - id: kid-picture-in-summary
+    rule: kid-pp-1
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "  summary: [first_name, last_name, display_name, picture, kind,"
+    replace: "  summary: [first_name, last_name, display_name, kind,"
+    run: cargo test -p server --all-features --test person_picture a_picture_is_read_by_whoever_reads_the_name_and_no_one_else
+    fails_with: "A GUARDIAN WHO READS THEIR CHILD'S NAME READS THEIR PICTURE"
+    needs: [db]
+
+  - id: kid-picture-read-as-the-record
+    rule: kid-pp-1
+    file: crates/kernel/src/files/mod.rs
+    search: "        let rec = self.s_get(s, ctx, &at.entity, at.id).await?;\n        let meta = meta_of(&rec, at).ok_or(KernelError::NotFound)?;"
+    replace: "        let q = Built { sql: \"SELECT sha256, size FROM files WHERE tenant_id = $1 AND entity = $2 AND record_id = $3 AND field = $4\".into(), params: key(at, ctx) };\n        let row = s.tx.query(&q).await?.into_iter().next().ok_or(KernelError::NotFound)?;\n        let meta = FileMeta { name: String::new(), kind: \"png\".into(), size: row.get(1), sha256: row.get(0) };"
+    run: cargo test -p server --all-features --test person_picture a_picture_is_read_by_whoever_reads_the_name_and_no_one_else
+    fails_with: "A PERSON WHO MAY NOT READ THE NAME IS REFUSED THE PICTURE"
+    needs: [db]
+
+  - id: kid-picture-own-only
+    rule: kid-pp-2
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "  own_only: [share_phone, share_email, picture]"
+    replace: "  own_only: [share_phone, share_email]"
+    run: cargo test -p server --all-features --test person_picture a_picture_is_read_by_whoever_reads_the_name_and_no_one_else
+    fails_with: "A PERSON'S PICTURE IS THEIRS, NOT STAFF'S TO SET OR REMOVE"
+    needs: [db]
+
+  - id: kid-picture-webp
+    rule: kid-pp-2
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "file: { max_mb: 2, types: [png, jpeg, webp] }"
+    replace: "file: { max_mb: 2, types: [png, jpeg] }"
+    run: cargo test -p server --all-features --test person_picture a_person_sets_shows_and_removes_their_own_picture
+    fails_with: "A PICTURE MAY BE A WEBP"
+    needs: [db]
+
+  - id: kid-picture-size
+    rule: kid-pp-2
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "file: { max_mb: 2, types: [png, jpeg, webp] }"
+    replace: "file: { types: [png, jpeg, webp] }"
+    run: cargo test -p server --all-features --test person_picture a_person_sets_shows_and_removes_their_own_picture
+    fails_with: "A PICTURE OVER 2 MB IS REFUSED"
+    needs: [db]
