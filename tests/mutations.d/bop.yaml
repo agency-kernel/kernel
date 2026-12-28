@@ -67,6 +67,34 @@ mutations:
     fails_with: "PLATFORM ROUTE OPEN to a token of both audiences"
     needs: [db]
 
+  # The test server's operator tokens (dev sign-in, `testkit` only).
+  - id: bop-dev-operator-token-opens-no-tenant
+    rule: ADR-029-1
+    file: crates/server/src/auth.rs
+    search: "            let c: Claims = self.claims(header, ISSUER)?;"
+    replace: "            let c: Claims = match self.claims::<OperatorClaims>(header, OPERATOR_ISSUER) { Ok(_) => Claims { sub: Uuid::new_v4(), tenant: Uuid::new_v4(), iss: String::new(), exp: 0 }, Err(_) => self.claims(header, ISSUER)? };"
+    run: cargo test -p server --all-features --test seed_operators each_seeded_operator_signs_in_as_their_role_and_only_to_the_platform
+    fails_with: "A TENANT ROUTE OPEN to an operator's token"
+    needs: [db]
+
+  - id: bop-dev-member-token-opens-no-platform
+    rule: ADR-029-1
+    file: crates/server/src/auth.rs
+    search: "            let c: OperatorClaims = self.claims(header, OPERATOR_ISSUER)?;"
+    replace: "            let c: OperatorClaims = self.claims(header, OPERATOR_ISSUER).or_else(|_| self.claims(header, ISSUER))?;"
+    run: cargo test -p server --all-features --test seed_operators each_seeded_operator_signs_in_as_their_role_and_only_to_the_platform
+    fails_with: "A PLATFORM ROUTE OPEN to a member's token"
+    needs: [db]
+
+  - id: bop-dev-operator-door-is-asked-for
+    rule: ADR-029-1
+    file: crates/server/src/auth.rs
+    search: "            Auth::Dev(d) if d.has_operators() => d.verify_operator(token),"
+    replace: "            Auth::Dev(d) if d.has_operators() || token.is_some() => d.verify_operator(token),"
+    run: cargo test -p server --all-features --test seed_operators without_being_asked_for_there_is_no_operator_door
+    fails_with: "AN OPERATOR DOOR nobody asked for"
+    needs: [db]
+
   - id: bop-tenant-door-refuses-both-audiences
     rule: ADR-029-1
     file: crates/server/src/platform/mod.rs
