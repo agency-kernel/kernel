@@ -718,3 +718,22 @@ reason.engagement.not_active: "Ce binôme n'est pas actif"
 reason.engagement.not_remote: "Vous ne planifiez vous-même que les séances d'un binôme à distance"
 reason.engagement.staff_plan: "L'équipe planifie les séances de ce binôme"
 reason.occurrence.planned_in_past: "Une séance se planifie à une heure à venir"
+# k-dashboard-personal: arranging a personal grid
+dashboard.customise: Personnaliser
+dashboard.save: Enregistrer
+dashboard.stop: Annuler
+dashboard.reset: Revenir à la disposition standard
+dashboard.earlier: Avancer
+dashboard.later: Reculer
+dashboard.size: Taille
+dashboard.size_own: Comme la page la fixe
+dashboard.size_small: Petite
+dashboard.size_medium: Moyenne
+dashboard.size_large: Grande
+dashboard.hide: Masquer
+dashboard.show: Afficher
+dashboard.show_one: 'Afficher {name}'
+dashboard.hidden_one: '{name} : masquée'
+dashboard.hidden: Tuiles masquées
+dashboard.place: '{name} : place {n} sur {m}'
+dashboard.not_kept: "Votre disposition n'a pas été enregistrée. Réessayez."

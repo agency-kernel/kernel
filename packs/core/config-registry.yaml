@@ -1857,12 +1857,12 @@ keys:
     max: 500
     label: config.views.read_max
   # A person's own preferences (k-user-prefs): the keys a person may keep, each with a short text value (a key, or a
-  # key and a suffix after a dot, like one list's choice), and the most bytes they take together. Filters are not
-  # preferences: saved views keep them.
+  # key and a suffix after a dot, like one list's choice, or one dashboard's layout: k-dashboard-personal), and the
+  # most bytes they take together. Filters are not preferences: saved views keep them.
   - key: prefs.kept
     owner: kernel
     type: text_list
-    default: [scheme, density, list_layout]
+    default: [scheme, density, list_layout, dashboard]
     scopes: [platform, pack]
     consumers: [kernel]
     label: config.prefs.kept

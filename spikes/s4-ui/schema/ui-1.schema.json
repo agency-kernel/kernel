@@ -429,6 +429,52 @@
          "minimum": 0,
          "maximum": 8
         },
+        "personal": {
+         "type": "object",
+         "properties": {
+          "hideable": {
+           "maxItems": 24,
+           "type": "array",
+           "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+           }
+          },
+          "standard": {
+           "type": "object",
+           "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+           },
+           "additionalProperties": {
+            "maxItems": 24,
+            "type": "array",
+            "items": {
+             "type": "object",
+             "properties": {
+              "id": {
+               "type": "string",
+               "pattern": "^[a-z][a-z0-9_]*$"
+              },
+              "size": {
+               "type": "string",
+               "enum": [
+                "small",
+                "medium",
+                "large"
+               ]
+              }
+             },
+             "required": [
+              "id"
+             ],
+             "additionalProperties": false
+            }
+           }
+          }
+         },
+         "additionalProperties": false
+        },
         "children": {
          "type": "array",
          "items": {
