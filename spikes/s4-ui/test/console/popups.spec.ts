@@ -111,6 +111,28 @@ test('fixtures build: the page reads the fixture', async ({ page }) => {
   await expect(editor(page).locator('[data-lang="en"]').getByLabel('Title')).toHaveValue('Welcome back');
 });
 
+test('which popup comes first when several are due: three plain steps, 50 written as nothing, a value set in the file kept', async ({ page }) => {
+  const own = JSON.parse(JSON.stringify(docs));
+  own.draft.popups[0].priority = 65;
+  const sent = await serve(page, own);
+  await open(page, LIVE, at, 1280);
+  const e = editor(page);
+  const order = e.getByLabel('When several are due');
+  await expect(order, 'A PRIORITY SET IN THE FILE IS LOST').toHaveValue('65');
+  await expect(order.locator('option:checked')).toHaveText('As set in the popup file (65 of 100)');
+  await order.selectOption({ label: 'Before the others' });
+  await saveCard(page).getByRole('button', { name: 'Save' }).click();
+  await expect(saveCard(page).getByRole('status')).toHaveText('Saved. Nobody sees it until it is live.');
+  const saved = (sent.find((s) => s.method === 'PUT')!.body!.draft as { popups: { priority?: number }[] }).popups[0]!;
+  expect(saved.priority, 'THE PRIORITY CHOSEN IS NOT SAVED').toBe(80);
+  // the server's own middle is not written
+  await order.selectOption({ label: 'As usual' });
+  await saveCard(page).getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => sent.filter((s) => s.method === 'PUT').length).toBe(2);
+  const again = (sent.filter((s) => s.method === 'PUT')[1]!.body!.draft as { popups: { priority?: number }[] }).popups[0]!;
+  expect('priority' in again, 'THE SERVER’S DEFAULT IS WRITTEN INTO THE DOCUMENT').toBe(false);
+});
+
 test('a popup reads in plain words; a change is saved at the version read, then made live with a reason', async ({ page }) => {
   // saved but not live yet: only the draft holds it
   const sent = await serve(page, { ...docs, live: { format: 'popups/1' } });
