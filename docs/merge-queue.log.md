@@ -1192,3 +1192,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-28 16:09 | `approved/kvid/vc-join-once/41ddf16254e1` | 1 | landed | in a batch of 8; main is now 1beffcffadad; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52328221721 |
 | 2026-12-28 16:09 | `approved/krpt/metric-tiles/2766c1f3b3a8` | 1 | landed | in a batch of 8; main is now 1beffcffadad; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52328221721 |
 | 2026-12-28 16:09 | `approved/kmob/offline-queue-3/d61169a7112f` | 1 | landed | in a batch of 8; main is now 1beffcffadad; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52328221721 |
+| 2026-12-28 16:09 | `approved/kppl/background-check-sessions/b10de298764f` | 1 | landed | in a batch of 8; main is now 1beffcffadad; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52328221721 |
