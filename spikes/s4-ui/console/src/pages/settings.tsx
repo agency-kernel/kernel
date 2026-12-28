@@ -250,7 +250,10 @@ function SettingCard({ s, t, edit, tenantValue }: { s: Explained; t: T; edit: Ed
   );
 }
 
-function Control({ s, t, value, disabled, onChange }: { s: Explained; t: T; value: unknown; disabled: boolean; onChange: (v: unknown) => void }) {
+/** What a control reads of a setting: on Settings, and in the settings a new agency starts with (first-settings.tsx). */
+type Field = Pick<Explained, 'type' | 'label' | 'min' | 'max' | 'options' | 'pairs'>;
+
+export function Control({ s, t, value, disabled, onChange }: { s: Field; t: T; value: unknown; disabled: boolean; onChange: (v: unknown) => void }) {
   const [text, setText] = useState<string | null>(null);
   const label = s.label;
   if (s.options.length || s.type === 'time_zone') {
@@ -276,6 +279,8 @@ function Control({ s, t, value, disabled, onChange }: { s: Explained; t: T; valu
           min={s.min ?? undefined}
           max={s.max ?? undefined}
           step={1}
+          // an empty field is no value: a form it is in is not sent (the value shown is the one sent)
+          required
           value={text ?? String(value)}
           disabled={disabled}
           aria-invalid={bad || undefined}
@@ -313,7 +318,7 @@ function inRange(text: string, min: number | null, max: number | null): boolean 
   return (min === null || n >= min) && (max === null || n <= max);
 }
 
-function ListControl({ s, t, value, disabled, onChange }: { s: Explained; t: T; value: string[]; disabled: boolean; onChange: (v: unknown) => void }) {
+function ListControl({ s, t, value, disabled, onChange }: { s: Field; t: T; value: string[]; disabled: boolean; onChange: (v: unknown) => void }) {
   const [next, setNext] = useState('');
   const id = useId();
   const full = s.max !== null && value.length >= s.max;

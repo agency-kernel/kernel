@@ -2,8 +2,9 @@ import { useRef, useState } from 'react';
 import { call, why } from '../draft';
 import type { Key, T } from '../i18n';
 import { hashFor } from '../routes';
-import { FIXTURES, type Loaded } from '../source';
+import { FIXTURES, useResource, type Loaded } from '../source';
 import { refused, Resourced } from './state';
+import { FirstSettingsPicker, type Chosen, type FirstSettings } from './first-settings';
 
 /** One agency in `GET /v1/platform/tenants` (crates/server/src/platform/tenants.rs): metadata only, none of its records. */
 export type TenantRow = {
@@ -52,7 +53,7 @@ async function setStatus(r: TenantRow, suspended: boolean, reason: string, token
 type Created = { tenant: TenantRow; invitation: { id: string; expires_at: string | null } | null };
 /** The last agency added, with its invitation: kept above the page, since no route gives an invitation again. */
 export type Added = Created & { admin_email: string };
-type NewAgency = { name: string; environment: string; admin_email: string; reason: string };
+type NewAgency = { name: string; environment: string; admin_email: string; reason: string; settings?: Chosen };
 
 /** The fixtures build adds the shown row only, and makes no invitation. */
 async function create(n: NewAgency, token: string | undefined): Promise<Created> {
@@ -69,6 +70,8 @@ const BLANK: NewAgency = { name: '', environment: '', admin_email: '', reason: '
 function AddAgency({ t, locale, token, done, onAdded }: { t: T; locale: string; token?: string; done: Added | null; onAdded: (a: Added) => void }) {
   const [open, setOpen] = useState(false);
   const [n, setN] = useState<NewAgency>(BLANK);
+  const [chosen, setChosen] = useState<Chosen>({});
+  const first = useResource<FirstSettings>('firstSettings', token, '', locale, open);
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
   const [error, setError] = useState('');
@@ -80,14 +83,19 @@ function AddAgency({ t, locale, token, done, onAdded }: { t: T; locale: string; 
     setBusy(true);
     setError('');
     try {
-      const sent = { name: n.name.trim(), environment: n.environment, admin_email: n.admin_email.trim(), reason: n.reason.trim() };
+      // only what was changed: for the rest, the new agency reads the platform's
+      const sent = { name: n.name.trim(), environment: n.environment, admin_email: n.admin_email.trim(), reason: n.reason.trim(), ...(Object.keys(chosen).length ? { settings: chosen } : {}) };
       const c = await create(sent, token);
       // the console keeps it, whatever happens to this form meanwhile; only the next agency added takes its place
       onAdded({ ...c, admin_email: sent.admin_email });
       setN(BLANK);
+      setChosen({});
       setOpen(false);
     } catch (e) {
-      setError(refused(why(e), t));
+      const w = why(e);
+      // a setting refused: named by its label, among the many in the form
+      const s = first.state === 'ok' ? first.data.items.find((x) => x.key === w.params?.key) : undefined;
+      setError(s ? t('tenants.first_refused', { label: s.label, why: refused(w, t) }) : refused(w, t));
     } finally {
       sending.current = false;
       setBusy(false);
@@ -136,6 +144,7 @@ function AddAgency({ t, locale, token, done, onAdded }: { t: T; locale: string; 
             {t('tenants.add_email')}
             <input type="email" value={n.admin_email} onChange={set('admin_email')} required />
           </label>
+          <FirstSettingsPicker v={first} t={t} chosen={chosen} disabled={busy} onChange={setChosen} />
           <label className="field">
             {t('tenants.reason')}
             <textarea value={n.reason} onChange={set('reason')} required />
