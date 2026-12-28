@@ -66,6 +66,7 @@ fn providers() -> Vec<ProviderDecl> {
             settings: MAIL_SETTINGS,
             secrets: &[PASSWORD],
             hosts: &[],
+            templates: None,
         },
         ProviderDecl {
             kind: "email",
@@ -73,6 +74,7 @@ fn providers() -> Vec<ProviderDecl> {
             settings: OTHER_SETTINGS,
             secrets: &[API_KEY],
             hosts: &[],
+            templates: None,
         },
         ProviderDecl {
             kind: "video",
@@ -80,6 +82,7 @@ fn providers() -> Vec<ProviderDecl> {
             settings: &[],
             secrets: &[],
             hosts: &["video.example.test"],
+            templates: None,
         },
         ProviderDecl {
             kind: "sms",
@@ -87,6 +90,7 @@ fn providers() -> Vec<ProviderDecl> {
             settings: TRACKED,
             secrets: &[],
             hosts: &[],
+            templates: None,
         },
     ]
 }

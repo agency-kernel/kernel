@@ -305,8 +305,9 @@ message reached its Party (`recipient` or `guardian`, which exclude each other),
 that carries one is refused, and a role in a message variant is refused at load (it would never match).
 
 A provider that writes emails from its own templates (HubSpot) gets the one the agency named for the message
-(`email.provider_templates`); without one the message is refused (`email.no_template`). Bindings per environment (GM5)
-are not built.
+(`email.provider_templates`); without one the message is refused (`email.no_template`). `GET /v1/settings/connections` says which emails of the
+agency have none yet (`templates`), those nobody can switch off first, also before the provider is chosen. Bindings per
+environment (GM5) are not built.
 
 ## Quiet hours and rate limits
 

@@ -62,6 +62,8 @@ pub struct ConnectionView {
     pub providers: Vec<String>,
     /// What an admin must confirm before one of those providers is used.
     pub confirm: Vec<Confirm>,
+    /// For each of those that writes messages from templates of its own: the messages it has none for yet.
+    pub templates: Vec<super::TemplatesLeft>,
     pub provider: Option<String>,
     pub state: Option<&'static str>,
     pub version: Option<i64>,
@@ -260,6 +262,7 @@ impl Kernel {
                         .unwrap_or_default(),
                 })
                 .collect(),
+            templates: vec![],
             provider: row.map(|r| r.provider.clone()),
             state: row.map(|r| r.state.as_str()),
             version: row.map(|r| r.version),
@@ -289,11 +292,11 @@ impl Kernel {
                 .await?
                 .into_iter()
                 .collect();
-            Ok(self
-                .kinds()?
-                .iter()
-                .map(|k| self.view(k, rows.get(&k.id)))
-                .collect())
+            let mut out = vec![];
+            for k in self.kinds()? {
+                out.push(self.view_in(&s.tx, ctx.tenant, k, rows.get(&k.id)).await?);
+            }
+            Ok(out)
         }
         .await;
         Ok(self.finish(s, r).await?)
@@ -549,7 +552,7 @@ impl Kernel {
             self.audit(s, ctx, change).await?;
         }
         let row = self.connection_row(&s.tx, ctx.tenant, kind).await?;
-        Ok(self.view(&k, row.as_ref()))
+        self.view_in(&s.tx, ctx.tenant, &k, row.as_ref()).await
     }
 
     /// A secret `name` was set, replaced or deleted (ADR 037 decision 1): the connection whose provider reads it returns

@@ -19,6 +19,7 @@ pub const DECLARATION: ProviderDecl = ProviderDecl {
     settings: &[],
     secrets: &[KEY.0],
     hosts: &[],
+    templates: None,
 };
 
 pub struct Simulator;

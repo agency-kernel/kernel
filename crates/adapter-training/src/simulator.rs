@@ -18,6 +18,7 @@ pub const DECLARATION: ProviderDecl = ProviderDecl {
     settings: &[],
     secrets: &[KEY.0],
     hosts: &[],
+    templates: None,
 };
 
 /// One person of an account.

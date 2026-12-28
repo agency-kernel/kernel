@@ -38,8 +38,8 @@ mod invite;
 mod shown;
 mod signup;
 
-pub(crate) use codes::CODE_TEMPLATE;
 pub use codes::IssuedCode;
+pub(crate) use codes::{CODE_CHANNELS, CODE_TEMPLATE};
 pub use invite::PersonInvite;
 use manifest::SYSTEM_ROLE_PREFIX;
 pub use shown::InvitationShown;

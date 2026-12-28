@@ -105,6 +105,11 @@ connector row waits on it.
      sent later (decision 1). Two limits: the words kept are the server's at the time of the yes, as the request
      carries no proof of what was on the screen; and a yes still counts after its words change, so words that ask for
      more are a new setting with its own yes.
+   - **Templates of the provider's own** (c-email-hubspot): a provider that writes messages from its templates declares
+     the setting in which an agency names them. The view then lists, for each such provider on offer, the messages
+     the agency sends on that channel that have none it can use (`templates`), those no agency can switch off first: each would be
+     refused. It is said and does not stop the change, since a template can go from the setting, or from the provider,
+     at any later time; the refusal at the send stays.
    - Its credentials go through `/v1/settings/secrets` (ADR 034).
    - A change writes a change row (who, when, kind, provider, version; settings without a secret). The platform
      operator sees each connection's state, never its settings. The audit log, which operators read too, has the

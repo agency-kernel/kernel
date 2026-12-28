@@ -31,6 +31,8 @@ const SENDS: ConfigKey = ConfigKey("identity.code_sends_per_hour");
 const DIGITS: ConfigKey = ConfigKey("identity.code_digits");
 /// The pack's template of a code message: the variable `code` (text) only; checked at load (`check_signups`).
 pub(crate) const CODE_TEMPLATE: &str = "message.identity.code";
+/// The channels of the addresses a code proves (`address_of`).
+pub(crate) const CODE_CHANNELS: [&str; 2] = ["email", "sms"];
 
 /// Serialises the count and the insert of one address (`$1` tenant, `$2` channel, `$3` address) until commit, so
 /// parallel requests cannot all see the same count and pass `identity.code_sends_per_hour` together.

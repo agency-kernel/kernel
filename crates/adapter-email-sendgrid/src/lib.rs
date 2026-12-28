@@ -38,6 +38,7 @@ pub const DECLARATION: ProviderDecl = ProviderDecl {
     ],
     secrets: &[KEY.0],
     hosts: &[EU_HOST, GLOBAL_HOST],
+    templates: None,
 };
 
 pub struct SendGrid {

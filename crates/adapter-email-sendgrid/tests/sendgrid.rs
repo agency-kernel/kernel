@@ -160,6 +160,7 @@ fn the_declaration() {
         ],
         secrets: &["email.sendgrid_key"],
         hosts: &["api.eu.sendgrid.com", "api.sendgrid.com"],
+        templates: None,
     };
     assert_eq!(DECLARATION, want, "THE DECLARATION CHANGED");
 }

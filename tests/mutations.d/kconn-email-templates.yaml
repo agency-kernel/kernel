@@ -1,0 +1,136 @@
+# Mutation checks of what a connection says of a provider's own templates (c-email-hubspot): the messages that would be
+# refused for want of one, and no other.
+format: mutations/1
+mutations:
+  - id: email-templates-said
+    rule: c-email-hubspot
+    file: crates/kernel/src/connections/templates.rs
+    search: "let Some(names) = p.templates else { continue };"
+    replace: "let Some(names) = p.templates.filter(|_| row.is_some()) else { continue };"
+    run: cargo test -p server --all-features --test email_hubspot an_admin_reads_which_messages_have_no_template_yet
+    fails_with: "NOTHING IS SAID OF THE TEMPLATES"
+    needs: [db]
+
+  - id: email-templates-required-first
+    rule: c-email-hubspot
+    file: crates/kernel/src/connections/templates.rs
+    search: "out.sort_by_key(|m| !m.required);"
+    replace: "out.sort_by_key(|m| m.required);"
+    run: cargo test -p server --all-features --test email_hubspot an_admin_reads_which_messages_have_no_template_yet
+    fails_with: "WHAT NOBODY CAN DO WITHOUT IS NOT SAID FIRST"
+    needs: [db]
+
+  - id: email-templates-of-the-channel
+    rule: c-email-hubspot
+    file: crates/kernel/src/connections/templates.rs
+    search: "steps.any(|s| s.channel_in(&own.moved) == channel)"
+    replace: "steps.any(|s| !s.channel_in(&own.moved).is_empty())"
+    run: cargo test -p server --all-features --test email_hubspot an_admin_reads_which_messages_have_no_template_yet
+    fails_with: "A MESSAGE THAT IS NO EMAIL IS ASKED FOR"
+    needs: [db]
+
+  - id: email-templates-moved-channel
+    rule: c-email-hubspot
+    file: crates/kernel/src/connections/templates.rs
+    search: "moved: moved_in(moved),"
+    replace: "moved: moved_in(moved).into_iter().filter(|_| false).collect(),"
+    run: cargo test -p server --all-features --test email_hubspot an_admin_reads_which_messages_have_no_template_yet
+    fails_with: "A MESSAGE THE AGENCY MOVED TO EMAIL IS NOT SAID"
+    needs: [db]
+
+  - id: email-templates-usable-name
+    rule: c-email-hubspot
+    file: crates/kernel/src/connections/templates.rs
+    search: "*of == m && names.usable(t)"
+    replace: "*of == m && !t.is_empty()"
+    run: cargo test -p server --all-features --test email_hubspot an_admin_reads_which_messages_have_no_template_yet
+    fails_with: "A NAME HUBSPOT CANNOT USE COUNTS AS ONE"
+    needs: [db]
+
+  - id: email-templates-after-the-change
+    rule: c-email-hubspot
+    file: crates/kernel/src/connections/store.rs
+    search: "self.view_in(&s.tx, ctx.tenant, &k, row.as_ref()).await"
+    replace: "Ok(self.view(&k, row.as_ref()))"
+    run: cargo test -p server --all-features --test email_hubspot an_admin_reads_which_messages_have_no_template_yet
+    fails_with: "NOTHING IS SAID OF THE TEMPLATES: ConnectionView .*Some.\"hubspot-email"
+    needs: [db]
+
+  - id: email-templates-key-checked
+    rule: c-email-hubspot
+    file: crates/kernel/src/connections/mod.rs
+    search: ".any(|d| d.key == t.key && d.pairs && d.scopes.contains(&Scope::Tenant));"
+    replace: ".any(|d| d.key == t.key && d.scopes.contains(&Scope::Tenant));"
+    run: cargo test -p kernel --lib --all-features a_provider_has_one_declared_kind
+    fails_with: "TEMPLATES NAMED WHERE NO PAIR FITS"
+
+  - id: email-templates-address-stays
+    rule: c-email-hubspot
+    file: crates/kernel/src/connections/templates.rs
+    search: "steps.any(|s| s.channel_in(&own.moved) == channel)"
+    replace: "steps.any(|s| own.moved.get(m).and_then(|x| x.get(&s.channel)).unwrap_or(&s.channel) == channel)"
+    run: cargo test -p server --all-features --test email_hubspot an_admin_reads_which_messages_have_no_template_yet
+    fails_with: "AN INVITATION STILL GOES BY EMAIL AND IS NOT SAID"
+    needs: [db]
+
+  - id: email-templates-only-sent
+    rule: c-email-hubspot
+    file: crates/kernel/src/connections/templates.rs
+    search: "coded(m) || steps.any("
+    replace: "coded(m) || decl.steps.values().all(|s| s.template != m) || steps.any("
+    run: cargo test -p server --all-features --test email_hubspot an_admin_reads_which_messages_have_no_template_yet
+    fails_with: "NOTHING SENDS message"
+    needs: [db]
+
+  - id: email-templates-code-channels
+    rule: c-email-hubspot
+    file: crates/kernel/src/connections/templates.rs
+    search: "m == CODE_TEMPLATE && CODE_CHANNELS.contains(&channel)"
+    replace: "m == CODE_TEMPLATE"
+    run: cargo test -p server --all-features --test connection_routes every_answer_says_which_templates_are_missing
+    fails_with: "left: .*message.identity.code"
+    needs: [db]
+
+  - id: email-templates-in-the-answer
+    rule: c-email-hubspot
+    file: crates/server/src/settings_connections.rs
+    search: "\"templates\": v.templates,"
+    replace: "\"templates\": [],"
+    run: cargo test -p server --all-features --test connection_routes every_answer_says_which_templates_are_missing
+    fails_with: "left: Array \\[\\]"
+    needs: [db]
+
+  - id: email-templates-after-a-test
+    rule: c-email-hubspot
+    file: crates/kernel/src/connections/test.rs
+    search: "self.view_in(&s.tx, ctx.tenant, &self.known_kind(kind)?, Some(&row))\n            .await"
+    replace: "Ok(self.view(&self.known_kind(kind)?, Some(&row)))"
+    run: cargo test -p server --all-features --test connection_routes every_answer_says_which_templates_are_missing
+    fails_with: "A TEST SAYS NOTHING OF TEMPLATES"
+    needs: [db]
+
+  - id: email-templates-after-a-clear
+    rule: c-email-hubspot
+    file: crates/kernel/src/connections/test.rs
+    search: "self.view_in(&s.tx, ctx.tenant, &k, Some(&row)).await"
+    replace: "Ok(self.view(&k, Some(&row)))"
+    run: cargo test -p server --all-features --test connection_routes every_answer_says_which_templates_are_missing
+    fails_with: "A CLEARED FAILURE SAYS NOTHING OF TEMPLATES"
+    needs: [db]
+
+  - id: email-templates-key-of-the-agency
+    rule: c-email-hubspot
+    file: crates/kernel/src/connections/mod.rs
+    search: ".any(|d| d.key == t.key && d.pairs && d.scopes.contains(&Scope::Tenant));"
+    replace: ".any(|d| d.key == t.key && d.pairs);"
+    run: cargo test -p kernel --lib --all-features a_provider_has_one_declared_kind
+    fails_with: "TEMPLATES NAMED WHERE NO AGENCY WRITES"
+
+  - id: email-templates-required-stay
+    rule: c-email-hubspot
+    file: crates/kernel/src/connections/templates.rs
+    search: "off: switch::off_in(&config.messaging, &off),"
+    replace: "off: serde_json::from_value(off).unwrap_or_default(),"
+    run: cargo test -p server --all-features --test email_hubspot an_admin_reads_which_messages_have_no_template_yet
+    fails_with: "A REQUIRED MESSAGE COUNTS AS SWITCHED OFF"
+    needs: [db]

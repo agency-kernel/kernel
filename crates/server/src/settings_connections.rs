@@ -32,6 +32,7 @@ fn view_json(s: &Shared, v: &ConnectionView) -> J {
         "recipients": v.recipients,
         "providers": v.providers,
         "confirm": v.confirm,
+        "templates": v.templates,
         "provider": v.provider,
         "state": v.state,
         "version": v.version,

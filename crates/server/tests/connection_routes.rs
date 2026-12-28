@@ -16,7 +16,7 @@ use kernel::connections::{Connection, ConnectionTester, Outcome, ProviderDecl};
 use kernel::secrets::Keyring;
 use kernel::testkit::TestDb;
 use kernel::{Kernel, SystemClock};
-use kernel_api::connections::Tested;
+use kernel_api::connections::{TemplateNames, Tested};
 use kernel_api::secrets::OpenedSecrets;
 use kernel_api::{ActorId, Clock, Reason, TenantId, Uuid};
 use serde_json::{Value as J, json};
@@ -64,13 +64,20 @@ impl ConnectionTester for Scripted {
 fn providers() -> Vec<ProviderDecl> {
     vec![
         adapter_ai::simulator::DECLARATION,
-        adapter_crm::simulator::DECLARATION,
+        ProviderDecl {
+            templates: Some(TemplateNames {
+                key: "email.provider_templates",
+                numbered: true,
+            }),
+            ..adapter_crm::simulator::DECLARATION
+        },
         ProviderDecl {
             kind: "video",
             id: "video-test",
             settings: &[],
             secrets: &[],
             hosts: &[],
+            templates: None,
         },
     ]
 }
@@ -347,6 +354,32 @@ async fn a_test_uses_the_agencys_own_key_and_a_failure_shows_until_it_is_cleared
     w.fails(None);
     assert_eq!(w.post(&a.admin, "crm", "test").await.0, 200);
     assert_eq!(w.shown(&a, "crm").await, at("on", J::Null));
+    w.db.drop_db().await;
+}
+
+/// What a provider has no template for is in every answer that shows its connection. No message goes to a CRM: none.
+#[tokio::test]
+async fn every_answer_says_which_templates_are_missing() {
+    let Some(w) = world().await else { return };
+    let a = w.with_crm("key-a").await;
+    let want =
+        json!([{ "provider": "crm-simulator", "key": "email.provider_templates", "missing": [] }]);
+    let (_, all) = call(&w.s, &a.admin, "GET", PATH, J::Null).await;
+    let all = all["items"].as_array().unwrap();
+    let crm = all.iter().find(|c| c["kind"] == "crm").unwrap();
+    assert_eq!(crm["templates"], want, "THE LIST SAYS NOTHING OF TEMPLATES");
+    let body = json!({ "provider": "crm-simulator" });
+    let (_, put) = call(&w.s, &a.admin, "PUT", &format!("{PATH}/crm"), body).await;
+    assert_eq!(put["templates"], want, "A CHANGE SAYS NOTHING OF TEMPLATES");
+    let (_, tested) = w.post(&a.admin, "crm", "test").await;
+    let tested = &tested["connection"]["templates"];
+    assert_eq!(tested, &want, "A TEST SAYS NOTHING OF TEMPLATES");
+    let (_, cleared) = w.post(&a.admin, "crm", "clear-failure").await;
+    let cleared = &cleared["templates"];
+    assert_eq!(
+        cleared, &want,
+        "A CLEARED FAILURE SAYS NOTHING OF TEMPLATES"
+    );
     w.db.drop_db().await;
 }
 

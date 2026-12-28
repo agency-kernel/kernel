@@ -104,7 +104,8 @@ impl Kernel {
         let row = self.connection_row(&s.tx, ctx.tenant, kind).await?;
         let row = row.filter(|r| r.version == tested.version && r.state != ConnectionState::Off);
         let row = row.ok_or_else(|| KernelError::Refused(Reason::new("connection.changed")))?;
-        Ok(self.view(&self.known_kind(kind)?, Some(&row)))
+        self.view_in(&s.tx, ctx.tenant, &self.known_kind(kind)?, Some(&row))
+            .await
     }
 
     /// Takes the failure an admin has read off the connection
@@ -150,6 +151,6 @@ impl Kernel {
             )
             .await?;
         }
-        Ok(self.view(&k, Some(&row)))
+        self.view_in(&s.tx, ctx.tenant, &k, Some(&row)).await
     }
 }

@@ -12,7 +12,14 @@ use serde_json::Value as J;
 use super::Declarations;
 use crate::{Kernel, KernelError};
 
-const OFF: ConfigKey = ConfigKey("messaging.off");
+pub(crate) const OFF: ConfigKey = ConfigKey("messaging.off");
+
+/// The templates `off`, a value of `messaging.off`, keeps from being sent.
+pub(crate) fn off_in(decl: &Declarations, off: &J) -> BTreeSet<String> {
+    let keys = off.as_array().into_iter().flatten().filter_map(J::as_str);
+    let optional = |k: &&str| decl.templates.get(*k).is_none_or(|t| !t.required);
+    keys.filter(optional).map(String::from).collect()
+}
 
 impl Kernel {
     /// The templates this agency does not send.
@@ -21,10 +28,7 @@ impl Kernel {
         ctx: &RequestCtx,
         decl: &Declarations,
     ) -> Result<BTreeSet<String>, KernelError> {
-        let off = self.k_setting(ctx, OFF).await?;
-        let keys = off.as_array().into_iter().flatten().filter_map(J::as_str);
-        let optional = |k: &&str| decl.templates.get(*k).is_none_or(|t| !t.required);
-        Ok(keys.filter(optional).map(String::from).collect())
+        Ok(off_in(decl, &self.k_setting(ctx, OFF).await?))
     }
 
     /// Refuses a value of `messaging.off` that names an undeclared message or one that is always sent.

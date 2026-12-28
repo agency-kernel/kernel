@@ -86,6 +86,30 @@ pub struct ProviderDecl {
     pub settings: &'static [SettingDecl],
     pub secrets: &'static [&'static str],
     pub hosts: &'static [&'static str],
+    /// It writes messages from templates of its own, and where an agency names them: without one for a message, that
+    /// message is refused.
+    pub templates: Option<TemplateNames>,
+}
+
+/// The setting (a list of `message=template` pairs) in which an agency names a provider's templates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TemplateNames {
+    pub key: &'static str,
+    /// The provider's templates are numbered: any other name is one it cannot use.
+    pub numbered: bool,
+}
+
+impl TemplateNames {
+    /// Can the provider use a template named `name`?
+    pub fn usable(&self, name: &str) -> bool {
+        !name.is_empty() && (!self.numbered || template_number(name).is_some())
+    }
+}
+
+/// The number a template is named by: digits only, no sign.
+pub fn template_number(name: &str) -> Option<u64> {
+    let digits = name.bytes().all(|b| b.is_ascii_digit());
+    digits.then(|| name.parse().ok()).flatten()
 }
 
 /// A tenant's connection for one kind.

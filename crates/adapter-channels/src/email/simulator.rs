@@ -16,6 +16,7 @@ pub const DECLARATION: ProviderDecl = ProviderDecl {
     settings: &SENDER,
     secrets: &[KEY.0],
     hosts: &[],
+    templates: None,
 };
 
 /// A message as the mailbox got it.

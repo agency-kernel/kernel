@@ -12,7 +12,7 @@
 //!   expire; the next claim sends again with the same key and the provider keeps one (at least once to the
 //!   provider, once in effect).
 mod address;
-mod channels;
+pub(crate) mod channels;
 mod dispatch;
 pub(crate) mod failed;
 pub(crate) mod held;
@@ -21,7 +21,7 @@ mod names;
 pub(crate) mod policy;
 mod recipient_sets;
 pub(crate) mod recipients;
-mod switch;
+pub(crate) mod switch;
 pub(crate) mod texts;
 mod unsent;
 
@@ -293,14 +293,7 @@ impl Kernel {
             })?;
         check_params(&step.payload, &intent.params)?;
         check_targets(&decl.targets, &intent.targets)?;
-        // A record's own email address stays on the pack's channel: another provider would be handed it.
-        let channel = match step.address {
-            Some(_) => step.channel.clone(),
-            None => {
-                self.channel_used(s, ctx, &step.template, &step.channel)
-                    .await?
-            }
-        };
+        let channel = self.channel_used(s, ctx, step).await?;
         let known = (
             intent.flow.as_str(),
             intent.step.as_str(),

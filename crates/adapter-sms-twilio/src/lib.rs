@@ -36,6 +36,7 @@ pub const DECLARATION: ProviderDecl = ProviderDecl {
     settings: &[setting(ACCOUNT, true), setting(SENDER, false)],
     secrets: &[TOKEN.0],
     hosts: &[HOST],
+    templates: None,
 };
 
 pub struct Twilio {

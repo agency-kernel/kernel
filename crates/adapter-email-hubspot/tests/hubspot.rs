@@ -8,7 +8,7 @@ use adapter_channels::email::{Address, Email, Failure, Line, SENDER, Service};
 use adapter_email_hubspot::{DECLARATION, HubSpot};
 use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::{Router, extract::State, response::IntoResponse};
-use kernel_api::connections::{ProviderDecl, SettingDecl, SettingType};
+use kernel_api::connections::{ProviderDecl, SettingDecl, SettingType, TemplateNames};
 use kernel_api::secrets::SecretValue;
 use serde_json::{Value as J, json};
 
@@ -164,6 +164,10 @@ fn the_declaration() {
         ],
         secrets: &["email.hubspot_token"],
         hosts: &["api.hubapi.com"],
+        templates: Some(TemplateNames {
+            key: "email.provider_templates",
+            numbered: true,
+        }),
     };
     assert_eq!(DECLARATION, want, "THE DECLARATION CHANGED");
 }
