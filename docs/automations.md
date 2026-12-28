@@ -136,8 +136,9 @@ nothing, and nothing is held in a process, so a restart loses none. Job kinds co
 
 The module runs them through the `TimerHandler` port: the runner claims a due timer job under its lease, opens its
 transaction as the tenant's timer principal, checks the record is visible, and calls the handler with a `JobUnit`,
-a `Records` bound to that transaction that acts as the job's principal only (another context is `forbidden`, a
-dry run is refused). The module's writes (status change, draft report, alert messages in the outbox) commit with
+a `Records` and `Settings` bound to that transaction that acts as the job's principal only (another context is
+`forbidden`, a dry run is refused). A handler reads settings there too and keeps no kernel of its own: a second
+connection, taken while the job holds its records, could wait for ever (ADR 047). The module's writes (status change, draft report, alert messages in the outbox) commit with
 the job's guarded completion or not at all, so a crash leaves nothing and a finished job never runs again. A timer
 job whose module is off for the tenant, or that no handler of this runner takes, is deferred (attempt given back,
 `automation.module_off` or `automation.no_handler`); switching the module on makes the deferred ones due at once.

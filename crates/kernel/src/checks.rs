@@ -92,7 +92,9 @@ impl Records for CheckUnit<'_> {
     }
 }
 
-/// Settings resolve as for any reader of them (configuration, not records), for the check's principal only.
+/// Settings resolve as for any reader of them (configuration, not records), for the check's principal only, and in the
+/// command's transaction: the command holds its record locked, so a second connection here could wait for ever
+/// ([`crate::targets::ReadIn`]).
 impl Settings for CheckUnit<'_> {
     async fn setting_for(
         &self,
@@ -101,7 +103,8 @@ impl Settings for CheckUnit<'_> {
         t: &Targets,
     ) -> PortResult<serde_json::Value> {
         self.mine(ctx)?;
-        Ok(self.kernel.k_setting_for(ctx, key, t).await?)
+        let tx = &self.session.tx;
+        Ok(self.kernel.setting_for_in(tx, ctx, key, t).await?)
     }
     async fn setting_at(
         &self,
@@ -110,7 +113,8 @@ impl Settings for CheckUnit<'_> {
         unit: Uuid,
     ) -> PortResult<serde_json::Value> {
         self.mine(ctx)?;
-        Ok(self.kernel.k_setting_at(ctx, key, unit).await?)
+        let tx = &self.session.tx;
+        Ok(self.kernel.setting_at_in(tx, ctx, key, unit).await?)
     }
 }
 

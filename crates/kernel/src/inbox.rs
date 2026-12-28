@@ -18,12 +18,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, TimeDelta, Utc};
 use kernel_api::messaging::TextFormat;
+use kernel_api::targets::Targets;
 use kernel_api::{Cause, ConfigKey, PortResult, RequestCtx, Uuid, Value, settings};
 use serde_json::{Value as J, json};
 
 use crate::access::Residual;
 use crate::messaging::links;
 use crate::messaging::texts::{OwnTexts, fill};
+use crate::targets::ReadIn;
 use crate::{Kernel, KernelError, Session, db, query};
 
 const TABLE: &str = "deliveries";
@@ -238,9 +240,14 @@ impl Kernel {
         let app = self.base_setting(links::APP_URL.0)?;
         let app = links::base(app.as_str().unwrap_or_default());
         // A zone that does not parse leaves the stored values (validated at write time; never a broken inbox).
+        let on = ReadIn {
+            tx: &s.tx,
+            roles: &s.principal.roles,
+        };
         let zone = self
-            .k_setting(ctx, TIME_ZONE)
+            .k_setting_traced(ctx, TIME_ZONE.0, &Targets::default(), Some(on))
             .await?
+            .value
             .as_str()
             .and_then(|z| z.parse::<chrono_tz::Tz>().ok());
         // the reader's own zone (k-reader-time-zone): each instant also reads their time where it differs

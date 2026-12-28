@@ -227,6 +227,7 @@ allow:
   - { rule: cw-2, file: crates/kernel/src/records.rs, what: "keep: integrity::version_required", reason: "one refusal per write by nature: the update names no version (record.version_required)" }
   - { rule: cw-2, file: crates/kernel/src/lifecycle.rs, what: "keep: integrity::version_required", reason: "one refusal per write by nature: the command carries fields and names no version (record.version_required)" }
   - { rule: cw-1, file: crates/kernel/src/lease.rs, what: "UPDATE {t}", max: 4, reason: "the lease core (claim, settle, renew, release on drain) over its kernel tables only (jobs, deliveries: the LeaseQueries consts), never a blueprint table" }
+  - { rule: check-own-1, file: crates/kernel/src/identity.rs, what: "account_for()", reason: "an agency with its own database: the account goes to the shared one first (lesson id-5), another pool, and nobody there waits for this one" }
 
 # GT1: tables without tenant_id. Each is platform data, never a tenant's.
 platform_tables:

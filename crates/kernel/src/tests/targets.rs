@@ -112,6 +112,16 @@ async fn settings_resolve_by_target_with_the_principals_audience() {
         "the audience comes from the principal's roles"
     );
 
+    // The same in a session the caller holds already: a check, a timer job, an inbound message.
+    let s = k.open(&co, false).await.unwrap();
+    let held = k.setting_for_in(&s.tx, &co, LATE, &no_mode()).await;
+    s.tx.rollback().await.unwrap();
+    assert_eq!(
+        held.unwrap(),
+        20,
+        "HELD AUDIENCE: A GROUP IS LOST IN A SESSION"
+    );
+
     // Most specific match: mode alone, audience alone, both.
     assert_eq!(get(tu, mode("remote")).await.unwrap(), 3);
     assert_eq!(get(co, no_mode()).await.unwrap(), 20);

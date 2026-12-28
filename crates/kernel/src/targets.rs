@@ -230,17 +230,31 @@ impl Kernel {
             .value)
     }
 
+    /// [`Kernel::k_setting_for`] in a transaction already open for `ctx`'s tenant.
+    pub(crate) async fn setting_for_in(
+        &self,
+        tx: &TenantTx,
+        ctx: &RequestCtx,
+        key: ConfigKey,
+        targets: &Targets,
+    ) -> Result<serde_json::Value, KernelError> {
+        let roles = self.principal(tx, ctx).await?.roles;
+        let on = ReadIn { tx, roles: &roles };
+        let read = self.k_setting_traced(ctx, key.0, targets, Some(on)).await?;
+        Ok(read.value)
+    }
+
     /// The read of [`Kernel::k_setting_for`] with where its value came from (ADR 011, "What a read shows"): the
     /// explain answer for a record shows this trace, so it cannot differ from what a read returns.
     ///
-    /// `on`: a read session to read in (the explain answer for a record reads every key and its report in one), else
-    /// the read opens its own.
+    /// `on`: the transaction to read in (the explain answer for a record reads every key and its report in one; a
+    /// command's check reads in the command's own), else the read opens its own.
     pub(crate) async fn k_setting_traced(
         &self,
         ctx: &RequestCtx,
         key: &str,
         targets: &Targets,
-        on: Option<&Session>,
+        on: Option<ReadIn<'_>>,
     ) -> Result<Trace, KernelError> {
         let (cfg, d) = self.decl(key)?;
         let lists = |x: Dimension| d.targets.iter().any(|t| t == x.as_str());
@@ -283,29 +297,26 @@ impl Kernel {
                 ));
             }
         }
-        let tenant_value = if on.is_some() || lists(Dimension::Audience) {
-            let own = match on {
-                Some(_) => None,
-                None => Some(self.open(ctx, false).await?),
-            };
-            let r = match on.or(own.as_ref()) {
-                Some(s) => {
-                    if lists(Dimension::Audience) {
-                        t.audience = s.principal.roles.iter().cloned().collect();
-                    }
-                    if tenant_scope {
-                        self.tenant_level(&s.tx, ctx.tenant, key, &t, groups, safety)
-                            .await
-                    } else {
-                        Ok(vec![])
-                    }
-                }
-                None => Ok(vec![]),
-            };
-            match own {
-                Some(s) => self.finish(s, r).await?,
-                None => r?,
+        let tenant_value = if let Some(on) = on {
+            if lists(Dimension::Audience) {
+                t.audience = on.roles.iter().cloned().collect();
             }
+            if tenant_scope {
+                self.tenant_level(on.tx, ctx.tenant, key, &t, groups, safety)
+                    .await?
+            } else {
+                vec![]
+            }
+        } else if lists(Dimension::Audience) {
+            let s = self.open(ctx, false).await?;
+            t.audience = s.principal.roles.iter().cloned().collect();
+            let r = if tenant_scope {
+                self.tenant_level(&s.tx, ctx.tenant, key, &t, groups, safety)
+                    .await
+            } else {
+                Ok(vec![])
+            };
+            self.finish(s, r).await?
         } else if tenant_scope {
             let tx = self.begin(ctx.tenant, false).await?;
             let found = self
@@ -455,6 +466,15 @@ impl Kernel {
         );
         Ok(out)
     }
+}
+
+/// Where a setting is read when a unit of work already holds a connection: its transaction, and the roles the reader
+/// has in it. A second connection taken while the first one holds locks waits for ever once every other connection of
+/// the pool waits for those locks.
+#[derive(Clone, Copy)]
+pub(crate) struct ReadIn<'a> {
+    pub(crate) tx: &'a TenantTx,
+    pub(crate) roles: &'a [String],
 }
 
 /// A read and where its value came from: `level` is `group` (with `group`), `tenant`, `pack`, `platform` or

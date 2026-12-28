@@ -88,6 +88,25 @@ fn sys(t: TenantId) -> RequestCtx {
     RequestCtx::system(t, Cause::Timer)
 }
 
+/// Every read of one's messages holds a connection while it works out what to show: on a second one for the agency's
+/// zone, as many readers at once as there are connections would all wait for ever. Here there is one.
+#[tokio::test]
+async fn reading_ones_messages_takes_one_connection() {
+    let Some(w) = world(Environment::Test).await else {
+        return;
+    };
+    let one = w.db.kernel_of(w.clock.clone(), manifest::tutoring(), 1);
+    let ctx = RequestCtx::user(w.tenant, w.admin);
+    let soon = std::time::Duration::from_secs(10);
+    let wall = "INBOX CONNECTION: READING ONE'S MESSAGES WAITS FOR A SECOND CONNECTION";
+    let page = tokio::time::timeout(soon, one.inbox(&ctx, false)).await;
+    page.expect(wall).unwrap();
+    let marked = tokio::time::timeout(soon, one.read_inbox(&ctx, None)).await;
+    marked.expect(wall).unwrap();
+    let failed = tokio::time::timeout(soon, one.failed_messages(&ctx)).await;
+    failed.expect(wall).unwrap();
+}
+
 fn params(step: &str) -> serde_json::Value {
     if step == PROVIDER {
         serde_json::json!({ "starts_at": "2026-12-01T16:00:00+00:00" })

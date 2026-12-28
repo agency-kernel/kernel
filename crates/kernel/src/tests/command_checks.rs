@@ -7,12 +7,15 @@ use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, TimeDelta, Utc};
 use kernel_api::{
-    ActorId, CheckCall, Clock, CommandCheck, ListQuery, Op, PortError, PortResult, Reason, Record,
-    RecordId, Records, RequestCtx, Settings, TenantId, Value, Write,
+    ActorId, CheckCall, Clock, CommandCheck, ConfigKey, ListQuery, Op, PortError, PortResult,
+    Reason, Record, RecordId, Records, RequestCtx, Settings, TenantId, Value, Write,
+    targets::Targets,
 };
 use manifest::{Manifest, Sources};
+use serde_json::json;
 use uuid::Uuid;
 
+use crate::config_versions::ConfigDraft;
 use crate::testkit::TestDb;
 use crate::{Automations, Kernel};
 
@@ -115,6 +118,11 @@ struct W {
 }
 
 async fn world_on(m: &'static Manifest, install: bool) -> Option<W> {
+    world_with(m, install, 4).await
+}
+
+/// [`world_on`] with `pool_size` database connections.
+async fn world_with(m: &'static Manifest, install: bool, pool_size: usize) -> Option<W> {
     let db = TestDb::new().await?;
     let tenant = TenantId(Uuid::new_v4());
     db.add_tenant(tenant, true).await;
@@ -123,7 +131,8 @@ async fn world_on(m: &'static Manifest, install: bool) -> Option<W> {
     let admin = ActorId(Uuid::new_v4());
     db.bootstrap_member(tenant, admin, net, "coordinator", &[net])
         .await;
-    let k = Arc::new(db.kernel_on(Arc::new(FixedClock(at(NOON))), m));
+    let clock = Arc::new(FixedClock(at(NOON)));
+    let k = Arc::new(db.kernel_of(clock, m, pool_size));
     let probe = Probe::default();
     if install {
         assert!(k.install_checks(probe.clone()));
@@ -417,7 +426,7 @@ async fn a_check_runs_on_a_timer_job_command() {
         fn handles(&self, _: &str) -> bool {
             true
         }
-        async fn run<U: Records>(
+        async fn run<U: Records + Settings>(
             &self,
             unit: &U,
             ctx: &RequestCtx,
@@ -550,5 +559,97 @@ async fn a_check_reads_as_its_principal_only_and_writes_nothing() {
     );
     assert_eq!(seen[1], "write:true", "CHECK REACH WRITE: A CHECK WRITES");
     assert_eq!(seen[2], "call:occurrences.move");
+    w.done().await;
+}
+
+/// A check reads its settings on the connection of the command, which holds its record locked: on a second one it would
+/// wait for ever once every other connection waits for that lock. Here the command has the only connection there is.
+/// What it reads is what its declared principal reads anywhere: a site's value, and none of the caller's groups.
+#[tokio::test]
+async fn a_check_reads_its_settings_on_the_connection_of_the_command() {
+    const DAYS: ConfigKey = ConfigKey("calendar.closed_days");
+    const PLACES: ConfigKey = ConfigKey("booking.default_places");
+    type Read = (serde_json::Value, serde_json::Value);
+    #[derive(Clone)]
+    struct Reads(Arc<Mutex<Vec<Read>>>, Option<RequestCtx>);
+    impl CommandCheck for Reads {
+        fn handles(&self, n: &str) -> bool {
+            n == CHECK
+        }
+        async fn check<U: Records + Settings>(
+            &self,
+            unit: &U,
+            ctx: &RequestCtx,
+            call: &CheckCall<'_>,
+        ) -> PortResult<()> {
+            let Some(Value::Uuid(site)) = call.after.get("site_id") else {
+                panic!("{:?}", call.after)
+            };
+            let soon = std::time::Duration::from_secs(5);
+            let days = tokio::time::timeout(soon, unit.setting_at(ctx, DAYS, *site))
+                .await
+                .expect("CHECK CONNECTION UNIT: A SITE'S VALUE WAITS FOR A SECOND CONNECTION")?;
+            let none = Targets::default();
+            let places = tokio::time::timeout(soon, unit.setting_for(ctx, PLACES, &none))
+                .await
+                .expect("CHECK CONNECTION: A SETTING WAITS FOR A SECOND CONNECTION")?;
+            // A member who reads both anywhere else: refused, for the unit answers its own principal only.
+            let other = self.1.as_ref().unwrap();
+            assert!(
+                unit.setting_for(other, PLACES, &none).await.is_err(),
+                "CHECK SETTINGS OTHER: A SETTING FOR ANOTHER PRINCIPAL"
+            );
+            assert!(
+                unit.setting_at(other, DAYS, *site).await.is_err(),
+                "CHECK SETTINGS OTHER UNIT: A SITE'S VALUE FOR ANOTHER PRINCIPAL"
+            );
+            self.0.lock().unwrap().push((days, places));
+            Ok(())
+        }
+    }
+    let m = pack_with(&[(
+        "packs/core/config-registry.yaml",
+        "    label: config.booking.default_places\n",
+        "    label: config.booking.default_places\n    targets: [audience]\n",
+    )]);
+    let Some(w) = world_with(m, false, 1).await else {
+        return;
+    };
+    let reads = Reads(Default::default(), Some(w.ctx()));
+    w.k.install_checks(reads.clone());
+    let id = w.occurrence(None).await;
+    w.k.set_org_unit_setting(&w.ctx(), DAYS.0, w.net, json!(["2026-12-25"]))
+        .await
+        .unwrap();
+    let group = json!({ "label": "Coordinators", "when": { "audience": ["coordinator"] } });
+    let base_version = w.k.config_draft(&w.ctx()).await.unwrap().version;
+    let changes = std::collections::BTreeMap::from([
+        (PLACES.0.to_string(), Some(json!(4))),
+        ("group:staff".to_string(), Some(group)),
+        (format!("group:staff:{}", PLACES.0), Some(json!(7))),
+    ]);
+    let draft = ConfigDraft {
+        base_version,
+        changes,
+    };
+    w.k.save_config_draft(&w.ctx(), draft).await.unwrap();
+    w.k.publish_config_draft(&w.ctx(), "places").await.unwrap();
+    let own = w.k.setting_for(&w.ctx(), PLACES, &Targets::default()).await;
+    assert_eq!(own.unwrap(), json!(7), "the caller's own group holds");
+    w.k.command(
+        &w.ctx(),
+        "occurrences",
+        RecordId(id),
+        "move",
+        move_inputs(),
+        Record::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        reads.0.lock().unwrap().clone(),
+        vec![(json!(["2026-12-25"]), json!(4))],
+        "CHECK SETTINGS: NOT WHAT ITS PRINCIPAL READS"
+    );
     w.done().await;
 }
