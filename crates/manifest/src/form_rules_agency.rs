@@ -13,6 +13,7 @@ use crate::model::{Json, Manifest};
 use crate::targets::AppliesWhen;
 
 mod check;
+mod prove;
 pub use check::{AgencyField, AgencyFields, check, kept_fields, required_fields};
 
 pub(crate) use check::may_open;
@@ -80,6 +81,12 @@ pub enum Why {
     Blocks,
     /// Two rules name as much and differ.
     Tie,
+    /// A condition that no record makes true, unless by an error.
+    Never,
+    /// Questions that wait for each other.
+    Loop,
+    /// A field that is asked for and never shown then.
+    Unseen,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

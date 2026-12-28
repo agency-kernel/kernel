@@ -1,9 +1,12 @@
 //! What a rule of an agency may name, read and hide (ADR 033 decisions 16 and 17).
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{AgencyRule, AgencyRules, Refusal, Why, condition};
+use kernel_api::ConfigKey;
+
+use super::prove::{Proofs, TooMany, is_false};
+use super::{AgencyRule, AgencyRules, Refusal, Why, condition, join};
 use crate::form_rules::{
-    self, FormRule, Get, PROPERTIES, WhenHidden, hidden_policy, internal, reads, slot,
+    self, FormRule, Get, PROPERTIES, WhenHidden, hidden_policy, internal, reads, resolve, slot,
 };
 use crate::form_rules_inputs as inputs;
 use crate::model::{
@@ -232,12 +235,12 @@ fn writable(b: &Blueprint, f: &Field) -> bool {
 }
 
 /// The rules of one entity, or of one of its commands, that hold together.
-struct Scope<'a> {
-    m: &'a Manifest,
+pub(super) struct Scope<'a> {
+    pub(super) m: &'a Manifest,
     /// With the agency's fields among its own.
-    b: Blueprint,
+    pub(super) b: Blueprint,
     own: &'a [AgencyField],
-    command: Option<&'a CommandDecl>,
+    pub(super) command: Option<&'a CommandDecl>,
     env: cel::Env,
     written: BTreeSet<String>,
     kept: BTreeSet<String>,
@@ -316,6 +319,118 @@ impl<'a> Scope<'a> {
                     .flatten()
             });
             out.extend(with.map(|e| on[i].refusal(Why::Tie, Some(f), e)));
+        }
+    }
+
+    fn ways_max(&self) -> usize {
+        let max = self.m.limit(ConfigKey("forms.rule_alternatives_max"));
+        max.unwrap_or_default()
+    }
+
+    /// A field that is asked for, by these rules or with them, and never shown when it is, for one set of roles.
+    /// Hidden from a role by the literal `false` is meant: whoever holds it is not asked.
+    fn unseen(&self, proofs: &Proofs, f: &str, on: &[&AgencyRule], out: &mut Vec<Refusal>) {
+        let of = |rules: &[FormRule]| -> Vec<FormRule> {
+            let on = rules.iter().filter(|r| r.fields.iter().any(|x| x == f));
+            on.cloned().collect()
+        };
+        let own: Vec<FormRule> = on.iter().map(|r| r.form()).collect();
+        let (pack, own) = (of(self.pack()), of(&own));
+        // Who a rule binds is told by the roles it names: each such set, and each two of them together.
+        let named: BTreeSet<BTreeSet<String>> = (pack.iter().chain(&own))
+            .map(|r| {
+                let roles = r.applies_when.conditions();
+                roles.map(|(_, v)| v.to_string()).collect()
+            })
+            .chain([BTreeSet::new()])
+            .collect();
+        let two = named.iter().flat_map(|a| named.iter().map(move |b| a | b));
+        for roles in two.collect::<BTreeSet<_>>() {
+            // A tie is told by itself.
+            let (Ok(p), Ok(a)) = (resolve(&pack, &roles), resolve(&own, &roles)) else {
+                continue;
+            };
+            let Some(a) = a.get(f) else {
+                continue;
+            };
+            let hidden = [
+                p.get(f).and_then(|p| p.visible.as_deref()),
+                a.visible.as_deref(),
+            ];
+            if hidden.into_iter().flatten().any(is_false) {
+                continue;
+            }
+            let Ok(all) = join(p.get(f), a, false) else {
+                continue;
+            };
+            let (Some(visible), Some(required)) = (all.visible, all.required) else {
+                continue;
+            };
+            // Past a limit nothing is proven, and nothing refused.
+            let never = proofs.meet(&visible, &required) == Ok(false);
+            if never {
+                let binds = |r: &&&AgencyRule| {
+                    let mut asked = r.applies_when.conditions();
+                    asked.all(|(_, v)| roles.contains(v))
+                        && (r.visible.is_some() || r.required.is_some())
+                };
+                if let Some(r) = on.iter().rfind(binds) {
+                    let who: Vec<&str> = roles.iter().map(String::as_str).collect();
+                    let who = if who.is_empty() {
+                        "everyone".into()
+                    } else {
+                        who.join(" and ")
+                    };
+                    let e = format!("{f}: never shown when it is asked for, for {who}");
+                    out.push(r.refusal(Why::Unseen, Some(f), e));
+                }
+                return;
+            }
+        }
+    }
+
+    /// Questions that wait for each other, whoever they are asked: the pack's rules are in order by themselves.
+    fn loops(&self, own: &[&AgencyRule], out: &mut Vec<Refusal>) {
+        let read = |src: &String| match self.command {
+            Some(_) => cel::selected(src, "inputs"),
+            None => reads(&self.b.relations, src),
+        };
+        let mut needs: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+        let pack = self.pack().iter();
+        for (fields, visible) in (pack.map(|r| (&r.fields, &r.visible)))
+            .chain(own.iter().map(|r| (&r.fields, &r.visible)))
+        {
+            for f in fields {
+                needs
+                    .entry(f)
+                    .or_default()
+                    .extend(visible.iter().flat_map(read));
+            }
+        }
+        // What the pack asks for stays shown (`join`), so an agency's condition waits for what the pack's reads.
+        for f in own
+            .iter()
+            .filter(|r| r.visible.is_some())
+            .flat_map(|r| &r.fields)
+        {
+            let asked = slot(self.pack(), f, PROPERTIES[1].1);
+            let asked = asked.iter().flat_map(|e| read(e.value));
+            needs.entry(f).or_default().extend(asked);
+        }
+        for r in own.iter().filter(|r| r.visible.is_some()) {
+            for f in &r.fields {
+                let mut in_it = waits(&needs, f);
+                if !in_it.contains(f.as_str()) {
+                    continue;
+                }
+                in_it.retain(|x| waits(&needs, x).contains(f.as_str()));
+                let with = self.pack().iter().filter(|p| {
+                    p.visible.is_some() && p.fields.iter().any(|x| in_it.contains(x.as_str()))
+                });
+                let with: Vec<&str> = with.map(|p| p.id.as_str()).collect();
+                let e = format!("{f} waits for itself, rules of the pack in it: {with:?}");
+                out.push(r.refusal(Why::Loop, Some(f), e));
+            }
         }
     }
 
@@ -401,6 +516,28 @@ impl<'a> Scope<'a> {
                 && let Err((why, e)) = self.condition(src)
             {
                 out.push(r.refusal(why, None, format!("{what}: {e}")));
+            }
+        }
+        let max = self.ways_max();
+        let proofs = Proofs::each(self, max);
+        for (what, get) in PROPERTIES {
+            let Some(src) = get(&form).filter(|_| out.len() == before) else {
+                continue;
+            };
+            match proofs.alternatives(src) {
+                // The literal is meant: a question nobody is asked.
+                Ok(ways) if ways.is_empty() && !is_false(src) => {
+                    out.push(r.refusal(
+                        Why::Never,
+                        None,
+                        format!("{what}: no record makes it true"),
+                    ));
+                }
+                Ok(_) => {}
+                Err(TooMany) => {
+                    let e = format!("{what}: more than {max} ways to hold");
+                    out.push(r.refusal(Why::Limit, None, e));
+                }
             }
         }
         // What follows reads the conditions.
@@ -527,8 +664,9 @@ impl<'a> Scope<'a> {
     }
 }
 
-/// Everything refused of `set` (decisions 14 to 17). What an agency should know and may still save (the pack's word
-/// erases a value, a record rule reads a hidden field) comes with the console's own check (decision 21). What its conditions can meet together is not judged here.
+/// Everything refused of `set` (decisions 14 to 19). What an agency should know and may still save (the pack's word
+/// erases a value, a record rule reads a hidden field, a condition of the pack's joined to its own is past the limit)
+/// comes with the console's own check (decision 21).
 pub fn check(m: &Manifest, set: &[AgencyRule], fields: &AgencyFields) -> Vec<Refusal> {
     let mut out = vec![];
     let mut scopes: BTreeMap<(&str, Option<&str>), Vec<&AgencyRule>> = BTreeMap::new();
@@ -555,6 +693,7 @@ pub fn check(m: &Manifest, set: &[AgencyRule], fields: &AgencyFields) -> Vec<Ref
                 sound.push(r);
             }
         }
+        let proofs = Proofs::together(&scope, scope.ways_max());
         let forms: Vec<FormRule> = sound.iter().map(|r| r.form()).collect();
         for f in form_rules::covered(&forms) {
             let on: Vec<&AgencyRule> = (sound.iter().copied())
@@ -564,9 +703,22 @@ pub fn check(m: &Manifest, set: &[AgencyRule], fields: &AgencyFields) -> Vec<Ref
             for (what, get) in PROPERTIES {
                 scope.ties(f, what, get, &on, &mut out);
             }
+            scope.unseen(&proofs, f, &on, &mut out);
         }
+        scope.loops(&sound, &mut out);
     }
     out
+}
+
+/// All that a question waits for, itself when it is in a loop.
+fn waits<'a>(needs: &'a BTreeMap<&str, BTreeSet<String>>, f: &str) -> BTreeSet<&'a str> {
+    let of = |x: &str| needs.get(x).into_iter().flatten().map(String::as_str);
+    let mut all: BTreeSet<&str> = of(f).collect();
+    let mut next: Vec<&str> = all.iter().copied().collect();
+    while let Some(x) = next.pop() {
+        next.extend(of(x).filter(|n| all.insert(n)));
+    }
+    all
 }
 
 /// The fields an expression reads of the record itself.

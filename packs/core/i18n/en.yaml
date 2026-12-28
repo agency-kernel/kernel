@@ -22,6 +22,7 @@ config.connections.hold_recheck_seconds: "How often a message held for a connect
 config.forms.expression_max_length: "Longest condition of a form rule"
 config.forms.agency_rules_max: "Most form rules an agency writes on one entity"
 config.forms.agency_rules_max_bytes: "Largest set of form rules an agency writes"
+config.forms.rule_alternatives_max: "Most ways a condition of an agency may hold"
 config.forms.followers_max: "Most records that follow one record"
 config.forms.rules_max: "Most form rules of one entity"
 config.popups.condition_max_length: "Longest condition of a popup"

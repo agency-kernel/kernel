@@ -1,0 +1,172 @@
+# Mutation checks of what the kernel proves of an agency's rules (lane K-FORM, ADR 033 decision 19; format and rules:
+# tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # A rule that no record can ever meet is saved, and an agency waits for a question that never comes.
+  - id: kform-agency-prove-never
+    rule: ADR-033-19
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "Ok(ways) if ways.is_empty() && !is_false(src) => {"
+    replace: "Ok(ways) if ways.is_empty() && src.is_empty() => {"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY NEVER TAKEN record.kind == 'learner' && record.kind == 'tutor'"
+  # A question an agency means to ask nobody is refused.
+  - id: kform-agency-prove-false
+    rule: ADR-033-19
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "Ok(ways) if ways.is_empty() && !is_false(src) => {"
+    replace: "Ok(ways) if ways.is_empty() => {"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY LITERAL FALSE"
+  # A denied `or` is read as an `or`.
+  - id: kform-agency-prove-not
+    rule: ADR-033-19
+    file: crates/manifest/src/form_rules_agency/prove.rs
+    search: "if (c.func_name == \"_||_\") == yes {"
+    replace: "if c.func_name == \"_||_\" {"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY NEVER TAKEN !.record.kind == 'learner' .. record.kind != 'learner'"
+  # A condition on a value that is missing is taken for one that never holds.
+  - id: kform-agency-prove-missing
+    rule: ADR-033-19
+    file: crates/manifest/src/form_rules_agency/prove.rs
+    search: "null_fits(needs) || value_fits(scope, n, needs, held)"
+    replace: "value_fits(scope, n, needs, held)"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY PROOF TOO MUCH"
+  # A list is counted without the values it must hold.
+  - id: kform-agency-prove-held
+    rule: ADR-033-19
+    file: crates/manifest/src/form_rules_agency/prove.rs
+    search: "range_fits(needs, size.then_some(held),"
+    replace: "range_fits(needs, None,"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY NEVER TAKEN 'ar' in record.x.tongues && 'pt' in"
+  # A condition with thousands of ways to hold keeps every write waiting.
+  - id: kform-agency-prove-ways
+    rule: ADR-033-19
+    file: crates/manifest/src/form_rules_agency/prove.rs
+    search: "if both.len() > self.max {"
+    replace: "if both.len() > self.max + 4096 {"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY TOO MANY WAYS"
+  # Two questions wait for each other.
+  - id: kform-agency-prove-loop
+    rule: ADR-033-19
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "if !in_it.contains(f.as_str()) {"
+    replace: "if !in_it.contains(\"\") {"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY LOOP OF ITS OWN"
+  # A question of the agency and one of the pack wait for each other.
+  - id: kform-agency-prove-loop-pack
+    rule: ADR-033-19
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "let pack = self.pack().iter();\n"
+    replace: "let pack = self.pack().iter().take(0);\n"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY LOOP WITH THE PACK"
+  # What the pack asks for joins the condition, and its loop is not seen.
+  - id: kform-agency-prove-loop-asked
+    rule: ADR-033-19
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "needs.entry(f).or_default().extend(asked);"
+    replace: "needs.entry(f).or_default().extend(asked.take(0));"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY LOOP BY WHAT IS ASKED"
+  # Two inputs of a command wait for each other.
+  - id: kform-agency-prove-loop-input
+    rule: ADR-033-19
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "Some(_) => cel::selected(src, \"inputs\"),"
+    replace: "Some(_) => cel::selected(src, \"record\"),"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY INPUT LOOP"
+  # A field is asked for and never shown: no form of it can be saved.
+  - id: kform-agency-prove-unseen
+    rule: ADR-033-19
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "let never = proofs.meet(&visible, &required) == Ok(false);"
+    replace: "let never = proofs.meet(&visible, &required).is_err();"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY UNSEEN IN ONE RULE"
+  # The same, for who holds two roles.
+  - id: kform-agency-prove-unseen-roles
+    rule: ADR-033-19
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "let two = named.iter().flat_map(|a| named.iter().map(move |b| a | b));"
+    replace: "let two = named.iter().cloned();"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY UNSEEN BY TWO ROLES"
+  # The same, with the condition of the pack.
+  - id: kform-agency-prove-unseen-pack
+    rule: ADR-033-19
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "join(p.get(f), a, false)"
+    replace: "join(None, a, false)"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY UNSEEN BY THE PACK"
+  # What the check could not prove is refused.
+  - id: kform-agency-prove-unproven
+    rule: ADR-033-19
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "let never = proofs.meet(&visible, &required) == Ok(false);"
+    replace: "let never = proofs.meet(&visible, &required) != Ok(true);"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY UNPROVEN IS TAKEN"
+  # A set within its limits keeps the check busy for a minute.
+  - id: kform-agency-prove-end
+    rule: ADR-033-19
+    file: crates/manifest/src/form_rules_agency/prove.rs
+    search: "left.set(left.get().checked_sub(1).ok_or(TooMany)?);"
+    replace: "left.set(left.get().saturating_sub(1));"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY PROOF WITHOUT END"
+  # A condition is read again for each field it is on.
+  - id: kform-agency-prove-once
+    rule: ADR-033-19
+    file: crates/manifest/src/form_rules_agency/prove.rs
+    search: "self.read.borrow_mut().insert(src.into(), found.clone());"
+    replace: "self.read.borrow_mut().insert(String::new(), found.clone());"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY PROOF READS TWICE"
+  # A field hidden from one role may be asked of no other.
+  - id: kform-agency-prove-meant
+    rule: ADR-033-19
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "if hidden.into_iter().flatten().any(is_false) {"
+    replace: "if hidden.into_iter().flatten().any(|_| false) {"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY HIDDEN IS MEANT"
+  # A refusal names a rule for other roles.
+  - id: kform-agency-prove-binds
+    rule: ADR-033-19
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "asked.all(|(_, v)| roles.contains(v))"
+    replace: "asked.all(|(_, v)| true || roles.contains(v))"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY UNSEEN NAMES"
+  # A condition may hold in more ways than the setting allows, said with or.
+  - id: kform-agency-prove-any
+    rule: ADR-033-19
+    file: crates/manifest/src/form_rules_agency/prove.rs
+    search: "if any.len() > self.max {"
+    replace: "if any.len() > self.max + 4096 {"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY WAYS SETTING"
+  # Two fields that are both empty are said to have no order.
+  - id: kform-agency-prove-two-empty
+    rule: ADR-033-19
+    file: crates/manifest/src/form_rules_agency/prove.rs
+    search: "(_, \"_<_\" | \"_<=_\" | \"_>_\" | \"_>=_\") => return vec![],"
+    replace: "(_, \"_<>_\") => return vec![],"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY NEVER REFUSED !.record.x.since < record.x.until"
+  # Two large whole numbers count as the same one.
+  - id: kform-agency-prove-whole-numbers
+    rule: ADR-033-19
+    file: crates/manifest/src/form_rules_agency/prove.rs
+    search: "if let (Some(a), Some(b)) = (int(a), int(b)) {"
+    replace: "if let (true, Some(a), Some(b)) = (false, int(a), int(b)) {"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY NEVER REFUSED record.x.rank > 9007199254740992"
