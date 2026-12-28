@@ -144,6 +144,18 @@ test('product build, an agency with no colours of its own: a second colour ticke
   await expect(page.getByLabel('Use a second colour')).not.toBeChecked();
 });
 
+test('product build, a draft the server will not give: the colours are shown but cannot be changed (rev7)', async ({ page }) => {
+  const docs = JSON.parse(readFileSync(new URL('../../console/fixtures/config-theme.json', import.meta.url), 'utf8'));
+  await page.route('**/v1/config/theme**', (r) => r.fulfill({ json: docs }));
+  await page.route('**/v1/settings/draft*', (r) => r.fulfill({ status: 500, body: 'down' }));
+  await open(page, LIVE, THEME, 1280);
+  await expect(page.getByLabel('Main colour')).toHaveValue('#9c3a1a');
+  await expect(page.locator('[data-state="read-only"]')).toBeVisible();
+  await expect(page.getByLabel('Main colour'), 'A COLOUR FIELD LOOKS LIVE WITHOUT A DRAFT').toBeDisabled();
+  await expect(page.getByLabel('Use a second colour')).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Back to the standard look' })).toBeDisabled();
+});
+
 test('the preview draws the web app\'s own blocks with the chosen colour', async ({ page }) => {
   await open(page, FIXTURES, THEME, 1280);
   const frame = page.frameLocator('[data-testid="theme-preview"]');
