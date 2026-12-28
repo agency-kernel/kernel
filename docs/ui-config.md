@@ -501,6 +501,24 @@ queries:
         caption: { t: kpi.active_n }, caption_values: [status__active] } }
 ```
 
+One control over a chart whose series count different entities (G-PCL-33): a filter bar, a filter panel or a period
+targets the chart, and each series of another entity than the control's names, in `fields`, its own field for each
+field the controls send (control field on the chart's entity: series field). The series is sent the controls' filter
+with those fields renamed. Publish checks each mapped field on the series' own entity with the operators the control
+sends, worked out as the renderers send them (`ui.filter.series_not_filterable`, `ui.filter.series_bad_operator`); the
+mapped field holds the same kind of value: the same type, the same reference target, options that cover the control's
+(`ui.filter.series_field_mismatch`, `why`: type, ref or options). It refuses a control field a mapping series
+leaves out (`ui.filter.series_field_unmapped`) and a key no control of the chart sends (`ui.filter.series_field_unknown`).
+A series of another entity that maps nothing is still refused (`ui.filter.target_entity_mismatch`).
+
+```yaml
+- { type: block, id: by_site, block: chart@1, props: { query: q.learners.kpis, by: site_id, counts: [
+    { label: Learners },
+    { label: Sessions, query: q.sessions.count, fields: { created_at: starts_at, site_id: site_id } } ] } }
+- { type: block, id: site, block: filter-panel@1, props: { targets: [by_site], fields: [{ field: site_id, kind: ref, query: q.sites.list }] } }
+- { type: block, id: period, block: timeframe@1, props: { targets: [by_site], field: created_at } }
+```
+
 ### 2.8 Role / device variants (selection, not security)
 
 ```yaml

@@ -1,12 +1,12 @@
 // `chart@1`, platform-free: which query and args each series reads, how the grouped counts become categories (top N by
 // total, a stable order), and the geometry of a donut and a line. The renderers only draw what this returns.
-import { andFilters, toneCssVar, toneOf, type ToneName } from '@s4/runtime';
+import { andFilters, renameFilterFields, toneCssVar, toneOf, type ToneName } from '@s4/runtime';
 
 export const DEFAULT_TOP = 10;
 export const MAX_TOP = 50;
 export const MAX_SERIES = 8;
 
-export type SeriesProp = { label: string; query?: string; args?: Record<string, string>; by?: string; tone?: string; opacity?: number };
+export type SeriesProp = { label: string; query?: string; args?: Record<string, string>; by?: string; fields?: Record<string, string>; tone?: string; opacity?: number };
 export type Plural = string | { one: string; other: string };
 export type ChartProp = {
   query: string;
@@ -30,11 +30,13 @@ export type ChartProp = {
 export type SeriesRead = { query: string; args: Record<string, string>; by: string; label: string; tone: ToneName; opacity?: number };
 
 /** The reads of a chart's series (at most MAX_SERIES). `evalArgs` turns arg expressions into values; `filter` is the
- *  wire filter a control set for this chart (ANDed with any fixed one, never replacing it). */
-export function seriesReads(p: ChartProp, evalArgs: (a: Record<string, string> | undefined) => Record<string, string>, filter = ''): SeriesRead[] {
+ *  wire filter a control set for this chart (ANDed with any fixed one, never replacing it), sent to each series under
+ *  its own field names (`fields`, G-PCL-33: a series of another entity than the control's). */
+export function seriesReads(p: ChartProp, evalArgs: (a: Record<string, string> | undefined) => Record<string, string>, controls = ''): SeriesRead[] {
   return (p.counts ?? []).slice(0, MAX_SERIES).map((s, i) => {
     const by = s.by ?? p.by;
     const fixed = { ...evalArgs(p.args), ...evalArgs(s.args) };
+    const filter = renameFilterFields(controls, s.fields);
     const f = andFilters(fixed.filter, filter || undefined);
     const args: Record<string, string> = { ...fixed, by };
     if (f) args.filter = f;

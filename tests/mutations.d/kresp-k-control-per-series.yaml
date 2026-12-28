@@ -1,0 +1,150 @@
+# Mutation checks of k-control-per-series (lane K-RESP, G-PCL-33; spikes/s4-ui; format and rules:
+# tests/mutations.d/README.md): one control over a chart whose series count different entities, each series mapping
+# the control's fields to its own. Rules: docs/lessons.d/kresp-k-control-per-series.md. Browser checks run through
+# test/e2e/serial.mjs (fixed ports).
+format: mutations/1
+mutations:
+  # Every series is sent the control's filter under the control's field names, as before G-PCL-33.
+  - id: kresp-cps-rename
+    rule: kresp-cps-1
+    file: spikes/s4-ui/web/src/blocks/chart/logic.ts
+    search: "    const filter = renameFilterFields(controls, s.fields);"
+    replace: "    const filter = controls;"
+    dir: spikes/s4-ui
+    run: 'npx tsx --test test/unit/chart-control-series.test.ts'
+    fails_with: "G-PCL-33: THE SESSION SERIES IS SENT ITS OWN DATE"
+  # The same, in the browser: the sessions series is sent the learners' mode.
+  - id: kresp-cps-rename-web
+    rule: kresp-cps-1
+    file: spikes/s4-ui/web/src/blocks/chart/logic.ts
+    search: "    const filter = renameFilterFields(controls, s.fields);"
+    replace: "    const filter = controls;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off chart.spec -g "web 1440: G-PCL-33"'
+    fails_with: "G-PCL-33: SESSIONS FILTERED ON THEIR DELIVERY MODE"
+  # Only top-level terms are renamed: a term inside an `or` or a `not` keeps the control's field.
+  - id: kresp-cps-nested
+    rule: kresp-cps-1
+    file: spikes/s4-ui/runtime/src/filters.ts
+    search: "k === 'field' ? v : walk(v)]));"
+    replace: "k === 'field' ? v : v]));"
+    dir: spikes/s4-ui
+    run: 'npx tsx --test test/unit/chart-control-series.test.ts'
+    fails_with: "G-PCL-33: NESTED TERMS RENAMED, VALUES NOT"
+  # A series of another entity that maps nothing is no longer counted against the control's entity.
+  - id: kresp-cps-unmapped-entity
+    rule: kresp-cps-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "            else entities.add(String(sq.entity));"
+    replace: "            else void sq;"
+    dir: spikes/s4-ui
+    run: 'npx tsx --test test/unit/chart-control-series.test.ts'
+    fails_with: "G-PCL-33: SERIES OF ANOTHER ENTITY NOT MAPPED"
+  # A mapped field is checked on the control's entity instead of the series' own.
+  - id: kresp-cps-own-entity
+    rule: kresp-cps-2
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "        const sc = core.records?.[m.entity];"
+    replace: "        const sc = c;"
+    dir: spikes/s4-ui
+    run: 'npx tsx --test test/unit/chart-control-series.test.ts'
+    fails_with: "G-PCL-33: A MAPPED FIELD THE SERIES ENTITY CANNOT FILTER"
+  # A mapped field that does not take the control's operator passes.
+  - id: kresp-cps-bad-op
+    rule: kresp-cps-2
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "          for (const op of emits) if (!ops.includes(op)) out.push({ code: 'ui.filter.series_bad_operator',"
+    replace: "          for (const op of emits) if (!ops.includes(op) && !op) out.push({ code: 'ui.filter.series_bad_operator',"
+    dir: spikes/s4-ui
+    run: 'npx tsx --test test/unit/chart-control-series.test.ts'
+    fails_with: "G-PCL-33: A MAPPED FIELD WITHOUT THE CONTROL OPERATOR"
+  # A control field a mapping series leaves out is sent to it under the control's name, unchecked.
+  - id: kresp-cps-unmapped-field
+    rule: kresp-cps-2
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "            out.push({ code: 'ui.filter.series_field_unmapped', params: { ...p, field: name } });"
+    replace: "            void p;"
+    dir: spikes/s4-ui
+    run: 'npx tsx --test test/unit/chart-control-series.test.ts'
+    fails_with: "G-PCL-33: A CONTROL FIELD A SERIES LEAVES UNMAPPED"
+  # A map key no control of the chart sends passes, and filters nothing.
+  - id: kresp-cps-unknown-key
+    rule: kresp-cps-2
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "            if (!chartControlFields.get(id)?.has(k)) out.push({ code: 'ui.filter.series_field_unknown',"
+    replace: "            if (!chartControlFields.get(id)?.has(k) && !k) out.push({ code: 'ui.filter.series_field_unknown',"
+    dir: spikes/s4-ui
+    run: 'npx tsx --test test/unit/chart-control-series.test.ts'
+    fails_with: "G-PCL-33: A MAP KEY NO CONTROL SENDS"
+  # A period reads the series under the name the chart does not use again: only the chart's own query is checked.
+  - id: kresp-cps-period-counts
+    rule: kresp-cps-3
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "            ? ((tn.props.counts ?? []) as any[]).map((s) => ({ q: s?.query"
+    replace: "            ? ((tn.props.series ?? []) as any[]).map((s) => ({ q: s?.query"
+    dir: spikes/s4-ui
+    run: 'npx tsx --test test/unit/chart-control-series.test.ts'
+    fails_with: "G-PCL-33: PERIOD CHECKS EACH SERIES"
+  # A period checks each series on the period's field, not the date it maps to.
+  - id: kresp-cps-period-map
+    rule: kresp-cps-3
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "field: String(s?.fields?.[field] ?? field) }))\n"
+    replace: "field: String(field) }))\n"
+    dir: spikes/s4-ui
+    run: 'npx tsx --test test/unit/chart-control-series.test.ts'
+    fails_with: "G-PCL-33: A PERIOD OVER LEARNERS AND SESSIONS VALIDATES"
+  # pre-review 1: a bar field written as an object, with no operators chosen, is checked with none on the series.
+  - id: kresp-cps-bar-object
+    rule: kresp-cps-4
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "emitted.set(name, fl.ops ?? (fl.kind === undefined ? ops : fl.kind === 'yes_no'"
+    replace: "emitted.set(name, fl.ops ?? (fl.kind === 'yes_no'"
+    dir: spikes/s4-ui
+    run: 'npx tsx --test test/unit/chart-control-series.test.ts'
+    fails_with: "G-PCL-33: A BAR FIELD AS AN OBJECT IS CHECKED"
+  # pre-review 2: a yes or no over a reference is checked as `eq`, though the panel sends is_empty or is_not_empty.
+  - id: kresp-cps-yes-no-ref
+    rule: kresp-cps-4
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "fl.kind === 'yes_no' && fc?.ref ? ['is_not_empty', 'is_empty'] : sent"
+    replace: "sent"
+    dir: spikes/s4-ui
+    run: 'npx tsx --test test/unit/chart-control-series.test.ts'
+    fails_with: "G-PCL-33: YES OR NO OVER A REFERENCE SENDS IS EMPTY"
+  # pre-review 3: a reference mapped to one of another target passes, and the series counts nothing.
+  - id: kresp-cps-same-ref
+    rule: kresp-cps-4
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "(cf.ref !== sf.ref ? 'ref' : null)"
+    replace: "null"
+    dir: spikes/s4-ui
+    run: 'npx tsx --test test/unit/chart-control-series.test.ts'
+    fails_with: "G-PCL-33: A REFERENCE MAPPED TO ANOTHER TARGET"
+  # ...a day mapped to a timestamp passes, and the server refuses the day.
+  - id: kresp-cps-same-type
+    rule: kresp-cps-4
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: ": cf.type !== sf.type ? 'type' :"
+    replace: ": false ? 'type' :"
+    dir: spikes/s4-ui
+    run: 'npx tsx --test test/unit/chart-control-series.test.ts'
+    fails_with: "G-PCL-33: A DAY MAPPED TO A TIMESTAMP"
+  # ...options the series field does not hold pass.
+  - id: kresp-cps-same-options
+    rule: kresp-cps-4
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: ".some((o) => !(sf.options ?? []).includes(o)) ? 'options'"
+    replace: ".some(() => false) ? 'options'"
+    dir: spikes/s4-ui
+    run: 'npx tsx --test test/unit/chart-control-series.test.ts'
+    fails_with: "G-PCL-33: OPTIONS THE SERIES FIELD DOES NOT HOLD"
+  # pre-review 4: a period checks its field on the chart's own query too, though no series reads it there.
+  - id: kresp-cps-period-own-query
+    rule: kresp-cps-3
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "            ? ((tn.props.counts ?? []) as any[]).map((s) => ({ q: s?.query ?? tn.props.query, field: String(s?.fields?.[field] ?? field) }))"
+    replace: "            ? [{ q: tn.props.query, field }, ...((tn.props.counts ?? []) as any[]).map((s) => ({ q: s?.query ?? tn.props.query, field: String(s?.fields?.[field] ?? field) }))]"
+    dir: spikes/s4-ui
+    run: 'npx tsx --test test/unit/chart-control-series.test.ts'
+    fails_with: "G-PCL-33: A PERIOD MAPPED ON EVERY SERIES NEEDS NOTHING MORE"

@@ -1,7 +1,8 @@
 // `chart@1`: counts of records grouped by one field (a category per value), one series per count, drawn as bars
 // (side by side or stacked), a line or a donut, with a legend. Data-driven: each series is a count query of the
 // records API (`/count?by=<field>`), so a series can split one entity (a status filter in its args) or count another
-// entity over the same categories. Colours are tone registry names (theme tokens), never values.
+// entity over the same categories, a control's fields mapped to its own (`fields`, G-PCL-33). Colours are tone registry
+// names (theme tokens), never values.
 import { z } from 'zod';
 import { Args, Label, ToneName } from '../common.ts';
 import { QueryRef } from '../refs.ts';
@@ -26,6 +27,10 @@ const ChartSeries = z
     args: Args.optional(),
     /** The category field of this series' entity, when it is named differently from the chart's `by`. */
     by: Field.optional(),
+    /** G-PCL-33: the field of this series' entity that each field a control sends filters (the control's field, named on
+     *  the chart's entity, to this series' own). A series counting another entity than its controls' maps every
+     *  field they send; renamed in the filter this series is sent, values unchanged. */
+    fields: z.record(Field, Field).optional(),
     /** A tone registry name; `category.<n>` by position when absent. */
     tone: ToneName.optional(),
     /** The series' colour at this opacity (0.1–1; G-PCA2-4): a lighter shade of a status tone, never a colour value. */

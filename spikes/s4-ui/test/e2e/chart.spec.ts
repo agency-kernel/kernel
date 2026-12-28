@@ -209,6 +209,66 @@ test('a filter control above the chart narrows every count, the fixed ones kept'
   expect(after.map((u) => u.searchParams.get('f.status')).sort()).toEqual(['active', 'archived']);
 });
 
+// G-PCL-33: one panel and one period over a chart whose series count two entities; the sessions series maps each
+// field the controls send to its own (`fields`), so each series is sent the filter under its own field names.
+const MAPPED_CHART = {
+  ...MIX_CHART,
+  props: {
+    ...MIX_CHART.props,
+    counts: [MIX_CHART.props.counts[0], { ...MIX_CHART.props.counts[1], fields: { mode: 'delivery_mode', created_at: 'starts_at' } }],
+  },
+};
+const MODE_PANEL = { type: 'block', id: 'mode_panel', block: 'filter-panel@1', props: { targets: ['mix'], title: 'Filter by mode', fields: [{ field: 'mode', kind: 'chips' }] } };
+const MIX_PERIOD = { type: 'block', id: 'mix_period', block: 'timeframe@1', props: { targets: ['mix'], field: 'created_at', spans: ['this_month', 'this_year', 'all'] } };
+const terms = (u: URL): any[] => {
+  const f = JSON.parse(u.searchParams.get('filter') ?? 'null');
+  return f === null ? [] : Array.isArray(f.and) ? f.and : [f];
+};
+
+for (const width of [375, 768, 1440])
+  test(`web ${width}: G-PCL-33 one control over two entities sends each series its own fields`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const reads = await setUp(page, [MODE_PANEL, MIX_PERIOD, MAPPED_CHART]);
+    const errors = await open(page);
+    await expect(rows(page, 'mix')).not.toHaveCount(0);
+    let n = reads.counts.length;
+    // a phone shows the panel as a button and a sheet: the keyboard opens it, Apply sends the choice
+    const panel = page.getByRole('region', { name: 'Filter by mode' });
+    const sheet = (await panel.locator('[data-sheet]').count()) + (await page.locator('[data-sheet]').count()) > 0;
+    let area = panel;
+    if (sheet) {
+      await panel.getByRole('button', { name: /Filter by mode/ }).focus();
+      await page.keyboard.press('Enter');
+      area = page.getByRole('dialog', { name: 'Filter by mode' });
+    }
+    await area.getByRole('button', { name: /in.person/i }).click();
+    if (sheet) await area.locator('.fp-sheet-foot .primary').click();
+    await expect.poll(() => reads.counts.length).toBeGreaterThanOrEqual(n + 2);
+    let after = reads.counts.slice(n);
+    const learners = after.filter((u) => !u.pathname.includes('/occurrence/'));
+    const sessions = after.filter((u) => u.pathname.includes('/occurrence/'));
+    expect(learners.length, 'G-PCL-33: THE LEARNER SERIES IS READ AGAIN').toBeGreaterThan(0);
+    expect(sessions.length, 'G-PCL-33: THE SESSION SERIES IS READ AGAIN').toBeGreaterThan(0);
+    for (const u of learners) expect(terms(u), 'G-PCL-33: LEARNERS FILTERED ON THEIR OWN MODE').toContainEqual({ field: 'mode', op: 'in', values: ['in_person'] });
+    for (const u of sessions) {
+      expect(terms(u), 'G-PCL-33: SESSIONS FILTERED ON THEIR DELIVERY MODE').toContainEqual({ field: 'delivery_mode', op: 'in', values: ['in_person'] });
+      expect(terms(u).map((t) => t.field), 'G-PCL-33: NO LEARNER FIELD SENT TO SESSIONS').not.toContain('mode');
+      expect(u.searchParams.get('by')).toBe('cohort_id');
+    }
+    n = reads.counts.length;
+    await page.getByRole('radiogroup', { name: 'Period' }).getByRole('radio', { name: 'This year' }).click();
+    await expect.poll(() => reads.counts.length).toBeGreaterThanOrEqual(n + 2);
+    after = reads.counts.slice(n);
+    for (const u of after) {
+      const own = u.pathname.includes('/occurrence/') ? 'starts_at' : 'created_at';
+      const dates = terms(u).filter((t) => t.op === 'relative');
+      expect(dates.map((t) => t.field), `G-PCL-33: EACH SERIES TAKES THE PERIOD ON ITS OWN DATE (${own})`).toEqual([own]);
+      expect(terms(u).map((t) => t.field), 'the mode chosen first is kept').toContain(own === 'starts_at' ? 'delivery_mode' : 'mode');
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 'no sideways scroll').toBeLessThanOrEqual(0);
+    expect(errors).toEqual([]);
+  });
+
 test('a refused count makes the chart an error; nothing counted says so', async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 900 });
   await setUp(page, [STATUS_CHART, MIX_CHART], (u) =>

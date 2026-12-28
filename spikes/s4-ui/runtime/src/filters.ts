@@ -97,6 +97,27 @@ export const stateKey = { filter: (t: string) => `filter:${t}`, columns: (t: str
  * bar, saved view, calendar window). Neither replaces the other: `{"and":[fixed, added]}`, top-level ANDs flattened.
  * One empty: the other unchanged. Text that is not JSON is wrapped as is, so the server refuses it rather than the
  * page silently widening to the added filter alone. */
+/**
+ * A wire filter with each term's `field` renamed by `fields` (G-PCL-33: a chart series of another entity than its
+ * control's receives the control's filter under its own field names). Every term at any depth is renamed, values
+ * never; a field the map does not name, a filter that is not JSON and an empty one are kept as they are.
+ */
+export function renameFilterFields(filter: string, fields: Record<string, string> | undefined): string {
+  if (!filter || !fields || !Object.keys(fields).length) return filter;
+  let f: unknown;
+  try {
+    f = JSON.parse(filter);
+  } catch {
+    return filter;
+  }
+  const walk = (n: unknown): unknown => {
+    if (Array.isArray(n)) return n.map(walk);
+    if (!n || typeof n !== 'object') return n;
+    return Object.fromEntries(Object.entries(n).map(([k, v]) => [k, k === 'field' && typeof v === 'string' && Object.hasOwn(fields, v) ? fields[v] : k === 'field' ? v : walk(v)]));
+  };
+  return JSON.stringify(walk(f));
+}
+
 export function andFilters(fixed: string | undefined, added: string | undefined): string {
   if (!fixed) return added ?? '';
   if (!added) return fixed;
