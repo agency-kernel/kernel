@@ -52,6 +52,8 @@ media-card@1:  {}
 compare@1:     {}
 # A list's rows asked one at a time and scored on the reader's device; nothing is sent (k-media-catalogue-fields).
 quiz@1:        {}
+# Columns of cards the server proposes and saves (a placement of one record), moved by drag, keyboard or tap (k-assign-board-ui).
+board@1:       {}
 # A session's call page: device test, the room link from the join route on listed hosts, the report prompt after.
 video-call@1:  {}
 # G-UIK-4: a dashboard's widget card (icon title, overline, count, icon actions, a short list) or its section header.

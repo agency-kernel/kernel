@@ -1,0 +1,238 @@
+# k-assign-board-ui: board@1 (spikes/s4-ui/web/src/blocks/board, schema/src/blocks/board.ts). Each removed step must
+# fail its own test in test/unit/board.test.ts or test/e2e/board.spec.ts.
+format: mutations/1
+mutations:
+  # The read is a declared call, decided per role: a reader who may not make it gets no board.
+  - id: kresp-board-read-call
+    rule: kresp-k-assign-board-1
+    file: spikes/s4-ui/schema/src/blocks/board.ts
+    search: "    read: z.object({ call: CallRef, args: Args.optional() }).strict(),"
+    replace: "    read: z.object({ call: z.string(), args: Args.optional() }).strict(),"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/board.test.ts'
+    fails_with: "BOARD: A READER WHO MAY NOT ASK GETS NO BOARD"
+  # The save is a declared call too: a reader who may not make it gets no save.
+  - id: kresp-board-save-call
+    rule: kresp-k-assign-board-1
+    file: spikes/s4-ui/schema/src/blocks/board.ts
+    search: "    save: z.object({ call: CallRef, label: Label.optional() }).strict().optional(),"
+    replace: "    save: z.object({ call: z.string(), label: Label.optional() }).strict().optional(),"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/board.test.ts'
+    fails_with: "BOARD: A READER WHO MAY NOT SAVE GETS NO SAVE"
+  # A frozen column takes no card.
+  - id: kresp-board-frozen-target
+    rule: kresp-k-assign-board-1
+    file: spikes/s4-ui/web/src/blocks/board/logic.ts
+    search: "  return [...b.columns.filter((c) => !c.frozen).map((c) => c.id), LEFT];"
+    replace: "  return [...b.columns.map((c) => c.id), LEFT];"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/board.test.ts'
+    fails_with: "BOARD: A FROZEN COLUMN TAKES NO CARD"
+  # What is saved names every open column, never a frozen one.
+  - id: kresp-board-save-open-only
+    rule: kresp-k-assign-board-1
+    file: spikes/s4-ui/web/src/blocks/board/logic.ts
+    search: "  return { version: b.version, parts: b.columns.filter((c) => !c.frozen).map((c) => ({ occurrence_id: c.id, pupils: c.cards.map((x) => x.id) })) };"
+    replace: "  return { version: b.version, parts: b.columns.map((c) => ({ occurrence_id: c.id, pupils: c.cards.map((x) => x.id) })) };"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/board.test.ts'
+    fails_with: "BOARD: THE SAVE NAMES EVERY OPEN COLUMN"
+  # Without a save call the board is read only: no save button.
+  - id: kresp-board-read-only
+    rule: kresp-k-assign-board-1
+    file: spikes/s4-ui/web/src/blocks/board/hooks.ts
+    search: "  const saveDecl = p.save ? ctx.doc.calls?.[p.save.call] : undefined;"
+    replace: "  const saveDecl = ctx.doc.calls?.[p.read.call];"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off board.spec -g "read only"'
+    fails_with: "BOARD: NO SAVE, NO SAVE BUTTON"
+  # An answer that comes late never replaces the one asked after it.
+  - id: kresp-board-last-answer
+    rule: kresp-k-assign-board-1
+    file: spikes/s4-ui/web/src/blocks/board/hooks.ts
+    search: "      if (n !== asked.current || current.current !== of) return null;"
+    replace: "      if (current.current !== of) return null;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off board.spec -g "comes late"'
+    fails_with: "BOARD: THE LAST ANSWER COUNTS"
+  # A refused save says why and keeps the moves.
+  - id: kresp-board-refused-save
+    rule: kresp-k-assign-board-1
+    file: spikes/s4-ui/web/src/blocks/board/hooks.ts
+    search: "              if (!r.ok) return change(of, (x) => ({ ...x, saving: false, problem: { step: 'save', error: r.errors[0] ?? UNREADABLE } }));"
+    replace: "              if (!r.ok) return void ask(of, 'stored');"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off board.spec -g "refuses"'
+    fails_with: "BOARD: A REFUSED SAVE SAYS SO"
+  # The keyboard path: each card has its "Move to" choice.
+  - id: kresp-board-keyboard
+    rule: kresp-k-assign-board-1
+    file: spikes/s4-ui/web/src/blocks/board/web.tsx
+    search: "  const to = view.targets(card.id);"
+    replace: "  const to: string[] = [];"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off board.spec -g "web 1440: it opens"'
+    fails_with: "BOARD: TAB REACHES A CARD"
+  # The mouse path: a card can be dragged.
+  - id: kresp-board-drag
+    rule: kresp-k-assign-board-1
+    file: spikes/s4-ui/web/src/blocks/board/web.tsx
+    search: "draggable={to.length > 0}"
+    replace: "draggable={false}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off board.spec -g "web 1440: a card dragged"'
+    fails_with: "BOARD: THE MOUSE MOVES A CARD"
+  # Native: a tap on where a card goes moves it.
+  - id: kresp-board-native-move
+    rule: kresp-k-assign-board-1
+    file: spikes/s4-ui/web/src/blocks/board/native.tsx
+    search: "                          view.place(c.id, t);"
+    replace: "                          void t;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off board.spec -g "native 375"'
+    fails_with: "BOARD NATIVE: A TAP MOVES A CARD"
+  # The board opens on what is stored, not on the proposal.
+  - id: kresp-board-opens-stored
+    rule: kresp-k-assign-board-1
+    file: spikes/s4-ui/web/src/blocks/board/hooks.ts
+    search: "    if (id) void ask(id, 'stored');"
+    replace: "    if (id) void ask(id, 'offer');"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off board.spec -g "web 1440: it opens"'
+    fails_with: "BOARD: IT OPENS ON WHAT IS STORED"
+  # After a save, what is stored is shown again: the move stays.
+  - id: kresp-board-saved-stays
+    rule: kresp-k-assign-board-1
+    file: spikes/s4-ui/web/src/blocks/board/hooks.ts
+    search: "              await ask(of, 'stored');"
+    replace: "              await ask(of, 'offer');"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off board.spec -g "web 1440: it opens"'
+    fails_with: "BOARD: WHAT WAS SAVED STAYS"
+  # What is to save is what differs from the stored board: a proposal can be saved as it is.
+  - id: kresp-board-proposal-savable
+    rule: kresp-k-assign-board-1
+    file: spikes/s4-ui/web/src/blocks/board/hooks.ts
+    search: "    changed: !h.unread && differs(board, h.read.stored),"
+    replace: "    changed: !h.unread && differs(board, h.read.offer),"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off board.spec -g "saved as it is"'
+    fails_with: "BOARD: THE PROPOSAL CAN BE SAVED AS IT IS"
+  # The pupil a part was planned for stays in it.
+  - id: kresp-board-planned-stays
+    rule: kresp-k-assign-board-1
+    file: spikes/s4-ui/web/src/blocks/board/logic.ts
+    search: "  if (from !== LEFT && b.columns.find((c) => c.id === from)?.cards.find((x) => x.id === card)?.fixed) return [];"
+    replace: "  if (from === null) return [];"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/board.test.ts'
+    fails_with: "BOARD: THE PLANNED PUPIL STAYS"
+  # No card moves while a save is on its way.
+  - id: kresp-board-no-move-saving
+    rule: kresp-k-assign-board-1
+    file: spikes/s4-ui/web/src/blocks/board/hooks.ts
+    search: "  const locked = h.saving || h.asking || h.unread;"
+    replace: "  const locked = h.asking || h.unread;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off board.spec -g "while a save"'
+    fails_with: "BOARD: NOTHING MOVES DURING A SAVE"
+  # A card moved by its choice takes the focus back.
+  - id: kresp-board-focus
+    rule: kresp-k-assign-board-1
+    file: spikes/s4-ui/web/src/blocks/board/web.tsx
+    search: "    if (view.moved) root.current?.querySelector<HTMLSelectElement>(`[data-card=\"${CSS.escape(view.moved)}\"] select`)?.focus();"
+    replace: "    void root;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off board.spec -g "web 1440: it opens"'
+    fails_with: "BOARD: THE FOCUS STAYS ON THE MOVED CARD"
+  # The page Retry reads a board that could not be read at first again.
+  - id: kresp-board-retry
+    rule: kresp-k-assign-board-1
+    file: spikes/s4-ui/web/src/blocks/board/hooks.ts
+    search: "    if (id && held?.id === id && (!held.read || held.unread)) void ask(id, 'stored');"
+    replace: "    void held;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off board.spec -g "a read that fails"'
+    fails_with: "BOARD: TRY AGAIN READS AGAIN"
+  # A read that fails keeps the board shown.
+  - id: kresp-board-failed-read-keeps
+    rule: kresp-k-assign-board-1
+    file: spikes/s4-ui/web/src/blocks/board/hooks.ts
+    search: "            ? { ...h, asking: false, problem: { step: use === 'offer' ? 'offer' : 'read', error } }"
+    replace: "            ? { ...h, asking: false, read: null, error }"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off board.spec -g "a read that fails"'
+    fails_with: "BOARD: A FAILED READ KEEPS THE BOARD"
+  # An answer for a record no longer shown changes nothing.
+  - id: kresp-board-other-record
+    rule: kresp-k-assign-board-1
+    file: spikes/s4-ui/web/src/blocks/board/hooks.ts
+    search: "  const change = (of: string, f: (h: Held) => Held) => setHeld((h) => (current.current !== of ? h : f(h && h.id === of ? h : fresh(of))));"
+    replace: "  const change = (of: string, f: (h: Held) => Held) => setHeld((h) => f(h && h.id === of ? h : fresh(of)));"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off board.spec -g "another record"'
+    fails_with: "BOARD: THE SAVE OF ANOTHER RECORD CHANGES NOTHING HERE"
+  # Popups wait while moves are not saved (ADR 036).
+  - id: kresp-board-holds-popups
+    rule: kresp-k-assign-board-1
+    file: spikes/s4-ui/web/src/blocks/board/web.tsx
+    search: "  useHoldPopups(view.state === 'ready' && (view.changed || view.saving));"
+    replace: "  void useHoldPopups;"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/board.test.ts'
+    fails_with: "BOARD: MOVES NOT SAVED HOLD POPUPS"
+  # rev7 #429 MUST 1: a cut connection throws in api.call; nothing caught it, so the steps hung.
+  - id: kresp-board-cut-said
+    rule: kresp-k-assign-board-2
+    file: spikes/s4-ui/web/src/blocks/board/hooks.ts
+    search: "const settled = <T,>(p: Promise<T>) => p.catch(() => ({ ok: false as const, status: 0, errors: [UNREADABLE] }));"
+    replace: "const settled = <T,>(p: Promise<T>) => p;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 board.spec -g "cut connection"'
+    fails_with: "BOARD: A CUT FIRST READ IS SAID, WITH RETRY"
+  # rev7 #429 MUST 2: an accepted save whose read after it fails read as not saved, with Save open on an old version.
+  - id: kresp-board-saved-unread
+    rule: kresp-k-assign-board-2
+    file: spikes/s4-ui/web/src/blocks/board/hooks.ts
+    search: "              change(of, (x) => ({ ...x, saving: false, saved: true, unread: true, moved: null }));"
+    replace: "              change(of, (x) => ({ ...x, saving: false, moved: null }));"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 board.spec -g "accepted whose read"'
+    fails_with: "BOARD: AN ACCEPTED SAVE IS SAID SAVED"
+  # rev7 #429 SHOULD 5: Save stays open while a proposal is on its way.
+  - id: kresp-board-save-waits-offer
+    rule: kresp-k-assign-board-2
+    file: spikes/s4-ui/web/src/blocks/board/web.tsx
+    search: "disabled={!view.changed || view.saving || view.asking || view.unread} onClick={view.save}>"
+    replace: "disabled={!view.changed || view.saving || view.unread} onClick={view.save}>"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 board.spec -g "own words"'
+    fails_with: "BOARD: NO SAVE WHILE A PROPOSAL IS ON ITS WAY"
+  # rev7 #429 MUST 3: the incomplete history is said, on the web.
+  - id: kresp-board-truncated-web
+    rule: kresp-k-assign-board-1
+    file: spikes/s4-ui/web/src/blocks/board/web.tsx
+    search: "      {board.truncated && <p className=\"meta\">{ctx.s('board.truncated', 'These suggestions may rest on an incomplete history.')}</p>}"
+    replace: "      {null}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 board.spec -g "web-1 375: a signed part"'
+    fails_with: "BOARD WEB-1: AN INCOMPLETE HISTORY IS SAID"
+  # ...and on native.
+  - id: kresp-board-truncated-native
+    rule: kresp-k-assign-board-1
+    file: spikes/s4-ui/web/src/blocks/board/native.tsx
+    search: "      {board.truncated ? <Txt style={small}>{ctx.s('board.truncated', 'These suggestions may rest on an incomplete history.')}</Txt> : null}"
+    replace: "      {null}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 board.spec -g "native-1.4 375: a signed part"'
+    fails_with: "BOARD NATIVE-1.4: AN INCOMPLETE HISTORY IS SAID"
+  # A signed part says its cards stay, on native.
+  - id: kresp-board-frozen-native
+    rule: kresp-k-assign-board-1
+    file: spikes/s4-ui/web/src/blocks/board/native.tsx
+    search: "          {col.frozen ? <Txt style={small}>{ctx.s('board.frozen', 'Fixed: its cards stay where they are.')}</Txt> : null}"
+    replace: "          {null}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 board.spec -g "native-1.4 375: a signed part"'
+    fails_with: "BOARD NATIVE-1.4: A SIGNED PART SAYS ITS CARDS STAY"

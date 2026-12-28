@@ -752,3 +752,31 @@ dashboard.hidden_one: '{name}: hidden'
 dashboard.hidden: Hidden tiles
 dashboard.place: '{name}: place {n} of {m}'
 dashboard.not_kept: 'Your layout was not kept. Try again.'
+# board@1 (k-assign-board-ui)
+board.title: Board
+board.left: Not placed
+board.count: "({n})"
+board.frozen: "Fixed: its cards stay where they are."
+board.empty: Nobody yet
+board.truncated: These suggestions may rest on an incomplete history.
+board.propose: Propose
+board.save: Save
+board.saved: Saved
+board.unsaved: Changes not saved
+board.not_saved: The board was not saved.
+board.not_proposed: Nothing could be suggested.
+board.not_read: The board could not be read again.
+board.saved_unread: Saved. Read the board again to go on.
+board.read_again: Read again
+board.reason.assignment.twice: "Someone is named in two parts."
+board.reason.assignment.too_large: "There are too many to share out here."
+board.reason.record.stale: "Someone else changed it since you opened it; read it again and redo your change."
+board.put_in: Put in
+board.put_who_in: "{name}: put in {column}"
+board.put_who: "{name}: put in"
+board.unnamed: Unnamed
+board.because.planned_for: Planned with this tutor
+board.because.usual_pair: Their own tutor
+board.because.frequent_pair: Worked together before
+board.because.even_load: Fewest pupils
+board.because.closed_part: Report signed

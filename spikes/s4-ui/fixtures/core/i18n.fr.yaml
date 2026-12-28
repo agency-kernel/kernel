@@ -757,3 +757,31 @@ dashboard.hidden_one: '{name} : masquée'
 dashboard.hidden: Tuiles masquées
 dashboard.place: '{name} : place {n} sur {m}'
 dashboard.not_kept: "Votre disposition n'a pas été enregistrée. Réessayez."
+# board@1 (k-assign-board-ui)
+board.title: Tableau
+board.left: Sans place
+board.count: "({n})"
+board.frozen: "Figée : ses cartes restent où elles sont."
+board.empty: Personne pour le moment
+board.truncated: La proposition peut reposer sur un historique incomplet.
+board.propose: Proposer
+board.save: Enregistrer
+board.saved: Enregistré
+board.unsaved: Modifications non enregistrées
+board.not_saved: "Le tableau n'a pas été enregistré."
+board.not_proposed: "Aucune suggestion n'a pu être faite."
+board.not_read: "Le tableau n'a pas pu être relu."
+board.saved_unread: Enregistré. Relisez le tableau pour continuer.
+board.read_again: Relire
+board.reason.assignment.twice: "Une personne figure dans deux parties."
+board.reason.assignment.too_large: "Il y a trop de personnes à répartir ici."
+board.reason.record.stale: "Quelqu'un d'autre l'a modifié depuis que vous l'avez ouvert ; relisez-le et refaites votre modification."
+board.put_in: Placer dans
+board.put_who_in: "{name} : placer dans {column}"
+board.put_who: "{name} : placer dans"
+board.unnamed: Sans nom
+board.because.planned_for: Prévu avec ce tuteur
+board.because.usual_pair: Son tuteur habituel
+board.because.frequent_pair: Ont déjà travaillé ensemble
+board.because.even_load: Le moins d’élèves
+board.because.closed_part: Compte rendu signé

@@ -65,6 +65,17 @@ export function galleryAnswer(method: string, href: string): { status: number; b
     const key = (k: string, label: string, type: string, value: unknown, o: string[] = []) => ({ key: k, type, label, value, source: 'tenant', default: value, min: null, max: null, options: o.map((v) => ({ value: v, label: v })), can_edit: true });
     return ok({ version: 1, items: [key('a.name', 'Shown name', 'text', 'Oakridge'), key('a.week', 'Week starts on', 'enum', 'mon', ['mon', 'sun']), key('a.rows', 'Rows on a page', 'int', 25)] });
   }
+  // the board's read (`occurrences.assignment`): what is stored now and what is proposed, over made-up people
+  if (kind === 'occurrences' && u.pathname.endsWith('/assignment'))
+    return ok({
+      version: 1,
+      parts: [
+        { occurrence_id: 'o-1a', provider_id: 'l-0', frozen: false, now: ['l-2', 'l-3'], pupils: [{ party_id: 'l-2', because: 'usual_pair' }, { party_id: 'l-3', because: 'even_load' }] },
+        { occurrence_id: 'o-1b', provider_id: 'l-1', frozen: true, now: ['l-4'], pupils: [{ party_id: 'l-4', because: 'closed_part' }] },
+      ],
+      left: ['l-5'],
+      truncated: false,
+    });
   if (kind !== 'records') return { status: 404, body: { code: 'record.not_found' } };
   if (entity === PEOPLE_ENTITY && !id) return ok(fixtureAnswer(queryOfUrl(PEOPLE_ENTITY, u.searchParams)));
   const all = rows[entity] ?? [];

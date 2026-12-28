@@ -6,6 +6,7 @@ import { Action } from '../actions.ts';
 import { TableProps } from './table.ts';
 import { CompareProps } from './compare.ts';
 import { QuizProps } from './quiz.ts';
+import { BoardProps } from './board.ts';
 import { DetailProps } from './detail.ts';
 import { FormProps } from './form.ts';
 import { TileProps } from './tile.ts';
@@ -67,6 +68,7 @@ export * from './minutes.ts';
 export * from './scaled.ts';
 export * from './compare.ts';
 export * from './quiz.ts';
+export * from './board.ts';
 export * from './media-card.ts';
 export * from './video-call.ts';
 export * from './media.ts';
@@ -94,6 +96,7 @@ export const BLOCK_PROPS: Record<string, z.ZodTypeAny> = {
   'detail@1': DetailProps,
   'compare@1': CompareProps,
   'quiz@1': QuizProps,
+  'board@1': BoardProps,
   'form@2': FormProps,
   'form@1': FormProps,
   'tile@1': TileProps,

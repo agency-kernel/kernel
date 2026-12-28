@@ -1,0 +1,16 @@
+# board@1 catalogue cases (k-assign-board-ui). The server proposes who works with whom in a group session; columns are
+# its parts, named by their tutor, and cards its pupils. Both lists here are the tenant's people (learners). No `save`
+# here: the save route comes with the second part of k-assign-auto; until then the board is read only.
+cases:
+  - id: assignment
+    title: Who works with whom in a group session, proposed and saved
+    node:
+      type: block
+      id: board
+      block: board@1
+      props:
+        read: { call: occurrences.assignment, args: { id: params.id } }
+        title: Who works with whom
+        columns: { query: q.learners.list, label: [first_name, last_name] }
+        cards: { query: q.learners.list, label: [first_name, last_name] }
+        left: { label: Not placed yet }

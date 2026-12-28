@@ -13,7 +13,7 @@ type Table = Record<string, string[]>;
 export type Oracle = { queries: Table; commands: Table; plugins: Table; pages: Table; calls: Table };
 
 /** The entity each declared module route acts on (crates/server/routes.yaml, read by hand): its module decides it. */
-export const CALL_ENTITY: Record<string, string> = { 'occurrences.edit': 'occurrence', 'occurrences.create': 'occurrence', 'occurrences.join': 'occurrence', 'occurrences.board': 'occurrence', 'occurrences.board_stroke': 'occurrence', 'occurrences.board_clear': 'occurrence', 'occurrences.board_drawer': 'occurrence', 'occurrences.hand': 'occurrence', 'occurrences.watch': 'occurrence', 'occurrences.guest_links': 'occurrence', 'occurrences.guest_link_make': 'occurrence', 'occurrences.guest_link_revoke': 'occurrence', 'occurrences.rating': 'occurrence', 'occurrences.assistant': 'occurrence', 'occurrences.chat': 'occurrence', 'occurrences.chat_send': 'occurrence', 'bookings.attendance': 'occurrence', 'content.link': 'individual', 'content.offered': 'individual', 'series.create': 'series' };
+export const CALL_ENTITY: Record<string, string> = { 'occurrences.edit': 'occurrence', 'occurrences.create': 'occurrence', 'occurrences.join': 'occurrence', 'occurrences.board': 'occurrence', 'occurrences.assignment': 'occurrence', 'occurrences.board_stroke': 'occurrence', 'occurrences.board_clear': 'occurrence', 'occurrences.board_drawer': 'occurrence', 'occurrences.hand': 'occurrence', 'occurrences.watch': 'occurrence', 'occurrences.guest_links': 'occurrence', 'occurrences.guest_link_make': 'occurrence', 'occurrences.guest_link_revoke': 'occurrence', 'occurrences.rating': 'occurrence', 'occurrences.assistant': 'occurrence', 'occurrences.chat': 'occurrence', 'occurrences.chat_send': 'occurrence', 'bookings.attendance': 'occurrence', 'content.link': 'individual', 'content.offered': 'individual', 'series.create': 'series' };
 
 export const ORACLE: Record<string, Oracle> = {
   'northwind-care': {
@@ -108,6 +108,8 @@ export const ORACLE: Record<string, Oracle> = {
       'occurrences.edit': ['coordinator', 'tutor'],
       'occurrences.join': ['coordinator', 'tutor'],
       'occurrences.board': ['coordinator', 'tutor'],
+      // row k-assign-board-ui: the proposed split of a group session, an `edit` on it (who sees all its parts: the server)
+      'occurrences.assignment': ['coordinator', 'tutor'],
       'occurrences.board_stroke': ['coordinator', 'tutor'],
       'occurrences.board_clear': ['coordinator', 'tutor'],
       'occurrences.board_drawer': ['coordinator', 'tutor'],
