@@ -8,6 +8,7 @@
 //! `ceiling` key's unit value is held to the platform value like a tenant value.
 use kernel_api::{
     ConfigKey, ListQuery, Op, PortResult, Reason, Record, RequestCtx, TenantId, Value,
+    targets::Targets,
 };
 use manifest::{Inherit, KeyDecl, KeyType, Scope};
 use uuid::Uuid;
@@ -104,7 +105,35 @@ impl Kernel {
         let tx = self.begin(ctx.tenant, false).await?;
         let found = self.branch_values(&tx, ctx.tenant, key.0, unit).await;
         let _ = tx.commit().await;
-        let found = found?;
+        self.at_unit(key, below, found?)
+    }
+
+    /// [`Kernel::k_setting_at`] in a transaction already open for `ctx`'s tenant.
+    pub(crate) async fn setting_at_in(
+        &self,
+        tx: &TenantTx,
+        ctx: &RequestCtx,
+        key: ConfigKey,
+        unit: Uuid,
+    ) -> Result<serde_json::Value, KernelError> {
+        let (_, d) = self.decl(key.0)?;
+        let none = Targets::default();
+        let below = self.setting_for_in(tx, ctx, key, &none).await?;
+        if !d.scopes.contains(&Scope::OrgUnit) {
+            return Ok(below);
+        }
+        let found = self.branch_values(tx, ctx.tenant, key.0, unit).await?;
+        self.at_unit(key, below, found)
+    }
+
+    /// `below`, the value of the tenant level, with those `found` on a unit's branch over it, nearest first.
+    fn at_unit(
+        &self,
+        key: ConfigKey,
+        below: serde_json::Value,
+        found: Vec<serde_json::Value>,
+    ) -> Result<serde_json::Value, KernelError> {
+        let (_, d) = self.decl(key.0)?;
         // A safety key: the strictest of the unit's, every unit above it's and the level below (itself the strictest
         // of the tenant's values, the pack's and the platform's), whatever the nearest (rev5 #219).
         if let Some(s) = d.safety {

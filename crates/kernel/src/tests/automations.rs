@@ -5,7 +5,11 @@
 use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, TimeDelta, Utc};
-use kernel_api::{ActorId, Clock, Record, RecordId, Records, RequestCtx, TenantId, Value, Write};
+use kernel_api::targets::Targets;
+use kernel_api::{
+    ActorId, Clock, ConfigKey, Record, RecordId, Records, RequestCtx, Settings, TenantId, Value,
+    Write,
+};
 use manifest::{Manifest, Sources};
 use uuid::Uuid;
 
@@ -1169,12 +1173,9 @@ async fn a_flow_write_is_held_to_the_record_rules() {
 // ---- Follow-ups (branch feat/automations-jobs): module timers on the job table, fan-out filters, pause, shadow.
 
 /// The occurrence module's timer jobs, as the server wires them.
-fn occurrence_timers(
-    k: &Arc<Kernel>,
-    clock: &Arc<MutClock>,
-) -> mod_occurrences::derived::OccurrenceTimers<Arc<Kernel>> {
+fn occurrence_timers(clock: &Arc<MutClock>) -> mod_occurrences::derived::OccurrenceTimers {
     let c: Arc<dyn Clock> = clock.clone();
-    mod_occurrences::derived::OccurrenceTimers::new(k.clone(), c, manifest::tutoring()).unwrap()
+    mod_occurrences::derived::OccurrenceTimers::new(c, manifest::tutoring()).unwrap()
 }
 
 impl W {
@@ -1247,8 +1248,8 @@ async fn module_timers_survive_a_restart_and_fire_once() {
     w.clock.set(start + TimeDelta::minutes(6));
     let small = [("automations.batch", serde_json::json!(1))];
     let (ka, kb) = (w.kernel_with(&small), w.kernel_with(&small));
-    let a = Automations::new(ka.clone()).with_timers(occurrence_timers(&ka, &w.clock));
-    let b = Automations::new(kb.clone()).with_timers(occurrence_timers(&kb, &w.clock));
+    let a = Automations::new(ka.clone()).with_timers(occurrence_timers(&w.clock));
+    let b = Automations::new(kb.clone()).with_timers(occurrence_timers(&w.clock));
     let (ra, rb) = tokio::join!(a.drain(w.tenant), b.drain(w.tenant));
     let (ra, rb) = (ra.unwrap(), rb.unwrap());
     assert_eq!(w.status(id).await, "in_progress", "{ra:?} {rb:?}");
@@ -1297,7 +1298,7 @@ async fn a_crashed_timer_job_leaves_nothing_and_runs_once() {
     let start = at("2026-12-01T13:00:00Z");
     let id = w.occurrence(start).await;
     w.clock.set(start + TimeDelta::minutes(1));
-    let a = Automations::new(w.k.clone()).with_timers(occurrence_timers(&w.k, &w.clock));
+    let a = Automations::new(w.k.clone()).with_timers(occurrence_timers(&w.clock));
     let claimed = a.claim(w.tenant).await.unwrap();
     let job = claimed
         .iter()
@@ -1311,7 +1312,7 @@ async fn a_crashed_timer_job_leaves_nothing_and_runs_once() {
         "the crashed run's update was rolled back"
     );
     w.db.expire_job_leases(w.tenant).await;
-    let b = Automations::new(w.k.clone()).with_timers(occurrence_timers(&w.k, &w.clock));
+    let b = Automations::new(w.k.clone()).with_timers(occurrence_timers(&w.clock));
     b.drain(w.tenant).await.unwrap();
     assert_eq!(w.status(id).await, "in_progress");
     assert_eq!(
@@ -1345,6 +1346,88 @@ async fn a_timer_job_without_a_handler_is_deferred() {
     w.done().await;
 }
 
+/// A timer job reads its settings on its own connection, after it locked the records it changed: on a second one it
+/// would wait for ever once every other connection waits for one of them. Here the job has the only one there is.
+#[tokio::test]
+async fn a_timer_job_reads_its_settings_on_its_own_connection() {
+    const DAYS: ConfigKey = ConfigKey("calendar.closed_days");
+    const ZONE: ConfigKey = ConfigKey("tenant.time_zone");
+    #[derive(Clone)]
+    struct Reads(Arc<Mutex<Vec<serde_json::Value>>>, Option<RequestCtx>);
+    impl kernel_api::TimerHandler for Reads {
+        fn handles(&self, _: &str) -> bool {
+            true
+        }
+        async fn run<U: Records + Settings>(
+            &self,
+            unit: &U,
+            ctx: &RequestCtx,
+            job: &kernel_api::TimerJob,
+        ) -> kernel_api::PortResult<()> {
+            let soon = std::time::Duration::from_secs(5);
+            let of = unit.get(ctx, "occurrences", job.record).await?;
+            let Some(Value::Uuid(site)) = of.get("site_id") else {
+                panic!("{of:?}")
+            };
+            let none = Targets::default();
+            let zone = tokio::time::timeout(soon, unit.setting_for(ctx, ZONE, &none))
+                .await
+                .expect("JOB CONNECTION: A SETTING WAITS FOR A SECOND CONNECTION")?;
+            let days = tokio::time::timeout(soon, unit.setting_at(ctx, DAYS, *site))
+                .await
+                .expect("JOB CONNECTION UNIT: A SITE'S VALUE WAITS FOR A SECOND CONNECTION")?;
+            // A member who reads both anywhere else: refused, for the unit answers its own principal only.
+            let other = self.1.as_ref().unwrap();
+            assert!(
+                unit.setting_for(other, ZONE, &none).await.is_err(),
+                "JOB SETTINGS OTHER: A SETTING FOR ANOTHER PRINCIPAL"
+            );
+            assert!(
+                unit.setting_at(other, DAYS, *site).await.is_err(),
+                "JOB SETTINGS OTHER UNIT: A SITE'S VALUE FOR ANOTHER PRINCIPAL"
+            );
+            self.0.lock().unwrap().extend([zone, days]);
+            Ok(())
+        }
+    }
+    let Some(w) = world().await else {
+        return;
+    };
+    let start = at("2026-12-01T13:00:00Z");
+    let id = w.occurrence(start).await;
+    let later = w.occurrence(start + TimeDelta::hours(3)).await;
+    let ctx = w.admin_ctx();
+    w.k.set_org_unit_setting(&ctx, DAYS.0, w.net, serde_json::json!(["2026-12-25"]))
+        .await
+        .unwrap();
+    w.setting("tenant.time_zone", serde_json::json!("Europe/Paris"))
+        .await;
+    let one = Arc::new(w.db.kernel_of(w.clock.clone(), manifest::tutoring(), 1));
+    w.clock.set(start + SECOND);
+    let reads = Reads(Default::default(), Some(ctx));
+    let a = Automations::new(one.clone()).with_timers(reads.clone());
+    a.run_once(w.tenant).await.unwrap();
+    assert_eq!(
+        reads.0.lock().unwrap().clone(),
+        [
+            serde_json::json!("Europe/Paris"),
+            serde_json::json!(["2026-12-25"])
+        ],
+        "what the agency and the site set"
+    );
+    assert_eq!(w.status(id).await, "planned", "the reader writes nothing");
+
+    // The module's own jobs, which write and then read: the session starts.
+    w.clock.set(start + TimeDelta::hours(3) + SECOND);
+    let own = Automations::new(one).with_timers(occurrence_timers(&w.clock));
+    tokio::time::timeout(std::time::Duration::from_secs(60), own.drain(w.tenant))
+        .await
+        .expect("JOB CONNECTION OWN: A MODULE'S JOB WAITS FOR A SECOND CONNECTION")
+        .unwrap();
+    assert_eq!(w.status(later).await, "in_progress");
+    w.done().await;
+}
+
 /// The unit a module gets inside a timer job acts as the job's principal only: a call as anyone else is refused,
 /// and the job is a dead letter (`access.forbidden`) with nothing written.
 #[tokio::test]
@@ -1354,7 +1437,7 @@ async fn a_timer_job_unit_refuses_another_principal() {
         fn handles(&self, _: &str) -> bool {
             true
         }
-        async fn run<U: Records>(
+        async fn run<U: Records + Settings>(
             &self,
             unit: &U,
             _: &RequestCtx,
@@ -1628,7 +1711,7 @@ async fn a_rerun_curable_refusal_from_a_module_is_retried_not_dead() {
         fn handles(&self, _: &str) -> bool {
             true
         }
-        async fn run<U: Records>(
+        async fn run<U: Records + Settings>(
             &self,
             _: &U,
             _: &RequestCtx,
@@ -1782,7 +1865,7 @@ async fn a_module_plans_timers_in_its_unit_of_work() {
         fn handles(&self, _: &str) -> bool {
             true
         }
-        async fn run<U: Records>(
+        async fn run<U: Records + Settings>(
             &self,
             unit: &U,
             ctx: &RequestCtx,

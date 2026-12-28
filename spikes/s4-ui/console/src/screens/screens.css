@@ -91,6 +91,11 @@
 .values-table tr.off { background: #fafbfc; }
 .values-table input { width: 100%; box-sizing: border-box; height: 36px; padding: 0 10px; border: 1px solid #d5dae2; border-radius: 7px; font: inherit; font-size: 13px; }
 .values-table input[readonly] { background: transparent; border-color: transparent; }
+.pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.pages nav { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.pages .icon { min-width: 36px; min-height: 36px; }
+.pages .icon[aria-current='page'] { background: var(--accent); color: var(--accent-ink); }
+.pages .icon[aria-disabled='true'] { opacity: 0.4; cursor: not-allowed; }
 .values-table .moves { display: flex; gap: 4px; }
 .values-table .icon { min-width: 36px; min-height: 36px; }
 .values-table .icon:disabled { opacity: 0.4; }

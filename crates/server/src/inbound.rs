@@ -19,7 +19,7 @@ use axum::{Json, Router};
 use kernel_api::inbound::{InboundHandler, InboundMessage};
 use kernel_api::{
     Cause, ConfigKey, DateTime, PortError, PortResult, Reason, Record, RecordId, Records,
-    RequestCtx, TenantId, Utc, Uuid, Value,
+    RequestCtx, Settings, TenantId, Utc, Uuid, Value,
 };
 use mod_occurrences::derived::Derivation;
 use serde::Deserialize;
@@ -190,7 +190,7 @@ impl InboundHandler for Handler<'_> {
         kind == JOINED || (kind == TRAINED && !self.0.manifest.training.entity.is_empty())
     }
 
-    async fn run<U: Records>(
+    async fn run<U: Records + Settings>(
         &self,
         unit: &U,
         ctx: &RequestCtx,
@@ -201,7 +201,7 @@ impl InboundHandler for Handler<'_> {
         }
         let j: Joined = data(message)?;
         let s = self.0;
-        Derivation::new(unit, s.kernel.clone(), s.clock.clone(), s.manifest)?
+        Derivation::new(unit, unit, s.clock.clone(), s.manifest)?
             .joined(ctx, RecordId(j.occurrence_id), j.party_id, j.at)
             .await
     }

@@ -114,7 +114,7 @@ pub type AppReporting = mod_reports::Reporting<Arc<Kernel>, Arc<Kernel>, Arc<dyn
 /// The derived-status runner as wired here (its messages go to the kernel outbox).
 pub type AppDerivation = Derivation<Arc<Kernel>, Arc<Kernel>>;
 /// The durable job runner as wired here: automations, and the occurrence module's timer jobs.
-pub type AppRunner = kernel::Automations<OccurrenceTimers<Arc<Kernel>>>;
+pub type AppRunner = kernel::Automations<OccurrenceTimers>;
 
 /// The pack's templates (`messaging.yaml`) with their texts (`i18n`), for the channels' adapters.
 pub struct PackTexts(pub &'static Manifest);
@@ -289,7 +289,7 @@ impl AppState {
     /// The durable job runner: automation jobs and the modules' timer jobs, from the kernel's job table.
     pub fn runner(&self) -> Result<AppRunner, PortError> {
         install_checks(&self.kernel);
-        let timers = OccurrenceTimers::new(self.kernel.clone(), self.clock.clone(), self.manifest)?;
+        let timers = OccurrenceTimers::new(self.clock.clone(), self.manifest)?;
         Ok(kernel::Automations::new(self.kernel.clone()).with_timers(timers))
     }
 

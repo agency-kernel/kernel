@@ -518,10 +518,21 @@ impl TestDb {
 
     /// A kernel on another pack (a test variant of the tutoring pack, for example a new automation version).
     pub fn kernel_on(&self, clock: Arc<dyn Clock>, m: &manifest::Manifest) -> Kernel {
+        self.kernel_of(clock, m, 4)
+    }
+
+    /// [`TestDb::kernel_on`] with `pool_size` database connections. With one, work that asks for a second while it
+    /// holds the first waits for ever: run it under a time limit.
+    pub fn kernel_of(
+        &self,
+        clock: Arc<dyn Clock>,
+        m: &manifest::Manifest,
+        pool_size: usize,
+    ) -> Kernel {
         let cfg = KernelConfig {
             shared_url: self.app_url(),
             databases: BTreeMap::new(),
-            pool_size: 4,
+            pool_size,
             placement_ttl: Duration::from_secs(60),
         };
         Kernel::new(

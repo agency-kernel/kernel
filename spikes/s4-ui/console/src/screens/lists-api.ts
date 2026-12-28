@@ -1,5 +1,6 @@
 import { FIXTURES } from '../source';
 import type { Got } from './api';
+import { PAGE_ROWS } from './pager';
 
 /**
  * The agency's shared lists (ADR 035 decision 8, packs/tutoring/blueprints/option_list.yaml and option_value.yaml):
@@ -73,21 +74,24 @@ async function call<D>(token: string, tenant: string, method: string, path: stri
   }
 }
 
-/** Every page of a read: the server caps a page at its own size without a word, so reads go on at `offset` to `total`. */
-async function readAll<R>(token: string, tenant: string, path: string): Promise<Got<Page<R>>> {
+/** `rows` rows from `from`: the server caps a read at its own size without a word, so reads go on until they are all
+ *  there or the list ends. */
+async function readRows<R>(token: string, tenant: string, path: string, from: number, rows: number): Promise<Got<Page<R>>> {
   const items: R[] = [];
   let first: Page<R> | undefined;
-  for (let page = 0; page < MAX_PAGES; page++) {
-    const r = await call<Page<R>>(token, tenant, 'GET', `${path}&limit=${PAGE}&offset=${items.length}`);
+  while (items.length < rows) {
+    const r = await call<Page<R>>(token, tenant, 'GET', `${path}&limit=${Math.min(READ, rows - items.length)}&offset=${from + items.length}`);
     if (r.state !== 'ok') return r;
     first ??= r.data;
     items.push(...r.data.items);
-    if (r.data.items.length === 0 || items.length >= (r.data.total ?? Infinity)) break;
+    if (r.data.items.length === 0 || from + items.length >= (r.data.total ?? Infinity)) break;
   }
-  return ok({ ...first!, items, total: first?.total ?? items.length });
+  return ok({ ...first!, items, total: first?.total ?? from + items.length });
 }
-const PAGE = 200; // what one read asks for; the server may answer fewer
-const MAX_PAGES = 500; // a bound on the pages of one read
+const READ = 200; // the most one read asks for; the server may answer fewer
+const MOST = 100_000; // a bound on the values one change reads (`allValues`)
+const shown = <R>(items: R[], page: number, more: Omit<Page<R>, 'items' | 'total'>): Got<Page<R>> =>
+  ok({ items: items.slice(page * PAGE_ROWS, (page + 1) * PAGE_ROWS), total: items.length, ...more });
 
 // --- the fixtures build: one store per agency in the tab -------------------------------------------------------
 
@@ -107,21 +111,33 @@ const ok = <D>(data: D): Got<D> => ({ state: 'ok', data });
 
 // --- what the page calls ----------------------------------------------------------------------------------------
 
-export async function loadLists(token: string, tenant: string): Promise<Got<Page<OptionList>>> {
+/** One page of the agency's lists, by name. */
+export async function loadLists(token: string, tenant: string, page: number): Promise<Got<Page<OptionList>>> {
   if (FIXTURES) {
     const s = await store(tenant);
-    return ok({ items: [...s.lists].sort((a, b) => a.label.localeCompare(b.label)).map((l) => ({ ...l, _can: can(s) })), total: s.lists.length, can: { create: s.manager } });
+    return shown([...s.lists].sort((a, b) => a.label.localeCompare(b.label)).map((l) => ({ ...l, _can: can(s) })), page, { can: { create: s.manager } });
   }
-  return readAll(token, tenant, `${LISTS}?sort=label`);
+  return readRows(token, tenant, `${LISTS}?sort=label`, page * PAGE_ROWS, PAGE_ROWS);
 }
 
-export async function loadValues(token: string, tenant: string, list: string): Promise<Got<Page<OptionValue>>> {
+const valuesOf = (list: string) => `${VALUES}?f.list_id=${encodeURIComponent(list)}&sort=sort_order`;
+const inOrder = (s: Store, list: string) =>
+  s.values.filter((v) => v.list_id === list).sort((a, b) => a.sort_order - b.sort_order || a.label.localeCompare(b.label)).map((v) => ({ ...v, _can: can(s) }));
+
+/** One page of a list's values, in their order. */
+export async function loadValues(token: string, tenant: string, list: string, page: number): Promise<Got<Page<OptionValue>>> {
   if (FIXTURES) {
     const s = await store(tenant);
-    const items = s.values.filter((v) => v.list_id === list).sort((a, b) => a.sort_order - b.sort_order || a.label.localeCompare(b.label));
-    return ok({ items: items.map((v) => ({ ...v, _can: can(s) })), total: items.length, can: { create: s.manager } });
+    return shown(inOrder(s, list), page, { can: { create: s.manager } });
   }
-  return readAll(token, tenant, `${VALUES}?f.list_id=${encodeURIComponent(list)}&sort=sort_order`);
+  return readRows(token, tenant, valuesOf(list), page * PAGE_ROWS, PAGE_ROWS);
+}
+
+/** Every value of a list: only for a change that depends on all of them, a move (the next active value may be on
+ *  another page, equal numbers are given anew) and an add (a code of its own, the last place). Never to show them. */
+export async function allValues(token: string, tenant: string, list: string): Promise<Got<OptionValue[]>> {
+  const r: Got<Page<OptionValue>> = FIXTURES ? ok({ items: inOrder(await store(tenant), list) }) : await readRows(token, tenant, valuesOf(list), 0, MOST);
+  return r.state === 'ok' ? ok(r.data.items) : r;
 }
 
 export async function createValue(token: string, tenant: string, body: { list_id: string; code: string; label: string; labels?: Labels; sort_order: number }): Promise<Got<OptionValue>> {

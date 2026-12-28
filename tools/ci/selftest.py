@@ -591,7 +591,7 @@ def skills_selftest(d: Path) -> None:
 # every required check on that exact commit before it pushed it; every other push, pull request, dispatch and the
 # queue's own test run (workflow_call, input merge_sha) runs the heavy jobs and not `queued`. The watchdog's main-red
 # reads push runs, so a queue commit's run still ends green (a run with every job skipped would decide nothing).
-MAIN_PUSH_HEAVY = {"ci.yml": ["check", "test"], "s4-checks.yml": ["check", "tenants"]}
+MAIN_PUSH_HEAVY = {"ci.yml": ["check", "test"], "s4-checks.yml": ["check", "console", "tenants"]}
 
 
 QUEUE_EMAIL = "41898282+github-actions[bot]@users.noreply.github.com"  # tools/merge-queue/config.toml committer_email

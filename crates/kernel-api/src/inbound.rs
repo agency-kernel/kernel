@@ -4,7 +4,7 @@ use std::future::Future;
 
 use chrono::{DateTime, Utc};
 
-use crate::{PortResult, Records, RequestCtx};
+use crate::{PortResult, Records, RequestCtx, Settings};
 
 /// A message whose signature holds.
 #[derive(Debug, Clone, PartialEq)]
@@ -20,11 +20,12 @@ pub struct InboundMessage {
 
 /// Module code that acts on a genuine message. The kernel opens the transaction as the tenant's system webhook
 /// principal, records the message id in it, and calls [`InboundHandler::run`] with a unit of work bound to it: the
-/// writes commit together with the record of the message, or not at all, so a message is handled once.
+/// writes commit together with the record of the message, or not at all, so a message is handled once. Settings are read
+/// through that unit too, as in a timer job.
 pub trait InboundHandler: Send + Sync {
     /// Does this handler act on messages of `kind`?
     fn handles(&self, kind: &str) -> bool;
-    fn run<U: Records>(
+    fn run<U: Records + Settings>(
         &self,
         unit: &U,
         ctx: &RequestCtx,

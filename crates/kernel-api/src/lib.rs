@@ -1076,8 +1076,9 @@ pub trait TimerHandler: Send + Sync {
     /// Does this handler run jobs of `kind`?
     fn handles(&self, kind: &str) -> bool;
     /// Runs one job. `unit` accepts only `ctx` (the timer principal of the job's tenant); its `dry_run` is
-    /// refused (the job's transaction is the unit).
-    fn run<U: Records>(
+    /// refused (the job's transaction is the unit). Settings are read through `unit` too, never through a kernel the
+    /// handler keeps: that opens a second connection while the job holds its records.
+    fn run<U: Records + Settings>(
         &self,
         unit: &U,
         ctx: &RequestCtx,
@@ -1093,7 +1094,12 @@ impl TimerHandler for NoTimers {
     fn handles(&self, _: &str) -> bool {
         false
     }
-    async fn run<U: Records>(&self, _: &U, _: &RequestCtx, _: &TimerJob) -> PortResult<()> {
+    async fn run<U: Records + Settings>(
+        &self,
+        _: &U,
+        _: &RequestCtx,
+        _: &TimerJob,
+    ) -> PortResult<()> {
         Err(PortError::Internal("no timer handler".into()))
     }
 }
@@ -1102,7 +1108,7 @@ impl<T: TimerHandler> TimerHandler for std::sync::Arc<T> {
     fn handles(&self, kind: &str) -> bool {
         (**self).handles(kind)
     }
-    fn run<U: Records>(
+    fn run<U: Records + Settings>(
         &self,
         unit: &U,
         ctx: &RequestCtx,

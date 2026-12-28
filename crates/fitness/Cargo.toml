@@ -10,7 +10,7 @@ license.workspace = true
 serde_yaml_ng.workspace = true
 regex = "1"
 # Contract v1 (`contract.rs`): the frozen Rust shapes, parsed from the sources, docs and bodies left out.
-syn = { version = "2", features = ["full"] }
+syn = { version = "2", features = ["full", "visit"] }
 quote = "1"
 proc-macro2 = "1"
 serde_json.workspace = true

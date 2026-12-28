@@ -1567,3 +1567,35 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/bulk-bar.test.ts
     fails_with: "AN UNTOUCHED REQUIRED YES/NO IS NOT SENT AS NO"
+  - id: kca-attendance-declared
+    rule: kca-1
+    file: spikes/s4-ui/fixtures/core/calls.yaml
+    search: "  path: /v1/bookings/{id}/attendance"
+    replace: "  path: /v1/bookings/{id}/attended"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/route-form.test.ts
+    fails_with: "ATTENDANCE IS NOT A CALL A PAGE CAN MAKE"
+  - id: kca-attendance-sends-its-inputs
+    rule: kca-1
+    file: spikes/s4-ui/fixtures/core/calls.yaml
+    search: "    - { name: attended, type: bool, required: true }"
+    replace: "    - { name: attended, type: bool }"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/route-form.test.ts
+    fails_with: "ATTENDANCE DOES NOT SEND THE INPUTS ITS ROUTE TAKES"
+  - id: kca-attendance-refusals-have-words
+    rule: kca-1
+    file: spikes/s4-ui/fixtures/core/i18n.en.yaml
+    search: 'reason.occurrence.not_open: "This session is no longer open: it was cancelled or archived"'
+    replace: '# reason.occurrence.not_open: none'
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/route-form.test.ts
+    fails_with: "ATTENDANCE HAS NO WORDS: en reason.occurrence.not_open"
+  - id: kca-attendance-refusal-at-the-person
+    rule: kca-1
+    file: spikes/s4-ui/fixtures/core/calls.yaml
+    search: "    booking.no_person_record: party_id\n"
+    replace: "    booking.no_person_record: attended\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/route-form.test.ts
+    fails_with: "A PERSON-RECORD REFUSAL IS NOT SHOWN AT THE PERSON"

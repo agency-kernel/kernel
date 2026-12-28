@@ -349,7 +349,7 @@ mutations:
   - id: bos-lists-every-page
     rule: ADR-035-8
     file: spikes/s4-ui/console/src/screens/lists-api.ts
-    search: "    if (r.data.items.length === 0 || items.length >= (r.data.total ?? Infinity)) break;"
+    search: "    if (r.data.items.length === 0 || from + items.length >= (r.data.total ?? Infinity)) break;"
     replace: "    break;"
     dir: spikes/s4-ui/console
     run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/lists -g "page after page"'

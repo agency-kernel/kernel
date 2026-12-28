@@ -18,7 +18,8 @@ use kernel::testkit::TestDb;
 use kernel::{SettingsChange, SettingsDoc, SystemClock};
 use kernel_api::inbound::{InboundHandler, InboundMessage, Received};
 use kernel_api::{
-    ActorId, Clock, DateTime, PortResult, Records, RequestCtx, TenantId, TimeDelta, Utc, Uuid,
+    ActorId, Clock, DateTime, PortResult, Records, RequestCtx, Settings, TenantId, TimeDelta, Utc,
+    Uuid,
 };
 use serde_json::{Value as J, json};
 use server::auth::{Auth, RedeemLimits, SignIn};
@@ -449,7 +450,12 @@ impl InboundHandler for Slow {
     fn handles(&self, _: &str) -> bool {
         true
     }
-    async fn run<U: Records>(&self, _: &U, _: &RequestCtx, _: &InboundMessage) -> PortResult<()> {
+    async fn run<U: Records + Settings>(
+        &self,
+        _: &U,
+        _: &RequestCtx,
+        _: &InboundMessage,
+    ) -> PortResult<()> {
         self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         tokio::time::sleep(Duration::from_millis(200)).await;
         Ok(())

@@ -27,8 +27,9 @@ recurring holidays) into it, and guards are sync CEL that cannot read.
    kernel calls each declared check with the record before and as it would be written, in the command's own session
    (its transaction and its lock on the record).
 3. **A check only reads, as its principal only.** It is given a unit bound to the command's session that accepts only
-   its declared principal's context and refuses every write. Settings resolve as for any reader of them. It reaches what
-   that principal's policies grant, never the caller's reach and never more.
+   its declared principal's context and refuses every write. Settings resolve as for any reader of them, on the
+   command's own connection: on a second one a check would wait for ever once every other connection waits for the
+   record the command holds. It reaches what that principal's policies grant, never the caller's reach and never more.
 4. **Its answer.** `Refused(reason)` is a 409 with that reason, like a guard; it names what was refused (a day) and no
    other record's data. Any other error refuses the command as an internal error: what a check could not read is no
    answer about the caller's record, so it fails closed without telling why.
@@ -47,4 +48,6 @@ recurring holidays) into it, and guards are sync CEL that cannot read.
 - A rule that needs a module's knowledge is declared on the command and holds whoever runs it, with no route or flow to
   forget. The row flags (`can`) do not run checks: a check is judged on the write only.
 - A check adds reads inside a write transaction; it must stay small (one record, one short list).
+- The same holds for every unit of work module code is given (a timer job, an inbound message): it gives settings as
+  well as records. The scan `one_connection` refuses kernel code that opens a connection while it holds one.
 - Not done: checks on create and update; a check's own row flag.

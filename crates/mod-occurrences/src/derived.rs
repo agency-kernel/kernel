@@ -732,9 +732,9 @@ impl<R: Records, S: Settings> Derivation<R, S> {
 }
 
 /// The module's runner of its durable timer jobs: a [`Derivation`] over the job's unit of work, so the status
-/// change, the draft report and the alert messages of one job commit with its completion.
-pub struct OccurrenceTimers<S> {
-    settings: S,
+/// change, the draft report and the alert messages of one job commit with its completion. It reads settings through that
+/// unit too and keeps no kernel: the job has the only connection it may use.
+pub struct OccurrenceTimers {
     clock: Arc<dyn Clock>,
     manifest: &'static Manifest,
     /// The derive job kind, and the prefix of the timer job kinds (a timer the pack dropped is still taken, and
@@ -747,17 +747,12 @@ pub struct OccurrenceTimers<S> {
     open_prefix: String,
 }
 
-impl<S: Settings + Clone> OccurrenceTimers<S> {
-    pub fn new(
-        settings: S,
-        clock: Arc<dyn Clock>,
-        manifest: &'static Manifest,
-    ) -> PortResult<Self> {
+impl OccurrenceTimers {
+    pub fn new(clock: Arc<dyn Clock>, manifest: &'static Manifest) -> PortResult<Self> {
         let bp = manifest
             .blueprint(crate::BLUEPRINT)
             .ok_or_else(|| PortError::Internal("pack has no occurrence blueprint".into()))?;
         Ok(Self {
-            settings,
             clock,
             manifest,
             derive: bp.derive_job(),
@@ -768,7 +763,7 @@ impl<S: Settings + Clone> OccurrenceTimers<S> {
     }
 }
 
-impl<S: Settings + Clone> TimerHandler for OccurrenceTimers<S> {
+impl TimerHandler for OccurrenceTimers {
     fn handles(&self, kind: &str) -> bool {
         let prefixes = [&self.timer_prefix, &self.open_prefix];
         kind == self.derive
@@ -776,20 +771,20 @@ impl<S: Settings + Clone> TimerHandler for OccurrenceTimers<S> {
             || prefixes.iter().any(|p| kind.starts_with(p.as_str()))
     }
 
-    async fn run<U: Records>(&self, unit: &U, ctx: &RequestCtx, job: &TimerJob) -> PortResult<()> {
+    async fn run<U: Records + Settings>(
+        &self,
+        unit: &U,
+        ctx: &RequestCtx,
+        job: &TimerJob,
+    ) -> PortResult<()> {
         // The kernel opens the job as the tenant's timer principal; anything else is a wiring error.
         if *ctx != RequestCtx::system(job.tenant, Cause::Timer) {
             return Err(PortError::Internal(
                 "timer job outside the timer principal".into(),
             ));
         }
-        Derivation::new(
-            unit,
-            self.settings.clone(),
-            self.clock.clone(),
-            self.manifest,
-        )?
-        .run(job)
-        .await
+        Derivation::new(unit, unit, self.clock.clone(), self.manifest)?
+            .run(job)
+            .await
     }
 }

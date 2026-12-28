@@ -1,7 +1,8 @@
 import type { Got } from './api';
 import { screenStrings, type ST } from './i18n';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { codeOf, createValue, freeCode, LISTS, loadLists, loadValues, neighbour, patchValue, reorder, valueCommand, VALUES, type OptionList, type OptionValue, type Page } from './lists-api';
+import { PAGE_ROWS, Pager } from './pager';
+import { allValues, codeOf, createValue, freeCode, LISTS, loadLists, loadValues, neighbour, patchValue, reorder, valueCommand, VALUES, type OptionList, type OptionValue, type Page } from './lists-api';
 import { SupportDetails } from './support';
 import './screens.css';
 
@@ -11,9 +12,9 @@ const named = (r: { label: string; labels?: Record<string, string> | null }, loc
 
 /**
  * What `load` answers for `deps`; an answer that comes back after the page moved on (another agency, list) is dropped.
- * A new `again` reads once more and keeps what is shown until the answer comes (no "loading", the inputs stay).
+ * A new `again` (another page, a change saved) reads once more and keeps what is shown until the answer comes (no "loading", the inputs stay).
  */
-function useLoaded<D>(load: () => Promise<Got<D>>, deps: unknown[], again = 0): Got<D> {
+function useLoaded<D>(load: () => Promise<Got<D>>, deps: unknown[], again: number | string = 0): Got<D> {
   const [got, setGot] = useState<Got<D>>({ state: 'loading' });
   const key = JSON.stringify(deps);
   const last = useRef(key);
@@ -44,12 +45,15 @@ const Failed = ({ message, read, t }: { message: string; read: string; t: ST }) 
  */
 export function SharedListsPage({ token, tenant, locale }: { token: string; tenant: string; locale: string }) {
   const t = useMemo(() => screenStrings(locale), [locale]);
-  const lists: Got<Page<OptionList>> = useLoaded(() => loadLists(token, tenant), [token, tenant]);
-  const [pick, setPick] = useState('');
+  const [page, setPage] = useState(0);
+  const lists: Got<Page<OptionList>> = useLoaded(() => loadLists(token, tenant, page), [token, tenant], page);
+  // the list chosen stays open while the reader looks at another page of them
+  const [pick, setPick] = useState<OptionList>();
+  useEffect(() => (setPick(undefined), setPage(0)), [token, tenant]);
   if (lists.state === 'loading' || lists.state === 'not-connected') return <p className="muted">{t('screens.loading')}</p>;
   if (lists.state === 'error') return <Failed message={lists.message} read={LISTS} t={t} />;
   const items = lists.data.items;
-  const current = items.find((l) => l.id === pick) ?? items.find((l) => l.status === 'active') ?? items[0];
+  const current = pick ?? items.find((l) => l.status === 'active') ?? items[0];
   return (
     <div className="screens lists">
       <header className="screens-head">
@@ -64,13 +68,14 @@ export function SharedListsPage({ token, tenant, locale }: { token: string; tena
         <nav className="card screen-list" aria-label={t('lists.yours')}>
           {items.length === 0 && <p className="muted">{t('lists.none')}</p>}
           {items.map((l) => (
-            <button key={l.id} type="button" aria-current={l.id === current?.id ? 'page' : undefined} onClick={() => setPick(l.id)}>
+            <button key={l.id} type="button" aria-current={l.id === current?.id ? 'page' : undefined} onClick={() => setPick(l)}>
               <span className="name">
                 {named(l, locale)}
                 {l.status === 'archived' && <span className="mark">{t('lists.archived')}</span>}
               </span>
             </button>
           ))}
+          <Pager t={t} name={t('lists.yours')} page={page} total={lists.data.total ?? 0} go={(n) => (setPick(current), setPage(n))} />
         </nav>
         {current && <Values key={current.id} list={current} token={token} tenant={tenant} locale={locale} t={t} />}
       </div>
@@ -124,7 +129,8 @@ type Step = [string, (v: OptionValue) => Promise<Got<OptionValue>>];
 
 function Values({ list, token, tenant, locale, t }: { list: OptionList; token: string; tenant: string; locale: string; t: ST }) {
   const [again, setAgain] = useState(0);
-  const vals: Got<Page<OptionValue>> = useLoaded(() => loadValues(token, tenant, list.id), [token, tenant, list.id], again);
+  const [page, setPage] = useState(0);
+  const vals: Got<Page<OptionValue>> = useLoaded(() => loadValues(token, tenant, list.id, page), [token, tenant, list.id], `${again}.${page}`);
   const [error, setError] = useState('');
   // a refused change puts the rows back as the server holds them (`gen` renews what the inputs hold)
   const [gen, setGen] = useState(0);
@@ -134,23 +140,31 @@ function Values({ list, token, tenant, locale, t }: { list: OptionList; token: s
   const queue = useRef<Promise<void>>(Promise.resolve());
   const waiting = useRef(0);
   useEffect(() => {
-    if (vals.state === 'ok' && waiting.current === 0) latest.current = new Map(vals.data.items.map((v) => [v.id, v]));
+    if (vals.state !== 'ok') return;
+    if (waiting.current === 0) latest.current = new Map();
+    // another page read while a change is being saved: its values join, never an older answer over a newer one
+    for (const v of vals.data.items) if ((latest.current.get(v.id)?.version ?? -1) <= v.version) latest.current.set(v.id, v);
   }, [vals]);
-  // A change is planned in its turn, from the values as last answered; the first refusal stops the rest of it.
-  const write = (plan: (now: OptionValue[]) => Step[]): Promise<boolean> => {
+  // A change is planned in its turn, from the values as last answered; the first refusal stops the rest of it. A plan
+  // over the `whole` list reads the values of its other pages first (the shown ones stay as last answered).
+  const write = (plan: (now: OptionValue[]) => Step[], whole = false): Promise<boolean> => {
     // a new round of writes clears the last message; a later success in the same round keeps it
     if (waiting.current === 0) setError('');
     waiting.current += 1;
     let done = false;
     queue.current = queue.current.then(async () => {
-      let r: Got<OptionValue> | undefined;
+      let r: Got<OptionValue> | Got<OptionValue[]> | undefined;
+      if (whole) {
+        r = await allValues(token, tenant, list.id);
+        if (r.state === 'ok') latest.current = new Map(r.data.map((v) => [v.id, latest.current.get(v.id) ?? v]));
+      }
       const now = [...latest.current.values()].sort((x, y) => x.sort_order - y.sort_order);
-      for (const [id, send] of plan(now)) {
+      for (const [id, send] of r?.state === 'error' ? [] : plan(now)) {
         const v = latest.current.get(id);
         if (id && !v) continue;
-        r = await send(v!);
-        if (r.state === 'ok') latest.current.set(r.data.id, { ...v, ...r.data });
-        if (r.state === 'error') break;
+        const sent = (r = await send(v!));
+        if (sent.state === 'ok') latest.current.set(sent.data.id, { ...v, ...sent.data });
+        if (sent.state === 'error') break;
       }
       if (r?.state === 'error') {
         setError(t(r.message === 'record.stale' ? 'lists.stale' : 'lists.refused', { code: r.message }));
@@ -162,10 +176,31 @@ function Values({ list, token, tenant, locale, t }: { list: OptionList; token: s
     });
     return queue.current.then(() => done);
   };
+  // A move across a page's edge and a new value (the last) are followed to their page, unless the reader went on to
+  // another meanwhile. After a move the keyboard goes on from the row that moved, on the same arrow; after an add it
+  // stays in the form, for the next one.
+  const moved = useRef<{ code: string; by: -1 | 1 } | null>(null);
+  const shown = useRef(page);
+  shown.current = page;
+  const follow = (move?: { code: string; by: -1 | 1 }) => {
+    const now = [...latest.current.values()].sort((x, y) => x.sort_order - y.sort_order);
+    const to = Math.floor(Math.max(0, move ? now.findIndex((v) => v.code === move.code) : now.length - 1) / PAGE_ROWS);
+    if (to === page || shown.current !== page) return;
+    moved.current = move ?? null;
+    setPage(to);
+  };
+  useEffect(() => {
+    const m = moved.current;
+    const arrows = m ? [...document.querySelectorAll<HTMLButtonElement>(`tr[data-value="${m.code}"] .moves button`)] : [];
+    if (!m || !arrows.length) return;
+    (m.by > 0 ? arrows.reverse() : arrows).find((b) => !b.disabled)?.focus();
+    moved.current = null;
+  }, [vals]);
   const one = (id: string, send: Step[1]) => void write(() => [[id, send]]);
   if (vals.state === 'loading' || vals.state === 'not-connected') return <p className="muted">{t('screens.loading')}</p>;
   if (vals.state === 'error') return <Failed message={vals.message} read={VALUES} t={t} />;
   const rows = vals.data.items;
+  const total = vals.data.total ?? rows.length;
   const archived = rows.filter((v) => v.status === 'archived');
   return (
     <section className="card values" aria-labelledby="list-title" data-list={list.code}>
@@ -196,10 +231,10 @@ function Values({ list, token, tenant, locale, t }: { list: OptionList; token: s
                 key={`${v.id}.${gen}`}
                 v={v}
                 t={t}
-                up={v.status === 'active' && neighbour(rows, i, -1) >= 0}
-                down={v.status === 'active' && neighbour(rows, i, 1) >= 0}
+                up={v.status === 'active' && (page > 0 || neighbour(rows, i, -1) >= 0)}
+                down={v.status === 'active' && ((page + 1) * PAGE_ROWS < total || neighbour(rows, i, 1) >= 0)}
                 move={(by) =>
-                  write((now) => reorder(now, now.findIndex((x) => x.id === v.id), by).map(({ id, sort_order }): Step => [id, (x) => patchValue(token, tenant, x, { sort_order })]))
+                  write((now) => reorder(now, now.findIndex((x) => x.id === v.id), by).map(({ id, sort_order }): Step => [id, (x) => patchValue(token, tenant, x, { sort_order })]), true).then((saved) => saved && follow({ code: v.code, by }))
                 }
                 rename={(change) => one(v.id, (cur) => patchValue(token, tenant, cur, change))}
                 command={(c) => one(v.id, (cur) => valueCommand(token, tenant, cur, c))}
@@ -208,6 +243,7 @@ function Values({ list, token, tenant, locale, t }: { list: OptionList; token: s
           </tbody>
         </table>
       </div>
+      <Pager t={t} name={named(list, locale)} page={page} total={total} go={setPage} />
       {archived.length > 0 && (
         <p className="card note" data-testid="archived-note">
           {t(archived.length === 1 ? 'lists.archived_note_one' : 'lists.archived_note', { names: archived.map((v) => `“${v.label}”`).join(', ') })}
@@ -224,7 +260,7 @@ function Values({ list, token, tenant, locale, t }: { list: OptionList; token: s
             write((now) => [
               // a code of its own, never changed after, and the place after the last value whatever their numbers
               ['', () => createValue(token, tenant, { list_id: list.id, code: freeCode(codeOf(label), now.map((r) => r.code)), label, ...(other ? { labels: { [OTHER]: other } } : {}), sort_order: Math.max(0, ...now.map((r) => r.sort_order)) + 10 })],
-            ]).then((accepted) => (accepted ? undefined : ''))
+            ], true).then((accepted) => (accepted ? (follow(), undefined) : ''))
           }
         />
       )}

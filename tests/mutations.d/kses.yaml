@@ -1746,6 +1746,110 @@ mutations:
     fails_with: "a pair is paused between two years"
     needs: [db]
 
+  # A check reads a setting on a second connection while its command holds the record: with none left it waits for ever.
+  - id: check-setting-connection
+    rule: check-own-1
+    file: crates/kernel/src/checks.rs
+    search: "        let tx = &self.session.tx;\n        Ok(self.kernel.setting_for_in(tx, ctx, key, t).await?)"
+    replace: "        Ok(self.kernel.k_setting_for(ctx, key, t).await?)"
+    run: cargo test -p kernel --lib --all-features a_check_reads_its_settings_on_the_connection_of_the_command
+    fails_with: "CHECK CONNECTION: A SETTING WAITS FOR A SECOND CONNECTION"
+    needs: [db]
+  # The same for the value of a site.
+  - id: check-unit-setting-connection
+    rule: check-own-1
+    file: crates/kernel/src/checks.rs
+    search: "        let tx = &self.session.tx;\n        Ok(self.kernel.setting_at_in(tx, ctx, key, unit).await?)"
+    replace: "        Ok(self.kernel.k_setting_at(ctx, key, unit).await?)"
+    run: cargo test -p kernel --lib --all-features a_check_reads_its_settings_on_the_connection_of_the_command
+    fails_with: "CHECK CONNECTION UNIT: A SITE'S VALUE WAITS FOR A SECOND CONNECTION"
+    needs: [db]
+  # A timer job reads a setting on a second connection while it holds the records it wrote.
+  - id: job-setting-connection
+    rule: check-own-1
+    file: crates/kernel/src/automations/unit.rs
+    search: "        let tx = &self.session.tx;\n        Ok(self.kernel.setting_for_in(tx, ctx, key, t).await?)"
+    replace: "        Ok(self.kernel.k_setting_for(ctx, key, t).await?)"
+    run: cargo test -p kernel --lib --all-features a_timer_job_reads_its_settings_on_its_own_connection
+    fails_with: "JOB CONNECTION: A SETTING WAITS FOR A SECOND CONNECTION"
+    needs: [db]
+  - id: job-unit-setting-connection
+    rule: check-own-1
+    file: crates/kernel/src/automations/unit.rs
+    search: "        let tx = &self.session.tx;\n        Ok(self.kernel.setting_at_in(tx, ctx, key, unit).await?)"
+    replace: "        Ok(self.kernel.k_setting_at(ctx, key, unit).await?)"
+    run: cargo test -p kernel --lib --all-features a_timer_job_reads_its_settings_on_its_own_connection
+    fails_with: "JOB CONNECTION UNIT: A SITE'S VALUE WAITS FOR A SECOND CONNECTION"
+    needs: [db]
+  # A job's unit answers settings for any principal: only the one the job runs as may read in its session.
+  - id: job-setting-principal
+    rule: check-own-2
+    file: crates/kernel/src/automations/unit.rs
+    search: "        self.check(ctx)?;\n        let tx = &self.session.tx;\n        Ok(self.kernel.setting_for_in(tx, ctx, key, t).await?)"
+    replace: "        let tx = &self.session.tx;\n        Ok(self.kernel.setting_for_in(tx, ctx, key, t).await?)"
+    run: cargo test -p kernel --lib --all-features a_timer_job_reads_its_settings_on_its_own_connection
+    fails_with: "JOB SETTINGS OTHER: A SETTING FOR ANOTHER PRINCIPAL"
+    needs: [db]
+  - id: job-unit-setting-principal
+    rule: check-own-2
+    file: crates/kernel/src/automations/unit.rs
+    search: "        self.check(ctx)?;\n        let tx = &self.session.tx;\n        Ok(self.kernel.setting_at_in(tx, ctx, key, unit).await?)"
+    replace: "        let tx = &self.session.tx;\n        Ok(self.kernel.setting_at_in(tx, ctx, key, unit).await?)"
+    run: cargo test -p kernel --lib --all-features a_timer_job_reads_its_settings_on_its_own_connection
+    fails_with: "JOB SETTINGS OTHER UNIT: A SITE'S VALUE FOR ANOTHER PRINCIPAL"
+    needs: [db]
+  # The same for a check's unit.
+  - id: check-setting-other
+    rule: check-own-2
+    file: crates/kernel/src/checks.rs
+    search: "        self.mine(ctx)?;\n        let tx = &self.session.tx;\n        Ok(self.kernel.setting_for_in(tx, ctx, key, t).await?)"
+    replace: "        let tx = &self.session.tx;\n        Ok(self.kernel.setting_for_in(tx, ctx, key, t).await?)"
+    run: cargo test -p kernel --lib --all-features a_check_reads_its_settings_on_the_connection_of_the_command
+    fails_with: "CHECK SETTINGS OTHER: A SETTING FOR ANOTHER PRINCIPAL"
+    needs: [db]
+  - id: check-unit-setting-other
+    rule: check-own-2
+    file: crates/kernel/src/checks.rs
+    search: "        self.mine(ctx)?;\n        let tx = &self.session.tx;\n        Ok(self.kernel.setting_at_in(tx, ctx, key, unit).await?)"
+    replace: "        let tx = &self.session.tx;\n        Ok(self.kernel.setting_at_in(tx, ctx, key, unit).await?)"
+    run: cargo test -p kernel --lib --all-features a_check_reads_its_settings_on_the_connection_of_the_command
+    fails_with: "CHECK SETTINGS OTHER UNIT: A SITE'S VALUE FOR ANOTHER PRINCIPAL"
+    needs: [db]
+  # A read in a held session ignores the reader's roles: a group of the agency for them stops applying there.
+  - id: held-setting-audience
+    rule: check-own-2
+    file: crates/kernel/src/targets.rs
+    search: "                t.audience = on.roles.iter().cloned().collect();"
+    replace: "                t.audience = targets.audience.clone();"
+    run: cargo test -p kernel --lib --all-features settings_resolve_by_target_with_the_principals_audience
+    fails_with: "HELD AUDIENCE: A GROUP IS LOST IN A SESSION"
+    needs: [db]
+  # The reads of one's messages take the agency's zone on a second connection.
+  - id: inbox-zone-connection
+    rule: check-own-1
+    file: crates/kernel/src/inbox.rs
+    search: "            .k_setting_traced(ctx, TIME_ZONE.0, &Targets::default(), Some(on))"
+    replace: "            .k_setting_traced(ctx, TIME_ZONE.0, &Targets::default(), None)"
+    run: cargo test -p kernel --lib --all-features reading_ones_messages_takes_one_connection
+    fails_with: "INBOX CONNECTION: READING ONE'S MESSAGES WAITS FOR A SECOND CONNECTION"
+    needs: [db]
+  # The same, seen in the source: the scan that keeps the next one out.
+  - id: one-connection-scan
+    rule: check-own-1
+    file: crates/kernel/src/inbox.rs
+    search: "            .k_setting_traced(ctx, TIME_ZONE.0, &Targets::default(), Some(on))\n            .await?\n            .value"
+    replace: "            .setting_for(ctx, TIME_ZONE, &Targets::default())\n            .await\n            .map_err(|_| KernelError::NotFound)?"
+    run: cargo test -p fitness --test one_connection kernel_code_that_holds_a_connection_opens_no_other
+    fails_with: "ONE CONNECTION: kernel code opens a second connection while it holds one"
+  # In the command's session a check reads with the caller's roles: a group for the caller's role decides for it.
+  - id: check-setting-principal
+    rule: check-own-2
+    file: crates/kernel/src/checks.rs
+    search: "        let tx = &self.session.tx;\n        Ok(self.kernel.setting_for_in(tx, ctx, key, t).await?)"
+    replace: "        let on = crate::targets::ReadIn {\n            tx: &self.session.tx,\n            roles: &self.session.principal.roles,\n        };\n        let read = self.kernel.k_setting_traced(ctx, key.0, t, Some(on));\n        Ok(read.await?.value)"
+    run: cargo test -p kernel --lib --all-features a_check_reads_its_settings_on_the_connection_of_the_command
+    fails_with: "CHECK SETTINGS: NOT WHAT ITS PRINCIPAL READS"
+    needs: [db]
   - id: pair-quiet-manual-pause
     rule: quiet-2
     file: packs/tutoring/blueprints/engagement.yaml

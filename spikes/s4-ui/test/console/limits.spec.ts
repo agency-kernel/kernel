@@ -86,7 +86,8 @@ test('a list is changed entry by entry: one taken out, one added, sent whole; ba
   await expect(r.locator('td').first()).toHaveText('in_app, emailSet for the platform');
   await expect(save(page)).toHaveText('Save 0 changes');
   await expect(r, 'limits: a saved list is no longer a change').not.toContainText('Someone changed this list');
-  expect(patches(asks)).toEqual([{ version: 3, values: { 'messaging.inbox_channels': ['in_app', 'email'] }, reason: 'Email only' }]);
+  // the PATCH reaches the test's server after the click returns
+  await expect.poll(() => patches(asks)).toEqual([{ version: 3, values: { 'messaging.inbox_channels': ['in_app', 'email'] }, reason: 'Email only' }]);
 });
 
 test('an automation is switched off by its id, and one the packs do not have is refused in words', async ({ page }) => {
@@ -104,7 +105,8 @@ test('an automation is switched off by its id, and one the packs do not have is 
   await r.getByRole('button', { name: 'Add' }).click();
   await save(page).click();
   await expect(page.getByRole('alert')).toHaveCount(0);
-  expect(patches(asks).map((b) => (b as { values: object }).values)).toEqual([{ 'automations.paused': ['reminder', 'nightly_typo'] }, { 'automations.paused': ['reminder', 'nightly_digest'] }]);
+  // the PATCH reaches the test's server after the click returns
+  await expect.poll(() => patches(asks).map((b) => (b as { values: object }).values)).toEqual([{ 'automations.paused': ['reminder', 'nightly_typo'] }, { 'automations.paused': ['reminder', 'nightly_digest'] }]);
 });
 
 test('a module the list needs is named when the set is refused', async ({ page }) => {
@@ -130,7 +132,8 @@ test('served choices are boxes to tick, no more than the most allowed; a set lis
   await expect(row(page, 'automations.paused').getByLabel('Automation to add, by its id')).toHaveCount(0);
   await reason(page).fill('French only');
   await save(page).click();
-  expect(patches(asks)).toEqual([{ version: 3, values: { 'automations.paused': null, 'tenant.languages': ['fr'] }, reason: 'French only' }]);
+  // the PATCH reaches the test's server after the click returns
+  await expect.poll(() => patches(asks)).toEqual([{ version: 3, values: { 'automations.paused': null, 'tenant.languages': ['fr'] }, reason: 'French only' }]);
 });
 
 test('a text list keeps its order: an entry moved up is a change, sent in the new order', async ({ page }) => {
@@ -142,7 +145,8 @@ test('a text list keeps its order: an entry moved up is a change, sent in the ne
   await reason(page).fill('Managers rank first');
   await expect(save(page), 'limits: a text list in another order is a change').toHaveText('Save 1 changes');
   await save(page).click();
-  expect(patches(asks)).toEqual([{ version: 3, values: { 'access.role_order': ['manager', 'tutor'] }, reason: 'Managers rank first' }]);
+  // the PATCH reaches the test's server after the click returns
+  await expect.poll(() => patches(asks)).toEqual([{ version: 3, values: { 'access.role_order': ['manager', 'tutor'] }, reason: 'Managers rank first' }]);
 });
 
 test('a box ticked again goes back where it stood; a new one goes last, and the row says the order sent', async ({ page }) => {
@@ -156,7 +160,8 @@ test('a box ticked again goes back where it stood; a new one goes last, and the 
   await r.getByRole('checkbox', { name: 'phone' }).check();
   await expect(r).toContainText('Sent in this order: last_name, first_name, email, phone');
   await save(page).click();
-  expect(patches(asks)).toEqual([{ version: 3, values: { 'person.import_columns': ['last_name', 'first_name', 'email', 'phone'] }, reason: 'Phone too' }]);
+  // the PATCH reaches the test's server after the click returns
+  await expect.poll(() => patches(asks)).toEqual([{ version: 3, values: { 'person.import_columns': ['last_name', 'first_name', 'email', 'phone'] }, reason: 'Phone too' }]);
 });
 
 test('a value outside the served choices keeps the entry editor, and the choices are only offered as hints', async ({ page }) => {
@@ -169,7 +174,8 @@ test('a value outside the served choices keeps the entry editor, and the choices
   await r.getByRole('button', { name: 'Add' }).click();
   await reason(page).fill('Another one hidden');
   await save(page).click();
-  expect(patches(asks)).toEqual([{ version: 3, values: { 'access.hidden_types': ['coordinator:2222'] }, reason: 'Another one hidden' }]);
+  // the PATCH reaches the test's server after the click returns
+  await expect.poll(() => patches(asks)).toEqual([{ version: 3, values: { 'access.hidden_types': ['coordinator:2222'] }, reason: 'Another one hidden' }]);
 });
 
 test('an id typed and not added holds the save back, and says so', async ({ page }) => {
@@ -182,7 +188,8 @@ test('an id typed and not added holds the save back, and says so', async ({ page
   await expect(save(page), 'limits: what is typed and not added holds the save').toBeDisabled();
   await row(page, 'automations.paused').getByRole('button', { name: 'Add' }).click();
   await save(page).click();
-  expect(patches(asks)).toEqual([{ version: 3, values: { 'identity.self_signup': true, 'automations.paused': ['reminder', 'nightly_digest'] }, reason: 'pause it' }]);
+  // the PATCH reaches the test's server after the click returns
+  await expect.poll(() => patches(asks)).toEqual([{ version: 3, values: { 'identity.self_signup': true, 'automations.paused': ['reminder', 'nightly_digest'] }, reason: 'pause it' }]);
 });
 
 test('a list someone else changed meanwhile is read again, and the change made on the old one is not sent over it', async ({ page }) => {
@@ -209,7 +216,8 @@ test('a list someone else changed meanwhile is read again, and the change made o
   await r.getByLabel('Automation to add, by its id').fill('mine');
   await r.getByRole('button', { name: 'Add' }).click();
   await save(page).click();
-  expect(patches(asks).at(-1)).toEqual({ version: 4, values: { 'automations.paused': ['theirs_incident', 'mine'] }, reason: 'Pause mine' });
+  // the PATCH reaches the test's server after the click returns
+  await expect.poll(() => patches(asks).at(-1)).toEqual({ version: 4, values: { 'automations.paused': ['theirs_incident', 'mine'] }, reason: 'Pause mine' });
 });
 
 for (const typed of ['1.5', '5e'])

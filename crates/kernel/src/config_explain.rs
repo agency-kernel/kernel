@@ -15,7 +15,7 @@ use serde_json::{Value as J, json};
 
 use crate::access::Residual;
 use crate::settings::SettingSource;
-use crate::targets::Trace;
+use crate::targets::{ReadIn, Trace};
 use crate::{Kernel, KernelError, Session, db, org_scope, query};
 
 /// The kernel table of tenant config values.
@@ -133,9 +133,13 @@ impl Kernel {
             let mut d = self.explain_doc(&s, ctx).await?;
             let rec = self.s_stored_row(&s, ctx, entity, id).await?;
             let rt = self.record_targets(entity, &rec)?;
+            let on = ReadIn {
+                tx: &s.tx,
+                roles: &s.principal.roles,
+            };
             for x in d.items.iter_mut().filter(|x| !x.secret) {
                 let read = match self.record_targets_of_key(&x.key, &rt) {
-                    Ok(t) => self.k_setting_traced(ctx, &x.key, &t, Some(&s)).await,
+                    Ok(t) => self.k_setting_traced(ctx, &x.key, &t, Some(on)).await,
                     Err(e) => Err(e),
                 };
                 x.in_record = Some(match read {
