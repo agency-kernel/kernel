@@ -289,6 +289,29 @@ fn config_keys_are_declared_and_consumed() {
         .filter_map(|b| b.access.as_ref())
         .flat_map(|a| a.values_from.values().map(String::as_str))
         .collect();
+    // Named by a timer's or a mark's `listed`, read by the module's `wants`.
+    let listed_keys: BTreeSet<&str> = m
+        .blueprints
+        .iter()
+        .flat_map(|b| {
+            let timers = b.timers.iter().filter_map(|t| t.listed.as_ref());
+            timers.chain(b.marks.iter().filter_map(|k| k.listed.as_ref()))
+        })
+        .map(|l| l.key.as_str())
+        .collect();
+    // Named by an automation's `repeated`, read by the kernel's `reaches`.
+    let repeated_keys: BTreeSet<&str> = m
+        .live_automations()
+        .into_iter()
+        .filter_map(|a| a.repeated.as_ref())
+        .flat_map(|r| [r.count.as_str(), r.days.as_str()])
+        .collect();
+    let left_out_keys: BTreeSet<&str> = m
+        .live_automations()
+        .into_iter()
+        .filter_map(|a| a.repeated.as_ref()?.except.as_ref())
+        .map(|x| x.key.as_str())
+        .collect();
     // Named by `access.self_update.until.open`: the answers a person gives themself.
     let answer_keys: BTreeSet<&str> = m
         .blueprints
@@ -343,6 +366,11 @@ fn config_keys_are_declared_and_consumed() {
             let via_options =
                 option_keys.contains(k.key.as_str()) && src.contains("&t.values_from");
             let via_delay = delay_keys.contains(k.key.as_str()) && src.contains("offset.key()");
+            let via_listed =
+                listed_keys.contains(k.key.as_str()) && src.contains("&l.key, &l.value");
+            let via_repeated =
+                repeated_keys.contains(k.key.as_str()) && src.contains("[&r.count, &r.days]");
+            let via_left_out = left_out_keys.contains(k.key.as_str()) && src.contains("&x.key");
             let via_told = told_keys.contains(k.key.as_str()) && src.contains("match roles_key");
             let via_command = command_keys.contains(k.key.as_str()) && src.contains("fields_key");
             let via_answers = answer_keys.contains(k.key.as_str()) && src.contains("&u.open");
@@ -370,6 +398,9 @@ fn config_keys_are_declared_and_consumed() {
                     || via_form
                     || via_readers
                     || via_options
+                    || via_listed
+                    || via_repeated
+                    || via_left_out
                     || via_command,
                 "{} is declared with consumer {consumer}, which never reads it",
                 k.key

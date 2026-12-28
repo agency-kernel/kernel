@@ -119,6 +119,14 @@ pub(crate) fn derived(
                 .map_err(|e| err(f, format!("derived rule {}: {e}", r.state)))?;
         }
     }
+    let asked = b.timers.iter().filter_map(|t| t.listed.as_ref());
+    for l in asked.chain(b.marks.iter().filter_map(|k| k.listed.as_ref())) {
+        let fits = |k: &KeyDecl| k.ty == KeyType::TextList && k.allowed.contains(&l.value);
+        if !m.key(&l.key).is_some_and(fits) {
+            let e = format!("{} is no text_list key that may list {}", l.key, l.value);
+            return Err(err(f, e));
+        }
+    }
     for k in &b.marks {
         mark(b, k, &env).map_err(|e| err(f, format!("mark {}: {e}", k.field)))?;
     }
@@ -162,7 +170,9 @@ fn mark(b: &Blueprint, k: &Mark, env: &crate::cel::Env) -> Result<(), String> {
         if !field.rules.options.contains(&r.value) {
             return Err(format!("{} is not one of its options", r.value));
         }
-        crate::cel::check_bool(&r.when, env).map_err(|e| format!("{}: {e}", r.value))?;
+        for x in r.expressions() {
+            crate::cel::check_bool(x, env).map_err(|e| format!("{}: {e}", r.value))?;
+        }
     }
     Ok(())
 }

@@ -7,7 +7,7 @@ import { actionOffered, tableFilterControl, activeFilters, breaksAnywhere, cardB
 import { NumberedPager } from './pager.tsx';
 import { bindingArgs, bindingQuery, drawerWording, toHash, useBinding, useFormRules, useHoldPopups, useWordedMeta, WordedBy, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, secondLine, tileAccent, tileTone } from './formats.tsx';
-import { addressKey, markTyped, plainNames, isZoneField, pageAtSize, pageSizes, withDeviceZone, decimalScale, decimalText, previousFilter, relabelMeta, rememberKey, shortenHint, toneCssVar, toneOf, trend } from '@s4/runtime';
+import { addressKey, filterTargets, markTyped, plainNames, isZoneField, pageAtSize, pageSizes, withDeviceZone, decimalScale, decimalText, previousFilter, relabelMeta, rememberKey, shortenHint, toneCssVar, toneOf, trend } from '@s4/runtime';
 import { trendText } from './blocks/timeframe/logic.ts';
 import { targetNode } from './blocks/filter-panel/logic.ts';
 import { Icon } from './icons.tsx';
@@ -326,22 +326,6 @@ function keptControls(q: string, filters: Record<string, string>, sort: string, 
   const v: Record<string, string> = { q, sort, page: page ? String(page) : '', view: view ?? '', pf: panel, size };
   for (const [k, x] of Object.entries(filters)) if (x) v[`f.${k}`] = x;
   return v;
-}
-/** G-PCW-25: every list a filter control (a filter-panel@1, a filter-bar@1) that targets `id` sets its filter on,
- *  `id` included; none when no control targets it. A kept filter is given back to all of them, so the control,
- *  which reads its first target, and every list it narrows agree after a reload. */
-export function filterTargets(root: unknown, id: string): string[] {
-  const out = new Set<string>();
-  const visit = (n: any) => {
-    if (!n || typeof n !== 'object') return;
-    if (Array.isArray(n)) return n.forEach(visit);
-    // only a filter control: saved views and a bulk bar target lists too, and a view's filter is not kept (rev6 #206)
-    const t = n.type === 'block' && /^filter-(bar|panel)@/.test(n.block ?? '') ? n.props?.targets : undefined;
-    if (Array.isArray(t) && t.includes(id)) for (const x of t) if (typeof x === 'string') out.add(x);
-    for (const v of Object.values(n)) if (v && typeof v === 'object') visit(v);
-  };
-  visit(root);
-  return [...out];
 }
 /** The kept filters the list still offers: another one would narrow it with no control showing why. */
 const keptFilters = (kept: Record<string, string> | null, offers: { field: string }[] = []) =>

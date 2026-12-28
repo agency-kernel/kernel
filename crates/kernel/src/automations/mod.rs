@@ -29,6 +29,8 @@ use manifest::{AutomationDecl, Manifest, Trigger};
 use uuid::Uuid;
 
 pub(crate) use run::from_port;
+#[cfg(test)]
+pub(crate) use run::told;
 pub use run::{Automations, ClaimedJob, JobOutcome, RunReport};
 pub use unit::JobUnit;
 
@@ -66,6 +68,7 @@ pub(crate) fn static_sql() -> Vec<&'static str> {
         replan::LIVE,
         replan::UNDEFER,
         run::RESUME,
+        run::REPEATED_LOCK,
     ];
     v.extend(QUEUE.static_sql());
     v

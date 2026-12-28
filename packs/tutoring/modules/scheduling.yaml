@@ -55,6 +55,11 @@ provides:
     - { method: POST, path: "/v1/reports/{id}/sign" }
   config_keys:
     - occurrence.late_alert_minutes
+    - occurrence.pupil_late_minutes
+    - occurrence.missing_alerts
+    - occurrence.cancel_alert_count
+    - occurrence.cancel_alert_days
+    - occurrence.cancel_alert_ignores
     - occurrence.participations_read_max
     - occurrence.join_window_minutes
     - occurrence.overrun_grace_minutes

@@ -7,6 +7,7 @@
     "native/src/shell/language.web.ts": "the web export's language: the browser's languages and the person's choice kept in localStorage (f-app-language), shared with the web app",
     "native/src/shell/crashes.web.ts": "the web export's crash reports (k-client-diagnostics): the window's uncaught errors and rejections, where a device has React Native's global handler",
     "native/src/overlay.web.ts": "a drawer's overlay drawn at the document's body (G-PCL-19): inside the page's scroll view, whose transform holds `position: fixed` to the page, a drawer was as tall as the page",
-    "native/src/shell/brand-fonts.web.ts": "the web export's fonts and favicon (ds-phone-feel): the brand's font sheet linked in the page's head, where a device draws the fonts in its binary"
+    "native/src/shell/brand-fonts.web.ts": "the web export's fonts and favicon (ds-phone-feel): the brand's font sheet linked in the page's head, where a device draws the fonts in its binary",
+    "native/src/scroll/scroller.web.ts": "what scrolls a page in a browser (ds-paging-phone): the scroll view's element or the document, its scroll, wheel and touch events, and the pull down that reads the page again, where a device has the scroll view's own events and its RefreshControl"
   }
 }

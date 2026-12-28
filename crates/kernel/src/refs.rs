@@ -73,6 +73,25 @@ impl Kernel {
         Ok(())
     }
 
+    /// Every stored label of `t` shown, for a read the kernel makes for itself and returns to nobody.
+    pub(crate) fn unmasked_labels<'a>(
+        &'a self,
+        t: &'a Table,
+    ) -> Result<Vec<query::LabelMask<'a>>, KernelError> {
+        let mask = |l: &'a crate::catalog::LabelCol| {
+            Ok(query::LabelMask {
+                column: l.column,
+                of: l.of,
+                target: self.exposed(l.target)?,
+                view: Residual::Always,
+                internal: false,
+                row: None,
+                full: None,
+            })
+        };
+        t.labels.iter().map(mask).collect()
+    }
+
     /// The reader's masks for `t`'s reference labels: each label shows only when its target is in the reader's
     /// view, exactly as the target itself would (a stored copy never widens what the source shows). With them, the
     /// masks of `t`'s internal fields: each shows only where the reader may `view_internal` the row (ADR 004).

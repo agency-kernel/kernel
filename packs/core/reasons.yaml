@@ -474,6 +474,7 @@ reasons:
   - { code: automation.attempts_exhausted, status: 503, params: [attempts, last] }
   - { code: automation.run_failed, status: 503 }
   - { code: automation.condition_false, status: 409 }
+  - { code: automation.count_not_reached, status: 409 }
   - { code: automation.condition_error, status: 422, params: [detail] }
   - { code: automation.stale, status: 409 }
   - { code: automation.module_off, status: 404 }

@@ -499,6 +499,96 @@ automations:
             pupil_name: beneficiary_label
             tutor_name: provider_label
           settings: { help_link: help.link }
+  # Someone has not joined a remote session a while after its start (`marks` of occurrence, `occurrence.missing_alerts`):
+  # whoever is there, whoever is expected and staff are told, each by a message of its own the agency can switch off.
+  - id: pupil_missing
+    version: 1
+    label: automation.pupil_missing
+    run_as: reminders
+    trigger: { record_changed: { entity: occurrence, fields: [pupil_alert] } }
+    when: "record.pupil_alert == 'missing'"
+    actions:
+      - notify:
+          id: tell_tutor
+          recipients: [{ field: provider_id }, { field: substitute_id }]
+          channel: in_app
+          template: message.occurrence.pupil_missing
+          purpose: session_updates
+          payload: { starts_at: starts_at }
+          names:
+            pupil_name: beneficiary_label
+      - notify:
+          id: tell_pupil
+          recipients: [{ field: beneficiary_id }, { guardians_of: beneficiary_id }]
+          channel: in_app
+          template: message.occurrence.join_now
+          purpose: session_updates
+          payload: { starts_at: starts_at }
+          names:
+            pupil_name: beneficiary_label
+      - notify:
+          id: tell_staff
+          recipients: [{ staff: { roles: [coordinator], at: site_id } }]
+          channel: in_app
+          template: message.occurrence.pupil_missing_staff
+          purpose: session_updates
+          payload: { starts_at: starts_at }
+          names:
+            pupil_name: beneficiary_label
+            tutor_name: provider_label
+  # The pupil, the family and the tutor hear it from the `provider_late` timer of occurrence.
+  - id: tutor_missing
+    version: 1
+    label: automation.tutor_missing
+    run_as: reminders
+    trigger: { record_changed: { entity: occurrence, fields: [provider_alert] } }
+    when: "record.provider_alert == 'missing'"
+    actions:
+      - notify:
+          id: tell_staff
+          recipients: [{ staff: { roles: [coordinator], at: site_id } }]
+          channel: in_app
+          template: message.occurrence.provider_missing_staff
+          purpose: session_updates
+          payload: { starts_at: starts_at }
+          names:
+            pupil_name: beneficiary_label
+            tutor_name: provider_label
+  # A pair whose sessions are cancelled too often: its tutor and the site's staff are told once, never the
+  # family. Not its referent: they read only the sessions they are on.
+  # A closed site says nothing of the pair, nor does what the end of the pair cancels.
+  - id: pair_cancels_often
+    version: 1
+    label: automation.pair_cancels_often
+    run_as: reminders
+    trigger: { state_entered: { entity: occurrence, states: [cancelled] } }
+    when: "record.engagement_id != null && record.cancel_counted_at != null && !(has(event.cascade) && event.cascade == 'engagement.end_pair')"
+    repeated:
+      by: engagement_id
+      at: cancel_counted_at
+      except: { field: cancel_reason_code, key: occurrence.cancel_alert_ignores }
+      count: occurrence.cancel_alert_count
+      days: occurrence.cancel_alert_days
+    actions:
+      - notify:
+          id: tell_tutor
+          recipients: [{ field: provider_id }]
+          channel: in_app
+          template: message.occurrence.cancelled_often
+          purpose: session_updates
+          payload: {}
+          names:
+            pupil_name: beneficiary_label
+      - notify:
+          id: tell_staff
+          recipients: [{ staff: { roles: [coordinator], at: site_id } }]
+          channel: in_app
+          template: message.occurrence.cancelled_often_staff
+          purpose: session_updates
+          payload: {}
+          names:
+            pupil_name: beneficiary_label
+            tutor_name: provider_label
   # An invitation, sent or sent again, writes to its own address: the person has no contact point and no access yet. One
   # welcome per kind of person. The link names the agency and the round; it signs nobody in by itself.
   - id: invitation_online

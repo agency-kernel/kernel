@@ -12,6 +12,213 @@ mutations:
     fails_with: "a session to come outlives its pair"
     needs: [db]
 
+  # A pupil is missing from the agency's own delay (lesson abs-1).
+  - id: missing-pupil-delay
+    rule: abs-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "now >= pupil_due_at &&"
+    replace: "now >= provider_due_at &&"
+    run: cargo test -p server --all-features --test absence_alerts a_missing_pupil_is_told_once_at_the_agencys_delay
+    fails_with: "the other agency waits longer"
+    needs: [db]
+
+  # Joining clears it.
+  - id: missing-join-clears
+    rule: abs-1
+    file: packs/tutoring/blueprints/participation.yaml
+    search: "marks_only: true, on_set: [joined_at]"
+    replace: "marks_only: true, on_set: [site_id]"
+    run: cargo test -p server --all-features --test absence_alerts a_missing_pupil_is_told_once_at_the_agencys_delay
+    fails_with: "the banner goes when they join"
+    needs: [db]
+
+  # The end of a pair cancels its sessions, and that is no sign of the two not getting on.
+  - id: cancels-pair-end
+    rule: abs-3
+    file: packs/tutoring/automations.yaml
+    search: "record.cancel_counted_at != null && !(has(event.cascade) && event.cascade == 'engagement.end_pair')"
+    replace: "record.cancel_counted_at != null"
+    run: cargo test -p server --all-features --test absence_alerts a_pair_that_cancels_too_often_is_told_once
+    fails_with: "the end of a pair is no repeated cancellation"
+    needs: [db]
+
+  # What the planner cancels by itself, past a commitment that got shorter, is not counted.
+  - id: cancels-commitment
+    rule: abs-6
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "inputs.reason == 'site_closed' || (record.series_id != null && record.original_start == null) ? null : now"
+    replace: "inputs.reason == 'site_closed' ? null : now"
+    run: cargo test -p server --all-features --test absence_alerts a_shorter_commitment_is_no_repeated_cancellation
+    fails_with: "a date the agency changed is told as a pair that cancels"
+    needs: [db]
+
+  # Nobody is missing before the delay.
+  - id: missing-waits
+    rule: abs-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "now >= pupil_due_at && !"
+    replace: "!"
+    run: cargo test -p server --all-features --test absence_alerts a_missing_pupil_is_told_once_at_the_agencys_delay
+    fails_with: "nobody is missing before the delay"
+    needs: [db]
+
+  # Whom the agency does not list is not reported (lesson abs-2).
+  - id: missing-mark-listed
+    rule: abs-2
+    file: crates/mod-occurrences/src/derived.rs
+    search: "k.rules.iter().filter(|_| wanted)"
+    replace: "k.rules.iter().filter(|_| wanted || !k.rules.is_empty())"
+    run: cargo test -p server --all-features --test absence_alerts a_missing_tutor_is_told_to_staff_and_each_agency_chooses_who_is_reported
+    fails_with: "an agency reports only whom it lists"
+    needs: [db]
+
+  # The tutor's late alert follows the same list.
+  - id: late-timer-listed
+    rule: abs-2
+    file: crates/mod-occurrences/src/derived.rs
+    search: "if !self.wants(&ctx, t.listed.as_ref()).await? {"
+    replace: "if false && !self.wants(&ctx, t.listed.as_ref()).await? {"
+    run: cargo test -p server --all-features --test absence_alerts an_agency_reports_nobody_missing
+    fails_with: "provider_late is switched off"
+    needs: [db]
+
+  # Told already in the period: not again (lesson abs-3).
+  - id: repeated-exact
+    rule: abs-3
+    file: crates/kernel/src/automations/run.rs
+    search: "        if !s\n            .tx\n            .query(&told("
+    replace: "        if false && !s\n            .tx\n            .query(&told("
+    run: cargo test -p server --all-features --test absence_alerts a_pair_that_cancels_too_often_is_told_once
+    fails_with: "the fourth says nothing again"
+    needs: [db]
+
+  # Only those of the period count.
+  - id: repeated-period
+    rule: abs-3
+    file: crates/kernel/src/automations/run.rs
+    search: "Op::Gt, Value::Time(*at - period))"
+    replace: "Op::Gt, Value::Time(DateTime::UNIX_EPOCH))"
+    run: cargo test -p server --all-features --test absence_alerts a_pair_that_cancels_too_often_is_told_once
+    fails_with: "ten days apart is outside the agency's week"
+    needs: [db]
+
+  # At 0 the agency is never told.
+  - id: repeated-off
+    rule: abs-3
+    file: crates/kernel/src/automations/run.rs
+    search: "        if count == 0 {\n            return Ok(false);\n        }\n"
+    replace: "        let count = count.max(1);\n"
+    run: cargo test -p server --all-features --test absence_alerts a_pair_that_cancels_too_often_is_told_once
+    fails_with: "at 0 nobody is told"
+    needs: [db]
+
+  # A closed site says nothing of the pair.
+  - id: repeated-site-closed
+    rule: abs-3
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "inputs.reason == 'site_closed' || (record.series_id"
+    replace: "(record.series_id"
+    run: cargo test -p server --all-features --test absence_alerts a_pair_that_cancels_too_often_is_told_once
+    fails_with: "two are not too often here, and a closed site is not counted"
+    needs: [db]
+
+  # Counted as the kernel: one put away still happened.
+  - id: repeated-archived
+    rule: abs-3
+    file: crates/kernel/src/automations/run.rs
+    search: "            &Residual::Always,\n            self.limits.list,\n            &[],\n            &self.unmasked_labels(t)?"
+    replace: "            &self.residual(s, ctx, t, \"view\")?,\n            self.limits.list,\n            &[],\n            &self.unmasked_labels(t)?"
+    run: cargo test -p server --all-features --test absence_alerts repeated_cancellations_are_told_once_a_period
+    fails_with: "three count, the one put away"
+    needs: [db]
+
+  # The memory lasts the period, not for ever.
+  - id: repeated-again
+    rule: abs-3
+    file: crates/kernel/src/automations/run.rs
+    search: "now - period,"
+    replace: "now - period - period,"
+    run: cargo test -p server --all-features --test absence_alerts repeated_cancellations_are_told_once_a_period
+    fails_with: "a period later, if it goes on"
+    needs: [db]
+
+  # The agency's reasons are read, though no person asks for them.
+  - id: repeated-reasons
+    rule: abs-3
+    file: crates/kernel/src/automations/run.rs
+    search: "&self.unmasked_labels(t)?"
+    replace: "&[]"
+    run: cargo test -p server --all-features --test absence_alerts an_agency_chooses_the_reasons_that_do_not_count
+    fails_with: "a closed site is left out by default"
+    needs: [db]
+
+  # Whoever has an attendance recorded is accounted for.
+  - id: missing-accounted-for
+    rule: abs-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "p.role == 'beneficiary' && (p.joined || p.attendance != null))\"\n        stays"
+    replace: "p.role == 'beneficiary' && p.joined)\"\n        stays"
+    run: cargo test -p server --all-features --test absence_alerts who_is_missing_and_who_is_told
+    fails_with: "an absence recorded already is not reported"
+    needs: [db]
+
+  # A longer delay during the session does not make them present.
+  - id: missing-stays
+    rule: abs-1
+    file: crates/mod-occurrences/src/derived.rs
+    search: "if holds || kept"
+    replace: "if holds || kept.filter(|_| false)"
+    run: cargo test -p server --all-features --test absence_alerts who_is_missing_and_who_is_told
+    fails_with: "a longer delay makes nobody present"
+    needs: [db]
+
+  # Only a remote tutorial is joined.
+  - id: missing-remote-only
+    rule: abs-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "kind == 'tutorial' && delivery_mode == 'remote' && status == 'in_progress' && now >= pupil"
+    replace: "kind == 'tutorial' && status == 'in_progress' && now >= pupil"
+    run: cargo test -p server --all-features --test absence_alerts who_is_missing_and_who_is_told
+    fails_with: "nobody joins a session on site"
+    needs: [db]
+
+  # Whoever stands in for the tutor is told as the tutor is.
+  - id: missing-substitute
+    rule: abs-1
+    file: packs/tutoring/automations.yaml
+    search: "recipients: [{ field: provider_id }, { field: substitute_id }]\n          channel: in_app\n          template: message.occurrence.pupil_missing\n"
+    replace: "recipients: [{ field: provider_id }]\n          channel: in_app\n          template: message.occurrence.pupil_missing\n"
+    run: cargo test -p server --all-features --test absence_alerts who_is_missing_and_who_is_told
+    fails_with: "the substitute is told too"
+    needs: [db]
+
+  # What is counted is checked when the pack loads.
+  - id: repeated-checked
+    rule: abs-3
+    file: crates/manifest/src/validate.rs
+    search: "        if let Some(r) = &a.repeated {"
+    replace: "        if let Some(r) = a.repeated.as_ref().filter(|_| false) {"
+    run: cargo test -p manifest --all-features --lib automations_resolve_in_the_pack
+    fails_with: "no refusal: title is no visible Uuid field"
+
+  # Only what nothing but marks reads may be on a module that is off (lesson abs-5).
+  - id: marks-alone
+    rule: abs-5
+    file: crates/manifest/src/validate.rs
+    search: "            if !place.starts_with(\"mark \") {\n                return false;"
+    replace: "            if !place.starts_with(\"mark \") {\n                continue;"
+    run: cargo test -p manifest --all-features --lib a_mark_is_checked_at_load
+    fails_with: "no refusal: occurrence.sections refers to module reporting"
+
+  # A mark waits on a value its list may hold.
+  - id: missing-listed-checked
+    rule: abs-2
+    file: crates/manifest/src/variants.rs
+    search: "    for l in asked.chain(b.marks.iter().filter_map(|k| k.listed.as_ref())) {"
+    replace: "    for l in asked {"
+    run: cargo test -p manifest --all-features --lib automations_resolve_in_the_pack
+    fails_with: "no refusal: parent"
+
   # A session whose call is open is to launch until it starts (lesson sta-1).
   - id: stage-to-launch
     rule: sta-1
@@ -101,8 +308,8 @@ mutations:
   - id: stage-start-derives
     rule: sta-1
     file: packs/tutoring/blueprints/occurrence.yaml
-    search: "        at: [opens_at, starts_at, ends_at]\n        rules:\n          - state: done\n            when: \"now >= ends_at && participations.exists(p, p.role"
-    replace: "        at: [opens_at, ends_at]\n        rules:\n          - state: done\n            when: \"now >= ends_at && participations.exists(p, p.role"
+    search: "        at: [opens_at, starts_at, provider_due_at, pupil_due_at, ends_at]\n        rules:\n          - state: done\n            when: \"now >= ends_at && participations.exists(p, p.role"
+    replace: "        at: [opens_at, provider_due_at, pupil_due_at, ends_at]\n        rules:\n          - state: done\n            when: \"now >= ends_at && participations.exists(p, p.role"
     run: cargo test -p server --all-features --test session_outcome a_remote_session_is_to_launch_from_its_join_window_to_its_start
     fails_with: "nothing is to launch once it has started"
     needs: [db]

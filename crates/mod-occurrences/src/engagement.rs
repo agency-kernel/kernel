@@ -220,7 +220,8 @@ impl<R: Records, S: Settings> Planner<R, S> {
             if o.starts_at < after || o.starts_at <= now || !open {
                 continue;
             }
-            // Its date goes back to the series, then it is cancelled.
+            // Its date goes back to the series, then it is cancelled: the pack tells by that order that nobody
+            // cancelled it (occurrence.yaml, `cancel_counted_at`).
             let free = Record::from([("original_start".to_string(), Value::Null)]);
             out.push(update(crate::ENTITY, o.id, o.version, free));
             out.push(self.void(o.id));

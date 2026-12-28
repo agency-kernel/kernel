@@ -459,6 +459,8 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
         labelled += 1;
     }
     assert!(labelled >= 2, "label builders linted on {labelled} tables");
+    let since = chrono::DateTime::UNIX_EPOCH;
+    sqls.push(crate::automations::told(t, tenant, "x", "engagement_id", actor.0, since).sql);
     // Internal fields (ADR 004 field masks) masked on the row itself, under every principal's `view_internal`:
     // projection, search, filter, grouping and sorting.
     let mut masked = 0;

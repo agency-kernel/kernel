@@ -714,6 +714,13 @@ async fn the_shipped_steps_reach_people_who_may_see_their_records() {
                     (s.id, vec![s.beneficiary, guardian, s.provider])
                 }
                 ("occurrence", "") if auto.id.starts_with("meeting_") => (s.id, vec![guardian]),
+                ("occurrence", "") if auto.id == "pupil_missing" => {
+                    (s.id, vec![s.provider, s.beneficiary, guardian, a.admin.0])
+                }
+                ("occurrence", "") if auto.id == "tutor_missing" => (s.id, vec![a.admin.0]),
+                ("occurrence", "") if auto.id == "pair_cancels_often" => {
+                    (s.id, vec![s.provider, a.admin.0])
+                }
                 ("participation", "") => (place, vec![guardian]),
                 ("individual", "") => (person, vec![s.provider]),
                 ("series", "") => (series, vec![s.beneficiary, guardian, s.provider]),

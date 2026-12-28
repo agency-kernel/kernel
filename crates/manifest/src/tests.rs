@@ -1463,6 +1463,12 @@ fn flow_steps_and_template_variants() {
             "automation.session_missed_pupil/v1.tell",
             "automation.session_missed_tutor/v1.tell",
             "automation.session_missed_both/v1.tell",
+            "automation.pupil_missing/v1.tell_tutor",
+            "automation.pupil_missing/v1.tell_pupil",
+            "automation.pupil_missing/v1.tell_staff",
+            "automation.tutor_missing/v1.tell_staff",
+            "automation.pair_cancels_often/v1.tell_tutor",
+            "automation.pair_cancels_often/v1.tell_staff",
             "automation.invitation_online/v1.tell",
             "automation.invitation_on_site/v1.tell",
             "automation.invitation_family/v1.tell",
@@ -2788,7 +2794,7 @@ fn the_guests_of_an_event_fit_one_read() {
 #[test]
 fn automations_resolve_in_the_pack() {
     let m = tutoring();
-    assert_eq!(m.live_automations().len(), 43);
+    assert_eq!(m.live_automations().len(), 46);
     assert_eq!(m.principal("planning").unwrap().role(), "system_planning");
     refused(
         AUTO,
@@ -2819,6 +2825,49 @@ fn automations_resolve_in_the_pack() {
         "{ name: cancel,",
         "{ name: sign,",
         "has no command sign",
+    );
+    // What is counted as "too often": fields of their types, keys that give a number or a list.
+    for (from, to, needle) in [
+        (
+            "by: engagement_id\n",
+            "by: title\n",
+            "title is no visible Uuid field",
+        ),
+        (
+            "at: cancel_counted_at\n",
+            "at: title\n",
+            "title is no visible Timestamp field",
+        ),
+        (
+            "field: cancel_reason_code,",
+            "field: overridden,",
+            "overridden is no visible Text field",
+        ),
+        (
+            "key: occurrence.cancel_alert_ignores",
+            "key: occurrence.cancel_alert_days",
+            "occurrence.cancel_alert_days is no text_list key",
+        ),
+        (
+            "count: occurrence.cancel_alert_count",
+            "count: occurrence.missing_alerts",
+            "occurrence.missing_alerts is no int key",
+        ),
+        (
+            "days: occurrence.cancel_alert_days",
+            "days: occurrence.cancel_alert_count",
+            "with a min of 1 or more",
+        ),
+    ] {
+        refused(AUTO, from, to, needle);
+    }
+    // A mark or a timer waits on a value its list may hold.
+    let pupil = "listed: { key: occurrence.missing_alerts, value: pupil }";
+    refused(
+        OCC,
+        pupil,
+        "listed: { key: occurrence.missing_alerts, value: parent }",
+        "parent",
     );
     // A `command_run` trigger names declared commands of its entity, each once.
     refused(
@@ -4539,7 +4588,13 @@ fn variants_choose_a_lifecycle_per_kind_and_mode() {
     );
     assert_eq!(
         chosen("tutorial", "remote"),
-        ["opens_at", "starts_at", "ends_at"],
+        [
+            "opens_at",
+            "starts_at",
+            "provider_due_at",
+            "pupil_due_at",
+            "ends_at"
+        ],
         "opens with the room"
     );
     assert_eq!(
@@ -6154,6 +6209,30 @@ fn a_mark_is_checked_at_load() {
         "  sections: { entity: report_section, on: id, to: occurrence_id, many: true }",
         "  sections: { entity: report_section, on: id, to: occurrence_id, many: true, read: visible }",
         "read by mark closed; record rules only",
+    );
+    // A module that may be off holds what a mark reads, as long as nothing else reads it.
+    let all = "related.sections.all(s, s.status == 'validated')";
+    let guard =
+        "      - { require: \"record.parent_id == null || related.parent.status == 'archived'\"";
+    let asks = format!(
+        "      - {{ require: \"{all}\", refused: occurrence.joint_not_archived }}\n{guard}"
+    );
+    mark(
+        guard,
+        &asks,
+        "occurrence.sections refers to module reporting",
+    );
+    let rule =
+        format!("\nrules:\n  - {{ require: \"{all}\", refused: occurrence.ends_before_start }}\n");
+    mark(
+        "\nrules:\n",
+        &rule,
+        "occurrence.sections refers to module reporting",
+    );
+    mark(
+        "        stays: \"kind == 'tutorial' && delivery_mode == 'remote' && status == 'in_progress' && now >= starts_at && !participations.exists(p, p.role == 'provider'",
+        "        stays: \"now >= never && !participations.exists(p, p.role == 'provider'",
+        "mark provider_alert: missing:",
     );
     refused(
         "packs/tutoring/blueprints/session_feedback.yaml",

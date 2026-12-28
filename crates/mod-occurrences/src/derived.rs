@@ -16,7 +16,7 @@ use kernel_api::{
     Cause, Clock, ConfigKey, ListQuery, Op, PortError, PortResult, Reason, Record, RecordId,
     Records, RequestCtx, Settings, TimerHandler, TimerJob, Uuid, Value, Write, read, settings,
 };
-use manifest::{Blueprint, Derived, Manifest, OnEnter, TimerDecl};
+use manifest::{Blueprint, Derived, Listed, Manifest, OnEnter, TimerDecl};
 
 use crate::ENTITY;
 
@@ -352,7 +352,7 @@ impl<R: Records, S: Settings> Derivation<R, S> {
         let r = self.records.get(ctx, ENTITY, id).await?;
         let srcs: Vec<&str> = marks
             .iter()
-            .flat_map(|k| k.rules.iter().map(|x| x.when.as_str()))
+            .flat_map(|k| k.rules.iter().flat_map(|x| x.expressions()))
             .collect();
         let vars = self
             .vars(ctx, &r, self.clock.now(ctx.tenant), &srcs)
@@ -360,9 +360,16 @@ impl<R: Records, S: Settings> Derivation<R, S> {
         let mut set = Record::new();
         for k in marks {
             let mut value = Value::Null;
-            for rule in &k.rules {
-                if eval(&rule.when, &vars)? {
-                    value = Value::Text(rule.value.clone());
+            let wanted = self.wants(ctx, k.listed.as_ref()).await?;
+            for rule in k.rules.iter().filter(|_| wanted) {
+                let this = Value::Text(rule.value.clone());
+                let kept = rule
+                    .stays
+                    .as_ref()
+                    .filter(|_| r.get(&k.field) == Some(&this));
+                let holds = eval(&rule.when, &vars)?;
+                if holds || kept.map_or(Ok(false), |x| eval(x, &vars))? {
+                    value = this;
                     break;
                 }
             }
@@ -518,11 +525,7 @@ impl<R: Records, S: Settings> Derivation<R, S> {
         let by_state = e.states_key.iter().map(|k| (k.as_str(), state));
         let by_kind = e.listed.iter().map(|l| (l.key.as_str(), l.value.as_str()));
         for (key, value) in by_state.chain(by_kind) {
-            let v = self
-                .settings
-                .setting(ctx, declared(self.manifest, key)?)
-                .await?;
-            if !v.as_array().is_some_and(|a| a.iter().any(|x| x == value)) {
+            if !self.lists(ctx, key, value).await? {
                 return Ok(false);
             }
         }
@@ -531,6 +534,23 @@ impl<R: Records, S: Settings> Derivation<R, S> {
             return Ok(settings::text(&self.settings, ctx, key).await? == s.value);
         }
         Ok(true)
+    }
+
+    /// Does the agency's `text_list` key list `value`?
+    async fn lists(&self, ctx: &RequestCtx, key: &str, value: &str) -> PortResult<bool> {
+        let v = self
+            .settings
+            .setting(ctx, declared(self.manifest, key)?)
+            .await?;
+        Ok(v.as_array().is_some_and(|a| a.iter().any(|x| x == value)))
+    }
+
+    /// Does the agency want what `listed` stands for? Always, where nothing is named.
+    async fn wants(&self, ctx: &RequestCtx, listed: Option<&Listed>) -> PortResult<bool> {
+        match listed {
+            Some(l) => self.lists(ctx, &l.key, &l.value).await,
+            None => Ok(true),
+        }
     }
 
     /// Schedules the next derivation of an open record: the earliest of its derivation instants after `now`,
@@ -592,6 +612,9 @@ impl<R: Records, S: Settings> Derivation<R, S> {
         };
         // A job planned for an older start (the occurrence moved) is stale.
         if timer_at(self.manifest, &self.settings, &ctx, t, &r).await? != job.at {
+            return Ok(());
+        }
+        if !self.wants(&ctx, t.listed.as_ref()).await? {
             return Ok(());
         }
         let mut vars = self

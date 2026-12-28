@@ -1,7 +1,8 @@
 // Native registry: React Native components for the same primitives and blocks, same prop contracts.
 // Roles and names are set explicitly so the accessibility tree matches the web renderer's.
 import { Component, createContext, useContext, useState, type ComponentType, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, View, type ViewStyle } from 'react-native';
+import { PageScrollView } from './scroll/PageScroll.tsx';
+import { KeyboardAvoidingView, Linking, Platform, Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
 import { Icon } from './theme/Icon.tsx';
 import { familyFor, Text, TextInput, type Theme, ThemeCtx } from './text.tsx';
 import type { DocAction, DocNode } from '@s4/schema';
@@ -278,7 +279,7 @@ function Drawer({ node, ctx, body }: { node: any; ctx: RenderCtx; body: ReactNod
   const content = (
     <DrawerFoot.Provider value={setFoot}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: LAYOUT.pad, gap: LAYOUT.gap }}>
+        <PageScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: LAYOUT.pad, gap: LAYOUT.gap }} label={ctx.s('state.loading', 'Loading')}>
           <View style={{ alignItems: 'flex-end' }}>
             <Link ctx={ctx} to={{ route: close.route, args: scopeArgs(close.args, ctx) }}>
               {ctx.s('region.close_drawer', 'Close')}
@@ -286,7 +287,7 @@ function Drawer({ node, ctx, body }: { node: any; ctx: RenderCtx; body: ReactNod
           </View>
           {/* G-PCL-16: the drawer's blocks word values as the list that opened it */}
           <WordedBy wording={drawerWording(ctx, node.drawer.open_on)}>{body}</WordedBy>
-        </ScrollView>
+        </PageScrollView>
         {foot ? (
           <View testID="drawer-foot" style={{ padding: LAYOUT.pad, borderTopWidth: 1, borderColor: th.c('surface.border'), backgroundColor: th.c('surface.base') }}>
             <Btn label={foot.label} primary disabled={foot.disabled} onPress={foot.press} />

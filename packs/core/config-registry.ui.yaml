@@ -74,6 +74,11 @@ keys:
   background_check.criminal_record_months: { group: organisation, order: 264, risk: medium, level: advanced, help: registry.help.background_check.criminal_record_months }
   background_check.honorability_months: { group: organisation, order: 266, risk: medium, level: advanced, help: registry.help.background_check.honorability_months }
   occurrence.late_alert_minutes: { group: sessions, order: 10, risk: low, help: registry.help.occurrence.late_alert_minutes, level: simple, sentence: registry.sentence.occurrence.late_alert_minutes, effect: registry.effect.occurrence.late_alert_minutes, words: registry.words.occurrence.late_alert_minutes }
+  occurrence.pupil_late_minutes: { group: sessions, order: 12, risk: low, help: registry.help.occurrence.pupil_late_minutes, level: advanced }
+  occurrence.missing_alerts: { group: sessions, order: 14, risk: low, help: registry.help.occurrence.missing_alerts, level: advanced }
+  occurrence.cancel_alert_count: { group: sessions, order: 16, risk: low, help: registry.help.occurrence.cancel_alert_count, level: advanced }
+  occurrence.cancel_alert_days: { group: sessions, order: 18, risk: low, help: registry.help.occurrence.cancel_alert_days, level: advanced }
+  occurrence.cancel_alert_ignores: { group: sessions, order: 19, risk: low, help: registry.help.occurrence.cancel_alert_ignores, level: advanced }
   occurrence.join_window_minutes: { group: sessions, order: 20, risk: low, help: registry.help.occurrence.join_window_minutes, level: simple, sentence: registry.sentence.occurrence.join_window_minutes, effect: registry.effect.occurrence.join_window_minutes, words: registry.words.occurrence.join_window_minutes }
   occurrence.overrun_grace_minutes: { group: sessions, order: 30, risk: low, help: registry.help.occurrence.overrun_grace_minutes, level: simple, sentence: registry.sentence.occurrence.overrun_grace_minutes, effect: registry.effect.occurrence.overrun_grace_minutes, words: registry.words.occurrence.overrun_grace_minutes }
   video.reconnect_attempts: { group: sessions, order: 35, risk: low, help: registry.help.video.reconnect_attempts, level: advanced }
