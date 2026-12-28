@@ -605,7 +605,10 @@ mod tests {
                     }
                     _ => {}
                 }
-                assert_eq!(e.refused.is_none(), !e.looks.is_empty(), "{}", e.field);
+                // Nothing to choose from is refused for its type; a sensitive field for what it is.
+                if e.refused != Some(Refused::Sensitive) {
+                    assert_eq!(e.refused.is_none(), !e.looks.is_empty(), "{}", e.field);
+                }
                 let (b, t, f) = match e.group {
                     Group::Linked => {
                         let (by, f) = e.field.split_once('.').unwrap();
@@ -720,6 +723,17 @@ mod tests {
         let after = Addable::of(&m, &c);
         assert!(!after.takes("learners", "notes"), "SENSITIVE FIELD ENABLED");
         assert!(after.takes("learners", "email"), "the others stay");
+    }
+
+    #[test]
+    fn the_contacts_of_a_guest_are_no_filter() {
+        let m = manifest::tutoring();
+        let c = Catalog::from_manifest(m);
+        let all = of(&c, m, "event_guests");
+        for f in ["phone", "email", "guardian_name"] {
+            let refused = named(&all, f).expect(f).refused;
+            assert_eq!(refused, Some(Refused::Sensitive), "A GUEST'S CONTACT: {f}");
+        }
     }
 
     #[test]
