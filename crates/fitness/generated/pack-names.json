@@ -36,6 +36,7 @@
     "open",
     "pause",
     "pause_quiet",
+    "prospection_step",
     "put_back",
     "reactivate",
     "redeem",

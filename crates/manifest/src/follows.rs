@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Deserialize;
 
 use crate::form_rules::{self, internal};
-use crate::model::{Blueprint, Field, FieldRules, FieldType, Manifest, RelationDecl};
+use crate::model::{Blueprint, CodedDecl, Field, FieldRules, FieldType, Manifest, RelationDecl};
 use crate::{cel, sources, sources_fill};
 
 /// One entry of a blueprint's `follows`, on the blueprint that holds the copies.
@@ -200,6 +200,11 @@ fn takes(b: &Blueprint, c: &Field) -> Result<(), String> {
         c.copy.contains_key(f) || c.from_settings.contains_key(f) || has(&c.as_caller)
     });
     let shortened = b.shorten.iter().any(|s| s.field == f) || b.coded.iter().any(|c| c.field == f);
+    // The kernel writes a copy without reading the codes again: one read from it would stay the old one.
+    let read = |c: &CodedDecl| c.from == f || c.when.contains_key(f);
+    if let Some(c) = b.coded.iter().find(|c| read(c)) {
+        return Err(format!("{} is read from {f}", c.field));
+    }
     let cascade = b.cascades.iter().any(|c| has(&c.fields));
     if made || filled(b, f) || shortened || cascade {
         return Err(format!("{f} is already written, or handed on, by a rule"));

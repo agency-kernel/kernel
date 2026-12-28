@@ -1814,6 +1814,18 @@
       "is_empty",
       "is_not_empty"
     ],
+    "partner_at": [
+      "range",
+      "relative",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "opening_delay_days": [
+      "eq",
+      "range",
+      "is_empty",
+      "is_not_empty"
+    ],
     "renewal_next_year": [
       "eq",
       "is_empty",

@@ -12110,6 +12110,20 @@ fn each_refusal_of_a_follow_stands_alone() {
                 )]
             },
         ),
+        ("a code's number", "zone is read from billing_city", &|b| {
+            b.coded = vec![y(
+                "{ field: zone, from: billing_city, setting: a.b, tables: {}, refused: a.b }",
+            )]
+        }),
+        (
+            "a code's condition",
+            "zone is read from billing_city",
+            &|b| {
+                b.coded = vec![y(
+                    "{ field: zone, from: city, when: { billing_city: [a] }, setting: a.b, tables: {}, refused: a.b }",
+                )]
+            },
+        ),
         ("unique where", "billing_city may have to be unique", &|b| {
             b.indexes.push(y(
                 "{ name: x, columns: [tenant_id], unique: true, where: { billing_city: a } }",
@@ -12413,7 +12427,7 @@ fn a_coded_field_names_its_tables_and_its_setting() {
     fn key<'a>(m: &'a mut crate::Manifest, c: &CodedDecl) -> &'a mut crate::model::KeyDecl {
         m.registry.iter_mut().find(|k| k.key == c.setting).unwrap()
     }
-    let cases: [(&str, &str, Bad); 16] = [
+    let cases: [(&str, &str, Bad); 17] = [
         ("options", "department is not a free text", |_, b, _| {
             field(b, "department").rules.options = vec!["75".into()]
         }),
@@ -12460,6 +12474,9 @@ fn a_coded_field_names_its_tables_and_its_setting() {
         }),
         ("a site's key", "is not a text key", |c, _, m| {
             key(m, c).scopes.push(Scope::OrgUnit)
+        }),
+        ("a key per target", "is not a text key", |c, _, m| {
+            key(m, c).targets.push("site".into())
         }),
         ("a number key", "is not a text key", |c, _, m| {
             key(m, c).ty = crate::model::KeyType::Int

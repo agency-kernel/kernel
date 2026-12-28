@@ -3380,6 +3380,16 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.person.department_roles
+  # The steps a site may take in the agency's prospection (k-school-core, blueprint `site_profile`), each `from:to`. A
+  # step with no pair that leaves it is final.
+  - key: site.prospection_moves
+    owner: packs/tutoring
+    type: text_list
+    default: []
+    allowed: ["none:contacted", "none:meeting_planned", "none:partner", "none:declined", "contacted:none", "contacted:meeting_planned", "contacted:partner", "contacted:declined", "meeting_planned:none", "meeting_planned:contacted", "meeting_planned:partner", "meeting_planned:declined", "partner:none", "partner:contacted", "partner:meeting_planned", "partner:declined", "declined:none", "declined:contacted", "declined:meeting_planned", "declined:partner"]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.site.prospection_moves
   # The table a site's department is read from by its postal code (kernel `coded`); none: it is typed by hand.
   - key: site.department_table
     owner: kernel

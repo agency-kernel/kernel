@@ -1027,7 +1027,6 @@ async fn school_details_keep_their_bounds_and_filter() {
     let mut body = json!({ "org_unit_id": w.north.to_string() });
     let details = json!({
         "school_type": "lower_secondary",
-        "prospection_status": "meeting_planned",
         "next_prospect_meeting": "2027-01-15",
         "target_volunteers": 1000,
         "target_pupils": 0,
@@ -1062,7 +1061,6 @@ async fn school_details_keep_their_bounds_and_filter() {
     let (_, j) = w.get("manager", "site_profile", &south).await;
     for k in [
         "school_type",
-        "prospection_status",
         "renewal_next_year",
         "boarding",
         "social_index",
@@ -1078,9 +1076,9 @@ async fn school_details_keep_their_bounds_and_filter() {
             "SCHOOL TYPE: an unknown type accepted",
         ),
         (
-            json!({ "prospection_status": "won" }),
-            "field.not_an_option",
-            "PROSPECTION: an unknown status accepted",
+            json!({ "prospection_status": "partner" }),
+            "field.not_updatable",
+            "PROSPECTION: moved without a step",
         ),
         (
             json!({ "relationship_quality": "great" }),
@@ -1192,7 +1190,7 @@ async fn school_details_keep_their_bounds_and_filter() {
             "manager",
             "site_profile",
             &north,
-            json!({ "school_type": "primary", "prospection_status": "partner", "renewal_next_year": true,
+            json!({ "school_type": "primary", "renewal_next_year": true,
                     "involvement_level": 4, "relationship_quality": "good", "social_index": "88",
                     "priority_neighbourhood": false }),
         )
@@ -1200,7 +1198,6 @@ async fn school_details_keep_their_bounds_and_filter() {
     assert_eq!(st, StatusCode::OK, "{j}");
     for q in [
         "f.school_type=primary",
-        "f.prospection_status=partner",
         "f.renewal_next_year=true",
         "f.involvement_level=4",
         "f.relationship_quality=good",
@@ -1270,9 +1267,13 @@ async fn site_profiles_suspend_reactivate_and_close() {
         ($names:expr) => {
             for route in ["records", "commands"] {
                 for name in $names {
+                    let body = match name {
+                        "prospection_step" => json!({ "inputs": { "step": "contacted" } }),
+                        _ => json!({}),
+                    };
                     for who in ["coord", "remote"] {
                         let (st, j) = w
-                            .call("POST", &cmd(route, &north, name), who, Some(json!({})))
+                            .call("POST", &cmd(route, &north, name), who, Some(body.clone()))
                             .await;
                         assert_eq!(
                             (st, W::code(&j)),
@@ -1287,10 +1288,10 @@ async fn site_profiles_suspend_reactivate_and_close() {
                         ("other", &north),
                     ] {
                         let (st_u, j_u) = w
-                            .call("POST", &cmd(route, &unknown, name), who, Some(json!({})))
+                            .call("POST", &cmd(route, &unknown, name), who, Some(body.clone()))
                             .await;
                         let (st, j) = w
-                            .call("POST", &cmd(route, id, name), who, Some(json!({})))
+                            .call("POST", &cmd(route, id, name), who, Some(body.clone()))
                             .await;
                         assert_eq!(st_u, StatusCode::NOT_FOUND, "{who} {name} unknown: {j_u}");
                         assert_eq!(
@@ -1303,7 +1304,7 @@ async fn site_profiles_suspend_reactivate_and_close() {
             }
         };
     }
-    refused!(["suspend", "close"]);
+    refused!(["suspend", "close", "prospection_step"]);
     let (_, j) = w.get("manager", "site_profile", &north).await;
     assert_eq!(
         status(&j).as_deref(),
@@ -1840,6 +1841,186 @@ async fn an_older_site_takes_its_department_when_its_address_is_sent() {
         (StatusCode::OK, json!("2A")),
         "THE SAME CODE: {j}"
     );
+    let (st, j) = put(json!({ "postal_code": "20090", "department": " 2a " })).await;
+    assert_eq!(
+        (st, now().await),
+        (StatusCode::OK, json!("2A")),
+        "SPACES AROUND THE CODE: {j}"
+    );
+}
+
+/// k-school-core: prospection goes by the steps the agency allows. A new profile starts at the first, the dates keep
+/// the first time, and a stage nothing leaves is final.
+#[tokio::test]
+async fn prospection_goes_by_the_agencys_steps() {
+    let Some(w) = world().await else { return };
+    let new = async |unit: Uuid| {
+        let body = json!({ "org_unit_id": unit.to_string() });
+        w.create("manager", "site_profile", body).await
+    };
+    let step = async |id: &str, who: &str, to: &str| {
+        let path = format!("/v1/records/site_profile/{id}/prospection_step");
+        w.call(
+            "POST",
+            &path,
+            who,
+            Some(json!({ "inputs": { "step": to } })),
+        )
+        .await
+    };
+    let get = async |id: &str| w.get("manager", "site_profile", id).await.1;
+    let north = new(w.north).await;
+    let j = get(&north).await;
+    assert_eq!(j["prospection_status"], "none", "WHERE A SITE STARTS: {j}");
+    let refused = (
+        StatusCode::CONFLICT,
+        Some("site_profile.prospection_move".to_string()),
+    );
+    let answer = |(st, j): (StatusCode, J)| (st, W::code(&j).map(str::to_string));
+    let moved = (StatusCode::OK, None);
+    // The staff who only read it run no step.
+    for who in ["coord", "remote"] {
+        assert_eq!(
+            step(&north, who, "contacted").await.0,
+            StatusCode::FORBIDDEN
+        );
+    }
+    let (st, j) = step(&north, "manager", "won").await;
+    assert_eq!(
+        (st, W::code(&j)),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("field.not_an_option")
+        ),
+        "AN UNKNOWN STEP: {j}"
+    );
+    assert_eq!(
+        j["params"]["field"], "step",
+        "AN UNKNOWN STEP, SAID OF THE INPUT: {j}"
+    );
+    assert_eq!(answer(step(&north, "manager", "contacted").await), moved);
+    // The talks began 1,500 days and an hour ago: a long year is inside.
+    let began = "UPDATE site_profiles SET prospection_started_at = prospection_started_at - interval '36001 hours'";
+    w.db.exec(began).await;
+    let started = get(&north).await["prospection_started_at"].clone();
+    assert!(started.is_string(), "WHEN THE TALKS BEGAN: {started}");
+    for (to, want) in [
+        ("none", &refused),
+        ("contacted", &refused),
+        ("declined", &moved),
+        ("contacted", &refused),
+        ("partner", &moved),
+    ] {
+        let was = get(&north).await["prospection_status"].clone();
+        let got = answer(step(&north, "manager", to).await);
+        assert_eq!(&got, want, "STEP {was} TO {to}");
+    }
+    let j = get(&north).await;
+    assert_eq!(j["prospection_started_at"], started, "THE FIRST TALKS: {j}");
+    assert!(j["partner_at"].is_string(), "PARTNER SINCE: {j}");
+    assert_eq!(j["opening_delay_days"], 1500, "DAYS TO OPEN: {j}");
+    for to in ["none", "contacted", "meeting_planned", "declined"] {
+        let got = answer(step(&north, "manager", to).await);
+        assert_eq!(got, refused, "A FINAL STAGE LEFT FOR {to}");
+    }
+    // The list filters on it, and each step is a line of the history.
+    for (q, n) in [("partner", 1), ("contacted", 0)] {
+        let path = format!("/v1/records/site_profile?f.prospection_status={q}");
+        let (_, j) = w.call("GET", &path, "manager", None).await;
+        assert_eq!(j["items"].as_array().map(Vec::len), Some(n), "{q}: {j}");
+    }
+    let path = format!("/v1/history/site_profile/{north}");
+    let (_, h) = w.raw(&path, "manager").await;
+    assert_eq!(
+        h.matches("\"prospection_step\"").count(),
+        3,
+        "THE HISTORY: {h}"
+    );
+    // Won at once: no talks, so no days to count. A profile from before the steps is one not started.
+    let south = new(w.south).await;
+    w.db.exec("UPDATE site_profiles SET prospection_status = NULL WHERE partner_at IS NULL")
+        .await;
+    let got = answer(step(&south, "manager", "partner").await);
+    assert_eq!(got, moved, "FROM BEFORE THE STEPS");
+    let j = get(&south).await;
+    assert_eq!(
+        (&j["prospection_started_at"], &j["opening_delay_days"]),
+        (&J::Null, &J::Null),
+        "WON AT ONCE: {j}"
+    );
+    // The agency's own steps: a partner may be lost, and back again without a new date.
+    let moves = json!([
+        "partner:declined",
+        "declined:partner",
+        "partner:contacted",
+        "contacted:partner"
+    ]);
+    w.s.kernel
+        .set_tenant_setting(&w.ctx("admin"), "site.prospection_moves", moves)
+        .await
+        .unwrap();
+    // Ten days on, so a date taken again would show.
+    let ago = "UPDATE site_profiles SET prospection_started_at = prospection_started_at - interval '10 days', \
+               partner_at = partner_at - interval '10 days'";
+    w.db.exec(ago).await;
+    let j = get(&north).await;
+    let (started, since) = (j["prospection_started_at"].clone(), j["partner_at"].clone());
+    for to in ["declined", "partner", "contacted", "partner"] {
+        let got = answer(step(&north, "manager", to).await);
+        assert_eq!(got, moved, "THE AGENCY'S OWN STEP: {to}");
+    }
+    let j = get(&north).await;
+    assert_eq!(
+        j["prospection_started_at"], started,
+        "TALKS BEGUN AGAIN: {j}"
+    );
+    assert_eq!(j["partner_at"], since, "THE FIRST PARTNERSHIP: {j}");
+    assert_eq!(j["opening_delay_days"], 1500, "THE DAYS IT TOOK: {j}");
+}
+
+/// The talks are dated when they begin: not for a site whose talks are older than the dates, nor for one that never
+/// had any, and a meeting planned at once begins them too.
+#[tokio::test]
+async fn the_talks_are_dated_when_they_begin() {
+    let Some(w) = world().await else { return };
+    let body = json!({ "org_unit_id": w.south.to_string() });
+    let id = w.create("manager", "site_profile", body).await;
+    for (from, steps, dated, what) in [
+        (
+            "contacted",
+            &["meeting_planned", "partner"][..],
+            false,
+            "TALKS FROM BEFORE THE DATES",
+        ),
+        ("none", &["declined", "partner"], false, "NO TALKS"),
+        (
+            "none",
+            &["meeting_planned", "partner"],
+            true,
+            "A MEETING BEGINS THE TALKS",
+        ),
+    ] {
+        w.db.exec(&format!(
+            "UPDATE site_profiles SET prospection_status = '{from}', partner_at = NULL"
+        ))
+        .await;
+        for to in steps {
+            let path = format!("/v1/records/site_profile/{id}/prospection_step");
+            let body = json!({ "inputs": { "step": to } });
+            let (st, j) = w.call("POST", &path, "manager", Some(body)).await;
+            assert_eq!(st, StatusCode::OK, "{from} TO {to}: {j}");
+        }
+        let (_, j) = w.get("manager", "site_profile", &id).await;
+        assert!(j["partner_at"].is_string(), "ITS PARTNERSHIP: {j}");
+        assert_eq!(
+            (
+                j["prospection_started_at"].is_string(),
+                j["opening_delay_days"].as_i64()
+            ),
+            (dated, dated.then_some(0)),
+            "{what}: {j}"
+        );
+    }
 }
 
 /// A picker of schools asks the units' list for a name, a department and, for those that take people, the last stage;

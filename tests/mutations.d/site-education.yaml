@@ -18,10 +18,10 @@ mutations:
   - id: site-education-prospection
     rule: site-education-1
     file: packs/tutoring/blueprints/site_profile.yaml
-    search: "label: field.site_profile.prospection_status, rules: { options: [none, contacted, meeting_planned, partner, declined] }"
-    replace: "label: field.site_profile.prospection_status"
-    run: cargo test -p server --all-features --test sites school_details_keep_their_bounds_and_filter
-    fails_with: "PROSPECTION: an unknown status accepted"
+    search: "options: [none, contacted, meeting_planned, partner, declined], label: input.site_profile.prospection_step.step }"
+    replace: "label: input.site_profile.prospection_step.step }"
+    run: cargo test -p server --all-features --test sites prospection_goes_by_the_agencys_steps
+    fails_with: "AN UNKNOWN STEP, SAID OF THE INPUT"
     needs: [db]
 
   # The relationship quality's closed list dropped: any text accepted.

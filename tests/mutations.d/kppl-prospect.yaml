@@ -1,0 +1,83 @@
+# Prospection by steps (k-school-core, packs/tutoring/blueprints/site_profile.yaml).
+format: mutations/1
+mutations:
+  - id: kppl-prospect-moves
+    rule: school-prospection-1
+    file: packs/tutoring/blueprints/site_profile.yaml
+    search: "' : before.prospection_status) + ':' + record.prospection_status in settings.moves\""
+    replace: "' : before.prospection_status) + ':' + record.prospection_status in settings.moves || true\""
+    run: cargo test -p server --all-features --test sites prospection_goes_by_the_agencys_steps
+    fails_with: "STEP \"contacted\" TO none"
+    needs: [db]
+
+  - id: kppl-prospect-same
+    rule: school-prospection-1
+    file: packs/tutoring/blueprints/site_profile.yaml
+    search: "require: \"inputs.step != record.prospection_status\""
+    replace: "require: \"inputs.step != ''\""
+    run: cargo test -p server --all-features --test sites prospection_goes_by_the_agencys_steps
+    fails_with: "STEP \"contacted\" TO contacted"
+    needs: [db]
+
+  - id: kppl-prospect-null
+    rule: school-prospection-1
+    file: packs/tutoring/blueprints/site_profile.yaml
+    search: "before.prospection_status == null ? 'none'"
+    replace: "before.prospection_status == null ? 'declined:contacted'"
+    run: cargo test -p server --all-features --test sites prospection_goes_by_the_agencys_steps
+    fails_with: "FROM BEFORE THE STEPS"
+    needs: [db]
+
+  - id: kppl-prospect-partner
+    rule: school-prospection-1
+    file: packs/tutoring/blueprints/site_profile.yaml
+    search: "\"record.partner_at == null && inputs.step == 'partner' ? now"
+    replace: "\"inputs.step == 'partner' ? now"
+    run: cargo test -p server --all-features --test sites prospection_goes_by_the_agencys_steps
+    fails_with: "THE FIRST PARTNERSHIP"
+    needs: [db]
+
+  - id: kppl-prospect-delay
+    rule: school-prospection-1
+    file: packs/tutoring/blueprints/site_profile.yaml
+    search: "\"record.partner_at == null && inputs.step == 'partner' && record.prospection_started_at != null ?"
+    replace: "\"inputs.step == 'partner' && record.prospection_started_at != null ?"
+    run: cargo test -p server --all-features --test sites prospection_goes_by_the_agencys_steps
+    fails_with: "THE DAYS IT TOOK"
+    needs: [db]
+
+  - id: kppl-prospect-started
+    rule: school-prospection-1
+    file: packs/tutoring/blueprints/site_profile.yaml
+    search: "record.prospection_started_at == null && (record.prospection_status == null || record.prospection_status == 'none') && inputs.step in"
+    replace: "(record.prospection_started_at == null || record.prospection_status == 'partner') && inputs.step in"
+    run: cargo test -p server --all-features --test sites prospection_goes_by_the_agencys_steps
+    fails_with: "TALKS BEGUN AGAIN"
+    needs: [db]
+
+  - id: kppl-prospect-old-talks
+    rule: school-prospection-1
+    file: packs/tutoring/blueprints/site_profile.yaml
+    search: "&& (record.prospection_status == null || record.prospection_status == 'none') && inputs.step in"
+    replace: "&& inputs.step in"
+    run: cargo test -p server --all-features --test sites the_talks_are_dated_when_they_begin
+    fails_with: "TALKS FROM BEFORE THE DATES"
+    needs: [db]
+
+  - id: kppl-prospect-meeting
+    rule: school-prospection-1
+    file: packs/tutoring/blueprints/site_profile.yaml
+    search: "inputs.step in ['contacted', 'meeting_planned'] ? now"
+    replace: "inputs.step in ['contacted'] ? now"
+    run: cargo test -p server --all-features --test sites the_talks_are_dated_when_they_begin
+    fails_with: "A MEETING BEGINS THE TALKS"
+    needs: [db]
+
+  - id: kppl-prospect-placement
+    rule: school-prospection-1
+    file: crates/kernel/migrations/NEXT_site_prospection.sql
+    search: "SET DEFAULT %L', s, 'none');"
+    replace: "SET DEFAULT %L', s, NULL);"
+    run: cargo test -p kernel --all-features --lib the_first_prospection_step_is_the_default
+    fails_with: "an older placement keeps no first step"
+    needs: [db]
