@@ -742,18 +742,19 @@ impl Kernel {
         t: &'a Table,
     ) -> Result<Vec<query::Count<'a>>, KernelError> {
         let mut counts: Vec<query::Count<'a>> = vec![];
-        // The tenant's today, for ages only (read once).
-        let today = match t
-            .counts
-            .iter()
-            .any(|c| matches!(c.measure, crate::catalog::Measure::MonthsSince { .. }))
-        {
-            true => {
-                let cal = self.calendar(&s.tx, ctx.tenant).await?;
-                Some(cal.now.with_timezone(&cal.zone).date_naive())
-            }
+        // The tenant's today, for ages and for what is still to come (read once).
+        let dated = |c: &crate::catalog::CountCol| {
+            c.from_today.is_some()
+                || matches!(c.measure, crate::catalog::Measure::MonthsSince { .. })
+        };
+        let cal = match t.counts.iter().any(dated) {
+            true => Some(self.calendar(&s.tx, ctx.tenant).await?),
             false => None,
         };
+        let today = cal.as_ref().map(|c| c.today());
+        let start = cal
+            .as_ref()
+            .and_then(|c| crate::filter::local_midnight(c.zone, c.today()));
         for c in &t.counts {
             use crate::catalog::Measure as M;
             let measure = match &c.measure {
@@ -806,6 +807,14 @@ impl Kernel {
                 by: c.by,
                 on: c.on,
                 where_in: &c.where_in,
+                from: match c.from_today {
+                    None => None,
+                    Some(f) => Some((
+                        f,
+                        today.ok_or_else(|| KernelError::Config("no today".into()))?,
+                        start.ok_or_else(|| KernelError::Config("no today".into()))?,
+                    )),
+                },
                 view,
                 through,
                 measure,

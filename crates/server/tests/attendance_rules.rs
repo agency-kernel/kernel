@@ -86,11 +86,26 @@ async fn world() -> Option<W> {
 
 impl W {
     async fn call(&self, method: &str, path: &str, who: &str, body: Option<J>) -> (u16, J) {
-        let b = Request::builder()
+        self.keyed(method, path, who, None, body).await
+    }
+
+    /// [`W::call`] with a replay key (`Idempotency-Key`).
+    async fn keyed(
+        &self,
+        method: &str,
+        path: &str,
+        who: &str,
+        key: Option<&str>,
+        body: Option<J>,
+    ) -> (u16, J) {
+        let mut b = Request::builder()
             .method(method)
             .uri(path)
             .header("authorization", format!("Bearer {}", self.tok[who]))
             .header("content-type", "application/json");
+        if let Some(k) = key {
+            b = b.header("idempotency-key", k);
+        }
         let body = body.map_or(Body::empty(), |j| Body::from(j.to_string()));
         let resp = app(self.s.clone())
             .oneshot(b.body(body).unwrap())
@@ -448,5 +463,55 @@ async fn a_row_created_without_its_remark_is_told_so() {
     assert!(
         matches!(&r, Err(PortError::Invalid(r)) if r.code == "participation.absence_note_required"),
         "A CREATE IS TOLD WHAT IT LACKS: {r:?}"
+    );
+}
+
+/// k-offline-queue: a phone that sends a waiting attendance again, after an answer it never got, writes it once. With
+/// its replay key the same update answers its first record; without it the resend is stale; the same key with another
+/// body is refused; keys are per person.
+#[tokio::test]
+async fn an_attendance_sent_again_with_its_key_is_written_once() {
+    let Some(w) = world().await else { return };
+    let row = w.row("in_person", &[], &[]).await;
+    let path = format!("/v1/records/participation/{row}");
+    let mut set = json!({ "attendance": "present" });
+    set["version"] = w.read("coord", row).await["version"].clone();
+    let (st, first) = w
+        .keyed("PATCH", &path, "tutor", Some("att-1"), Some(set.clone()))
+        .await;
+    assert_eq!(st, 200, "{first}");
+    let (st, again) = w
+        .keyed("PATCH", &path, "tutor", Some("att-1"), Some(set.clone()))
+        .await;
+    assert_eq!(
+        (st, &again),
+        (200, &first),
+        "OFFLINE: A RESENT UPDATE IS WRITTEN AGAIN"
+    );
+    assert_eq!(
+        w.read("coord", row).await["version"],
+        first["version"],
+        "OFFLINE: A REPLAY WRITES NOTHING"
+    );
+    let (st, j) = w.call("PATCH", &path, "tutor", Some(set.clone())).await;
+    assert_eq!((st, &j["code"]), (409, &json!("record.stale")), "{j}");
+    let mut other = json!({ "attendance": "absent", "absence_reason": "other" });
+    other["version"] = set["version"].clone();
+    let (st, j) = w
+        .keyed("PATCH", &path, "tutor", Some("att-1"), Some(other))
+        .await;
+    assert_eq!(
+        (st, &j["code"]),
+        (422, &json!("command.replay_mismatch")),
+        "OFFLINE: ONE KEY FOR TWO UPDATES: {j}"
+    );
+    // Another person's key of the same name is theirs: it is not answered the tutor's record.
+    let (st, j) = w
+        .keyed("PATCH", &path, "coord", Some("att-1"), Some(set))
+        .await;
+    assert_eq!(
+        (st, &j["code"]),
+        (409, &json!("record.stale")),
+        "OFFLINE: ANOTHER PERSON IS ANSWERED THE TUTOR'S UPDATE: {j}"
     );
 }

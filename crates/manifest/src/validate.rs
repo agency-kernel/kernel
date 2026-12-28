@@ -2785,6 +2785,22 @@ fn read_model(
                 }
             }
         }
+        // `from_today`: a date or an instant of the counted entity, never internal (the count would tell it).
+        if let Some(n) = &c.from_today
+            && !target.is_some_and(|x| {
+                let ty = x.field(n).map(|fd| fd.ty);
+                let dated = matches!(ty, Some(FieldType::Date | FieldType::Timestamp));
+                dated && !internal(x, n)
+            })
+        {
+            return Err(err(
+                f,
+                format!(
+                    "count {}: from_today: {n} is not a visible date or timestamp field of {}",
+                    c.name, c.entity
+                ),
+            ));
+        }
         // `through` (G24): a uuid `by` and a list of uuids (a json field whose schema is a list of uuid items) on an
         // entity with access, neither internal (which rows match would tell what they hold); the count then needs
         // `on` or matches the record's id, and its own `by` is a uuid (checked above with `on`).

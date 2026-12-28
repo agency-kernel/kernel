@@ -9965,6 +9965,18 @@ fn sums_ratios_and_ages_read_only_what_they_may() {
         "count minutes_given: sum: minutes_between must name two visible timestamp fields of occurrence",
     );
     refused_as(
+        "sessions still to come by a field that is no date",
+        "where: { status: [done] }, label: field.individual.sessions_given",
+        "where: { status: [done] }, from_today: title, label: field.individual.sessions_given",
+        "count sessions_given: from_today: title is not a visible date or timestamp field of occurrence",
+    );
+    // A birth date is a date, and internal: the count would tell it.
+    let count = "by: group_id, label: field.cohort.learner_count";
+    match tutoring_with(COHORT, count, &format!("from_today: birth_date, {count}")) {
+        Ok(_) => panic!("records still to come by an internal date: loaded"),
+        Err(e) => assert!(e.to_string().contains("count learner_count: from_today: birth_date is not a visible date or timestamp field of learner"), "{e}"),
+    }
+    refused_as(
         "a ratio over a field that is no count",
         "over: attendance_recorded,",
         "over: entered_on,",
@@ -12683,6 +12695,36 @@ fn a_coded_field_names_its_tables_and_its_setting() {
         assert_eq!(table.code(number), None, "THE CODE OF {number}");
     }
 }
+
+/// k-offline-queue: each entity of the tutoring pack's `offline.forms` is one a client writes (a create, an update or
+/// a command through the edge), and the report's forms are there whole: its sections and its scores, so a tutor's
+/// report waits on the phone entirely, not half.
+#[test]
+fn the_offline_forms_are_entities_a_client_writes_and_a_report_is_whole() {
+    let m = crate::tutoring();
+    let forms: Vec<&str> = m.pack_config["offline.forms"]
+        .as_array()
+        .expect("the tutoring pack names its offline forms")
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    for f in &forms {
+        let b = m
+            .blueprint(f)
+            .unwrap_or_else(|| panic!("OFFLINE: A FORM THAT IS NO ENTITY: {f}"));
+        assert!(
+            b.create.is_some() || b.update.is_some() || !b.commands.is_empty(),
+            "OFFLINE: A FORM NO CLIENT WRITES: {f}"
+        );
+    }
+    for part in ["report_section", "report_score"] {
+        assert!(
+            forms.contains(&part),
+            "OFFLINE: A REPORT WAITS ONLY IN PART, {part} needs the network"
+        );
+    }
+}
+
 #[test]
 fn a_providers_template_is_named_for_a_message_of_the_pack() {
     let m = crate::tutoring();

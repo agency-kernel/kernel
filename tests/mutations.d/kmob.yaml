@@ -1387,3 +1387,80 @@ mutations:
     dir: spikes/s4-ui/console
     run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off support-diagnostics -g "narrow screen"'
     fails_with: "DIAGNOSTICS: A LONG STACK STAYS ON ONE LINE"
+  - id: kmob-offline-create-key
+    rule: kmob-29
+    file: crates/server/src/records.rs
+    search: "if let (Some(key), false) = (replay_key(&h)?, dry) {"
+    replace: "if let (Some(key), true) = (replay_key(&h)?, false) {"
+    run: cargo test -p server --all-features --test session_feedback -- a_feedback_sent_again_with_its_key_is_created_once
+    fails_with: "OFFLINE: A RESENT CREATE IS CREATED AGAIN"
+  - id: kmob-offline-update-key
+    rule: kmob-29
+    file: crates/server/src/records.rs
+    search: "    if let Some(key) = replay_key(&h)? {\n        let once = s.kernel.update_once("
+    replace: "    if let Some(key) = None::<String> {\n        let once = s.kernel.update_once("
+    run: cargo test -p server --all-features --test attendance_rules -- an_attendance_sent_again_with_its_key_is_written_once
+    fails_with: "OFFLINE: A RESENT UPDATE IS WRITTEN AGAIN"
+  - id: kmob-offline-update-print
+    rule: kmob-29
+    file: crates/kernel/src/replay.rs
+    search: "format!(\"{entity}/{}/update/{}\", id.0, record_json(&fields))"
+    replace: "format!(\"{entity}/{}/update\", id.0)"
+    run: cargo test -p server --all-features --test attendance_rules -- an_attendance_sent_again_with_its_key_is_written_once
+    fails_with: "OFFLINE: ONE KEY FOR TWO UPDATES"
+  - id: kmob-offline-create-print
+    rule: kmob-29
+    file: crates/kernel/src/records.rs
+    search: "let mut print = format!(\"{entity}/create/{}\", crate::browse::record_json(&fields));"
+    replace: "let mut print = format!(\"{entity}/create\");"
+    run: cargo test -p server --all-features --test session_feedback -- a_feedback_sent_again_with_its_key_is_created_once
+    fails_with: "OFFLINE: ONE KEY FOR TWO CREATES"
+  - id: kmob-offline-own-view
+    rule: kmob-29
+    file: crates/kernel/src/user_prefs.rs
+    search: "        let s = self.prefs_session(ctx, \"view\").await?;\n        Ok(self.finish(s, Ok::<_, KernelError>(())).await?)"
+    replace: "        let _ = ctx;\n        Ok(())"
+    run: cargo test -p server --all-features --test user_prefs -- offline_settings_are_my_agencys_and_never_read_for_someone
+    fails_with: "OFFLINE: READ WHILE ACTING FOR SOMEONE"
+  - id: kmob-offline-create-view
+    rule: kmob-29
+    file: crates/kernel/src/replay.rs
+    search: "                Some(Ok(u)) => RecordId(u),\n                _ => return Err(PortError::NotFound),"
+    replace: "                _ => return Ok((once, all)),"
+    run: cargo test -p server --all-features --test session_feedback -- a_feedback_sent_again_with_its_key_is_created_once
+    fails_with: "OFFLINE: A REPLAYED CREATE IS ANSWERED OUT OF VIEW"
+  - id: kmob-offline-create-children
+    rule: kmob-29
+    file: crates/kernel/src/records.rs
+    search: "print.push_str(&format!(\"/{table}/{}\", crate::browse::record_json(rec)));"
+    replace: "let _ = (table, rec);"
+    run: cargo test -p server --all-features --test sites -- a_unit_and_its_profile_sent_again_with_their_key_are_made_once
+    fails_with: "OFFLINE: ANOTHER PROFILE UNDER ONE KEY"
+  - id: kmob-offline-report-whole
+    rule: kmob-29
+    file: packs/tutoring/config.yaml
+    search: "offline.forms: [participation, report_section, report_score, session_feedback]"
+    replace: "offline.forms: [participation, report_section, session_feedback]"
+    run: cargo test -p manifest --lib -- the_offline_forms_are_entities_a_client_writes_and_a_report_is_whole
+    fails_with: "OFFLINE: A REPORT WAITS ONLY IN PART"
+  - id: kmob-offline-create-child-view
+    rule: kmob-29
+    file: crates/kernel/src/replay.rs
+    search: "            seen?;\n"
+    replace: "            let _ = seen;\n"
+    run: cargo test -p server --all-features --test sites -- a_unit_and_its_profile_sent_again_with_their_key_are_made_once
+    fails_with: "OFFLINE: A REPLAYED CHILD IS ANSWERED OUT OF VIEW"
+  - id: kmob-offline-stored-bare
+    rule: kmob-29
+    file: crates/kernel/src/replay.rs
+    search: "                [one] => one.clone(),\n"
+    replace: "                [_one] => serde_json::Value::Array(all.clone()),\n"
+    run: cargo test -p server --all-features --test session_feedback -- a_feedback_sent_again_with_its_key_is_created_once
+    fails_with: "OFFLINE: ONE WRITE'S RESULT IS KEPT AS A LIST"
+  - id: kmob-offline-stored-bare-command
+    rule: kmob-29
+    file: crates/kernel/src/replay.rs
+    search: "                [one] => one.clone(),\n"
+    replace: "                [_one] => serde_json::Value::Array(all.clone()),\n"
+    run: cargo test -p server --all-features --test commands -- t6_a_replay_is_answered_only_under_the_callers_view
+    fails_with: "REPLAY: A COMMAND'S RESULT IS KEPT AS A LIST"

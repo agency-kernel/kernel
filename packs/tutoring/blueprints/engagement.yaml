@@ -201,11 +201,13 @@ read_model:
   counts:
     - { name: sessions_done, entity: occurrence, by: engagement_id, where: { status: [done] }, label: field.engagement.sessions_done }
     - { name: sessions_planned, entity: occurrence, by: engagement_id, where: { status: [planned] }, label: field.engagement.sessions_planned }
+    # Planned or under way, from today on: a pair with none has no activity ahead.
+    - { name: sessions_upcoming, entity: occurrence, by: engagement_id, where: { status: [planned, in_progress] }, from_today: starts_at, label: field.engagement.sessions_upcoming }
     - { name: report_count, entity: report, by: engagement_id, label: field.engagement.report_count }
 list:
   search: [title]
-  filter: [site_id, service_type_id, delivery_mode, status, provider_id, beneficiary_id, referent_id, starts_on, commitment_ends_on, end_kind, end_reason_id, weekly_hours, auto_paused, legacy_id]
-  sort: [title, starts_on, commitment_ends_on, weekly_hours, site_label, service_type_label, sessions_done, sessions_planned, report_count]
+  filter: [site_id, service_type_id, delivery_mode, status, provider_id, beneficiary_id, referent_id, starts_on, commitment_ends_on, end_kind, end_reason_id, weekly_hours, auto_paused, legacy_id, sessions_upcoming]
+  sort: [title, starts_on, commitment_ends_on, weekly_hours, site_label, service_type_label, sessions_done, sessions_planned, sessions_upcoming, report_count]
   default_sort: title
 access:
   entity_type: Engagement

@@ -996,6 +996,18 @@ async fn t6_a_replay_is_answered_only_under_the_callers_view() {
         .call(&path, &tutor_tok, Some("k1"), Some(good.clone()))
         .await;
     assert_eq!(st, StatusCode::OK, "{j}");
+    // A command's result is kept bare, as an image from before write lists keeps and reads it (a rolling deploy, a
+    // rollback): never a list of one.
+    assert_eq!(
+        w.db.scalar(&format!(
+            "SELECT count(*) FROM command_replays WHERE tenant_id = '{}' AND replay_key = 'k1' \
+             AND jsonb_typeof(result) = 'object'",
+            w.tenant.0
+        ))
+        .await,
+        1,
+        "REPLAY: A COMMAND'S RESULT IS KEPT AS A LIST"
+    );
     // Still theirs: the replay answers.
     let (st, j) = w
         .call(&path, &tutor_tok, Some("k1"), Some(good.clone()))

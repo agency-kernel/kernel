@@ -179,6 +179,7 @@ fn counted_by<'a>(
         by,
         on,
         where_in,
+        from_today,
         through,
         sum,
         distinct,
@@ -186,6 +187,7 @@ fn counted_by<'a>(
     let far = m.blueprint(entity)?;
     let mut out: Vec<(&Blueprint, &str)> = vec![(far, by)];
     out.extend(where_in.keys().map(|f| (far, f.as_str())));
+    out.extend(from_today.iter().map(|f| (far, f.as_str())));
     out.extend(on.iter().map(|f| (b, f.as_str())));
     if let Some(t) = through {
         let link = m.blueprint(&t.entity)?;
@@ -746,6 +748,7 @@ mod tests {
             ("children_count", "individual", "Membership", "actor_id"),
             ("expected_count", "occurrence", "Participation", "party_id"),
             ("expected_count", "occurrence", "Occurrence", "provider_id"),
+            ("sessions_upcoming", "engagement", "Occurrence", "starts_at"),
         ];
         for (count, of_entity, holder, field) in cases {
             let list = format!("blueprints/{of_entity}.yaml");

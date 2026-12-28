@@ -76,3 +76,11 @@ metrics:
     over: slots
     filter: { field: status, op: eq, value: active }
     by: [site_id]
+  # Of the active pairs, those with a session planned or under way, from today on. The others have no activity ahead.
+  - id: pairs_with_sessions_share
+    label: metric.pairs_with_sessions_share
+    entity: engagement
+    measure: share
+    filter: { field: status, op: eq, value: active }
+    part: { field: sessions_upcoming, op: range, from: 1 }
+    by: [site_id, delivery_mode]

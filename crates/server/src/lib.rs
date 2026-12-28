@@ -35,6 +35,7 @@ pub mod lookup;
 pub mod matching;
 pub mod memberships;
 mod modules;
+pub mod offline;
 pub mod oidc;
 pub mod onboarding;
 pub mod origin;
@@ -505,6 +506,7 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(failed_messages::routes())
         .merge(prefs::routes())
         .merge(landing::routes())
+        .merge(offline::routes())
         .merge(devices::routes())
         .merge(config_messages::routes())
         .merge(config_modules::routes())

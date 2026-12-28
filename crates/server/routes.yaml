@@ -700,6 +700,10 @@ kernel:
 # onboarding dossier status, from `identity.landing_by_state`. The caller's own answer, under their `Prefs` view:
 # `crates/server/tests/onboarding.rs` probes acting for someone and another tenant.
   - { method: GET, path: "/v1/me/landing", action: view, resource: Prefs, kind: detail }
+# k-offline-queue: what the caller's phone may do without network (`crates/server/src/offline.rs`), the agency's
+# `offline.*` settings, under the caller's own `Prefs` view. `crates/server/tests/user_prefs.rs` probes acting for
+# someone and another tenant.
+  - { method: GET, path: "/v1/me/offline", action: view, resource: Prefs, kind: detail }
 # ADR 045: the signed-in person's own push devices (`crates/server/src/devices.rs`, `kernel::push_devices`): `Devices`
 # is the caller's own (owner = principal), view to list, edit to register or remove. No answer holds a token.
   - { method: GET, path: "/v1/me/devices", action: view, resource: Devices, kind: list }

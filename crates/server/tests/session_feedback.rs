@@ -134,12 +134,28 @@ impl W {
         of: Option<&str>,
         body: Option<J>,
     ) -> (StatusCode, J) {
+        self.send(method, path, who, of, None, body).await
+    }
+
+    /// [`W::call_for`] with a replay key (`Idempotency-Key`) when it names one.
+    async fn send(
+        &self,
+        method: &str,
+        path: &str,
+        who: &str,
+        of: Option<&str>,
+        key: Option<&str>,
+        body: Option<J>,
+    ) -> (StatusCode, J) {
         let mut b = Request::builder()
             .method(method)
             .uri(path)
             .header("authorization", format!("Bearer {}", self.tok[who]));
         if let Some(of) = of {
             b = b.header("x-acting-for", self.id[of].to_string());
+        }
+        if let Some(k) = key {
+            b = b.header("idempotency-key", k);
         }
         let req = match body {
             Some(j) => b
@@ -1396,4 +1412,88 @@ when { resource.tenant == principal.tenant && resource.status == "complete" };
     let path = format!("/v1/records/session_feedback/{id}/correct");
     let (st, j) = w.call("POST", &path, "tutor2", Some(body)).await;
     assert_eq!(st, StatusCode::FORBIDDEN, "ANOTHER SITE'S COORDINATOR: {j}");
+}
+
+/// k-offline-queue: a pupil's feedback sent again with its replay key, after an answer the phone never got, makes one
+/// record: the first answer again (200, not 201). The same key with another body is refused, and another tenant's
+/// pupil with the same key name makes their own record, apart.
+#[tokio::test]
+async fn a_feedback_sent_again_with_its_key_is_created_once() {
+    let Some(w) = world().await else { return };
+    let occ = w.session("tutor", "child", "2026-03-02T10:00:00Z").await;
+    let path = "/v1/records/session_feedback";
+    let body = w.body(occ, "tutor", "child", complete());
+    let (st, first) = w
+        .send(
+            "POST",
+            path,
+            "child",
+            None,
+            Some("fb-1"),
+            Some(body.clone()),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{first}");
+    let (st, again) = w
+        .send(
+            "POST",
+            path,
+            "child",
+            None,
+            Some("fb-1"),
+            Some(body.clone()),
+        )
+        .await;
+    assert_eq!(
+        (st, &again),
+        (StatusCode::OK, &first),
+        "OFFLINE: A RESENT CREATE IS CREATED AGAIN"
+    );
+    assert_eq!(
+        w.listed("child").await,
+        vec![first["id"].as_str().unwrap().to_string()],
+        "OFFLINE: A REPLAY MAKES A SECOND RECORD"
+    );
+    // One write's result is kept bare, as an image from before this change keeps and reads it (a rolling deploy, a
+    // rollback): never a list of one.
+    assert_eq!(
+        w.db.scalar(&format!(
+            "SELECT count(*) FROM command_replays WHERE tenant_id = '{}' AND replay_key = 'fb-1' \
+             AND jsonb_typeof(result) = 'object'",
+            w.tenant.0
+        ))
+        .await,
+        1,
+        "OFFLINE: ONE WRITE'S RESULT IS KEPT AS A LIST"
+    );
+    let mut other = body.clone();
+    other["message_to_provider"] = json!("Another text");
+    let (st, j) = w
+        .send("POST", path, "child", None, Some("fb-1"), Some(other))
+        .await;
+    assert_eq!(
+        (st, &j["code"]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!("command.replay_mismatch")
+        ),
+        "OFFLINE: ONE KEY FOR TWO CREATES: {j}"
+    );
+    // A replay is answered only to a caller who still sees the record: the feedback moves to another pupil (seeded as
+    // the database owner: no route moves it), and the pupil's replay is the answer for a record they never saw.
+    w.db.exec(&format!(
+        "UPDATE session_feedback SET beneficiary_id = '{}' WHERE tenant_id = '{}' AND id = '{}'",
+        w.id["child2"],
+        w.tenant.0,
+        first["id"].as_str().unwrap()
+    ))
+    .await;
+    let (st, j) = w
+        .send("POST", path, "child", None, Some("fb-1"), Some(body))
+        .await;
+    assert_eq!(
+        (st, &j["code"]),
+        (StatusCode::NOT_FOUND, &json!("record.not_found")),
+        "OFFLINE: A REPLAYED CREATE IS ANSWERED OUT OF VIEW: {j}"
+    );
 }

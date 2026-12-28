@@ -9,9 +9,13 @@
 //! the command, not the route: `/v1/commands/...` and `/v1/records/.../{command}` with the same command, record,
 //! inputs and fields share it, and each route wraps the stored record in its own body. A replay is answered only to
 //! a caller who still sees the record (re-read under their view, else `record.not_found`).
+//!
+//! A client's create and update take a key the same way (k-offline-queue: a phone that sends a waiting write
+//! again, after an answer it never got, writes it once). Their fingerprint is the request (entity, record, fields,
+//! children), never an id the kernel made, so a resend with the same body matches.
 use kernel_api::{
     ConfigKey, Dir, ListQuery, Op, PortError, Reason, Record, RecordId, RequestCtx, Uuid, Value,
-    settings,
+    Write, settings,
 };
 
 use crate::access::Residual;
@@ -43,6 +47,9 @@ impl Once {
         !self.ran
     }
 }
+
+/// A keyed write's answer: the first write's, and every write's record as the edge returns it.
+pub type Keyed = (Once, Vec<serde_json::Value>);
 
 /// What the key stands for: the same key must always mean the same command.
 fn fingerprint(entity: &str, id: RecordId, name: &str, inputs: &Record, fields: &Record) -> String {
@@ -82,10 +89,56 @@ impl Kernel {
         inputs: Record,
         fields: Record,
     ) -> Result<Once, PortError> {
+        let print = fingerprint(entity, id, name, &inputs, &fields);
+        let w = Write::Command {
+            entity: entity.to_string(),
+            id,
+            command: name.to_string(),
+            inputs,
+            fields,
+        };
+        let (once, _) = self
+            .keyed(ctx, key, print, entity, Some(id), vec![w])
+            .await?;
+        Ok(once)
+    }
+
+    /// A client's update under a replay key (k-offline-queue). Everything else is `Records::update`.
+    pub async fn update_once(
+        &self,
+        ctx: &RequestCtx,
+        key: &str,
+        entity: &str,
+        id: RecordId,
+        fields: Record,
+    ) -> Result<Once, PortError> {
+        let print = format!("{entity}/{}/update/{}", id.0, record_json(&fields));
+        let w = Write::Update {
+            entity: entity.to_string(),
+            id,
+            fields,
+        };
+        let (once, _) = self
+            .keyed(ctx, key, print, entity, Some(id), vec![w])
+            .await?;
+        Ok(once)
+    }
+
+    /// Writes under a replay key, in one unit of work (see the module doc). `print` stands for the request, `entity`
+    /// and `id` name the record a replay re-reads (none: the first write's own id, a create's). The first answer is
+    /// the record of the first write; the second holds every write's record as the edge returns it.
+    pub(crate) async fn keyed(
+        &self,
+        ctx: &RequestCtx,
+        key: &str,
+        print: String,
+        entity: &str,
+        id: Option<RecordId>,
+        writes: Vec<Write>,
+    ) -> Result<Keyed, PortError> {
         check_key(key, settings::int(self, ctx, KEY_MAX).await?)?;
         let window = settings::int(self, ctx, WINDOW).await?;
-        let print = fingerprint(entity, id, name, &inputs, &fields);
-        let out: Result<Once, KernelError> = unit!(self, ctx, true, |s| async {
+        let out: Result<Keyed, KernelError> = unit!(self, ctx, true, |s| async {
             let t = self.internal(TABLE)?;
             // Whose key it is: keys are per actor.
             let owner = Value::Uuid(ctx.actor.0);
@@ -143,11 +196,25 @@ impl Kernel {
                         return Err(KernelError::Invalid(Reason::new("command.replay_mismatch")));
                     }
                     return match held.get("result") {
-                        Some(Value::Json(j)) => Ok(Once {
-                            record: j.clone(),
-                            current: Record::new(),
-                            ran: false,
-                        }),
+                        Some(Value::Json(serde_json::Value::Array(all))) if !all.is_empty() => {
+                            Ok((
+                                Once {
+                                    record: all[0].clone(),
+                                    current: Record::new(),
+                                    ran: false,
+                                },
+                                all.clone(),
+                            ))
+                        }
+                        // a key kept before a write list was stored: one command's record
+                        Some(Value::Json(j)) => Ok((
+                            Once {
+                                record: j.clone(),
+                                current: Record::new(),
+                                ran: false,
+                            },
+                            vec![j.clone()],
+                        )),
                         _ => Err(KernelError::Db("replay key without result".into())),
                     };
                 }
@@ -167,11 +234,20 @@ impl Kernel {
                 .await?;
                 held_id
             };
-            let rec = self
-                .s_command(s, ctx, entity, id, name, inputs.clone(), fields.clone())
-                .await?;
-            let json = record_json(&rec);
-            let done = Record::from([("result".to_string(), Value::Json(json.clone()))]);
+            let recs = self.s_batch(s, ctx, writes.clone()).await?;
+            let all: Vec<serde_json::Value> = recs.iter().map(record_json).collect();
+            let rec = recs.into_iter().next().unwrap_or_default();
+            let json = all
+                .first()
+                .cloned()
+                .unwrap_or_else(|| serde_json::json!({}));
+            // One write's record is stored bare, as before write lists (an image from before reads it on a rolling
+            // deploy or a rollback); a list only for several (a create with its children).
+            let stored = match all.as_slice() {
+                [one] => one.clone(),
+                _ => serde_json::Value::Array(all.clone()),
+            };
+            let done = Record::from([("result".to_string(), Value::Json(stored))]);
             s.tx.query(&query::update(
                 t,
                 ctx.tenant,
@@ -180,20 +256,48 @@ impl Kernel {
                 &Residual::Always,
             )?)
             .await?;
-            Ok(Once {
-                record: json,
-                current: rec,
-                ran: true,
-            })
+            Ok((
+                Once {
+                    record: json,
+                    current: rec,
+                    ran: true,
+                },
+                all,
+            ))
         }
         .await);
-        let once = out.map_err(PortError::from)?;
+        let (once, all) = out.map_err(PortError::from)?;
         if once.ran {
-            return Ok(once);
+            return Ok((once, all));
         }
         // A replay answers only a caller who still sees the record (C33): a record moved out of their view since is
-        // `record.not_found`, never its stored first result.
+        // `record.not_found`, never its stored first result. A create's record is the one its first run made.
+        let id = match id {
+            Some(id) => id,
+            None => match once
+                .record
+                .get(self.exposed(entity).map_err(PortError::from)?.id_column)
+                .and_then(|v| v.as_str())
+                .map(Uuid::parse_str)
+            {
+                Some(Ok(u)) => RecordId(u),
+                _ => return Err(PortError::NotFound),
+            },
+        };
         let current = kernel_api::Records::get(self, ctx, entity, id).await?;
-        Ok(Once { current, ..once })
+        // and so is each other record of the first run (a create's children): one out of their view since makes the
+        // replay `record.not_found`, never an answer from the store
+        for (w, rec) in writes.iter().zip(all.iter()).skip(1) {
+            let Write::Create { entity, .. } = w else {
+                continue;
+            };
+            let col = self.exposed(entity).map_err(PortError::from)?.id_column;
+            let seen = match rec.get(col).and_then(|v| v.as_str()).map(Uuid::parse_str) {
+                Some(Ok(u)) => kernel_api::Records::get(self, ctx, entity, RecordId(u)).await,
+                _ => Err(PortError::NotFound),
+            };
+            seen?;
+        }
+        Ok((Once { current, ..once }, all))
     }
 }
