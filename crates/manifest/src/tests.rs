@@ -12683,6 +12683,36 @@ fn a_coded_field_names_its_tables_and_its_setting() {
         assert_eq!(table.code(number), None, "THE CODE OF {number}");
     }
 }
+
+/// k-offline-queue: each entity of the tutoring pack's `offline.forms` is one a client writes (a create, an update or
+/// a command through the edge), and the report's forms are there whole: its sections and its scores, so a tutor's
+/// report waits on the phone entirely, not half.
+#[test]
+fn the_offline_forms_are_entities_a_client_writes_and_a_report_is_whole() {
+    let m = crate::tutoring();
+    let forms: Vec<&str> = m.pack_config["offline.forms"]
+        .as_array()
+        .expect("the tutoring pack names its offline forms")
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    for f in &forms {
+        let b = m
+            .blueprint(f)
+            .unwrap_or_else(|| panic!("OFFLINE: A FORM THAT IS NO ENTITY: {f}"));
+        assert!(
+            b.create.is_some() || b.update.is_some() || !b.commands.is_empty(),
+            "OFFLINE: A FORM NO CLIENT WRITES: {f}"
+        );
+    }
+    for part in ["report_section", "report_score"] {
+        assert!(
+            forms.contains(&part),
+            "OFFLINE: A REPORT WAITS ONLY IN PART, {part} needs the network"
+        );
+    }
+}
+
 #[test]
 fn a_providers_template_is_named_for_a_message_of_the_pack() {
     let m = crate::tutoring();

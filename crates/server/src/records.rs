@@ -671,6 +671,23 @@ async fn create(
     // The client's create, write and preview alike: the kernel refuses a client-chosen id on every entity.
     let dry = dry_run_of(&p)?;
     let children: Vec<_> = kids.iter().map(|(_, t, r)| (*t, r.clone())).collect();
+    // A create sent again with its replay key (a phone's waiting write) answers its first records, 200, and writes
+    // nothing (k-offline-queue). A preview takes no key: it writes nothing anyway.
+    if let (Some(key), false) = (replay_key(&h)?, dry) {
+        let (once, all) = s
+            .kernel
+            .client_create_once(&c, &key, &b.table, fields, children)
+            .await?;
+        let mut rec = once.record.clone();
+        for ((name, _, _), k) in kids.iter().zip(all.iter().skip(1)) {
+            rec[*name] = k.clone();
+        }
+        let status = match once.ran {
+            true => StatusCode::CREATED,
+            false => StatusCode::OK,
+        };
+        return Ok((status, Json(rec)));
+    }
     let (r, made) = s
         .kernel
         .client_create_with(&c, &b.table, fields, children, dry)
@@ -708,6 +725,11 @@ async fn update(
             fields,
         };
         return preview(&s, &c, w).await;
+    }
+    // An update sent again with its replay key answers its first record and writes nothing (k-offline-queue).
+    if let Some(key) = replay_key(&h)? {
+        let once = s.kernel.update_once(&c, &key, &b.table, id, fields).await?;
+        return Ok(Json(once.record));
     }
     let r = s.kernel.update(&c, &b.table, id, fields).await?;
     Ok(Json(record_json(&r)))
@@ -770,7 +792,8 @@ async fn command(
     Ok(Json(record_json(&r)))
 }
 
-/// Header of a command's replay key (planning T6). Absent: the command runs every time.
+/// Header of a write's replay key (planning T6; a client create and update too, k-offline-queue). Absent: the write
+/// runs every time.
 pub(crate) const REPLAY_KEY: &str = "idempotency-key";
 
 /// The replay key a command carries, if any. The kernel checks its length and characters; a header that is not

@@ -30,7 +30,15 @@ Default choice PowerSync (client SQLite, sync rules, upload queue sending writes
 
 ## Consequences
 
-- Writes stay idempotent with client-generated ids (UUIDv7).
+- ~~Writes stay idempotent with client-generated ids (UUIDv7).~~ **Replay keys (amendment, k-offline-queue, 27 Dec
+  2026):** the kernel refuses a client-chosen id (GA17), so a waiting write is made idempotent by its replay key
+  instead: every client write (record create and update, and commands) carries a fresh random `Idempotency-Key`, kept
+  with the write while it waits on the phone. The kernel's ledger (`kernel::replay`, table `command_replays`, per person,
+  for `command.replay_window_minutes`) answers the same key again with the first result and writes nothing; the same
+  key with another body, a one-step create's children included, is `command.replay_mismatch`; a replay is answered
+  only to a caller who still sees each record. The agency lists the forms whose writes may wait (`offline.forms`), how
+  long (`offline.keep_days`) and how many (`offline.queue_max`), served to the phone by `GET /v1/me/offline` with the
+  key's window: a write the server may have kept is never sent again past that window.
 - **Versions (amendment, planning step 3c):** every record carries a kernel `version`; a plain update, and a command
   with fields of its own, must send the version it was computed from, and the kernel refuses any other with 409
   `record.stale`. The entity's conflict rule therefore lives in the upload queue, never in the kernel: "last write

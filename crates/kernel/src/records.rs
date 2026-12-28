@@ -288,6 +288,21 @@ impl Kernel {
         fields: Record,
         dry_run: bool,
     ) -> PortResult<Record> {
+        let fields = self.client_create_fields(entity, fields)?;
+        if !dry_run {
+            return Ok(self.k_create(ctx, entity, fields).await?);
+        }
+        let w = Write::Create {
+            entity: entity.to_string(),
+            fields,
+        };
+        let out = self.k_dry_run(ctx, vec![w]).await?;
+        Ok(out.into_iter().next().unwrap_or_default())
+    }
+
+    /// A client create's fields with the tenant's own fields asked for, or the refusal of a chosen id (with every
+    /// other field refusal of the create, planning step 5).
+    fn client_create_fields(&self, entity: &str, fields: Record) -> PortResult<Record> {
         let t = self.exposed(entity)?;
         let mut fields = fields;
         crate::tenant_fields::asked(t, &mut fields);
@@ -303,15 +318,7 @@ impl Kernel {
             )
             .into());
         }
-        if !dry_run {
-            return Ok(self.k_create(ctx, entity, fields).await?);
-        }
-        let w = Write::Create {
-            entity: entity.to_string(),
-            fields,
-        };
-        let out = self.k_dry_run(ctx, vec![w]).await?;
-        Ok(out.into_iter().next().unwrap_or_default())
+        Ok(fields)
     }
 
     /// A client create with its one-to-one children (`create.with`: a school and its site profile), in one unit of
@@ -334,6 +341,48 @@ impl Kernel {
                 vec![],
             ));
         }
+        let writes = self.client_create_writes(entity, fields, children)?;
+        let mut out = match dry_run {
+            true => self.k_dry_run(ctx, writes).await?,
+            false => self.k_batch(ctx, writes).await?,
+        }
+        .into_iter();
+        let rec = out.next().unwrap_or_default();
+        Ok((rec, out.collect()))
+    }
+
+    /// [`Kernel::client_create_with`] under a replay key (k-offline-queue, `replay`): the same create sent again
+    /// with the key answers its first records and writes nothing. Each record as the edge returns it, in order.
+    pub async fn client_create_once(
+        &self,
+        ctx: &RequestCtx,
+        key: &str,
+        entity: &str,
+        fields: Record,
+        children: Vec<(&str, Record)>,
+    ) -> PortResult<(crate::Once, Vec<serde_json::Value>)> {
+        let mut print = format!("{entity}/create/{}", crate::browse::record_json(&fields));
+        for (table, rec) in &children {
+            print.push_str(&format!("/{table}/{}", crate::browse::record_json(rec)));
+        }
+        let writes = match children.is_empty() {
+            true => vec![Write::Create {
+                entity: entity.to_string(),
+                fields: self.client_create_fields(entity, fields)?,
+            }],
+            false => self.client_create_writes(entity, fields, children)?,
+        };
+        self.keyed(ctx, key, print, entity, None, writes).await
+    }
+
+    /// The writes of a client create with its children: this record with an id made here, then each child with its
+    /// `by` set to it; a chosen id or `by` is refused.
+    fn client_create_writes(
+        &self,
+        entity: &str,
+        fields: Record,
+        children: Vec<(&str, Record)>,
+    ) -> PortResult<Vec<Write>> {
         let t = self.exposed(entity)?;
         let mut bad = vec![];
         let chosen_id = fields.contains_key(t.id_column);
@@ -382,13 +431,7 @@ impl Kernel {
                 fields: rec,
             });
         }
-        let mut out = match dry_run {
-            true => self.k_dry_run(ctx, writes).await?,
-            false => self.k_batch(ctx, writes).await?,
-        }
-        .into_iter();
-        let rec = out.next().unwrap_or_default();
-        Ok((rec, out.collect()))
+        Ok(writes)
     }
 
     /// Every field refusal of a create's `fields`, without the database (422, planning step 5): json schemas,

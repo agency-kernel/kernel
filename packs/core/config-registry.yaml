@@ -2619,6 +2619,38 @@ keys:
     consumers: [kernel]
     label: config.automations.fanout_page
   # Records one schedule firing may plan jobs for; past it the firing's next page is dead with automation.fanout_capped.
+  # k-offline-queue: the entities whose writes a phone keeps and sends later when it has no network (a create, an
+  # update or a command of a record of one of them), each sent once with its replay key. None: every write needs
+  # the network. The client reads the three offline keys through `GET /v1/me/offline`.
+  - key: offline.forms
+    owner: server
+    type: text_list
+    format: name
+    default: []
+    scopes: [platform, pack, tenant]
+    consumers: [server]
+    label: config.offline.forms
+  # Days the data a phone read stays on it, for reading without network; cleared at sign-out whatever is left.
+  - key: offline.keep_days
+    owner: server
+    type: int
+    unit: days
+    default: 3
+    min: 0
+    max: 14
+    scopes: [platform, pack, tenant]
+    consumers: [server]
+    label: config.offline.keep_days
+  # Most writes a phone keeps waiting for the network; one more is refused on the phone, with a text, not kept.
+  - key: offline.queue_max
+    owner: server
+    type: int
+    default: 50
+    min: 0
+    max: 200
+    scopes: [platform, pack, tenant]
+    consumers: [server]
+    label: config.offline.queue_max
   # How long a command's `Idempotency-Key` answers with the first result (the move's replay, planning T6).
   - key: command.replay_window_minutes
     owner: kernel
@@ -2628,7 +2660,7 @@ keys:
     min: 1
     max: 10080
     scopes: [platform, pack, tenant]
-    consumers: [kernel]
+    consumers: [kernel, server]
     label: config.command.replay_window_minutes
   # Longest `Idempotency-Key` a command accepts (characters).
   - key: command.replay_key_max_length

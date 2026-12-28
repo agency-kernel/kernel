@@ -137,10 +137,25 @@ async fn world() -> Option<W> {
 
 impl W {
     async fn call(&self, method: &str, path: &str, who: &str, body: Option<J>) -> (StatusCode, J) {
-        let b = Request::builder()
+        self.keyed(method, path, who, None, body).await
+    }
+
+    /// [`W::call`] with a replay key (`Idempotency-Key`) when it names one.
+    async fn keyed(
+        &self,
+        method: &str,
+        path: &str,
+        who: &str,
+        key: Option<&str>,
+        body: Option<J>,
+    ) -> (StatusCode, J) {
+        let mut b = Request::builder()
             .method(method)
             .uri(path)
             .header("authorization", format!("Bearer {}", self.tok[who]));
+        if let Some(k) = key {
+            b = b.header("idempotency-key", k);
+        }
         let req = match body {
             Some(j) => b
                 .header("content-type", "application/json")
@@ -2021,6 +2036,71 @@ async fn the_talks_are_dated_when_they_begin() {
             "{what}: {j}"
         );
     }
+}
+
+/// k-offline-queue: a one-step create sent again with its replay key answers the unit and its profile it made first
+/// (200) and makes neither again; the same key with the same unit and another profile is refused, never answered
+/// as the first create with the new profile dropped.
+#[tokio::test]
+async fn a_unit_and_its_profile_sent_again_with_their_key_are_made_once() {
+    let Some(w) = world().await else { return };
+    let with = |city: &str| {
+        let mut b = unit(Some(w.north), "North annex");
+        b["site_profile"] = json!({ "city": city, "rooms_count": 9 });
+        b
+    };
+    let path = "/v1/records/org_unit";
+    let (st, first) = w
+        .keyed("POST", path, "manager", Some("unit-1"), Some(with("Lyon")))
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{first}");
+    let profiles = w.listed("manager", "site_profile").await.len();
+    let (st, again) = w
+        .keyed("POST", path, "manager", Some("unit-1"), Some(with("Lyon")))
+        .await;
+    assert_eq!(
+        (st, &again["id"], &again["site_profile"]["id"]),
+        (StatusCode::OK, &first["id"], &first["site_profile"]["id"]),
+        "OFFLINE: A RESENT ONE-STEP CREATE IS NOT ITS FIRST: {again}"
+    );
+    let (st, j) = w
+        .keyed("POST", path, "manager", Some("unit-1"), Some(with("Nice")))
+        .await;
+    assert_eq!(
+        (st, &j["code"]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!("command.replay_mismatch")
+        ),
+        "OFFLINE: ANOTHER PROFILE UNDER ONE KEY: {j}"
+    );
+    assert_eq!(
+        w.listed("manager", "site_profile").await.len(),
+        profiles,
+        "a replay or a refused key makes no profile"
+    );
+    // A manager of the north site only makes a unit and its profile there; the profile then moves to the south site
+    // (seeded as the database owner: no route moves it), out of their view. They still see the unit, but their replay
+    // is `record.not_found`: never the profile's stored copy.
+    let (st, mine) = w
+        .keyed("POST", path, "narrow", Some("unit-2"), Some(with("Lyon")))
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{mine}");
+    w.db.exec(&format!(
+        "UPDATE site_profiles SET org_unit_id = '{}' WHERE tenant_id = '{}' AND id = '{}'",
+        w.south,
+        w.tenant.0,
+        mine["site_profile"]["id"].as_str().unwrap()
+    ))
+    .await;
+    let (st, j) = w
+        .keyed("POST", path, "narrow", Some("unit-2"), Some(with("Lyon")))
+        .await;
+    assert_eq!(
+        (st, &j["code"]),
+        (StatusCode::NOT_FOUND, &json!("record.not_found")),
+        "OFFLINE: A REPLAYED CHILD IS ANSWERED OUT OF VIEW: {j}"
+    );
 }
 
 /// A picker of schools asks the units' list for a name, a department and, for those that take people, the last stage;

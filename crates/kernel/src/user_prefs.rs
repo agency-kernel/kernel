@@ -177,6 +177,13 @@ impl Kernel {
         Ok(self.finish(s, r).await?)
     }
 
+    /// The wall of a reading of the caller's own app settings (k-offline-queue, `GET /v1/me/offline`): Cedar `view`
+    /// on their own `Prefs`, never while acting for someone. Reads nothing.
+    pub async fn own_view(&self, ctx: &RequestCtx) -> PortResult<()> {
+        let s = self.prefs_session(ctx, "view").await?;
+        Ok(self.finish(s, Ok::<_, KernelError>(())).await?)
+    }
+
     /// Changes the caller's own preferences (each named key set, or removed with `null`) and answers the whole set
     /// (Cedar `edit` on their `Prefs`).
     /// The first write makes the row; two first writes at once make one (the owner's unique index), then the row is

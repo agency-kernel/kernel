@@ -95,9 +95,20 @@ impl W {
         acting_for: Option<Uuid>,
         body: Option<J>,
     ) -> (StatusCode, J) {
+        self.call_at(method, PATH, who, acting_for, body).await
+    }
+
+    async fn call_at(
+        &self,
+        method: &str,
+        path: &str,
+        who: Uuid,
+        acting_for: Option<Uuid>,
+        body: Option<J>,
+    ) -> (StatusCode, J) {
         let mut b = Request::builder()
             .method(method)
-            .uri(PATH)
+            .uri(path)
             .header("authorization", format!("Bearer {}", self.tok(who)));
         if let Some(s) = acting_for {
             b = b.header("x-acting-for", s.to_string());
@@ -352,5 +363,57 @@ async fn only_kept_keys_within_the_size_are_kept() {
         n.to_string()
     };
     assert_eq!(stored, "0", "the next write drops a key no longer kept");
+    w.done().await;
+}
+
+/// k-offline-queue: `GET /v1/me/offline` answers what my phone may do without network, my agency's settings (the
+/// pack's forms, the platform's days and queue); another agency's own value is theirs; nobody reads it acting for me.
+#[tokio::test]
+async fn offline_settings_are_my_agencys_and_never_read_for_someone() {
+    let Some(w) = world().await else { return };
+    const OFF: &str = "/v1/me/offline";
+    let (st, mine) = w.call_at("GET", OFF, w.me, None, None).await;
+    assert_eq!(st, StatusCode::OK, "{mine}");
+    assert_eq!(
+        mine,
+        json!({ "forms": ["participation", "report_section", "report_score", "session_feedback"], "keep_days": 3, "queue_max": 50, "replay_window_minutes": 1440 }),
+        "OFFLINE: MY AGENCY'S SETTINGS"
+    );
+    w.db.exec(&format!(
+        "INSERT INTO config_values (tenant_id, id, key, value) VALUES ('{}', '{}', 'offline.forms', '[]'::jsonb);",
+        w.other_tenant.0,
+        Uuid::new_v4(),
+    ))
+    .await;
+    let (st, theirs) = w.call_at("GET", OFF, w.other, None, None).await;
+    assert_eq!(
+        (st, &theirs["forms"]),
+        (StatusCode::OK, &json!([])),
+        "{theirs}"
+    );
+    assert_eq!(
+        w.call_at("GET", OFF, w.me, None, None).await.1,
+        mine,
+        "another agency's value is theirs"
+    );
+    w.s.kernel
+        .create(
+            &RequestCtx::user(w.tenant, ActorId(w.admin)),
+            "delegations",
+            Record::from([
+                ("actor_id".to_string(), Value::Uuid(w.colleague)),
+                ("subject_id".to_string(), Value::Uuid(w.me)),
+                ("org_unit_id".to_string(), Value::Uuid(w.site)),
+                ("until".to_string(), Value::Null),
+            ]),
+        )
+        .await
+        .expect("delegation");
+    let (st, j) = w.call_at("GET", OFF, w.colleague, Some(w.me), None).await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (StatusCode::FORBIDDEN, Some("access.forbidden")),
+        "OFFLINE: READ WHILE ACTING FOR SOMEONE: {j}"
+    );
     w.done().await;
 }
