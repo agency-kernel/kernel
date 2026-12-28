@@ -1201,3 +1201,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-28 16:57 | `approved/ksrc/filter-enabled/582036ca18f6` | 1 | conflict | ksrc/filter-enabled does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52336986037 |
 | 2026-12-28 17:33 | `approved/kconn/email-templates-left/7d8e15f9e96b` | 1 | landed | in a batch of 5; main is now 1937c02442a1; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52341240530 |
 | 2026-12-28 17:33 | `approved/kses/collective-booking/b5748473039f` | 1 | landed | in a batch of 5; main is now 1937c02442a1; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52341240530 |
+| 2026-12-28 17:33 | `approved/kppl/school-people/7a36e5489f38` | 1 | landed | in a batch of 5; main is now 1937c02442a1; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52341240530 |
