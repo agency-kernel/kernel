@@ -1147,3 +1147,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-28 04:22 | `approved/kgap/person-place-filters/55be09eceb36` | 1 | landed | in a batch of 10; main is now 96f5cf5aa26e; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52219701482 |
 | 2026-12-28 04:22 | `approved/kppl/person-history/ec5a8fca110a` | 1 | landed | in a batch of 10; main is now 96f5cf5aa26e; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52219701482 |
 | 2026-12-28 04:25 | `approved/kds/phone-scroll/2dbb6f40e6e8` | 1 | conflict | kds/phone-scroll does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52219701482 |
+| 2026-12-28 04:28 | `approved/krpt/report-remind/344cc5ef15d4` | 1 | conflict | krpt/report-remind does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52219701482 |
