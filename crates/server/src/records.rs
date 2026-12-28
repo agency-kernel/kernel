@@ -194,10 +194,7 @@ pub(crate) fn browse_of(
         // (G-PCA-3): dropping it would answer with every row the caller sees. Other empty filters are left out.
         if let Some(f) = k.strip_prefix("f.")
             && v.is_empty()
-            && s.kernel
-                .table_of(&b.table)?
-                .column(f)
-                .is_some_and(|c| c.ty == kernel::catalog::SqlType::Uuid)
+            && s.kernel.is_id(&b.table, f)?
         {
             out.reads_nothing = true;
             continue;

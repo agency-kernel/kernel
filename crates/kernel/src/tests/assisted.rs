@@ -857,6 +857,30 @@ async fn a_look_shows_what_the_person_sees_and_less() {
     w.db.drop_db().await;
 }
 
+/// ADR 039 decision 5: a look filters as the person's own list does.
+#[tokio::test]
+async fn a_look_takes_the_agencys_filters() {
+    use super::platform_support::{by_name, by_programme_name, enable_programme_name};
+    let Some(w) = world().await else { return };
+    let id = w.live().await;
+    let list = async |b: Browse| {
+        let r =
+            w.k.assisted_list(&w.helper, id, ROUTE, "occurrences", b)
+                .await;
+        r.map(|p| p.total).map_err(|e| e.reason().code)
+    };
+    let linked = || by_name("site_id.name");
+    assert_eq!(
+        list(by_programme_name()).await,
+        Err("filter.not_searchable".into())
+    );
+    assert_eq!(list(linked()).await, Err("filter.not_searchable".into()));
+    enable_programme_name(&w.db, w.t).await;
+    assert_eq!(list(by_programme_name()).await, Ok(0));
+    assert_eq!(list(linked()).await, Ok(0));
+    w.db.drop_db().await;
+}
+
 /// An agency's own field may be given to the role the person holds (`read_by`): they read it, a member who looks does
 /// not, in the list and on the record.
 #[tokio::test]

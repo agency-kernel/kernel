@@ -1932,3 +1932,411 @@ async fn a_publish_refuses_a_choice_of_another_list() {
     let wrong = wrong.join("; ");
     assert!(wrong.is_empty(), "A CHOICE OF ANOTHER LIST: {wrong}");
 }
+
+/// ADR 039 decision 5: a published filter lets that agency's list take its field, in every read of the list, until it is
+/// published without it.
+#[tokio::test]
+async fn a_published_filter_enables_its_field_for_that_agency_only() {
+    let Some(w) = world().await else { return };
+    let learner = async |who: &str, site: Uuid, name: &str| {
+        let email = format!("{}@example.test", name.to_lowercase());
+        let body = json!({ "site_id": site, "first_name": name, "last_name": "Byrd", "level": "high", "notes": email });
+        w.create(who, "learner", body).await
+    };
+    let ada = learner("other", w.other_site, "Ada").await;
+    learner("other", w.other_site, "Bea").await;
+    learner("manager", w.site, "Ada").await;
+    let term = |op: &str, v: &str| {
+        let t = json!({ "field": "notes", "op": op, "value": v }).to_string();
+        let t = t
+            .replace('{', "%7B")
+            .replace('}', "%7D")
+            .replace('"', "%22");
+        format!("filter={t}")
+    };
+    let reads = [
+        "/v1/records/learner?f.notes=ada@example.test".to_string(),
+        format!("/v1/records/learner?{}", term("contains", "ada@")),
+        format!(
+            "/v1/records/learner/count?{}",
+            term("eq", "ada@example.test")
+        ),
+        "/v1/records/learner/values?field=notes".to_string(),
+        "/v1/records/learner/export.csv?f.notes=ada@example.test".to_string(),
+    ];
+    let view = json!({ "name": "Ada", "definition": { "filter": { "field": "notes", "op": "contains", "value": "ada" } } });
+    let views = "/v1/views/learner";
+    let refused = async |who: &str, when: &str| {
+        for p in &reads {
+            let (st, j) = w.call("GET", p, who, None).await;
+            let code = match p.contains("contains") {
+                true => "filter.not_searchable",
+                false => "list.not_filterable",
+            };
+            let got = (st.as_u16(), &j["code"]);
+            assert_eq!(got, (422, &json!(code)), "{when}: {who} {p}: {j}");
+        }
+        let (st, _) = w.call("POST", views, who, Some(view.clone())).await;
+        assert_eq!(st.as_u16(), 422, "{when}: {who} saves a view");
+    };
+    let publish = async |items: J| {
+        let v = w.call("GET", "/v1/screen-overlays", "other", None).await.1;
+        let f = json!({ "page": "page.learners", "node": "filters", "items": items });
+        let doc = json!({ "format": "screen-overlays/1", "filters": [f] });
+        let body = json!({ "version": v["version"], "draft": doc });
+        let (st, j) = w
+            .call("PUT", "/v1/screen-overlays/draft", "other", Some(body))
+            .await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        let body = json!({ "version": j["version"], "reason": "filters" });
+        body
+    };
+    let live = async |body: J| {
+        let (st, j) = w
+            .call("POST", "/v1/screen-overlays/publish", "other", Some(body))
+            .await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+    };
+
+    let email = json!([{ "id": "f_mail", "field": "notes", "look": "text", "op": "contains" }]);
+    refused("coord", "another agency's filter").await;
+    let body = publish(email).await;
+    refused("other", "a draft enables nothing").await;
+    live(body).await;
+    let read = async |p: &str| {
+        let (st, j) = w.call("GET", p, "other", None).await;
+        assert_eq!(st, StatusCode::OK, "{p}: {j}");
+        j
+    };
+    for p in &reads[..2] {
+        let j = read(p).await;
+        let ids: Vec<_> = j["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| &r["id"])
+            .collect();
+        assert_eq!(ids, [&json!(ada)], "{p}");
+    }
+    assert_eq!(read(&reads[2]).await["total"], 1);
+    assert_eq!(read(&reads[3]).await["values"].as_array().unwrap().len(), 2);
+    let (st, j) = w.call("GET", &reads[4], "other", None).await;
+    assert_eq!(st, StatusCode::OK, "the export: {j}");
+    // Filtering only: a count by the field would list every value beside its number.
+    for by in ["by", "distinct"] {
+        let path = format!("/v1/records/learner/count?{by}=notes");
+        let (st, j) = w.call("GET", &path, "other", None).await;
+        let got = (st.as_u16(), &j["code"]);
+        let want = json!("list.not_filterable");
+        assert_eq!(got, (422, &want), "a filter opens grouping, {by}: {j}");
+    }
+    let found = read("/v1/records/learner?q=example.test").await;
+    assert_eq!(
+        found["items"],
+        json!([]),
+        "the free search keeps the pack's fields"
+    );
+    let (st, saved) = w.call("POST", views, "other", Some(view.clone())).await;
+    assert_eq!(st, StatusCode::CREATED, "{saved}");
+    let served = read(views).await;
+    let one = &served["items"][0];
+    assert_eq!(
+        (&one["degraded"], &one["definition"]["filter"]["field"]),
+        (&json!([]), &json!("notes")),
+        "A LIVE FILTER DROPPED from a saved view: {served}"
+    );
+    let path = format!("{views}/{}", saved["id"].as_str().unwrap());
+    let body = json!({ "definition": { "filter": { "field": "notes", "op": "eq", "value": "bea@example.test" } } });
+    let (st, j) = w.call("PATCH", &path, "other", Some(body)).await;
+    assert_eq!(st, StatusCode::OK, "A CHANGED VIEW REFUSED: {j}");
+    refused("coord", "another agency's filter").await;
+
+    let body = publish(json!([])).await;
+    live(body).await;
+    refused("other", "published without it").await;
+    let after = read(views).await;
+    let kept = &after["items"][0];
+    assert_eq!(
+        kept["degraded"][0]["code"], "view.filter_dropped",
+        "{after}"
+    );
+}
+
+/// A looked-up name may be looked inside once it is published, also where the pack filters by it already, and a figure
+/// keeps the pack's filters (ADR 039 decision 5).
+#[tokio::test]
+async fn a_published_text_filter_on_a_looked_up_name_is_taken_and_no_figure_opens() {
+    let Some(w) = world().await else { return };
+    let get = async |p: String| {
+        let (st, j) = w.call("GET", &p, "other", None).await;
+        (st.as_u16(), j["code"].as_str().unwrap_or("").to_string())
+    };
+    let inside = |f: &str| {
+        let t = format!("%7B%22field%22:%22{f}%22,%22op%22:%22contains%22,%22value%22:%22a%22%7D");
+        format!("/v1/records/occurrence?filter={t}")
+    };
+    let figure = "/v1/metrics/occurrence/hours_done?f.programme_label=x";
+    let names = ["programme_label", "legacy_id"];
+    for f in names {
+        let got = get(inside(f)).await;
+        assert_eq!(got, (422, "filter.not_searchable".into()), "{f}: no filter");
+    }
+    let one =
+        |f: &str| json!({ "id": format!("f_{f}"), "field": f, "look": "text", "op": "contains" });
+    let f = json!({ "page": "page.sessions", "node": "filters", "items": names.map(one) });
+    let v = w.call("GET", "/v1/screen-overlays", "other", None).await.1;
+    let doc = json!({ "format": "screen-overlays/1", "filters": [f] });
+    let body = json!({ "version": v["version"], "draft": doc });
+    let put = "/v1/screen-overlays/draft";
+    let (st, j) = w.call("PUT", put, "other", Some(body)).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let body = json!({ "version": j["version"], "reason": "filters" });
+    let post = "/v1/screen-overlays/publish";
+    let (st, j) = w.call("POST", post, "other", Some(body)).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    for f in names {
+        assert_eq!(get(inside(f)).await.0, 200, "PUBLISHED IN VAIN: {f}");
+    }
+    let plain = "/v1/records/occurrence?f.programme_label=x".to_string();
+    assert_eq!(get(plain).await.0, 200);
+    let got = get(figure.into()).await;
+    assert_eq!(got, (422, "list.not_filterable".into()), "A FIGURE OPENED");
+}
+
+/// ADR 039 decision 6: a filter on a field of a linked record reads it inside the reader's view of that record. One they
+/// cannot see matches nothing, whatever the operator.
+#[tokio::test]
+async fn a_filter_through_a_reference_tells_nothing_of_a_hidden_record() {
+    let Some(mut w) = world().await else { return };
+    let units = w
+        .call("GET", "/v1/records/org_unit", "manager", None)
+        .await
+        .1;
+    let units = units["items"].as_array().unwrap();
+    let id_of = |name: &str| {
+        let u = units.iter().find(|u| u["name"] == name).unwrap();
+        u["id"].as_str().unwrap().to_string()
+    };
+    let (net, south) = (id_of("Network"), id_of("South site"));
+    let chief = ActorId(Uuid::new_v4());
+    let net: Uuid = net.parse().unwrap();
+    w._db
+        .bootstrap_member(w.tenant, chief, net, "coordinator", &[net])
+        .await;
+    let token = w.s.auth.issue(w.tenant, chief, 3600).unwrap();
+    w.tok.insert("chief", token);
+
+    let cohort = async |site: &str, name: &str| {
+        let body = json!({ "site_id": site, "name": name });
+        w.create("manager", "cohort", body).await
+    };
+    let red = cohort(&south, "Red").await;
+    let blue = cohort(&w.site.to_string(), "Blue").await;
+    for (name, group) in [("Ada", json!(red)), ("Bea", json!(blue)), ("Cyd", J::Null)] {
+        let body =
+            json!({ "site_id": w.site, "first_name": name, "last_name": "Byrd", "level": "high" });
+        let id = w.create("manager", "learner", body).await;
+        // Written as an older record holds it: today a learner joins a group of their own site only.
+        if let Some(group) = group.as_str() {
+            let set = format!("UPDATE learners SET group_id = '{group}' WHERE id = '{id}'");
+            w._db.exec(&set).await;
+        }
+    }
+    let ask = async |who: &str, op: &str, value: J| {
+        let mut t = json!({ "field": "group_id.name", "op": op });
+        match op {
+            "in" | "not_in" => t["values"] = value,
+            "is_empty" | "is_not_empty" => {}
+            _ => t["value"] = value,
+        }
+        let t = t.to_string();
+        let t = t
+            .replace('{', "%7B")
+            .replace('}', "%7D")
+            .replace('"', "%22");
+        let path = format!("/v1/records/learner?filter={t}");
+        let (st, j) = w.call("GET", &path, who, None).await;
+        if st != StatusCode::OK {
+            return vec![j["code"].as_str().unwrap().to_string()];
+        }
+        let all = j["items"].as_array().unwrap().iter();
+        all.map(|r| r["first_name"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let refused = ["list.not_filterable"];
+    assert_eq!(ask("manager", "eq", json!("Blue")).await, refused, "before");
+
+    let item = json!({ "id": "f", "field": "group_id.name", "look": "text", "op": "contains" });
+    let f = json!({ "page": "page.learners", "node": "filters", "items": [item] });
+    let doc = json!({ "format": "screen-overlays/1", "filters": [f] });
+    let body = Some(json!({ "version": 0, "draft": doc }));
+    let (st, j) = w
+        .call("PUT", "/v1/screen-overlays/draft", "chief", body)
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let body = Some(json!({ "version": j["version"], "reason": "filters" }));
+    let (st, j) = w
+        .call("POST", "/v1/screen-overlays/publish", "chief", body)
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+
+    let none: [&str; 0] = [];
+    for (op, value, manager, coord) in [
+        ("eq", json!("Blue"), &["Bea"][..], &["Bea"][..]),
+        ("contains", json!("ed"), &["Ada"], &none),
+        ("in", json!(["Red", "Blue"]), &["Ada", "Bea"], &["Bea"]),
+        ("not_in", json!(["Blue"]), &["Ada"], &none),
+        (
+            "is_empty",
+            J::Null,
+            &["filter.bad_operator"],
+            &["filter.bad_operator"],
+        ),
+        (
+            "is_not_empty",
+            J::Null,
+            &["filter.bad_operator"],
+            &["filter.bad_operator"],
+        ),
+    ] {
+        assert_eq!(ask("manager", op, value.clone()).await, manager, "{op}");
+        let got = ask("coord", op, value).await;
+        assert_eq!(got, coord, "{op}: a hidden group is told");
+    }
+    let path = "/v1/records/learner/count?f.group_id.name=Red";
+    let count = async |who: &str| w.call("GET", path, who, None).await.1["total"].clone();
+    assert_eq!(
+        (count("manager").await, count("coord").await),
+        (json!(1), json!(0))
+    );
+    assert_eq!(
+        ask("other", "eq", json!("Blue")).await,
+        refused,
+        "another agency"
+    );
+}
+
+/// ADR 039 decision 6: who may read a linked record as a summary only is told nothing by a filter through it, what it
+/// shows of itself included.
+#[tokio::test]
+async fn a_filter_through_a_summary_matches_nothing() {
+    let Some(w) = world().await else { return };
+    let site = w.other_site;
+    let body =
+        json!({ "site_id": site, "first_name": "Ada", "last_name": "Byrd", "level": "high" });
+    w.create("other", "learner", body).await;
+    let path = format!("/v1/records/org_unit/{site}");
+    let name = w.call("GET", &path, "other", None).await.1["name"].clone();
+    let name = name.as_str().unwrap().replace(' ', "%20");
+
+    let item = |id: &str, f: &str, look: &str, op: &str| json!({ "id": id, "field": f, "look": look, "op": op });
+    let f = json!({ "page": "page.learners", "node": "filters", "items": [
+        item("a", "site_id.name", "text", "contains"), item("b", "site_id.parent_id", "list", "in") ] });
+    let r = w
+        .publish(json!({ "format": "screen-overlays/1", "filters": [f] }))
+        .await;
+    assert_eq!(r.0, StatusCode::OK, "{}", r.1);
+
+    let total = async |q: &str| {
+        let path = format!("/v1/records/learner/count?{q}");
+        let (st, j) = w.call("GET", &path, "other", None).await;
+        assert_eq!(st, StatusCode::OK, "{q}: {j}");
+        j["total"].as_i64().unwrap()
+    };
+    let by_name = format!("f.site_id.name={name}");
+    assert_eq!(total(&by_name).await, 1);
+    // A seen record whose field is empty is not one of the values: kept.
+    let apart = format!(
+        "filter=%7B%22field%22:%22site_id.parent_id%22,%22op%22:%22not_in%22,%22values%22:[%22{}%22]%7D",
+        Uuid::new_v4()
+    );
+    assert_eq!(total(&apart).await, 1, "a seen record with an empty field");
+    assert_eq!(
+        total("f.site_id.parent_id=").await,
+        0,
+        "AN EMPTY ID read every row"
+    );
+    // The field may be empty, and who asks sees the unit: still refused, or a hidden unit is told from none.
+    let empty = "/v1/records/learner?filter=%7B%22field%22:%22site_id.parent_id%22,%22op%22:%22is_empty%22%7D";
+    let j = w.call("GET", empty, "other", None).await.1;
+    assert_eq!(
+        j["code"], "filter.bad_operator",
+        "EMPTINESS of a linked field"
+    );
+    // Every other read of the list takes it too; the field itself stays closed, and so does a second step.
+    let mut answers = vec![];
+    for path in [
+        format!("export.csv?{by_name}"),
+        format!("values?field=level&{by_name}"),
+        "values?field=site_id.name".into(),
+        "count?by=site_id.name".into(),
+        "count?f.site_id.parent_id.name=x".into(),
+    ] {
+        let path = format!("/v1/records/learner/{path}");
+        answers.push(w.call("GET", &path, "other", None).await.0.as_u16());
+    }
+    assert_eq!(answers, [200, 200, 422, 422, 422]);
+    let view = json!({ "name": "Ada", "definition": { "filter": { "field": "site_id.name", "op": "contains", "value": "a" } } });
+    let (st, j) = w
+        .call("POST", "/v1/views/learner", "other", Some(view))
+        .await;
+    assert_eq!(st.as_u16(), 422, "a saved view: {j}");
+
+    let set = format!(
+        "{}\n{}",
+        w.s.manifest.policies,
+        r#"
+@id("probe-no-unit")
+forbid (principal, action == Action::"view", resource is OrgUnitRecord);
+@id("probe-unit-summary")
+permit (principal in Role::"manager", action == Action::"view_summary", resource is OrgUnitRecord)
+when { resource.tenant == principal.tenant };
+"#
+    );
+    let admin = kernel_api::RequestCtx::user(w.other_tenant, ActorId(w.id["other"]));
+    w.s.kernel.publish_policies(&admin, &set).await.unwrap();
+    let (_, j) = w.call("GET", "/v1/records/learner", "other", None).await;
+    assert!(
+        j["items"][0]["site_label"].is_string(),
+        "the summary is read: {j}"
+    );
+    for q in [by_name, apart] {
+        assert_eq!(total(&q).await, 0, "A SUMMARY matched: {q}");
+    }
+}
+
+/// A published filter through a reference to a module's record is as unknown as any field once the module is off.
+#[tokio::test]
+async fn a_filter_through_a_module_that_is_off_is_unknown() {
+    let mut man = manifest::tutoring().clone();
+    // In the shipped pack every module needs the ones it refers to, so the case is built.
+    let reporting = man.modules.iter_mut().find(|m| m.id == "reporting");
+    reporting.unwrap().needs.modules.clear();
+    let Some(w) = world_of(Box::leak(Box::new(man))).await else {
+        return;
+    };
+    let item = json!({ "id": "a", "field": "occurrence_id.status", "look": "list", "op": "in" });
+    let f = json!({ "page": "page.reports", "node": "filters", "items": [item] });
+    let r = w
+        .publish(json!({ "format": "screen-overlays/1", "filters": [f] }))
+        .await;
+    assert_eq!(r.0, StatusCode::OK, "{}", r.1);
+    let path = "/v1/records/report_section?f.occurrence_id.status=planned";
+    let ask = async || {
+        let (st, j) = w.call("GET", path, "other", None).await;
+        (st.as_u16(), j["code"].clone())
+    };
+    assert_eq!(ask().await, (200, J::Null));
+    w._db
+        .exec(&format!(
+            "INSERT INTO config_values (tenant_id, id, key, value) \
+             VALUES ('{}', gen_random_uuid(), 'modules.enabled', '[\"reporting\"]'::jsonb)",
+            w.other_tenant.0
+        ))
+        .await;
+    assert_eq!(
+        ask().await,
+        (422, json!("list.not_filterable")),
+        "A LINK INTO A MODULE THAT IS OFF"
+    );
+}

@@ -84,7 +84,7 @@ pub(crate) fn names_one(t: &Table, field: &str) -> bool {
 fn unsettled(p: &Plan) -> bool {
     match p {
         Plan::All(xs) | Plan::Any(xs) => xs.iter().any(unsettled),
-        Plan::Leaf(_) => false,
+        Plan::Leaf(_) | Plan::Linked(_) => false,
         Plan::Unsettled(_) => true,
     }
 }
@@ -399,6 +399,7 @@ impl Kernel {
         t: &Table,
         p: Plan,
     ) -> Result<Plan, KernelError> {
+        let p = self.settle_linked(s, ctx, t, p).await?;
         if !unsettled(&p) {
             return Ok(p);
         }
@@ -462,7 +463,7 @@ impl Kernel {
         Ok(match p {
             Plan::All(xs) => Plan::All(all(xs)?),
             Plan::Any(xs) => Plan::Any(all(xs)?),
-            Plan::Leaf(l) => Plan::Leaf(l),
+            p @ (Plan::Leaf(_) | Plan::Linked(_)) => p,
             Plan::Unsettled(x) => {
                 let (d, on) = defs
                     .iter()
