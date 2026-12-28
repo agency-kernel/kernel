@@ -87,6 +87,8 @@ export type RecordContract = {
   /** What the record's own person may always change themself (G89), empty when none: `access.self_update.fields`
    *  without its `until` ones, theirs for a while only and told by another flag of the row (`_can.self_answers`). */
   self_update: string[];
+  /** Those `until` fields: the person's until the row holds the value that closes them. */
+  self_answers: string[];
   /** Blueprint commands: the fields each sets and its declared inputs (what a command form may lay out); each
    *  input's type, and the target of the reference field its `set` writes it to (G-PCW-50: asked with a picker). */
   /** `refs`: the target entity of each input set as is into a reference field, `refFields` that field; `fixed` the
@@ -147,6 +149,7 @@ export function loadRecordContracts(dir = PACKS): Record<string, RecordContract>
         create: b.create?.fields ?? null,
         update: b.update?.fields ?? null,
         self_update: (b.access?.self_update?.fields ?? []).filter((f: string) => !b.access.self_update.until?.fields?.includes(f)),
+        self_answers: b.access?.self_update?.until?.fields ?? [],
         commands: Object.fromEntries(Object.entries<any>(b.commands ?? {}).map(([n, c]) => [n, { fields: c.fields ?? [], inputs: (c.inputs ?? []).map((i: any) => i.name), types: Object.fromEntries((c.inputs ?? []).map((i: any) => [i.name, String(i.type)])), refs: inputRefs(b, c), refFields: inputRefFields(b, c), fixed: Object.entries<any>(c.set ?? {}).filter(([, v]) => typeof v === 'string' && /^'.*'$/.test(v.trim())).map(([f]) => f) }])),
         ruled: (b.form_rules ?? []).flatMap((r: any) => (r.visible === undefined ? [] : (r.fields ?? []))),
         states: (b.lifecycle?.states ?? []).map((st: any) => st.id),

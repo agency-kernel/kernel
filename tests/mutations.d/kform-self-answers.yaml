@@ -1,0 +1,193 @@
+# Mutation checks of a form that asks a person their own answers, theirs until their file is validated
+# (G-PCC-SELF-ANSWERS; format and rules: tests/mutations.d/README.md). Rules: docs/lessons.d/kform-self-answers-form.md.
+format: mutations/1
+mutations:
+  # The answers opened by the flag of the fields that are always the person's.
+  - id: kform-self-answers-flag
+    rule: kform-self-answers-form-1
+    file: spikes/s4-ui/runtime/src/preview.ts
+    search: 'row?.can?.[`${p.entity}.self_answers`] === true'
+    replace: 'row?.can?.[`${p.entity}.self_update`] === true'
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/self-profile.test.ts'
+    fails_with: "SELF ANSWERS SHUT once it is"
+
+  # The fields that are always the person's opened by the flag of their answers.
+  - id: kform-self-own-flag
+    rule: kform-self-answers-form-1
+    file: spikes/s4-ui/runtime/src/preview.ts
+    search: 'const own = row?.can?.[`${p.entity}.self_update`] === true'
+    replace: 'const own = row?.can?.[`${p.entity}.self_answers`] === true'
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/self-profile.test.ts'
+    fails_with: "OWN FIELDS BY THEIR FLAG"
+
+  # The flag of the answers read nowhere, as before this fix.
+  - id: kform-self-answers-unread
+    rule: kform-self-answers-form-1
+    file: spikes/s4-ui/runtime/src/preview.ts
+    search: '? (p.self_answers?.answers ?? []) : [];'
+    replace: '? [] : [];'
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/self-profile.test.ts'
+    fails_with: "SELF ANSWERS OPEN before the file is validated"
+
+  # An answer sent back as it is.
+  - id: kform-self-answers-changed
+    rule: kform-self-answers-form-2
+    file: spikes/s4-ui/runtime/src/preview.ts
+    search: 'return shown.filter((f) => open.includes(f) && !asIs(f));'
+    replace: 'return shown.filter((f) => open.includes(f));'
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/self-profile.test.ts'
+    fails_with: "ONLY A CHANGED ANSWER GOES"
+
+  # A save that changes nothing goes through with a required answer nobody gave.
+  - id: kform-self-answers-asked
+    rule: kform-self-answers-form-2
+    file: spikes/s4-ui/runtime/src/preview.ts
+    search: 'return errors.length ? {'
+    replace: 'return !holds ? {'
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/self-profile.test.ts'
+    fails_with: "NOTHING GIVEN IS ASKED FOR"
+
+  # A form that is shut whole leaves its answers open to typing.
+  - id: kform-self-answers-shut-form
+    rule: kform-self-answers-form-2
+    file: spikes/s4-ui/runtime/src/preview.ts
+    search: 'const open = write === ''self'' ? openToSelf(p, row) : [];'
+    replace: 'const open = write === ''self'' ? openToSelf(p, row) : all;'
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/self-profile.test.ts'
+    fails_with: "A SHUT FORM LOCKS ITS ANSWERS"
+
+  # The web form sends an answer the agency keeps for its staff.
+  - id: kform-self-answers-kept-web
+    rule: kform-self-answers-form-2
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: 'src, answersOf(v)), {'
+    replace: 'src), {'
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off self-profile -g "own answers web: a tutor saves beside"'
+    fails_with: "UNTOUCHED ANSWER STAYS HOME web"
+
+  # The web form forgets what it saved: an answer put back is not sent.
+  - id: kform-self-answers-back-web
+    rule: kform-self-answers-form-2
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: '...stored.current, ...bodyOf(sent), ...r.record }'
+    replace: '...stored.current }'
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off self-profile -g "own answers web: a tutor puts"'
+    fails_with: "ANSWER PUT BACK web"
+
+  # The web form writes nothing and is refused.
+  - id: kform-self-answers-nothing-web
+    rule: kform-self-answers-form-2
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: 'return asIs ?? '
+    replace: 'return (asIs && null) ?? '
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off self-profile -g "own answers web: a form of answers saved"'
+    fails_with: "NOTHING CHANGED web"
+
+  # The native form sends an answer the agency keeps for its staff.
+  - id: kform-self-answers-kept-native
+    rule: kform-self-answers-form-2
+    file: spikes/s4-ui/native/src/blocks/records/form.tsx
+    search: 'src, answersOf(v)), {'
+    replace: 'src), {'
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off self-profile -g "own answers native: a tutor saves beside"'
+    fails_with: "UNTOUCHED ANSWER STAYS HOME native"
+
+  # The native form forgets what it saved: an answer put back is not sent.
+  - id: kform-self-answers-back-native
+    rule: kform-self-answers-form-2
+    file: spikes/s4-ui/native/src/blocks/records/form.tsx
+    search: '...stored.current, ...bodyOf(sent), ...r.record }'
+    replace: '...stored.current }'
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off self-profile -g "own answers native: a tutor puts"'
+    fails_with: "ANSWER PUT BACK native"
+
+  # The native form writes nothing and is refused.
+  - id: kform-self-answers-nothing-native
+    rule: kform-self-answers-form-2
+    file: spikes/s4-ui/native/src/blocks/records/form.tsx
+    search: 'return asIs ?? '
+    replace: 'return (asIs && null) ?? '
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off self-profile -g "own answers native: a form of answers saved"'
+    fails_with: "NOTHING CHANGED native"
+
+  # The web form takes the record read since for the one it holds.
+  - id: kform-self-answers-newer-web
+    rule: kform-self-answers-form-2
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: '{ ...src, ...stored.current, version: latest.current.values.version }'
+    replace: '{ ...src }'
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off self-profile -g "own answers web: a form saved as it is never"'
+    fails_with: "STAFF CHANGE KEPT web"
+
+  # The native form takes the record read since for the one it holds.
+  - id: kform-self-answers-newer-native
+    rule: kform-self-answers-form-2
+    file: spikes/s4-ui/native/src/blocks/records/form.tsx
+    search: '{ ...src, ...stored.current, version: latest.current.values.version }'
+    replace: '{ ...src }'
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off self-profile -g "own answers native: a form saved as it is never"'
+    fails_with: "STAFF CHANGE KEPT native"
+
+  # The compiler no longer marks a form that asks answers.
+  - id: kform-self-answers-mark
+    rule: kform-self-answers-form-1
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: '      if (answers) props.self_answers = answers;'
+    replace: '      if (answers) void 0;'
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/self-profile.test.ts'
+    fails_with: "COMPILED FORM CARRIES self_answers"
+
+  # A form with a field of staff marked as the person's.
+  - id: kform-self-answers-staff-field
+    rule: kform-self-answers-form-1
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: 'return answers.length && answers.length + own.length === fields.length ?'
+    replace: 'return answers.length ?'
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/self-profile.test.ts'
+    fails_with: "ONE FIELD OF STAFF keeps the form theirs"
+
+  # A field shut to the person left open by the form.
+  - id: kform-self-answers-shut
+    rule: kform-self-answers-form-1
+    file: spikes/s4-ui/runtime/src/form-rules.ts
+    search: 'required: false, read_only: true, sent: false, stored: stored[f] }]'
+    replace: 'required: false, read_only: false, sent: true, stored: stored[f] }]'
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/self-profile.test.ts'
+    fails_with: "SHUT FIELD LOCKED"
+
+  # The web form draws a closed answer open.
+  - id: kform-self-answers-web
+    rule: kform-self-answers-form-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: 'p.command, shutFields(p, write, all, src));'
+    replace: 'p.command, []);'
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off self-profile -g "own answers web: a tutor keeps"'
+    fails_with: "OWN ANSWERS LOCKED web"
+
+  # The native form too.
+  - id: kform-self-answers-native
+    rule: kform-self-answers-form-1
+    file: spikes/s4-ui/native/src/blocks/records/form.tsx
+    search: 'p.command, shutFields(p, write, all, src));'
+    replace: 'p.command, []);'
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off self-profile -g "own answers native: a tutor keeps"'
+    fails_with: "OWN ANSWERS LOCKED native"

@@ -283,14 +283,16 @@ read a record about that person (`access.readers` of a blueprint, one tenant set
     rows), and only those the agency lists under the `text_list` key `open`, read in the write's transaction. Once
     `set` holds a value (the tutoring pack: `record_validated_on`) they need `edit` again; the other self fields stay
     the person's. Each write is judged on the fields it sends: one that mixes a closed answer with a name needs `edit`.
-    The flag `self_update` stays the fields outside `until`; `self_answers` is the open ones of `until`. Checked at
-    load: `set` a field outside the grant, `fields` some of the grant's, `open` a `text_list` key whose `allowed` are
-    among them, none of them `own_only`, and no field outside `until` whose form rules clear one inside (it could
-    never be saved once they close). The form rules (ADR 033) judge these answers as they judge staff's: an answer
-    they clear, not one the person sent, is the person's to clear whether or not the agency opens it. A choice that
-    depends on an answer the person changes (ADR 035) and no longer fits it may be sent empty in the same write,
-    whoever makes that choice otherwise: kept, the write is refused (`field.choice_outdated`) and the person could
-    never save. Another choice, an empty one that still fits, or one emptied without that change stays with `edit`.
+    The flag `self_update` stays the fields outside `until`; `self_answers` is the open ones of `until`. A form that
+    asks both opens each kind by its own flag, draws the closed ones as stored, and sends an answer only when the person
+    changed it: which of the answers the agency keeps for staff is the write's to refuse. Checked at load: `set` a field
+    outside the grant, `fields` some of the grant's, `open` a `text_list` key whose `allowed` are among them, none of
+    them `own_only`, and no field outside `until` whose form rules clear one inside (it could never be saved once they
+    close). The form rules (ADR 033) judge these answers as they judge staff's: an answer they clear, not one the person
+    sent, is the person's to clear whether or not the agency opens it. A choice that depends on an answer the person
+    changes (ADR 035) and no longer fits it may be sent empty in the same write, whoever makes that choice otherwise:
+    kept, the write is refused (`field.choice_outdated`) and the person could never save. Another choice, an empty one
+    that still fits, or one emptied without that change stays with `edit`.
   - *Guardian view (amendment, 22 Dec 2026, f-guardian-child).* `access.guardian_view { by, fields }` names a `User`
     attribute and some internal fields, held to the same load checks as `self_view`: their mask is `view_internal` OR
     (`view_guardian` AND `by` is one of the caller's children, `PrincipalInfo::all_children`), on every read path. A

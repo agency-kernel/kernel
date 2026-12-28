@@ -27,8 +27,8 @@ mutations:
   - id: ui-self-profile-enabled
     rule: uifix-sp-1
     file: spikes/s4-ui/runtime/src/preview.ts
-    search: "row?.can?.[`${p.entity}.self_update`] === true) return 'self';"
-    replace: "row?.can?.[`${p.entity}.self_update`] === true) return null;"
+    search: "return openToSelf(p, row).length ? 'self' : null;"
+    replace: "return null;"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/self-profile.test.ts
     fails_with: "SELF EDIT ENABLED on the row flag"
@@ -37,7 +37,7 @@ mutations:
   - id: ui-self-profile-only-own-fields
     rule: uifix-sp-1
     file: spikes/s4-ui/runtime/src/preview.ts
-    search: "return write === 'self' ? shown.filter((f) => p.self_update!.includes(f)) : shown;"
+    search: "return shown.filter((f) => open.includes(f) && !asIs(f));"
     replace: "return shown;"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/self-profile.test.ts

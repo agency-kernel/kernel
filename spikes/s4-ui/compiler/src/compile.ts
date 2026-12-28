@@ -653,6 +653,8 @@ export class Compiler {
       props.fields_meta = this.b.core.entities[props.entity] ?? {};
       const self = selfUpdateOf(this.b.core.records?.[props.entity], props);
       if (self) props.self_update = self;
+      const answers = selfAnswersOf(this.b.core.records?.[props.entity], props);
+      if (answers) props.self_answers = answers;
     }
     // 5. per-size-class values inside props
     if (Array.isArray(props.columns)) {
@@ -920,6 +922,24 @@ function look(a: { icon?: string; tone?: string }): { icon?: string; tone?: stri
 export function selfUpdateOf(rc: { self_update?: string[] } | undefined, props: any): string[] | undefined {
   const own = rc?.self_update ?? [];
   if (!own.length || props.mode !== 'edit' || props.command !== `${props.entity}.update`) return undefined;
-  const fields = [...(props.layout ?? []).flatMap((g: any) => (g.fields ?? []).map((f: any) => (typeof f === 'string' ? f : f.field))), ...Object.keys(props.values ?? {})];
+  const fields = formFields(props);
   return fields.length && fields.every((f: string) => own.includes(f)) ? [...own] : undefined;
+}
+
+/** The fields a form writes: laid out, and fixed by `values`. */
+const formFields = (props: any): string[] => [...(props.layout ?? []).flatMap((g: any) => (g.fields ?? []).map((f: any) => (typeof f === 'string' ? f : f.field))), ...Object.keys(props.values ?? {})];
+
+/**
+ * A self edit that asks some of the person's answers, theirs for a while only (`access.self_update.until`): which of
+ * its fields are always theirs (`own`) and which are answers. The runtime opens each kind by its own flag of the row,
+ * `_can.self_update` and `_can.self_answers`. It is a mark of its own, never `self_update`: an app that does not know
+ * it would open the form by the one flag and leave the answers out of the write.
+ */
+export function selfAnswersOf(rc: { self_update?: string[]; self_answers?: string[] } | undefined, props: any): { own: string[]; answers: string[] } | undefined {
+  const until = rc?.self_answers ?? [];
+  if (props.mode !== 'edit' || props.command !== `${props.entity}.update`) return undefined;
+  const fields = formFields(props);
+  const answers = fields.filter((f) => until.includes(f));
+  const own = fields.filter((f) => rc?.self_update?.includes(f));
+  return answers.length && answers.length + own.length === fields.length ? { own, answers } : undefined;
 }
