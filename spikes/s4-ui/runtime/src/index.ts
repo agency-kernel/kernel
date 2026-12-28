@@ -35,3 +35,4 @@ export * from "./zones.ts";
 export * from './retry.ts';
 export * from './durations.ts';
 export * from "./mode.ts";
+export * from './offline.ts';
