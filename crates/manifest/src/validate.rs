@@ -2724,6 +2724,26 @@ fn read_model(
             ));
         }
     }
+    // Fills (G-PCW-41): a plain count of this blueprint against a count of it (plain or summed), capped by another, an
+    // over of 0 read as a default of at least 1 (a fill over 0 would always read full), each level labelled.
+    for c in &r.fills {
+        label(f, &c.label)?;
+        for l in &c.levels {
+            label(f, l)?;
+        }
+        let plain = r.counts.iter().any(|x| x.name == c.of && x.sum.is_none());
+        let count = |n: &str| r.counts.iter().any(|x| x.name == n);
+        let room = c.room.as_deref().is_none_or(count);
+        if !plain || !count(&c.over) || !room || c.over_default == 0 {
+            return Err(err(
+                f,
+                format!(
+                    "fill {}: of must be a plain count of {}, over and room counts of it, over_default at least 1",
+                    c.name, b.entity
+                ),
+            ));
+        }
+    }
     // Ages (G-PCA2-1): from a date field of this record, never internal (the age would tell what it holds).
     for c in &r.ages {
         label(f, &c.label)?;
@@ -2870,18 +2890,21 @@ fn read_model(
         // `sum` (G-PCA2-1): two timestamp fields of the counted entity, neither internal (the sum would tell what
         // they hold), on a direct count (a count through a list counts distinct people, nothing to sum).
         if let Some(sum) = &c.sum {
+            let visible = |n: &str, ty: FieldType| {
+                target.is_some_and(|x| x.field(n).is_some_and(|fd| fd.ty == ty) && !internal(x, n))
+            };
             let ok = c.through.is_none()
-                && target.is_some_and(|x| {
-                    sum.minutes_between.iter().all(|n| {
-                        x.field(n).is_some_and(|fd| fd.ty == FieldType::Timestamp)
-                            && !internal(x, n)
-                    })
-                });
+                && match (&sum.minutes_between, &sum.of) {
+                    (Some(m), None) => m.iter().all(|n| visible(n, FieldType::Timestamp)),
+                    // G-PCW-41: a whole-number field of the counted entity, never internal either.
+                    (None, Some(n)) => visible(n, FieldType::Int),
+                    _ => false,
+                };
             if !ok {
                 return Err(err(
                     f,
                     format!(
-                        "count {}: sum: minutes_between must name two visible timestamp fields of {}, on a count without through",
+                        "count {}: sum: minutes_between must name two visible timestamp fields of {}, or of one visible int field, on a count without through",
                         c.name, c.entity
                     ),
                 ));

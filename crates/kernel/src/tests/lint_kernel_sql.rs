@@ -287,15 +287,22 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                     }),
                     measure: query::Measure::Rows,
                 };
-                // Sums, ratios and ages (G-PCA2-1) render their own SQL: a ratio over this count twice.
+                // Sums, ratios, fills and ages (G-PCA2-1, G-PCW-41) render their own SQL: a ratio or a fill over this count twice.
                 let measure = match &c.measure {
                     crate::catalog::Measure::Rows => query::Measure::Rows,
                     crate::catalog::Measure::SumMinutes { from, to } => {
                         query::Measure::SumMinutes { from, to }
                     }
+                    crate::catalog::Measure::SumOf { of } => query::Measure::SumOf { of },
                     crate::catalog::Measure::Ratio { .. } => {
                         query::Measure::Ratio(Box::new(count.clone()), Box::new(count.clone()))
                     }
+                    crate::catalog::Measure::Fill { over_default, .. } => query::Measure::Fill {
+                        of: Box::new(count.clone()),
+                        over: Box::new(count.clone()),
+                        room: Some(Box::new(count.clone())),
+                        over_default: *over_default,
+                    },
                     crate::catalog::Measure::MonthsSince { of } => query::Measure::MonthsSince {
                         of,
                         today: chrono::NaiveDate::from_ymd_opt(2026, 12, 18).unwrap(),

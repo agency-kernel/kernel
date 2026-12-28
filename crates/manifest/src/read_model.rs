@@ -23,6 +23,8 @@ pub struct ReadModel {
     pub ratios: Vec<RatioDecl>,
     #[serde(default)]
     pub ages: Vec<AgeDecl>,
+    #[serde(default)]
+    pub fills: Vec<FillDecl>,
 }
 
 /// A stored copy of the `display` of the record a `ref` field points at, or of one `field` of it. The kernel sets
@@ -114,13 +116,24 @@ pub struct CountDistinct {
     pub with: Vec<String>,
 }
 
-/// What a summing count adds up on each counted row.
+/// What a summing count adds up on each counted row: exactly one of the two.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CountSum {
     /// Two timestamp fields of the counted entity, `[from, to]`: whole minutes from one to the other (a row missing
     /// either adds nothing).
-    pub minutes_between: [String; 2],
+    #[serde(default)]
+    pub minutes_between: Option<[String; 2]>,
+    /// A whole-number field of the counted entity (G-PCW-41: the places a provider offers, `capacity.slots`).
+    #[serde(default)]
+    pub of: Option<String>,
+}
+
+impl CountSum {
+    /// The counted entity's fields the sum reads.
+    pub fn fields(&self) -> impl Iterator<Item = &String> {
+        self.minutes_between.iter().flatten().chain(&self.of)
+    }
 }
 
 /// A whole percentage of two counts of the same blueprint (G-PCA2-1: attendance rate, present over recorded), rounded
@@ -134,6 +147,30 @@ pub struct RatioDecl {
     pub of: String,
     /// The denominator: a count of this blueprint.
     pub over: String,
+    pub label: String,
+}
+
+/// How far a count fills another (G-PCW-41: a provider's pairs against the places they offer), as a level, the matching
+/// module's grade (ADR 022): what is left is `over - of`, capped by `room` when `over` is not 0 (the ledger's places
+/// left, which pairs the reader cannot see took too); 2 when nothing is left, 0 when `of` is 0 and every place is
+/// left, 1 otherwise. An `over` of 0 reads as `over_default` (a provider who gave no capacity takes one pair). Read with
+/// the counts, under the same reader's view, so it shows nothing those counts do not. Sorts and filters like a count;
+/// `levels` labels each value, in order.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FillDecl {
+    pub name: String,
+    /// A plain count of this blueprint.
+    pub of: String,
+    /// A count of this blueprint, plain or summed.
+    pub over: String,
+    /// A count of this blueprint, plain or summed, capping what is left.
+    #[serde(default)]
+    pub room: Option<String>,
+    /// What an `over` of 0 reads as: at least 1.
+    pub over_default: u32,
+    /// The labels of the levels 0, 1 and 2.
+    pub levels: [String; 3],
     pub label: String,
 }
 
@@ -310,14 +347,16 @@ impl Blueprint {
             .chain(r.list_labels.iter().map(|c| (&c.name, &c.label)))
             .chain(r.ratios.iter().map(|c| (&c.name, &c.label)))
             .chain(r.ages.iter().map(|c| (&c.name, &c.label)))
+            .chain(r.fills.iter().map(|c| (&c.name, &c.label)))
             .map(of)
     }
-    /// Whether `name` is a read-model column that sorts and filters as a count: a count, a ratio or an age.
+    /// Whether `name` is a read-model column that sorts and filters as a count: a count, a ratio, an age or a fill.
     pub fn is_count_like(&self, name: &str) -> bool {
         let r = &self.read_model;
         r.counts.iter().any(|c| c.name == name)
             || r.ratios.iter().any(|c| c.name == name)
             || r.ages.iter().any(|c| c.name == name)
+            || r.fills.iter().any(|c| c.name == name)
     }
     /// The `{field}` placeholders of the display template.
     pub fn display_fields(&self) -> Vec<&str> {

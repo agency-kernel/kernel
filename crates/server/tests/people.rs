@@ -2186,6 +2186,213 @@ async fn a_person_counts_their_pairs_sessions_and_attendance() {
     );
 }
 
+/// G-PCW-41: a person's matching status, graded as the matching page grades a provider (ADR 022): the pairs that hold
+/// a place (active or paused) against the places they offer (their active ledger's slots; one place with none), what
+/// is left capped by the ledger's places left: 0 not matched, 1 partly, 2 fully. It reads under the reader's view like
+/// the counts it reads, filters and sorts like a count, and the entity's description labels each level.
+#[tokio::test]
+async fn a_person_reads_their_matching_status_under_their_view() {
+    let Some(w) = world().await else { return };
+    let t = w.tenant.0;
+    let people = ["Arch", "Hid", "Idle", "One", "Part", "Seen", "Two"].map(|n| (n, Uuid::new_v4()));
+    let who = |n: &str| people.iter().find(|p| p.0 == n).unwrap().1;
+    let mut ids = vec![];
+    for (first, actor) in people {
+        w.db.bootstrap_member(w.tenant, ActorId(actor), w.site_a, "tutor", &[])
+            .await;
+        let (st, j) = w
+            .call(
+                "POST",
+                "/v1/records/individual",
+                &w.manager,
+                Some(json!({ "site_id": w.site_a, "first_name": first, "last_name": "Match", "kind": "tutor" })),
+            )
+            .await;
+        assert_eq!(st, StatusCode::CREATED, "{j}");
+        let id = j["id"].as_str().unwrap().to_string();
+        let (st, j) = w
+            .call(
+                "PATCH",
+                &format!("/v1/records/individual/{id}"),
+                &w.coord_a,
+                Some(json!({ "actor_id": actor, "version": j["version"] })),
+            )
+            .await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        ids.push(id);
+    }
+    let pair = |site: Uuid, status: &str, provider: Uuid| {
+        format!(
+            "INSERT INTO engagements (tenant_id, id, site_id, title, service_type_id, provider_id, beneficiary_id, starts_on, status) \
+             VALUES ('{t}', '{}', '{site}', 'Pair', '{}', '{provider}', '{}', '2026-09-01', '{status}');",
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4()
+        )
+    };
+    let ledger = |site: Uuid, party: Uuid, slots: i32, remaining: i32, status: &str| {
+        format!(
+            "INSERT INTO capacities (tenant_id, id, site_id, party_id, slots, remaining, status) \
+             VALUES ('{t}', '{}', '{site}', '{party}', {slots}, {remaining}, '{status}');",
+            Uuid::new_v4()
+        )
+    };
+    let (a, b) = (w.site_a, w.site_b);
+    w.db.exec(
+        &[
+            // Two places, both taken: a paused pair at site A and an active one at site B. The site-A coordinator
+            // sees one pair, but the ledger has nothing left: full for both readers, as on the matching page.
+            ledger(a, who("Two"), 2, 0, "active"),
+            pair(a, "paused", who("Two")),
+            pair(b, "active", who("Two")),
+            // Three places, one taken at site A: partly, for both.
+            ledger(a, who("Part"), 3, 2, "active"),
+            pair(a, "active", who("Part")),
+            // A site-A ledger with one of two places left, taken by a site-B pair: the site-A coordinator sees no
+            // pair, yet not every place is left: partly, as the matching page grades it (rev5 MUST 1).
+            ledger(a, who("Seen"), 2, 1, "active"),
+            pair(b, "active", who("Seen")),
+            // A site-B ledger and pair: partly for the manager; the site-A coordinator sees neither, so no pair.
+            ledger(b, who("Hid"), 2, 1, "active"),
+            pair(b, "active", who("Hid")),
+            // No ledger: one place, filled by one active pair (an ended pair holds none).
+            pair(a, "active", who("One")),
+            pair(a, "ended", who("One")),
+            // Two places and no pair: not matched.
+            ledger(a, who("Idle"), 2, 2, "active"),
+            // An archived ledger counts nothing: one place, one pair, full.
+            ledger(a, who("Arch"), 5, 5, "archived"),
+            pair(a, "active", who("Arch")),
+        ]
+        .concat(),
+    )
+    .await;
+    let read = |tok: String, q: &'static str| {
+        let (w, ids) = (&w, &ids);
+        async move {
+            let (st, list) = w
+                .call(
+                    "GET",
+                    &format!("/v1/records/individual?limit=100{q}"),
+                    &tok,
+                    None,
+                )
+                .await;
+            assert_eq!(st, StatusCode::OK, "{list}");
+            list["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|r| ids.iter().any(|i| r["id"] == json!(i)))
+                .map(|r| {
+                    let n = |f: &str| r[f].as_i64().unwrap_or(-1);
+                    let first = r["first_name"].as_str().unwrap().to_string();
+                    (
+                        first,
+                        n("places_offered"),
+                        n("places_left"),
+                        n("matching_status"),
+                    )
+                })
+                .collect::<Vec<_>>()
+        }
+    };
+    let row =
+        |n: &str, offered: i64, left: i64, status: i64| (n.to_string(), offered, left, status);
+    assert_eq!(
+        read(w.manager.clone(), "&sort=first_name").await,
+        vec![
+            row("Arch", 0, 0, 2),
+            row("Hid", 2, 1, 1),
+            row("Idle", 2, 2, 0),
+            row("One", 0, 0, 2),
+            row("Part", 3, 2, 1),
+            row("Seen", 2, 1, 1),
+            row("Two", 2, 0, 2)
+        ],
+        "the manager's statuses"
+    );
+    // The site-A coordinator, case by case, then as a whole.
+    let coord = read(w.coord_a.clone(), "&sort=first_name").await;
+    let of = |n: &str| coord.iter().find(|r| r.0 == n).cloned().unwrap();
+    assert_eq!(
+        (of("Hid").1, of("Hid").2),
+        (0, 0),
+        "a ledger the reader cannot see offers them no place"
+    );
+    assert_eq!(
+        of("Hid").3,
+        0,
+        "no ledger the reader sees: one place, no pair, not matched"
+    );
+    assert_eq!(
+        of("Two").3,
+        2,
+        "the ledger caps what is left: one pair seen, both places taken, full"
+    );
+    assert_eq!(of("Seen").3, 1, "no pair seen but a place taken: partly");
+    assert_eq!(
+        coord,
+        vec![
+            row("Arch", 0, 0, 2),
+            row("Hid", 0, 0, 0),
+            row("Idle", 2, 2, 0),
+            row("One", 0, 0, 2),
+            row("Part", 3, 2, 1),
+            row("Seen", 2, 1, 1),
+            row("Two", 2, 0, 2)
+        ],
+        "the site-A coordinator's: site B's ledger and pair are not theirs"
+    );
+    // Filtered and sorted like a count, under the reader's view.
+    let names =
+        |rows: Vec<(String, i64, i64, i64)>| rows.into_iter().map(|r| r.0).collect::<Vec<_>>();
+    assert_eq!(
+        names(read(w.coord_a.clone(), "&f.matching_status=1&sort=first_name").await),
+        ["Part", "Seen"],
+        "partly matched, for the site-A coordinator"
+    );
+    assert_eq!(
+        names(read(w.manager.clone(), "&f.matching_status=1&sort=first_name").await),
+        ["Hid", "Part", "Seen"],
+        "partly matched, for the manager"
+    );
+    let mut first_two = names(read(w.coord_a.clone(), "&sort=matching_status").await)[..2].to_vec();
+    first_two.sort();
+    assert_eq!(
+        first_two,
+        ["Hid", "Idle"],
+        "sorted by the status: not matched first"
+    );
+    // The description names the fill and labels its levels in order.
+    let (st, meta) = w.call("GET", "/v1/meta/individual", &w.coord_a, None).await;
+    assert_eq!(st, StatusCode::OK, "{meta}");
+    let fill = meta["read_model"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "matching_status")
+        .cloned()
+        .unwrap_or(J::Null);
+    assert_eq!(
+        (
+            &fill["kind"],
+            &fill["of"],
+            &fill["over"],
+            &fill["room"],
+            &fill["levels"]
+        ),
+        (
+            &json!("fill"),
+            &json!("pairs_provided"),
+            &json!("places_offered"),
+            &json!("places_left"),
+            &json!(["Not matched", "Partly matched", "Fully matched"])
+        ),
+        "{fill}"
+    );
+}
+
 /// The self profile (G6, read only): a person reads their own individual, contacts included (`access.self_view`) but
 /// never the staff notes or exit reason, through the user it is linked to (`actor_id`), while they hold the
 /// membership its kind goes with and it is neither archived nor suspended; never another person's, nothing of

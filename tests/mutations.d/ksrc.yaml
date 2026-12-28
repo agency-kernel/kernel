@@ -673,8 +673,8 @@ mutations:
   - id: filter-catalogue-count-sum
     rule: S66
     file: crates/kernel/src/filter_catalogue.rs
-    search: '        out.extend(s.minutes_between.iter().map(|f| (far, f.as_str())));'
-    replace: '        out.extend(s.minutes_between.iter().take(0).map(|f| (far, f.as_str())));'
+    search: '        out.extend(s.fields().map(|f| (far, f.as_str())));'
+    replace: '        out.extend(s.fields().take(0).map(|f| (far, f.as_str())));'
     run: cargo test -p kernel --lib --all-features a_count_is_judged
     fails_with: "minutes_given tells ends_at"
 

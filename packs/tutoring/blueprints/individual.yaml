@@ -317,6 +317,10 @@ read_model:
     # each counted once. Both reads are under the reader's own view: a membership the reader cannot see (a family's,
     # for a remote coordinator) counts nothing, nor does a child the reader cannot see.
     - { name: children_count, entity: individual, by: actor_id, on: actor_id, through: { entity: membership, by: actor_id, list: children }, label: field.individual.children_count }
+    # The places the person offers as a provider (G-PCW-41): the `slots` of their capacity row, 0 with none.
+    - { name: places_offered, entity: capacity, by: party_id, on: actor_id, where: { status: [active] }, sum: { of: slots }, label: field.individual.places_offered }
+    # What their ledger has left (the pairs of every site taken, as the matching module caps the places left).
+    - { name: places_left, entity: capacity, by: party_id, on: actor_id, where: { status: [active] }, sum: { of: remaining }, label: field.individual.places_left }
   # Their id in the agency's previous software (legacy_ref), for who reads those.
   lookups:
     - { name: legacy_id, entity: legacy_ref, by: person_id, on: id, field: old_id, label: field.legacy_ref.old_id }
@@ -340,13 +344,19 @@ read_model:
   # Attendance rate (G-PCA2-1): present or late over recorded, a whole percent, null with none recorded.
   ratios:
     - { name: attendance_rate, of: attendance_present, over: attendance_recorded, label: field.individual.attendance_rate }
+  # Matching status (G-PCW-41), graded as the matching page grades a provider (ADR 022): the pairs that hold a place
+  # (active or paused, its live outcomes) against the places offered, what is left capped by the ledger's places left;
+  # fully when nothing is left, not matched when no pair and every place is left, partly otherwise; one place for a
+  # person who gave none. Under the reader's view, like the counts it reads.
+  fills:
+    - { name: matching_status, of: pairs_provided, over: places_offered, room: places_left, over_default: 1, levels: [field.individual.matching_status.none, field.individual.matching_status.partly, field.individual.matching_status.full], label: field.individual.matching_status }
   # Seniority (G-PCA2-1): whole months since entry, to the tenant's today, null without an entry date.
   ages:
     - { name: months_since_entry, of: entered_on, unit: months, label: field.individual.months_since_entry }
 list:
   search: [first_name, last_name]
-  filter: [kind, site_id, status, created_at, site_region, actor_id, city, postal_code, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, exit_reason_id, engagement_starts_on, engagement_ends_on, hours_target, onboarding_steps, pairs_provided, pairs_received, sessions_given, sessions_attended, children_count, minutes_given, attendance_rate, months_since_entry, level_id, profile_flags, support_kind, programme_id, legacy_id, situation_id, employer_id, sector_id, establishment_id, establishment_department, curriculum_id, wish_site_ids, specialty_ids, partner_id, club_id, pupils_wanted, programme_ids]
-  sort: [last_name, first_name, display_name, site_label, level_label, programme_label, site_region, kind, created_at, entered_on, engagement_ends_on, onboarding_steps, managed_by_label, pairs_provided, pairs_received, sessions_given, sessions_attended, attendance_present, attendance_recorded, children_count, minutes_given, attendance_rate, months_since_entry]
+  filter: [kind, site_id, status, created_at, site_region, actor_id, city, postal_code, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, exit_reason_id, engagement_starts_on, engagement_ends_on, hours_target, onboarding_steps, pairs_provided, pairs_received, sessions_given, sessions_attended, children_count, minutes_given, attendance_rate, months_since_entry, level_id, profile_flags, support_kind, programme_id, legacy_id, situation_id, employer_id, sector_id, establishment_id, establishment_department, curriculum_id, wish_site_ids, specialty_ids, partner_id, club_id, pupils_wanted, programme_ids, places_offered, places_left, matching_status]
+  sort: [last_name, first_name, display_name, site_label, level_label, programme_label, site_region, kind, created_at, entered_on, engagement_ends_on, onboarding_steps, managed_by_label, pairs_provided, pairs_received, sessions_given, sessions_attended, attendance_present, attendance_recorded, children_count, minutes_given, attendance_rate, months_since_entry, places_offered, places_left, matching_status]
   default_sort: last_name
   # People by their weekly availability (G-PCW-18): `{ field: availability, op: exists, where: <conditions> }` keeps
   # those with an active "available" window, under the reader's own view of windows, on the weekday and minutes asked.

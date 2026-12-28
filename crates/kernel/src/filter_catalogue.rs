@@ -195,7 +195,7 @@ fn counted_by<'a>(
         out.extend([(link, t.by.as_str()), (link, t.list.as_str())]);
     }
     if let Some(s) = sum {
-        out.extend(s.minutes_between.iter().map(|f| (far, f.as_str())));
+        out.extend(s.fields().map(|f| (far, f.as_str())));
     }
     if let Some(d) = distinct {
         out.push((far, d.of.as_str()));

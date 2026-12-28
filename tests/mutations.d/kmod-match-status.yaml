@@ -1,0 +1,62 @@
+# Mutation checks of area `kmod-match-status` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # A person's matching status grades as the matching page does (lessons kmod-match-status-field-1): what is left is
+  # capped by the ledger's places left, so a provider whose places a hidden pair took reads full, not partly.
+  - id: match-status-room-cap-dropped
+    rule: kmod-match-status-field-1
+    file: crates/kernel/src/query.rs
+    search: "ELSE least(greatest(_f._p - _f._n, 0), greatest(_f._r, 0)) END AS _left"
+    replace: "ELSE greatest(_f._p - _f._n, 0) END AS _left"
+    run: cargo test -p server --all-features --test people a_person_reads_their_matching_status_under_their_view
+    needs: [db]
+    fails_with: "the ledger caps what is left"
+
+  # A person who gave no capacity takes one pair: an over of 0 reads as the default, not as full at once.
+  - id: match-status-default-place-dropped
+    rule: kmod-match-status-field-1
+    file: crates/kernel/src/query.rs
+    search: "CASE WHEN _c._d = 0 THEN {over_default} ELSE _c._d END AS _p"
+    replace: "_c._d AS _p"
+    run: cargo test -p server --all-features --test people a_person_reads_their_matching_status_under_their_view
+    needs: [db]
+    fails_with: "no ledger the reader sees: one place"
+
+  # The places offered are read under the reader's view: a ledger the reader cannot see offers them nothing.
+  - id: match-status-ledger-view-dropped
+    rule: kmod-match-status-field-1
+    file: crates/kernel/src/query.rs
+    search: "            format!(\"coalesce(sum(_rel.{col}), 0)::int8\")\n"
+    # The view stays rendered (its parameters bound and used) but no longer narrows anything.
+    replace: "            return Ok(format!(\"(SELECT coalesce(sum(_rel.{col}), 0)::int8 FROM {} AS _rel WHERE _rel.{} = {} AND _rel.{by} = {}.{on}{narrow} AND (true OR (false{access})))\", c.table.name, c.table.tenant_column, Binder::TENANT, outer.name));\n"
+    run: cargo test -p server --all-features --test people a_person_reads_their_matching_status_under_their_view
+    needs: [db]
+    fails_with: "a ledger the reader cannot see offers them no place"
+
+  # A fill whose over may read 0 is refused at load (it would read full at once).
+  - id: match-status-default-checked
+    rule: kmod-match-status-field-1
+    file: crates/manifest/src/validate.rs
+    search: "if !plain || !count(&c.over) || !room || c.over_default == 0 {"
+    replace: "if !plain || !count(&c.over) || !room {"
+    run: cargo test -p manifest --lib sums_ratios_and_ages_read_only_what_they_may
+    fails_with: "a fill whose over may read 0: loaded"
+
+  # Nothing held is not enough for "not matched": every place must be left too (a hidden pair may have taken one).
+  - id: match-status-none-needs-every-place
+    rule: kmod-match-status-field-1
+    file: crates/kernel/src/query.rs
+    search: "WHEN _l._n = 0 AND _l._left = _l._p THEN 0"
+    replace: "WHEN _l._n = 0 THEN 0"
+    run: cargo test -p server --all-features --test people a_person_reads_their_matching_status_under_their_view
+    needs: [db]
+    fails_with: "no pair seen but a place taken: partly"
+
+  # A sum of a number never reads an internal field (it would tell what the field holds).
+  - id: match-status-sum-of-internal-refused
+    rule: kmod-match-status-field-1
+    file: crates/manifest/src/validate.rs
+    search: "(None, Some(n)) => visible(n, FieldType::Int),"
+    replace: "(None, Some(n)) => target.is_some_and(|x| x.field(n).is_some_and(|fd| fd.ty == FieldType::Int)),"
+    run: cargo test -p manifest --lib sums_ratios_and_ages_read_only_what_they_may
+    fails_with: "a sum of an internal number"
