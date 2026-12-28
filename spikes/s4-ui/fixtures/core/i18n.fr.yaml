@@ -354,6 +354,7 @@ calendar.continued: "suite"
 filter.panel.yes: "Oui"
 filter.panel.no: "Non"
 filter.panel.text: Contient…
+filter.panel.text_exact: Égal à…
 filter.panel.count: "{n} actifs"
 filter.sheet.dismiss: Masquer les filtres
 filter.panel.count.one: "{n} actif"
@@ -427,6 +428,9 @@ bulk.summary: '{ok} réussi(s), {refused} refusé(s)'
 bulk.title: Lignes sélectionnées
 bulk.too_many: Au plus {max} lignes à la fois.
 bulk.yes: "Oui"
+bulk.none_concerned: Aucune des lignes choisies
+bulk.left_out: "{n} non concernées, laissées de côté :"
+bulk.left_out.one: "{n} non concernée, laissée de côté :"
 calendar.show_day: Afficher {day}
 chart.empty: Rien à afficher pour l'instant.
 chart.error: Ce graphique n'a pas pu être chargé.

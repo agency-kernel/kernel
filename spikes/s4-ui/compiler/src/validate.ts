@@ -434,6 +434,8 @@ export function validateBundle(b: Bundle): ReasonCode[] {
             const i = call!.input.find((y) => y.name === String(x.field));
             if (i && (!BULK_CALL_ASKS.includes(i.type) || i.under !== undefined || i.widget !== undefined)) out.push({ code: 'ui.bulk.call_input_not_asked', params: { node: where, call: String(a.call), field: String(x.field), type: i.type } });
           }
+          // G-PCW-51: an action's rule over each picked row is CEL as a row action's
+          cel(`${where}.${a.update ? 'update' : String(a.call ?? a.command)}`, a.show_if);
           const takes: string[] = a.update ? (c.update ?? []) : call ? call.input.filter((i) => i.name !== 'ids').map((i) => i.name) : (c.commands[command[1]]?.inputs ?? []);
           for (const field of [...(a.ask ?? []).map((x: any) => String(x.field)), ...Object.keys(a.values ?? {})])
             if (!takes.includes(field)) out.push({ code: a.update ? 'ui.bulk.not_updatable' : 'ui.bulk.unknown_input', params: { node: where, field, action: a.update ? 'update' : String(a.call ?? a.command) } });

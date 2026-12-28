@@ -31,10 +31,16 @@ export function NativeBulkBar({ node, ctx }: NodeProps) {
   };
   if (!b.entity || (!b.ids.length && !b.result)) return null;
   const t = { color: th.c('text.default'), fontSize: th.font, fontFamily: th.family };
-  const btn = (key: string, label: string, onPress: () => void) => (
-    <Pressable key={key} role="button" disabled={!!b.busy} onPress={onPress} style={{ minHeight: th.control, minWidth: 44, paddingHorizontal: 14, justifyContent: 'center', borderRadius: th.radius, borderWidth: 1, borderColor: th.c('surface.border'), backgroundColor: th.c('surface.base') }}>
-      <Text style={t}>{label}</Text>
-    </Pressable>
+  // G-PCW-52: a danger action (and its confirmation) in the danger tone, frame and text, as on the web
+  // the button that sends a danger action is filled in the danger tone with inverse text (`send`); G-PCW-51: an action
+  // no picked row passes is disabled, and says why
+  const btn = (key: string, label: string, onPress: () => void, danger?: boolean, send?: boolean, none?: boolean) => (
+    <View key={key} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: th.space(1) }}>
+      <Pressable role="button" disabled={!!b.busy || !!none} aria-disabled={none || undefined} onPress={onPress} style={{ minHeight: th.control, minWidth: 44, paddingHorizontal: 14, justifyContent: 'center', borderRadius: th.radius, borderWidth: 1, borderColor: th.c(danger ? 'status.danger' : 'surface.border'), backgroundColor: th.c(danger && send ? 'status.danger' : 'surface.base'), opacity: none ? 0.45 : 1 }}>
+        <Text style={danger ? { ...t, color: th.c(send ? 'text.inverse' : 'status.danger') } : t}>{label}</Text>
+      </Pressable>
+      {none ? <Text style={{ ...t, color: th.c('text.muted') }}>{ctx.s('bulk.none_concerned', 'None of the picked rows')}</Text> : null}
+    </View>
   );
   const s = b.summary;
   return (
@@ -65,15 +71,21 @@ export function NativeBulkBar({ node, ctx }: NodeProps) {
                   )}
                 </View>
               )),
-              ready ? btn('y', b.labelOf(asking), () => (b.run(asking, answers), close())) : null,
+              ready ? btn('y', b.labelOf(asking), () => (b.run(asking, answers), close()), !!asking.danger, true) : null,
               btn('n', ctx.s('bulk.back', 'Back'), close),
             ]
-          : (node.props.actions ?? []).map((a: any) => btn(b.keyOf(a), b.labelOf(a), () => (a.confirm || a.ask ? setAsking(a) : b.run(a))))
+          : (node.props.actions ?? []).map((a: any) => btn(b.keyOf(a), b.labelOf(a), () => (a.confirm || a.ask ? setAsking(a) : b.run(a)), !!a.danger, false, b.concernedOf(a).run.length === 0))
         : null}
       {b.result?.error ? <Text role="alert" style={t}>{b.result.error}</Text> : null}
       {s && s.pending === 0 ? (
         <View role="status" style={{ flexBasis: '100%', gap: th.space(1) }}>
           <Text style={t}>{interpolate(ctx.s('bulk.summary', '{ok} succeeded, {refused} refused'), { ok: String(s.ok), refused: String(s.refused.length) })}</Text>
+          {b.result?.left?.length ? <Text style={t}>{countText(ctx, 'bulk.left_out', b.result.left.length, '{n} not concerned, left out:')}</Text> : null}
+          {(b.result?.left ?? []).map((r) => (
+            <Text key={`left-${r.id}`} testID={`left-${r.id}`} style={t}>
+              {r.name}
+            </Text>
+          ))}
           {s.refused.map((r) => (
             <Text key={r.id} style={{ ...t, color: th.c('status.danger') }}>
               {b.reason(r.code, r.params)}

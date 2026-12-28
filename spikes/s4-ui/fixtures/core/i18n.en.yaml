@@ -410,6 +410,9 @@ bulk.summary: '{ok} succeeded, {refused} refused'
 bulk.title: Selected rows
 bulk.too_many: At most {max} rows at once.
 bulk.yes: "Yes"
+bulk.none_concerned: None of the picked rows
+bulk.left_out: "{n} not concerned, left out:"
+bulk.left_out.one: "{n} not concerned, left out:"
 calendar.show_day: Show {day}
 chart.empty: Nothing to show yet.
 chart.error: This chart could not be loaded.
@@ -421,6 +424,7 @@ filter.panel.more: More filters
 filter.panel.yes: "Yes"
 filter.panel.no: "No"
 filter.panel.text: Contains…
+filter.panel.text_exact: Equal to…
 filter.panel.count: "{n} set"
 filter.sheet.dismiss: Hide filters
 filter.panel.custom: A filter this panel cannot show is in use.

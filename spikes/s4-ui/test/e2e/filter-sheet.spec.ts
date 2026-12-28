@@ -166,6 +166,24 @@ test('G-RESP-3 web: words typed in the sheet are applied by Escape too', async (
   expect(api.errs).toEqual([]);
 });
 
+// G-PCW-49: in the sheet too, an exact text widget's hint says so, and a default one says "Contains…"
+test('G-PCW-49 web: in the sheet a text widget\'s hint follows its operator', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  const api = await setUp(page, { fields: [{ field: 'last_name', kind: 'text', op: 'eq' }, { field: 'first_name', kind: 'text' }] });
+  // the server serves `eq` on last_name here, so the panel keeps the exact widget (a later route wins)
+  await page.route('**/v1/meta/learner*', (route) => {
+    const m: any = meta('learner');
+    const operators = { ...(core.records?.learner?.operators ?? {}), last_name: ['contains', 'eq'] };
+    return json(route, 200, { ...m, list: { ...m.list, operators, spans: ['today', 'this_week', 'this_month', 'last_days', 'next_days'] } });
+  });
+  await page.reload();
+  await sheetButton(page).click();
+  const sheet = page.getByRole('dialog', { name: 'Find learners' });
+  await expect(sheet.locator('[data-field="last_name"] input'), 'G-PCW-49 sheet: THE EXACT HINT').toHaveAttribute('placeholder', 'Equal to…');
+  await expect(sheet.locator('[data-field="first_name"] input')).toHaveAttribute('placeholder', 'Contains…');
+  expect(api.errs).toEqual([]);
+});
+
 test('G-RESP-3 web: the inline panel still sends typed words on Enter only', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 800 });
   const api = await setUp(page, { fields: [{ field: 'last_name', kind: 'text' }] });

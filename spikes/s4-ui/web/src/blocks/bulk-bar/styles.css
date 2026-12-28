@@ -4,3 +4,13 @@
 .bulk-bar .bulk-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .bulk-bar .bulk-result { flex-basis: 100%; }
 .bulk-bar .bulk-result ul { margin: var(--space-1) 0 0; padding-inline-start: var(--space-4); color: var(--color-status-danger); }
+/* G-PCW-52: an asked value's label beside its input, apart by --space-1 (a label's own gap, closer than the bar's) */
+.bulk-bar .bulk-confirm label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+/* G-PCW-52: the table's selection column (G-PCW-5) is as wide as its box's touch target, never a share of the table */
+table.tbl :is(th, td).col-select { width: var(--target-min-touch); padding-inline: 0; text-align: center; }
+/* G-PCW-52: the button that sends a danger action: filled in the danger tone, inverse text */
+.bulk-bar .btn.danger.bulk-send-danger { background: var(--color-status-danger); color: var(--color-text-inverse); border-color: transparent; }
+/* G-PCW-51: an action no picked row passes, and why; the rows an action left out */
+.bulk-bar .bulk-action { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.bulk-bar .bulk-none { color: var(--color-text-muted); font-size: var(--font-size-small); }
+.bulk-bar .bulk-result ul.bulk-left { color: var(--color-text-default); }

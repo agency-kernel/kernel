@@ -111,7 +111,8 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
   };
   const cards = drawsCards(controls.view, width, LAYOUT.cardsBelow);
   // G-PCW-5: the rows a bulk bar on the page acts on, picked here (as on the web)
-  const sel = useSelection(ctx, node.id, res.rows.map((r) => ({ id: String(r.id), version: r.version })), selectionScope(controls.q, tableFilter(ctx.state, node.id), controls.filters));
+  const nameOf = (row: Row) => (cols[0] === undefined ? '' : String(display(meta, fieldOf(cols[0]), columnValue(row, cols[0]), undefined, ctx.locale, opts(row)) ?? ''));
+  const sel = useSelection(ctx, node.id, res.rows.map((r) => ({ id: String(r.id), version: r.version, row: r, name: nameOf(r) })), selectionScope(controls.q, tableFilter(ctx.state, node.id), controls.filters));
   const box = (on: boolean | 'mixed', label: string, onPress: () => void) => (
     <Pressable role="checkbox" aria-checked={on} aria-label={label} onPress={onPress} style={{ minWidth: 44, minHeight: 44, justifyContent: 'center' }}>
       <View aria-hidden style={{ width: 22, height: 22, borderWidth: 2, borderColor: th.c('text.muted'), borderRadius: 4, backgroundColor: on === true ? th.c('brand.primary') : 'transparent' }} />

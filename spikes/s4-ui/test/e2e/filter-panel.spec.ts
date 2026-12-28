@@ -360,6 +360,31 @@ test('web: G-PCA-17 A TEXT WIDGET SENDS CONTAINS ON ENTER OR BLUR, AND CLEAR EMP
   expect(errors).toEqual([]);
 });
 
+// G-PCW-49: the hint says what the widget's operator does: an exact match (`op: eq`) does not say "Contains…"
+const withExactText = (d: any) => {
+  const visit = (n: any) => {
+    if (n?.id === 'panel') n.props.fields.unshift({ field: 'last_name', kind: 'text', op: 'eq' });
+    for (const k of ['children', 'primary', 'secondary']) (n?.[k] ?? []).forEach(visit);
+  };
+  visit(d.root);
+};
+for (const [name, base] of [['web', WEB], ['native', NATIVE]] as const)
+  test(`${name}: G-PCW-49 AN EXACT TEXT WIDGET'S HINT SAYS EXACT`, async ({ page }) => {
+    await page.setViewportSize({ width: 1400, height: 900 });
+    // the server serves `eq` on the field, so the panel keeps it
+    const api = await setUp(page, withExactText, (entity: string, m: any) => {
+      if (entity === 'learner') m.list.operators = { ...m.list.operators, last_name: [...new Set([...(m.list.operators?.last_name ?? []), 'eq'])] };
+    });
+    const errors = await open(page, base);
+    const panel = page.getByRole('region', { name: 'Find learners' });
+    const box = panel.locator('[data-kind="text"] input, input[aria-label="Last name"]').first();
+    await expect(box, `G-PCW-49 ${name}: THE EXACT HINT`).toHaveAttribute('placeholder', 'Equal to…');
+    await box.fill('Martin');
+    await box.press('Enter');
+    if (name === 'web') await expect.poll(api.last).toEqual({ field: 'last_name', op: 'eq', value: 'Martin' });
+    expect(errors).toEqual([]);
+  });
+
 test('native: G-PCA-17 the text widget shows, applies on submit and counts as set', async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 900 });
   await setUp(page, withText);
