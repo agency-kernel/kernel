@@ -4,6 +4,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DocAction, DocNode } from '@s4/schema';
 import { actionOffered, tableFilterControl, activeFilters, breaksAnywhere, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, celBool, detailSubtitle, columnFor, columnValue, createPreview, DEFAULT_SPANS, formFieldMeta, tenantDetail, changedOwn, savedOver, tenantForm, formWrite, sentBody, describedIds, fieldHelp, drawnValues, shownFields, undrawn, shutFields, savedAsIs, unanswered, writeFields, type FieldState, hiddenFields, sentFields, requiredIf, formKey, formValues, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, countText, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
+import { cardColumns, tenantTable } from '@s4/runtime';
 import { NumberedPager } from './pager.tsx';
 import { bindingArgs, bindingQuery, drawerWording, toHash, useBinding, useFormRules, useHoldPopups, useWordedMeta, WordedBy, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, secondLine, tileAccent, tileTone } from './formats.tsx';
@@ -378,10 +379,10 @@ const toAddress = (v: Record<string, string>, meta: EntityMeta | null): Record<s
 
 type Kept = { memKey: string | null; moved: boolean; at: Record<string, string> | null; write(v: Record<string, string>): void };
 const TableBody = ({ node, ctx, memKey, moved, at, write }: NodeProps & Kept) => {
-  const p = node.props;
   // the entity's metadata, worded as this list words its values (G-PCA-21): cells, cards and filters read it
-  const entityMeta = useMeta(ctx, p.query);
-  const meta = useMemo(() => relabelMeta(entityMeta, p.option_labels), [entityMeta, p.option_labels]);
+  const entityMeta = useMeta(ctx, node.props.query);
+  const meta = useMemo(() => relabelMeta(entityMeta, node.props.option_labels), [entityMeta, node.props.option_labels]);
+  const p = useMemo(() => tenantTable(node.props, meta), [node.props, meta]);
   // f-bo-list-tools: a list with `remember: session` starts from what the reader left it at on this page
   // kept per list and per the records it lists: its arguments from the route (a page's record) are in the key, given
   // by KeptTable (none until the record is read: nothing is read or written under the bare list id then)
@@ -756,7 +757,7 @@ const TableBody = ({ node, ctx, memKey, moved, at, write }: NodeProps & Kept) =>
       {cards && res.rows.length > 0 && (
         <ul className="cards">
           {res.rows.map((row) => {
-            const card = p.card ?? { title: fieldOf(cols[0]), meta: cols.slice(1).map(fieldOf) };
+            const card = p.card ?? { title: fieldOf(cardColumns(cols)[0]), meta: cardColumns(cols).slice(1).map(fieldOf) };
             const href = rowLink(row);
             const title = display(meta, card.title, columnValue(row, columnFor(card.title, p.columns)), cardFieldFormat(card.title, p.columns, meta), ctx.locale, formatOptions(ctx, undefined, zoneOf(p, row)));
             const tones = cardTones(card, p.columns);

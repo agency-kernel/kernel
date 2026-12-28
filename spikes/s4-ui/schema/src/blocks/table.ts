@@ -3,7 +3,7 @@ import { At, Args, Density, essential, FormatName, IconName, Label, map, NodeId,
 import { BindingRef, CallRef, CommandRef, QueryRef, RouteRef } from '../refs.ts';
 import { CallAction, CommandAction, RouteAction } from '../actions.ts';
 import { Binding } from './binding.ts';
-import { TABLE_MAX_COLUMNS, TABLE_MAX_ROW_ACTIONS } from './table-limits.ts';
+import { TABLE_MAX_COLUMNS, TABLE_MAX_OWN_FIELDS, TABLE_MAX_ROW_ACTIONS } from './table-limits.ts';
 
 // ---- block props (the 5 spike blocks + notice; map is catalogued but no renderer ships it)
 const Column = z
@@ -47,6 +47,11 @@ export const TableProps = z
     filter_from: essential(map(BindingRef).optional()),
     title: Label.optional(),
     columns: z.array(z.union([z.string(), Column])).min(1).max(TABLE_MAX_COLUMNS),
+    /** Records API: the fields the tenant added to the entity (ADR 038) that the reader reads, as columns after the
+     *  list's own, in the order the server serves them: the first `max` (default 6), never past the most columns a list
+     *  has. They give way first where the list is wider than its frame (a note names them), and go into its export. They
+     *  do not sort, and a list drawn as cards does not show them unless its `card` names one. */
+    own_fields: z.object({ max: z.number().int().min(1).max(TABLE_MAX_OWN_FIELDS).optional() }).strict().optional(),
     row_action: z.union([RouteAction, CommandAction]).optional(),
     /** Commands and calls on the row, and links (G-PCB-16: a route action, such as opening the row's drawer). */
     row_actions: z.array(z.union([CommandAction, CallAction, RouteAction])).max(TABLE_MAX_ROW_ACTIONS).optional(),

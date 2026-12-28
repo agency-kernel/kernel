@@ -24,7 +24,7 @@ const FIELDS = [
 const X = { badge: 'B1', fee: '10.5000', keen: true, since: '2026-03-02', colour: 'c-old', shades: ['c-red'] };
 
 /** `x`: what the reader reads of the record; `fields`: what the metadata offers them; `stays`: the edit form stays open after its save. */
-async function setUp(page: Page, more: { x?: object; fields?: object[]; stays?: boolean } = {}) {
+async function setUp(page: Page, more: { x?: object; fields?: object[]; stays?: boolean; columns?: number; file?: string[] } = {}) {
   const files: any = structuredClone(loadTenant(TENANT));
   const find = (n: any, is: (x: any) => boolean): any => (Array.isArray(n) ? n.map((x) => find(x, is)).find(Boolean) : n && typeof n === 'object' ? (is(n) ? n : Object.values(n).map((x) => find(x, is)).find(Boolean)) : undefined);
   const learners = files.pages['page.learners'];
@@ -32,6 +32,8 @@ async function setUp(page: Page, more: { x?: object; fields?: object[]; stays?: 
   for (const g of form.props.layout) g.fields = g.fields.filter((x: any) => (typeof x === 'string' ? x : x.field) !== 'site_id');
   for (const id of ['new_form', 'edit_form']) find(learners, (n) => n.id === id).props.own_fields = { group: { t: 'sec.notes' }, columns: { compact: 1, expanded: 2 } };
   find(learners, (n) => n.block === 'detail@1').props.own_fields = { label: { t: 'sec.notes' } };
+  if (more.columns) find(learners, (n) => n.block === 'table@2').props.own_fields = { max: more.columns };
+  if (more.file) find(learners, (n) => n.block === 'table@2').props.export = more.file.length ? { fields: more.file } : {};
   if (more.stays) delete find(learners, (n) => n.id === 'edit_form').props.on_success;
   const { bundle, errors } = buildBundle(core, files);
   expect(errors).toEqual([]);
@@ -61,6 +63,7 @@ async function setUp(page: Page, more: { x?: object; fields?: object[]; stays?: 
       return json(route, 200, dry ? { record: rec } : rec);
     }
     if (kind === 'records' && entity === 'learner' && id === 'l5') return json(route, 200, { ...record, _can: { edit: true } });
+    if (kind === 'records' && entity === 'learner' && !id && more.columns) return json(route, 200, { items: [record, { id: 'l6', version: 1, status: 'active', first_name: 'Pia', last_name: 'Learner', x: {} }], total: 2, can: { create: true } });
     if (kind === 'records' && id === 'count') return json(route, 200, { total: 0, by: {} });
     return json(route, 200, { items: [], total: 0, can: { create: true } });
   });
@@ -180,7 +183,7 @@ for (const [name, base] of [['web', WEB], ['native', NATIVE]] as const) {
   test(`ADR 038 ${name}: a record page shows them in their own words`, async ({ page }) => {
     await setUp(page);
     await go(page, base, 'id=l5');
-    for (const [label, text] of [['Badge number', 'B1'], ['Fee', '10.5000'], ['Keen', '✓'], ['Member since', 'Mar 2'], ['Colour', 'Sepia'], ['Shades', 'Red']]) {
+    for (const [label, text] of [['Badge number', 'B1'], ['Fee', '10.5000'], ['Keen', '✓'], ['Member since', '03/02/2026'], ['Colour', 'Sepia'], ['Shades', 'Red']]) {
       const k = page.getByText(label, { exact: true });
       await expect(k).toBeVisible();
       await expect(k.locator('xpath=..')).toContainText(text);
@@ -199,3 +202,43 @@ test('ADR 038 native: the form holds them too', async ({ page }) => {
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0].x).toEqual({ badge: 'B2', keen: false });
 });
+
+for (const [name, base] of [['web', WEB], ['native', NATIVE]] as const) {
+  test(`ADR 038 ${name}: a list shows the first of them as columns, empty where the reader does not read one`, async ({ page }) => {
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await setUp(page, { columns: 5 });
+    await go(page, base, '');
+    for (const h of ['Badge number', 'Fee', 'Keen', 'Member since', 'Colour']) await expect(page.getByText(h, { exact: true })).toBeVisible();
+    await expect(page.getByText('Shades', { exact: true })).toHaveCount(0);
+    for (const v of ['B1', '10.5000', '03/02/2026', 'Sepia']) await expect(page.getByText(v, { exact: true })).toBeVisible();
+    await expect(page.getByText('Pia', { exact: false }).first()).toBeVisible();
+  });
+}
+
+for (const [name, base] of [['web', WEB], ['native', NATIVE]] as const) {
+  test(`ADR 038 ${name}: a phone's cards leave them out, and a narrow list says which it hides`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await setUp(page, { columns: 5 });
+    await go(page, base, '');
+    await expect(page.getByText('Ola', { exact: false }).first()).toBeVisible();
+    await expect(page.getByText('B1', { exact: false }), 'UNLABELLED ON A CARD').toHaveCount(0);
+    await page.setViewportSize({ width: 900, height: 800 });
+    await expect(page.getByText(/^Hidden at this width: .*Colour/)).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: 'Colour' })).toHaveCount(0);
+    await expect(page.getByRole('columnheader', { name: 'First name' })).toBeVisible();
+  });
+}
+
+for (const [what, file, start] of [['its named fields', ['first_name'], 'first_name'], ['its columns', [], 'last_name,first_name,level']] as const) {
+  test(`ADR 038: the file of a list holds them after ${what}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await setUp(page, { columns: 2, file: [...file] });
+    await go(page, WEB, '');
+    await expect(page.getByText('B1', { exact: true })).toBeVisible();
+    const asked = page.waitForRequest((r) => r.url().includes('export.csv'));
+    await page.getByRole('button', { name: /export/i }).click();
+    const fields = new URL((await asked).url()).searchParams.get('fields')!;
+    expect(fields.startsWith(start), fields).toBe(true);
+    expect(fields.endsWith('x.badge,x.fee'), fields).toBe(true);
+  });
+}
