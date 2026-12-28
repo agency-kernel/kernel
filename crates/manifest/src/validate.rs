@@ -2144,6 +2144,7 @@ fn blueprint(
         conflict_code(m, f, &what, lk.refused.as_deref().unwrap_or(LOCKED))?;
     }
     crate::form_rules::check(m, b).map_err(|e| err(f, format!("form_rules: {e}")))?;
+    crate::form_rules_agency::may_open(b).map_err(|e| err(f, format!("agency_rules: {e}")))?;
     crate::follows::check(m, b).map_err(|e| err(f, format!("follows: {e}")))?;
     crate::erase::check(m, b).map_err(|e| err(f, format!("erase: {e}")))?;
     for r in &b.rules {

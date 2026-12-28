@@ -1064,6 +1064,9 @@ pub struct Blueprint {
     pub erase: Option<crate::erase::EraseDecl>,
     /// Fields a tenant adds (ADR 038): this entity takes them, or its records are their definitions.
     pub tenant_fields: Option<crate::tenant_fields::TenantFields>,
+    /// An agency may write form rules on it (ADR 033 decision 14).
+    #[serde(default)]
+    pub agency_rules: Option<crate::form_rules_agency::AgencyRules>,
 }
 
 /// `tree:` of a blueprint (see [`Blueprint::tree`]).

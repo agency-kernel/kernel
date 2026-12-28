@@ -182,7 +182,8 @@ for its rules too, except where one of these says otherwise. "Pack rule" below i
     type `form_rule_set`, for the whole agency (no org unit, no group) and set by it alone: no pack or platform value.
     It is declared high risk, so a publish asks for a typed reason. So the rules have the draft, the publish, the
     versions, the restore and the dry run of every setting (ADR 011, 029), and no table or trail of their own. A
-    blueprint says whether it takes them (`agency_rules: open`); none does until its pack says so.
+    blueprint says whether it takes them (`agency_rules: open`); none does until its pack says so. It lists what its
+    create and its update take, or does not load: a field the kernel or a module writes by itself is no question.
     ```yaml
     - id: ask_school_year             # made by the console; unique in the set, and no pack rule's id
       entity: individual
@@ -217,6 +218,10 @@ for its rules too, except where one of these says otherwise. "Pack rule" below i
     `read_only` holds only once the stored value is filled: else the empty field is asked for and refused at once. It is
     served apart (`read_only_once_filled`). This and the names `record.x.<code>` (a choice by its code, never its
     label) are the two things both evaluators learn; both go in the shared case file.
+
+    **A field the agency added** (`x.<code>`) has no pack rule. Where its definition says `required` (ADR 038 decision 6),
+    that asks for it only while the agency's own rule shows it, so a rule may hide it; and an agency `read_only` waits
+    for its value like on a kept field.
 16. **One fate per field.**
     - The pack's rule has `visible`: its `when_hidden` decides. An agency rule may leave it out, or say the same;
       another is refused. Where the pack clears, the check warns that the agency's condition will then erase values.
@@ -236,13 +241,16 @@ for its rules too, except where one of these says otherwise. "Pack rule" below i
     a pack rule. Refused as well, on the joined rules like on the pack's: all that decision 10 refuses, and
     - `visible` on a kept field (decision 15): a command could then never run (`config.form_rule_blocks`). A pack record
       rule that reads the hidden field is a warning: the check cannot tell what it needs;
+    - `required` on a field its own person alone changes (`access.own_only`): staff could then save nothing. Hidden, such
+      a field keeps its value, in a pack rule too;
     - `visible` or `required` on a field that follows another record (ADR 046 decision 8);
     - a condition on a field that some readers of the ruled field may not read, as decision 8 does for an internal
       one: for an agency's field that means a `read_by` narrower than the ruled field's.
 
     **It binds who can answer.** For a writer who does not read the ruled field on that row, or whose write goes through a
     closed list without it (a create's fields, an update's, `self_update`), an agency rule does nothing: it asks
-    nothing, refuses nothing, clears nothing, and its field does not count as touched (decision 8). So no pack command
+    nothing, refuses nothing, clears nothing, and its field does not count as touched (decision 8). A self edit thus never
+    clears a field outside it, which decision 10 refuses of a pack rule at load. So no pack command
     starts to answer `field.hidden`, and nobody learns of an agency's field from a refusal (ADR 038 decisions 4 to 6). A
     field that an update lists and a create does not is thus asked at the first update that touches the rule.
 18. **A section, a tab, a screen.**

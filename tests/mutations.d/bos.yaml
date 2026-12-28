@@ -23,7 +23,7 @@ mutations:
   # summary, and the tutor can no longer hand the section in.
   - id: bos-overlay-command-fields-kept
     rule: ADR-030-5
-    file: crates/kernel/src/ui_overlays/narrow.rs
+    file: crates/manifest/src/form_rules_agency/check.rs
     search: "                .flat_map(|w| w.fields.iter().cloned()),"
     replace: "                .flat_map(|w| w.fields.iter().cloned().take(0)),"
     run: cargo test -p server --all-features --test screen_overlays a_field_a_command_requires_stays_in_its_form
@@ -32,7 +32,7 @@ mutations:
   # A form keeps a field a command requires under `requires` (vsc_report's hand-in needs hours and activities).
   - id: bos-overlay-command-requires-kept
     rule: ADR-030-5
-    file: crates/kernel/src/ui_overlays/narrow.rs
+    file: crates/manifest/src/form_rules_agency/check.rs
     search: "        out.extend(c.requires.iter().cloned());"
     replace: "        // requires not kept"
     run: cargo test -p kernel --lib ui_overlays::narrow::tests::a_command_s_required_fields_are_kept

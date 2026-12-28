@@ -11506,6 +11506,10 @@ fn form_rules_follow_what_the_blueprint_says() {
     let session = rule("message_to_provider", "related.occurrence != null");
     let programme = rule("programme_id", "record.kind == 'learner'");
     let mode = rule("delivery_mode", "record.title != 'x'");
+    let shared = rule(
+        "share_phone",
+        "record.kind == 'learner'\", when_hidden: \"clear",
+    );
     let load = |path: &str, rules: &str, from: &str, to: &str| {
         tutoring_with_all(&[
             (path, "\nrelations:\n", &format!("\n{rules}")),
@@ -11538,6 +11542,13 @@ fn form_rules_follow_what_the_blueprint_says() {
             "support_kind, programme_id, time_zone]\n# The onboarding step dates",
             "support_kind, time_zone]\n# The onboarding step dates",
             "programme_id never changes after creation",
+        ),
+        (
+            PERSON,
+            &shared,
+            "",
+            "",
+            "share_phone is its own person's to change",
         ),
     ] {
         let e = load(path, rules, from, to).expect_err(&format!("FORM LOAD: no refusal: {needle}"));

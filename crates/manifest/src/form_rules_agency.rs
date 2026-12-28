@@ -1,5 +1,5 @@
-//! Form rules an agency writes (ADR 033 decisions 14, 15 and 22), beside those of the blueprint: their format, their
-//! limits, and how both make one form. The agency's part only narrows, by the way it is joined
+//! Form rules an agency writes (ADR 033 decisions 14 to 17 and 22), beside those of the blueprint: their format, what
+//! one may name and read, and how both make one form. The agency's part only narrows, by the way it is joined
 //! ([`join`]). This module evaluates nothing and reads no stored value.
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -11,6 +11,18 @@ use crate::cel;
 use crate::form_rules::{FieldForm, WhenHidden};
 use crate::model::{Json, Manifest};
 use crate::targets::AppliesWhen;
+
+mod check;
+pub use check::{AgencyField, AgencyFields, check, kept_fields, required_fields};
+
+pub(crate) use check::may_open;
+
+/// `agency_rules:` of a blueprint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgencyRules {
+    Open,
+}
 
 /// One rule as the console writes it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -56,6 +68,18 @@ pub enum Why {
     /// It is not written as a rule is, or another rule has its id.
     Format,
     Limit,
+    /// The blueprint takes no rules of an agency.
+    NotOpen,
+    /// It names something that is not there.
+    Unknown,
+    /// It asks, or its condition reads, what a rule may not.
+    Reads,
+    /// What becomes of a hidden value.
+    Fate,
+    /// It would hide a field that a create or a command cannot do without.
+    Blocks,
+    /// Two rules name as much and differ.
+    Tie,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,7 +103,7 @@ impl AgencyRule {
     }
 }
 
-/// Reads a stored or proposed set. Everything wrong with its format, never what its rules mean.
+/// Reads a stored or proposed set. Everything wrong with its format, never what its rules mean ([`check`]).
 pub fn parse(m: &Manifest, set: &Json) -> Result<Vec<AgencyRule>, Vec<Refusal>> {
     let whole = |why, detail: String| {
         vec![Refusal {

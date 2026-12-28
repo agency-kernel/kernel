@@ -5,7 +5,6 @@
 use std::collections::BTreeSet;
 
 use kernel_api::targets::{Dimension, Targets};
-use manifest::Blueprint;
 use manifest::targets::AppliesWhen;
 use manifest::ui::ResolvedNode;
 use serde::{Deserialize, Serialize};
@@ -62,37 +61,7 @@ impl MenuOverlay {
 /// The block whose fields are inputs: a required field is never hidden from it (ADR 030 decision 5).
 pub const FORM_BLOCK: &str = "form";
 
-/// The fields a create of `b` requires: not nullable, no default, not the id, not the lifecycle field (the rule of
-/// `/v1/meta`'s `required`).
-pub fn required_fields(b: &Blueprint) -> BTreeSet<String> {
-    b.fields
-        .iter()
-        .filter(|f| {
-            !f.nullable
-                && f.default.is_none()
-                && f.name != "id"
-                && b.lifecycle.as_ref().is_none_or(|l| l.field != f.name)
-        })
-        .map(|f| f.name.clone())
-        .collect()
-}
-
-/// The fields a form of `b` keeps whatever an overlay says (ADR 030 decision 5): those a create requires, and those a
-/// command requires, under `requires` or any `requires_when` entry (a command refuses a record without them, so a
-/// form that drops one could leave its records unable to move on). An entry narrowed by a setting (`fields_key`) counts
-/// whole: the agency may ask for any of them tomorrow, under an overlay it published today.
-pub fn kept_fields(b: &Blueprint) -> BTreeSet<String> {
-    let mut out = required_fields(b);
-    for c in b.commands.values() {
-        out.extend(c.requires.iter().cloned());
-        out.extend(
-            c.requires_when
-                .iter()
-                .flat_map(|w| w.fields.iter().cloned()),
-        );
-    }
-    out
-}
+pub use manifest::form_rules_agency::{kept_fields, required_fields};
 
 /// `items` with those `order` lists first, in its order; the others after, in their own order.
 pub fn partial_order(items: &mut [String], order: &[String]) {
