@@ -17,8 +17,9 @@ const order = (page: Page) => page.locator('tbody tr').evaluateAll((rs) => rs.ma
 /**
  * A server over the fixture: what the page sends, and the answers of the records edge (manager unless `reader`). It
  * pages as the server does: at most `cap` rows per answer whatever `limit` asks, from `offset`, with the `total`.
+ * `late`: what a request waits for, a write before it is made, a read once its rows are taken.
  */
-function server(page: Page, reader = false, cap = 200, delay = 0, shape?: (f: ReturnType<typeof fixture>) => void) {
+function server(page: Page, reader = false, cap = 200, delay = 0, shape?: (f: ReturnType<typeof fixture>) => void, late?: (method: string, url: URL) => Promise<void> | undefined) {
   const f = fixture();
   shape?.(f);
   const paged = <T,>(url: URL, all: T[]) => {
@@ -41,6 +42,7 @@ function server(page: Page, reader = false, cap = 200, delay = 0, shape?: (f: Re
       return r.fulfill({ status: 201, json: made });
     }
     if (req.method() !== 'GET') {
+      await late?.(req.method(), url);
       const target = f.values.find((x: { id: string }) => x.id === url.pathname.split('/')[4]);
       if (req.method() === 'PATCH' && target?.status !== 'active') return r.fulfill({ status: 409, json: { code: 'lifecycle.read_only' } });
       // the server's answer: the record as it now is, at its next version (a command sets the lifecycle state)
@@ -54,7 +56,9 @@ function server(page: Page, reader = false, cap = 200, delay = 0, shape?: (f: Re
     if (url.pathname.endsWith('/option_list')) return r.fulfill({ json: { ...paged(url, f.lists.map((l: object) => ({ ...l, _can: can }))), can: { create: !reader } } });
     const list = url.searchParams.get('f.list_id');
     const items = f.values.filter((v: { list_id: string }) => v.list_id === list).sort((a: { sort_order: number }, b: { sort_order: number }) => a.sort_order - b.sort_order).map((v: { status: string }) => ({ ...v, _can: { ...can, archive: !reader && v.status === 'active', reactivate: !reader && v.status === 'archived' } }));
-    return r.fulfill({ json: { ...paged(url, items), can: { create: !reader } } });
+    const answer = paged(url, items);
+    await late?.('GET', url);
+    return r.fulfill({ json: { ...answer, can: { create: !reader } } });
   };
   return page.route('**/v1/records/option_**', handle).then(() => page.route('**/v1/commands/**', handle)).then(() => sent);
 }
@@ -79,8 +83,8 @@ test('the product build reads the agency lists and the values of the first, in t
   await expect(row(page, 'retired').locator('.chip')).toHaveText('Archived');
   await expect(page.getByTestId('archived-note')).toContainText('“Retired” is archived');
   const reads = sent.map((s) => `${s.method} ${s.path}`);
-  expect(reads).toContain('GET /v1/records/option_list?sort=label&limit=200&offset=0');
-  expect(reads).toContain('GET /v1/records/option_value?f.list_id=00000000-0000-4000-8000-0000000b0001&sort=sort_order&limit=200&offset=0');
+  expect(reads).toContain('GET /v1/records/option_list?sort=label&limit=25&offset=0');
+  expect(reads).toContain('GET /v1/records/option_value?f.list_id=00000000-0000-4000-8000-0000000b0001&sort=sort_order&limit=25&offset=0');
   expect(sent.every((s) => s.tenant === T1), 'lists: every read names the agency').toBe(true);
 });
 
@@ -378,3 +382,117 @@ for (const w of WIDTHS)
     await expect(row(page, 'employed')).toBeVisible();
     expect(await noSidewaysScroll(page)).toBe(true);
   });
+
+// ds-paging-web: a long list is read and shown a page at a time.
+const long = (n: number) => (f: ReturnType<typeof fixture>) => {
+  const v = f.values.find((x: { code: string }) => x.code === 'employed');
+  f.values = Array.from({ length: n }, (_, i) => ({ ...v, id: `00000000-0000-4000-8000-0000001${String(i).padStart(5, '0')}`, code: `v${i + 1}`, label: `Value ${i + 1}`, labels: null, sort_order: (i + 1) * 10 }));
+  f.lists = Array.from({ length: 30 }, (_, i) => ({ ...f.lists[0], id: i ? `00000000-0000-4000-8000-0000002${String(i).padStart(5, '0')}` : f.lists[0].id, code: `l${i + 1}`, label: `List ${i + 1}`, labels: null }));
+};
+test('long lists are read a page at a time, each value once, and the open list stays open', async ({ page }) => {
+  const sent = await server(page, false, 200, 0, long(60));
+  await open(page, LIVE, LISTS, 1280);
+  const pages = page.getByRole('navigation', { name: 'Pages of List 1' });
+  await expect(page.locator('tbody tr')).toHaveCount(25);
+  expect(sent.filter((s) => s.path.includes('option_value')).every((s) => s.path.includes('limit=25&offset=0')), 'lists: ONLY THE PAGE SHOWN IS READ').toBe(true);
+  const seen = await order(page);
+  await pages.getByRole('button', { name: 'Page 2' }).click();
+  await expect(row(page, 'v26')).toBeVisible();
+  seen.push(...(await order(page)));
+  // to the end by keyboard; the focus stays on Next
+  const next = pages.getByRole('button', { name: 'Next page' });
+  await next.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('status').filter({ hasText: 'of 60' })).toHaveText('51–60 of 60');
+  await expect(row(page, 'v51')).toBeVisible();
+  await expect(next, 'lists: THE LAST PAGE KEEPS THE FOCUS').toBeFocused();
+  seen.push(...(await order(page)));
+  expect(new Set(seen).size, 'lists: NO VALUE TWICE OR LOST').toBe(60);
+  await page.getByRole('navigation', { name: 'Pages of Your lists' }).getByRole('button', { name: 'Page 2' }).click();
+  await expect(page.getByRole('button', { name: 'List 26' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'List 1', level: 2 }), 'lists: THE OPEN LIST STAYS').toBeVisible();
+  expect(await noSidewaysScroll(page)).toBe(true);
+});
+
+test('a move across the edge of a page and a new value are followed to their page', async ({ page }) => {
+  const sent = await server(page, false, 200, 0, long(30));
+  await open(page, LIVE, LISTS, 1280);
+  await expect(row(page, 'v1').getByRole('button', { name: 'Move Value 1 up' })).toBeDisabled();
+  await row(page, 'v25').getByRole('button', { name: 'Move Value 25 down' }).click();
+  await expect(row(page, 'v25'), 'lists: A MOVE GOES ON TO THE NEXT PAGE').toBeVisible();
+  await expect.poll(() => order(page)).toEqual(['v25', 'v27', 'v28', 'v29', 'v30']);
+  await expect(row(page, 'v25').getByRole('button', { name: 'Move Value 25 down' }), 'lists: THE KEYBOARD GOES ON FROM THE ROW, SAME ARROW').toBeFocused();
+  expect(sent.filter((s) => s.method === 'PATCH').map((s) => s.body)).toEqual([{ sort_order: 260, version: 1 }, { sort_order: 250, version: 1 }]);
+  await expect(row(page, 'v30').getByRole('button', { name: 'Move Value 30 down' })).toBeDisabled();
+  await page.getByRole('navigation', { name: 'Pages of List 1' }).getByRole('button', { name: 'Page 1' }).click();
+  await expect(row(page, 'v26')).toBeVisible();
+  await page.getByLabel('New value, in English').fill('Value 30');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect.poll(() => order(page), { message: 'lists: A NEW VALUE IS LAST, ON ITS PAGE' }).toEqual(['v25', 'v27', 'v28', 'v29', 'v30', 'value_30']);
+  expect(sent.findLast((s) => s.method === 'POST')?.body).toMatchObject({ code: 'value_30', sort_order: 310 });
+});
+
+test('a change on another page made while one is being saved is saved too', async ({ page }) => {
+  const sent = await server(page, false, 200, 300, long(60));
+  // the first save takes longer than reading the next page
+  await page.route('**/v1/records/option_value/*000100000', async (r) => (await new Promise((ok) => setTimeout(ok, 2500)), r.fallback()));
+  await open(page, LIVE, LISTS, 1280);
+  const pages = page.getByRole('navigation', { name: 'Pages of List 1' });
+  await expect(row(page, 'v1')).toBeVisible();
+  await row(page, 'v1').getByLabel('English name of Value 1', { exact: true }).fill('One renamed');
+  await pages.getByRole('button', { name: 'Page 2' }).click();
+  await row(page, 'v26').getByLabel('English name of Value 26').fill('Twenty-six renamed');
+  await page.keyboard.press('Tab');
+  await expect.poll(() => sent.filter((s) => s.method === 'PATCH').map((s) => (s.body as { label?: string }).label).filter(Boolean), { message: 'lists: NO CHANGE IS DROPPED WHILE ANOTHER IS SAVED', timeout: 10_000 }).toEqual(['One renamed', 'Twenty-six renamed']);
+  // a move that ends after the reader went on leaves them there, with the keyboard where it was
+  await expect(row(page, 'v26').getByLabel('English name of Twenty-six renamed')).toBeVisible();
+  await pages.getByRole('button', { name: 'Page 1' }).click();
+  await row(page, 'v25').getByRole('button', { name: 'Move Value 25 down' }).click();
+  await pages.getByRole('button', { name: 'Page 3' }).click();
+  await expect.poll(() => sent.filter((s) => s.method === 'PATCH').length, { timeout: 10_000 }).toBe(4);
+  await expect(row(page, 'v51'), 'lists: THE READER STAYS WHERE THEY WENT').toBeVisible();
+  await pages.getByRole('button', { name: 'Page 2' }).click();
+  await expect(row(page, 'v25')).toBeVisible();
+  await expect(pages.getByRole('button', { name: 'Page 2' }), 'lists: A LATE MOVE TAKES NO FOCUS').toBeFocused();
+});
+
+test('a move that cannot read the whole list says so and writes nothing', async ({ page }) => {
+  const sent = await server(page, false, 200, 0, long(60));
+  await open(page, LIVE, LISTS, 1280);
+  await expect(row(page, 'v25')).toBeVisible();
+  await page.route('**/v1/records/option_value?*limit=200*', (r) => r.fulfill({ status: 503, json: { code: 'internal.error' } }));
+  await row(page, 'v10').getByRole('button', { name: 'Move Value 10 down' }).click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  expect(sent.filter((s) => s.method !== 'GET'), 'lists: NOTHING IS WRITTEN FROM HALF A LIST').toEqual([]);
+});
+
+test('an older answer that comes late never replaces what a save left: the next change goes at the newer version', async ({ page }) => {
+  /** Held until opened: the save of value 1, that of value 26, and page 1 as read the second time. */
+  const gate = () => {
+    let open = () => {};
+    return { until: new Promise<void>((ok) => (open = ok)), open: () => open(), reached: false };
+  };
+  const [first, other, read] = [gate(), gate(), gate()];
+  let [writes, reads] = [0, 0];
+  const sent = await server(page, false, 200, 0, long(60), (method, url) => {
+    const g = method === 'PATCH' ? [first, other][writes++] : url.pathname.endsWith('/option_value') && url.searchParams.get('offset') === '0' && ++reads === 2 ? read : undefined;
+    if (g) g.reached = true;
+    return g?.until;
+  });
+  await open(page, LIVE, LISTS, 1280);
+  const pages = page.getByRole('navigation', { name: 'Pages of List 1' });
+  await row(page, 'v1').getByLabel('English name of Value 1', { exact: true }).fill('One renamed');
+  await pages.getByRole('button', { name: 'Page 2' }).click();
+  await row(page, 'v26').getByLabel('English name of Value 26').fill('Twenty-six renamed');
+  await pages.getByRole('button', { name: 'Page 1' }).click();
+  await expect.poll(() => read.reached, { message: 'page 1 is read while value 1 is still being saved' }).toBe(true);
+  first.open();
+  await expect.poll(() => other.reached, { message: 'value 1 is saved, value 26 is being saved' }).toBe(true);
+  read.open();
+  await row(page, 'v1').getByLabel('English name of Value 1', { exact: true }).fill('One again');
+  await page.keyboard.press('Tab');
+  other.open();
+  const patches = () => sent.filter((s) => s.method === 'PATCH').map((s) => s.body);
+  await expect.poll(() => patches().length).toBe(3);
+  expect(patches()[2], 'lists: AN OLDER ANSWER NEVER REPLACES A NEWER ONE').toEqual({ label: 'One again', version: 2 });
+});

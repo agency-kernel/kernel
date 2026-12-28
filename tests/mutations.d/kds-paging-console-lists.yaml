@@ -1,0 +1,33 @@
+# Mutation checks of the console's paged lists (ds-paging-web; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kds-paging-console-lists.md.
+format: mutations/1
+mutations:
+  # An older answer replaces what a save left.
+  - id: kds-pcl-older
+    rule: kds-pcl-2
+    file: spikes/s4-ui/console/src/screens/lists.tsx
+    search: "?? -1) <= v.version)"
+    replace: "?? -1) <= Infinity)"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/lists -g "an older answer"'
+    fails_with: "lists: AN OLDER ANSWER NEVER REPLACES A NEWER ONE"
+
+  # The rows of a page read while a change is being saved do not join.
+  - id: kds-pcl-join
+    rule: kds-pcl-2
+    file: spikes/s4-ui/console/src/screens/lists.tsx
+    search: "    for (const v of vals.data.items) if ((latest"
+    replace: "    if (waiting.current === 0) for (const v of vals.data.items) if ((latest"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/lists -g "on another page made while"'
+    fails_with: "lists: NO CHANGE IS DROPPED WHILE ANOTHER IS SAVED"
+
+  # A move across a page's edge is not followed.
+  - id: kds-pcl-follow
+    rule: kds-pcl-1
+    file: spikes/s4-ui/console/src/screens/lists.tsx
+    search: "    if (to === page || shown.current !== page) return;"
+    replace: "    return;"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/lists -g "a move across the edge"'
+    fails_with: "lists: A MOVE GOES ON TO THE NEXT PAGE"
