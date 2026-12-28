@@ -121,6 +121,40 @@ test('an answer is dropped when the reader changes language: it was worded in th
   await expect(c.locator('[data-answer]'), 'AN ANSWER STAYS IN THE OLD LANGUAGE').toHaveCount(0);
 });
 
+test('an answer still on its way when the reader changes language is dropped, and nothing stays loading', async ({ page }) => {
+  await serve(page);
+  let release: () => void = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  await page.route('**/v1/settings/access/check**', async (r) => {
+    await held;
+    const q = new URL(r.request().url()).searchParams;
+    r.fulfill({ json: item(q.get('role')!, q.get('entity')!, q.get('action')!) });
+  });
+  await open(page, LIVE, at, 1280);
+  const c = checkCard(page);
+  await c.getByRole('button', { name: 'Check' }).click();
+  await expect(c.getByRole('status')).toBeVisible();
+  await page.getByTestId('console-language').selectOption('fr');
+  await expect(c.getByRole('button', { name: 'Vérifier' })).toBeVisible();
+  release();
+  await page.waitForTimeout(300);
+  await expect(c.locator('[data-answer]'), 'A LATE ANSWER IN THE OLD LANGUAGE IS SHOWN').toHaveCount(0);
+  await expect(c.getByRole('status')).toHaveCount(0);
+});
+
+test('a refusal of the check other than the role or the sign-in is said about the check, with its code', async ({ page }) => {
+  await serve(page);
+  await page.route('**/v1/settings/access/check**', (r) => r.fulfill({ status: 422, json: { code: 'access.unknown_action' } }));
+  await open(page, LIVE, at, 1280);
+  const c = checkCard(page);
+  await c.getByRole('button', { name: 'Check' }).click();
+  await expect(c.getByRole('alert'), 'THE CHECK READS AS THE PAGE NOT LOADED').toHaveText('This rule could not be checked (access.unknown_action). Try again; if it goes on, give support this code.');
+  await page.unroute('**/v1/settings/access/check**');
+  await page.route('**/v1/settings/access/check**', (r) => r.fulfill({ status: 403, json: { code: 'access.denied' } }));
+  await c.getByRole('button', { name: 'Check' }).click();
+  await expect(c.getByRole('alert')).not.toContainText('could not be checked');
+});
+
 test('an answer to an earlier question is dropped once the picks change', async ({ page }) => {
   await serve(page);
   let release: () => void = () => {};

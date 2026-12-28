@@ -48,6 +48,11 @@ export function ConnectionsPage({ v, keys, texts, t, locale, token, tenant, chan
 }) {
   const [pick, setPick] = useState<Record<string, string>>({});
   const [typed, setTyped] = useState<Record<string, string>>({});
+  // why the next change is made: sent with it as `reason` and kept in the activity log, then emptied, so it never goes
+  // with a later change it was not written for
+  const [note, setNote] = useState('');
+  const reason = note.trim();
+  const withReason = <T extends object>(b: T) => (reason ? { ...b, reason } : b);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState<{ at: string; text: string } | null>(null);
   const [local, setLocal] = useState<{ c: Record<string, Partial<Connection>>; k: Record<string, boolean> }>({ c: {}, k: {} }); // the fixtures build changes the shown rows only
@@ -56,7 +61,9 @@ export function ConnectionsPage({ v, keys, texts, t, locale, token, tenant, chan
   const gone = useRef(false); // remounted per agency (key={tenant}): an answer after this page is gone changes nothing
   useEffect(() => ((gone.current = false), () => void (gone.current = true)), []);
   const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' });
-  const send = async (at: string, go: () => Promise<unknown>, fixture: () => void) => {
+  // `says`: this change sends the reason (a connection's PUT, a key's PUT or DELETE). Only such a change empties it, and
+  // only if it is still the words it sent: a test or a cleared failure sends none, words typed meanwhile wait for the next
+  const send = async (at: string, go: () => Promise<unknown>, fixture: () => void, says = false) => {
     if (busy) return;
     setBusy(at);
     setError(null);
@@ -64,6 +71,7 @@ export function ConnectionsPage({ v, keys, texts, t, locale, token, tenant, chan
     try {
       if (FIXTURES) fixture();
       else if ((await go(), !gone.current)) changed();
+      if (says && !gone.current) setNote((n) => (n === note ? '' : n));
       return true;
     } catch (e) {
       if (!gone.current) setError({ at, text: said(why(e), t) });
@@ -73,7 +81,7 @@ export function ConnectionsPage({ v, keys, texts, t, locale, token, tenant, chan
     }
   };
   const put = (c: Connection, body: { provider: string; settings: Record<string, unknown>; off?: boolean }, after: Partial<Connection>) =>
-    send(c.kind, () => call('PUT', `/v1/settings/connections/${encodeURIComponent(c.kind)}`, token, tenant, body), () => setLocal((l) => ({ ...l, c: { ...l.c, [c.kind]: after } })));
+    send(c.kind, () => call('PUT', `/v1/settings/connections/${encodeURIComponent(c.kind)}`, token, tenant, withReason(body)), () => setLocal((l) => ({ ...l, c: { ...l.c, [c.kind]: after } })), true);
   const kindPath = (c: Connection, then: string) => `/v1/settings/connections/${encodeURIComponent(c.kind)}/${then}`;
   const test = (c: Connection) => send(`${c.kind}`, async () => {
     const r = (await call('POST', kindPath(c, 'test'), token, tenant, {})) as { failure: string | null };
@@ -99,6 +107,13 @@ export function ConnectionsPage({ v, keys, texts, t, locale, token, tenant, chan
     <Resourced v={v} t={t}>
       {(d) => (
         <div className="connections">
+          <section className="card" data-section="reason">
+            <label className="field">
+              {t('connections.reason')}
+              <input type="text" value={note} onChange={(e) => setNote(e.target.value)} />
+            </label>
+            <p className="muted">{t('connections.reason_note')}</p>
+          </section>
           <section className="card" data-section="connections">
             <h2>{t('connections.title')}</h2>
             <div className="table-box">
@@ -204,9 +219,9 @@ export function ConnectionsPage({ v, keys, texts, t, locale, token, tenant, chan
                         <button type="button" disabled={!typed[s.name] || !!busy} onClick={async () => {
                           const value = typed[s.name];
                           setTyped({ ...typed, [s.name]: '' }); // emptied at once: the key is never on the page after it is sent
-                          await send(at, () => call('PUT', `/v1/settings/secrets/${encodeURIComponent(s.name)}`, token, tenant, { value }), () => setLocal((l) => ({ ...l, k: { ...l.k, [s.name]: true } })));
+                          await send(at, () => call('PUT', `/v1/settings/secrets/${encodeURIComponent(s.name)}`, token, tenant, withReason({ value })), () => setLocal((l) => ({ ...l, k: { ...l.k, [s.name]: true } })), true);
                         }}>{t('connections.key_save')}</button>{' '}
-                        {set && <button type="button" disabled={!!busy} onClick={() => send(at, () => call('DELETE', `/v1/settings/secrets/${encodeURIComponent(s.name)}`, token, tenant), () => setLocal((l) => ({ ...l, k: { ...l.k, [s.name]: false } })))}>
+                        {set && <button type="button" disabled={!!busy} onClick={() => send(at, () => call('DELETE', `/v1/settings/secrets/${encodeURIComponent(s.name)}`, token, tenant, reason ? { reason } : undefined), () => setLocal((l) => ({ ...l, k: { ...l.k, [s.name]: false } })), true)}>
                           {t('connections.key_remove')}</button>}
                         {alert(at)}
                       </li>
