@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import type { FormReader, ClientManifest, DocAction, DocCall, DocNavItem, DocNode, ReasonCode, ScreenDoc, SizeClass, UpdateRequiredDoc } from '@s4/schema';
-import { Action, platformOf, variantFor, BLOCK_PROPS, DENY, TILE_SIZES, TILE_SPANS, type DocPersonal, type PersonalConfig, Navigation, Page, pluginBlockSchema, REF_FREE_KEYS, REF_KINDS, SCOPE_ROOTS, type RefKind, HOME_ROUTE, walkValue, type WalkHooks } from '@s4/schema';
+import { Action, platformOf, variantFor, BLOCK_PROPS, DENY, TILE_SIZES, TILE_SPANS, type DocPersonal, type PersonalConfig, Navigation, Page, pluginBlockSchema, REF_FREE_KEYS, REF_KINDS, REPEAT_ITEM, SCOPE_ROOTS, type RefKind, HOME_ROUTE, walkValue, type WalkHooks } from '@s4/schema';
 import { z } from 'zod';
 import { cascade, celBool, celRoots, COMPILE_TIME_ROOTS, decide, interpolate, overlayStrings, principalFor, type Principal } from '@s4/runtime';
 import { expandPage } from './overlay.ts';
@@ -271,6 +271,8 @@ export class Compiler {
   }
   /** The form whose props are being walked: its record is the row a `row.<field>` binding reads. */
   private formProps: any = null;
+  /** The query whose rows the repeat being compiled renders (one the reader may run, or it is not compiled): an `item.<field>` binding reads one of them. */
+  private itemQuery: string | null = null;
   /**
    * A form value (`values`, G26) is a read: `params.<name>` reads the route, so the page must declare the parameter;
    * `row.<field>` reads the form's record, so the principal must be allowed its query and the query must return the
@@ -287,6 +289,7 @@ export class Compiler {
       const q = this.formProps?.record?.query;
       return typeof q === 'string' && this.canQuery(q) && (this.b.files.tenant.queries?.[q]?.fields ?? []).includes(name);
     }
+    if (root === REPEAT_ITEM) return this.itemQuery !== null && (this.b.files.tenant.queries?.[this.itemQuery]?.fields ?? []).includes(name);
     return this.recordFieldOk(root, name);
   }
   /** Whether `<data>.<field>` reads a field of the page's record: `data` a page data entry (not a scope root) whose
@@ -560,7 +563,10 @@ export class Compiler {
       case 'repeat': {
         const src = this.page?.data?.[n.source];
         if (!src || !this.canQuery(src.query)) return this.prune(n.id, 'access');
+        const outer = this.itemQuery;
+        this.itemQuery = src.query;
         const template = this.node(n.template);
+        this.itemQuery = outer;
         if (!template) return this.prune(n.id, 'empty');
         return withSpan({ type: 'repeat', id: n.id, source: n.source, max: n.max ?? 12, template });
       }

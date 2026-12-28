@@ -3,7 +3,7 @@
 // from the screen document. Used when the tenant's data door is the records API.
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DocAction, DocNode } from '@s4/schema';
-import { actionOffered, tableFilterControl, activeFilters, breaksAnywhere, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, celBool, detailSubtitle, columnFor, columnValue, createPreview, DEFAULT_SPANS, formFieldMeta, tenantDetail, changedOwn, savedOver, tenantForm, formWrite, sentBody, describedIds, fieldHelp, drawnValues, shownFields, undrawn, shutFields, savedAsIs, unanswered, writeFields, type FieldState, hiddenFields, sentFields, requiredIf, formKey, formValues, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, countText, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
+import { actionOffered, tableFilterControl, activeFilters, breaksAnywhere, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, celBool, detailSubtitle, columnFor, columnValue, createPreview, DEFAULT_SPANS, formFieldMeta, tenantDetail, changedOwn, savedOver, tenantForm, formWrite, sentBody, describedIds, fieldHelp, drawnValues, shownFields, undrawn, shutFields, savedAsIs, unanswered, writeFields, type FieldState, hiddenFields, sentFields, requiredIf, formKey, formValues, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, countText, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig, displayOf, createLocked, domId, repeatItem, savedText, type OnceWrite } from '@s4/runtime';
 import { cardColumns, tenantTable } from '@s4/runtime';
 import { captionText } from '@s4/runtime';
 import { NumberedPager } from './pager.tsx';
@@ -1116,8 +1116,10 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
     body: () => bodyOf(latest.current.values),
     retry: () => api(ctx).sendKept?.(),
     waiting: (on) => (setWaiting(on), setSaved(on)),
-    refused: (a) => (setOutcome(a), setState('refused')),
-    sent: (a, unchanged) => {
+    refused: (a) => (standsAt('ready'), setOutcome(a), setState('refused')),
+    sent: (a, same) => {
+      standsAt('made');
+      const unchanged = same || createLocked(scope.current, p.mode, stands.current); // nothing is edited in a locked form
       ctx.refresh?.();
       // nothing edited since: saved, as online (its next page, else the form says it is saved); else what was edited
       // since is still to save
@@ -1134,6 +1136,13 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
   };
   /** The write went through and nothing changed since (a preview's `ok` saves nothing). */
   const [saved, setSaved] = useState(false);
+  /** Where a create stands (`createLocked`): the ref answers a second press before the page is drawn again. */
+  const [once, setOnce] = useState<OnceWrite>('ready');
+  const stands = useRef<OnceWrite>('ready');
+  const standsAt = (w: OnceWrite) => {
+    stands.current = w;
+    setOnce(w);
+  };
   // The latest values and changed fields, kept in step with every edit as it happens. Handlers and effects read
   // these, never a render's copy: on a loaded host an edit can land between a render and its effects (the record
   // arriving, a Save click), and a render's copy would then miss it (finding: input lost under load).
@@ -1177,7 +1186,11 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
   // Policy reachable at all (compile time) and, when editing, this record's own flag from the API (state, rows).
   // G89: a self-edit form (marked by the compiler) is enabled on the row's own flags and sends only the fields they open.
   const write = p.command && ctx.api.decide('command', p.command) ? formWrite(p, src) : null;
-  const enabled = write !== null;
+  // One form of a repeat (ADR 033): named after its row, and saying whether its own write went through. A create that
+  // did is over (`createLocked`): sending it again would make a second record.
+  const item = repeatItem(ctx.scope);
+  const locked = createLocked(ctx.scope, p.mode, once);
+  const enabled = write !== null && !locked;
   const extra = Object.keys(given).filter((k) => !all.includes(k));
   const fixed = yesNo(Object.fromEntries(extra.map((k) => [k, given[k]])), extra);
   // ADR 033: which fields show, are required or read-only for the values at hand; a hidden or a locked one is not sent.
@@ -1234,8 +1247,9 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
   // Changes made before the record, its flags or the metadata arrived are previewed once they have.
   useEffect(() => {
     if (enabled && meta && latest.current.touched.size > 0) preview.schedule(bodyOf(latest.current.values));
-  }, [enabled, served, loadedFor, rules.known]);
+  }, [write !== null, served, loadedFor, rules.known]); // not when a refused create opens again: its reason stays
   const change = (n: string, v: any, label?: string, filled?: Record<string, unknown>, auto?: boolean) => {
+    if (createLocked(scope.current, p.mode, stands.current)) return;
     const cur = latest.current;
     // With what the choice fills, and without the choices that depended on it (ADR 035).
     Object.assign(cur, edited(meta, cur, all, n, v, label, filled, auto));
@@ -1267,6 +1281,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
   const [underway, setSending] = useState(0); // saves on their way: the ring ends with the last
   const sending = underway > 0;
   const submit = async () => {
+    if (createLocked(scope.current, p.mode, stands.current)) return;
     preview.supersede(); // the write answers now; a preview still in flight is dropped
     setSubmitted(true);
     if (missing(latest.current.values, latest.current.labels).length) return setState('refused');
@@ -1276,10 +1291,18 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
     if (sameAsKept(keptForm, bodyOf(sent))) return;
     setState('pending');
     setSending((n) => n + 1);
-    const r = await send(bodyOf(sent), keptOptions(keptForm)).finally(() => gone.current || setSending((n) => n - 1));
+    standsAt('sending');
+    const r = await send(bodyOf(sent), keptOptions(keptForm))
+      .catch((e: unknown) => {
+        standsAt('ready'); // no answer: whoever typed it may try again
+        throw e;
+      })
+      .finally(() => gone.current || setSending((n) => n - 1));
     if (gone.current) return;
-    const editedSince = JSON.stringify(bodyOf(latest.current.values)) !== JSON.stringify(bodyOf(sent));
+    const editedSince = !createLocked(scope.current, p.mode, stands.current) && JSON.stringify(bodyOf(latest.current.values)) !== JSON.stringify(bodyOf(sent));
+    // kept on this phone: a create of a repeat stays as it was sent until its answer (`keptForm`)
     if (keptSave(api(ctx), r, bodyOf(sent), editedSince, keptForm)) return setState('idle');
+    standsAt(r.ok ? 'made' : 'ready');
     if (!editedSince) {
       setOutcome(r);
       setState(r.ok ? 'ok' : 'refused');
@@ -1299,10 +1322,13 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
     // The later edit is previewed again with that version: an answer about the old one (a conflict) is replaced.
     if (editedSince && enabled && meta) preview.schedule(bodyOf(cur.values));
   };
-  const title = p.title ?? '';
+  const title = item && p.item_title ? String(item[p.item_title] ?? '') : (p.title ?? '');
+  const status = waiting ? null : savedText(item !== null, saved, touched.size > 0, submitted); // while it waits on this phone, the form says that instead
+  const uid = domId(node.id, ctx.scope);
   // G37: an edit form whose record is refused or failed says so. No loading state: the form is usable while its record
-  // is on its way and keeps the edits made meanwhile (form-race.spec.ts)
-  if (p.record && rec.res.error) return <div className="block form" data-node={node.id}><ErrorState ctx={ctx} error={rec.res.error} meta={meta} /></div>;
+  // is on its way and keeps the edits made meanwhile (form-race.spec.ts). A form of a repeat that was read once stays:
+  // its save may have put the record out of the reader's sight, and it still says that it is saved.
+  if (p.record && rec.res.error && !(item && loadedFor)) return <div className="block form" data-node={node.id}><ErrorState ctx={ctx} error={rec.res.error} meta={meta} /></div>;
   return (
     <form className="block form" aria-label={title || node.id} data-node={node.id} data-preview={state} noValidate onSubmit={(e) => (e.preventDefault(), submit())}>
       {title && <h2>{title}</h2>}
@@ -1325,7 +1351,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
               const n = fieldOf(f);
               const rule = rules.states[n];
               if (rule?.visible === false) return null;
-              const id = `${node.id}-${n}`;
+              const id = `${uid}-${n}`;
               const base = fm(n);
               const asked = otherAsked(meta, shown, drawn, labels, n);
               if (asked === false) return null;
@@ -1340,7 +1366,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
                     {m?.required ? ' *' : ''}
                   </label>
                   {/* read-only by a form rule: every control inside is disabled, its value stays readable */}
-                  <fieldset className="ff-control" role="presentation" disabled={rule?.read_only}>
+                  <fieldset className="ff-control" role="presentation" disabled={rule?.read_only || locked}>
                     {typeof f === 'object' && f.picker ? (
                       <RefPicker
                         m={m}
@@ -1389,6 +1415,11 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
           {p.submit_label ?? ctx.s('form.submit')}
         </button>
       </div>
+      {item && (
+        <span role="status" className="form-saved" data-saved={status === 'form.saved' || undefined}>
+          {status ? ctx.s(status) : ''}
+        </span>
+      )}
     </form>
   );
 };

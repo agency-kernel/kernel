@@ -57,6 +57,9 @@ export const FormProps = z
     entity: z.string(),
     mode: z.enum(['create', 'edit', 'filter']),
     title: Label.optional(),
+    /** Inside a repeat (one form per row, each saved by its own write): the row's field that names the form, in place
+     *  of `title`. Required there and refused elsewhere. */
+    item_title: z.string().regex(/^[a-z][a-z0-9_]*$/).optional(),
     command: CommandRef.optional(),
     args: Args.optional(),
     targets: z.array(NodeId).optional(),
@@ -91,7 +94,7 @@ export const FormProps = z
      *  declares), `row.<field>` (a field of the form's record) or a quoted literal, as the renderer reads it. A field
      *  the form lays out starts with its value and stays editable; any other is fixed and sent with every preview and
      *  write. Every key is a field the form's command writes, every value a binding the walk decides: one the
-     *  principal may not read denies the form (checked by the validator and the compiler). A multi-select field (a list
+     *  principal may not read denies the form. Inside a repeat, `item.<field>` is a field of the row (checked by the validator and the compiler). A multi-select field (a list
      *  of options) may take a list of its options instead (G-PCA-1: `modes: [in_person]`), fixed or as its start. */
     values: essential(map(z.union([BindingRef, z.array(z.string().max(100)).max(50)])).optional()),
   })

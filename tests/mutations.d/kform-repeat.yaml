@@ -1,0 +1,344 @@
+# One form per related record (ADR 033 decision 23): lane K-FORM.
+format: mutations/1
+mutations:
+  - id: kform-repeat-keeps-input
+    rule: ADR-033-23
+    file: spikes/s4-ui/runtime/src/repeat.ts
+    search: "  const known = held.rows[node.source];"
+    replace: "  const known = now?.rows;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-repeat.test.ts
+    fails_with: "FORM REPEAT READING"
+
+  - id: kform-repeat-by-record
+    rule: ADR-033-23
+    file: spikes/s4-ui/web/src/registry.tsx
+    search: "map(({ key, row }) => <div key={key}>"
+    replace: "map(({ key, row }) => <div key={`${key}-${row.version}`}>"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-repeat -g \"web: each form\""
+    fails_with: "FORM REPEAT KEPT web"
+
+  - id: kform-repeat-by-record-native
+    rule: ADR-033-23
+    file: spikes/s4-ui/native/src/registry.tsx
+    search: "map(({ key, row }) => <View key={key}>"
+    replace: "map(({ key, row }) => <View key={`${key}-${row.version}`}>"
+    dir: spikes/s4-ui
+    run: "npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-repeat -g \"native: each form\""
+    fails_with: "FORM REPEAT KEPT native"
+
+  - id: kform-repeat-once
+    rule: ADR-033-23
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "    if (createLocked(scope.current, p.mode, stands.current)) return;\n    preview.supersede();"
+    replace: "    preview.supersede();"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-repeat -g \"web: a record made\""
+    fails_with: "FORM REPEAT web: a second press"
+
+  - id: kform-repeat-once-native
+    rule: ADR-033-23
+    file: spikes/s4-ui/native/src/blocks/records/form.tsx
+    search: "const enabled = write !== null && !locked;"
+    replace: "const enabled = write !== null;"
+    dir: spikes/s4-ui
+    run: "npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-repeat -g \"native: a record made\""
+    fails_with: "FORM REPEAT ONCE native"
+
+  - id: kform-repeat-status
+    rule: ADR-033-23
+    file: spikes/s4-ui/runtime/src/repeat.ts
+    search: "return touched || submitted ? 'form.not_saved' : null;"
+    replace: "return null;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-repeat.test.ts
+    fails_with: "FORM REPEAT STATUS"
+
+  - id: kform-repeat-key
+    rule: ADR-033-23
+    file: spikes/s4-ui/runtime/src/preview.ts
+    search: "item?.id == null ? page :"
+    replace: "item !== undefined ? page :"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-repeat.test.ts
+    fails_with: "FORM REPEAT KEY"
+
+  - id: kform-repeat-leaves
+    rule: ADR-033-23
+    file: spikes/s4-ui/compiler/src/form-repeat.ts
+    search: "if (props.on_success) out"
+    replace: "if (false) out"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-repeat.test.ts
+    fails_with: "FORM REPEAT LEAVES"
+
+  - id: kform-repeat-name
+    rule: ADR-033-23
+    file: spikes/s4-ui/compiler/src/form-repeat.ts
+    search: "if (!props.item_title) out"
+    replace: "if (false) out"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-repeat.test.ts
+    fails_with: "FORM REPEAT NAME"
+
+  - id: kform-repeat-unknown
+    rule: ADR-033-23
+    file: spikes/s4-ui/compiler/src/form-repeat.ts
+    search: "if (f && !known.includes(f)) out"
+    replace: "if (false) out"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-repeat.test.ts
+    fails_with: "FORM REPEAT UNKNOWN"
+
+  - id: kform-repeat-deny
+    rule: ADR-033-23
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "?.[this.itemQuery]?.fields ?? []).includes(name)"
+    replace: "?.[this.itemQuery]?.fields ?? []).length > 0"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-repeat.test.ts
+    fails_with: "FORM REPEAT DENY"
+
+  - id: kform-repeat-loading
+    rule: ADR-033-23
+    file: spikes/s4-ui/runtime/src/repeat.ts
+    search: " && !loading) held"
+    replace: " ) held"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-repeat.test.ts
+    fails_with: "FORM REPEAT LOADING"
+
+  - id: kform-repeat-failed-read
+    rule: ADR-033-23
+    file: spikes/s4-ui/runtime/src/repeat.ts
+    search: "now && !now.error &&"
+    replace: "now &&"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-repeat.test.ts
+    fails_with: "FORM REPEAT FAILED READ"
+
+  - id: kform-repeat-stays
+    rule: ADR-033-23
+    file: spikes/s4-ui/runtime/src/repeat.ts
+    search: "if (known && holdsForm(node.template))"
+    replace: "if (known && !known)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-repeat.test.ts
+    fails_with: "FORM REPEAT STAYS"
+
+  - id: kform-repeat-cards
+    rule: ADR-033-23
+    file: spikes/s4-ui/runtime/src/repeat.ts
+    search: "if (known && holdsForm(node.template))"
+    replace: "if (known)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-repeat.test.ts
+    fails_with: "FORM REPEAT CARDS"
+
+  - id: kform-repeat-visit
+    rule: ADR-033-23
+    file: spikes/s4-ui/runtime/src/repeat.ts
+    search: "if (held.visit !== visit)"
+    replace: "if (!held.visit)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-repeat.test.ts
+    fails_with: "FORM REPEAT VISIT"
+
+  - id: kform-repeat-sending
+    rule: ADR-033-23
+    file: spikes/s4-ui/runtime/src/repeat.ts
+    search: "write !== 'ready';"
+    replace: "write === 'made';"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-repeat.test.ts
+    fails_with: "FORM REPEAT ONCE"
+
+  - id: kform-repeat-lock
+    rule: ADR-033-23
+    file: spikes/s4-ui/runtime/src/repeat.ts
+    search: " && mode === 'create' && write"
+    replace: " && write"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-repeat.test.ts
+    fails_with: "FORM REPEAT LOCK"
+
+  - id: kform-repeat-target
+    rule: ADR-033-23
+    file: spikes/s4-ui/runtime/src/preview.ts
+    search: "evalArgs(p.args, page), values"
+    replace: "evalArgs(p.args, typed), values"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-repeat.test.ts
+    fails_with: "FORM REPEAT TARGET"
+
+  - id: kform-repeat-fixed
+    rule: ADR-033-23
+    file: spikes/s4-ui/runtime/src/preview.ts
+    search: "laid.has(k) ? typed : page)[k]"
+    replace: "typed)[k]"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-repeat.test.ts
+    fails_with: "FORM REPEAT FIXED"
+
+  - id: kform-repeat-args
+    rule: ADR-033-23
+    file: spikes/s4-ui/compiler/src/form-repeat.ts
+    search: "[props.values, props.record?.args, props.args]"
+    replace: "[props.values, props.record?.args]"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-repeat.test.ts
+    fails_with: "FORM REPEAT ARGS"
+
+  - id: kform-repeat-no-id
+    rule: ADR-033-23
+    file: spikes/s4-ui/compiler/src/form-repeat.ts
+    search: "new Set(['id', props.item_title,"
+    replace: "new Set([props.item_title,"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-repeat.test.ts
+    fails_with: "FORM REPEAT NO ID"
+
+  - id: kform-repeat-after
+    rule: ADR-033-23
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "        this.itemQuery = outer;\n"
+    replace: "\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-repeat.test.ts
+    fails_with: "FORM REPEAT AFTER"
+
+  - id: kform-repeat-grid
+    rule: ADR-033-23
+    file: spikes/s4-ui/web/src/registry.tsx
+    search: "<div key={`${c.id}-${key}`}"
+    replace: "<div key={`${key}-${ctx.pageLoading}`}"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-repeat -g \"web: a list that\""
+    fails_with: "FORM REPEAT GRID web"
+
+  - id: kform-repeat-grid-native
+    rule: ADR-033-23
+    file: spikes/s4-ui/native/src/registry.tsx
+    search: "<View key={`${c.id}-${key}`}"
+    replace: "<View key={`${key}-${ctx.pageLoading}`}"
+    dir: spikes/s4-ui
+    run: "npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-repeat -g \"native: a list that\""
+    fails_with: "FORM REPEAT GRID native"
+
+  - id: kform-repeat-typed-after
+    rule: ADR-033-23
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "disabled={rule?.read_only || locked}"
+    replace: "disabled={rule?.read_only}"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-repeat -g \"web: a record made\""
+    fails_with: "FORM REPEAT TYPED web"
+
+  - id: kform-repeat-gone
+    rule: ADR-033-23
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: " && !(item && loadedFor)"
+    replace: " && true"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-repeat -g \"web: a list that\""
+    fails_with: "FORM REPEAT GONE web"
+
+  - id: kform-repeat-gone-native
+    rule: ADR-033-23
+    file: spikes/s4-ui/native/src/blocks/records/form.tsx
+    search: " && !(repeatItem(ctx.scope) && loadedFor)"
+    replace: " && true"
+    dir: spikes/s4-ui
+    run: "npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-repeat -g \"native: a list that\""
+    fails_with: "FORM REPEAT GONE native"
+
+  - id: kform-repeat-kept-open
+    rule: ADR-033-23
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "if (keptSave(api(ctx), r, bodyOf(sent), editedSince, keptForm)) return setState('idle');"
+    replace: "if (keptSave(api(ctx), r, bodyOf(sent), editedSince, keptForm)) return standsAt('ready'), setState('idle');"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-repeat -g \"web: a create kept\""
+    fails_with: "FORM REPEAT KEPT OPEN web"
+
+  - id: kform-repeat-kept-made
+    rule: ADR-033-23
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "      standsAt('made');\n"
+    replace: "      standsAt('ready');\n"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-repeat -g \"web: a create kept\""
+    fails_with: "FORM REPEAT KEPT MADE web"
+
+  - id: kform-repeat-kept-refused
+    rule: ADR-033-23
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "refused: (a) => (standsAt('ready'), "
+    replace: "refused: (a) => ("
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-repeat -g \"web: a create kept\""
+    fails_with: "FORM REPEAT KEPT REFUSED web"
+
+  - id: kform-repeat-kept-said
+    rule: ADR-033-23
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "const status = waiting ? null : "
+    replace: "const status = "
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-repeat -g \"web: a create kept\""
+    fails_with: "FORM REPEAT KEPT SAID web"
+
+  - id: kform-repeat-reason
+    rule: ADR-033-23
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "[write !== null, served, loadedFor, rules.known]"
+    replace: "[enabled, served, loadedFor, rules.known]"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-repeat -g \"web: a create kept\""
+    fails_with: "FORM REPEAT REASON web"
+
+  - id: kform-repeat-kept-open-native
+    rule: ADR-033-23
+    file: spikes/s4-ui/native/src/blocks/records/form.tsx
+    search: "if (keptSave(ctx.api as RecordsApi, r, bodyOf(sent), editedSince, keptForm)) return setState('idle');"
+    replace: "if (keptSave(ctx.api as RecordsApi, r, bodyOf(sent), editedSince, keptForm)) return standsAt('ready'), setState('idle');"
+    dir: spikes/s4-ui
+    run: "npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-repeat -g \"native: a create kept\""
+    fails_with: "FORM REPEAT KEPT OPEN native"
+
+  - id: kform-repeat-kept-made-native
+    rule: ADR-033-23
+    file: spikes/s4-ui/native/src/blocks/records/form.tsx
+    search: "      standsAt('made');\n"
+    replace: "      standsAt('ready');\n"
+    dir: spikes/s4-ui
+    run: "npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-repeat -g \"native: a create kept\""
+    fails_with: "FORM REPEAT KEPT MADE native"
+
+  - id: kform-repeat-kept-refused-native
+    rule: ADR-033-23
+    file: spikes/s4-ui/native/src/blocks/records/form.tsx
+    search: "refused: (a) => (standsAt('ready'), "
+    replace: "refused: (a) => ("
+    dir: spikes/s4-ui
+    run: "npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-repeat -g \"native: a create kept\""
+    fails_with: "FORM REPEAT KEPT REFUSED native"
+
+  - id: kform-repeat-kept-said-native
+    rule: ADR-033-23
+    file: spikes/s4-ui/native/src/blocks/records/form.tsx
+    search: "const status = waiting ? null : "
+    replace: "const status = "
+    dir: spikes/s4-ui
+    run: "npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-repeat -g \"native: a create kept\""
+    fails_with: "FORM REPEAT KEPT SAID native"
+
+  - id: kform-repeat-reason-native
+    rule: ADR-033-23
+    file: spikes/s4-ui/native/src/blocks/records/form.tsx
+    search: "[write !== null, served, loadedFor, rules.known]"
+    replace: "[enabled, served, loadedFor, rules.known]"
+    dir: spikes/s4-ui
+    run: "npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-repeat -g \"native: a create kept\""
+    fails_with: "FORM REPEAT REASON native"

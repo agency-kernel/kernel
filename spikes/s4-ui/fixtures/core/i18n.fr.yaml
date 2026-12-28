@@ -22,6 +22,8 @@ form.submit: Enregistrer
 form.offline_waiting: "Gardé sur ce téléphone : envoyé dès le retour du réseau. Vous pouvez quitter cette page."
 form.yes_no.unset: "Non renseigné"
 form.yes_no.clear: "Effacer"
+form.saved: Enregistré
+form.not_saved: Pas enregistré
 form.filters: Appliquer les filtres
 table.empty: Rien pour l'instant
 table.actions: Actions

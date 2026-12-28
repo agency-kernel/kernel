@@ -7,7 +7,7 @@ import { Icon } from './theme/Icon.tsx';
 import { familyFor, Text, TextInput, type Theme, ThemeCtx } from './text.tsx';
 import type { DocAction, DocNode } from '@s4/schema';
 import { blankValue, bothTimes, reportCrash, sectionCount, activePreset, cardBadgeFormat, celBool, columnValue, fieldLabel, fieldOf, formatOf, formatValue, getPath, interpolate, LAYOUT, minutesInput, minutesOf, minutesText, pillTone, presetState, toneOf, toneValue, type FormatOptions, type Row } from '@s4/runtime';
-import { bindingResult, drawerWording, toHash, useBinding, useHoldPopups, WordedBy, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
+import { bindingResult, drawerWording, toHash, useBinding, useHoldPopups, WordedBy, type NodeProps, type Registry, type RenderCtx, useRepeatRows } from '@s4/runtime/host';
 import { Overlay } from './overlay';
 import { NativeFilterPanel } from '../../web/src/blocks/filter-panel/native.tsx';
 import { NativeTimeframe } from '../../web/src/blocks/timeframe/native.tsx';
@@ -163,14 +163,15 @@ const Grid = ({ node, ctx }: NodeProps) => (node.personal ? <NativePersonalGrid 
 
 function PlainGrid({ node, ctx }: NodeProps) {
   const [w, setW] = useState(0);
+  const rowsOf = useRepeatRows(ctx);
   const g = LAYOUT.gap;
   const cellW = (span: number) => (w ? ((w - 11 * g) / 12) * span + (span - 1) * g : `${(span / 12) * 100}%`);
   const cells: ReactNode[] = [];
   for (const c of node.children) {
     if (c.type === 'repeat') {
-      (ctx.data[c.source]?.rows ?? []).slice(0, c.max).forEach((row: Row, i: number) =>
+      rowsOf(c).forEach(({ key, row }) =>
         cells.push(
-          <View key={`${c.id}-${i}`} style={{ width: cellW(c.span ?? 12) as any, minWidth: 0 }}>
+          <View key={`${c.id}-${key}`} style={{ width: cellW(c.span ?? 12) as any, minWidth: 0 }}>
             {ctx.render(c.template, { [REPEAT_ITEM]: row })}
           </View>,
         ),
@@ -407,7 +408,10 @@ function Region({ node, ctx }: NodeProps) {
     </View>
   );
 }
-const Repeat = ({ node, ctx }: NodeProps) => <View style={{ gap: LAYOUT.gap }}>{(ctx.data[node.source]?.rows ?? []).slice(0, node.max).map((row: Row, i: number) => <View key={i}>{ctx.render(node.template, { [REPEAT_ITEM]: row })}</View>)}</View>;
+const Repeat = ({ node, ctx }: NodeProps) => {
+  const rowsOf = useRepeatRows(ctx);
+  return <View style={{ gap: LAYOUT.gap }}>{rowsOf(node).map(({ key, row }) => <View key={key}>{ctx.render(node.template, { [REPEAT_ITEM]: row })}</View>)}</View>;
+};
 
 // ---------------- formats (runtime/src/registry/formats.ts): the text from the registry, a tone colour for pills
 /** The options a document gives every format: the tenant's declared currency, a column's value -> tone map. */

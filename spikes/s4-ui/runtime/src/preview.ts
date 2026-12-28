@@ -2,10 +2,11 @@
 // user typed, the kernel runs the write's unit of work with every check and rolls it back, and the form shows the
 // refusal at the field it names. No field rule is evaluated here: the reason code, its params and the labels all
 // come from the server, so the screen can never disagree with the write. Generic for every records form.
-import type { ReasonCode } from '@s4/schema';
-import type { FieldForm, FieldState } from './form-rules.ts';
+import { type ReasonCode, REPEAT_ITEM } from '@s4/schema';
+import { type FieldForm, type FieldState } from './form-rules.ts';
 import type { EntityMeta, FieldMeta } from './records.ts';
 import { celBool, evalArgs, fieldOf } from './core.ts';
+import { repeatItem } from './repeat.ts';
 
 /** Wait after the last change before previewing (a UI timing, not a rule: the server decides validity). */
 export const PREVIEW_DEBOUNCE_MS = 350;
@@ -172,8 +173,14 @@ export function createPreview<B>(opts: { run: (body: B) => Promise<WriteOutcome>
 /** What one form state belongs to: the record it edits, the target its command writes to (a create form has no
  *  record, only args), the values it is given (`values`: its parent, from the route or the row), the command, entity
  *  and mode. A form rendered for anything else starts afresh. */
-export function formKey(p: Record<string, any>, scope: Record<string, unknown>): string {
-  return JSON.stringify([evalArgs(p.record?.args, scope), evalArgs(p.args, scope), formValues(p.values, scope), p.entity ?? null, p.command ?? null, p.mode ?? null]);
+export function formKey(p: Record<string, any>, page: Record<string, unknown>): string {
+  // Inside a repeat a field the form lays out may change with its own save, which does not start it afresh: there the
+  // row counts by its id. What the form writes to and the fixed values it sends count whole: another one is another form.
+  const item = repeatItem(page);
+  const typed = item?.id == null ? page : { ...page, [REPEAT_ITEM]: { id: item.id } };
+  const laid = new Set((p.layout ?? []).flatMap((g: any) => (g.fields ?? []).map(fieldOf)));
+  const values = Object.entries<string | string[]>(p.values ?? {}).map(([k, v]) => [k, formValues({ [k]: v }, laid.has(k) ? typed : page)[k]]);
+  return JSON.stringify([evalArgs(p.record?.args, page), evalArgs(p.args, page), values, p.entity ?? null, p.command ?? null, p.mode ?? null]);
 }
 
 /** A records form's `values` (G26) read in `scope`: a binding gives its value, a list of options (G-PCA-1, a

@@ -3,10 +3,11 @@
 import type { z } from 'zod';
 import { HOME_ROUTE, ONE_LOAD_BLOCKS, PERSONAL_TILES_MAX } from '@s4/schema';
 import { CONTEXT_KEYS, CONTEXT_ROOT } from '@s4/schema';
-import { Action, BOOKING_FIELDS, hostKey, FILTER_PANEL_OP, HISTORY_FIELDS, ONBOARDING_FIELDS, INT_WIDGETS, REF_FREE_KEYS, Navigation, Page, Search, Bell, UserMenu, pluginBlockSchema, Screens, SCOPE_ROOTS, SIZE_CLASSES, PackTheme, Tenant, ThemeOverlay, unwrap, walkValue, type ReasonCode } from '@s4/schema';
+import { Action, BOOKING_FIELDS, hostKey, FILTER_PANEL_OP, HISTORY_FIELDS, ONBOARDING_FIELDS, INT_WIDGETS, REF_FREE_KEYS, Navigation, Page, Search, Bell, UserMenu, pluginBlockSchema, Screens, SCOPE_ROOTS, SIZE_CLASSES, PackTheme, Tenant, ThemeOverlay, unwrap, walkValue, type ReasonCode, REPEAT_ITEM } from '@s4/schema';
 import { cascade, celCheck, celRoots, COMPILE_TIME_ROOTS, DIRECTORY_FIELDS, DIRECTORY_LINK_FIELDS, directoryArg, fieldOf, tableFilterControl } from '@s4/runtime';
 import { blockSchema, compileScreen, Compiler, countBlocks, docSize, type Bundle } from './compile.ts';
 import { walk } from './overlay.ts';
+import { repeatProblems } from './form-repeat.ts';
 import { targetProblems } from './form-targets.ts';
 import { validateTheme } from './tokens.ts';
 
@@ -357,6 +358,7 @@ export function validateBundle(b: Bundle): ReasonCode[] {
     if (figures > LIMITS.figures) out.push({ code: 'ui.limit.figures', params: { page: pid, count: String(figures), max: String(LIMITS.figures) } });
     if (queryRefs > LIMITS.queries) out.push({ code: 'ui.limit.queries', params: { page: pid, count: String(queryRefs), max: String(LIMITS.queries) } });
     if (lazyRefs > LIMITS.lazy_queries) out.push({ code: 'ui.limit.lazy_queries', params: { page: pid, count: String(lazyRefs), max: String(LIMITS.lazy_queries) } });
+    out.push(...repeatProblems(page, queries));
     const blocksById = new Map<string, any>();
     walk(page.layout, (n) => {
       if (n.type === 'block') blocksById.set(n.id, n);
@@ -793,7 +795,7 @@ export function validateBundle(b: Bundle): ReasonCode[] {
               else if (queries[rq] && !(queries[rq].fields ?? []).includes(name)) out.push({ code: 'ui.ref.unknown_field', params: { node: where, field: `row.${name}` } });
             }
             // `<data>.<field>`: a field of the page's record
-            if (name !== undefined && root !== 'params' && root !== 'row') out.push(...recordField(where, root, name));
+            if (name !== undefined && root !== 'params' && root !== 'row' && root !== REPEAT_ITEM) out.push(...recordField(where, root, name));
           }
           // Records forms follow the blueprint contract: a create sets only `create.fields`, an edit only
           // `update.fields`, a command form only the command's fields and inputs; every reference field is chosen

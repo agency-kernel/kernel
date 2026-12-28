@@ -133,6 +133,16 @@ So a hidden answer stays stored, a condition is written twice and drifts, and an
     reader sends no value for a field laid out for others only, a prefilled one included. The server never reads
     `applies_when` and hiding a field this way protects nothing; for a tenant on the records API, the UI validator
     refuses a form in which a role that may send it lacks a field it needs. What depends on the record stays a rule.
+23. **A repeated group is one form per related record.** The page's `repeat` draws the form once per row of a list;
+    `item.<field>` reads the row and `item_title` names the form. Each form is saved by its own existing write, with
+    that write's access, rules and version check: a refused one stays open with its reason and the others stay saved.
+    There is no write of several records at once. Each form says whether it is saved; a save never leaves the page nor
+    drops what is typed in the others. A form that was drawn stays in its place until the page or its parameters
+    change, whatever the list answers later (another order, fewer rows, an error); one whose row now names another
+    record to write to starts afresh. A form that makes a record per row makes one: it is locked while its write is on
+    its way, kept on the phone until the network is back included, and once it went through. A refused one opens again
+    with its reason, which stays until something is changed. Drawn anew (the page or a tab opened again), it offers its row again, so the
+    list leaves out the rows already dealt with, or offering them again is meant.
 
 ### What it replaces
 
@@ -170,8 +180,8 @@ read only through the fields it filled, never called from a rule. The server cle
 - A contract change: the blueprint key, three reasons and `form` in `/v1/meta`. A pack without `form_rules` behaves
   as before.
 - A client that sends a hidden field with `clear` gets no error; the answer (and the preview) shows the stored value.
-- Not here: start values copied from another record (k-form-prefill-lock), repeated groups, whole-form variants, and
-  onboarding steps skipped when all their fields are hidden (a change of ADR 032's module).
+- Not here: start values copied from another record (k-form-prefill-lock), and onboarding steps skipped when all their
+  fields are hidden (a change of ADR 032's module).
 
 ## Rules an agency writes (added 26 Dec 2026, k-tenant-conditions)
 
