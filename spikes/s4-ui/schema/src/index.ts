@@ -7,6 +7,7 @@ export * from './actions.ts';
 export * from './targets.ts';
 export * from './blocks/index.ts';
 export * from './page.ts';
+export * from './personal.ts';
 export * from './nav.ts';
 export * from './theme.ts';
 export * from './tenant.ts';

@@ -1,0 +1,394 @@
+# kresp/k-dashboard-personal: a dashboard each person arranges. The document holds the tiles the reader sees and the
+# standard of their role cut to them; the compiler refuses unknown tiles and roles, a left-out tile that may not be hidden,
+# a tile twice, too many tiles; a kept layout orders, sizes and hides only those tiles; the web and native views draw only
+# the shown tiles, keep the layout with the person, put it back to the standard, say when it was not kept, keep the
+# focus, name their controls, ship their texts and stay inside a narrow tile.
+format: mutations/1
+mutations:
+  # the standard keeps a tile the reader may not see
+  - id: kresp-dash-standard-cut
+    rule: kresp-k-dashboard-personal-1
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: 'const standard = role ? p.standard![role].filter((t) => has.has(t.id)) : null;'
+    replace: 'const standard = role ? p.standard![role] : null;'
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/dashboard-personal.test.ts'
+    fails_with: 'A DENIED TILE IS CUT FROM THE STANDARD'
+  # the hideable list keeps tiles the reader may not see
+  - id: kresp-dash-hideable-cut
+    rule: kresp-k-dashboard-personal-1
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: 'return { hideable: (p.hideable ?? []).filter((id) => has.has(id)), spans, standard };'
+    replace: 'return { hideable: p.hideable ?? [], spans, standard };'
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/dashboard-personal.test.ts'
+    fails_with: 'HIDEABLE CUT TO THE TILES SEEN'
+  # any role's standard, held or not
+  - id: kresp-dash-role-pick
+    rule: kresp-k-dashboard-personal-1
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: 'const role = Object.keys(p.standard ?? {}).find((r) => this.sel.roles.includes(r));'
+    replace: 'const role = Object.keys(p.standard ?? {})[0];'
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/dashboard-personal.test.ts'
+    fails_with: 'NO STANDARD FOR A ROLE WITHOUT ONE'
+  # an unknown hideable tile passes
+  - id: kresp-dash-unknown-hideable
+    rule: kresp-k-dashboard-personal-2
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: 'for (const id of hideable) if (!tiles.has(id)) out.push('
+    replace: 'for (const id of hideable) if (!id) out.push('
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/dashboard-personal.test.ts'
+    fails_with: 'AN UNKNOWN HIDEABLE TILE IS REFUSED'
+  # an undeclared role passes
+  - id: kresp-dash-unknown-role
+    rule: kresp-k-dashboard-personal-2
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: 'if (!(f.tenant.roles ?? []).includes(role)) out.push({ code: ''ui.dashboard.unknown_role'''
+    replace: 'if (!role) out.push({ code: ''ui.dashboard.unknown_role'''
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/dashboard-personal.test.ts'
+    fails_with: 'AN UNDECLARED ROLE IS REFUSED'
+  # a tile left out of a standard need not be hideable
+  - id: kresp-dash-not-hideable
+    rule: kresp-k-dashboard-personal-2
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: 'if (!named.has(id) && !hideable.has(id)) out.push('
+    replace: 'if (!named.has(id) && !id) out.push('
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/dashboard-personal.test.ts'
+    fails_with: 'A LEFT OUT TILE THAT MAY NOT BE HIDDEN IS REFUSED'
+  # any number of tiles
+  - id: kresp-dash-too-many
+    rule: kresp-k-dashboard-personal-2
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: 'if (kids.length > PERSONAL_TILES_MAX) out.push('
+    replace: 'if (kids.length < 0) out.push('
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/dashboard-personal.test.ts'
+    fails_with: 'TOO MANY TILES ARE REFUSED'
+  # a tile twice in a standard passes
+  - id: kresp-dash-twice
+    rule: kresp-k-dashboard-personal-2
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: 'else if (named.has(t.id)) out.push('
+    replace: 'else if (!t.id) out.push('
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/dashboard-personal.test.ts'
+    fails_with: 'A TILE TWICE IN A STANDARD IS REFUSED'
+  # an unknown standard tile passes
+  - id: kresp-dash-unknown-standard
+    rule: kresp-k-dashboard-personal-2
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: 'if (!tiles.has(t.id)) out.push({ code: ''ui.dashboard.unknown_tile'', params: { node: where, tile: String(t.id) } });'
+    replace: 'if (!t.id) out.push({ code: ''ui.dashboard.unknown_tile'', params: { node: where, tile: String(t.id) } });'
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/dashboard-personal.test.ts'
+    fails_with: 'AN UNKNOWN STANDARD TILE IS REFUSED'
+  # a kept tile the document does not hold shows
+  - id: kresp-dash-kept-unknown
+    rule: kresp-k-dashboard-personal-1
+    file: spikes/s4-ui/runtime/src/dashboard.ts
+    search: 'if (!has.has(t.id) || seen.has(t.id)) continue;'
+    replace: 'if (seen.has(t.id)) continue;'
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/dashboard-personal.test.ts'
+    fails_with: 'A KEPT TILE NOT IN THE DOCUMENT NEVER SHOWS'
+  # a kept layout hides a tile that may not be hidden
+  - id: kresp-dash-kept-not-hideable
+    rule: kresp-k-dashboard-personal-1
+    file: spikes/s4-ui/runtime/src/dashboard.ts
+    search: 'out.push({ id: t.id, size: t.size, shown: t.shown || !hideable.has(t.id) });'
+    replace: 'out.push({ id: t.id, size: t.size, shown: t.shown });'
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/dashboard-personal.test.ts'
+    fails_with: 'A TILE THAT MAY NOT BE HIDDEN SHOWS, WHATEVER IS KEPT'
+  # a new tile goes last
+  - id: kresp-dash-new-tile
+    rule: kresp-k-dashboard-personal-1
+    file: spikes/s4-ui/runtime/src/dashboard.ts
+    search: 'const at = before ? out.findIndex((o) => o.id === before.id) + 1 : 0;'
+    replace: 'const at = before ? out.length : 0;'
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/dashboard-personal.test.ts'
+    fails_with: 'A NEW TILE COMES IN AFTER'
+  # a tile the standard leaves out shows
+  - id: kresp-dash-left-out
+    rule: kresp-k-dashboard-personal-1
+    file: spikes/s4-ui/runtime/src/dashboard.ts
+    search: '...ids.filter((id) => !named.has(id)).map((id) => ({ id, size: null, shown: !hideable.has(id) }))'
+    replace: '...ids.filter((id) => !named.has(id)).map((id) => ({ id, size: null, shown: true }))'
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/dashboard-personal.test.ts'
+    fails_with: 'LEFT OUT STARTS HIDDEN'
+  # a kept size code may be any name an object has
+  - id: kresp-dash-size-own
+    rule: kresp-k-dashboard-personal-3
+    file: spikes/s4-ui/runtime/src/dashboard.ts
+    search: 'size: typeof e[1] === ''string'' && Object.hasOwn(CODE_SIZE, e[1]) ? CODE_SIZE[e[1]] : null,'
+    replace: 'size: CODE_SIZE[e[1]] ?? null,'
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/dashboard-personal.test.ts'
+    fails_with: 'A SIZE CODE IS ONE OF THE THREE'
+  # every tile offers Hide
+  - id: kresp-dash-no-hide
+    rule: kresp-k-dashboard-personal-1
+    file: spikes/s4-ui/web/src/dashboard.tsx
+    search: '{g.hideable(t.id) && ('
+    replace: '{!!t.id && ('
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off dashboard-personal -g "web 1440: the standard"'
+    fails_with: 'A TILE THAT MAY NOT BE HIDDEN HAS NO HIDE'
+  # a hidden tile is drawn, and its query read
+  - id: kresp-dash-hidden-drawn
+    rule: kresp-k-dashboard-personal-1
+    file: spikes/s4-ui/web/src/dashboard.tsx
+    search: 'const visible = g.tiles.filter((t) => t.shown);'
+    replace: 'const visible = g.tiles;'
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off dashboard-personal -g "web 1440: the standard"'
+    fails_with: 'K-DASH: THE STANDARD OF THE ROLE'
+  # Save keeps what showed before the change
+  - id: kresp-dash-save
+    rule: kresp-k-dashboard-personal-3
+    file: spikes/s4-ui/web/src/dashboard-hook.ts
+    search: 'void keep(encodeLayout(all), all);'
+    replace: 'void keep(encodeLayout(shown), all);'
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off dashboard-personal -g "web 1440: the standard"'
+    fails_with: 'SAVE KEEPS THE LAYOUT WITH THE PERSON'
+  # Back to the standard only closes
+  - id: kresp-dash-reset
+    rule: kresp-k-dashboard-personal-3
+    file: spikes/s4-ui/web/src/dashboard-hook.ts
+    search: 'reset: () => void keep(null, null),'
+    replace: 'reset: () => setDraft(null),'
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off dashboard-personal -g "web 375: Back to the standard"'
+    fails_with: 'K-DASH: BACK TO THE STANDARD'
+  # the kept layout is not read
+  - id: kresp-dash-kept-read
+    rule: kresp-k-dashboard-personal-3
+    file: spikes/s4-ui/web/src/dashboard-hook.ts
+    search: '      setKept(decodeLayout(prefs?.[key]));'
+    replace: '      setKept(decodeLayout(undefined));'
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off dashboard-personal -g "second browser"'
+    fails_with: 'THE KEPT LAYOUT IN ANOTHER BROWSER'
+  # Customise is offered before the kept layout is read
+  - id: kresp-dash-wait-read
+    rule: kresp-k-dashboard-personal-3
+    file: spikes/s4-ui/web/src/dashboard-hook.ts
+    search: 'const canKeep = !!key && read;'
+    replace: 'const canKeep = !!key;'
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off dashboard-personal -g "Customise waits"'
+    fails_with: 'NO CUSTOMISE BEFORE THE KEPT LAYOUT IS READ'
+  # Cancel while a save is on its way
+  - id: kresp-dash-saving-stop
+    rule: kresp-k-dashboard-personal-3
+    file: spikes/s4-ui/web/src/dashboard.tsx
+    search: 'data-stop disabled={g.saving}'
+    replace: 'data-stop disabled={false}'
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off dashboard-personal -g "a hidden tile is named"'
+    fails_with: 'NO CANCEL WHILE A SAVE IS ON ITS WAY'
+  # a refused save says nothing
+  - id: kresp-dash-refused
+    rule: kresp-k-dashboard-personal-3
+    file: spikes/s4-ui/web/src/dashboard-hook.ts
+    search: 'if (!ok) return setFailed(true);'
+    replace: 'if (!ok) return;'
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off dashboard-personal -g "web 375: Back to the standard"'
+    fails_with: 'A REFUSED SAVE SAYS SO'
+  # the layout is not a kept preference
+  - id: kresp-dash-kept-pref
+    rule: kresp-k-dashboard-personal-3
+    file: packs/core/config-registry.yaml
+    search: '    default: [scheme, density, list_layout, dashboard]'
+    replace: '    default: [scheme, density, list_layout]'
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/dashboard-personal.test.ts'
+    fails_with: 'THE DASHBOARD LAYOUT IS A KEPT PREFERENCE'
+  # the layout is kept under another name
+  - id: kresp-dash-key
+    rule: kresp-k-dashboard-personal-3
+    file: spikes/s4-ui/runtime/src/dashboard.ts
+    search: 'return r && i ? `dashboard.${r}.${i}` : null;'
+    replace: 'return r && i ? `dash.${r}.${i}` : null;'
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/dashboard-personal.test.ts'
+    fails_with: 'ONE KEY PER PAGE AND GRID'
+  # native Save drops the change
+  - id: kresp-dash-native-save
+    rule: kresp-k-dashboard-personal-3
+    file: spikes/s4-ui/native/src/dashboard.tsx
+    search: 'btn(''save'', s(''dashboard.save'', ''Save''), () => (focusOn(''customise'', ''stop''), g.save()),'
+    replace: 'btn(''save'', s(''dashboard.save'', ''Save''), () => (focusOn(''customise'', ''stop''), g.abandon()),'
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off dashboard-personal -g "native 375: the same"'
+    fails_with: 'K-DASH NATIVE: SAVE KEEPS THE LAYOUT'
+  # native draws hidden tiles
+  - id: kresp-dash-native-hidden
+    rule: kresp-k-dashboard-personal-1
+    file: spikes/s4-ui/native/src/dashboard.tsx
+    search: 'const visible = g.tiles.filter((x) => x.shown);'
+    replace: 'const visible = g.tiles;'
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off dashboard-personal -g "native 375: the same"'
+    fails_with: 'K-DASH NATIVE: THE STANDARD OF THE ROLE'
+  # the focus is lost on a move
+  - id: kresp-dash-focus
+    rule: kresp-k-dashboard-personal-4
+    file: spikes/s4-ui/web/src/dashboard.tsx
+    search: 'onClick={() => (focusOn(`[data-tile="${t.id}"] [data-shift="later"]`, ...inTile(t.id)), g.step(t.id, 1))}'
+    replace: 'onClick={() => g.step(t.id, 1)}'
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off dashboard-personal -g "web 1440: the standard"'
+    fails_with: 'THE FOCUS STAYS ON THE MOVED TILE'
+  # the focus is lost after Save
+  - id: kresp-dash-save-focus
+    rule: kresp-k-dashboard-personal-4
+    file: spikes/s4-ui/web/src/dashboard.tsx
+    search: 'onClick={() => (focusOn(''[data-customise]'', ''[data-stop]''), g.save())}'
+    replace: 'onClick={() => g.save()}'
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off dashboard-personal -g "the focus is never lost"'
+    fails_with: 'K-DASH: AFTER SAVE THE FOCUS IS ON CUSTOMISE'
+  # Customise finds no control when no move can be made
+  - id: kresp-dash-begin-focus
+    rule: kresp-k-dashboard-personal-4
+    file: spikes/s4-ui/web/src/dashboard.tsx
+    search: 'focusOn(''[data-shift]'', ''.dash-controls select'', ''[data-show]'', ''[data-stop]''), g.begin()'
+    replace: 'focusOn(''[data-shift]''), g.begin()'
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off dashboard-personal -g "the focus is never lost"'
+    fails_with: 'K-DASH: CUSTOMISE PUTS THE FOCUS IN THE ARRANGING'
+  # native leaves the focus where it was
+  - id: kresp-dash-native-focus
+    rule: kresp-k-dashboard-personal-4
+    file: spikes/s4-ui/native/src/dashboard.tsx
+    search: '    refs.current[k]?.focus?.();'
+    replace: '    void k;'
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off dashboard-personal -g "native 375: the keyboard"'
+    fails_with: 'K-DASH NATIVE: CUSTOMISE PUTS THE FOCUS ON A TILE'
+  # a drop moves nothing
+  - id: kresp-dash-drag
+    rule: kresp-k-dashboard-personal-4
+    file: spikes/s4-ui/web/src/dashboard.tsx
+    search: 'if (drag.current) g.drop(drag.current, onto);'
+    replace: 'if (drag.current) void onto;'
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off dashboard-personal -g "dragged"'
+    fails_with: 'A DRAG MOVES THE TILE'
+  # every Show is named the same
+  - id: kresp-dash-show-name
+    rule: kresp-k-dashboard-personal-4
+    file: spikes/s4-ui/web/src/dashboard.tsx
+    search: 'aria-label={s(''dashboard.show_one'', ''Show {name}'').replace(''{name}'', tileName(g.byId.get(t.id)))} '
+    replace: 'aria-label={s(''dashboard.show'', ''Show'')} '
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off dashboard-personal -g "a hidden tile is named"'
+    fails_with: 'K-DASH: SHOW NAMES ITS TILE'
+  # hiding says nothing
+  - id: kresp-dash-hide-said
+    rule: kresp-k-dashboard-personal-4
+    file: spikes/s4-ui/web/src/dashboard-hook.ts
+    search: 'edit((t) => t.map((x) => (x.id === id ? { ...x, shown: on || !hideable(id) } : x)), id),'
+    replace: 'edit((t) => t.map((x) => (x.id === id ? { ...x, shown: on || !hideable(id) } : x)), on ? id : undefined),'
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off dashboard-personal -g "a hidden tile is named"'
+    fails_with: 'K-DASH: HIDING SAYS SO'
+  # the dashboard texts are not sent
+  - id: kresp-dash-families
+    rule: kresp-k-dashboard-personal-5
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: 'export const RUNTIME_FAMILIES = /^(runtime|dashboard|'
+    replace: 'export const RUNTIME_FAMILIES = /^(runtime|'
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/dashboard-personal.test.ts'
+    fails_with: 'THE DASHBOARD TEXTS SHIP IN THE READER LANGUAGE'
+  # the size choice keeps its own width in a narrow tile
+  - id: kresp-dash-web-wrap
+    rule: kresp-k-dashboard-personal-5
+    file: spikes/s4-ui/web/src/dashboard.css
+    search: '.dash-size select { min-height: var(--target-min-touch); min-width: 0; width: 100%; }'
+    replace: '.dash-size select { min-height: var(--target-min-touch); }'
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off dashboard-personal -g "web 375: with every tile small"'
+    fails_with: 'K-DASH: EVERY CONTROL IN ITS TILE AT 375'
+  # native sizes run past a narrow tile
+  - id: kresp-dash-native-wrap
+    rule: kresp-k-dashboard-personal-5
+    file: spikes/s4-ui/native/src/dashboard.tsx
+    search: 'minWidth: 0, maxWidth: ''100%'', flexShrink: 1 }}>'
+    replace: '}}>'
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off dashboard-personal -g "native 375: with every tile small"'
+    fails_with: 'K-DASH NATIVE: EVERY CONTROL IN ITS TILE AT 375'
+  # the draft is drawn as it was, a tile no longer in the document included (rev7 #391)
+  - id: kresp-dash-draft-held
+    rule: kresp-k-dashboard-personal-6
+    file: spikes/s4-ui/web/src/dashboard-hook.ts
+    search: "const tiles = draft ? arrange(ids, p, draft) : shown;"
+    replace: "const tiles = draft ?? shown;"
+    dir: spikes/s4-ui
+    run: "npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off dashboard-personal -g \"1440 to 375\""
+    fails_with: "K-DASH: THE ARRANGING GOES ON WITHOUT THE TILE"
+  # a move counts the tiles that do not show
+  - id: kresp-dash-step-over
+    rule: kresp-k-dashboard-personal-6
+    file: spikes/s4-ui/web/src/dashboard-hook.ts
+    search: "(x) => x.shown && held.has(x.id)), id),"
+    replace: "() => true), id),"
+    dir: spikes/s4-ui
+    run: "npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off dashboard-personal -g \"web 1440: a move steps over\""
+    fails_with: "K-DASH web: ONE PRESS MOVES PAST A HIDDEN TILE"
+  # a failed read of the preferences counts as read
+  - id: kresp-dash-read-failed
+    rule: kresp-k-dashboard-personal-6
+    file: spikes/s4-ui/web/src/dashboard-hook.ts
+    search: "if (!live || prefs === null) return;"
+    replace: "if (!live) return;"
+    dir: spikes/s4-ui
+    run: "npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off dashboard-personal -g \"cannot be read\""
+    fails_with: "K-DASH: NO CUSTOMISE WITHOUT THE KEPT LAYOUT"
+  # the draft starts without what is kept for the tiles this size does not hold: Save drops it (rev7 #396)
+  - id: kresp-dash-keep-others
+    rule: kresp-k-dashboard-personal-6
+    file: spikes/s4-ui/web/src/dashboard-hook.ts
+    search: "setDraft(keepOthers(shown, kept));"
+    replace: "setDraft(shown);"
+    dir: spikes/s4-ui
+    run: "npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off dashboard-personal -g \"Save on a size keeps\""
+    fails_with: "K-DASH: SAVE KEEPS THE TILES THIS SIZE DOES NOT HOLD"
+  # shiftTile steps one place in the whole list
+  - id: kresp-dash-shift-over
+    rule: kresp-k-dashboard-personal-6
+    file: spikes/s4-ui/runtime/src/dashboard.ts
+    search: "while (j >= 0 && j < out.length && !shows(out[j])) j += d;"
+    replace: "/* each place counts */"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test test/unit/dashboard-personal.test.ts"
+    fails_with: "MOVE EARLIER STEPS OVER A HIDDEN TILE"
+  # keepOthers puts back nothing
+  - id: kresp-dash-keep-others-none
+    rule: kresp-k-dashboard-personal-6
+    file: spikes/s4-ui/runtime/src/dashboard.ts
+    search: "if (seen.has(t.id)) return;\n    const before = kept"
+    replace: "if (true) return;\n    const before = kept"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test test/unit/dashboard-personal.test.ts"
+    fails_with: "KEEP OTHERS: A TILE THIS SIZE DOES NOT HOLD STAYS KEPT"
+  # Popups wait while an arrangement is not saved (ADR 036).
+  - id: kresp-dash-holds-popups
+    rule: kresp-k-dashboard-personal-1
+    file: spikes/s4-ui/web/src/dashboard.tsx
+    search: "  useHoldPopups(g.changed || g.saving);"
+    replace: "  void useHoldPopups;"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/dashboard-personal.test.ts'
+    fails_with: "DASHBOARD: AN ARRANGEMENT NOT SAVED HOLDS POPUPS"

@@ -723,3 +723,22 @@ reason.engagement.not_active: "This pair is not active"
 reason.engagement.not_remote: "You may only plan sessions of a remote pair yourself"
 reason.engagement.staff_plan: "Staff plan the sessions of this pair"
 reason.occurrence.planned_in_past: "A session is planned at a time to come"
+# k-dashboard-personal: arranging a personal grid
+dashboard.customise: Customise
+dashboard.save: Save
+dashboard.stop: Cancel
+dashboard.reset: Back to the standard
+dashboard.earlier: Move earlier
+dashboard.later: Move later
+dashboard.size: Size
+dashboard.size_own: As the page sets it
+dashboard.size_small: Small
+dashboard.size_medium: Medium
+dashboard.size_large: Large
+dashboard.hide: Hide
+dashboard.show: Show
+dashboard.show_one: 'Show {name}'
+dashboard.hidden_one: '{name}: hidden'
+dashboard.hidden: Hidden tiles
+dashboard.place: '{name}: place {n} of {m}'
+dashboard.not_kept: 'Your layout was not kept. Try again.'
