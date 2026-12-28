@@ -712,12 +712,19 @@ pub(crate) fn search_words(text: &str, max_terms: u32) -> Result<(), KernelError
 
 /// `%text%` for `ILIKE`, with the pattern characters of `text` escaped (they match literally).
 pub(crate) fn like_pattern(text: &str) -> String {
-    let esc = text
-        .trim()
+    format!("%{}%", like_escaped(text))
+}
+
+/// `text%` for `ILIKE`: the values beginning with `text`, its pattern characters matched literally.
+pub(crate) fn prefix_pattern(text: &str) -> String {
+    format!("{}%", like_escaped(text))
+}
+
+fn like_escaped(text: &str) -> String {
+    text.trim()
         .replace('\\', "\\\\")
         .replace('%', "\\%")
-        .replace('_', "\\_");
-    format!("%{esc}%")
+        .replace('_', "\\_")
 }
 
 /// `SELECT <id> FROM <t> WHERE tenant = $1 AND (access)`: the ids of `t` the caller can see (reference filters).

@@ -7489,7 +7489,7 @@ fn a_count_through_a_list_names_a_uuid_list() {
 }
 
 /// `access.self_view` (G6): the person attribute is a `User` reference, and every field is internal and read by no
-/// list filter, sort or search.
+/// list sort or search (a filter may read it, owner decision V).
 #[test]
 fn a_self_view_names_a_person_and_unlisted_internal_fields() {
     const IND: &str = "packs/tutoring/blueprints/individual.yaml";
@@ -7518,15 +7518,35 @@ fn a_self_view_names_a_person_and_unlisted_internal_fields() {
         "a self view of a field that is not internal loads",
         "self_view: info_meeting_on is not an internal field",
     );
-    // A listed field: the pack's `department` filter, made internal and self-viewed.
-    let e = tutoring_with_all(&[
+    // A filtered field may be self-viewed (owner decision V, ADR 004): the pack's `department` filter, made internal
+    // and self-viewed, loads; its terms match only where the reader reads it unmasked.
+    tutoring_with_all(&[
         (IND, "internal: [email,", "internal: [department, email,"),
-        (IND, SV, "self_view: { by: actor, fields: [department] }"),
+        (
+            IND,
+            "self_view: { by: actor, fields: [email,",
+            "self_view: { by: actor, fields: [department, email,",
+        ),
     ])
-    .expect_err("a self-viewed list filter loads");
+    .expect("a self-viewed list filter is refused");
+    // A sorted field may not: the pack's `engagement_ends_on` sort, made internal and self-viewed.
+    let e = tutoring_with_all(&[
+        (
+            IND,
+            "internal: [email,",
+            "internal: [engagement_ends_on, email,",
+        ),
+        (
+            IND,
+            "self_view: { by: actor, fields: [email,",
+            "self_view: { by: actor, fields: [engagement_ends_on, email,",
+        ),
+    ])
+    .expect_err("a self-viewed list sort loads");
     assert!(
-        e.to_string()
-            .contains("self_view: department is not an internal field, or a list filters"),
+        e.to_string().contains(
+            "self_view: engagement_ends_on is not an internal field, or a list sorts or searches it"
+        ),
         "{e}"
     );
 }
@@ -7566,6 +7586,13 @@ fn a_contact_view_names_unlisted_internal_fields() {
         "contact_view: [email, phone]",
         "contact_view: [email, last_name]",
         "contact_view: last_name is not an internal field",
+    );
+    // A person view's internal field may be filtered on (owner decision V); a contact view's may not.
+    refused(
+        "packs/tutoring/blueprints/individual.yaml",
+        "  filter: [kind, site_id,",
+        "  filter: [phone, kind, site_id,",
+        "contact_view: phone is not an internal field, or a list filters, sorts or searches it",
     );
     // Every role the pack lets read people beyond its site has their contacts, until the agency says otherwise.
     let pack = include_str!("../../../packs/tutoring/config.yaml");

@@ -3812,6 +3812,97 @@ async fn patch_as(w: &W, tok: &str, id: &str, body: J) -> (StatusCode, J) {
     .await
 }
 
+/// G-PCW-17: the people lists filter on a person's city and on the start of their postcode (a department), inside
+/// the reader's view; a postcode's pattern characters match literally.
+#[tokio::test]
+async fn people_filter_on_city_and_postcode_start() {
+    let Some(w) = world().await else { return };
+    for (site, first, city, code) in [
+        (w.site_a, "Ada", "Paris", "75011"),
+        (w.site_a, "Leo", "Paris", "75020"),
+        (w.site_a, "Mia", "Lyon", "69003"),
+        // Holds the department's digits, not at its start: a prefix does not find it.
+        (w.site_a, "Noa", "Lyon", "69750"),
+        (w.site_b, "Sol", "Paris", "75005"),
+    ] {
+        let id = w.person(site, first, "Place", "learner").await;
+        let (st, j) = patch_as(
+            &w,
+            &w.manager,
+            &id,
+            json!({ "city": city, "postal_code": code }),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+    }
+    let by = |f: J| format!("?sort=display_name&filter={}", urlencode(&f.to_string()));
+    let dept = json!({ "field": "postal_code", "op": "starts_with", "value": "75" });
+    assert_eq!(
+        w.names(&w.manager, &by(dept.clone())).await,
+        (
+            vec!["Ada Place".into(), "Leo Place".into(), "Sol Place".into()],
+            3
+        ),
+        "PLACE FILTER: a department's postcodes are not found"
+    );
+    assert_eq!(
+        w.names(&w.coord_a, &by(dept)).await.1,
+        2,
+        "the start of a postcode narrows inside the coordinator's view"
+    );
+    let lyon = json!({ "field": "city", "op": "eq", "value": "Lyon" });
+    assert_eq!(
+        w.names(&w.manager, &by(lyon)).await,
+        (vec!["Mia Place".into(), "Noa Place".into()], 2)
+    );
+    for literal in ["7_", "%"] {
+        let f = json!({ "field": "postal_code", "op": "starts_with", "value": literal });
+        assert_eq!(
+            w.names(&w.manager, &by(f)).await.1,
+            0,
+            "PLACE FILTER: {literal:?} is read as a pattern"
+        );
+    }
+}
+
+/// Owner decision V (ADR 004): a self-viewed field filters only on the rows where the reader reads it unmasked. A
+/// person without `view_internal` finds their own row by their own city, as their read shows it, and a term on
+/// another city finds nothing; staff find everyone in the city. Sort and search on it stay refused (the manifest).
+#[tokio::test]
+async fn a_self_viewed_place_filters_only_where_the_reader_sees_it() {
+    let Some(w) = world().await else { return };
+    let me = Uuid::new_v4();
+    w.db.bootstrap_member(w.tenant, ActorId(me), w.site_a, "learner", &[])
+        .await;
+    let mine = w.person(w.site_a, "Ivy", "Self", "learner").await;
+    let other = w.person(w.site_a, "Ned", "Else", "learner").await;
+    let linked = json!({ "actor_id": me, "city": "Nantes" });
+    for (id, body) in [(&mine, linked), (&other, json!({ "city": "Nantes" }))] {
+        let (st, j) = patch_as(&w, &w.coord_a, id, body).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+    }
+    let tok = w.s.auth.issue(w.tenant, ActorId(me), 3600).unwrap();
+    let by = |city: &str| {
+        let f = json!({ "field": "city", "op": "eq", "value": city });
+        format!("?sort=display_name&filter={}", urlencode(&f.to_string()))
+    };
+    assert_eq!(
+        w.names(&tok, &by("Nantes")).await,
+        (vec!["Ivy Self".into()], 1),
+        "SELF PLACE FILTER: THE PERSON DOES NOT FIND THEIR OWN ROW BY THEIR OWN CITY"
+    );
+    assert_eq!(
+        w.names(&tok, &by("Lyon")).await.1,
+        0,
+        "another city finds their row"
+    );
+    assert_eq!(
+        w.names(&w.coord_a, &by("Nantes")).await,
+        (vec!["Ivy Self".into(), "Ned Else".into()], 2),
+        "staff find everyone in the city"
+    );
+}
+
 /// G-PCW-18, part 1: the people lists filter on their school's region (the school sheet's `region`, a lookup),
 /// inside the reader's view of people, and the region reads under the reader's view of school sheets: a reader who
 /// may not see the sheets finds nobody by region.
@@ -4262,5 +4353,51 @@ async fn the_meta_lists_lookups_and_their_labels() {
     assert!(
         legacy["entity"].is_null(),
         "LOOKUP OFF: a lookup names the entity of a module that is off: {legacy}"
+    );
+}
+
+/// Owner decision V (ADR 004), the other side: a reader who sees other people's rows but reads their self-viewed
+/// places masked (the remote coordinator: view on every person, view_internal on none) finds no one by those places,
+/// for any operator; and a person's own row is never found by an internal field outside the self view.
+#[tokio::test]
+async fn a_masked_place_never_answers_a_filter() {
+    let Some(w) = world().await else { return };
+    for (first, city, code) in [("Ada", "Lyon", "69003"), ("Leo", "Paris", "75020")] {
+        let id = w.person(w.site_a, first, "Place", "learner").await;
+        let body = json!({ "city": city, "postal_code": code });
+        let (st, j) = patch_as(&w, &w.manager, &id, body).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+    }
+    let by = |f: J| format!("?sort=display_name&filter={}", urlencode(&f.to_string()));
+    assert!(
+        w.names(&w.remote, "?sort=display_name").await.1 >= 2,
+        "the remote coordinator reads the people"
+    );
+    for f in [
+        json!({ "field": "city", "op": "eq", "value": "Lyon" }),
+        json!({ "field": "city", "op": "eq", "value": "Paris" }),
+        json!({ "field": "postal_code", "op": "starts_with", "value": "69" }),
+        json!({ "field": "city", "op": "not_in", "values": ["Paris"] }),
+    ] {
+        assert_eq!(
+            w.names(&w.remote, &by(f.clone())).await.1,
+            0,
+            "SELF PLACE FILTER: A READER FINDS A PLACE THEY READ MASKED {f}"
+        );
+    }
+    // `profile_flags` is internal and a filter, but not in the self view: the person reads it masked on their own row.
+    let me = Uuid::new_v4();
+    w.db.bootstrap_member(w.tenant, ActorId(me), w.site_a, "learner", &[])
+        .await;
+    let mine = w.person(w.site_a, "Ivy", "Self", "learner").await;
+    let body = json!({ "actor_id": me, "profile_flags": ["minor"] });
+    let (st, j) = patch_as(&w, &w.coord_a, &mine, body).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let tok = w.s.auth.issue(w.tenant, ActorId(me), 3600).unwrap();
+    let flags = json!({ "field": "profile_flags", "op": "contains_any", "values": ["minor"] });
+    assert_eq!(
+        w.names(&tok, &by(flags)).await.1,
+        0,
+        "SELF PLACE FILTER: AN INTERNAL FIELD OUTSIDE THE SELF VIEW FINDS ONE'S OWN ROW"
     );
 }

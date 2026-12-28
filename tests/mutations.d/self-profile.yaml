@@ -88,7 +88,7 @@ mutations:
     search: "if !a.internal.contains(x) || listed {"
     replace: "if !a.internal.contains(x) {"
     run: cargo test -p manifest --lib a_self_view_names_a_person_and_unlisted_internal_fields
-    fails_with: "a self-viewed list filter loads"
+    fails_with: "a self-viewed list sort loads"
 
   # A linked person's kind is locked.
   - id: individual-kind-lock

@@ -1,0 +1,8 @@
+# Findings: kgap/person-place-filters
+
+Same columns as [lessons.md](../lessons.md). Lane K-GAP, k-people-list-fields (G-PCW-17).
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| kgap-person-place-filters-1 | The people lists could not filter on a person's city or postcode: both fields existed but `individual`'s `list.filter` left them out, and no operator matched the start of a text, which a department (the first digits of a postcode) needs. | A filterable text field takes `starts_with` (an `ILIKE 'value%'` with the value's pattern characters escaped), beside `eq`, `in`, `not_in`; the pack lists `city` and `postal_code` as filterable. | `crates/server/tests/people.rs` `people_filter_on_city_and_postcode_start` (PLACE FILTER: …) | - | enforced |
+| kgap-person-place-filters-2 | `city` and `postal_code` are internal and in `self_view`, so the manifest refused any list filter on them: a filter on a person-view field would answer from rows the reader sees partly masked. | Owner decision V: a list may filter on a person-view field; the term matches only where the field reads unmasked to the reader, under the read's own mask (`view_internal`, or the row's own person). Sort and search on it stay refused at load. | `crates/server/tests/people.rs` `a_self_viewed_place_filters_only_where_the_reader_sees_it` (one's own row is found: mutation `kgap-place-filters-self`) and `a_masked_place_never_answers_a_filter` (a reader who reads the place masked finds no one: `kgap-place-filters-narrow`; a field outside the self view is not widened: `kgap-place-filters-fields`) | 004 | enforced |

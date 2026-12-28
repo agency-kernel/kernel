@@ -917,6 +917,10 @@ impl Kernel {
         } else {
             self.residual(s, ctx, t, "view_internal")?
         };
+        let self_view = match (&t.self_view, self.self_mask(s, ctx, t)?) {
+            (Some((_, fields)), Some(m)) => Some((fields.as_slice(), m)),
+            _ => None,
+        };
         let counts = if plan.reads_counts() {
             self.read_counts(s, ctx, t).await?
         } else {
@@ -936,6 +940,7 @@ impl Kernel {
             targets,
             calendar,
             internal_view,
+            self_view,
             related,
         })
     }

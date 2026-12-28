@@ -24,6 +24,7 @@ export function termOf(d: DraftTerm, type: string): Term | null {
       return null;
     case 'eq':
     case 'contains':
+    case 'starts_with':
       return d.value === '' ? null : { field: d.field, op: d.op, value: conv(d.value) };
     case 'in':
     case 'not_in':

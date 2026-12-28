@@ -562,6 +562,7 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                     targets: Default::default(),
                     calendar: None,
                     internal_view: view.clone(),
+                    self_view: None,
                     related: Default::default(),
                 };
                 sqls.push(
@@ -627,6 +628,7 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                 targets: Default::default(),
                 calendar: None,
                 internal_view: Residual::Never,
+                self_view: None,
                 related: Default::default(),
             };
             let all = ListQuery::default();

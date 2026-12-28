@@ -340,7 +340,8 @@ fn person_update(
 }
 
 /// A person view (`access.self_view`, `access.guardian_view`): a person attribute of type User and internal fields
-/// that no list filters, sorts or searches (it would answer from rows the reader sees only partly unmasked).
+/// that no list sorts or searches (it would order or find rows by values the reader sees masked). A list may filter
+/// on one: the term matches only where the reader reads the field unmasked (owner decision V, ADR 004).
 fn person_view(
     f: &str,
     b: &Blueprint,
@@ -368,7 +369,7 @@ fn person_view(
             ),
         ));
     }
-    unlisted_internal(f, b, a, name, &sv.fields)
+    unlisted(f, b, a, name, &sv.fields, true)
 }
 
 /// The fields a view opens to more readers are internal, and no list filters, sorts or searches them.
@@ -379,15 +380,32 @@ fn unlisted_internal(
     name: &str,
     fields: &[String],
 ) -> Result<(), ManifestError> {
+    unlisted(f, b, a, name, fields, false)
+}
+
+/// Internal fields that no list sorts or searches, nor filters unless `filtered`: a person view's may be filtered on,
+/// the term matching only where the reader reads the field unmasked (owner decision V, ADR 004).
+fn unlisted(
+    f: &str,
+    b: &Blueprint,
+    a: &AccessDecl,
+    name: &str,
+    fields: &[String],
+    filtered: bool,
+) -> Result<(), ManifestError> {
     for x in fields {
-        let listed =
-            b.list.filter.contains(x) || b.list.sort.contains(x) || b.list.search.contains(x);
+        let listed = (!filtered && b.list.filter.contains(x))
+            || b.list.sort.contains(x)
+            || b.list.search.contains(x);
         if !a.internal.contains(x) || listed {
+            let how = if filtered {
+                "sorts or searches"
+            } else {
+                "filters, sorts or searches"
+            };
             return Err(err(
                 f,
-                format!(
-                    "{name}: {x} is not an internal field, or a list filters, sorts or searches it"
-                ),
+                format!("{name}: {x} is not an internal field, or a list {how} it"),
             ));
         }
     }

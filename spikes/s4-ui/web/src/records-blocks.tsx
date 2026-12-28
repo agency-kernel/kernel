@@ -1447,7 +1447,7 @@ function TermEditor({ t, f, meta, ctx, set, idBase, fields, alt }: { t: DraftTer
           </option>
         ))}
       </select>
-      {(t.op === 'eq' || t.op === 'contains') &&
+      {(t.op === 'eq' || t.op === 'contains' || t.op === 'starts_with') &&
         (t.op === 'eq' && options.length ? (
           <select aria-label={name} value={t.value} onChange={(e) => up({ value: e.target.value })}>
             <option value="">—</option>

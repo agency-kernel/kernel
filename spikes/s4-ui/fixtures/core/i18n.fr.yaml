@@ -126,6 +126,7 @@ filter.op.eq: est
 filter.op.in: est parmi
 filter.op.not_in: n'est pas parmi
 filter.op.contains_any: "contient l'un de"
+filter.op.starts_with: commence par
 filter.op.range: entre
 filter.op.relative: sur la période
 filter.op.is_empty: est vide

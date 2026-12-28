@@ -1964,6 +1964,7 @@
           "is_empty",
           "is_not_empty",
           "contains",
+          "starts_with",
           "contains_any"
          ]
         },
