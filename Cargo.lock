@@ -25,6 +25,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "adapter-calendar"
+version = "0.1.0"
+dependencies = [
+ "kernel-api",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "adapter-channels"
 version = "0.1.0"
 dependencies = [
@@ -3120,6 +3129,7 @@ version = "0.1.0"
 dependencies = [
  "adapter-ai",
  "adapter-ai-http",
+ "adapter-calendar",
  "adapter-channels",
  "adapter-content",
  "adapter-crm",

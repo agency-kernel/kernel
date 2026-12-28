@@ -2124,6 +2124,24 @@ keys:
     scopes: [platform]
     consumers: [server]
     label: config.edge.guest_refused_per_minute_address
+  # Sessions in people's own calendars (ADR 049). What an entry shows besides its time and its kind.
+  - key: calendar_sync.shows
+    owner: adapter-calendar
+    type: text_list
+    default: []
+    allowed: [title, place]
+    confirm: true
+    scopes: [tenant]
+    consumers: [adapter-calendar]
+    label: config.calendar_sync.shows
+  - key: calendar_sync.simulator_key
+    owner: adapter-calendar
+    type: text
+    default: ""
+    secret: true
+    scopes: [platform, tenant]
+    consumers: [adapter-calendar]
+    label: config.calendar_sync.simulator_key
   # People sent to an outside CRM (ADR 041). The choices of the lists are the pack's (`crm.yaml`).
   - key: crm.sync
     owner: adapter-crm

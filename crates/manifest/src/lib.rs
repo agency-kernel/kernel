@@ -7,6 +7,7 @@
 //! scope, undeclared reason codes are all load errors.
 pub mod action_inputs;
 pub mod ai_features;
+pub mod calendar;
 pub mod cel;
 mod config_unit;
 pub mod connections;
@@ -50,6 +51,7 @@ pub use validate::{
 use std::collections::BTreeMap;
 
 pub use ai_features::AiFeature;
+pub use calendar::{CalendarFile, JoinedPeople, TakesPart};
 pub use connections::ConnectionKind;
 pub use content::ContentFile;
 pub use crm::{CrmField, CrmLeft, CrmPeople};
@@ -97,7 +99,7 @@ impl Manifest {
     /// `packs/<pack>/messaging.yaml`, `packs/<pack>/targets.yaml`,
     /// `packs/<pack>/ui/screens.yaml`, `packs/<pack>/ui/overlays.yaml`, `packs/<pack>/ui/pages/<page>.yaml`,
     /// `packs/<pack>/modules/<id>.yaml`, `packs/<pack>/matching.yaml`, `packs/<pack>/metrics.yaml`,
-    /// `packs/<pack>/onboarding.yaml`, `packs/<pack>/popups.yaml`, `packs/<pack>/crm.yaml`,
+    /// `packs/<pack>/onboarding.yaml`, `packs/<pack>/popups.yaml`, `packs/<pack>/calendar.yaml`, `packs/<pack>/crm.yaml`,
     /// `packs/<pack>/training.yaml`, `packs/<pack>/content.yaml`.
     pub fn from_sources(src: &Sources<'_>) -> Result<Self, ManifestError> {
         let mut pack: Option<PackFile> = None;
@@ -123,6 +125,7 @@ impl Manifest {
         let mut crm: Option<crm::CrmFile> = None;
         let mut trained: Option<training::TrainingFile> = None;
         let mut content: Option<ContentFile> = None;
+        let mut calendar: Option<CalendarFile> = None;
         let mut targeting = targets::Sources::default();
         for (path, text) in &src.files {
             let parts: Vec<&str> = path.split('/').collect();
@@ -236,6 +239,7 @@ impl Manifest {
                         return Err(err(path, format!("format {}", popups.format)));
                     }
                 }
+                [_, _, "calendar.yaml"] => calendar = Some(yaml(path, text)?),
                 [_, _, "crm.yaml"] => crm = Some(yaml(path, text)?),
                 [_, _, "training.yaml"] => trained = Some(yaml(path, text)?),
                 [_, _, "content.yaml"] => content = Some(yaml(path, text)?),
@@ -341,11 +345,13 @@ impl Manifest {
             crm,
             training,
             content,
+            calendar,
         };
         let mut m = m;
         m.targets.values = validate::dimension_values(&m)?;
         validate::manifest(&m)?;
         crm::check(&m)?;
+        calendar::check(&m)?;
         i18n::check(&m)?;
         popups::check(&m)?;
         if let Some(ui) = &m.registry_ui {

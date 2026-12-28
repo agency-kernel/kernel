@@ -382,9 +382,10 @@ async fn a_sensitive_field_is_confirmed_by_name_and_the_trail_says_who() {
     // Only the settings document's readers learn that the key asks for it.
     let (_, d) = w.call(&a, "GET", "/v1/settings/explain", J::Null).await;
     let asks = d["items"].as_array().unwrap().iter();
-    let asks: Vec<&J> = asks.filter(|i| i["confirm"] == true).collect();
-    assert_eq!(asks.len(), 1);
-    assert_eq!(asks[0]["key"], SENSITIVE);
+    let asks = asks.filter(|i| i["confirm"] == true);
+    let mut asks: Vec<&str> = asks.map(|i| i["key"].as_str().unwrap()).collect();
+    asks.sort_unstable();
+    assert_eq!(asks, ["calendar_sync.shows", SENSITIVE]);
     let pairs = d["items"].as_array().unwrap().iter();
     let pairs: Vec<&J> = pairs.filter(|i| i["pairs"] == true).collect();
     assert!(pairs.iter().any(|i| i["key"] == "crm.names"), "{pairs:?}");

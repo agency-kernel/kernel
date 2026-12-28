@@ -6,7 +6,7 @@ kinds:
   - { id: email, recipients: true, label: connection.kind.email }
   - { id: sms, recipients: true, label: connection.kind.sms }
   - { id: push, recipients: true, label: connection.kind.push }
-  - { id: calendar, recipients: true, label: connection.kind.calendar }
+  - { id: calendar, recipients: false, label: connection.kind.calendar }
   - { id: video, recipients: false, label: connection.kind.video }
   - { id: crm, recipients: false, label: connection.kind.crm }
   - { id: training, recipients: false, label: connection.kind.training }

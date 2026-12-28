@@ -137,6 +137,8 @@ fn without_conflicts(extra: &[(&str, &str, &str)]) -> &'static manifest::Manifes
     let patched: Vec<(&str, String)> = src
         .files
         .iter()
+        // Without the rule nothing says when a session is, so this pack has no calendar (ADR 049).
+        .filter(|(p, _)| *p != "packs/tutoring/calendar.yaml")
         .map(|(p, t)| {
             let mut t = t.to_string();
             for (path, from, to) in &patches {

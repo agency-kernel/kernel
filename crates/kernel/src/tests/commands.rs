@@ -43,6 +43,10 @@ pub(super) fn pack_with(edits: &[(&str, &str, &str)]) -> &'static Manifest {
         }
         f.1 = f.1.replacen(from, to, 1);
     }
+    // Without the rule nothing says when a session is, so such a pack has no calendar (ADR 049).
+    if edits.iter().any(|(_, from, _)| *from == CONFLICTS) {
+        owned.retain(|(p, _)| p != "packs/tutoring/calendar.yaml");
+    }
     // A patch adding `locks` to a blueprint that declares some (the occurrence's provider lock) adds to its list.
     for (_, text) in &mut owned {
         *text = merge_locks(text);

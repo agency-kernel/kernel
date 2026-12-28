@@ -130,6 +130,7 @@ fn state(
     let kernel = kernel
         .with_providers(vec![
             adapter_ai::simulator::DECLARATION,
+            adapter_calendar::simulator::DECLARATION,
             adapter_crm::simulator::DECLARATION,
             adapter_channels::sms::simulator::DECLARATION,
             adapter_training::simulator::DECLARATION,
@@ -140,6 +141,7 @@ fn state(
         .and_then(|k| {
             k.with_testers(vec![
                 Arc::new(adapter_ai::simulator::Simulator),
+                Arc::new(adapter_calendar::simulator::Simulator::default()),
                 Arc::new(adapter_crm::simulator::Simulator::default()),
             ])
         })

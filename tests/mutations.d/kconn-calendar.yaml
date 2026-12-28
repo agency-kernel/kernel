@@ -1,0 +1,198 @@
+# Mutation checks of area `kconn-calendar` (format and rules: tests/mutations.d/README.md): sessions in a person's own
+# calendar (ADR 049), part 1, the gate. Nothing leaves on a connection nobody proved, nor a title or a place nobody
+# chose; one person's trouble is not the agency's; no value in a log.
+format: mutations/1
+mutations:
+
+  - id: calendar-proven
+    rule: ADR 049
+    file: crates/adapter-calendar/src/lib.rs
+    search: 'if !matches!(c.state, ConnectionState::On | ConnectionState::Failing) {'
+    replace: 'if c.state == ConnectionState::Off {'
+    run: cargo test -p adapter-calendar --test gate
+    fails_with: 'WRITTEN BEFORE THE TEST'
+
+  - id: calendar-off
+    rule: ADR 049
+    file: crates/adapter-calendar/src/lib.rs
+    search: 'if !matches!(c.state, ConnectionState::On | ConnectionState::Failing) {'
+    replace: 'if c.state == ConnectionState::Testing {'
+    run: cargo test -p adapter-calendar --test gate
+    fails_with: 'A STAMP WHILE Off'
+
+  - id: calendar-key-replaced
+    rule: ADR 049
+    file: crates/adapter-calendar/src/lib.rs
+    search: 'a.version != c.version || a.state == ConnectionState::Off'
+    replace: 'a.state == ConnectionState::Off'
+    run: cargo test -p adapter-calendar --test gate
+    fails_with: 'WRITTEN WITH A KEY NOBODY TESTED'
+
+  - id: calendar-stopped-meanwhile
+    rule: ADR 049
+    file: crates/adapter-calendar/src/lib.rs
+    search: 'a.version != c.version || a.state == ConnectionState::Off'
+    replace: 'a.version != c.version'
+    run: cargo test -p adapter-calendar --test gate
+    fails_with: 'WRITTEN AFTER THE STOP'
+
+  - id: calendar-title
+    rule: ADR 049
+    file: crates/adapter-calendar/src/lib.rs
+    search: 'entry.title.as_ref().filter(|_| title)'
+    replace: 'entry.title.as_ref().filter(|_| title || !place)'
+    run: cargo test -p adapter-calendar --test gate
+    fails_with: 'A TITLE NOBODY CHOSE LEFT'
+
+  - id: calendar-place
+    rule: ADR 049
+    file: crates/adapter-calendar/src/lib.rs
+    search: 'entry.place.clone().filter(|_| place)'
+    replace: 'entry.place.clone().filter(|_| place || title.is_none())'
+    run: cargo test -p adapter-calendar --test gate
+    fails_with: 'A PLACE NOBODY CHOSE LEFT'
+
+  - id: calendar-stamp
+    rule: ADR 049
+    file: crates/adapter-calendar/src/lib.rs
+    search: 'Ok(format!("{} {} {title} {place}", c.provider, c.version))'
+    replace: 'Ok(format!("{} {title} {place}", c.provider))'
+    run: cargo test -p adapter-calendar --test gate
+    fails_with: 'NOT WRITTEN AGAIN AFTER ANOTHER CONNECTION'
+
+  - id: calendar-stamp-shows
+    rule: ADR 049
+    file: crates/adapter-calendar/src/lib.rs
+    search: 'Ok(format!("{} {} {title} {place}", c.provider, c.version))'
+    replace: 'Ok(format!("{} {} {title}", c.provider, c.version))'
+    run: cargo test -p adapter-calendar --test gate
+    fails_with: 'NOT WRITTEN AGAIN AFTER ANOTHER PLACE'
+
+  - id: calendar-one-persons-trouble
+    rule: ADR 049
+    file: crates/adapter-calendar/src/lib.rs
+    search: 'Err(Failure::NoAnswer) => failed("connection.no_answer"),'
+    replace: 'Err(Failure::NoAnswer | Failure::PersonDisconnected) => failed("connection.no_answer"),'
+    run: cargo test -p adapter-calendar --test gate
+    fails_with: 'THE CONNECTION OF ALL, PersonDisconnected'
+
+  - id: calendar-key-refused
+    rule: ADR 049
+    file: crates/adapter-calendar/src/lib.rs
+    search: 'Err(Failure::KeyRefused) => failed("connection.key_refused"),'
+    replace: 'Err(Failure::KeyRefused) => None,'
+    run: cargo test -p adapter-calendar --test gate
+    fails_with: 'THE CONNECTION OF ALL, KeyRefused'
+
+  - id: calendar-healed
+    rule: ADR 049
+    file: crates/adapter-calendar/src/lib.rs
+    search: 'Ok(()) if c.state == ConnectionState::Failing => Some(Outcome::Succeeded),'
+    replace: 'Ok(()) if c.state == ConnectionState::Testing => Some(Outcome::Succeeded),'
+    run: cargo test -p adapter-calendar --test gate
+    fails_with: 'A CONNECTION THAT WORKS STAYS FAILING'
+
+  - id: calendar-no-value-printed
+    rule: ADR 049
+    file: crates/kernel-api/src/calendar.rs
+    search: 'write!(f, "CalendarEntry({})", self.key)'
+    replace: 'write!(f, "CalendarEntry({}, {:?})", self.key, self.title)'
+    run: cargo test -p adapter-calendar --test gate
+    fails_with: 'A TITLE IN A LOG'
+
+  - id: calendar-kind-decided
+    rule: ADR 049
+    file: crates/manifest/src/calendar.rs
+    search: 'if let Some(o) = options.iter().find(|o| !c.kinds.contains_key(*o)) {'
+    replace: 'if let Some(o) = options.iter().find(|o| !c.kinds.contains_key(*o) && o.is_empty()) {'
+    run: cargo test -p manifest --lib a_calendar_file_that_does_not_fit_the_pack_is_refused
+    fails_with: 'a_calendar_file_that_does_not_fit_the_pack_is_refused'
+
+  - id: calendar-shows-confirmed
+    rule: ADR 049
+    file: packs/core/config-registry.yaml
+    search: "    allowed: [title, place]\n    confirm: true"
+    replace: "    allowed: [title, place]\n    confirm: false"
+    needs: [db]
+    run: cargo test -p server --all-features --test calendar_gate
+    fails_with: 'TITLES LEAVE AND NOBODY SAID YES'
+
+  - id: calendar-its-provider
+    rule: ADR 049
+    file: crates/adapter-calendar/src/lib.rs
+    search: ".find(|s| s.declaration().id == c.provider);"
+    replace: ".find(|s| s.declaration().id == c.provider || c.version > 0);"
+    run: cargo test -p adapter-calendar --test gate
+    fails_with: 'WRITTEN AT ANOTHER PROVIDER'
+
+  - id: calendar-no-key
+    rule: ADR 049
+    file: crates/adapter-calendar/src/lib.rs
+    search: "let key = key.ok_or_else(not_connected)?;"
+    replace: "let key = key.unwrap_or(SecretValue::new(String::new()));"
+    run: cargo test -p adapter-calendar --test gate
+    fails_with: 'WRITTEN WITHOUT A KEY'
+
+  - id: calendar-stamp-provider
+    rule: ADR 049
+    file: crates/adapter-calendar/src/lib.rs
+    search: "c.provider, c.version))"
+    replace: "\"\", c.version))"
+    run: cargo test -p adapter-calendar --test gate
+    fails_with: 'THE SAME FOR EVERY PROVIDER'
+
+  - id: calendar-removal-failed
+    rule: ADR 049
+    file: crates/adapter-calendar/src/lib.rs
+    search: "let reply = service.remove(account, entry).await;\n        self.settled(ctx, &c, reply).await"
+    replace: "let reply = service.remove(account, entry).await;\n        self.settled(ctx, &c, reply).await.or(Ok(()))"
+    run: cargo test -p adapter-calendar --test gate
+    fails_with: 'A FAILED CALL SAYS IT WORKED, removal: true'
+
+  - id: calendar-report-version
+    rule: ADR 049
+    file: crates/adapter-calendar/src/lib.rs
+    search: ".report(ctx, KIND, c.version, o)"
+    replace: ".report(ctx, KIND, c.version - 1, o)"
+    run: cargo test -p adapter-calendar --test gate
+    fails_with: 'REPORTED ON ANOTHER CONNECTION'
+
+  - id: calendar-off-again
+    rule: ADR 049
+    file: crates/manifest/src/calendar.rs
+    search: "o.ignore_states.iter().find(|s| !c.off.contains(s))"
+    replace: "o.ignore_states.iter().find(|s| !c.off.contains(s) && s.is_empty())"
+    run: cargo test -p manifest --lib a_calendar_file_that_does_not_fit_the_pack_is_refused
+    fails_with: 'archived takes nobody'
+
+  - id: calendar-only-participants
+    rule: ADR 049
+    file: crates/manifest/src/calendar.rs
+    search: "!c.who.by.iter().all(|f| people.contains(&f))"
+    replace: "!c.who.by.iter().any(|f| people.contains(&f))"
+    run: cargo test -p manifest --lib a_calendar_file_that_does_not_fit_the_pack_is_refused
+    fails_with: 'who: by names'
+
+  - id: calendar-title-shown
+    rule: ADR 049
+    file: crates/manifest/src/calendar.rs
+    search: "if b.display.as_deref() != Some(format!(\"{{{}}}\", c.title).as_str()) {"
+    replace: "if b.display.is_none() {"
+    run: cargo test -p manifest --lib a_calendar_file_that_does_not_fit_the_pack_is_refused
+    fails_with: 'absence_reason is not what'
+
+  - id: calendar-place-no-person
+    rule: ADR 049
+    file: crates/manifest/src/calendar.rs
+    search: "if to.is_none() || people.contains(&f) || !(part(f) || o.over.contains(f)) {"
+    replace: "if to.is_none() || !(part(f) || o.over.contains(f)) {"
+    run: cargo test -p manifest --lib a_calendar_file_never_names_a_person_or_a_reason
+    fails_with: 'A PERSON WAS TAKEN AS THE PLACE'
+
+  - id: calendar-kind-no-reason
+    rule: ADR 049
+    file: crates/manifest/src/calendar.rs
+    search: "if chooses != Some(&c.kind) {"
+    replace: "if chooses.is_none() {"
+    run: cargo test -p manifest --lib a_calendar_file_never_names_a_person_or_a_reason
+    fails_with: 'A REASON WAS TAKEN AS THE KIND'

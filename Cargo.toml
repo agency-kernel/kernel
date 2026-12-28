@@ -21,6 +21,7 @@ members = [
   "crates/adapter-email-smtp",
   "crates/adapter-crm-hubspot",
   "crates/adapter-video",
+  "crates/adapter-calendar",
   "crates/adapter-channels",
   "crates/adapter-inbound",
   "crates/testkit",
@@ -54,6 +55,7 @@ adapter-email-hubspot = { path = "crates/adapter-email-hubspot" }
 adapter-email-smtp = { path = "crates/adapter-email-smtp" }
 adapter-crm-hubspot = { path = "crates/adapter-crm-hubspot" }
 adapter-video = { path = "crates/adapter-video" }
+adapter-calendar = { path = "crates/adapter-calendar" }
 adapter-channels = { path = "crates/adapter-channels" }
 adapter-inbound = { path = "crates/adapter-inbound" }
 manifest = { path = "crates/manifest" }

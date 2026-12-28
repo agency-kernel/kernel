@@ -5239,6 +5239,9 @@ fn edge_fields_are_an_update_the_edge_offers() {
     let to_scores =
         "  scores: { entity: report_score, on: id, to: participation_id, many: true }\n";
     let roster = "  roster: { entity: participation, by: occurrence_id, party: party_id, field: role, values: [organiser], with: [provider_id, substitute_id], ignore_states: [removed] }\n";
+    // and a calendar names the roster too
+    const CALENDAR: &str = "packs/tutoring/calendar.yaml";
+    let joined = "  joined: { entity: participation, of: occurrence_id, person: party_id, states: [active] }\n";
     let edge_only = tutoring_with_all(&[
         (PART, fields, ""),
         (PART, scores, ""),
@@ -5246,6 +5249,7 @@ fn edge_fields_are_an_update_the_edge_offers() {
         (PART, session, ""),
         (AUTO, booked, ""),
         (OCC, roster, ""),
+        (CALENDAR, joined, ""),
     ]);
     assert!(edge_only.is_ok(), "{:?}", edge_only.err());
     let whole = format!("{fields}{from}");
@@ -5256,6 +5260,7 @@ fn edge_fields_are_an_update_the_edge_offers() {
         (PART, session, ""),
         (AUTO, booked, ""),
         (OCC, roster, ""),
+        (CALENDAR, joined, ""),
     ])
     .expect_err("no refusal: an edge list naming the id");
     assert!(
@@ -10517,6 +10522,169 @@ fn the_training_file_names_choices_of_its_entity() {
         let e = tutoring_with(path, from, to).expect_err(why);
         assert!(e.to_string().contains(why), "{why}: {e}");
     }
+}
+
+#[test]
+fn a_calendar_file_that_does_not_fit_the_pack_is_refused() {
+    let path = "packs/tutoring/calendar.yaml";
+    let c = crate::tutoring()
+        .calendar
+        .as_ref()
+        .expect("a calendar file");
+    assert_eq!(c.kinds["tutorial"], ["learner", "tutor"]);
+    for (from, to, needle) in [
+        (
+            "format: calendar/1",
+            "format: calendar/2",
+            "format calendar/2",
+        ),
+        (
+            "entity: occurrence\nstarts",
+            "entity: nothing\nstarts",
+            "entity nothing not found",
+        ),
+        (
+            "starts: starts_at",
+            "starts: ends_at",
+            "starts, ends: not the times",
+        ),
+        (
+            "ends: ends_at",
+            "ends: original_start",
+            "starts, ends: not the times",
+        ),
+        (
+            "title: title",
+            "title: absence_reason",
+            "absence_reason is not what occurrence shows",
+        ),
+        (
+            "[classroom_id, site_id]",
+            "[cancel_reason_id]",
+            "cancel_reason_id is no place",
+        ),
+        (
+            "[classroom_id, site_id]",
+            "[provider_id]",
+            "provider_id is no place",
+        ),
+        (
+            "off: [cancelled, archived]",
+            "off: [cancelled, archived, gone]",
+            "off: not states",
+        ),
+        ("off: [cancelled, archived]", "off: []", "off: not states"),
+        (
+            "off: [cancelled, archived]",
+            "off: [cancelled]",
+            "off: archived takes nobody's time",
+        ),
+        (
+            "by: [provider_id, substitute_id, beneficiary_id]",
+            "by: []",
+            "who: by names",
+        ),
+        ("by: [provider_id,", "by: [series_id,", "who: by names"),
+        (
+            "entity: participation,",
+            "entity: nothing,",
+            "who: entity nothing not found",
+        ),
+        (
+            "person: party_id",
+            "person: booked_by",
+            "who: joined is not the roster",
+        ),
+        (
+            "of: occurrence_id",
+            "of: party_id",
+            "who: joined is not the roster",
+        ),
+        (
+            "states: [active]",
+            "states: []",
+            "who: joined is not the roster",
+        ),
+        (
+            "states: [active]",
+            "states: [active, gone]",
+            "who: joined is not the roster",
+        ),
+        (
+            "kind: kind\n",
+            "kind: meeting_type\n",
+            "kind: meeting_type is not the kind of occurrence",
+        ),
+        (
+            "  joint: [learner, tutor]\n",
+            "",
+            "kinds: nobody decided about joint",
+        ),
+        (
+            "  joint: [",
+            "  joint: []\n  joint: [",
+            "joint is there twice",
+        ),
+        (
+            "  joint: [",
+            "  joint: []\n  other: [",
+            "kinds: other is no option",
+        ),
+        (
+            "  joint: [learner,",
+            "  joint: [nobody,",
+            "kinds: nobody is not a role",
+        ),
+    ] {
+        refused(path, from, to, needle);
+    }
+}
+
+/// Someone else as the place, a reason as the kind: refused also where the pack gives each what its line asks for, a
+/// reference the overlap rule guards and a required choice.
+#[test]
+fn a_calendar_file_never_names_a_person_or_a_reason() {
+    let path = "packs/tutoring/calendar.yaml";
+    let with = |edits: &[(&str, &str, &str)], loaded: &str| {
+        let e = tutoring_with_all(edits).map(|_| ());
+        e.expect_err(loaded).to_string()
+    };
+    for f in ["provider_id", "beneficiary_id"] {
+        let field = format!("  - {{ name: {f}, type: uuid, ");
+        let names = format!("  - {{ name: {f}, type: uuid, ref: individual, ");
+        let place = format!("[{f}]");
+        let e = with(
+            &[
+                (OCC, &field, &names),
+                (path, "[classroom_id, site_id]", &place),
+            ],
+            "A PERSON WAS TAKEN AS THE PLACE",
+        );
+        assert!(e.contains(&format!("{f} is no place")), "{e}");
+    }
+    let id = "  - { name: id, type: uuid, label: field.common.id }\n";
+    let why = "  - { name: absence_why, type: text, default: none, label: field.common.status, rules: { options: [none, illness, family] } }\n";
+    let joint = "option.occurrence.kind.joint:";
+    let word = |o: &str| format!("option.occurrence.absence_why.{o}: \"{o}\"\n");
+    let words = ["none", "illness", "family"].map(word).concat() + joint;
+    let text = crate::tutoring_sources();
+    let (_, text) = text.files.iter().find(|(p, _)| *p == path).unwrap();
+    let (_, kinds) = text.split_once("kind: kind\n").unwrap();
+    let e = with(
+        &[
+            (OCC, id, &format!("{id}{why}")),
+            ("packs/tutoring/i18n/en.yaml", joint, &words),
+            ("packs/tutoring/i18n/fr.yaml", joint, &words),
+            (path, "kind: kind\n", "kind: absence_why\n"),
+            (
+                path,
+                kinds,
+                "kinds:\n  none: [learner]\n  illness: [learner]\n  family: [learner]\n",
+            ),
+        ],
+        "A REASON WAS TAKEN AS THE KIND",
+    );
+    assert!(e.contains("absence_why is not the kind"), "{e}");
 }
 
 #[test]

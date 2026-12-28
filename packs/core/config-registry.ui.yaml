@@ -17,6 +17,7 @@ groups:
   - { id: identity, label: registry.group.identity }
   - { id: ai, label: registry.group.ai }
   - { id: crm, label: registry.group.crm }
+  - { id: calendar_sync, label: registry.group.calendar_sync }
   - { id: content, label: registry.group.content }
   - { id: sms, label: registry.group.sms }
   - { id: email, label: registry.group.email }
@@ -262,6 +263,8 @@ keys:
   ai.answer_max_tokens: { group: ai, order: 30, risk: medium, help: registry.help.ai.answer_max_tokens, level: advanced }
   ai.request_max_bytes: { group: ai, order: 40, risk: medium, help: registry.help.ai.request_max_bytes, level: advanced }
   ai.simulator_key: { group: ai, order: 50, risk: low, help: registry.help.ai.simulator_key, level: advanced }
+  calendar_sync.shows: { group: calendar_sync, order: 20, risk: high, help: registry.help.calendar_sync.shows, level: advanced }
+  calendar_sync.simulator_key: { group: calendar_sync, order: 90, risk: low, help: registry.help.calendar_sync.simulator_key, level: advanced }
   crm.sync: { group: crm, order: 10, risk: high, help: registry.help.crm.sync, level: advanced }
   crm.fields: { group: crm, order: 20, risk: high, help: registry.help.crm.fields, level: advanced }
   crm.sensitive_fields: { group: crm, order: 30, risk: high, help: registry.help.crm.sensitive_fields, level: advanced }
