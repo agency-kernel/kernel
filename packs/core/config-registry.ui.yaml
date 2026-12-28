@@ -140,6 +140,8 @@ keys:
   booking.several_types: { group: sessions, order: 111, risk: low, help: registry.help.booking.several_types, level: advanced }
   booking.several_cancel: { group: sessions, order: 112, risk: low, help: registry.help.booking.several_cancel, level: advanced }
   booking.closes_hours: { group: sessions, order: 113, risk: low, help: registry.help.booking.closes_hours, level: advanced }
+  booking.targets: { group: sessions, order: 114, risk: low, help: registry.help.booking.targets, level: advanced }
+  booking.invited_max: { group: sessions, order: 115, risk: low, help: registry.help.booking.invited_max, level: advanced }
   engagement.pause_quiet: { group: sessions, order: 92, risk: medium, help: registry.help.engagement.pause_quiet, level: advanced }
   engagement.quiet_days: { group: sessions, order: 93, risk: medium, help: registry.help.engagement.quiet_days, level: advanced }
   occurrence.organiser_required_for: { group: sessions, order: 90, risk: medium, help: registry.help.occurrence.organiser_required_for, level: advanced }

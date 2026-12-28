@@ -19,6 +19,11 @@ when { resource.tenant == principal.tenant };
 permit (principal in Role::"system_booking", action == Action::"view", resource is OrgUnitRecord)
 when { resource.tenant == principal.tenant };
 
+// What a person is now, for a meeting meant for some profiles.
+@id("booking-profile")
+permit (principal in Role::"system_booking", action == Action::"view", resource is Individual)
+when { resource.tenant == principal.tenant };
+
 @id("booking-no-inbox")
 forbid (principal in Role::"system_booking", action, resource is Inbox);
 // ---- end: people book their own meeting ----

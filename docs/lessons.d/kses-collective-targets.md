@@ -1,0 +1,11 @@
+# Findings: kses/collective-targets (k-collective-targets: a meeting meant for some profiles)
+
+Same columns as docs/lessons.md; folded there at merge.
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| targ-1 | A list, a page, a booking and an invitation could each decide who a meeting is for | One function compares the meeting's target with the person's record; every answer asks it, on each request | `a_meeting_is_for_the_people_it_is_meant_for`; mutations `target-slots`, `target-invited`, `target-series`, `target-edit` | - | enforced |
+| targ-2 | A rule read live takes back what was given: a changed situation lost its place | Who has a place, and their family, is asked first, the target only of the others | the same test, `a_guardian_is_judged_whoever_they_act_for`; mutations `target-kept`, `target-held-by-family` | - | enforced |
+| targ-3 | Who is still to be invited names people | That list is staff's, holds only people the caller sees, and leaves out the families who have a place, whoever staff took off and whoever runs it | `a_co_parent_is_invited_where_they_hold_their_own_place`, `a_family_with_a_place_is_not_invited`; mutations `target-invited-staff`, `target-invited-family`, `target-invited-taken-off`, `target-invited-place-of`, `target-invited-near`, `target-invited-provider`, `target-invited-seen`, `target-invited-begun` | - | enforced |
+| targ-4 | Someone with two records was judged by the oldest, a closed one or that of another role; a guardian by their child's | A person is judged by their live records of the kind that carries the role a rule admits them by, and a place by whoever's it is | `several_records_speak_each_for_their_role`, `a_guardian_is_judged_whoever_they_act_for`; mutations `target-role-record`, `target-closed-record`, `target-guardian-judged` | - | enforced |
+| targ-5 | Reading, booking and giving back one meeting searched the list, cut at its length | A list's limit cuts the list only: what is asked for by its id, and what someone holds, is found past it | `what_someone_holds_hides_no_meeting_and_no_duty_is_given_back`; mutations `booking-past-the-list`, `booking-held-past-the-list`, `booking-list-ends` | - | enforced |

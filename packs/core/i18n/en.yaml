@@ -150,6 +150,8 @@ config.booking.single_types: "Meeting types that seat one family unless they say
 config.booking.several_types: "Meeting types a person books several of"
 config.booking.several_cancel: "People give back a place on a collective meeting"
 config.booking.closes_hours: "Time before a meeting when booking closes"
+config.booking.targets: "What a meeting's target compares"
+config.booking.invited_max: "People listed at most as still to invite"
 config.booking.default_places: "Places of a meeting that gives no number"
 config.booking.slots_max: "Most meetings offered per type"
 config.series.retro_edit_days: "How far back a started session may still be edited (never before its period start)"

@@ -458,6 +458,7 @@ pub struct CreateOccurrence {
     meeting_type: Option<J>,
     /// Back-office details (D12): the blueprint's fields, typed and ranged by the kernel.
     audience: Option<J>,
+    target_situation_ids: Option<J>,
     max_participants: Option<J>,
     theme_id: Option<J>,
     event_type_id: Option<J>,
@@ -541,6 +542,7 @@ async fn create_occurrence(
                         vec![
                             ("meeting_type", b.meeting_type),
                             ("audience", b.audience),
+                            ("target_situation_ids", b.target_situation_ids),
                             ("max_participants", b.max_participants),
                             ("theme_id", b.theme_id),
                             ("event_type_id", b.event_type_id),
@@ -794,6 +796,8 @@ pub struct EditBody {
     #[serde(default, deserialize_with = "present")]
     audience: Option<J>,
     #[serde(default, deserialize_with = "present")]
+    target_situation_ids: Option<J>,
+    #[serde(default, deserialize_with = "present")]
     max_participants: Option<J>,
     #[serde(default, deserialize_with = "present")]
     theme_id: Option<J>,
@@ -824,6 +828,7 @@ async fn edit_occurrence(
     // the row's own edit right. The same answer whatever the id (asked before the row is read).
     let asked = [
         &b.audience,
+        &b.target_situation_ids,
         &b.max_participants,
         &b.theme_id,
         &b.event_type_id,
@@ -855,6 +860,7 @@ async fn edit_occurrence(
                     &s,
                     vec![
                         ("audience", b.audience),
+                        ("target_situation_ids", b.target_situation_ids),
                         ("max_participants", b.max_participants),
                         ("theme_id", b.theme_id),
                         ("event_type_id", b.event_type_id),
@@ -950,6 +956,7 @@ pub struct CreateSeries {
     kind: Option<J>,
     meeting_type: Option<J>,
     audience: Option<J>,
+    target_situation_ids: Option<J>,
     max_participants: Option<J>,
     theme_id: Option<J>,
     /// The teaching context every occurrence takes (G-PCB-4): programme, levels, subjects, specialties and class, typed by the kernel.
@@ -1111,6 +1118,7 @@ async fn create_series(
                             ("kind", b.kind),
                             ("meeting_type", b.meeting_type),
                             ("audience", b.audience),
+                            ("target_situation_ids", b.target_situation_ids),
                             ("max_participants", b.max_participants),
                             ("theme_id", b.theme_id),
                         ],

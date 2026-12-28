@@ -41,6 +41,7 @@ routes:
       - { name: parent_id, type: ref, field: parent_id }
       - { name: meeting_type, type: choice, options: [information, welcome, collective], field: meeting_type }
       - { name: audience, type: choice, options: [tutors, guardians], field: audience }
+      - { name: target_situation_ids, type: list, items: ref, field: target_situation_ids }
       - { name: max_participants, type: int, field: max_participants }
       - { name: theme_id, type: ref, field: theme_id }
       - { name: event_type_id, type: ref, field: event_type_id }
@@ -155,6 +156,7 @@ routes:
       - { name: cancel, type: inputs, of: occurrence.cancel, only_if: { scope: [this] } }
       - { name: move_inputs, type: inputs, of: occurrence.move, except: [starts_at, ends_at] }
       - { name: audience, type: choice, options: [tutors, guardians], field: audience, only_if: { scope: [this] } }
+      - { name: target_situation_ids, type: list, items: ref, field: target_situation_ids, only_if: { scope: [this] } }
       - { name: max_participants, type: int, field: max_participants, only_if: { scope: [this] } }
       - { name: theme_id, type: ref, field: theme_id, only_if: { scope: [this] } }
       - { name: event_type_id, type: ref, field: event_type_id, only_if: { scope: [this] } }
@@ -247,6 +249,7 @@ routes:
       - { name: kind, type: choice, options: [tutorial, meeting], field: kind }
       - { name: meeting_type, type: choice, options: [information, welcome, collective], field: meeting_type }
       - { name: audience, type: choice, options: [tutors, guardians], field: audience }
+      - { name: target_situation_ids, type: list, items: ref, field: target_situation_ids }
       - { name: max_participants, type: int, field: max_participants }
       - { name: theme_id, type: ref, field: theme_id }
       - { name: engagement_id, type: ref, field: engagement_id }
@@ -319,6 +322,9 @@ routes:
   # id is a meeting's; who may book it is the module's answer (audience, site, places), so none of these asks for a
   # right on the session itself.
   - { method: GET, path: "/v1/bookings/open", action: view, entity: occurrence, kind: list }
+  - { method: GET, path: "/v1/bookings/{id}", action: view, entity: occurrence, kind: detail }
+  # Staff: the people a meeting is meant for who have no place on it.
+  - { method: GET, path: "/v1/bookings/{id}/invited", action: view, entity: occurrence, kind: list }
   - { method: POST, path: "/v1/bookings/{id}", action: view, entity: occurrence, kind: write, preview: true }
   - { method: POST, path: "/v1/bookings/{id}/cancel", action: view, entity: occurrence, kind: write, preview: true }
   # Staff confirm that someone came (or take it back): their attendance and the day of their onboarding step.

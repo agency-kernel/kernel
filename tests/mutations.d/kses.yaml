@@ -2625,8 +2625,8 @@ mutations:
   - id: booking-one-record
     rule: book-5
     file: crates/mod-occurrences/src/booking.rs
-    search: ".limit(self.page().await?);"
-    replace: ".limit(1);"
+    search: ".filter(&actor, Op::Eq, Value::Uuid(who))\n            .limit(self.page().await?);"
+    replace: ".filter(&actor, Op::Eq, Value::Uuid(who))\n            .limit(1);"
     run: cargo test -p server --all-features --test booking taking_one_attendance_back_keeps_the_other_days
     fails_with: "one of two records is dated"
     needs: [db]
@@ -3393,6 +3393,214 @@ mutations:
     replace: "(Op::Has, Value::Uuid(_)) => param_for(t, col, &f.value)?,"
     run: cargo test -p kernel --all-features --lib has_reads_list_fields_only
     fails_with: "field.wrong_type|a field that is no list"
+
+  - id: target-slots
+    rule: targ-1
+    file: crates/mod-occurrences/src/booking.rs
+    search: "if !targets.meant(&meeting, &people[&key]) {"
+    replace: "if false && !targets.meant(&meeting, &people[&key]) {"
+    run: cargo test -p server --all-features --test booking a_meeting_is_for_the_people_it_is_meant_for
+    fails_with: "listed outside its target"
+    needs: [db]
+
+  - id: target-kept
+    rule: targ-2
+    file: crates/mod-occurrences/src/booking.rs
+    search: "if !on && taken.held.is_none() && targets.asked(&meeting) {"
+    replace: "if targets.asked(&meeting) {"
+    run: cargo test -p server --all-features --test booking a_meeting_is_for_the_people_it_is_meant_for
+    fails_with: "a place lost with the situation"
+    needs: [db]
+
+  - id: target-invited
+    rule: targ-1
+    file: crates/mod-occurrences/src/targets.rs
+    search: "if !targets.meant(&m, &person) {"
+    replace: "if false && !targets.meant(&m, &person) {"
+    run: cargo test -p server --all-features --test booking a_meeting_is_for_the_people_it_is_meant_for
+    fails_with: "invited outside its target"
+    needs: [db]
+
+  - id: target-invited-staff
+    rule: targ-3
+    file: crates/server/src/booking.rs
+    search: "if !s.kernel.may_create(&c, mod_occurrences::ENTITY).await? {"
+    replace: "if false && !s.kernel.may_create(&c, mod_occurrences::ENTITY).await? {"
+    run: cargo test -p server --all-features --test booking a_meeting_is_for_the_people_it_is_meant_for
+    fails_with: "a tutor reads who is invited"
+    needs: [db]
+
+  - id: target-invited-family
+    rule: targ-3
+    file: crates/mod-occurrences/src/targets.rs
+    search: "                        || children(&x).any(|c| theirs.contains(&c));\n"
+    replace: ";\n"
+    run: cargo test -p server --all-features --test booking a_family_with_a_place_is_not_invited
+    fails_with: "a family with a place is invited"
+    needs: [db]
+
+  # Someone the meeting admits by two roles shares their family's place by either.
+  - id: target-invited-second-role
+    rule: targ-3
+    file: crates/mod-occurrences/src/targets.rs
+    search: "                        if shares {"
+    replace: "                        if false && shares {"
+    run: cargo test -p server --all-features --test booking a_co_parent_is_invited_where_they_hold_their_own_place
+    fails_with: "a co-parent invited otherwise than they book"
+    needs: [db]
+
+  - id: target-invited-ended-role
+    rule: targ-3
+    file: crates/mod-occurrences/src/targets.rs
+    search: "for x in self.live(here)? {"
+    replace: "for x in here {"
+    run: cargo test -p server --all-features --test booking a_family_with_a_place_is_not_invited
+    fails_with: "invited by a role that ended"
+    needs: [db]
+
+  - id: target-invited-ended-guardian
+    rule: targ-3
+    file: crates/mod-occurrences/src/targets.rs
+    search: "for x in self.live(self.of(MEMBERSHIPS, \"actor_id\", *who).await?)? {"
+    replace: "for x in self.of(MEMBERSHIPS, \"actor_id\", *who).await? {"
+    run: cargo test -p server --all-features --test booking a_family_with_a_place_is_not_invited
+    fails_with: "a role that ended keeps the family's place"
+    needs: [db]
+
+  - id: target-invited-taken-off
+    rule: targ-3
+    file: crates/mod-occurrences/src/targets.rs
+    search: "if taken_off(&p)? {"
+    replace: "if taken_off(&p)? && has.len() > 99 {"
+    run: cargo test -p server --all-features --test booking a_family_with_a_place_is_not_invited
+    fails_with: "someone staff took off is invited back"
+    needs: [db]
+
+  - id: target-held-by-family
+    rule: targ-2
+    file: crates/mod-occurrences/src/booking.rs
+    search: "if !on && taken.held.is_none() && targets.asked(&meeting) {"
+    replace: "if !on && targets.asked(&meeting) {"
+    run: cargo test -p server --all-features --test booking a_guardian_is_judged_whoever_they_act_for
+    fails_with: "the place of their family is hidden from a co-parent"
+    needs: [db]
+
+  - id: target-role-record
+    rule: targ-4
+    file: crates/mod-occurrences/src/targets.rs
+    search: "rows.retain(speaks);"
+    replace: "let _ = &speaks;"
+    run: cargo test -p server --all-features --test booking several_records_speak_each_for_their_role
+    fails_with: "booked by the record of another role"
+    needs: [db]
+
+  - id: target-closed-record
+    rule: targ-4
+    file: crates/mod-occurrences/src/targets.rs
+    search: "status.is_none_or(|s| !ps.closed.contains(&s))"
+    replace: "status.is_none_or(|s| !ps.closed.contains(&s) || true)"
+    run: cargo test -p server --all-features --test booking several_records_speak_each_for_their_role
+    fails_with: "booked by a closed record"
+    needs: [db]
+
+  - id: target-guardian-judged
+    rule: targ-4
+    file: crates/mod-occurrences/src/booking.rs
+    search: "let key = (booker.holder, booker.roles);"
+    replace: "let key = (ctx.subject.0, booker.roles);"
+    run: cargo test -p server --all-features --test booking a_guardian_is_judged_whoever_they_act_for
+    fails_with: "a guardian gets in by acting for their child"
+    needs: [db]
+
+  - id: target-invited-place-of
+    rule: targ-3
+    file: crates/mod-occurrences/src/targets.rs
+    search: "has.extend(read::opt_uuid(&p, \"place_of\")?);"
+    replace: "read::opt_uuid(&p, \"place_of\")?;"
+    run: cargo test -p server --all-features --test booking a_guardian_is_judged_whoever_they_act_for
+    fails_with: "whoever shares another child of the holder is invited"
+    needs: [db]
+
+  - id: target-invited-provider
+    rule: targ-3
+    file: crates/mod-occurrences/src/targets.rs
+    search: "BTreeSet::from_iter(read::opt_uuid(&m, \"provider_id\")?)"
+    replace: "BTreeSet::from_iter(read::opt_uuid(&m, \"provider_id\")?.filter(|_| false))"
+    run: cargo test -p server --all-features --test booking several_records_speak_each_for_their_role
+    fails_with: "its provider is invited"
+    needs: [db]
+
+  - id: target-invited-near
+    rule: targ-3
+    file: crates/mod-occurrences/src/targets.rs
+    search: "if self.near(&mut lines, unit, site).await? {"
+    replace: "if self.near(&mut lines, unit, site).await.is_ok() {"
+    run: cargo test -p server --all-features --test booking several_records_speak_each_for_their_role
+    fails_with: "someone of another school is invited"
+    needs: [db]
+
+  - id: target-invited-seen
+    rule: targ-3
+    file: crates/mod-occurrences/src/targets.rs
+    search: "let seen = self.person(ctx, who, &by).await?;"
+    replace: "let seen = self.person(&self.reader, who, &by).await?;"
+    run: cargo test -p server --all-features --test booking several_records_speak_each_for_their_role
+    fails_with: "staff are named someone they do not see"
+    needs: [db]
+
+  - id: target-invited-begun
+    rule: targ-3
+    file: crates/mod-occurrences/src/targets.rs
+    search: "self.check_bookable(ctx, &m).await?;"
+    replace: "let _ = self.check_bookable(ctx, &m).await;"
+    run: cargo test -p server --all-features --test booking several_records_speak_each_for_their_role
+    fails_with: "invited to a meeting that has begun"
+    needs: [db]
+
+  - id: target-edit
+    rule: targ-1
+    file: crates/server/src/api.rs
+    search: "(\"audience\", b.audience),\n                        (\"target_situation_ids\", b.target_situation_ids),"
+    replace: "(\"audience\", b.audience),"
+    run: cargo test -p server --all-features --test booking several_records_speak_each_for_their_role
+    fails_with: "an edit left the target as it was"
+    needs: [db]
+
+  - id: booking-past-the-list
+    rule: targ-5
+    file: crates/mod-occurrences/src/booking.rs
+    search: "if offered >= max && wanted != Some(RecordId(id)) {"
+    replace: "if offered >= max {"
+    run: cargo test -p server --all-features --test booking what_someone_holds_hides_no_meeting_and_no_duty_is_given_back
+    fails_with: "a meeting past the end of the list is not found"
+    needs: [db]
+
+  - id: booking-held-past-the-list
+    rule: targ-5
+    file: crates/mod-occurrences/src/booking.rs
+    search: "on = Some(self.on(ctx.subject.0, &ids).await?);"
+    replace: "on = Some(self.on(ctx.tenant.0, &ids).await?);"
+    run: cargo test -p server --all-features --test booking what_someone_holds_hides_no_meeting_and_no_duty_is_given_back
+    fails_with: "a meeting they are on is past the end of the list"
+    needs: [db]
+
+  - id: booking-list-ends
+    rule: targ-5
+    file: crates/mod-occurrences/src/booking.rs
+    search: "if offered >= max && !slot.booked && wanted != Some(RecordId(id)) {"
+    replace: "if false && !slot.booked && wanted != Some(RecordId(id)) {"
+    run: cargo test -p server --all-features --test booking what_someone_holds_hides_no_meeting_and_no_duty_is_given_back
+    fails_with: "a place given back makes the list longer"
+    needs: [db]
+
+  - id: target-series
+    rule: targ-1
+    file: crates/mod-occurrences/src/lib.rs
+    search: "pub const WHAT: [&str; 6] = [\n    \"kind\",\n    \"meeting_type\",\n    \"audience\",\n    \"target_situation_ids\",\n"
+    replace: "pub const WHAT: [&str; 5] = [\n    \"kind\",\n    \"meeting_type\",\n    \"audience\",\n"
+    run: cargo test -p server --all-features --test booking a_meeting_is_for_the_people_it_is_meant_for
+    fails_with: "field.unknown|a meeting of the series for anyone"
+    needs: [db]
 
   # A guest is read by the staff of the event's site only.
   - id: event-guest-site-scope

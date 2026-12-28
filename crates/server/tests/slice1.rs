@@ -670,6 +670,10 @@ async fn same_tenant_scope_probes() {
             "people have no list route here: covered by pair_extend.rs a_change_waits_for_staff_where_the_agency_says_so (the tutor, the family, another agency)",
         ),
         (
+            "/v1/bookings/{id}/invited",
+            "no meeting in this world: covered by booking.rs a_meeting_is_for_the_people_it_is_meant_for (403 for a tutor; 404 for another school's coordinator and another agency's)",
+        ),
+        (
             "/v1/bookings/open",
             "no meeting in this world, and one is offered to people it does not name: covered by booking.rs (another audience, another school, another agency)",
         ),

@@ -361,6 +361,8 @@ registry.help.booking.single_types: "Meeting types that seat one family unless t
 registry.help.booking.several_types: "Meeting types a person may book several of. For any other type they book one upcoming meeting at a time."
 registry.help.booking.several_cancel: "Whether people give their own place on such a meeting back. Off: only staff take someone off it."
 registry.help.booking.closes_hours: "How many hours before its start people can no longer book a meeting. 0: until it starts."
+registry.help.booking.targets: "Which field of a meeting names the people it is for, and which field of a person it is compared with."
+registry.help.booking.invited_max: "How many people the list of those still to invite to a meeting names at most. Capped by the platform value."
 registry.help.booking.default_places: "How many people may book a meeting that gives no number of places. Capped by the platform value."
 registry.help.booking.slots_max: "How many meetings of each type are offered, soonest first. Capped by the platform value."
 registry.help.series.group_kinds: "Session kinds that hold child sessions. A series edit moves their children with them."

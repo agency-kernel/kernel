@@ -50,6 +50,8 @@ fields:
   # reference taxonomy, each of its own kind (record rules below).
   - { name: meeting_type, type: text, nullable: true, label: field.occurrence.meeting_type, rules: { options: [information, welcome, collective] } }
   - { name: audience, type: text, nullable: true, label: field.occurrence.audience, rules: { options: [tutors, guardians] } }
+  # The situations a meeting is meant for; none: anyone of its audience (k-collective-targets).
+  - { name: target_situation_ids, type: json, nullable: true, label: field.occurrence.target_situation_ids, ref: ref_item, ref_where: { kind: situation }, rules: { multiple: true } }
   - { name: max_participants, type: int, nullable: true, label: field.occurrence.max_participants, rules: { min: 1, max: 100 } }
   - { name: theme_id, type: uuid, nullable: true, label: field.occurrence.theme, ref: ref_item }
   - { name: event_type_id, type: uuid, nullable: true, label: field.occurrence.event_type, ref: ref_item }
@@ -155,6 +157,7 @@ read_model:
     - { name: provider_label, entity: individual, by: actor_id, on: provider_id, shown_to: [{ field: beneficiary_id, role: learner }, { guardians_of: beneficiary_id, role: parent }, { field: substitute_id, role: tutor, setting: { key: names.substitute_sees, value: provider }, from: { field: starts_at, key: names.substitute_window_hours } }], label: field.occurrence.provider_label }
     - { name: beneficiary_label, entity: individual, by: actor_id, on: beneficiary_id, shown_to: [{ field: provider_id, role: tutor, until: { field: ends_at, key: names.provider_past_days } }, { field: substitute_id, role: tutor, setting: { key: names.substitute_sees, value: beneficiary }, from: { field: starts_at, key: names.substitute_window_hours } }], label: field.occurrence.beneficiary_label }
   list_labels:
+    - { name: target_situation_labels, of: target_situation_ids, label: field.occurrence.target_situation_labels }
     - { name: level_labels, of: level_ids, label: field.occurrence.level_labels }
     - { name: subject_labels, of: subject_ids, label: field.occurrence.subject_labels }
     - { name: specialty_labels, of: specialty_ids, label: field.occurrence.specialty_labels }
@@ -802,8 +805,8 @@ erase:
     - by: [substitute_id]
   stays: [site_id, provider_id, beneficiary_id, substitute_id, starts_at, ends_at, series_id, original_start,
           time_zone, overridden, closed_day_allowed, engagement_id, classroom_id, service_type_id, delivery_mode,
-          kind, parent_id, meeting_type, audience, max_participants, theme_id, event_type_id, activity_id,
-          budget_other, staff_fte, staff_unit_cost, programme_id, level_ids, subject_ids, specialty_ids, class_name,
-          absent_party, absence_reason, absence_reason_id, cancel_reason_id, cancel_explained, justified_at,
+          kind, parent_id, meeting_type, audience, max_participants, target_situation_ids, theme_id, event_type_id,
+          activity_id, budget_other, staff_fte, staff_unit_cost, programme_id, level_ids, subject_ids, specialty_ids,
+          class_name, absent_party, absence_reason, absence_reason_id, cancel_reason_id, cancel_explained, justified_at,
           rejustify_allowed, has_report, report_state, phase, provider_alert, pupil_alert, cancel_counted_at,
           report_asked_at]

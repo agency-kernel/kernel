@@ -9,7 +9,7 @@ use axum::http::HeaderMap;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use kernel::Kernel;
-use kernel_api::{RequestCtx, Uuid, read};
+use kernel_api::{PortError, RequestCtx, Uuid, read};
 use mod_occurrences::Run;
 use mod_occurrences::booking::{Booking, PRINCIPAL, Slot};
 use serde::Deserialize;
@@ -22,7 +22,8 @@ use crate::{Problem, Shared, ctx};
 pub fn routes() -> Router<Shared> {
     Router::new()
         .route("/v1/bookings/open", get(open))
-        .route("/v1/bookings/{id}", post(book))
+        .route("/v1/bookings/{id}", get(detail).post(book))
+        .route("/v1/bookings/{id}/invited", get(invited))
         .route("/v1/bookings/{id}/cancel", post(cancel))
         .route("/v1/bookings/{id}/attendance", post(attendance))
 }
@@ -58,6 +59,32 @@ async fn open(State(s): State<Shared>, h: HeaderMap, signed: Signed) -> Result<J
     let items = slots.iter().map(slot_json).collect::<Result<Vec<_>, _>>()?;
     let to_book = slots.iter().filter(|s| s.to_book).count();
     Ok(Json(json!({ "items": items, "to_book": to_book })))
+}
+
+async fn detail(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Signed,
+    Path(i): Path<String>,
+) -> Result<Json<J>, Problem> {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let slot = module(&s, &c, Run::Commit).slot(&c, id(&i)?).await?;
+    Ok(Json(slot_json(&slot)?))
+}
+
+/// Who is still to be invited is for staff: whoever may plan such a session, on one they see.
+async fn invited(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Signed,
+    Path(i): Path<String>,
+) -> Result<Json<J>, Problem> {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    if !s.kernel.may_create(&c, mod_occurrences::ENTITY).await? {
+        return Err(Problem(PortError::Forbidden));
+    }
+    let (people, more) = module(&s, &c, Run::Commit).invited(&c, id(&i)?).await?;
+    Ok(Json(json!({ "items": people, "more": more })))
 }
 
 async fn book(

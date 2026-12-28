@@ -17,8 +17,8 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
 use kernel_api::{
-    Clock, ConfigKey, Dir, ListQuery, Op, PortError, PortResult, Reason, Record, RecordId, Records,
-    RequestCtx, Settings, Uuid, Value, Write, read, settings,
+    Clock, ConfigKey, Dir, ListFilter, ListQuery, Op, PortError, PortResult, Reason, Record,
+    RecordId, Records, RequestCtx, Settings, Uuid, Value, Write, read, settings,
 };
 use manifest::{Blueprint, Manifest, StepKind};
 
@@ -29,19 +29,19 @@ use crate::{Bound, ENTITY, Run, TENANT_ZONE, participation, recurrence, seats, t
 /// The declared principal the module reads slots and writes bookings as.
 pub const PRINCIPAL: &str = "booking";
 const TYPES: ConfigKey = ConfigKey("booking.types");
-const AUDIENCES: ConfigKey = ConfigKey("booking.audience_roles");
+pub(crate) const AUDIENCES: ConfigKey = ConfigKey("booking.audience_roles");
 const SINGLE: ConfigKey = ConfigKey("booking.single_types");
 const PLACES: ConfigKey = ConfigKey("booking.default_places");
 const SLOTS: ConfigKey = ConfigKey("booking.slots_max");
 const SEVERAL: ConfigKey = ConfigKey("booking.several_types");
 const SEVERAL_CANCEL: ConfigKey = ConfigKey("booking.several_cancel");
 const CLOSES: ConfigKey = ConfigKey("booking.closes_hours");
-const READ_MAX: ConfigKey = ConfigKey("occurrence.participations_read_max");
+pub(crate) const READ_MAX: ConfigKey = ConfigKey("occurrence.participations_read_max");
 /// The attendances of someone who came; the first is the one recorded here.
 const COMING: [&str; 2] = ["present", "late"];
 /// Rounds of counting the places before the last refusal is answered (someone else booked meanwhile).
 pub(crate) const ROUNDS: usize = 10;
-const MEMBERSHIPS: &str = "memberships";
+pub(crate) const MEMBERSHIPS: &str = "memberships";
 const UNITS: &str = "org_units";
 
 /// A meeting as a booker sees it.
@@ -71,6 +71,8 @@ struct Booker {
     by: Uuid,
     holder: Uuid,
     family: BTreeSet<Uuid>,
+    /// The roles the meeting admits the holder by.
+    roles: BTreeSet<String>,
 }
 
 /// The places taken on a meeting.
@@ -95,7 +97,7 @@ pub struct Booking<R, S> {
 
 impl<R: Records, S: Settings> Booking<R, S> {
     /// At most `occurrence.participations_read_max` rows of `table` whose `field` is `id`.
-    async fn of(&self, table: &str, field: &str, id: Uuid) -> PortResult<Vec<Record>> {
+    pub(crate) async fn of(&self, table: &str, field: &str, id: Uuid) -> PortResult<Vec<Record>> {
         let cap = settings::int(&self.settings, &self.reader, READ_MAX).await?;
         let q = ListQuery::default()
             .filter(field, Op::Eq, Value::Uuid(id))
@@ -116,11 +118,17 @@ impl<R: Records, S: Settings> Booking<R, S> {
     }
 
     /// The slots open to the request's subject, soonest first: bookable meetings still planned and not started, for
-    /// their audience, at a unit above or below one of theirs, that they may still book or have booked.
+    /// their audience, at a unit above or below one of theirs, that they may still book or have booked. At most
+    /// `booking.slots_max` to book of each type; those they are on already are all there.
     pub async fn open(&self, ctx: &RequestCtx) -> PortResult<Vec<Slot>> {
-        let mut all = self.slots(ctx).await?;
+        let mut all = self.slots(ctx, None).await?;
         all.retain(Slot::offered);
         Ok(all)
+    }
+
+    /// The slot `meeting` as the request's subject may see it, full or closed ones too.
+    pub async fn slot(&self, ctx: &RequestCtx, meeting: RecordId) -> PortResult<Slot> {
+        the(&self.slots(ctx, Some(meeting)).await?, meeting).cloned()
     }
 
     /// The people of the family of someone who has or acts for `children`: those children and whoever has one of them.
@@ -135,32 +143,26 @@ impl<R: Records, S: Settings> Booking<R, S> {
         Ok(all)
     }
 
-    /// Those slots, full ones included.
-    async fn slots(&self, ctx: &RequestCtx) -> PortResult<Vec<Slot>> {
+    /// Those slots, full ones included, and `wanted` however many come before it.
+    async fn slots(&self, ctx: &RequestCtx, wanted: Option<RecordId>) -> PortResult<Vec<Slot>> {
         // The caller's own read: refused here when they may not act for the subject.
         self.records
             .list(ctx, MEMBERSHIPS, ListQuery::default().limit(1))
             .await?;
         let mut roles = BTreeSet::new();
         let mut units = BTreeSet::new();
-        let mut children = BTreeMap::<String, BTreeSet<Uuid>>::new();
+        let mut kids = BTreeMap::<String, BTreeSet<Uuid>>::new();
         for m in self.live(self.of(MEMBERSHIPS, "actor_id", ctx.subject.0).await?)? {
             let role = read::text(&m, "role")?;
-            if let Some(Value::Json(serde_json::Value::Array(list))) = m.get("children") {
-                let list = list.iter().filter_map(|c| c.as_str()?.parse::<Uuid>().ok());
-                children.entry(role.clone()).or_default().extend(list);
-            }
+            kids.entry(role.clone()).or_default().extend(children(&m));
             roles.insert(role);
             units.insert(read::uuid(&m, "org_unit_id")?);
         }
         let mut lines = BTreeMap::new();
-        for u in &units {
-            self.line(&mut lines, *u).await?;
-        }
         let audiences = texts(&self.settings, ctx, AUDIENCES).await?;
         // The family each role gives the person: a guardian's, none for a tutor's.
         let mut families = BTreeMap::new();
-        for (role, of) in children {
+        for (role, of) in kids {
             families.insert(role, self.family(of).await?);
         }
         let acted_for = self.family(BTreeSet::from([ctx.subject.0])).await?;
@@ -178,15 +180,24 @@ impl<R: Records, S: Settings> Booking<R, S> {
                             by: ctx.subject.0,
                             holder: ctx.subject.0,
                             family: BTreeSet::new(),
+                            roles: BTreeSet::new(),
                         });
                         b.family.extend(families.get(role).into_iter().flatten());
+                        b.roles.insert(role.to_string());
                     }
                     Some(r) if roles.contains(r) && ctx.actor != ctx.subject => {
                         let guardian = acted_for.contains(&ctx.actor.0);
+                        // The roles that book on their own are the guardian's; the child's is this one.
+                        let alone = audiences.iter().filter_map(|x| x.split_once(':'));
+                        let alone = alone.filter(|(w, r)| *w == who && !r.ends_with('*'));
                         acting = Some(Booker {
                             by: ctx.actor.0,
                             holder: if guardian { ctx.actor.0 } else { ctx.subject.0 },
                             family: acted_for.clone(),
+                            roles: match guardian {
+                                true => alone.map(|(_, r)| r.to_string()).collect(),
+                                false => BTreeSet::from([r.to_string()]),
+                            },
                         });
                     }
                     _ => {}
@@ -194,6 +205,8 @@ impl<R: Records, S: Settings> Booking<R, S> {
             }
             own.or(acting)
         };
+        let targets = self.targets(ctx).await?;
+        let mut people = BTreeMap::new();
         let single = texts(&self.settings, ctx, SINGLE).await?;
         let several = texts(&self.settings, ctx, SEVERAL).await?;
         let closes = Duration::hours(settings::int(&self.settings, ctx, CLOSES).await?);
@@ -214,19 +227,31 @@ impl<R: Records, S: Settings> Booking<R, S> {
             let first = out.len();
             // Page after page: the meetings of other schools and full ones take none of the places on the list.
             let (mut offered, mut page) = (0, 0);
-            while offered < max {
+            loop {
                 q.offset = Some(page * page_size);
                 let meetings = self.records.list(&self.reader, ENTITY, q.clone()).await?;
                 let last = meetings.len() < page_size as usize;
+                let mut ids = vec![];
+                for m in &meetings {
+                    ids.push(Value::Uuid(read::uuid(m, "id")?));
+                }
+                let mut on = None;
                 for meeting in meetings {
-                    if offered >= max {
-                        break;
+                    // Past the list's length: only what was asked for and those the person is on.
+                    let id = read::uuid(&meeting, "id")?;
+                    if offered >= max && wanted != Some(RecordId(id)) {
+                        if on.is_none() {
+                            on = Some(self.on(ctx.subject.0, &ids).await?);
+                        }
+                        if !on.as_ref().is_some_and(|on| on.contains(&id)) {
+                            continue;
+                        }
                     }
                     let site = read::uuid(&meeting, "site_id")?;
-                    self.line(&mut lines, site).await?;
-                    let near = units
-                        .iter()
-                        .any(|u| lines[&site].contains(u) || lines[u].contains(&site));
+                    let mut near = false;
+                    for u in &units {
+                        near = near || self.near(&mut lines, *u, site).await?;
+                    }
                     let audience = read::opt_text(&meeting, "audience")?;
                     let Some(booker) = booker(audience.as_deref()).filter(|_| near) else {
                         continue;
@@ -249,6 +274,17 @@ impl<R: Records, S: Settings> Booking<R, S> {
                     if !on && read::opt_uuid(&meeting, "provider_id")? == Some(booker.holder) {
                         continue;
                     }
+                    // Who it is meant for, by their record as it is now; whoever is on it stays, and their family.
+                    if !on && taken.held.is_none() && targets.asked(&meeting) {
+                        let key = (booker.holder, booker.roles);
+                        if !people.contains_key(&key) {
+                            let person = self.person(&self.reader, key.0, &key.1).await?;
+                            people.insert(key.clone(), person);
+                        }
+                        if !targets.meant(&meeting, &people[&key]) {
+                            continue;
+                        }
+                    }
                     let closes_at = read::time(&meeting, "starts_at")? - closes;
                     let slot = Slot {
                         meeting,
@@ -262,6 +298,9 @@ impl<R: Records, S: Settings> Booking<R, S> {
                         held: taken.held,
                         closed: closes_at <= now,
                     };
+                    if offered >= max && !slot.booked && wanted != Some(RecordId(id)) {
+                        continue;
+                    }
                     // Those the person is on already leave the list as long.
                     offered += i64::from(slot.offered() && !slot.booked);
                     out.push(slot);
@@ -279,6 +318,30 @@ impl<R: Records, S: Settings> Booking<R, S> {
         }
         out.sort_by_key(|s| read::time(&s.meeting, "starts_at").ok());
         Ok(out)
+    }
+
+    /// Which of `meetings` `who` has a row on.
+    async fn on(&self, who: Uuid, meetings: &[Value]) -> PortResult<BTreeSet<Uuid>> {
+        let q = ListQuery::default()
+            .filter("party_id", Op::Eq, Value::Uuid(who))
+            .typed(ListFilter::In("occurrence_id".into(), meetings.to_vec()))
+            .limit(self.page().await?);
+        let rows = self.records.list(&self.reader, PARTICIPATIONS, q).await?;
+        rows.iter()
+            .map(|p| read::uuid(p, "occurrence_id"))
+            .collect()
+    }
+
+    /// Is `unit` above or below `site`, or the same?
+    pub(crate) async fn near(
+        &self,
+        lines: &mut BTreeMap<Uuid, Vec<Uuid>>,
+        unit: Uuid,
+        site: Uuid,
+    ) -> PortResult<bool> {
+        self.line(lines, unit).await?;
+        self.line(lines, site).await?;
+        Ok(lines[&site].contains(&unit) || lines[&unit].contains(&site))
     }
 
     /// Keeps in `lines` the units from `unit` up to its root, `unit` first.
@@ -355,7 +418,7 @@ impl<R: Records, S: Settings> Booking<R, S> {
     }
 
     async fn book_once(&self, ctx: &RequestCtx, meeting: RecordId) -> PortResult<()> {
-        let all = self.slots(ctx).await?;
+        let all = self.slots(ctx, Some(meeting)).await?;
         let slot = the(&all, meeting)?;
         if slot.booked {
             return Ok(());
@@ -420,7 +483,7 @@ impl<R: Records, S: Settings> Booking<R, S> {
     /// of a type people book several of is theirs to give back only where the tenant says so; what else staff put them
     /// on it for (as an organiser) never is.
     pub async fn cancel(&self, ctx: &RequestCtx, meeting: RecordId) -> PortResult<()> {
-        let all = self.slots(ctx).await?;
+        let all = self.slots(ctx, Some(meeting)).await?;
         let slot = the(&all, meeting)?;
         if let (true, Some(p)) = (slot.booked, &slot.mine) {
             let seated = seats::seated_roles(&self.blueprint).contains(&read::text(p, "role")?);
@@ -597,6 +660,17 @@ impl<R: Records, S: Settings> Booking<R, S> {
         Ok(recurrence::local(t, recurrence::zone(&zone)?).date())
     }
 
+    /// Refuses a session people do not book, and one that is no longer to come.
+    pub(crate) async fn check_bookable(&self, ctx: &RequestCtx, m: &Record) -> PortResult<()> {
+        let kind = read::opt_text(m, "meeting_type")?.unwrap_or_default();
+        if !texts(&self.settings, ctx, TYPES).await?.contains(&kind)
+            || read::time(m, "starts_at")? <= self.clock.now(ctx.tenant)
+        {
+            return Err(PortError::refused("booking.not_bookable"));
+        }
+        self.check_live(m)
+    }
+
     /// A cancelled meeting was attended by nobody.
     fn check_live(&self, m: &Record) -> PortResult<()> {
         if let (Some(l), Some(c)) = (&self.blueprint.lifecycle, &self.blueprint.conflicts) {
@@ -641,6 +715,15 @@ impl<R: Records, S: Settings> Booking<R, S> {
 /// Whether someone else than the person (or whoever acts for them) took them off: their place was not given back.
 pub(crate) fn taken_off(p: &Record) -> PortResult<bool> {
     Ok(removed(p)? && p.get("given_back") != Some(&Value::Bool(true)))
+}
+
+/// The children a membership gives its person.
+pub(crate) fn children(membership: &Record) -> impl Iterator<Item = Uuid> {
+    let list = match membership.get("children") {
+        Some(Value::Json(serde_json::Value::Array(l))) => l.as_slice(),
+        _ => &[],
+    };
+    list.iter().filter_map(|c| c.as_str()?.parse().ok())
 }
 
 impl Slot {

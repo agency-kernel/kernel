@@ -326,6 +326,25 @@ keys:
     scopes: [platform, pack]
     consumers: [mod-occurrences]
     label: config.booking.several_types
+  # `meeting field:person field`: a meeting that lists values in the first is for people who have one in the second.
+  - key: booking.targets
+    owner: mod-occurrences
+    type: text_list
+    default: []
+    scopes: [platform, pack]
+    consumers: [mod-occurrences]
+    label: config.booking.targets
+  # People named at most when staff ask who is still to be invited.
+  - key: booking.invited_max
+    owner: mod-occurrences
+    type: int
+    default: 500
+    min: 1
+    max: 2000
+    ceiling: true
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.booking.invited_max
   # Whether they give a place on one of those back themselves.
   - key: booking.several_cancel
     owner: mod-occurrences

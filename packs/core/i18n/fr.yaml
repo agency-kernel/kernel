@@ -150,6 +150,8 @@ config.booking.single_types: "Types de réunion pour une seule famille, sauf ind
 config.booking.several_types: "Types de réunion que l'on réserve plusieurs fois"
 config.booking.several_cancel: "Chacun libère sa place à une réunion collective"
 config.booking.closes_hours: "Délai avant la réunion où la réservation ferme"
+config.booking.targets: "Ce que compare la cible d'une réunion"
+config.booking.invited_max: "Personnes à inviter listées au maximum"
 config.booking.default_places: "Places d'une réunion sans nombre indiqué"
 config.booking.slots_max: "Nombre maximum de réunions proposées par type"
 config.series.retro_edit_days: "Délai en arrière où une séance commencée peut encore être modifiée (jamais avant le début de sa période)"

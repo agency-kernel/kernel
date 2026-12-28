@@ -14,6 +14,7 @@ values:
   # Who books a meeting themselves: tutors theirs, a guardian theirs or their child's. A welcome meeting is for one family.
   booking.types: [information, welcome, collective]
   booking.several_types: [collective]
+  booking.targets: ["target_situation_ids:situation_id"]
   booking.audience_roles: ["tutors:tutor", "guardians:parent", "guardians:learner*"]
   booking.single_types: [welcome]
   admin.roles: [coordinator]

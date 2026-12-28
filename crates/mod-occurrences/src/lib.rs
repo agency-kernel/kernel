@@ -33,6 +33,7 @@ pub mod reports;
 mod seats;
 pub mod series;
 pub mod summaries;
+mod targets;
 pub mod watch;
 
 use std::collections::BTreeSet;
@@ -221,8 +222,9 @@ pub struct NewDetails {
 }
 
 /// The back-office details of an occurrence an edit may change (D12); `meeting_type` is fixed at creation.
-pub const DETAILS: [&str; 8] = [
+pub const DETAILS: [&str; 9] = [
     "audience",
+    "target_situation_ids",
     "max_participants",
     "theme_id",
     "event_type_id",
@@ -243,10 +245,11 @@ pub const CONTEXT: [&str; 5] = [
 ];
 
 /// What the sessions of a series are (k-collective-plan), given to each like its teaching context.
-pub const WHAT: [&str; 5] = [
+pub const WHAT: [&str; 6] = [
     "kind",
     "meeting_type",
     "audience",
+    "target_situation_ids",
     "max_participants",
     "theme_id",
 ];
