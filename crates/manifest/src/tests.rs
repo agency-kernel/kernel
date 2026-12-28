@@ -3067,6 +3067,13 @@ fn a_safety_key_is_an_int_and_a_unit_key_takes_no_groups_of_sites() {
         "    scopes: [platform, pack, tenant, org_unit]\n    targets: [org_unit]\n",
         "a key of the unit scope does not also take groups of sites",
     );
+    // A ceiling and `higher` leave only the platform's value (3c pre-review).
+    refused(
+        REG,
+        "    label: config.series.retro_edit_days\n",
+        "    label: config.series.retro_edit_days\n    safety: higher\n",
+        "series.retro_edit_days: a ceiling key cannot be safety: higher",
+    );
 }
 
 /// ADR 011 groups (26 Dec, rev6): a key the agency sets reads its site as a unit of the agency's own tree, so a

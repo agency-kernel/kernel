@@ -740,6 +740,14 @@ pub(crate) fn manifest(m: &Manifest) -> Result<(), ManifestError> {
         if k.safety.is_some() && k.ty != KeyType::Int {
             return Err(err(f, format!("{}: safety is for int keys", k.key)));
         }
+        // A ceiling holds values at or under the platform's, `higher` at or over it: together only the platform's
+        // value would be left, and a read would cap the strictest value back down (3c pre-review).
+        if k.ceiling && k.safety == Some(Safety::Higher) {
+            return Err(err(
+                f,
+                format!("{}: a ceiling key cannot be safety: higher", k.key),
+            ));
+        }
         // A key varies by site in one way only: the unit level (scope) or groups of sites (targets), ADR 011.
         let sites = Dimension::OrgUnit.as_str();
         if k.scopes.contains(&Scope::OrgUnit) && k.targets.iter().any(|t| t == sites) {

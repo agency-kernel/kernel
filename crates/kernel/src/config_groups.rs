@@ -225,6 +225,16 @@ pub(crate) struct GroupReport {
 }
 
 impl GroupReport {
+    /// The groups of `key` that name a unit the tree no longer has.
+    pub(crate) fn units_gone_of(&self, key: &str) -> Vec<String> {
+        self.groups
+            .values
+            .keys()
+            .filter(|(g, k)| k == key && self.gone.contains(g))
+            .map(|(g, _)| g.clone())
+            .collect()
+    }
+
     /// Each group's value of `key`: `{ group, label, when, value }`, by group name.
     pub(crate) fn values_of(&self, key: &str) -> Vec<J> {
         self.groups
@@ -532,7 +542,7 @@ impl Kernel {
         key: &str,
         t: &Targets,
         safety: bool,
-    ) -> Result<Vec<J>, KernelError> {
+    ) -> Result<Vec<(String, J)>, KernelError> {
         let mut units = BTreeSet::new();
         if let Some(u) = &t.org_unit {
             let unknown = || {
@@ -567,7 +577,7 @@ impl Kernel {
             let names = held.iter().map(|(g, _)| g.as_str());
             return Err(KernelError::Invalid(ambiguous(key, names)));
         }
-        Ok(held.into_iter().map(|(_, v)| v).collect())
+        Ok(held)
     }
 
     /// Of the units the groups name, each pair where the first is the second or contains it, in today's tree.

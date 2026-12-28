@@ -343,6 +343,22 @@ async fn explain_never_answers_a_secret_value() {
         json!([]),
         "SECRET GROUP VALUE ANSWERED by explain: {x}"
     );
+    // The read for one record (ADR 011) never answers it either, though a read would find the stored value.
+    let learner = Uuid::new_v4();
+    w.db.exec(&format!(
+        "INSERT INTO learners (tenant_id, id, site_id, first_name, last_name, level, status, mode) \
+         VALUES ('{}', '{learner}', '{}', 'Ada', 'Brook', 'high', 'active', 'remote')",
+        t.boss.tenant.0, t.site
+    ))
+    .await;
+    let path = format!("{PATH}?entity=learners&id={learner}");
+    let (st, d) = w.call("GET", &path, &t.admin, None).await;
+    assert_eq!(st, 200, "{d}");
+    assert_eq!(
+        item(&d, SECRET_KEY)["in_record"],
+        J::Null,
+        "SECRET VALUE READ FOR A RECORD by explain: {d}"
+    );
     assert_eq!(x["secret"], json!(true));
     assert_eq!(x["source"], json!("tenant"), "the level stays told");
     let values = [
