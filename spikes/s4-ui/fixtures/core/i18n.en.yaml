@@ -7,6 +7,8 @@ runtime.your_time: "{time} your time"
 runtime.sign: Sign here
 runtime.quick_actions: Quick actions
 toast.done: Done
+toast.offline_sent: "{count} change(s) kept on this phone sent."
+toast.offline_refused: "Not sent: {what}. {reason}"
 reason.access.command_denied: "You cannot do this ({command})."
 reason.access.query_denied: "You cannot see this list ({query})."
 reason.client.version_below_min: "This app version ({current}) is no longer supported. Please update to {min} or later."
@@ -18,6 +20,7 @@ split.detail: Details
 split.map: Map
 form.dismiss: Cancel
 form.submit: Save
+form.offline_waiting: "Kept on this phone: it is sent when the network is back. You can leave this page."
 form.yes_no.unset: "Not set"
 form.yes_no.clear: "Clear"
 form.filters: Apply filters
@@ -231,6 +234,7 @@ call.occurrences.edit.title: Title
 call.occurrences.edit.saved: "Sessions changed: {count}."
 reason.access.forbidden: "You may not do this."
 reason.network.unreachable: "The server cannot be reached. Try again."
+reason.offline.still_sending: "Your last save is still being sent; save again once it is answered."
 reason.record.not_found: "This record no longer exists."
 reason.series.not_in_series: "This session is not part of a series."
 reason.series.scope_this_only: "Only this session can be changed."

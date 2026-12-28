@@ -39,6 +39,25 @@ Default choice PowerSync (client SQLite, sync rules, upload queue sending writes
   only to a caller who still sees each record. The agency lists the forms whose writes may wait (`offline.forms`), how
   long (`offline.keep_days`) and how many (`offline.queue_max`), served to the phone by `GET /v1/me/offline` with the
   key's window: a write the server may have kept is never sent again past that window.
+- **The phone's outbox (amendment, k-offline-queue parts 2 and 3, 28 Dec 2026):** the app holds one outbox per account
+  (IndexedDB `s4.outbox.<tenant>.<person>`) between the records api and every block that writes, so no block knows
+  about it. A write of an `offline.forms` entity that meets no network, or an answer that decides nothing (401, 408,
+  429, 5xx), waits there with its key; the form says it is kept on this phone (`offline.waiting`). The waiting writes
+  are sent in order at start and whenever the network comes back; an app opened offline reads the agency's settings
+  when the network is back, and nothing waits or is sent before they are read. The shell says how many were sent and
+  explains each one dropped. Sign-out deletes the account's outbox as soon as the person is known, settings read or
+  not. Each page opens the outbox when it starts, so a sign-out in another page closes it there too, and nothing
+  is kept after it. A phone store that refuses (a full disk, a database the browser closed) never stops a write: it is
+  sent as without the outbox. A form's save that is kept is the form's until it is sent: a later save of the same
+  form replaces it, in its place and with its key, while it has not left the phone (a correction made offline is what
+  is sent, once). Once it has left (it may have reached the server, on a connection the phone calls online but that
+  is dead), the next save of the form is not sent: the form says the last save is still being sent and stays unsaved
+  until its answer. While writes wait and the phone says it is online, the send is tried again by itself (a delay
+  doubled each time, at most a minute; at once when the page is shown again, or a form's save meets its kept one), as
+  such a connection never says it came back. The same save again sends nothing and says again that it is kept; an edit made while the save was
+  on its way leaves the form unsaved. Once sent, a form unchanged since is saved and goes on as a save online does (its
+  next page; the send's toast goes with that page while it shows), an edited one takes the record's new version; a refusal is shown. A write dropped is told with what
+  it was (its command's label). A device build without IndexedDB keeps nothing yet: its writes are sent as before.
 - **Versions (amendment, planning step 3c):** every record carries a kernel `version`; a plain update, and a command
   with fields of its own, must send the version it was computed from, and the kernel refuses any other with 409
   `record.stale`. The entity's conflict rule therefore lives in the upload queue, never in the kernel: "last write

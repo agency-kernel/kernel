@@ -122,10 +122,19 @@ export type Sender = (
 ) => Promise<{ ok: boolean; error?: ReasonCode; status?: number; record?: unknown }>;
 
 /** A write's outcome: written (or refused) now, or waiting to be sent. */
-export type Sent = Awaited<ReturnType<Sender>> & { waiting?: true };
+/** A kept write answers `waiting` with its key: a later save of the same form replaces it (`replaces`) while it has
+ *  not left the phone. */
+export type Sent = Awaited<ReturnType<Sender>> & { waiting?: true; key?: string };
 
 /** What a send of the waiting writes did; `refused` holds each dropped write with the reason shown for it. */
-export type Flushed = { sent: number; refused: { write: Waiting; error: ReasonCode }[]; left: number };
+/** What a send of the waiting writes did; `refused` holds each dropped write with the reason shown for it, `answered`
+ *  each written one with the server's answer (a form that kept it takes the record's new version). */
+export type Flushed = {
+  sent: number;
+  refused: { write: Waiting; error: ReasonCode }[];
+  answered: { write: Waiting; answer: Awaited<ReturnType<Sender>> }[];
+  left: number;
+};
 
 const DAY = 86_400_000;
 const ok = () => true;
@@ -167,7 +176,7 @@ export function createOutbox(
 
   async function pass(): Promise<Flushed> {
     const all = shut() ? [] : await sorted();
-    const done: Flushed = { sent: 0, refused: [], left: all.length };
+    const done: Flushed = { sent: 0, refused: [], answered: [], left: all.length };
     // no settings read (a phone that started offline): nothing is sent, and nothing dropped as expired
     if (!settings || !networked()) return done;
     for (const w of all) {
@@ -193,6 +202,7 @@ export function createOutbox(
       if (r.ok) {
         await remove(w.key);
         done.sent++;
+        done.answered.push({ write: w, answer: r });
         done.left--;
       } else await drop(r.error ?? { code: 'internal.error', params: {} });
     }
@@ -226,7 +236,7 @@ export function createOutbox(
   const outbox = {
     /** Sends a write; one of an offline form that meets no network, or an answer that decides nothing, waits instead.
      *  A write of any other form, with no settings read, or after sign-out, is sent as before: a lost network throws. */
-    write(command: string, args: Record<string, string>, body?: Record<string, unknown>): Promise<Sent> {
+    write(command: string, args: Record<string, string>, body?: Record<string, unknown>, opts: { replaces?: string } = {}): Promise<Sent> {
       const key = o.newKey();
       if (!waits(command) || shut()) return send(command, args, body, { key });
       return serial(async (): Promise<Sent> => {
@@ -236,18 +246,33 @@ export function createOutbox(
         const direct = () => send(command, args, body, { key });
         const waiting = await store.all().catch(() => null);
         if (!waiting) return direct();
+        // not kept, and earlier writes wait: they go first (we are in the serial line already, so the pass runs here),
+        // and this one only once none is left; else it is lost as a lost network is, never sent ahead of them
+        const unkept = async (): Promise<Sent> => {
+          const left = waiting.length ? await pass().then(remaining, () => 1) : 0;
+          if (left > 0) throw new TypeError('Failed to fetch');
+          return direct();
+        };
+        // a later save of the same form, its earlier one still kept and never sent: that one is replaced, in its
+        // place in the order and with its key, so a correction made offline is what is sent, once. One that may have
+        // reached the server (it left the phone) is not changed: the new save waits behind it.
+        const earlier = opts.replaces ? waiting.find((x) => x.key === opts.replaces) : undefined;
+        // one that left the phone may have reached the server, on a connection the phone calls online but that is dead
+        // (wifi without internet): the save after it cannot be sent before its answer is known (it would be checked
+        // against the old version, or make a second record), nor replace it. The form says so and stays unsaved.
+        if (earlier && earlier.reached !== undefined) return { ok: false, error: { code: 'offline.still_sending', params: {} } };
+        if (earlier) {
+          if (shut()) return direct();
+          if (!(await put({ ...earlier, command, args, body, at: now() }).then(ok, no))) return unkept();
+          if (networked()) void outbox.flush().catch(() => undefined);
+          return { ok: false, waiting: true, key: earlier.key };
+        }
         const w: Waiting = { key, command, args, body, seq: Math.max(0, ...waiting.map((x) => x.seq)) + 1, at: now() };
         const kept = async (): Promise<Sent> => {
           if (waiting.length >= settings!.queue_max) return { ok: false, error: { code: 'offline.queue_full', params: { max: String(settings!.queue_max) } } };
           if (shut()) return direct();
-          if (!(await put(w).then(ok, no))) {
-            // not kept, and earlier writes wait: they go first (we are in the serial line already, so the pass runs
-            // here), and this one only once none is left; else it is lost as a lost network is, never sent ahead
-            const left = waiting.length ? await pass().then(remaining, () => 1) : 0;
-            if (left > 0) throw new TypeError('Failed to fetch');
-            return direct();
-          }
-          return { ok: false, waiting: true };
+          if (!(await put(w).then(ok, no))) return unkept();
+          return { ok: false, waiting: true, key };
         };
         if (!networked()) return kept();
         // a write is never sent before one the person wrote earlier: it waits behind them, and they go next
@@ -269,7 +294,7 @@ export function createOutbox(
           if (!r) throw new TypeError('Failed to fetch');
           return r;
         }
-        return { ok: false, waiting: true };
+        return { ok: false, waiting: true, key };
       });
     },
     /** How many writes wait. */
@@ -291,11 +316,17 @@ export function createOutbox(
 }
 export type Outbox = ReturnType<typeof createOutbox>;
 
-// The signed-in account's outbox, so a sign-out empties it (`forgetOffline`, called by `signOut`).
-let active: Outbox | null = null;
-/** Names the signed-in account's outbox (null at sign-out). */
-export function setActiveOutbox(o: Outbox | null): void {
+// The signed-in account's waiting writes, so a sign-out empties them (`forgetOffline`, called by `signOut`): an outbox,
+// or the host's hold on the account's store, named as soon as the person is known, settings read or not.
+type Held = Pick<Outbox, 'clear'>;
+let active: Held | null = null;
+/** Names what holds the signed-in account's waiting writes (null at sign-out). */
+export function setActiveOutbox(o: Held | null): void {
   active = o;
+}
+/** Lets it go when its page or account is gone, unless another took its place since. */
+export function releaseOutbox(o: Held): void {
+  if (active === o) active = null;
 }
 /** Empties and forgets the signed-in account's outbox: nothing that person wrote stays on the phone. */
 export function forgetOffline(): Promise<void> {

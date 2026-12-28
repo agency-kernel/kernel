@@ -6,6 +6,8 @@ runtime.your_time: "{time} chez vous"
 runtime.sign: Signer ici
 runtime.quick_actions: Actions rapides
 toast.done: Fait
+toast.offline_sent: "{count} modification(s) gardée(s) sur ce téléphone envoyée(s)."
+toast.offline_refused: "Non envoyé : {what}. {reason}"
 reason.access.command_denied: "Vous ne pouvez pas faire ceci ({command})."
 reason.access.query_denied: "Vous ne pouvez pas voir cette liste ({query})."
 reason.client.version_below_min: "Cette version ({current}) n'est plus prise en charge. Mettez à jour vers {min} ou plus."
@@ -17,6 +19,7 @@ split.detail: Détails
 split.map: Carte
 form.dismiss: Annuler
 form.submit: Enregistrer
+form.offline_waiting: "Gardé sur ce téléphone : envoyé dès le retour du réseau. Vous pouvez quitter cette page."
 form.yes_no.unset: "Non renseigné"
 form.yes_no.clear: "Effacer"
 form.filters: Appliquer les filtres
@@ -230,6 +233,7 @@ call.occurrences.edit.title: Titre
 call.occurrences.edit.saved: "Séances modifiées : {count}."
 reason.access.forbidden: "Vous ne pouvez pas faire cela."
 reason.network.unreachable: "Le serveur est injoignable. Réessayez."
+reason.offline.still_sending: "Votre dernier enregistrement est encore en cours d'envoi ; enregistrez à nouveau une fois qu'il a reçu sa réponse."
 reason.record.not_found: "Cet enregistrement n'existe plus."
 reason.series.not_in_series: "Cette séance ne fait pas partie d'une série."
 reason.series.scope_this_only: "Seule cette séance peut être modifiée."

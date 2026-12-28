@@ -723,7 +723,12 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
     /** Runs a write; with `dryRun`, its preview (`?dry_run=true`): the same checks and refusals, nothing written. */
     /** k-offline-queue: every write (never a preview) carries a replay key, `opts.key` or a fresh one, so a resend
      *  with the same key is written once. A refusal carries the answer's `status`; a lost network throws. */
-    async command(id: string, args: Record<string, string>, body?: Record<string, unknown>, opts: { dryRun?: boolean; key?: string } = {}): Promise<CommandResult & { record?: Row; field?: string; errors?: ReasonCode[]; status?: number }> {
+    async command(
+      id: string,
+      args: Record<string, string>,
+      body?: Record<string, unknown>,
+      opts: { dryRun?: boolean; key?: string; replaces?: string } = {},
+    ): Promise<CommandResult & { record?: Row; field?: string; errors?: ReasonCode[]; status?: number }> {
       if (!decide(t.cedar, roles, 'command', id)) return { ok: false, error: { code: 'access.command_denied', params: { command: id } } };
       const [entity, name] = id.split('.');
       const { id: rid, ...rest } = args;
@@ -757,6 +762,13 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
       const r = await fetch(`${base}/v1/popups/now?${q}`, { headers: headers() });
       return popupAnswerOf(r.ok ? await r.json() : null, locale);
     },
+    /** k-offline-queue: the answer of a write kept on this phone (its key from `offline.waiting`), once it is sent or
+     *  dropped; none without an outbox, where no write is kept. `replaces` (in `command`) means nothing here either. */
+    whenSent(_key: string): Promise<CommandResult & { record?: Row; status?: number }> | null {
+      return null;
+    },
+    /** k-offline-queue: sends the writes kept on this phone now (a form pressed again on its kept save); nothing here. */
+    sendKept(): void {},
     /** Marks a popup on the caller's own account, for the revision they saw. */
     async markPopup(id: string, revision: number, mark: PopupMark): Promise<MarkAnswer> {
       const r = await fetch(`${base}/v1/popups/${encodeURIComponent(id)}/${mark}`, { method: 'POST', headers: headers(), body: JSON.stringify({ revision }) });

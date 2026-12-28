@@ -6,6 +6,7 @@ import type { DocAction, DocNode } from '@s4/schema';
 import { actionOffered, tableFilterControl, activeFilters, breaksAnywhere, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, celBool, detailSubtitle, columnFor, columnValue, createPreview, DEFAULT_SPANS, formFieldMeta, tenantDetail, changedOwn, savedOver, tenantForm, formWrite, sentBody, describedIds, fieldHelp, drawnValues, shownFields, undrawn, shutFields, savedAsIs, unanswered, writeFields, type FieldState, hiddenFields, sentFields, requiredIf, formKey, formValues, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, countText, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
 import { cardColumns, tenantTable } from '@s4/runtime';
 import { NumberedPager } from './pager.tsx';
+import { keptOptions, keptSave, sameAsKept, type KeptForm } from '@s4/runtime';
 import { bindingArgs, bindingQuery, drawerWording, toHash, useBinding, useFormRules, useHoldPopups, useWordedMeta, WordedBy, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, secondLine, tileAccent, tileTone } from './formats.tsx';
 import { addressKey, filterTargets, markTyped, plainNames, isZoneField, pageAtSize, pageSizes, withDeviceZone, decimalScale, decimalText, previousFilter, relabelMeta, rememberKey, shortenHint, toneCssVar, toneOf, trend } from '@s4/runtime';
@@ -1104,6 +1105,32 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
   const [submitted, setSubmitted] = useState(false);
   const [outcome, setOutcome] = useState<WriteOutcome | null>(null);
   const [state, setState] = useState<PreviewState>('idle');
+  // k-offline-queue: the last save is kept on this phone, to be sent when the network is back
+  const [waiting, setWaiting] = useState(false);
+  // and which write that is, with what it sent: a later save replaces it, the same save again sends nothing
+  const kept = useRef<{ key: string; body: string } | null>(null);
+  const keptForm: KeptForm = {
+    kept,
+    gone: () => gone.current,
+    body: () => bodyOf(latest.current.values),
+    retry: () => api(ctx).sendKept?.(),
+    waiting: (on) => (setWaiting(on), setSaved(on)),
+    refused: (a) => (setOutcome(a), setState('refused')),
+    sent: (a, unchanged) => {
+      ctx.refresh?.();
+      // nothing edited since: saved, as online (its next page, else the form says it is saved); else what was edited
+      // since is still to save
+      setOutcome(unchanged ? a : null);
+      setState(unchanged ? 'ok' : 'idle');
+      setSaved(unchanged);
+      if (unchanged && p.on_success) return ctx.navigate(p.on_success.route, evalArgs(p.on_success.args, { ...ctx.scope, record: a.record }));
+      // the form takes the record's new version, so its next save is not refused as stale
+      if (p.mode !== 'create' && a.record?.version !== undefined) {
+        latest.current.values = savedOver(latest.current.values, a.record);
+        setValues(latest.current.values);
+      }
+    },
+  };
   /** The write went through and nothing changed since (a preview's `ok` saves nothing). */
   const [saved, setSaved] = useState(false);
   // The latest values and changed fields, kept in step with every edit as it happens. Handlers and effects read
@@ -1166,7 +1193,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
   // What the server holds, for the answers of a self edit: the record as it was read into the form, then as saved.
   const stored = useRef<Record<string, unknown>>({});
   const answersOf = (v: Record<string, unknown>) => ({ values: { ...v, ...fixed }, stored: stored.current });
-  const send = async (body: Record<string, unknown>, opts?: { dryRun: boolean }) => {
+  const send = async (body: Record<string, unknown>, opts?: { dryRun?: boolean; replaces?: string }) => {
     const { states, v } = drawnFor(latest.current.values);
     const off = hiddenFields(p.layout, v);
     const empty = unanswered(meta, shownFields(all, states).filter((n) => !off.has(n)), states, v);
@@ -1215,6 +1242,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
     setLabels(cur.labels);
     setTouched(cur.touched);
     setSaved(false);
+    setWaiting(false);
     if (enabled && meta) preview.schedule(bodyOf(cur.values));
   };
   // Every refusal of the answer, each at its field (several at one field are joined), the rest at form level.
@@ -1241,12 +1269,16 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
     preview.supersede(); // the write answers now; a preview still in flight is dropped
     setSubmitted(true);
     if (missing(latest.current.values, latest.current.labels).length) return setState('refused');
+    const sent = latest.current.values;
+    // k-offline-queue: the save already kept on this phone, unchanged since: there is nothing to send again (before
+    // the count of saves on their way, which nothing would take this one off)
+    if (sameAsKept(keptForm, bodyOf(sent))) return;
     setState('pending');
     setSending((n) => n + 1);
-    const sent = latest.current.values;
-    const r = await send(bodyOf(sent)).finally(() => gone.current || setSending((n) => n - 1));
+    const r = await send(bodyOf(sent), keptOptions(keptForm)).finally(() => gone.current || setSending((n) => n - 1));
     if (gone.current) return;
     const editedSince = JSON.stringify(bodyOf(latest.current.values)) !== JSON.stringify(bodyOf(sent));
+    if (keptSave(api(ctx), r, bodyOf(sent), editedSince, keptForm)) return setState('idle');
     if (!editedSince) {
       setOutcome(r);
       setState(r.ok ? 'ok' : 'refused');
@@ -1273,6 +1305,11 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
   return (
     <form className="block form" aria-label={title || node.id} data-node={node.id} data-preview={state} noValidate onSubmit={(e) => (e.preventDefault(), submit())}>
       {title && <h2>{title}</h2>}
+      {waiting && (
+        <p role="status" className="form-waiting">
+          {ctx.s('form.offline_waiting')}
+        </p>
+      )}
       {formErrors.length > 0 && (
         <ul role="alert" className="form-error">
           {formErrors.map((t, i) => (

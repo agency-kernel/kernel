@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { createPreview, pickedName, fieldHelp, evalArgs, fieldOf, withDeviceZone, formValues, formFieldMeta, changedOwn, savedOver, tenantForm, formWrite, shutFields, savedAsIs, unanswered, writeFields, hiddenFields, sentFields, shortenHint, formKey, interpolate, refusalParams, visibleRefusals, writeBody, sentBody, drawnValues, shownFields, undrawn, type EntityMeta, type FieldState, type PreviewState, type RecordsApi, type WriteOutcome } from '@s4/runtime';
 import { useFormRules, useHoldPopups, type NodeProps, type RenderCtx } from '@s4/runtime/host';
+import { keptOptions, keptSave, sameAsKept, type KeptForm } from '@s4/runtime';
 import { Btn, Card, ErrorState, H, Txt, useMeta, useRecords, useT } from '../kit.tsx';
 import { useDrawerFoot } from '../../registry.tsx';
 import { Input, RefPicker } from './inputs.tsx';
@@ -35,8 +36,12 @@ function RecordForm({ node, ctx }: NodeProps) {
   const [submitted, setSubmitted] = useState(false);
   const [outcome, setOutcome] = useState<WriteOutcome | null>(null);
   const [state, setState] = useState<PreviewState>('idle');
+  // k-offline-queue: the last save is kept on this phone, to be sent when the network is back
+  const [waiting, setWaiting] = useState(false);
   /** The write went through and nothing changed since (a preview's `ok` saves nothing). */
   const [saved, setSaved] = useState(false);
+  // and which write that is, with what it sent: a later save replaces it, the same save again sends nothing
+  const kept = useRef<{ key: string; body: string } | null>(null);
   useEffect(() => {
     if (src && loadedFor !== String(src.id)) {
       const cur = latest.current;
@@ -84,7 +89,7 @@ function RecordForm({ node, ctx }: NodeProps) {
   // What the server holds, for the answers of a self edit: the record as it was read into the form, then as saved.
   const stored = useRef<Record<string, unknown>>({});
   const answersOf = (v: Record<string, unknown>) => ({ values: { ...v, ...fixed }, stored: stored.current });
-  const send = async (body: Record<string, unknown>, opts?: { dryRun: boolean }) => {
+  const send = async (body: Record<string, unknown>, opts?: { dryRun?: boolean; replaces?: string }) => {
     const { states, v } = drawnFor(latest.current.values);
     const off = hiddenFields(p.layout, v);
     const empty = unanswered(meta, shownFields(all, states).filter((n) => !off.has(n)), states, v);
@@ -129,6 +134,7 @@ function RecordForm({ node, ctx }: NodeProps) {
     setLabels(cur.labels);
     setTouched(cur.touched);
     setSaved(false);
+    setWaiting(false);
     if (enabled && meta) preview.schedule(bodyOf(cur.values));
   };
   // "Other" was chosen: its words are asked for here (the server cannot tell it from no choice), never in a hidden field.
@@ -138,15 +144,40 @@ function RecordForm({ node, ctx }: NodeProps) {
     return missingWords(meta, shownFields(all, states).filter((n) => !off.has(n)), v, names);
   };
   useHoldPopups(latest.current.byHand.size > 0 && !saved); // ADR 036: no popup over unsaved input (not the form's own choices)
+  const keptForm: KeptForm = {
+    kept,
+    gone: () => gone.current,
+    body: () => bodyOf(latest.current.values),
+    retry: () => (ctx.api as RecordsApi).sendKept?.(),
+    waiting: (on) => (setWaiting(on), setSaved(on)),
+    refused: (a) => (setOutcome(a), setState('refused')),
+    sent: (a, unchanged) => {
+      ctx.refresh?.();
+      // nothing edited since: saved, as online (its next page, else the form says it is saved); else what was edited
+      // since is still to save
+      setOutcome(unchanged ? a : null);
+      setState(unchanged ? 'ok' : 'idle');
+      setSaved(unchanged);
+      if (unchanged && p.on_success) return ctx.navigate(p.on_success.route, evalArgs(p.on_success.args, { ...ctx.scope, record: a.record }));
+      // the form takes the record's new version, so its next save is not refused as stale
+      if (p.mode !== 'create' && a.record?.version !== undefined) {
+        latest.current.values = savedOver(latest.current.values, a.record);
+        setValues(latest.current.values);
+      }
+    },
+  };
   const submit = async () => {
     preview.supersede();
     setSubmitted(true);
     if (missing(latest.current.values, latest.current.labels).length) return setState('refused');
-    setState('pending');
     const sent = latest.current.values;
-    const r = await send(bodyOf(sent));
+    // k-offline-queue: the save already kept on this phone, unchanged since: there is nothing to send again
+    if (sameAsKept(keptForm, bodyOf(sent))) return;
+    setState('pending');
+    const r = await send(bodyOf(sent), keptOptions(keptForm));
     if (gone.current) return;
     const editedSince = JSON.stringify(bodyOf(latest.current.values)) !== JSON.stringify(bodyOf(sent));
+    if (keptSave(ctx.api as RecordsApi, r, bodyOf(sent), editedSince, keptForm)) return setState('idle');
     if (!editedSince) {
       setOutcome(r);
       setState(r.ok ? 'ok' : 'refused');
@@ -165,11 +196,11 @@ function RecordForm({ node, ctx }: NodeProps) {
   };
   if (rec.error) return <Card><ErrorState ctx={ctx} error={rec.error} meta={meta} /></Card>;
   // no loading state: the form is usable while its record is on its way, and keeps edits made meanwhile (form-race)
-  return <FormView node={{ ...node, props: p }} ctx={ctx} meta={meta} values={values} labels={labels} outcome={outcome} rules={rules.states} touched={touched} afterSubmit={submitted} state={state} enabled={enabled} zone={zone} stored={p.record ? (src ?? {}) : undefined} change={change} submit={submit} />;
+  return <FormView node={{ ...node, props: p }} ctx={ctx} meta={meta} values={values} labels={labels} outcome={outcome} rules={rules.states} touched={touched} afterSubmit={submitted} state={state} waiting={waiting} enabled={enabled} zone={zone} stored={p.record ? (src ?? {}) : undefined} change={change} submit={submit} />;
 }
 
 /** The form as drawn from its state (no fetching, no writes): what the unit tests render from catalogue cases. */
-export function FormView({ node, ctx, meta, values, labels, outcome, rules = {}, touched, afterSubmit, state, enabled, zone, stored, change, submit }: { node: any; ctx: RenderCtx; meta: EntityMeta | null; values: Record<string, any>; labels: Record<string, string>; outcome: WriteOutcome | null; rules?: Record<string, FieldState>; touched: ReadonlySet<string>; afterSubmit: boolean; state: PreviewState; enabled: boolean; zone?: string; stored?: Record<string, unknown>; change(n: string, v: any, label?: string, filled?: Record<string, unknown>, auto?: boolean): void; submit(): void }) {
+export function FormView({ node, ctx, meta, values, labels, outcome, rules = {}, touched, afterSubmit, state, waiting, enabled, zone, stored, change, submit }: { node: any; ctx: RenderCtx; meta: EntityMeta | null; values: Record<string, any>; labels: Record<string, string>; outcome: WriteOutcome | null; rules?: Record<string, FieldState>; touched: ReadonlySet<string>; afterSubmit: boolean; state: PreviewState; waiting?: boolean; enabled: boolean; zone?: string; stored?: Record<string, unknown>; change(n: string, v: any, label?: string, filled?: Record<string, unknown>, auto?: boolean): void; submit(): void }) {
   const p = node.props;
   const th = useT();
   // G-PCL-19: a pinned submit bar goes to the foot of the drawer the form is in (inline outside a drawer); the button
@@ -203,6 +234,11 @@ export function FormView({ node, ctx, meta, values, labels, outcome, rules = {},
     <Card>
       <View role="form" aria-label={title || node.id} testID={`node-${node.id}`} data-preview={state} style={{ gap: th.space(3) }}>
         {title ? <H level={2}>{title}</H> : null}
+        {waiting ? (
+          <View role="status" testID="form-waiting" style={{ backgroundColor: th.c('status.infoSoft'), padding: th.space(2) }}>
+            <Txt style={{ color: th.c('status.onInfo'), fontSize: th.small }}>{ctx.s('form.offline_waiting')}</Txt>
+          </View>
+        ) : null}
         {formErrors.length > 0 ? (
           <View role="alert" testID="form-error">
             {formErrors.map((t, i) => (

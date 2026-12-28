@@ -22,6 +22,8 @@ import { IDBFactory } from 'fake-indexeddb';
 import { signOut } from '@s4/runtime/host';
 
 const SET: OfflineSettings = { forms: ['participation', 'session_feedback'], keep_days: 3, queue_max: 2, replay_window_minutes: 60 };
+/** A kept write's answer without its key (a new one each run). */
+const sansKey = ({ key: _k, ...r }: Record<string, unknown>) => r;
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 test('OFFLINE: EVERY WRITE CARRIES A KEY, A PREVIEW NONE', async () => {
@@ -79,7 +81,7 @@ test('OFFLINE: A WRITE WITHOUT NETWORK WAITS, AND IS SENT ONCE WITH ITS KEY', as
   const box = createOutbox(send, memoryStore(), SET, { newKey, now: () => clock });
   s.net = false;
   const first = await box.write('participation.update', { id: 'p1' }, { present: true }).catch((e) => e);
-  assert.deepEqual(first, { ok: false, waiting: true }, 'OFFLINE: A WRITE WITHOUT NETWORK IS LOST');
+  assert.deepEqual(sansKey(first), { ok: false, waiting: true }, 'OFFLINE: A WRITE WITHOUT NETWORK IS LOST');
   clock = 1;
   await box.write('session_feedback.create', {}, { comment: 'b' });
   assert.equal(await box.waiting(), 2);
@@ -142,8 +144,8 @@ test('OFFLINE: NO NETWORK AGAIN KEEPS THE WRITE AND THE ONES BEHIND IT', async (
 test('OFFLINE: A PHONE THAT KNOWS IT IS OFFLINE SENDS NOTHING', async () => {
   const { s, send } = server();
   const box = createOutbox(send, memoryStore(), SET, { newKey, networked: () => false });
-  assert.deepEqual(await box.write('participation.update', { id: 'a' }, {}), { ok: false, waiting: true });
-  assert.deepEqual(await box.flush(), { sent: 0, refused: [], left: 1 });
+  assert.deepEqual(sansKey(await box.write('participation.update', { id: 'a' }, {})), { ok: false, waiting: true });
+  assert.deepEqual(await box.flush(), { sent: 0, refused: [], answered: [], left: 1 });
   assert.deepEqual(s.keys, [], 'OFFLINE: SENT WHILE KNOWN OFFLINE');
 });
 
@@ -245,7 +247,7 @@ for (const [status, code] of [
     const f = await createOutbox(answer, store, SET, { newKey }).flush();
     assert.deepEqual([f.refused.length, f.left], [0, 2], `OFFLINE: A ${status} DROPS A WAITING WRITE`);
     const now = await createOutbox(answer, memoryStore(), SET, { newKey }).write('participation.update', { id: 'c' }, {});
-    assert.deepEqual(now, { ok: false, waiting: true }, `OFFLINE: A ${status} ON THE FIRST SEND LOSES THE WRITE`);
+    assert.deepEqual(sansKey(now), { ok: false, waiting: true }, `OFFLINE: A ${status} ON THE FIRST SEND LOSES THE WRITE`);
   });
 }
 
@@ -316,7 +318,7 @@ test('OFFLINE: A WRITE WAITS BEHIND THE WRITES ALREADY WAITING', async () => {
     return { ok: true };
   };
   const box = createOutbox(send, store, SET, { newKey });
-  assert.deepEqual(await box.write('participation.update', { id: 'b' }, {}), { ok: false, waiting: true }, 'the write waits');
+  assert.deepEqual(sansKey(await box.write('participation.update', { id: 'b' }, {})), { ok: false, waiting: true }, 'the write waits');
   await box.flush(); // the send the write asked for: a meets no network again, and b waits behind it
   await box.flush();
   assert.deepEqual(order, ['a', 'a', 'b'], 'OFFLINE: A WRITE GOES AHEAD OF WAITING ONES');
@@ -406,7 +408,7 @@ test('OFFLINE: THE WINDOW STARTS WHEN THE SEND LEAVES, NOT WHEN IT FAILS', async
     clock += 5 * M;
     throw new TypeError('lost');
   };
-  assert.deepEqual(await createOutbox(slow, store, SET, { newKey, now: () => clock }).write('participation.update', { id: 'a' }, {}), {
+  assert.deepEqual(sansKey(await createOutbox(slow, store, SET, { newKey, now: () => clock }).write('participation.update', { id: 'a' }, {})), {
     ok: false,
     waiting: true,
   });
@@ -570,4 +572,15 @@ test('OFFLINE: A WRITE THE PHONE CANNOT KEEP IS SENT ONCE THE WAITING ONES WENT'
   const send: Sender = async (_c, _a, body) => (order.push(body?.status), { ok: true });
   const r = await createOutbox(send, store, SET, { newKey }).write('participation.update', { id: 'a' }, { status: 'absent' });
   assert.deepEqual([r.ok, order], [true, ['present', 'absent']], 'OFFLINE: A WRITE THE PHONE COULD NOT KEEP IS SENT BEFORE ONE WAITING');
+});
+
+test('OFFLINE: A CORRECTION THE PHONE CANNOT KEEP GOES AFTER THE SAVE IT CORRECTS', async () => {
+  const m = memoryStore();
+  const first = await createOutbox(offline, m, SET, { newKey, networked: () => false }).write('participation.update', { id: 'a' }, { status: 'present' });
+  // the disk fills up: only the moment of the waiting write can still be stored
+  const store: OutboxStore = { ...m, put: (w) => (w.reached !== undefined ? m.put(w) : Promise.reject(new DOMException('full', 'QuotaExceededError'))) };
+  const order: unknown[] = [];
+  const send: Sender = async (_c, _a, body) => (order.push(body?.status), { ok: true });
+  await createOutbox(send, store, SET, { newKey }).write('participation.update', { id: 'a' }, { status: 'absent' }, { replaces: first.key });
+  assert.deepEqual(order, ['present', 'absent'], 'OFFLINE: A CORRECTION THE PHONE COULD NOT KEEP IS SENT BEFORE THE SAVE IT CORRECTS');
 });
