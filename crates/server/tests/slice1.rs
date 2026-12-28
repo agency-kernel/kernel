@@ -674,6 +674,10 @@ async fn same_tenant_scope_probes() {
             "no meeting in this world, and one is offered to people it does not name: covered by booking.rs (another audience, another school, another agency)",
         ),
         (
+            "/v1/commands/event_guests/{id}/erase_guest",
+            "no event has a guest in this world: covered by event_guests.rs a_guest_is_read_by_the_sites_staff_only (another site's staff, the event's tutor, another agency)",
+        ),
+        (
             "/v1/commands/event_summaries/{id}/fill_in",
             "no field event has started in this world: covered by planning_server.rs a_field_event_opens_its_summary_when_it_starts_and_keeps_its_first_writer (another tutor, the family and another site's coordinator)",
         ),

@@ -109,7 +109,7 @@ local time twice), `.../r/<record>` for its per-record jobs and
   (`automation.stale`); the write that moved the field planned the new one.
 - **Schedules** are planned by the runner, one firing ahead, each round. A firing plans jobs for at most
   `automations.fanout_max` records, a page (`automations.fanout_page`) at a time; the page past the cap is dead with
-  `automation.fanout_capped`.
+  `automation.fanout_capped`. An `always_runs` flow has no such cap, and runs with its entity's module off.
 - **Zone changes**: changing `tenant.time_zone` re-plans every pending relative-time job in the new zone, in the
   transaction of the change (`Kernel::on_tenant_setting`). Missed firings while no runner ran
   collapse into the one already planned (it runs late, once).
@@ -177,7 +177,9 @@ the item names no kind or mode, and the job row is kept. A replayed key compares
   `automation.shadow`. No command, no outbox row, no job planned by the actions stays; a refusal is the live one
   (dead letter with its reason).
 - `flow_set` keys are additive: the effective value is the platform value together with the tenant's, so a tenant
-  can pause or shadow more flows, never lift the platform's. Unknown ids are refused (`config.unknown_flow`).
+  can pause or shadow more flows, never lift the platform's. Unknown ids are refused (`config.unknown_flow`), and so is
+  a flow declared `always_runs: true` (`config.flow_always_runs`): erasing personal data on time is one. Its runs read
+  neither key, so a value stored before it was declared so stops nothing.
 
 `GET /v1/config/modules` (whoever may view the settings; `locale` for the names) gives the console's Modules page the
 pack's modules and each automation in its newest version, with what the platform and the agency each set in

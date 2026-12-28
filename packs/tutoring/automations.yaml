@@ -26,6 +26,8 @@ principals:
   - { id: pair_planner, label: principal.pair_planner }
   # Pauses the remote pairs with no session for a while, and resumes them (crates/mod-occurrences/src/idle.rs).
   - { id: pair_quiet, label: principal.pair_quiet }
+  # Erases the guests of an event once their time is over (blueprints/event_guest.yaml).
+  - { id: guest_retention, label: principal.guest_retention }
   # Deletes a background check's document nobody decided on (blueprints/background_check.yaml).
   - { id: document_cleaner, label: principal.document_cleaner }
   # Opens the assessments of the people who serve a commitment (crates/mod-reports/src/moments.rs).
@@ -589,6 +591,21 @@ automations:
           purpose: sign_in
           link: { page: page.invitation, agency: agency, fields: { round: round } }
           payload: { valid_hours: valid_hours }
+  # Every night: every guest whose time is over since their event's end is erased. No agency stops it: neither by a pause
+  # nor by turning the scheduling module off (`always_runs`).
+  - id: guest_retention
+    version: 1
+    label: automation.guest_retention
+    always_runs: true
+    run_as: guest_retention
+    trigger:
+      schedule:
+        at: "02:40"
+        for_each: event_guest
+        filter: "record.status == 'on_file' && record.ends_at < now"
+    when: "record.status == 'on_file' && record.ends_at + duration(string(record.keep_days * 24) + 'h') <= now"
+    actions:
+      - command: { name: erase_guest }
   # Someone booked a place on a meeting themselves, or for their child: whoever booked it is told, here and in the
   # messages below. A place that staff gave says nothing: nobody chose it on the platform.
   - id: meeting_info_booked

@@ -206,7 +206,8 @@ pub struct AutomationDecl {
     pub mode: RunMode,
     /// A duty, not a convenience (a sensitive file that must go in time): no `automations.paused` or
     /// `automations.shadow` may name it, and a run reads neither for it. Commands only: people may always refuse
-    /// a message.
+    /// a message. It runs with its entity's module off too, and a schedule's firing reaches every record its filter
+    /// selects, however many (`automations.fanout_max` cuts others).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub always_runs: bool,
 }

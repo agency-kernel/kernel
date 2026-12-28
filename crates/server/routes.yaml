@@ -184,6 +184,20 @@ routes:
     probe_body: { party_id: "00000000-0000-7000-8000-000000000001" }
     input:
       - { name: party_id, type: ref, required: true }
+  # A pupil without an account at an event, by name and the contacts the agency asks for.
+  - method: POST
+    path: "/v1/occurrences/{id}/guests"
+    action: view
+    entity: occurrence
+    kind: write
+    preview: true
+    probe_body: { first_name: Probe, last_name: Probe, phone: "0100000000" }
+    input:
+      - { name: first_name, type: text, required: true }
+      - { name: last_name, type: text, required: true }
+      - { name: phone, type: text }
+      - { name: email, type: text }
+      - { name: guardian_name, type: text }
   # Who works with whom in an in-person group session (k-assign-auto): the proposed split of its pupils over its parts,
   # one per provider, for whoever may change it.
   - { method: GET, path: "/v1/occurrences/{id}/assignment", action: edit, entity: occurrence, kind: detail }
@@ -457,6 +471,7 @@ routes:
       engagement.resume: {}
       engagement.resume_quiet: {}
       event_summary.fill_in: { inputs: { text: probe } }
+      event_guest.erase_guest: {}
       event_summary.rewrite: { inputs: { text: probe } }
       invitation.invite: { inputs: { valid_hours: 24 } }
       invitation.resend: { inputs: { valid_hours: 24 } }

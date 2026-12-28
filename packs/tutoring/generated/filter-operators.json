@@ -2045,6 +2045,40 @@
       "relative"
     ]
   },
+  "event_guest": {
+    "id": [
+      "in"
+    ],
+    "occurrence_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "site_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "status": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "first_name": [
+      "contains"
+    ],
+    "last_name": [
+      "contains"
+    ],
+    "ends_at": [
+      "range",
+      "relative"
+    ],
+    "created_at": [
+      "range",
+      "relative"
+    ]
+  },
   "notification_setting": {
     "id": [
       "in"

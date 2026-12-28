@@ -51,6 +51,8 @@ pub(crate) struct Session {
     pub(crate) reader_lists: crate::readers::Lists,
     /// Automation chain depth of the writes in this session: 0 for requests, a job's depth + 1 inside a job run.
     pub(crate) depth: i64,
+    /// A run of an `always_runs` flow: its commands pass with the record's module off.
+    pub(crate) owed: bool,
     /// A read-write transaction (writes lock what they read; a read-only one, row flags of a list, may not).
     pub(crate) write: bool,
     /// Set while a write's cascades run: cascaded writes do not cascade again (`cascade.rs`).
@@ -133,6 +135,7 @@ impl Kernel {
                 engine,
                 reader_lists,
                 depth: 0,
+                owed: false,
                 write,
                 cascading: Default::default(),
                 cascade_of: Default::default(),

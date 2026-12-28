@@ -2132,6 +2132,11 @@ fn audiences_by_slot_role_sets_and_repeated_keys() {
             "Role::\"coordinator\"",
         ),
         (
+            "packs/tutoring/access/policies.d/event_guest.cedar",
+            "Role::\"manager\"",
+            "Role::\"coordinator\"",
+        ),
+        (
             "packs/tutoring/access/policies.d/legacy_ref.cedar",
             "Role::\"manager\"",
             "Role::\"coordinator\"",
@@ -2768,12 +2773,22 @@ fn a_list_of_references_is_checked_at_load() {
 
 const AUTO: &str = "packs/tutoring/automations.yaml";
 
+/// An event's guests are read as one page when it moves: more of them than a page holds would keep it where it is.
+#[test]
+fn the_guests_of_an_event_fit_one_read() {
+    let m = tutoring();
+    let key = |k: &str| m.key(k).expect("declared");
+    let page = key("kernel.list_limit_max").default.as_i64().unwrap();
+    let most = key("event_guest.per_event_max").max.unwrap();
+    assert!(most < page, "AN EVENT WITH {most} GUESTS CANNOT MOVE");
+}
+
 /// Automations name only what the pack declares: entities, fields, states, commands a flow may run, principals,
 /// templates; conditions parse; offsets are exactly one kind.
 #[test]
 fn automations_resolve_in_the_pack() {
     let m = tutoring();
-    assert_eq!(m.live_automations().len(), 42);
+    assert_eq!(m.live_automations().len(), 43);
     assert_eq!(m.principal("planning").unwrap().role(), "system_planning");
     refused(
         AUTO,
@@ -2906,7 +2921,7 @@ fn fanout_filters_are_checked_at_load() {
 fn an_automation_that_always_runs_is_live_and_sends_nothing() {
     let m = tutoring();
     let always: Vec<&str> = m.always_running().collect();
-    assert_eq!(always, ["background_check_file_expires"]);
+    assert_eq!(always, ["guest_retention", "background_check_file_expires"]);
     const WHY: &str = "always_runs is for a live version that runs commands only";
     let on = "    always_runs: true\n";
     refused(AUTO, on, &format!("{on}    mode: shadow\n"), WHY);

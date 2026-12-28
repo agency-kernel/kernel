@@ -532,6 +532,14 @@ reasons:
   - { code: session_feedback.message_too_long, status: 422 }
   # Event summaries (G46).
   - { code: event_summary.occurrence_mismatch, status: 422 }
+  - { code: event_guest.off, status: 409 }
+  - { code: event_guest.contact_not_asked, status: 422 }
+  - { code: event_guest.contact_required, status: 422 }
+  - { code: event_guest.full, status: 409 }
+  - { code: event_guest.occurrence_mismatch, status: 422 }
+  - { code: event_guest.event_cancelled, status: 409 }
+  - { code: event_guest.time_over, status: 409 }
+  - { code: event_guest.event_moved, status: 409 }
   # Reference data (back office lane KD2: ref_item, programme).
   - { code: ref_item.age_range, status: 422 }
   - { code: tenant_field.bounds, status: 422 }

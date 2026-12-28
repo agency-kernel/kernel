@@ -563,6 +563,7 @@ impl Kernel {
             // Support reads no record that only listed roles read (`readers`), whatever the agency lists.
             reader_lists: Default::default(),
             depth: 0,
+            owed: false,
             write: false,
             cascading: Default::default(),
             cascade_of: Default::default(),

@@ -1096,6 +1096,8 @@ impl Kernel {
     /// Of `editable`, the rows still in the caller's reach after each command that gives them to somebody else: one that
     /// sets, from a required input, an optional reference the access policies read. Nobody moves a record out of their
     /// own reach (`apply`), so the flag of such a command is off where only that reference lets the caller in.
+    /// Asked as if the reference were empty, which fits a person; a command giving a record another optional school would
+    /// show its flag off to staff of both schools, though the write is allowed.
     async fn kept_when_given(
         &self,
         s: &crate::Session,

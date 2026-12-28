@@ -20,7 +20,7 @@ use manifest::{Blueprint, Manifest, StepKind};
 
 use crate::derived::PARTICIPATIONS;
 use crate::participants::{Roster, bound_command, removed};
-use crate::{Bound, ENTITY, Run, TENANT_ZONE, participation, recurrence, seats};
+use crate::{Bound, ENTITY, Run, TENANT_ZONE, participation, recurrence, seats, texts};
 
 /// The declared principal the module reads slots and writes bookings as.
 pub const PRINCIPAL: &str = "booking";
@@ -33,7 +33,7 @@ const READ_MAX: ConfigKey = ConfigKey("occurrence.participations_read_max");
 /// The attendances of someone who came; the first is the one recorded here.
 const COMING: [&str; 2] = ["present", "late"];
 /// Rounds of counting the places before the last refusal is answered (someone else booked meanwhile).
-const ROUNDS: usize = 10;
+pub(crate) const ROUNDS: usize = 10;
 const MEMBERSHIPS: &str = "memberships";
 const UNITS: &str = "org_units";
 
@@ -63,12 +63,6 @@ pub struct Booking<R, S> {
 }
 
 impl<R: Records, S: Settings> Booking<R, S> {
-    async fn texts(&self, ctx: &RequestCtx, key: ConfigKey) -> PortResult<Vec<String>> {
-        let v = self.settings.setting(ctx, key).await?;
-        serde_json::from_value(v)
-            .map_err(|_| PortError::Internal(format!("config {}: not a list of texts", key.0)))
-    }
-
     /// At most `occurrence.participations_read_max` rows of `table` whose `field` is `id`.
     async fn of(&self, table: &str, field: &str, id: Uuid) -> PortResult<Vec<Record>> {
         let cap = settings::int(&self.settings, &self.reader, READ_MAX).await?;
@@ -114,7 +108,7 @@ impl<R: Records, S: Settings> Booking<R, S> {
         for u in &units {
             self.line(&mut lines, *u).await?;
         }
-        let audiences = self.texts(ctx, AUDIENCES).await?;
+        let audiences = texts(&self.settings, ctx, AUDIENCES).await?;
         // Who holds the place when a meeting for `a` is open to the person: themselves, or for a `role*` (someone who
         // does not book on their own) whoever acts for them.
         let holder = |a: Option<&str>| {
@@ -133,13 +127,13 @@ impl<R: Records, S: Settings> Booking<R, S> {
             }
             acting
         };
-        let single = self.texts(ctx, SINGLE).await?;
+        let single = texts(&self.settings, ctx, SINGLE).await?;
         let default = settings::int(&self.settings, ctx, PLACES).await?;
         let now = self.clock.now(ctx.tenant);
         let max = settings::int(&self.settings, ctx, SLOTS).await?;
         let page_size = self.page().await?;
         let mut out = vec![];
-        for kind in self.texts(ctx, TYPES).await? {
+        for kind in texts(&self.settings, ctx, TYPES).await? {
             let mut q = ListQuery::default()
                 .filter("meeting_type", Op::Eq, Value::Text(kind.clone()))
                 .filter("starts_at", Op::Gt, Value::Time(now))
@@ -333,7 +327,7 @@ impl<R: Records, S: Settings> Booking<R, S> {
     ) -> PortResult<Option<NaiveDate>> {
         let m = self.records.get(ctx, ENTITY, meeting).await?;
         let kind = read::opt_text(&m, "meeting_type")?.unwrap_or_default();
-        if !self.texts(ctx, TYPES).await?.contains(&kind) {
+        if !texts(&self.settings, ctx, TYPES).await?.contains(&kind) {
             return Err(PortError::refused("booking.not_bookable"));
         }
         self.check_live(&m)?;
@@ -408,7 +402,7 @@ impl<R: Records, S: Settings> Booking<R, S> {
     /// The day of the latest bookable meeting `who` came to, for themselves or for a child they booked for, leaving
     /// the row `but` out. Read as the module's principal: the staff taking one back may not see another school's.
     async fn last_came(&self, who: Uuid, but: Uuid) -> PortResult<Option<NaiveDate>> {
-        let types = self.texts(&self.reader, TYPES).await?;
+        let types = texts(&self.settings, &self.reader, TYPES).await?;
         let size = self.page().await?;
         let mut meetings = BTreeSet::new();
         // Someone staff put on a meeting booked nothing: they are found by their own row.

@@ -767,7 +767,12 @@ impl<H: TimerHandler> Automations<H> {
             .map_or(r.now, |a| a.with_timezone(&Utc));
         let capped =
             || Finish::Dead(Reason::new("automation.fanout_capped").with("max", r.fanout_max));
-        let lim = r.page.min(r.fanout_max - job.event.count);
+        // An `always_runs` flow is never cut short: every row its filter selects has its turn in each firing.
+        let left = match spec.always_runs {
+            true => r.page,
+            false => r.fanout_max - job.event.count,
+        };
+        let lim = r.page.min(left);
         if lim <= 0 {
             return Ok(capped());
         }
@@ -830,7 +835,7 @@ impl<H: TimerHandler> Automations<H> {
         if more && let Some(last) = last {
             let count = job.event.count + lim;
             // Past `automations.fanout_max` the next page is planned dead: one firing cannot plan without end.
-            let dead = (count >= r.fanout_max)
+            let dead = (count >= r.fanout_max && !spec.always_runs)
                 .then(|| Reason::new("automation.fanout_capped").with("max", r.fanout_max));
             let ev = JobEvent {
                 after: Some(last),
@@ -881,6 +886,7 @@ impl<H: TimerHandler> Automations<H> {
         };
         let mut s = k.open(&ctx, true).await?;
         s.depth = job.depth + 1;
+        s.owed = spec.as_ref().is_some_and(|sp| sp.always_runs);
         if job.kind == JobKind::Bulk {
             // A bulk job's writes are its caller's request (depth 0), not a step of an automation chain.
             s.depth = job.depth;
@@ -915,7 +921,8 @@ impl<H: TimerHandler> Automations<H> {
                     true => Finish::Done,
                     false => Finish::Continue,
                 },
-                _ if !on => skipped("automation.module_off"),
+                // What the pack owes the people it keeps data about does not end with the module that keeps it.
+                _ if !on && !s.owed => skipped("automation.module_off"),
                 _ if paused => Finish::Held,
                 (JobKind::Fanout, Some(sp)) => self.s_fanout(&s, &ctx, job, sp, r).await?,
                 (JobKind::Run, Some(sp)) => self.s_run(&s, &ctx, job, sp).await?,

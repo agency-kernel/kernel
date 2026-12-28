@@ -167,6 +167,44 @@ keys:
     scopes: [platform, pack, tenant, org_unit]
     consumers: [mod-occurrences]
     label: config.occurrence.within_commitment
+  # Guests of an event without an account (personal data of minors): off by default.
+  - key: event_guest.enabled
+    owner: mod-occurrences
+    type: bool
+    default: false
+    scopes: [platform, pack, tenant, org_unit]
+    consumers: [mod-occurrences]
+    label: config.event_guest.enabled
+  - key: event_guest.contacts
+    owner: mod-occurrences
+    type: text_list
+    default: [phone]
+    allowed: [phone, email, guardian_name]
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.event_guest.contacts
+  - key: event_guest.keep_days
+    owner: mod-occurrences
+    type: int
+    default: 30
+    min: 1
+    max: 365
+    ceiling: true
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    unit: days
+    label: config.event_guest.keep_days
+  # Below kernel.list_limit_max (500): an event with more guests than one read returns could no longer be moved.
+  - key: event_guest.per_event_max
+    owner: mod-occurrences
+    type: int
+    default: 100
+    min: 1
+    max: 499
+    ceiling: true
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.event_guest.per_event_max
   # What the provider of an in-person session may do to its roster: add people, take people off. Two rights, off by default.
   - key: occurrence.provider_adds_people
     owner: mod-occurrences

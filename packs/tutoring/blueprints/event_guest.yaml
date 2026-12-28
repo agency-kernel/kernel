@@ -1,0 +1,81 @@
+# A guest of a field event (k-event-guests): a pupil without an account who came, by name and contact. Personal data of
+# minors: read by staff of the event's site only (access/policies.d/event_guest.cedar), and kept for a time only.
+# `keep_days` is the agency's setting on the day the guest was added, counted from the event's end, which follows the
+# event when it moves (blueprints/occurrence.yaml `cascades`). Once the time is over the nightly automation
+# `guest_retention` runs `erase_guest`, which empties the name and the contacts: the row stays, so the head count does too.
+# Nothing personal goes through a command: the history keeps a command's inputs, never a create's values. A guest entered
+# wrongly is erased and added again.
+format: blueprint/1
+entity: event_guest
+table: event_guests
+label: entity.event_guest
+generic_api: true
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: occurrence_id, type: uuid, label: field.event_guest.occurrence, ref: occurrence }
+  - { name: site_id, type: uuid, label: field.common.site }
+  - { name: status, type: text, label: field.common.status }
+  - { name: first_name, type: text, nullable: true, label: field.event_guest.first_name, rules: { min_len: 1, max_len: 100 } }
+  - { name: last_name, type: text, nullable: true, label: field.event_guest.last_name, rules: { min_len: 1, max_len: 100 } }
+  - { name: phone, type: text, nullable: true, label: field.event_guest.phone, rules: { max_len: 40 } }
+  - { name: email, type: text, nullable: true, label: field.event_guest.email, rules: { max_len: 254, format: email } }
+  - { name: guardian_name, type: text, nullable: true, label: field.event_guest.guardian_name, rules: { max_len: 200 } }
+  # The event's end, kept in step with it: the time the guest is kept starts there.
+  - { name: ends_at, type: timestamp, label: field.event_guest.ends_at }
+  - { name: keep_days, type: int, label: field.event_guest.keep_days, rules: { min: 1, max: 365 } }
+  # Which one of the event's guests, from 1: two added at once never take the same number, so none is one too many.
+  - { name: place_no, type: int, label: field.event_guest.place_no, rules: { min: 1 } }
+  - { name: erased_at, type: timestamp, nullable: true, label: field.event_guest.erased_at }
+  - { name: created_at, type: timestamp, default: now, label: field.event_guest.created_at }
+indexes:
+  - { name: event_guests_event, columns: [tenant_id, occurrence_id, created_at] }
+  - { name: event_guests_place, columns: [tenant_id, occurrence_id, place_no], unique: true }
+  - { name: event_guests_due, columns: [tenant_id, status, ends_at] }
+lifecycle:
+  field: status
+  initial: on_file
+  states:
+    - { id: on_file, label: state.event_guest.on_file }
+    - { id: erased, label: state.event_guest.erased }
+  transitions: []
+commands:
+  # By staff at any time (a family asks for it), or by the nightly automation once the time is over.
+  erase_guest:
+    label: command.event_guest.erase_guest
+    from: [on_file]
+    to: erased
+    by: [user, flow]
+    set:
+      first_name: "null"
+      last_name: "null"
+      phone: "null"
+      email: "null"
+      guardian_name: "null"
+      erased_at: now
+relations:
+  occurrence: { entity: occurrence, on: occurrence_id, read: kernel }
+rules:
+  - require: "related.occurrence.site_id == record.site_id && related.occurrence.kind == 'field_event'"
+    refused: event_guest.occurrence_mismatch
+    on_set: [occurrence_id, site_id]
+  - { require: "related.occurrence.status != 'cancelled'", refused: event_guest.event_cancelled, on_set: [occurrence_id] }
+  # The end is the event's own, read under its lock: an event moved meanwhile is read again (crates/mod-occurrences/src/event_guests.rs).
+  - { require: "related.occurrence.ends_at == record.ends_at", refused: event_guest.event_moved, on_set: [occurrence_id] }
+  # Nobody is added whose time is already over: they would be erased the same night.
+  - { require: "record.ends_at + duration(string(record.keep_days * 24) + 'h') > now", refused: event_guest.time_over, on_set: [keep_days] }
+create:
+  module_only: true
+# Only the event's own cascade writes one, its end.
+update:
+  module_only: true
+  fields: [ends_at]
+list:
+  search: [first_name, last_name]
+  filter: [occurrence_id, site_id, status, ends_at, created_at]
+  sort: [created_at, last_name]
+  default_sort: created_at
+access:
+  entity_type: EventGuest
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    site: { field: site_id, ref: OrgUnit, closure: org_closure }

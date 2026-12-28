@@ -94,8 +94,8 @@ mutations:
   - id: fanout-cap
     rule: C49
     file: crates/kernel/src/automations/run.rs
-    search: "        let lim = r.page.min(r.fanout_max - job.event.count);"
-    replace: "        let lim = r.page;"
+    search: "        let lim = r.page.min(left);"
+    replace: "        let lim = r.page.min(left.max(r.page));"
     run: cargo test -p kernel --all-features --lib tests::automations::a_schedule_firing_is_capped
     fails_with: "a_schedule_firing_is_capped.*panicked"
     needs: [db]
@@ -169,7 +169,7 @@ mutations:
   - id: module-automations
     rule: S60
     file: crates/kernel/src/automations/run.rs
-    search: "                _ if !on => skipped(\"automation.module_off\"),"
+    search: "                _ if !on && !s.owed => skipped(\"automation.module_off\"),"
     replace: "                _ if on && !on => skipped(\"automation.module_off\"),"
     run: cargo test -p server --all-features --test modules automations_of_an_off_module_do_not_run
     fails_with: "nothing of the off module ran|the reminder job was skipped|no message for the off module"
