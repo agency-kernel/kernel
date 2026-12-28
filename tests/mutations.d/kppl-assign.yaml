@@ -1,0 +1,98 @@
+# Mutation checks of lane K-PPL: who is assigned to a site at which prospection stage (k-school-core). Format and rules:
+# tests/mutations.d/README.md.
+format: mutations/1
+mutations:
+  - id: kppl-assign-gate
+    rule: S64
+    file: packs/tutoring/blueprints/membership.yaml
+    search: "related.site_sheet.all(p, p.prospection_status == null || record.role"
+    replace: "related.site_sheet.all(p, true || record.role"
+    run: cargo test -p server --all-features --test sites people_come
+    fails_with: "A tutor AT STAGE none"
+    needs: [db]
+
+  - id: kppl-assign-unnamed
+    rule: S64
+    file: packs/tutoring/blueprints/membership.yaml
+    search: "!settings.assign.exists(x, x.startsWith(record.role + ':')) || related.site_sheet"
+    replace: "related.site_sheet"
+    run: cargo test -p server --all-features --test sites people_come
+    fails_with: "A tutor UNDER"
+    needs: [db]
+
+  - id: kppl-assign-old-profile
+    rule: S64
+    file: packs/tutoring/blueprints/membership.yaml
+    search: "related.site_sheet.all(p, p.prospection_status == null || record.role"
+    replace: "related.site_sheet.all(p, record.role"
+    run: cargo test -p server --all-features --test sites people_come
+    fails_with: "A PROFILE FROM BEFORE THE STEPS"
+    needs: [db]
+
+  - id: kppl-assign-role
+    rule: S64
+    file: packs/tutoring/blueprints/membership.yaml
+    search: "related.site_sheet.all(p, p.prospection_status == null || record.role + ':' + p"
+    replace: "related.site_sheet.all(p, p.prospection_status == null || 'coordinator:' + p"
+    run: cargo test -p server --all-features --test sites people_come
+    fails_with: "A tutor AT STAGE contacted"
+    needs: [db]
+
+  - id: kppl-assign-shipped
+    rule: S64
+    file: packs/tutoring/config.yaml
+    search: "\"coordinator:contacted\", \"coordinator:meeting_planned\""
+    replace: "\"coordinator:meeting_planned\""
+    run: cargo test -p server --all-features --test sites people_come
+    fails_with: "A coordinator AT STAGE contacted"
+    needs: [db]
+
+  - id: kppl-assign-scope
+    rule: S64
+    file: packs/tutoring/blueprints/membership.yaml
+    search: "related.scope_sheets.all(p, p.prospection_status == null"
+    replace: "related.scope_sheets.all(p, true"
+    run: cargo test -p server --all-features --test sites people_come
+    fails_with: "THROUGH THE SCOPE"
+    needs: [db]
+
+  - id: kppl-assign-scope-each
+    rule: S64
+    file: crates/kernel/src/catalog.rs
+    search: "(ids.into_iter())\n            .filter_map(|i| self.lookup_of(rec, Value::Uuid(i)))"
+    replace: "(ids.into_iter().take(0))\n            .filter_map(|i| self.lookup_of(rec, Value::Uuid(i)))"
+    run: cargo test -p kernel --all-features --lib a_relation_on_a_list_reads_each
+    fails_with: "each id of the list"
+
+  - id: kppl-assign-list-always
+    rule: S64
+    file: crates/manifest/src/visible.rs
+    search: "r.on_set.is_empty() && reads(&r.require)"
+    replace: "false && reads(&r.require)"
+    run: cargo test -p manifest a_relation_on_a_list_is_asked
+    fails_with: "a rule that must always hold"
+
+  - id: kppl-assign-list-many
+    rule: S64
+    file: crates/manifest/src/visible.rs
+    search: "!r.many || r.through.is_some() || r.read != crate::model::RelationRead::Caller"
+    replace: "false"
+    run: cargo test -p manifest a_relation_on_a_list_is_asked
+    fails_with: "many, read by the caller"
+
+  - id: kppl-assign-many-sites
+    rule: S64
+    file: crates/kernel/src/lifecycle.rs
+    search: "if rel.through.is_some() { rows.len() } else { 0 }"
+    replace: "rows.len()"
+    run: cargo test -p server --all-features --test sites people_come
+    fails_with: "FIFTY-ONE SITES AT STAGE partner"
+    needs: [db]
+
+  - id: kppl-assign-list-size
+    rule: S64
+    file: crates/manifest/src/visible.rs
+    search: "crate::cel::parse(src).map_or(true, |e| names(&e, rel).unwrap_or(true))"
+    replace: "crate::cel::selected_paths(src, \"related\").iter().any(|(n, _)| n == rel)"
+    run: cargo test -p manifest a_relation_on_a_list_is_asked
+    fails_with: "ASKED HOW MANY"

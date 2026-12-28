@@ -688,8 +688,29 @@ impl Relation {
         if self.through.is_some() {
             return None;
         }
+        match rec.get(self.on) {
+            // A list of ids has a lookup for each: `Relation::lookups`.
+            None | Some(Value::Null | Value::Json(_)) => None,
+            Some(v) => self.lookup_of(rec, v.clone()),
+        }
+    }
+
+    /// The lookups of a relation without a hop: its one lookup, or one for each id of the list `on` holds.
+    pub(crate) fn lookups(&self, rec: &Record) -> Vec<ListQuery> {
+        let Some(Value::Json(serde_json::Value::Array(ids))) = rec.get(self.on) else {
+            return self.lookup(rec).into_iter().collect();
+        };
+        let ids: BTreeSet<uuid::Uuid> = (ids.iter())
+            .filter_map(|i| i.as_str().and_then(|x| x.parse().ok()))
+            .collect();
+        (ids.into_iter())
+            .filter_map(|i| self.lookup_of(rec, Value::Uuid(i)))
+            .collect()
+    }
+
+    fn lookup_of(&self, rec: &Record, key: Value) -> Option<ListQuery> {
         let present = |c: &str| rec.get(c).filter(|v| **v != Value::Null).cloned();
-        let mut q = ListQuery::default().filter(self.to, Op::Eq, present(self.on)?);
+        let mut q = ListQuery::default().filter(self.to, Op::Eq, key);
         for (tc, lit) in &self.where_eq {
             q = q.filter(tc, Op::Eq, Value::Text(lit.clone()));
         }

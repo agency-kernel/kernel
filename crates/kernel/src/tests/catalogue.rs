@@ -231,3 +231,24 @@ fn a_file_field_is_never_written_by_a_record_write() {
             .map(|_| ()),
     );
 }
+
+/// A relation whose key is a list of ids reads the records of each, once; an empty list, or none, reaches nothing.
+#[test]
+fn a_relation_on_a_list_reads_each_of_its_ids() {
+    let k = crate::Catalog::from_manifest(manifest::tutoring());
+    let rel = &k.table("memberships").unwrap().relations["scope_sheets"];
+    let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
+    let keys = |scope: Value| {
+        let rec = Record::from([("scope".to_string(), scope)]);
+        (rel.lookups(&rec).iter())
+            .map(|q| q.filters[0].value.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        keys(Value::Json(serde_json::json!([b, a, b]))),
+        [Value::Uuid(a), Value::Uuid(b)],
+        "each id of the list, once"
+    );
+    assert!(keys(Value::Json(serde_json::json!([]))).is_empty());
+    assert!(keys(Value::Null).is_empty());
+}

@@ -164,8 +164,10 @@ impl Kernel {
                 built
             };
             let all = s.tx.query(&built).await?;
-            // Every lookup of a relation through a list adds up (G78): one maximum for them all.
-            if rows.len() + all.len() > max as usize {
+            // Every lookup of a relation through a list adds up (G78): one maximum for them all. A list of ids on the
+            // record itself has the maximum for each id: how many it names is not how many one of them reaches.
+            let before = if rel.through.is_some() { rows.len() } else { 0 };
+            if before + all.len() > max as usize {
                 return Err(KernelError::Refused(
                     refused("command.related_too_many")
                         .with("relation", name.as_str())
@@ -242,7 +244,7 @@ impl Kernel {
         visible_only: bool,
     ) -> Result<Vec<kernel_api::ListQuery>, KernelError> {
         let Some(th) = &rel.through else {
-            return Ok(rel.lookup(cur).into_iter().collect());
+            return Ok(rel.lookups(cur));
         };
         let Some(Value::Uuid(on)) = cur.get(rel.on) else {
             return Ok(vec![]);

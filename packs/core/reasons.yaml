@@ -608,6 +608,7 @@ reasons:
   - { code: option_value.label_taken, status: 409 }
   - { code: site_profile.department_mismatch, status: 422, params: [field, expected] }
   - { code: site_profile.prospection_move, status: 409 }
+  - { code: site_profile.not_open, status: 409 }
   # Availability windows of a party or a programme (lane KG-CFG, G99).
   - { code: availability.owner_missing, status: 422 }
   - { code: availability.hours_invalid, status: 422 }

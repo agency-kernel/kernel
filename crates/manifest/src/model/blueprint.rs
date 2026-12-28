@@ -558,6 +558,8 @@ pub struct ConflictRoster {
 pub struct RelationDecl {
     /// Target blueprint (entity name).
     pub entity: String,
+    /// The field of this record `to` holds: an id, or a list of references (`many`; asked by rules with `on_set` only),
+    /// and then the records of each of them.
     pub on: String,
     #[serde(default = "id_field")]
     pub to: String,
