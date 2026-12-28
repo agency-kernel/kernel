@@ -129,3 +129,10 @@ every cascade without `run_as`.
 **Added 25 Dec 2026 (k-person-rules):** a record rule with `on_set` holds when one of its fields is written, not as a
 standing state. `learner.group_of_other_site` is such a rule: a learner joins a group of their own site only, and a
 group that moves to another site keeps the learners it has.
+
+**Added 27 Dec 2026 (k-person-history):** a person's activity feed is read, never stored. A blueprint declares which of
+its records count as something a person did (`feed`: whose, which values, dated by which timestamp, showing which
+fields); the server merges the newest of each from the person's own lists, under their view, and no one else's can be
+asked for. A session counts for its main tutor and for the givers on its roster, once each; a joint session counts for
+each tutor by their own session within it. A person's status, sign-ins and the changes staff made are not in it: those
+are the person history, for staff.

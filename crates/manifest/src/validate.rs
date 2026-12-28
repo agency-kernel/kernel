@@ -949,6 +949,7 @@ pub(crate) fn manifest(m: &Manifest) -> Result<(), ManifestError> {
     for b in &m.blueprints {
         through_attrs(m, b)?;
     }
+    check_feeds(m).map_err(|e| err("blueprints", e))?;
     lookups(m, &label)?;
     list_labels(m, &label)?;
     automations(m, &label)?;
@@ -2568,6 +2569,11 @@ fn blueprint(
     for sh in &b.shorten {
         sh.check(m, b)
             .map_err(|e| err(f, format!("shorten {}: {e}", sh.field)))?;
+    }
+    for d in &b.feed {
+        label(f, &format!("feed.{}", d.kind))?;
+        d.check(m, b)
+            .map_err(|e| err(f, format!("feed {}: {e}", d.kind)))?;
     }
     for c in &b.coded {
         c.check(m, b)

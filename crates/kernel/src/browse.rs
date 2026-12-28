@@ -41,6 +41,13 @@ pub struct Browse {
     /// Only the caller's own rows (G86 "my profile"): those whose person attribute (`access.self_view` or
     /// `self_update` `by`) is the caller, inside their view; `list.no_self` for an entity without one.
     pub self_only: bool,
+    /// Only the rows whose person attribute of this name (an access attribute that is a user) is the caller, inside
+    /// their view. Asked by the server's own code, never by a request: the attribute may read an internal field.
+    pub own_by: Option<String>,
+    /// The rows alone, holding of the columns that cost a read (counts, looked-up fields, labels, internal fields) only
+    /// those named here, and no total, permits, tenant fields or create flags. Name every column the filter or the sort
+    /// reads too.
+    pub only: Option<BTreeSet<String>>,
     /// Read nothing and offer no create (G-PCA-3): a filter on a reference bound to an empty value (a route value
     /// not set yet) must not widen to every row the caller sees.
     pub reads_nothing: bool,
@@ -333,12 +340,23 @@ impl Kernel {
             } else {
                 view
             };
+            let view = match &b.own_by {
+                Some(by) => crate::access::own_rows(t, by, ctx.actor, view)?,
+                None => view,
+            };
             // Counts of related records, each under the caller's own view of the related table.
             let counts = self.read_counts(&s, ctx, t).await?;
             // Lookups (G73), each under the caller's own view of the looked-up table.
             let lookups = self.read_lookups(&s, ctx, t).await?;
             let masks = self.label_masks(&s, ctx, t)?;
-            let (can_create, creates) = self.create_reachable(&s, ctx, t).await?;
+            let (can_create, creates) = match &b.only {
+                None => self.create_reachable(&s, ctx, t).await?,
+                Some(_) => (false, None),
+            };
+            let (counts, lookups, masks) = match &b.only {
+                Some(only) => only_these(only, counts, lookups, masks),
+                None => (counts, lookups, masks),
+            };
             if view == Residual::Never {
                 return Ok(Page {
                     can_create,
@@ -404,7 +422,9 @@ impl Kernel {
                     ..Page::default()
                 });
             }
-            let total: i64 =
+            let total: i64 = if b.only.is_some() {
+                0
+            } else {
                 s.tx.query(&query::count_list_of(
                     t,
                     ctx.tenant,
@@ -416,7 +436,8 @@ impl Kernel {
                     b.distinct.as_deref(),
                 )?)
                 .await?[0]
-                    .get(0);
+                    .get(0)
+            };
             let mut page = Page {
                 total,
                 can_create,
@@ -471,6 +492,9 @@ impl Kernel {
                 .iter()
                 .map(|row| decode_row(t, row, &counts, &lookups))
                 .collect::<Result<_, KernelError>>()?;
+            if b.only.is_some() {
+                return Ok(page);
+            }
             self.with_tenant_fields(&s, ctx, t, &mut page.rows).await?;
             if !b.export {
                 page.permits = self.permits_of(&s, ctx, t, &page.rows).await?;
@@ -484,6 +508,25 @@ impl Kernel {
         }
         r
     }
+}
+
+/// The columns that cost a read, narrowed to those of `only`; a label or an internal field outside it reads as hidden.
+fn only_these<'a>(
+    only: &BTreeSet<String>,
+    mut counts: Vec<query::Count<'a>>,
+    mut lookups: Vec<query::Lookup<'a>>,
+    mut masks: Vec<query::LabelMask<'a>>,
+) -> (
+    Vec<query::Count<'a>>,
+    Vec<query::Lookup<'a>>,
+    Vec<query::LabelMask<'a>>,
+) {
+    counts.retain(|c| only.contains(c.name));
+    lookups.retain(|k| only.contains(k.name));
+    for m in masks.iter_mut().filter(|m| !only.contains(m.column)) {
+        m.view = Residual::Never;
+    }
+    (counts, lookups, masks)
 }
 
 /// A list row: the table's own columns, then the read model's counts and lookups in the order `select_list_with`

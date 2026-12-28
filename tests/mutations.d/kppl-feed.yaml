@@ -1,0 +1,334 @@
+# A person's own activity feed (k-person-history, part 3): theirs alone, what counts, and the loader's checks.
+format: mutations/1
+mutations:
+  - id: kppl-feed-own
+    rule: ADR-018
+    file: crates/server/src/activity.rs
+    search: "own_by = Some(d.person.clone())"
+    replace: "own_by = Some(d.person.clone()).filter(|_| false)"
+    run: cargo test -p server --all-features --test activity a_person_reads_what_they_did_newest_first
+    fails_with: "THE PUPIL OF THE SESSIONS"
+    needs: [db]
+
+  - id: kppl-feed-own-roster
+    rule: ADR-018
+    file: crates/server/src/activity.rs
+    search: "TermOp::Eq(json!(me))"
+    replace: "TermOp::NotIn(vec![json!(Uuid::nil())])"
+    run: cargo test -p server --all-features --test activity the_givers_of_a_session_are_its_main_tutor_and_its_rosters
+    fails_with: "WHO"
+    needs: [db]
+
+  - id: kppl-feed-when
+    rule: ADR-018
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "person: provider\n    when: { kind: [tutorial, meeting, field_event], status: [done,"
+    replace: "person: provider\n    when: { kind: [tutorial, meeting, field_event], status: [planned, done,"
+    run: cargo test -p server --all-features --test activity a_person_reads_what_they_did_newest_first
+    fails_with: "STILL PLANNED"
+    needs: [db]
+
+  - id: kppl-feed-role
+    rule: ADR-018
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "where: { role: [provider], status: [active] }, fields: [party_id]"
+    replace: "where: { role: [provider, observer], status: [active] }, fields: [party_id]"
+    run: cargo test -p server --all-features --test activity the_givers_of_a_session_are_its_main_tutor_and_its_rosters
+    fails_with: "WHO ONLY WATCHED"
+    needs: [db]
+
+  - id: kppl-feed-removed
+    rule: ADR-018
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "where: { role: [provider], status: [active] }, fields: [party_id]"
+    replace: "where: { role: [provider], status: [active, removed] }, fields: [party_id]"
+    run: cargo test -p server --all-features --test activity the_givers_of_a_session_are_its_main_tutor_and_its_rosters
+    fails_with: "TAKEN OFF IT"
+    needs: [db]
+
+  - id: kppl-feed-joint
+    rule: ADR-018
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "person: provider\n    when: { kind: [tutorial, meeting, field_event]"
+    replace: "person: provider\n    when: { kind: [tutorial, meeting, field_event, joint]"
+    run: cargo test -p server --all-features --test activity a_joint_session_shows_once_to_each_tutor
+    fails_with: "THE SHARED SESSION TOO"
+    needs: [db]
+
+  - id: kppl-feed-joint-roster
+    rule: ADR-018
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "person: givers.party_id\n    when: { kind: [tutorial, meeting, field_event]"
+    replace: "person: givers.party_id\n    when: { kind: [tutorial, meeting, field_event, joint]"
+    run: cargo test -p server --all-features --test activity a_joint_session_shows_once_to_each_tutor
+    fails_with: "ON THE SHARED ROSTER"
+    needs: [db]
+
+  - id: kppl-feed-acting
+    rule: ADR-018
+    file: crates/server/src/activity.rs
+    search: "if c.subject != c.actor {"
+    replace: "if false && c.subject != c.actor {"
+    run: cargo test -p server --all-features --test activity acting_for_someone_opens_no_feed
+    fails_with: "ACTING FOR SOMEONE"
+    needs: [db]
+
+  - id: kppl-feed-kinds
+    rule: ADR-018
+    file: crates/server/src/activity.rs
+    search: "b.feed.iter().filter(|d| on(&d.kind))"
+    replace: "b.feed.iter().filter(|d| on(&d.kind) || true)"
+    run: cargo test -p server --all-features --test activity an_agency_chooses_what_a_feed_shows
+    fails_with: "KINDS"
+    needs: [db]
+
+  - id: kppl-feed-entries
+    rule: ADR-018
+    file: crates/server/src/activity.rs
+    search: "settings::int(k, &c, ENTRIES).await?"
+    replace: "settings::int(k, &c, ENTRIES_MAX).await?"
+    run: cargo test -p server --all-features --test activity an_agency_chooses_what_a_feed_shows
+    fails_with: "THE AGENCY'S NUMBER"
+    needs: [db]
+
+  - id: kppl-feed-cap
+    rule: ADR-018
+    file: crates/server/src/activity.rs
+    search: "None => usual.min(max),"
+    replace: "None => usual,"
+    run: cargo test -p server --all-features --lib an_agencys_number_stays_under_the_platforms
+    fails_with: "OVER THE LARGEST"
+
+  - id: kppl-feed-most
+    rule: ADR-018
+    file: crates/server/src/activity.rs
+    search: "if n > max {"
+    replace: "if n > max + 1 {"
+    run: cargo test -p server --all-features --test activity an_agency_chooses_what_a_feed_shows
+    fails_with: "limit=101"
+    needs: [db]
+
+  - id: kppl-feed-least
+    rule: ADR-018
+    file: crates/server/src/activity.rs
+    search: "if n < 1 {"
+    replace: "if n < 0 {"
+    run: cargo test -p server --all-features --test activity an_agency_chooses_what_a_feed_shows
+    fails_with: "limit=0"
+    needs: [db]
+
+  - id: kppl-feed-order
+    rule: ADR-018
+    file: crates/server/src/activity.rs
+    search: "(Reverse(at), &d.kind, id)"
+    replace: "(Reverse(at.min(DateTime::UNIX_EPOCH)), &d.kind, id)"
+    run: cargo test -p server --all-features --test activity a_person_reads_what_they_did_newest_first
+    fails_with: "NOT WHAT THEY DID, NEWEST FIRST"
+    needs: [db]
+
+  - id: kppl-feed-newest
+    rule: ADR-018
+    file: crates/server/src/activity.rs
+    search: "Dir::Desc)"
+    replace: "Dir::Asc)"
+    run: cargo test -p server --all-features --test activity a_person_reads_what_they_did_newest_first
+    fails_with: "THE NEWEST ONE"
+    needs: [db]
+
+  - id: kppl-feed-dated
+    rule: ADR-018
+    file: crates/server/src/activity.rs
+    search: "is_some_and(|f| f.nullable)"
+    replace: "is_some_and(|f| f.nullable && false)"
+    run: cargo test -p server --all-features --test activity a_feed_is_whole_at_every_length
+    fails_with: "ONE WITHOUT A DATE"
+    needs: [db]
+
+  - id: kppl-feed-module
+    rule: ADR-018
+    file: crates/server/src/activity.rs
+    search: "if r.code == \"route.not_found\""
+    replace: "if r.code == \"never\""
+    run: cargo test -p server --all-features --test activity a_feed_is_whole_at_every_length
+    fails_with: "A MODULE SWITCHED OFF"
+    needs: [db]
+
+  - id: kppl-feed-only-fields
+    rule: ADR-018
+    file: crates/kernel/src/browse.rs
+    search: "m.view = Residual::Never;"
+    replace: "m.view = m.view.clone();"
+    run: cargo test -p server --all-features --test activity a_list_reads_only_the_columns_asked_for
+    fails_with: "A FIELD NOBODY ASKED FOR"
+    needs: [db]
+
+  - id: kppl-feed-only-lookups
+    rule: ADR-018
+    file: crates/kernel/src/browse.rs
+    search: "lookups.retain(|k| only.contains(k.name));"
+    replace: "let _ = &mut lookups;"
+    run: cargo test -p server --all-features --test activity a_list_reads_only_the_columns_asked_for
+    fails_with: "ANOTHER RECORD'S FIELD"
+    needs: [db]
+
+  - id: kppl-feed-internal
+    rule: ADR-018
+    file: crates/manifest/src/model/feed.rs
+    search: "Some(_) if crate::sources::internal(b, name) =>"
+    replace: "Some(_) if crate::sources::internal(b, name) && false =>"
+    run: cargo test -p manifest --lib a_feed_names_a_person_a_date_and_values_that_exist
+    fails_with: "returned_reason is internal"
+
+  - id: kppl-feed-person
+    rule: ADR-018
+    file: crates/manifest/src/model/feed.rs
+    search: "a.ref_type.as_deref() == Some(\"User\") && is(n, a)"
+    replace: "is(n, a)"
+    run: cargo test -p manifest --lib a_feed_names_a_person_a_date_and_values_that_exist
+    fails_with: "person: site names no user"
+
+  - id: kppl-feed-person-set
+    rule: ADR-018
+    file: crates/manifest/src/model/feed.rs
+    search: "r.name == set\n"
+    replace: "(r.name == set || true)\n"
+    run: cargo test -p manifest --lib a_feed_names_a_person_a_date_and_values_that_exist
+    fails_with: "person: others.party_id names no user"
+
+  - id: kppl-feed-at
+    rule: ADR-018
+    file: crates/manifest/src/model/feed.rs
+    search: "if b.field(at).map(|f| f.ty) != Some(FieldType::Timestamp) {"
+    replace: "if false {"
+    run: cargo test -p manifest --lib a_feed_names_a_person_a_date_and_values_that_exist
+    fails_with: "at: status is not a timestamp"
+
+  - id: kppl-feed-at-sort
+    rule: ADR-018
+    file: crates/manifest/src/model/feed.rs
+    search: "if !b.list.sort.contains(at) {"
+    replace: "if false {"
+    run: cargo test -p manifest --lib a_feed_names_a_person_a_date_and_values_that_exist
+    fails_with: "does not sort by submitted_at"
+
+  - id: kppl-feed-at-filter
+    rule: ADR-018
+    file: crates/manifest/src/model/feed.rs
+    search: "if !filterable(at) {"
+    replace: "if false {"
+    run: cargo test -p manifest --lib a_feed_names_a_person_a_date_and_values_that_exist
+    fails_with: "does not filter by submitted_at"
+
+  - id: kppl-feed-values
+    rule: ADR-018
+    file: crates/manifest/src/model/feed.rs
+    search: ".find(|v| !known.contains(v))"
+    replace: ".find(|v| known.is_empty() && !known.contains(v))"
+    run: cargo test -p manifest --lib a_feed_names_a_person_a_date_and_values_that_exist
+    fails_with: "status never holds sent"
+
+  - id: kppl-feed-empty
+    rule: ADR-018
+    file: crates/manifest/src/model/feed.rs
+    search: "values.is_empty() || !filter"
+    replace: "!filter"
+    run: cargo test -p manifest --lib a_feed_names_a_person_a_date_and_values_that_exist
+    fails_with: "or lists no value"
+
+  - id: kppl-feed-about
+    rule: ADR-018
+    file: crates/manifest/src/model/feed.rs
+    search: "to.generic_api && !a.shows.is_empty()"
+    replace: "to.generic_api"
+    run: cargo test -p manifest --lib a_feed_names_a_person_a_date_and_values_that_exist
+    fails_with: "occurrence_id references no record to show"
+
+  - id: kppl-feed-about-field
+    rule: ADR-018
+    file: crates/manifest/src/model/feed.rs
+    search: "served(to, name).map_err(|e| format!(\"about: {e}\"))?;"
+    replace: "let _ = (to, name);"
+    run: cargo test -p manifest --lib a_feed_names_a_person_a_date_and_values_that_exist
+    fails_with: "about: unknown field name"
+
+  - id: kppl-feed-alike
+    rule: ADR-018
+    file: crates/manifest/src/model/feed.rs
+    search: ".or_insert(says) != says"
+    replace: ".or_insert(says) != says && false"
+    run: cargo test -p manifest --lib a_feed_names_a_person_a_date_and_values_that_exist
+    fails_with: "session_given is declared twice"
+
+  - id: kppl-feed-allowed
+    rule: ADR-018
+    file: crates/manifest/src/model/feed.rs
+    search: "if !allowed.iter().eq(kinds.keys()) {"
+    replace: "if !allowed.iter().eq(kinds.keys()) && false {"
+    run: cargo test -p manifest --lib a_feed_names_a_person_a_date_and_values_that_exist
+    fails_with: "must allow the feed kinds"
+
+  - id: kppl-feed-own-view
+    rule: ADR-018
+    file: crates/kernel/src/browse.rs
+    search: "own_rows(t, by, ctx.actor, view)?"
+    replace: "own_rows(t, by, ctx.actor, Residual::Always)?"
+    run: cargo test -p server --all-features --test activity a_list_reads_only_the_columns_asked_for
+    fails_with: "THEIRS, BUT NOT TO BE SEEN"
+    needs: [db]
+
+  - id: kppl-feed-only-counts
+    rule: ADR-018
+    file: crates/kernel/src/browse.rs
+    search: "counts.retain(|c| only.contains(c.name));"
+    replace: "let _ = &mut counts;"
+    run: cargo test -p server --all-features --test activity a_list_reads_only_the_columns_asked_for
+    fails_with: "A COUNT NOBODY ASKED FOR"
+    needs: [db]
+
+  - id: kppl-feed-generic
+    rule: ADR-018
+    file: crates/manifest/src/model/feed.rs
+    search: "if !b.generic_api {"
+    replace: "if false {"
+    run: cargo test -p manifest --lib a_feed_names_a_person_a_date_and_values_that_exist
+    fails_with: "only a generic entity"
+
+  - id: kppl-feed-person-field
+    rule: ADR-018
+    file: crates/manifest/src/model/feed.rs
+    search: "&& r.fields.iter().any(|f| f == field)"
+    replace: "/* any */"
+    run: cargo test -p manifest --lib a_feed_names_a_person_a_date_and_values_that_exist
+    fails_with: "givers.booked_by names no user"
+
+  - id: kppl-feed-when-internal
+    rule: ADR-018
+    file: crates/manifest/src/model/feed.rs
+    search: "served(b, name)?;\n            // One"
+    replace: "// One"
+    run: cargo test -p manifest --lib a_feed_names_a_person_a_date_and_values_that_exist
+    fails_with: "feeling is internal"
+
+  - id: kppl-feed-when-own
+    rule: ADR-018
+    file: crates/manifest/src/model/feed.rs
+    search: ".filter(|f| f.ty == FieldType::Text) else"
+    replace: ".or(b.fields.first()) else"
+    run: cargo test -p manifest --lib a_feed_names_a_person_a_date_and_values_that_exist
+    fails_with: "occurrence_status is not one text"
+
+  - id: kppl-feed-about-internal
+    rule: ADR-018
+    file: crates/manifest/src/model/feed.rs
+    search: "served(b, &a.by)?;"
+    replace: "let _ = &a.by;"
+    run: cargo test -p manifest --lib a_feed_names_a_person_a_date_and_values_that_exist
+    fails_with: "feeling_id is internal"
+
+  - id: kppl-feed-about-own
+    rule: ADR-018
+    file: crates/manifest/src/model/feed.rs
+    search: "if to.field(name).is_none() {"
+    replace: "if false {"
+    run: cargo test -p manifest --lib a_feed_names_a_person_a_date_and_values_that_exist
+    fails_with: "site_label is not its own"

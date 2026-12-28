@@ -368,6 +368,9 @@
       "is_empty",
       "is_not_empty"
     ],
+    "givers": [
+      "exists"
+    ],
     "legacy_id": [
       "eq",
       "in",
@@ -1297,6 +1300,12 @@
     "due_at": [
       "range",
       "relative"
+    ],
+    "submitted_at": [
+      "range",
+      "relative",
+      "is_empty",
+      "is_not_empty"
     ],
     "validated_at": [
       "range",

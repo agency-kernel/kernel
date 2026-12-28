@@ -223,10 +223,18 @@ list:
   # Internal fields filter, search, group and sort through their mask: a reader who may not see them finds nothing
   # by them (ADR 004 field masks).
   search: [summary, returned_reason]
-  filter: [report_id, occurrence_id, site_id, author_id, beneficiary_id, status, due_at, validated_at, returned_reason, occurrence_kind, occurrence_mode, feeling, feeling_id]
+  filter: [report_id, occurrence_id, site_id, author_id, beneficiary_id, status, due_at, submitted_at, validated_at, returned_reason, occurrence_kind, occurrence_mode, feeling, feeling_id]
   sort: [due_at, submitted_at, validated_at, returned_at, occurrence_title, occurrence_starts_at]
   default_sort: due_at
   measure: [rating_overall]
+# The reports its author handed in, for their activity feed; one sent back leaves it until it is handed in again.
+feed:
+  - kind: report_handed_in
+    person: author
+    when: { status: [submitted, validated] }
+    at: submitted_at
+    shows: [status]
+    about: { by: occurrence_id, shows: [title, starts_at] }
 # Its score rows (one per pupil to score) as its reader sees them: scoring progress on the reports list (D13).
 read_model:
   labels:

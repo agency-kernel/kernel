@@ -1,4 +1,7 @@
 # Libellés français du cœur : codes de raison, clés de réglage, champs communs (même ordre que en.yaml).
+config.activity_feed.entries: "Entrées d'un fil d'activité"
+config.activity_feed.entries_max: "Nombre maximal d'entrées d'un fil d'activité"
+config.activity_feed.kinds: "Contenu du fil d'activité"
 config.support.role: "Rôle de l'accès du support"
 config.support.grant_max_minutes: "Durée maximale d'un accès du support"
 config.operators.request_hours: "Durée pendant laquelle une demande d'opérateur reste ouverte"

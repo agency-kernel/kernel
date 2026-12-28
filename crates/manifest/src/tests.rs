@@ -13259,6 +13259,172 @@ fn a_message_shows_a_visible_field_of_a_fixed_parent_only() {
     );
 }
 
+/// `feed` (k-person-history): a person's records of the values named, dated and ordered by a timestamp, showing nothing
+/// internal; the setting allows exactly the kinds declared.
+#[test]
+fn a_feed_names_a_person_a_date_and_values_that_exist() {
+    const SESSION: &str = "packs/tutoring/blueprints/occurrence.yaml";
+    const REPORT: &str = "packs/tutoring/blueprints/report_section.yaml";
+    const KEYS: &str = "packs/core/config-registry.yaml";
+    const HANDED: &str = "when: { status: [submitted, validated] }";
+    const ABOUT: &str = "about: { by: occurrence_id, shows: [title, starts_at] }";
+    for (file, from, to, why) in [
+        (
+            REPORT,
+            "person: author",
+            "person: site",
+            "person: site names no user",
+        ),
+        (
+            REPORT,
+            "person: author",
+            "person: author_id",
+            "person: author_id names no user",
+        ),
+        (
+            SESSION,
+            "person: givers.party_id",
+            "person: givers.role",
+            "person: givers.role names no user",
+        ),
+        (
+            SESSION,
+            "person: givers.party_id",
+            "person: others.party_id",
+            "person: others.party_id names no user",
+        ),
+        (
+            REPORT,
+            "at: submitted_at\n",
+            "at: status\n",
+            "at: status is not a timestamp of its own",
+        ),
+        (
+            REPORT,
+            "at: submitted_at\n",
+            "at: occurrence_starts_at\n",
+            "at: occurrence_starts_at is not a timestamp of its own",
+        ),
+        (
+            REPORT,
+            "at: submitted_at\n",
+            "at: nothing\n",
+            "unknown field nothing",
+        ),
+        (
+            REPORT,
+            "sort: [due_at, submitted_at,",
+            "sort: [due_at,",
+            "at: the list does not sort by submitted_at",
+        ),
+        (
+            REPORT,
+            "status, due_at, submitted_at,",
+            "status, due_at,",
+            "at: the list does not filter by submitted_at",
+        ),
+        (
+            REPORT,
+            HANDED,
+            "when: { status: [sent] }",
+            "status never holds sent",
+        ),
+        (
+            REPORT,
+            HANDED,
+            "when: { status: [] }",
+            "status is not filterable, or lists no value",
+        ),
+        (
+            REPORT,
+            HANDED,
+            "when: { role: [provider] }",
+            "role is not filterable",
+        ),
+        (
+            REPORT,
+            HANDED,
+            "when: { occurrence_status: [done] }",
+            "occurrence_status is not one text of its own",
+        ),
+        (
+            REPORT,
+            ABOUT,
+            "about: { by: occurrence_id, shows: [site_label] }",
+            "about: site_label is not its own field",
+        ),
+        (
+            SESSION,
+            "person: givers.party_id",
+            "person: givers.booked_by",
+            "person: givers.booked_by names no user",
+        ),
+        (
+            REPORT,
+            "generic_api: true",
+            "generic_api: false",
+            "only a generic entity",
+        ),
+        (REPORT, HANDED, "when: {}", "each name at least one field"),
+        (
+            REPORT,
+            "shows: [status]",
+            "shows: [returned_reason]",
+            "returned_reason is internal",
+        ),
+        (
+            REPORT,
+            HANDED,
+            "when: { feeling: [good] }",
+            "feeling is internal",
+        ),
+        (
+            REPORT,
+            ABOUT,
+            "about: { by: feeling_id, shows: [label] }",
+            "feeling_id is internal",
+        ),
+        (
+            REPORT,
+            ABOUT,
+            "about: { by: beneficiary_id, shows: [title] }",
+            "beneficiary_id references no record to show",
+        ),
+        (
+            REPORT,
+            ABOUT,
+            "about: { by: occurrence_id, shows: [] }",
+            "occurrence_id references no record to show",
+        ),
+        (
+            REPORT,
+            ABOUT,
+            "about: { by: occurrence_id, shows: [name] }",
+            "about: unknown field name",
+        ),
+        (
+            REPORT,
+            "kind: report_handed_in",
+            "kind: session_given",
+            "session_given is declared twice",
+        ),
+        (
+            REPORT,
+            "kind: report_handed_in",
+            "kind: report_sent",
+            "feed.report_sent",
+        ),
+        (
+            KEYS,
+            "    allowed: [session_given, report_handed_in]",
+            "    allowed: [session_given, report_handed_in, badge]",
+            "must allow the feed kinds",
+        ),
+    ] {
+        refused(file, from, to, why);
+    }
+}
+
 /// `coded` (k-school-core): a nullable free text field read from another by a declared table, which a tenant's setting
 /// names.
 #[test]

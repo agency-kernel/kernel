@@ -626,6 +626,10 @@ async fn same_tenant_scope_probes() {
     // Routes whose records this world does not create (reports exist only after a delivery is done).
     const UNPROBED: &[(&str, &str)] = &[
         (
+            "/v1/me/activity",
+            "it has no records of its own and takes no person: covered by activity.rs a_person_reads_what_they_did_newest_first (another tutor, staff, another agency, acting for someone)",
+        ),
+        (
             "/v1/onboarding/{id}/training",
             "no list route for individuals in this world (the generic edge serves them): covered by training_step.rs a_certificate_checked_by_staff_opens_the_step (another agency's coordinator, the person themself)",
         ),

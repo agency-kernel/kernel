@@ -1,0 +1,9 @@
+# Findings: a person's activity feed (k-person-history, part 3)
+
+| # | Finding | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| activity-feed-1 | A feed's values (a state, a role) are words in a declaration: a misspelt one would have left the feed empty without an error | A declared value is checked at load against the states or options of the field it is compared with, a field of the record itself | `a_feed_names_a_person_a_date_and_values_that_exist`; mutation `kppl-feed-values` | 018 | enforced |
+| activity-feed-2 | A joint session is one shared session with one of its own for each tutor, so its lead would have read the same lesson twice | What counts sessions a person gave counts the ones within a joint session, not the shared one | `a_joint_session_shows_once_to_each_tutor`; mutation `kppl-feed-joint` | 018 | enforced |
+| activity-feed-3 | The first feed asked a session's roster for its date and state: every session with only a main tutor was missing, one starting within a second showed twice, and a large agency waited 10 s | A feed reads the records it shows, each found by its own list; who else is on them is a condition of that list | `the_givers_of_a_session_are_its_main_tutor_and_its_rosters`; mutations `kppl-feed-own`, `kppl-feed-own-roster` | 018 | enforced |
+| activity-feed-4 | The feed used a page of a list for a few of its rows and paid for the total, the actions and every looked-up name of each | Code that needs rows alone asks for them with the columns it reads (`Browse.only`) | `a_list_reads_only_the_columns_asked_for`; mutations `kppl-feed-only-fields`, `kppl-feed-only-lookups` | 018 | enforced |
+| activity-feed-5 | A date that may be empty sorts first when the newest come first, so one undated record took the place of a dated one | A list read newest first for its first rows leaves out those without a date | `a_feed_is_whole_at_every_length`; mutation `kppl-feed-dated` | 018 | enforced |

@@ -1,4 +1,7 @@
 # English labels for the core: reason codes, config keys, common fields.
+config.activity_feed.entries: "Entries of an activity feed"
+config.activity_feed.entries_max: "Most entries of an activity feed"
+config.activity_feed.kinds: "What an activity feed shows"
 config.support.role: "Role of a support look-in"
 config.support.grant_max_minutes: "Longest support access"
 config.operators.request_hours: "How long an operator request stays open"
