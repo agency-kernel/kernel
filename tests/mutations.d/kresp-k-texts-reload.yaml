@@ -1,0 +1,13 @@
+# kresp/k-texts-reload: the runtime texts show in both languages on first open and after a reload, online on web and
+# native and offline on the web (the service worker keeps texts/ with the documents).
+format: mutations/1
+mutations:
+  # the service worker does not keep the texts files: offline, a reload shows no runtime text of the locale
+  - id: kresp-txr-sw-texts
+    rule: kresp-k-texts-reload-1
+    file: spikes/s4-ui/web/public/sw.js
+    search: "const CONFIG = /^(?:(?:docs|texts|theme|brand|data)\\/|"
+    replace: "const CONFIG = /^(?:(?:docs|theme|brand|data)\\/|"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off texts-reload -g "offline"'
+    fails_with: "TEXTS RELOAD offline: THE WORKER KEEPS THE TEXTS FILE"
