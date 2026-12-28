@@ -88,3 +88,20 @@ export function rememberKey(id: string, args: Record<string, string> | null): st
   const named = Object.entries(args ?? {}).filter(([, v]) => v !== '').sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   return named.length ? `${id}?${named.map(([k, v]) => `${k}=${v}`).join('&')}` : id;
 }
+
+/** G-PCW-25: every list a filter control (a filter-panel@1, a filter-bar@1) that targets `id` sets its filter on,
+ *  `id` included; none when no control targets it. A kept filter is given back to all of them, so the control,
+ *  which reads its first target, and every list it narrows agree after a reload. */
+export function filterTargets(root: unknown, id: string): string[] {
+  const out = new Set<string>();
+  const visit = (n: any) => {
+    if (!n || typeof n !== 'object') return;
+    if (Array.isArray(n)) return n.forEach(visit);
+    // only a filter control: saved views and a bulk bar target lists too, and a view's filter is not kept (rev6 #206)
+    const t = n.type === 'block' && /^filter-(bar|panel)@/.test(n.block ?? '') ? n.props?.targets : undefined;
+    if (Array.isArray(t) && t.includes(id)) for (const x of t) if (typeof x === 'string') out.add(x);
+    for (const v of Object.values(n)) if (v && typeof v === 'object') visit(v);
+  };
+  visit(root);
+  return [...out];
+}

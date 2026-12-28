@@ -10,6 +10,7 @@ import { languageName, LAYOUT, openingHeader, shellText } from '@s4/runtime';
 import { Icon } from './theme/Icon.tsx';
 import { toHash, useReports, useScreenHost, type Loc, type Selection } from '@s4/runtime/host';
 import { catchCrashes } from './shell/crashes';
+import { PageScrollView } from './scroll/PageScroll.tsx';
 import { buttonShape, sheetShape } from './button-shape.ts';
 import { groupLook, navItemShape, sidebarShadow } from './nav-shape.ts';
 import { headingType } from './heading-type.ts';
@@ -266,7 +267,7 @@ export function NativeChrome({ st, Link, children, locale, onSignOut, languages 
     <ThemeCtx.Provider value={theme}>
       <View testID="state-ready" style={{ flex: 1, width: '100%', flexDirection: pattern === 'bottom-tabs' ? 'column' : 'row', minHeight: height, backgroundColor: theme['sheet.frame'] }}>
         {pattern !== 'bottom-tabs' && navView}
-        <ScrollView style={{ flex: 1, ...sheetShape(theme) }} contentContainerStyle={{ padding: LAYOUT.pad, paddingBottom: pattern === 'bottom-tabs' ? 88 : LAYOUT.pad }}>
+        <PageScrollView style={{ flex: 1, ...sheetShape(theme) }} contentContainerStyle={{ padding: LAYOUT.pad, paddingBottom: pattern === 'bottom-tabs' ? 88 : LAYOUT.pad }} page={doc.page} refresh={ctx.refresh} label={doc.strings['state.loading'] ?? 'state.loading'} tint={theme['color.brand.primary']}>
           <View role="banner" style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 12 }}>
             {/* G-PCC-PW9: a page that opens with its own page-header@1 shows the title there, once */}
             {openingHeader(doc.root) ? <View style={{ flex: 1 }} /> : (
@@ -303,7 +304,7 @@ export function NativeChrome({ st, Link, children, locale, onSignOut, languages 
           <NativePopups ctx={ctx} signOut={doc.nav.sign_out && onSignOut ? () => onSignOut(doc.nav.sign_out!.end_session) : undefined} />
           {children ?? <View role="main">{ctx.render(doc.root)}</View>}
           {st.toast && <Text role="status">{st.toast}</Text>}
-        </ScrollView>
+        </PageScrollView>
         {pattern === 'bottom-tabs' && qa.length > 0 && (
           <Pressable
             role="button"

@@ -60,7 +60,7 @@ mutations:
   # rev6 #206 MUST: any block with `targets` counts as a filter control, so a saved view's filter alone is kept.
   - id: kresp-rf-only-filter-controls
     rule: kresp-k-list-remember-filters-1
-    file: spikes/s4-ui/web/src/records-blocks.tsx
+    file: spikes/s4-ui/runtime/src/remember.ts
     search: "n.type === 'block' && /^filter-(bar|panel)@/.test(n.block ?? '') ? n.props?.targets : undefined;"
     replace: "n.type === 'block' ? n.props?.targets : undefined;"
     dir: spikes/s4-ui
