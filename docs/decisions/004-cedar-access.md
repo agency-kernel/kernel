@@ -304,6 +304,17 @@ read a record about that person (`access.readers` of a blueprint, one tenant set
     A person's records of one kind close their access together (k-access-end), so a create that gives a person
     another record of a kind they hold is kept only where the caller may `edit` every one they hold (409
     `identity.kind_held` otherwise): a guardian who reads their child's record never reopens what staff closed.
+    A guardian edit (`access.guardian_update`, 24 Dec 2026): a guardian changes the fields a blueprint lists for their
+    child, under the pack's `guardian_update` grant, which the kernel binds to the caller's own children, acting as
+    themself, and to an update that sets nothing else. It reaches a row they read only as a summary (G41), and holds
+    the write to what they read. A field outside the summary and `guardian_view` is refused `field.hidden`, whether
+    the write sets it or a lock, rule or form rule reads it. The answer is the row as they read it, with its
+    `version`, which the write must name. Its fields are never an access attribute's, so the edit moves no record.
+    A short-name rule (`shorten`) is left out of that count: its `by` field may be one the guardian does not read,
+    and then their name change is refused with that rule's own reason.
+    Once the record is validated (`self_update.until`: its `set` column holds a value), the `until` fields are staff's
+    again for a guardian as for the person: the grant no longer reaches that row for them, and the row's
+    `_can.guardian_update` flag is off.
   - *Names on a record's own people (amendment, 23 Dec 2026, f-messages-session).* A lookup's `shown_to` lists people
     its record names, by a uuid field holding a user id and the role they are named in: `{ field: f, role: r }` (the
     person in `f`, while they hold role `r`) or `{ guardians_of: f, role: r }` (whoever lists the person in `f` among

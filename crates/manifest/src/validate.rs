@@ -252,6 +252,20 @@ fn person_update(
     if su.fields.is_empty() {
         return Err(err(f, format!("{name}: names no field")));
     }
+    // A module-only command writes as the person themself (ADR 032), never as their guardian; `until` closes the
+    // person's own answers only.
+    if name == "guardian_update" && !su.module_fields.is_empty() {
+        return Err(err(
+            f,
+            "guardian_update: module_fields is for self_update only".to_string(),
+        ));
+    }
+    if name == "guardian_update" && su.until.is_some() {
+        return Err(err(
+            f,
+            "guardian_update: until is for self_update only".to_string(),
+        ));
+    }
     let lifecycle = b.lifecycle.as_ref().map(|l| l.field.as_str());
     let plain = |x: &str| {
         b.field(x).is_some_and(|fd| !fd.kernel_owned())
@@ -278,6 +292,13 @@ fn person_update(
             ));
         }
         let shown = view.is_some_and(|sv| sv.by == su.by && sv.fields.contains(x));
+        // A guardian writes only what they read: their child's `guardian_view` fields or its summary.
+        if name == "guardian_update" && !shown && !a.summary.contains(x) {
+            return Err(err(
+                f,
+                format!("guardian_update: {x} is neither in guardian_view nor in summary"),
+            ));
+        }
         if a.internal.contains(x) && !shown {
             let v = if name == "self_update" {
                 "self_view"
@@ -1523,10 +1544,13 @@ fn blueprint(
         }
     }
 
-    // `self_update` (G6 self edit): the person's own fields, against the view that shows them their internal ones.
+    // `self_update` (G6 self edit) and `guardian_update` (f-guardian-child): the person's own fields, and those their
+    // guardian sets, each against the view that shows that reader the internal ones.
     if let Some(a) = &b.access {
         let su = a.self_update.as_ref();
         person_update(m, f, b, a, "self_update", su, a.self_view.as_ref())?;
+        let gu = a.guardian_update.as_ref();
+        person_update(m, f, b, a, "guardian_update", gu, a.guardian_view.as_ref())?;
     }
 
     for (name, r) in &b.relations {

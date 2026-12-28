@@ -134,13 +134,18 @@ impl Kernel {
         let rv = self.read_view(s, ctx, t)?;
         if rv.summary_only {
             let guardian = self.guardian_mask(s, ctx, t)?;
+            // The version also shows where they may edit the row as a guardian: their write must name it (GT13).
+            let edits = self.guardian_edit_mask(s, ctx, t)?;
             for c in &t.columns {
                 if c.name == t.id_column || c.name == t.tenant_column || t.summary.contains(&c.name)
                 {
                     continue;
                 }
-                let row = match &guardian {
-                    Some(g)
+                let row = match (&guardian, &edits) {
+                    (_, Some(e)) if c.name == manifest::VERSION => {
+                        crate::access::either(rv.full.clone(), e.clone())
+                    }
+                    (Some(g), _)
                         if t.guardian_view
                             .as_ref()
                             .is_some_and(|(_, f)| f.contains(&c.name)) =>

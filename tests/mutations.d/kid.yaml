@@ -154,7 +154,7 @@ mutations:
     search: "        person_view(f, b, a, \"guardian_view\", a.guardian_view.as_ref())?;\n"
     replace: "        let _ = a.guardian_view.as_ref();\n"
     run: cargo test -p manifest --lib a_guardian_view_names_a_person_and_unlisted_internal_fields
-    fails_with: "a guardian view by a non-person attribute loads"
+    fails_with: "does not mention guardian_view: by site is not an access attribute of type User"
 
   - id: kid-guardian-view-bound
     rule: kid-1
@@ -628,6 +628,86 @@ mutations:
     fails_with: "a guardian whose role there has ended adds no child"
     needs: [db]
 
+  - id: kid-guardian-edit-own-children
+    rule: kid-1
+    file: crates/kernel/src/self_edit.rs
+    search: "            r = crate::access::guardian_or_internal(t, by, &s.principal.all_children(), r, grant)?;"
+    replace: "            r = crate::access::either(r, grant);"
+    run: cargo test -p server --all-features --test guardian_view a_guardian_edit_stays_on_their_children_and_on_what_they_read
+    fails_with: "a guardian edit of a learner who is not their child"
+    needs: [db]
+
+  - id: kid-guardian-edit-reads-only-theirs
+    rule: kid-1
+    file: crates/kernel/src/self_edit.rs
+    search: "    crate::masks::refuse_hidden(false, touched)"
+    replace: "    crate::masks::refuse_hidden(true, touched)"
+    run: cargo test -p server --all-features --test guardian_view a_guardian_edit_stays_on_their_children_and_on_what_they_read
+    fails_with: "a guardian edit whose rule reads a field they do not read"
+    needs: [db]
+
+  - id: kid-guardian-edit-summary-rows
+    rule: kid-1
+    file: crates/kernel/src/self_edit.rs
+    search: "        if t.summary.is_empty() || !guardian_shaped(t, ctx, fields) {"
+    replace: "        if t.summary.is_empty() || !guardian_shaped(t, ctx, fields) || true {"
+    run: cargo test -p server --all-features --test guardian_view a_parent_edits_their_childs_names_and_contacts_and_nothing_else
+    fails_with: "a guardian edit reaches their child's summary-only row"
+    needs: [db]
+
+  - id: kid-guardian-edit-answer-as-read
+    rule: kid-1
+    file: crates/kernel/src/records.rs
+    search: "            return self.s_get_in(s, ctx, entity, id, false).await;"
+    replace: "            return self.mask_answer(s, ctx, t, rec).await;"
+    run: cargo test -p server --all-features --test guardian_view a_parent_edits_their_childs_names_and_contacts_and_nothing_else
+    fails_with: "a guardian edit answers with the record as they read it"
+    needs: [db]
+
+  - id: kid-guardian-edit-version-shown
+    rule: kid-1
+    file: crates/kernel/src/refs.rs
+    search: "                    (_, Some(e)) if c.name == manifest::VERSION => {"
+    replace: "                    (_, Some(e)) if c.name == manifest::VERSION && false => {"
+    run: cargo test -p server --all-features --test guardian_view a_parent_edits_their_childs_names_and_contacts_and_nothing_else
+    fails_with: "a guardian edit names the version their child's summary carries"
+    needs: [db]
+
+  - id: kid-guardian-edit-version-checked
+    rule: kid-1
+    file: crates/kernel/src/integrity.rs
+    search: "        check_version(t, &cur, expected).map(|()| Current(cur))"
+    replace: "        Ok(Current(cur))"
+    run: cargo test -p server --all-features --test guardian_view a_parent_edits_their_childs_names_and_contacts_and_nothing_else
+    fails_with: "a guardian edit from an older version"
+    needs: [db]
+
+  - id: kid-guardian-edit-not-archived
+    rule: kid-1
+    file: packs/tutoring/access/policies.d/individual.cedar
+    search: "resource.kind == \"learner\" && resource.status != \"archived\" };"
+    replace: "resource.kind == \"learner\" };"
+    run: cargo test -p server --all-features --test guardian_view a_parent_edits_their_childs_names_and_contacts_and_nothing_else
+    fails_with: "a parent changes nothing on a child staff have archived"
+    needs: [db]
+
+  - id: kid-guardian-edit-reach
+    rule: kid-1
+    file: crates/kernel/src/integrity.rs
+    search: "        let view = if crate::self_edit::guardian_shaped(t, ctx, fields) {"
+    replace: "        let view = if crate::self_edit::guardian_shaped(t, ctx, fields) && false {"
+    run: cargo test -p server --all-features --test guardian_view a_parent_edits_their_childs_names_and_contacts_and_nothing_else
+    fails_with: "a guardian edit keeps their child's row in their reach"
+    needs: [db]
+
+  - id: kid-guardian-update-read-fields
+    rule: kid-1
+    file: crates/manifest/src/validate.rs
+    search: "        if name == \"guardian_update\" && !shown && !a.summary.contains(x) {"
+    replace: "        if name == \"guardian_update\" && !shown && !a.summary.contains(x) && false {"
+    run: cargo test -p manifest --lib tests::a_guardian_update_names_a_person_and_fields_the_guardian_reads
+    fails_with: "guardian update case .*locale.* loads"
+
   - id: kid-child-role-declared
     rule: kid-1
     file: crates/kernel/src/identity/children.rs
@@ -758,6 +838,22 @@ mutations:
     fails_with: "the platform named the child role"
     needs: [db]
 
+  - id: kid-child-role-checked-on-read
+    rule: kid-1
+    file: crates/kernel/src/identity/children.rs
+    search: "    pub(crate) fn child_role(&self) -> Result<String, KernelError> {\n        self.check_child_role()?;\n"
+    replace: "    pub(crate) fn child_role(&self) -> Result<String, KernelError> {\n"
+    run: cargo test -p kernel --all-features --lib tests::child_role::a_later_platform_order_is_checked_on_every_read
+    fails_with: "a child role ranked above its guardian by a later platform order is read"
+    needs: [db]
+
+  - id: kid-guardian-no-module-fields
+    rule: kid-1
+    file: crates/manifest/src/validate.rs
+    search: "    if name == \"guardian_update\" && !su.module_fields.is_empty() {\n"
+    replace: "    if false && !su.module_fields.is_empty() {\n"
+    run: cargo test -p manifest --all-features a_guardian_update_names_a_person_and_fields_the_guardian_reads
+    fails_with: "module_fields: .birth_date. } loads"
   - id: kid-parent-adds-no-department
     rule: ADR-004
     file: packs/tutoring/access/policies.d/individual.cedar
@@ -785,13 +881,13 @@ mutations:
     fails_with: "a parent opens their child beyond the site by a follower with an account"
     needs: [db]
 
-  - id: kid-child-role-checked-on-read
-    rule: kid-1
-    file: crates/kernel/src/identity/children.rs
-    search: "    pub(crate) fn child_role(&self) -> Result<String, KernelError> {\n        self.check_child_role()?;\n"
-    replace: "    pub(crate) fn child_role(&self) -> Result<String, KernelError> {\n"
-    run: cargo test -p kernel --all-features --lib tests::child_role::a_later_platform_order_is_checked_on_every_read
-    fails_with: "a child role ranked above its guardian by a later platform order is read"
+  - id: kid-child-route-no-department
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/individual.cedar
+    search: "!(resource has department) && !(resource has programme) && !(resource has manager) };\n// A parent sees"
+    replace: "!(resource has programme) && !(resource has manager) };\n// A parent sees"
+    run: cargo test -p server --all-features --test children a_guardian_adds_a_child_the_site_alone_reads
+    fails_with: "a guardian adds a child read beyond the site by a department"
     needs: [db]
 
   # f-family-code: a 6-digit code links a guardian to a person staff hand it for.
@@ -1134,3 +1230,20 @@ mutations:
     replace: "        crate::self_edit::own_only(t, ctx, cur, fields)"
     run: cargo test -p server --all-features --test create_roles a_tutor_adds_pupils_only_with_their_own_right
     fails_with: "STAFF GIVE THEMSELF THE RIGHT AT CREATE"
+
+  - id: kid-guardian-no-until
+    rule: kid-gc-1
+    file: crates/manifest/src/validate.rs
+    search: "    if name == \"guardian_update\" && su.until.is_some() {\n"
+    replace: "    if false && su.until.is_some() {\n"
+    run: cargo test -p manifest --lib a_guardian_update_names_a_person_and_fields_the_guardian_reads
+    fails_with: "until: \\{ set: notes, fields: \\[first_name\\] \\} \\} loads"
+
+  - id: kid-guardian-until
+    rule: kid-gc-1
+    file: crates/kernel/src/self_edit.rs
+    search: "                grant = crate::access::both(crate::access::unset(u.set), grant);\n"
+    replace: "                let _ = u;\n                grant = grant;\n"
+    run: cargo test -p server --all-features --test guardian_view a_guardian_leaves_a_validated_files_answers_to_staff
+    fails_with: "A GUARDIAN CHANGES AN ANSWER OF A VALIDATED FILE"
+    needs: [db]

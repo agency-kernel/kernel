@@ -304,7 +304,7 @@ entity Devices {
   tenant: Tenant,
   owner: User,
 };
-action "view", "edit", "create", "view_internal", "view_self", "self_update", "view_summary", "view_guardian", "view_contact" appliesTo {
+action "view", "edit", "create", "view_internal", "view_self", "self_update", "view_summary", "view_guardian", "guardian_update", "view_contact" appliesTo {
   principal: [User],
   resource: [
     Assessment,

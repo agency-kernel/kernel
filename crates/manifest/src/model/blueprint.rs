@@ -779,6 +779,12 @@ pub struct AccessDecl {
     /// if `self_view` shows it to the same person (checked at load).
     #[serde(default)]
     pub self_update: Option<SelfView>,
+    /// Fields a guardian may change on the record of a person they have legal authority for (f-guardian-child): where
+    /// they may `view` the row, may `guardian_update` it (a pack's guardian policies only) and its `by` attribute (a
+    /// `User`) is one of their children, acting as themself; an update that sets any other field needs `edit`. Held to
+    /// `self_update`'s load checks, with `guardian_view` in the place of `self_view`.
+    #[serde(default)]
+    pub guardian_update: Option<SelfView>,
     /// The person statuses that close access (k-access-end). A record of this blueprint is a person's (a `User`, the
     /// `by` attribute) in one capacity, its `kind`, and each kind carries roles (`roles`). When every record a
     /// person has of one kind holds one of `closed` in `field`, they lose that kind's roles (the memberships of those

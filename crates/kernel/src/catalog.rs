@@ -443,6 +443,9 @@ pub struct Table {
     /// `access.self_update.module_fields`: fields the row's own person changes themself through a module-only
     /// command alone. Its self-edit check takes them with `self_update`'s; a plain update's does not.
     pub self_update_module: Vec<&'static str>,
+    /// Fields a guardian may change on their child's row (`access.guardian_update`): the person attribute and the
+    /// fields.
+    pub guardian_update: Option<(&'static str, Vec<&'static str>)>,
     /// `access.self_update.until`: the person's fields that close once a column is set.
     pub self_update_until: Option<UntilGrant>,
     /// The statuses that close a person's access (`access.person_status`, k-access-end).
@@ -889,6 +892,7 @@ fn internal(
         summary: vec![],
         self_update: None,
         self_update_module: Vec::new(),
+        guardian_update: None,
         self_update_until: None,
         label_dependents: vec![],
         counts: vec![],
@@ -2354,6 +2358,16 @@ impl Catalog {
                     .and_then(|a| a.self_update.as_ref())
                     .map(|su| su.module_fields.iter().map(|f| intern(f)).collect())
                     .unwrap_or_default(),
+                guardian_update: b
+                    .access
+                    .as_ref()
+                    .and_then(|a| a.guardian_update.as_ref())
+                    .map(|gu| {
+                        (
+                            intern(&gu.by),
+                            gu.fields.iter().map(|f| intern(f)).collect(),
+                        )
+                    }),
                 self_update_until: b
                     .access
                     .as_ref()

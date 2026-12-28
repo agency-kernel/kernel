@@ -165,6 +165,23 @@ pub(crate) fn update_touches(t: &Table, fields: &Record) -> BTreeSet<&'static st
     out
 }
 
+/// The fields among `hidden` that an update of `fields` sets or checks: [`update_touches`] for a reader to whom
+/// `hidden` reads as null (a summary-only reader's, `self_edit::summary_hidden`). Only the locks the write can hit
+/// count: a whole-record lock, or one over a field it may change (`command::check_locks` reads no other's `when`).
+pub(crate) fn update_touches_of(
+    t: &Table,
+    hidden: Vec<&'static str>,
+    fields: &Record,
+) -> BTreeSet<&'static str> {
+    let written: BTreeSet<&str> = fields.keys().map(String::as_str).collect();
+    let may = t.form.rules.may_write(&written);
+    let mut v = t.clone();
+    v.internal = hidden;
+    v.locks
+        .retain(|l| l.fields.is_empty() || l.fields.iter().any(|f| may.contains(f.as_str())));
+    update_touches(&v, fields)
+}
+
 /// The internal fields a command sets (the caller's `fields`, its declared `set`) or checks (its subject field,
 /// guards, `set` expressions, the locks and the row's rules).
 pub(crate) fn command_touches(

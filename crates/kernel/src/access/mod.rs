@@ -49,9 +49,12 @@ use crate::catalog::{AccessMap, Catalog};
 /// `view_guardian`: may read the record's `access.guardian_view` fields as a guardian of its person
 /// (f-guardian-child); granted by a pack's guardian policies only, and still bound to `by` = one of the caller's
 /// children by the kernel.
+/// `guardian_update`: may change the record's `access.guardian_update` fields as a guardian of its person
+/// (f-guardian-child); granted by a pack's guardian policies only, bound to `by` = one of the caller's children, acting
+/// as themself, by the kernel, and only for an update that sets nothing else.
 /// `view_contact`: may read the record's `access.contact_view` fields (how to reach its person) and nothing else of what is
 /// internal (k-read-scopes).
-pub const ACTIONS: [&str; 9] = [
+pub const ACTIONS: [&str; 10] = [
     "view",
     "edit",
     "create",
@@ -60,6 +63,7 @@ pub const ACTIONS: [&str; 9] = [
     "self_update",
     "view_summary",
     "view_guardian",
+    "guardian_update",
     "view_contact",
 ];
 

@@ -8337,6 +8337,71 @@ fn an_import_is_checked() {
     }
 }
 
+/// `access.guardian_update` (f-guardian-child): `self_update`'s checks with `guardian_view` for `self_view`, and a
+/// guardian writes only what they read, their child's `guardian_view` fields or its summary.
+#[test]
+fn a_guardian_update_names_a_person_and_fields_the_guardian_reads() {
+    const IND: &str = "packs/tutoring/blueprints/individual.yaml";
+    const GU: &str = "guardian_update: { by: actor, fields: [first_name, last_name, email, phone, address_line, postal_code, city, birth_date, gender] }";
+    tutoring_with(IND, GU, GU).expect("the pack's guardian update loads");
+    let cases = [
+        (
+            "guardian_update: { by: site, fields: [first_name] }",
+            "guardian_update: by site is not an access attribute of type User",
+        ),
+        (
+            "guardian_update: { by: actor, fields: [] }",
+            "guardian_update: names no field",
+        ),
+        // The site, the status and the account are who sees or owns the record (access attributes).
+        (
+            "guardian_update: { by: actor, fields: [site_id] }",
+            "guardian_update: site_id is an access attribute's field",
+        ),
+        (
+            "guardian_update: { by: actor, fields: [actor_id] }",
+            "guardian_update: actor_id is an access attribute's field",
+        ),
+        (
+            "guardian_update: { by: actor, fields: [status] }",
+            "guardian_update: status is an access attribute's field",
+        ),
+        (
+            "guardian_update: { by: actor, fields: [first_name, nope] }",
+            "guardian_update: nope is not a field a plain update sets",
+        ),
+        // Not internal, but a guardian reads it in neither the summary nor their view: they would write blind.
+        (
+            "guardian_update: { by: actor, fields: [locale] }",
+            "guardian_update: locale is neither in guardian_view nor in summary",
+        ),
+        // Staff-only: internal and no guardian view shows it.
+        (
+            "guardian_update: { by: actor, fields: [notes] }",
+            "guardian_update: notes is neither in guardian_view nor in summary",
+        ),
+        // A module-only command writes as the person themself (ADR 032), never as their guardian.
+        (
+            "guardian_update: { by: actor, fields: [first_name], module_fields: [birth_date] }",
+            "guardian_update: module_fields is for self_update only",
+        ),
+        // `until` closes the person's own answers once staff validate them; the kernel reads it for self_update only.
+        (
+            "guardian_update: { by: actor, fields: [first_name], until: { set: notes, fields: [first_name] } }",
+            "guardian_update: until is for self_update only",
+        ),
+    ];
+    for (to, needle) in cases {
+        match tutoring_with(IND, GU, to) {
+            Ok(_) => panic!("guardian update case {to} loads"),
+            Err(e) => assert!(
+                e.to_string().contains(needle),
+                "guardian update case {to}: {e} does not mention {needle}"
+            ),
+        }
+    }
+}
+
 /// G73: a lookup shows the display of a record it finds by `by`, under the reader's view of that record. It may not
 /// find it by an internal field (which row matches would tell what it holds), nor show a timestamp (rendered in SQL,
 /// its text form would differ); `on` is a uuid field of the record and never internal (a uuid field added and made
