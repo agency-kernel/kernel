@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0148_erase_lookups.sql
+-- Newest migration when written: 0149_collective_targets.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -888,6 +888,7 @@ CREATE TABLE IF NOT EXISTS series (
   kind text NOT NULL DEFAULT 'tutorial' CHECK (kind IN ('tutorial', 'meeting')),
   meeting_type text CHECK (meeting_type IN ('information', 'welcome', 'collective')),
   audience text CHECK (audience IN ('tutors', 'guardians')),
+  target_situation_ids jsonb,
   max_participants int8 CHECK (max_participants BETWEEN 1 AND 100),
   theme_id uuid,
   version int8 NOT NULL DEFAULT 1,
@@ -923,6 +924,7 @@ CREATE TABLE IF NOT EXISTS occurrences (
   parent_id uuid,
   meeting_type text CHECK (meeting_type IN ('information', 'welcome', 'collective')),
   audience text CHECK (audience IN ('tutors', 'guardians')),
+  target_situation_ids jsonb,
   max_participants int8 CHECK (max_participants BETWEEN 1 AND 100),
   theme_id uuid,
   event_type_id uuid,

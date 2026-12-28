@@ -48,6 +48,8 @@ provides:
     - { method: POST, path: "/v1/pairs/extend" }
     - { method: POST, path: "/v1/pairs/{id}/sessions" }
     - { method: GET, path: "/v1/bookings/open" }
+    - { method: GET, path: "/v1/bookings/{id}" }
+    - { method: GET, path: "/v1/bookings/{id}/invited" }
     - { method: POST, path: "/v1/bookings/{id}" }
     - { method: POST, path: "/v1/bookings/{id}/cancel" }
     - { method: POST, path: "/v1/bookings/{id}/attendance" }
@@ -99,6 +101,8 @@ provides:
     - booking.audience_roles
     - booking.single_types
     - booking.several_types
+    - booking.targets
+    - booking.invited_max
     - booking.several_cancel
     - booking.closes_hours
     - booking.default_places

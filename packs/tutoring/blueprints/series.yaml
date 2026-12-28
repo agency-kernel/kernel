@@ -63,6 +63,7 @@ fields:
   - { name: kind, type: text, default: tutorial, label: field.occurrence.kind, rules: { options: [tutorial, meeting] } }
   - { name: meeting_type, type: text, nullable: true, label: field.occurrence.meeting_type, rules: { options: [information, welcome, collective] } }
   - { name: audience, type: text, nullable: true, label: field.occurrence.audience, rules: { options: [tutors, guardians] } }
+  - { name: target_situation_ids, type: json, nullable: true, label: field.occurrence.target_situation_ids, ref: ref_item, ref_where: { kind: situation }, rules: { multiple: true } }
   - { name: max_participants, type: int, nullable: true, label: field.occurrence.max_participants, rules: { min: 1, max: 100 } }
   - { name: theme_id, type: uuid, nullable: true, label: field.occurrence.theme, ref: ref_item }
 indexes:
@@ -113,5 +114,5 @@ erase:
       clear: [title, data]
   stays: [site_id, provider_id, beneficiary_id, period_id, starts_at, time_zone, rrule, duration_minutes, exdates,
           horizon_end, split_from, rules, rdates, closed_day_policy, until_on, roster, classroom_id, engagement_id,
-          delivery_mode, kind, meeting_type, audience, max_participants, theme_id, programme_id, level_ids,
-          subject_ids, specialty_ids, class_name]
+          delivery_mode, kind, meeting_type, audience, max_participants, target_situation_ids, theme_id,
+          programme_id, level_ids, subject_ids, specialty_ids, class_name]
