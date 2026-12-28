@@ -654,3 +654,54 @@ async fn a_mark_shows_only_in_the_states_it_is_about() {
         }
     }
 }
+
+/// A session by video the pupil did not join: its tutor is asked once whether it took place. Nobody is asked of one on
+/// site, of one the pupil joined, of one the tutor missed too, or once the tutor has answered.
+#[tokio::test]
+async fn a_tutor_is_asked_whether_a_video_session_without_its_pupil_took_place() {
+    let Some(w) = world().await else { return };
+    let asked = async || {
+        let j = w.ok("GET", "/test/messages", None).await;
+        let of = |m: &&J| m["template"] == json!("message.occurrence.confirm_attendance");
+        let all = j["items"].as_array().unwrap();
+        all.iter().filter(of).count()
+    };
+    for (day, mode, tutor, pupil, outcome, total) in [
+        ("05", "remote", true, false, "beneficiary_absent", 1),
+        ("06", "remote", true, true, "done", 1),
+        ("07", "remote", false, false, "missed", 1),
+        ("08", "in_person", true, false, "beneficiary_absent", 1),
+    ] {
+        let s = w
+            .session_of_new_people(json!({ "delivery_mode": mode,
+                "starts_at": format!("2027-01-{day}T16:00:00Z"), "ends_at": format!("2027-01-{day}T17:00:00Z") }))
+            .await;
+        for (role, there) in [("provider", tutor), ("beneficiary", pupil)] {
+            let p = w.enrol(s, Uuid::new_v4(), role).await;
+            let how = match (mode, there) {
+                ("remote", true) => format!("joined_at = '2027-01-{day}T16:05:00Z'"),
+                ("remote", false) => continue,
+                (_, true) => "attendance = 'present'".into(),
+                (_, false) => "attendance = 'absent_unexcused'".into(),
+            };
+            w.db.exec(&format!("UPDATE participations SET {how} WHERE id = '{p}'"))
+                .await;
+        }
+        w.at(&format!("2027-01-{day}T20:00:00Z")).await;
+        assert_eq!(w.state(s).await, outcome, "{mode} {day}");
+        assert_eq!(asked().await, total, "ASKED ONCE, for {mode} {outcome}");
+        if day == "05" {
+            // Staff answer for the tutor, the other way round and back: they are not asked again.
+            for (command, inputs) in [
+                ("confirm_held", json!({})),
+                ("absent_beneficiary", json!({ "reason": "illness" })),
+            ] {
+                let path = format!("/v1/commands/occurrences/{s}/{command}");
+                w.ok("POST", &path, Some(json!({ "inputs": inputs }))).await;
+                w.run().await;
+            }
+            assert_eq!(w.state(s).await, "beneficiary_absent");
+            assert_eq!(asked().await, 1, "asked what is ALREADY ANSWERED");
+        }
+    }
+}

@@ -1,0 +1,180 @@
+# Mutation checks of lane K-MSG, messages nothing sent (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  - id: waiting-check-correction-no-news
+    rule: gap-1
+    file: packs/tutoring/automations.yaml
+    search: "  - id: background_check_again\n    version: 1\n    label: automation.background_check_again\n    run_as: reminders\n    trigger: { command_run: { entity: background_check, commands: [resubmit, send_next] } }\n    when: \"record.status == 'to_check' && event.from != 'to_check'"
+    replace: "  - id: background_check_again\n    version: 1\n    label: automation.background_check_again\n    run_as: reminders\n    trigger: { command_run: { entity: background_check, commands: [resubmit, send_next] } }\n    when: \"record.status == 'to_check'"
+    run: cargo test -p server --all-features --test background_check staff_who_may_decide_are_told
+    fails_with: "a CORRECTION is no news"
+    needs: [db]
+
+  - id: waiting-check-sent-again
+    rule: gap-1
+    file: packs/tutoring/automations.yaml
+    search: "  - id: background_check_again\n    version: 1\n    label: automation.background_check_again\n    run_as: reminders\n    trigger: { command_run: { entity: background_check, commands: [resubmit, send_next]"
+    replace: "  - id: background_check_again\n    version: 1\n    label: automation.background_check_again\n    run_as: reminders\n    trigger: { command_run: { entity: background_check, commands: [reopen]"
+    run: cargo test -p server --all-features --test background_check staff_who_may_decide_are_told
+    fails_with: "NOBODY KNOWS it was sent again"
+    needs: [db]
+
+  - id: waiting-check-not-its-author
+    rule: gap-1
+    file: packs/tutoring/automations.yaml
+    search: "  - id: background_check_waiting\n    version: 1\n    label: automation.background_check_waiting\n    run_as: reminders\n    trigger: { record_created: { entity: background_check } }\n    actions:\n      - notify:\n          id: tell\n          recipients: [{ staff: { roles: [coordinator, remote_coordinator], at: site_id } }]\n          except_actor: true\n"
+    replace: "  - id: background_check_waiting\n    version: 1\n    label: automation.background_check_waiting\n    run_as: reminders\n    trigger: { record_created: { entity: background_check } }\n    actions:\n      - notify:\n          id: tell\n          recipients: [{ staff: { roles: [coordinator, remote_coordinator], at: site_id } }]\n"
+    run: cargo test -p server --all-features --test background_check staff_who_may_decide_are_told
+    fails_with: "TOLD OF THEIR OWN check"
+    needs: [db]
+
+  - id: waiting-check-new-site
+    rule: gap-1
+    file: packs/tutoring/automations.yaml
+    search: "  - id: background_check_moved\n    version: 1\n    label: automation.background_check_moved\n    run_as: reminders\n    trigger: { command_run: { entity: background_check, commands: [change_site]"
+    replace: "  - id: background_check_moved\n    version: 1\n    label: automation.background_check_moved\n    run_as: reminders\n    trigger: { command_run: { entity: background_check, commands: [reopen]"
+    run: cargo test -p server --all-features --test background_check staff_who_may_decide_are_told
+    fails_with: "the NEW SITE does not know"
+    needs: [db]
+
+  - id: waiting-check-moved-once
+    rule: gap-1
+    file: packs/tutoring/automations.yaml
+    search: "  - id: background_check_moved\n    version: 1\n    label: automation.background_check_moved\n    run_as: reminders\n    trigger: { command_run: { entity: background_check, commands: [change_site] } }\n    when: \"record.status == 'to_check'\"\n    actions:\n      - notify:\n          id: tell\n          recipients: [{ staff: { roles: [coordinator, remote_coordinator], at: site_id } }]\n          except_actor: true\n          once: true\n"
+    replace: "  - id: background_check_moved\n    version: 1\n    label: automation.background_check_moved\n    run_as: reminders\n    trigger: { command_run: { entity: background_check, commands: [change_site] } }\n    when: \"record.status == 'to_check'\"\n    actions:\n      - notify:\n          id: tell\n          recipients: [{ staff: { roles: [coordinator, remote_coordinator], at: site_id } }]\n          except_actor: true\n"
+    run: cargo test -p server --all-features --test background_check staff_who_may_decide_are_told
+    fails_with: "TOLD AT EVERY MOVE"
+    needs: [db]
+
+  - id: waiting-check-not-once-decided
+    rule: gap-1
+    file: packs/tutoring/automations.yaml
+    search: "  - id: background_check_waiting\n    version: 1\n    label: automation.background_check_waiting\n    run_as: reminders\n    trigger: { record_created: { entity: background_check } }\n    actions:\n      - notify:\n          id: tell\n          recipients: [{ staff: { roles: [coordinator, remote_coordinator], at: site_id } }]\n          except_actor: true\n          while_in: [to_check]\n"
+    replace: "  - id: background_check_waiting\n    version: 1\n    label: automation.background_check_waiting\n    run_as: reminders\n    trigger: { record_created: { entity: background_check } }\n    actions:\n      - notify:\n          id: tell\n          recipients: [{ staff: { roles: [coordinator, remote_coordinator], at: site_id } }]\n          except_actor: true\n"
+    run: cargo test -p server --all-features --test background_check a_held_message_asks_nobody
+    fails_with: "HELD, then asked of a decided check"
+    needs: [db]
+
+  - id: confirm-by-video-only
+    rule: gap-2
+    file: packs/tutoring/automations.yaml
+    search: "  - id: session_to_confirm\n    version: 1\n    label: automation.session_to_confirm\n    run_as: reminders\n    trigger: { state_entered: { entity: occurrence, states: [beneficiary_absent] } }\n    when: \"record.justified_at == null && record.kind == 'tutorial' && record.delivery_mode == 'remote'"
+    replace: "  - id: session_to_confirm\n    version: 1\n    label: automation.session_to_confirm\n    run_as: reminders\n    trigger: { state_entered: { entity: occurrence, states: [beneficiary_absent] } }\n    when: \"record.justified_at == null && record.kind == 'tutorial'"
+    run: cargo test -p server --all-features --test session_outcome a_tutor_is_asked_whether_a_video_session
+    fails_with: "for in_person beneficiary_absent"
+    needs: [db]
+
+  - id: confirm-not-once-answered
+    rule: gap-2
+    file: packs/tutoring/automations.yaml
+    search: "  - id: session_to_confirm\n    version: 1\n    label: automation.session_to_confirm\n    run_as: reminders\n    trigger: { state_entered: { entity: occurrence, states: [beneficiary_absent] } }\n    when: \"record.justified_at == null && "
+    replace: "  - id: session_to_confirm\n    version: 1\n    label: automation.session_to_confirm\n    run_as: reminders\n    trigger: { state_entered: { entity: occurrence, states: [beneficiary_absent] } }\n    when: \""
+    run: cargo test -p server --all-features --test session_outcome a_tutor_is_asked_whether_a_video_session
+    fails_with: "asked what is ALREADY ANSWERED"
+    needs: [db]
+
+  - id: roster-not-a-pupil
+    rule: gap-3
+    file: packs/tutoring/automations.yaml
+    search: "  - id: session_joined_roster\n    version: 1\n    label: automation.session_joined_roster\n    run_as: reminders\n    trigger: { state_entered: { entity: participation, states: [active] } }\n    when: \"record.role == 'organiser' && "
+    replace: "  - id: session_joined_roster\n    version: 1\n    label: automation.session_joined_roster\n    run_as: reminders\n    trigger: { state_entered: { entity: participation, states: [active] } }\n    when: \""
+    run: cargo test -p server --all-features --test session_cancelled someone_put_on_a_session_on_site_is_told
+    fails_with: "A PUPIL is told they help"
+    needs: [db]
+
+  - id: roster-not-by-video
+    rule: gap-3
+    file: packs/tutoring/automations.yaml
+    search: "  - id: session_joined_roster\n    version: 1\n    label: automation.session_joined_roster\n    run_as: reminders\n    trigger: { state_entered: { entity: participation, states: [active] } }\n    when: \"record.role == 'organiser' && related.session.status == 'planned' && related.session.kind in ['tutorial', 'joint'] && related.session.delivery_mode == 'in_person'"
+    replace: "  - id: session_joined_roster\n    version: 1\n    label: automation.session_joined_roster\n    run_as: reminders\n    trigger: { state_entered: { entity: participation, states: [active] } }\n    when: \"record.role == 'organiser' && related.session.status == 'planned' && related.session.kind in ['tutorial', 'joint']"
+    run: cargo test -p server --all-features --test session_cancelled someone_put_on_a_session_on_site_is_told
+    fails_with: "BY VIDEO"
+    needs: [db]
+
+  - id: roster-not-a-meeting
+    rule: gap-3
+    file: packs/tutoring/automations.yaml
+    search: "  - id: session_joined_roster\n    version: 1\n    label: automation.session_joined_roster\n    run_as: reminders\n    trigger: { state_entered: { entity: participation, states: [active] } }\n    when: \"record.role == 'organiser' && related.session.status == 'planned' && related.session.kind in ['tutorial', 'joint']"
+    replace: "  - id: session_joined_roster\n    version: 1\n    label: automation.session_joined_roster\n    run_as: reminders\n    trigger: { state_entered: { entity: participation, states: [active] } }\n    when: \"record.role == 'organiser' && related.session.status == 'planned'"
+    run: cargo test -p server --all-features --test session_cancelled someone_put_on_a_session_on_site_is_told
+    fails_with: "A MEETING"
+    needs: [db]
+
+  - id: roster-not-a-series
+    rule: gap-3
+    file: packs/tutoring/automations.yaml
+    search: "  - id: session_joined_roster\n    version: 1\n    label: automation.session_joined_roster\n    run_as: reminders\n    trigger: { state_entered: { entity: participation, states: [active] } }\n    when: \"record.role == 'organiser' && related.session.status == 'planned' && related.session.kind in ['tutorial', 'joint'] && related.session.delivery_mode == 'in_person' && related.session.series_id == null"
+    replace: "  - id: session_joined_roster\n    version: 1\n    label: automation.session_joined_roster\n    run_as: reminders\n    trigger: { state_entered: { entity: participation, states: [active] } }\n    when: \"record.role == 'organiser' && related.session.status == 'planned' && related.session.kind in ['tutorial', 'joint'] && related.session.delivery_mode == 'in_person'"
+    run: cargo test -p server --all-features --test session_cancelled someone_put_on_a_session_on_site_is_told
+    fails_with: "A SERIES"
+    needs: [db]
+
+  - id: roster-not-once-begun
+    rule: gap-3
+    file: packs/tutoring/automations.yaml
+    search: "  - id: session_joined_roster\n    version: 1\n    label: automation.session_joined_roster\n    run_as: reminders\n    trigger: { state_entered: { entity: participation, states: [active] } }\n    when: \"record.role == 'organiser' && related.session.status == 'planned'"
+    replace: "  - id: session_joined_roster\n    version: 1\n    label: automation.session_joined_roster\n    run_as: reminders\n    trigger: { state_entered: { entity: participation, states: [active] } }\n    when: \"record.role == 'organiser' && related.session.status != 'gone'"
+    run: cargo test -p server --all-features --test session_cancelled someone_put_on_a_session_on_site_is_told
+    fails_with: "ALREADY BEGUN"
+    needs: [db]
+
+  - id: roster-not-once-past
+    rule: gap-3
+    file: packs/tutoring/automations.yaml
+    search: "  - id: session_joined_roster\n    version: 1\n    label: automation.session_joined_roster\n    run_as: reminders\n    trigger: { state_entered: { entity: participation, states: [active] } }\n    when: \"record.role == 'organiser' && related.session.status == 'planned' && related.session.kind in ['tutorial', 'joint'] && related.session.delivery_mode == 'in_person' && related.session.series_id == null && related.session.starts_at > now"
+    replace: "  - id: session_joined_roster\n    version: 1\n    label: automation.session_joined_roster\n    run_as: reminders\n    trigger: { state_entered: { entity: participation, states: [active] } }\n    when: \"record.role == 'organiser' && related.session.status == 'planned' && related.session.kind in ['tutorial', 'joint'] && related.session.delivery_mode == 'in_person' && related.session.series_id == null"
+    run: cargo test -p server --all-features --test session_cancelled someone_put_on_a_session_on_site_is_told
+    fails_with: "ALREADY PAST"
+    needs: [db]
+
+  - id: roster-not-oneself
+    rule: gap-3
+    file: packs/tutoring/automations.yaml
+    search: "  - id: session_joined_roster\n    version: 1\n    label: automation.session_joined_roster\n    run_as: reminders\n    trigger: { state_entered: { entity: participation, states: [active] } }\n    when: \"record.role == 'organiser' && related.session.status == 'planned' && related.session.kind in ['tutorial', 'joint'] && related.session.delivery_mode == 'in_person' && related.session.series_id == null && related.session.starts_at > now\"\n    actions:\n      - notify:\n          id: tell\n          recipients: [{ field: party_id }]\n          except_actor: true\n"
+    replace: "  - id: session_joined_roster\n    version: 1\n    label: automation.session_joined_roster\n    run_as: reminders\n    trigger: { state_entered: { entity: participation, states: [active] } }\n    when: \"record.role == 'organiser' && related.session.status == 'planned' && related.session.kind in ['tutorial', 'joint'] && related.session.delivery_mode == 'in_person' && related.session.series_id == null && related.session.starts_at > now\"\n    actions:\n      - notify:\n          id: tell\n          recipients: [{ field: party_id }]\n"
+    run: cargo test -p server --all-features --test session_cancelled someone_put_on_a_session_on_site_is_told
+    fails_with: "told of WHAT THEY DID"
+    needs: [db]
+
+  - id: waiting-check-read-while-it-waits
+    rule: gap-1
+    file: packs/tutoring/access/policies.d/background_check.cedar
+    search: "permit (principal in Role::\"system_reminders\", action == Action::\"view\", resource is BackgroundCheck)"
+    replace: "forbid (principal in Role::\"system_reminders\", action == Action::\"view\", resource is BackgroundCheck)"
+    run: cargo test -p server --all-features --test background_check staff_who_may_decide_are_told
+    fails_with: "a new check waits"
+    needs: [db]
+
+  - id: text-nothing-sends
+    rule: gap-4
+    file: docs/messaging.md
+    search: "| `message.site.assignment_refused` | the refusal of a site someone asked for, which does not exist yet |\n"
+    replace: "\n"
+    run: cargo test -p manifest --lib every_message_text_is_sent
+    fails_with: "NOTHING SENDS"
+
+  - id: text-listed-yet-sent
+    rule: gap-4
+    file: docs/messaging.md
+    search: "| `message.report.due` |"
+    replace: "| `message.report.write_now` | a step |\n| `message.report.due` |"
+    run: cargo test -p manifest --lib every_message_text_is_sent
+    fails_with: "SENT OR GONE"
+
+  - id: waiting-check-renewed
+    rule: gap-1
+    file: packs/tutoring/automations.yaml
+    search: "  - id: background_check_again\n    version: 1\n    label: automation.background_check_again\n    run_as: reminders\n    trigger: { command_run: { entity: background_check, commands: [resubmit, send_next]"
+    replace: "  - id: background_check_again\n    version: 1\n    label: automation.background_check_again\n    run_as: reminders\n    trigger: { command_run: { entity: background_check, commands: [resubmit]"
+    run: cargo test -p server --all-features --test background_check staff_are_told_of_a_renewal
+    fails_with: "A RENEWAL waits unseen"
+    needs: [db]
+
+  - id: waiting-check-after-it-ran-out
+    rule: gap-1
+    file: packs/tutoring/automations.yaml
+    search: "  - id: background_check_again\n    version: 1\n    label: automation.background_check_again\n    run_as: reminders\n    trigger: { command_run: { entity: background_check, commands: [resubmit, send_next] } }\n    when: \"record.status == 'to_check' && event.from != 'to_check'"
+    replace: "  - id: background_check_again\n    version: 1\n    label: automation.background_check_again\n    run_as: reminders\n    trigger: { command_run: { entity: background_check, commands: [resubmit, send_next] } }\n    when: \"record.status == 'to_check' && event.from != 'run_out'"
+    run: cargo test -p server --all-features --test background_check staff_are_told_of_a_renewal
+    fails_with: "SENT AFTER IT RAN OUT"
+    needs: [db]

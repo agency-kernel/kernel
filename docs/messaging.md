@@ -392,6 +392,47 @@ effects. Automations send through the same outbox: their message steps are flow 
 Each is one entry of `messaging.off`, `messaging.channels` and `messaging.texts`, like any other message. A place that
 staff gave has no booker and sends nothing. An absence marked after the delay sends nothing.
 
+## Three more messages, all in the app (f-notifications-all)
+
+| When | Who is told | Not told |
+|---|---|---|
+| A background check waits for a decision: sent, sent again after a refusal, renewed, sent after its period ran out, or moved to another site | the coordinators and remote coordinators of its site; a move, once each | its own author; nobody for a correction while it waits, nor once it is decided, nor when staff take a decision back; managers, who may decide too |
+| A tutorial by video ended without its pupil | its tutor, the only one of its people who can answer, asked whether it took place | once they or staff have answered |
+| Someone is put on a single session at a school, to help | that person, without its title or hours: not everyone with a place on a session may read it | whoever put themself on it; nobody for a pupil, a meeting, a session by video or one of a series |
+
+A family is not asked whether a session took place: it has no way to answer. Nobody is told of a series they are put on. A message held by the hourly limit
+can come after the session it asks about was answered for, or the session it announces was cancelled; a check sent and
+moved within seconds tells the new site twice.
+
+## Texts no step sends
+
+Every other text of the pack is sent by an automation. A test compares this table with the pack, both ways.
+
+| Text | Waits for |
+|---|---|
+| `message.identity.code` | sent by the kernel, not by a step: the code of an e-mail or SMS sign-in |
+| `message.account.activation` | accounts: activation and password links |
+| `message.account.verification_code` | accounts: activation and password links |
+| `message.account.contact_code` | accounts: checking an address |
+| `message.account.phone_code` | accounts: checking a phone number |
+| `message.account.password_code` | accounts: activation and password links |
+| `message.account.password_link` | accounts: activation and password links |
+| `message.account.email_change` | accounts: changing an address |
+| `message.account.access_code` | accounts: sign-in codes of a family |
+| `message.account.access_code_child` | accounts: sign-in codes of a family |
+| `message.site.assignment_refused` | the refusal of a site someone asked for, which does not exist yet |
+| `message.occurrence.reminder_day` | the reminders before a session |
+| `message.occurrence.reminder_hour` | the reminders before a session |
+| `message.occurrence.reminder_half_hour` | the reminders before a session |
+| `message.occurrence.added` | `message.occurrence.scheduled` is sent in its place |
+| `message.occurrence.waiting_for_you` | `message.occurrence.join_now` is sent in its place |
+| `message.occurrence.beneficiary_late` | `message.occurrence.pupil_missing` is sent in its place |
+| `message.pair.ended` | `message.engagement.ended` is sent in its place |
+| `message.pair.cancellations_row` | `message.occurrence.cancelled_often` is sent in its place |
+| `message.pair.cancellations_often` | `message.occurrence.cancelled_often` is sent in its place |
+| `message.pair.cancellations_staff` | `message.occurrence.cancelled_often_staff` is sent in its place |
+| `message.report.due` | `message.report.write_now` is sent in its place |
+
 ## Adding a channel adapter
 
 1. Implement `kernel_api::Channels` in an adapter crate: return a fixed `mode()` and `format()` (`Plain` for SMS

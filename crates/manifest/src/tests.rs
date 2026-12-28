@@ -1,4 +1,5 @@
 mod agency_rules;
+mod silent_texts;
 
 use super::*;
 use std::collections::BTreeMap;
@@ -1523,6 +1524,11 @@ fn flow_steps_and_template_variants() {
             "automation.session_cancelled_volunteers/v1.tell",
             "automation.training_reminder/v1.tell_person",
             "automation.daily_report_ready/v1.tell",
+            "automation.background_check_waiting/v1.tell",
+            "automation.background_check_again/v1.tell",
+            "automation.background_check_moved/v1.tell",
+            "automation.session_to_confirm/v1.tell",
+            "automation.session_joined_roster/v1.tell",
             "automation.background_check_renew_soon/v1.tell_person",
         ]
     );
@@ -2824,7 +2830,7 @@ fn the_guests_of_an_event_fit_one_read() {
 #[test]
 fn automations_resolve_in_the_pack() {
     let m = tutoring();
-    assert_eq!(m.live_automations().len(), 53);
+    assert_eq!(m.live_automations().len(), 58);
     assert_eq!(m.principal("planning").unwrap().role(), "system_planning");
     refused(
         AUTO,
@@ -5320,6 +5326,11 @@ fn edge_fields_are_an_update_the_edge_offers() {
     let booked = autos.find("  - id: meeting_info_booked").unwrap();
     let end = autos.find("  - id: meeting_info_reminder_day").unwrap();
     let booked = &autos[booked..end];
+    let joined_roster = autos.find("  - id: session_joined_roster").unwrap();
+    let after = autos
+        .find("  # k-background-check: a tutor's document")
+        .unwrap();
+    let joined_roster = &autos[joined_roster..after];
     let session = "  session: { entity: occurrence, on: occurrence_id, read: kernel }\n";
     let scores = "  - { relation: scores, fields: [removed_at], run_as: session_roster }\n";
     let to_scores =
@@ -5334,6 +5345,7 @@ fn edge_fields_are_an_update_the_edge_offers() {
         (PART, to_scores, ""),
         (PART, session, ""),
         (AUTO, booked, ""),
+        (AUTO, joined_roster, ""),
         (OCC, roster, ""),
         (CALENDAR, joined, ""),
     ]);
@@ -5345,6 +5357,7 @@ fn edge_fields_are_an_update_the_edge_offers() {
         (PART, to_scores, ""),
         (PART, session, ""),
         (AUTO, booked, ""),
+        (AUTO, joined_roster, ""),
         (OCC, roster, ""),
         (CALENDAR, joined, ""),
     ])

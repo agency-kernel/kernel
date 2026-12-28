@@ -703,7 +703,7 @@ async fn the_shipped_steps_reach_people_who_may_see_their_records() {
     let check = Uuid::now_v7();
     w.db.exec(&format!(
         "INSERT INTO background_checks (tenant_id, id, person_id, site_id, document, issued_on, sworn, status) \
-         VALUES ('{}', '{check}', '{}', '{}', 'criminal_record', '2026-09-01', true, 'validated')",
+         VALUES ('{}', '{check}', '{}', '{}', 'criminal_record', '2026-12-01', true, 'to_check')",
         a.id.0, s.provider, a.here
     ))
     .await;
@@ -734,7 +734,11 @@ async fn the_shipped_steps_reach_people_who_may_see_their_records() {
                 ("occurrence", "") if auto.id == "pair_cancels_often" => {
                     (s.id, vec![s.provider, a.admin.0])
                 }
+                ("participation", "") if auto.id == "session_joined_roster" => {
+                    (place, vec![s.beneficiary])
+                }
                 ("participation", "") => (place, vec![guardian]),
+                ("background_check", "") => (check, vec![coordinator]),
                 ("individual", "") => (person, vec![s.provider]),
                 ("series", "") => (series, vec![s.beneficiary, guardian, s.provider]),
                 ("engagement", "") => (pair, vec![s.beneficiary, guardian, s.provider]),
