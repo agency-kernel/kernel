@@ -577,6 +577,7 @@ reasons:
   - { code: background_check.file_not_asked, status: 422 }
   - { code: background_check.file_after_decision, status: 409 }
   - { code: background_check.same_site, status: 409 }
+  - { code: background_check.still_valid, status: 409 }
   - { code: volunteer_assessment.own, status: 409 }
   - { code: volunteer_assessment.no_mark, status: 409 }
   - { code: volunteer_assessment.days, status: 422 }

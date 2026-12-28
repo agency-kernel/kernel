@@ -22,8 +22,8 @@ mutations:
   - id: kppl-check-subject-only
     rule: ADR-004
     file: packs/tutoring/blueprints/background_check.yaml
-    search: "    subject_only: true\n    subject_field: person_id\n    inputs:\n      - { name: document"
-    replace: "    subject_only: false\n    subject_field: person_id\n    inputs:\n      - { name: document"
+    search: "    from: [to_check, turned_down, run_out]\n    to: to_check\n    by: [user]\n    subject_only: true\n    subject_field: person_id\n    inputs:\n      - { name: document"
+    replace: "    from: [to_check, turned_down, run_out]\n    to: to_check\n    by: [user]\n    subject_only: false\n    subject_field: person_id\n    inputs:\n      - { name: document"
     run: cargo test -p server --all-features --test background_check only_the_tutor_writes_the_entry
     fails_with: "CHANGED THE ENTRY"
     needs: [db]
@@ -157,8 +157,8 @@ mutations:
   - id: kppl-check-move-decides-again
     rule: ADR-004
     file: packs/tutoring/blueprints/background_check.yaml
-    search: "    from: [to_check, validated, turned_down]\n    to: to_check\n"
-    replace: "    from: [to_check, validated, turned_down]\n    to: validated\n"
+    search: "    from: [to_check, validated, turned_down, run_out]\n    to: to_check\n"
+    replace: "    from: [to_check, validated, turned_down, run_out]\n    to: validated\n"
     run: cargo test -p server --all-features --test background_check a_tutor_who_moved_sends_the_check_to_their_new_site
     fails_with: "THE DECISION FOLLOWED"
     needs: [db]
@@ -171,7 +171,6 @@ mutations:
     run: cargo test -p server --all-features --test background_check a_tutor_who_moved_sends_the_check_to_their_new_site
     fails_with: "MOVED THE CHECK"
     needs: [db]
-
 
   - id: kppl-check-file-own-only
     rule: ADR-031
@@ -194,8 +193,8 @@ mutations:
   - id: kppl-check-file-decision
     rule: ADR-031
     file: packs/tutoring/blueprints/background_check.yaml
-    search: "      decided_by: actor\n      decided_at: now\n    clears_files: [document_file]\n"
-    replace: "      decided_by: actor\n      decided_at: now\n"
+    search: "settings.valid_months * 730 - settings.remind_days * 24) + 'h')\"\n    clears_files: [document_file]\n"
+    replace: "settings.valid_months * 730 - settings.remind_days * 24) + 'h')\"\n"
     run: cargo test -p server --all-features --test background_check the_document_is_the_tutors_and_goes_at_the_decision
     fails_with: "STILL NAMES IT AFTER approve"
     needs: [db]
@@ -203,8 +202,8 @@ mutations:
   - id: kppl-check-file-refusal
     rule: ADR-031
     file: packs/tutoring/blueprints/background_check.yaml
-    search: "      refused_reason: inputs.reason\n    clears_files: [document_file]\n"
-    replace: "      refused_reason: inputs.reason\n"
+    search: "      remind_at: \"null\"\n    clears_files: [document_file]\n"
+    replace: "      remind_at: \"null\"\n"
     run: cargo test -p server --all-features --test background_check the_document_is_the_tutors_and_goes_at_the_decision
     fails_with: "STILL NAMES IT AFTER turn_down"
     needs: [db]
@@ -248,8 +247,8 @@ mutations:
   - id: kppl-check-file-clean-up-by
     rule: ADR-031
     file: packs/tutoring/blueprints/background_check.yaml
-    search: "    to: to_check\n    by: [flow]\n"
-    replace: "    to: to_check\n    by: [flow, user]\n"
+    search: "    label: command.background_check.drop_document_file\n    from: [to_check]\n    to: to_check\n    by: [flow]\n"
+    replace: "    label: command.background_check.drop_document_file\n    from: [to_check]\n    to: to_check\n    by: [flow, user]\n"
     run: cargo test -p server --all-features --test background_check a_document_nobody_decided_on_goes_after_a_week
     fails_with: "RAN THE CLEAN-UP"
     needs: [db]
@@ -314,3 +313,100 @@ mutations:
     replace: "x if always.contains(x) && false =>"
     run: cargo test -p kernel --all-features --lib a_paused_flow_that_now_always_runs
     fails_with: "A FLOW THAT NOW ALWAYS RUNS WAS NOT REPORTED"
+
+  - id: kppl-check-year-renew-early
+    rule: ADR-004
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "record.remind_at != null && now >= record.remind_at"
+    replace: "record.remind_at != null"
+    run: cargo test -p server --all-features --test background_check a_validation_holds_for_a_year_and_is_renewed
+    fails_with: "RENEWED TOO EARLY"
+    needs: [db]
+
+  - id: kppl-check-year-reminder
+    rule: ADR-004
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: " - settings.remind_days * 24) + 'h')"
+    replace: ") + 'h')"
+    run: cargo test -p server --all-features --test background_check a_validation_holds_for_a_year_and_is_renewed
+    fails_with: "NOT REMINDED A MONTH BEFORE"
+    needs: [db]
+
+  - id: kppl-check-year-renew-own
+    rule: ADR-004
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "    label: command.background_check.send_next\n    from: [validated]\n    to: to_check\n    by: [user]\n    subject_only: true"
+    replace: "    label: command.background_check.send_next\n    from: [validated]\n    to: to_check\n    by: [user]\n    subject_only: false"
+    run: cargo test -p server --all-features --test background_check a_validation_holds_for_a_year_and_is_renewed
+    fails_with: "RENEWED IT"
+    needs: [db]
+
+  - id: kppl-check-year-lapses-waiting
+    rule: ADR-004
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "    from: [to_check]\n    to: to_check\n    by: [flow]\n    set: { in_force: \"false\" }"
+    replace: "    from: [to_check]\n    to: to_check\n    by: [flow]\n    set: { in_force: \"true\" }"
+    run: cargo test -p server --all-features --test background_check a_validation_holds_for_a_year_and_is_renewed
+    fails_with: "A WAITING RENEWAL KEPT IT PAST ITS END"
+    needs: [db]
+
+  - id: kppl-check-year-lapses
+    rule: ADR-004
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "    to: run_out\n    by: [flow]\n    set: { in_force: \"false\" }"
+    replace: "    to: run_out\n    by: [flow]\n    set: { in_force: \"true\" }"
+    run: cargo test -p server --all-features --test background_check a_validation_holds_for_a_year_and_is_renewed
+    fails_with: "HELD FOR MORE THAN A YEAR"
+    needs: [db]
+
+  - id: kppl-check-year-settings
+    rule: ADR-004
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "valid_months: background_check.valid_months"
+    replace: "valid_months: background_check.honorability_months"
+    run: cargo test -p server --all-features --test background_check the_agency_sets_how_long_a_validation_holds
+    fails_with: "THE AGENCY'S PERIOD IS NOT READ"
+    needs: [db]
+
+  - id: kppl-check-year-reopen
+    rule: ADR-004
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "      refused_reason: \"null\"\n      in_force: \"false\"\n      next_check_at: \"null\"\n      remind_at: \"null\"\n  # The next check, once the reminder is due: the last decision holds until it runs out or staff decide again.\n"
+    replace: "      refused_reason: \"null\"\n      in_force: \"true\"\n      next_check_at: \"null\"\n      remind_at: \"null\"\n  # The next check, once the reminder is due: the last decision holds until it runs out or staff decide again.\n"
+    run: cargo test -p server --all-features --test background_check the_agency_sets_how_long_a_validation_holds
+    fails_with: "STILL IN FORCE AFTER reopen"
+    needs: [db]
+
+  - id: kppl-check-move-validation
+    rule: ADR-004
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "      site_id: inputs.site_id\n      in_force: \"false\"\n"
+    replace: "      site_id: inputs.site_id\n      in_force: \"true\"\n"
+    run: cargo test -p server --all-features --test background_check a_tutor_who_moved_sends_the_check_to_their_new_site
+    fails_with: "THE VALIDATION FOLLOWED"
+    needs: [db]
+
+  - id: kppl-check-command-settings-load
+    rule: ADR-004
+    file: crates/manifest/src/validate.rs
+    search: "        env.insert(\"settings\".into(), read);"
+    replace: "        env.insert(\"settings\".into(), crate::cel::Ty::Dyn);\n        let _ = read;"
+    run: cargo test -p manifest --all-features --lib command_settings_are_checked
+    fails_with: "COMMAND SETTINGS: no refusal: has no field"
+
+  - id: kppl-check-always-lapses
+    rule: ADR-008
+    file: packs/tutoring/automations.yaml
+    search: "    label: automation.background_check_lapses\n    always_runs: true\n"
+    replace: "    label: automation.background_check_lapses\n"
+    run: cargo test -p manifest --all-features --lib an_automation_that_always_runs
+    fails_with: "A DUTY AN AGENCY CAN STOP"
+
+  - id: kppl-check-year-late-renewal
+    rule: ADR-004
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "in_force: \"record.next_check_at != null && now < record.next_check_at\""
+    replace: "in_force: \"record.in_force\""
+    run: cargo test -p server --all-features --test background_check no_setting_keeps_a_validation_past_its_end
+    fails_with: "A LATE RENEWAL BROUGHT IT BACK"
+    needs: [db]

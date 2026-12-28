@@ -365,6 +365,10 @@ pub struct CommandDecl {
     /// for example `signed_at: now`.
     #[serde(default)]
     pub set: BTreeMap<String, String>,
+    /// Settings of the tenant its `set` reads as `settings.<name>`, as they are when the command runs: a name to a
+    /// declared key of type int, bool, text or text_list. A changed setting rewrites nothing already set.
+    #[serde(default)]
+    pub settings: BTreeMap<String, String>,
     /// Fields the command may set besides the lifecycle field. Empty: none.
     #[serde(default)]
     pub fields: Vec<String>,

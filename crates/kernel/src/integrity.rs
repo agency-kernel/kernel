@@ -438,7 +438,11 @@ impl Kernel {
                 .env(s, ctx, t, rec, own.iter().map(|r| r.require.as_str()))
                 .await?
                 .with("before", command::record_cel(t, before.unwrap_or(rec)))
-                .with("settings", self.rule_settings(s, ctx, &own).await?);
+                .with(
+                    "settings",
+                    self.settings_read(s, ctx, own.iter().flat_map(|r| &r.settings))
+                        .await?,
+                );
             own.retain(|r| r.when.as_deref().is_none_or(|w| env.holds(w)));
             // What a rule with a `when` reads is hidden from this writer: the same refusal whatever it holds, before the
             // rule answers. On a create the row holds what the caller gave (`create_touches`).
@@ -474,16 +478,16 @@ impl Kernel {
         refusal(&failed)
     }
 
-    /// The tenant's values the rules of this write read, as `settings.<name>`: read in the write's transaction, so a
+    /// The tenant's values the rules of this write, or a command's `set`, read as `settings.<name>`: read in the write's transaction, so a
     /// value just saved counts at once.
-    async fn rule_settings(
+    pub(crate) async fn settings_read<'a>(
         &self,
         s: &Session,
         ctx: &RequestCtx,
-        rules: &[&RecordRule],
+        names: impl Iterator<Item = (&'a String, &'a String)>,
     ) -> Result<cel_interpreter::Value, KernelError> {
         let mut out = serde_json::Map::new();
-        for (name, key) in rules.iter().flat_map(|r| &r.settings) {
+        for (name, key) in names {
             if !out.contains_key(name) {
                 let v = self.setting_in_str(&s.tx, ctx.tenant, key).await?;
                 out.insert(name.clone(), v);

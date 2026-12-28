@@ -4,6 +4,8 @@
 # reasons are a closed list, so none can reach the trail either.
 # Where the agency asks for the document itself, the tutor uploads it while the check waits; it is deleted by the
 # decision, and 7 days after its upload without one (automation `background_check_file_expires`).
+# A decision holds for the agency's period (`in_force` until `next_check_at`): the tutor is reminded before, sends the
+# next document while the last decision still holds, and stops being proposed when it runs out.
 # The entry is the tutor's alone: a plain update sets the document's file and nothing else, which only they do
 # (`own_only`; staff hold `edit` for their decisions), and the commands that change the rest are `subject_only`.
 format: blueprint/1
@@ -26,6 +28,10 @@ fields:
   - { name: refused_reason, type: text, nullable: true, label: field.background_check.refused_reason, rules: { options: [wrong_document, out_of_date, not_matching, unreadable, other] } }
   - { name: document_file, type: file, nullable: true, label: field.background_check.document_file, file: { max_mb: 10, types: [pdf, jpeg, png], stamp: document_file_at } }
   - { name: document_file_at, type: timestamp, nullable: true, label: field.background_check.document_file_at }
+  # Whether a validation holds now: what a check before work reads. A renewal that waits keeps it until `next_check_at`.
+  - { name: in_force, type: bool, default: false, label: field.background_check.in_force }
+  - { name: next_check_at, type: timestamp, nullable: true, label: field.background_check.next_check_at }
+  - { name: remind_at, type: timestamp, nullable: true, label: field.background_check.remind_at }
 indexes:
   # One check per person.
   - { name: background_checks_person, columns: [tenant_id, person_id], unique: true }
@@ -37,12 +43,13 @@ lifecycle:
     - { id: to_check, label: state.background_check.to_check }
     - { id: validated, label: state.background_check.validated }
     - { id: turned_down, label: state.background_check.turned_down }
+    - { id: run_out, label: state.background_check.run_out }
   transitions: []
 commands:
   # The person corrects their entry while it waits, or sends another document after a refusal.
   resubmit:
     label: command.background_check.resubmit
-    from: [to_check, turned_down]
+    from: [to_check, turned_down, run_out]
     to: to_check
     by: [user]
     subject_only: true
@@ -63,7 +70,7 @@ commands:
   # decision made elsewhere does not follow (they could not see who decided on what).
   change_site:
     label: command.background_check.change_site
-    from: [to_check, validated, turned_down]
+    from: [to_check, validated, turned_down, run_out]
     to: to_check
     by: [user]
     subject_only: true
@@ -74,6 +81,9 @@ commands:
       - { require: "inputs.site_id != record.site_id", refused: background_check.same_site }
     set:
       site_id: inputs.site_id
+      in_force: "false"
+      next_check_at: "null"
+      remind_at: "null"
       decided_by: "null"
       decided_at: "null"
       refused_reason: "null"
@@ -84,9 +94,14 @@ commands:
     by: [user]
     guards:
       - { require: "record.person_id != actor", refused: background_check.own_check }  # four eyes: approve
+    settings: { valid_months: background_check.valid_months, remind_days: background_check.remind_days }
     set:
       decided_by: actor
       decided_at: now
+      in_force: "true"
+      # A month is a twelfth of 365 days.
+      next_check_at: "now + duration(string(settings.valid_months * 730) + 'h')"
+      remind_at: "now + duration(string(settings.valid_months * 730 - settings.remind_days * 24) + 'h')"
     clears_files: [document_file]
   turn_down:
     label: command.background_check.turn_down
@@ -101,6 +116,9 @@ commands:
       decided_by: actor
       decided_at: now
       refused_reason: inputs.reason
+      in_force: "false"
+      next_check_at: "null"
+      remind_at: "null"
     clears_files: [document_file]
   # Staff take a decision back: the check waits again.
   reopen:
@@ -114,6 +132,42 @@ commands:
       decided_by: "null"
       decided_at: "null"
       refused_reason: "null"
+      in_force: "false"
+      next_check_at: "null"
+      remind_at: "null"
+  # The next check, once the reminder is due: the last decision holds until it runs out or staff decide again.
+  send_next:
+    label: command.background_check.send_next
+    from: [validated]
+    to: to_check
+    by: [user]
+    subject_only: true
+    subject_field: person_id
+    inputs:
+      - { name: document, type: text, required: true, options: [criminal_record, honorability], label: input.background_check.resubmit.document }
+      - { name: issued_on, type: date, required: true, label: input.background_check.resubmit.issued_on }
+      - { name: sworn, type: bool, required: true, label: input.background_check.resubmit.sworn }
+    guards:
+      - { require: "record.remind_at != null && now >= record.remind_at", refused: background_check.still_valid }
+    set:
+      document: inputs.document
+      issued_on: inputs.issued_on
+      sworn: inputs.sworn
+      # Sent after the end, before the period's own job ran: the last decision is over.
+      in_force: "record.next_check_at != null && now < record.next_check_at"
+  # The period is over (automations `background_check_lapses`, `background_check_lapses_waiting`).
+  lapse:
+    label: command.background_check.lapse
+    from: [validated]
+    to: run_out
+    by: [flow]
+    set: { in_force: "false" }
+  lapse_waiting:
+    label: command.background_check.lapse_waiting
+    from: [to_check]
+    to: to_check
+    by: [flow]
+    set: { in_force: "false" }
   # Nobody decided in time: the file goes, the check still waits.
   drop_document_file:
     label: command.background_check.drop_document_file
@@ -142,8 +196,8 @@ read_model:
     - { name: person_label, entity: individual, by: actor_id, on: person_id, label: field.background_check.person_label }
     - { name: site_label, entity: org_unit, by: id, on: site_id, label: field.background_check.site_label }
 list:
-  filter: [person_id, site_id, status, document, issued_on, decided_at, refused_reason]
-  sort: [issued_on, decided_at, status, person_label, site_label]
+  filter: [person_id, site_id, status, document, issued_on, decided_at, refused_reason, in_force, next_check_at]
+  sort: [issued_on, decided_at, next_check_at, status, person_label, site_label]
   default_sort: issued_on
 access:
   entity_type: BackgroundCheck
@@ -161,4 +215,5 @@ erase:
     - by: [person_id]
       clear: [refused_reason, document_file, document_file_at]
     - by: [decided_by]
-  stays: [person_id, site_id, document, issued_on, sworn, decided_by, decided_at]
+  # Whether the decision holds, until when, and when its reminder is due: dates that name nobody.
+  stays: [person_id, site_id, document, issued_on, sworn, decided_by, decided_at, in_force, next_check_at, remind_at]
