@@ -393,6 +393,7 @@ layout:
         fields:
           - progress_notes
           - { field: parent_feedback, show_if: "form.attendance == 'present'" }   # linkage, presentation only
+          - { field: internal_note, applies_when: { audience: coordinator } }      # a variant of the form, presentation only
           - { field: signature, widget: signature-pad, requires: { client: [signature-pad@1] },
               fallback: { widget: checkbox, label: { t: sig.confirm_text } } }
     autosave: draft                              # local draft, offline-safe (ADR 016)

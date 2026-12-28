@@ -4,6 +4,7 @@
 export * from './common.ts';
 export * from './refs.ts';
 export * from './actions.ts';
+export * from './targets.ts';
 export * from './blocks/index.ts';
 export * from './page.ts';
 export * from './nav.ts';

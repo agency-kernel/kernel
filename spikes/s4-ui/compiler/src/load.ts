@@ -94,6 +94,9 @@ export type RecordContract = {
   /** `refs`: the target entity of each input set as is into a reference field, `refFields` that field; `fixed` the
    *  fields the command sets to a quoted literal text, whatever the input. */
   commands: Record<string, { fields: string[]; inputs: string[]; types: Record<string, string>; refs: Record<string, string>; refFields: Record<string, string>; fixed: string[] }>;
+  /** What a form must ask for: the fields a create cannot do without (no null, no default), the fields a form rule may
+   *  require (ADR 033), and per command the inputs it needs or may require. */
+  needs: { create: string[]; ruled: string[]; commands: Record<string, string[]> };
   /** Fields whose visibility a form rule decides (ADR 033): a form's own `show_if` on one is refused. */
   ruled: string[];
   states: string[];
@@ -128,6 +131,19 @@ function inputRefFields(b: any, c: any): Record<string, string> {
   return out;
 }
 
+/** See `RecordContract.needs`. */
+export function needsOf(b: any): RecordContract['needs'] {
+  const required = (rules: any[] | undefined): string[] => (rules ?? []).flatMap((r) => (r.required === undefined ? [] : (r.fields ?? [])));
+  const cannotBeEmpty = (b.fields ?? []).filter((f: any) => f.nullable !== true && f.default === undefined).map((f: any) => f.name);
+  return {
+    create: cannotBeEmpty.filter((f: string) => (b.create?.fields ?? []).includes(f)),
+    ruled: required(b.form_rules),
+    commands: Object.fromEntries(
+      Object.entries<any>(b.commands ?? {}).map(([n, c]) => [n, [...(c.inputs ?? []).filter((i: any) => i.required === true || i.required_when !== undefined).map((i: any) => i.name), ...required(c.form_rules)]]),
+    ),
+  };
+}
+
 export function loadRecordContracts(dir = PACKS): Record<string, RecordContract> {
   const out: Record<string, RecordContract> = {};
   if (!existsSync(dir)) return out;
@@ -151,6 +167,7 @@ export function loadRecordContracts(dir = PACKS): Record<string, RecordContract>
         self_update: (b.access?.self_update?.fields ?? []).filter((f: string) => !b.access.self_update.until?.fields?.includes(f)),
         self_answers: b.access?.self_update?.until?.fields ?? [],
         commands: Object.fromEntries(Object.entries<any>(b.commands ?? {}).map(([n, c]) => [n, { fields: c.fields ?? [], inputs: (c.inputs ?? []).map((i: any) => i.name), types: Object.fromEntries((c.inputs ?? []).map((i: any) => [i.name, String(i.type)])), refs: inputRefs(b, c), refFields: inputRefFields(b, c), fixed: Object.entries<any>(c.set ?? {}).filter(([, v]) => typeof v === 'string' && /^'.*'$/.test(v.trim())).map(([f]) => f) }])),
+        needs: needsOf(b),
         ruled: (b.form_rules ?? []).flatMap((r: any) => (r.visible === undefined ? [] : (r.fields ?? []))),
         states: (b.lifecycle?.states ?? []).map((st: any) => st.id),
         status_field: b.lifecycle?.field ?? null,

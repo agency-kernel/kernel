@@ -1,0 +1,146 @@
+# One form with variants by role and platform (ADR 033 decision 13): lane K-FORM.
+format: mutations/1
+mutations:
+  - id: kform-variant-group
+    rule: ADR-033-13
+    file: spikes/s4-ui/schema/src/targets.ts
+    search: ".filter((g) => holds(g.applies_when))"
+    replace: ".filter(() => true)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-variants.test.ts
+    fails_with: "FORM VARIANT AUDIENCE"
+
+  - id: kform-variant-all-roles
+    rule: ADR-033-13
+    file: spikes/s4-ui/schema/src/targets.ts
+    search: "audienceOf(t).every((a) => r.roles.includes(a))"
+    replace: "(!audienceOf(t).length || audienceOf(t).some((a) => r.roles.includes(a)))"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-variants.test.ts
+    fails_with: "FORM VARIANT ALL ROLES"
+
+  - id: kform-variant-field
+    rule: ADR-033-13
+    file: spikes/s4-ui/schema/src/targets.ts
+    search: "|| holds(f.applies_when)) && first(f)"
+    replace: "|| true) && first(f)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-variants.test.ts
+    fails_with: "FORM VARIANT BOTH"
+
+  - id: kform-variant-hint
+    rule: ADR-033-13
+    file: spikes/s4-ui/schema/src/targets.ts
+    search: "required_if && laid.has(required_if.field)"
+    replace: "required_if"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-variants.test.ts
+    fails_with: "FORM VARIANT HINT"
+
+  - id: kform-variant-needed
+    rule: ADR-033-13
+    file: spikes/s4-ui/compiler/src/form-targets.ts
+    search: "if (!shown.has(field)) out.push("
+    replace: "if (false) out.push("
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-variants.test.ts
+    fails_with: "FORM VARIANT NEEDED"
+
+  - id: kform-variant-ruled
+    rule: ADR-033-13
+    file: spikes/s4-ui/compiler/src/form-targets.ts
+    search: "rc.needs.create : []), ...rc.needs.ruled]"
+    replace: "rc.needs.create : [])]"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-variants.test.ts
+    fails_with: "FORM VARIANT RULED"
+
+  - id: kform-variant-unknown
+    rule: ADR-033-13
+    file: spikes/s4-ui/compiler/src/form-targets.ts
+    search: "if (unknown.length) return"
+    replace: "if (unknown.length > 99) return"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-variants.test.ts
+    fails_with: "FORM VARIANT UNKNOWN"
+
+  - id: kform-variant-old-app
+    rule: ADR-033-13
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "let props: any = this.variant(block, structuredClone(n.props ?? {}));"
+    replace: "let props: any = structuredClone(n.props ?? {}); if (this.sel.client.blocks.includes(block)) props = this.variant(block, props);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-variants.test.ts
+    fails_with: "FORM VARIANT OLD APP"
+
+  - id: kform-variant-once
+    rule: ADR-033-13
+    file: spikes/s4-ui/schema/src/targets.ts
+    search: "!seen.has(nameOf(f)) && !!seen.add(nameOf(f))"
+    replace: "!!seen.add(nameOf(f))"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-variants.test.ts
+    fails_with: "FORM VARIANT ONCE"
+
+  - id: kform-variant-value
+    rule: ADR-033-13
+    file: spikes/s4-ui/schema/src/targets.ts
+    search: "!written.has(k) || mine.has(k)"
+    replace: "true"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-variants.test.ts
+    fails_with: "FORM VARIANT VALUE"
+
+  - id: kform-variant-empty
+    rule: ADR-033-13
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "return mine.layout.length ? mine : null;"
+    replace: "return mine;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-variants.test.ts
+    fails_with: "FORM VARIANT EMPTY"
+
+  - id: kform-variant-prefilled
+    rule: ADR-033-13
+    file: spikes/s4-ui/compiler/src/form-targets.ts
+    search: "needed.includes(f));"
+    replace: "needed.includes(f) && !(f in (props.values ?? {})));"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-variants.test.ts
+    fails_with: "FORM VARIANT PREFILLED NEEDED"
+
+  - id: kform-variant-command-needs
+    rule: ADR-033-13
+    file: spikes/s4-ui/compiler/src/form-targets.ts
+    search: "[...rc.needs.commands[command], ...rc.needs.ruled]"
+    replace: "[...rc.needs.ruled]"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-variants.test.ts
+    fails_with: "FORM VARIANT COMMAND NEEDS"
+
+  - id: kform-variant-edit-needs
+    rule: ADR-033-13
+    file: spikes/s4-ui/compiler/src/form-targets.ts
+    search: "(props.mode === 'create' ? rc.needs.create : [])"
+    replace: "rc.needs.create"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-variants.test.ts
+    fails_with: "FORM VARIANT EDIT NEEDS"
+
+  - id: kform-variant-command-form
+    rule: ADR-033-13
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "rc, cmd ? cmdName : undefined));"
+    replace: "rc, undefined));"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-variants.test.ts
+    fails_with: "FORM VARIANT COMMAND FORM"
+
+  - id: kform-variant-fallback
+    rule: ADR-033-13
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "props = this.variant(block, structuredClone(n.fallback.props ?? {}));"
+    replace: "props = structuredClone(n.fallback.props ?? {});"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-variants.test.ts
+    fails_with: "FORM VARIANT FALLBACK"

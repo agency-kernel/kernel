@@ -7,6 +7,7 @@ import { Action, BOOKING_FIELDS, hostKey, FILTER_PANEL_OP, HISTORY_FIELDS, ONBOA
 import { cascade, celCheck, celRoots, COMPILE_TIME_ROOTS, DIRECTORY_FIELDS, DIRECTORY_LINK_FIELDS, directoryArg, fieldOf, tableFilterControl } from '@s4/runtime';
 import { blockSchema, compileScreen, Compiler, countBlocks, docSize, type Bundle } from './compile.ts';
 import { walk } from './overlay.ts';
+import { targetProblems } from './form-targets.ts';
 import { validateTheme } from './tokens.ts';
 
 const NAV_SHAPE = unwrap(Navigation).t._zod.def.shape;
@@ -732,6 +733,7 @@ export function validateBundle(b: Bundle): ReasonCode[] {
           // `update.fields`, a command form only the command's fields and inputs; every reference field is chosen
           // with the generic ref-picker, whose query searches the field's target entity and reads what the target's
           // display needs.
+          out.push(...targetProblems(f, props, where, rc, cmd ? cmdName : undefined));
           if (rc) {
             const writable = cmd ? [...cmd.fields, ...cmd.inputs] : props.mode === 'create' ? rc.create : props.mode === 'edit' ? rc.update : null;
             for (const k of Object.keys(props.values ?? {}))
