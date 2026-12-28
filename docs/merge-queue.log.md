@@ -1205,3 +1205,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-28 17:33 | `approved/boui/bundle-19/4d2394468f32` | 1 | landed | in a batch of 5; main is now 1937c02442a1; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52341240530 |
 | 2026-12-28 17:33 | `approved/kmob/deploy-refresh/1f9c66b8ac26` | 1 | landed | in a batch of 5; main is now 1937c02442a1; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52341240530 |
 | 2026-12-28 17:35 | `approved/kses/collective-plan/6c642002b0fe` | 1 | conflict | kses/collective-plan does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52341240530 |
+| 2026-12-28 18:11 | `approved/kmod/match-status-mutations/bdab10fbf440` | 1 | landed | in a batch of 3; main is now 4edc627b2c2a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52348469739 |
