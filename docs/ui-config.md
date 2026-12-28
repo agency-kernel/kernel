@@ -194,8 +194,20 @@ class (`theme.contrast_low`), with the compiler's own rules (`crates/manifest/sr
 `crates/manifest/tests/theme.cases.json`). It is drafted, published and restored like any setting. `GET /v1/config/theme`
 gives the pack's look, the colours an agency may change and its own. A new pack version whose look leaves a stored
 palette unreadable is reported by the pack upgrade's dry run (`upgrade.value_refused`); the stored colours stay as they
-are until the agency changes them. A release that changes the core tokens leaves them as they are too, and no dry run
+are until the agency changes them. Over a pack that chooses a look (`look: modern`), the ground is that look with the
+pack's `brand`, mixed on the server as the compiler mixes it (`crates/manifest/src/look.rs`, the `looks` of the same
+cases), and an agency may also change the colours the look mixes that are not in the palette (`color.brand.text`,
+`sheet.frame`, `panel.background`): per scheme, since `set` goes over the look's dark values too. A release that changes the core tokens leaves them as they are too, and no dry run
 reports it: its author checks the stored palettes.
+
+The app shows them with no new build: the server answers the build's theme files (`/app/theme/<name>/*.json`) with every
+colour drawn from the pack's look and the published palette (`crates/server/src/look.rs`), the signed-out page included,
+at a page load after `ui.look_cache_seconds`. They replace the colours a build set in its own overlay (`set`, `schemes`,
+and the `brand` it gives a look), so what is shown is what was checked. An agency with no palette, or one that a newer
+pack's look made unreadable, gets the files as built, and so does a build whose look comes from another pack than the
+server's (`theme/<name>/pack.json`), or is another look than its pack's (an agency's own `look`): the palette is checked
+over the server's pack only. When the database does not answer, the app opens after `ui.look_wait_ms` with the last
+colours known, or as built. The web app manifest and the brand's pictures stay the build's.
 
 ### 2.2 Size classes and responsive rules (owned by the core, not by agencies)
 

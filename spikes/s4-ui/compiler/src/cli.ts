@@ -17,7 +17,7 @@ import { DEFAULT_PACK_ROOTS, FIXTURES, listTenants, loadCore, loadTenant, packFi
 import { BRAND_FONTS_CSS, brandFor, copyBrandFiles, fontFaceCss } from './brand.ts';
 import { installFiles } from './install.ts';
 import { copyPackMedia, mediaPacks } from './media.ts';
-import { fontsOf, layersOf } from './look.ts';
+import { fontsOf, layersOf, lookOf } from './look.ts';
 import { compileTheme, sizesOf } from './tokens.ts';
 import { validateBundle } from './validate.ts';
 
@@ -134,6 +134,9 @@ for (const name of ONLY ? [ONLY] : listTenants(TENANTS)) {
     for (const scheme of Object.keys(core.resolver.modifiers.scheme))
       for (const density of Object.keys(core.resolver.modifiers.density))
         write(join(OUT, 'theme', name, `${scheme}-${density}-${size}.json`), compileTheme(core.tokens, core.resolver, files.theme, scheme, density, files.packTheme, size));
+  // the pack the look comes from, and the look drawn: the server draws an agency's own colours over its own pack's only
+  // (crates/server/src/look.rs)
+  write(join(OUT, 'theme', name, 'pack.json'), { pack: files.themePack?.id ?? files.pack?.id ?? null, look: lookOf(files.theme, files.packTheme) });
   // the brand's files (logo, favicon, fonts) next to the theme, and what the shell reads per scheme
   const refused = copyBrandFiles(files.theme?.assets, join(TENANTS, name), join(OUT, 'brand', name));
   if (refused.length) stop(`${name}: brand assets refused: ${refused.join('; ')}`);

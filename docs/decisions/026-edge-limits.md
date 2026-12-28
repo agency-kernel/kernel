@@ -30,7 +30,10 @@ bypassed by an IP list or a static header, an IP ban that hit a whole office, te
    with a `Retry-After` header carrying the same seconds; `edge.body_too_large` (413, `max`). A declared
    `Content-Length` over the limit is refused before the body is read; a body is never read past the limit.
 6. **Before authentication.** A request without a valid token is not counted (its handler refuses it, 401, before
-   any database work) and its body is held to the platform value.
+   any database work) and its body is held to the platform value. *Amendment, 26 Dec:* the app's files are asked
+   without a token and now hold the agency's own colours (`crates/server/src/look.rs`). No such request asks the database
+   itself: a task of the server reads an agency's colours, one read at a time per agency and app, at most once per
+   `ui.look_cache_seconds`, whoever asks or leaves. Only agencies the build names are read.
 
 7. **Guests (amendment, row k-call-guests part 2).** One route takes a caller without an account: a guest's join to
    a session's call with a guest link (`POST /v1/guest-join`, section `guest` of the route registry). It has no

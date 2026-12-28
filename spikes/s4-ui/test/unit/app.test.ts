@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,12 +38,34 @@ test("a product build carries the agency's kernel id into its data file, which t
   assert.equal(r.status, 0, r.stderr);
   const data = JSON.parse(readFileSync(join(out, 'data', 'oakridge-tutoring.json'), 'utf8'));
   assert.equal(data.kernel_tenant, id, "the data file names the agency's kernel id");
+  // what the server draws the agency's own colours over (crates/server/src/look.rs)
+  const look = JSON.parse(readFileSync(join(out, 'theme', 'oakridge-tutoring', 'pack.json'), 'utf8'));
+  assert.deepEqual(look, { pack: 'tutoring', look: 'classic' }, 'the build says whose look it has');
   // a build of every page (the demo and previews) carries it the same way
   const all = join(ROOT, 'out', 'app-test', `a${process.pid}`);
   const r2 = compile(['--tenants', tenants, '--out', all]);
   assert.equal(r2.status, 0, r2.stderr);
   const data2 = JSON.parse(readFileSync(join(all, 'data', 'oakridge-tutoring.json'), 'utf8'));
   assert.equal(data2.kernel_tenant, id, "a full build's data file names the agency's kernel id");
+});
+
+test('a build says whose look it drew: the theme pack\'s, and the look the agency\'s own file chooses', () => {
+  // the server draws an agency's own colours over these two names only (crates/server/src/look.rs)
+  const built = (overlay: string, tenant: string) => {
+    const tmp = mkdtempSync(join(tmpdir(), 's4-look-'));
+    const at = join(tmp, 'tenants', 'oakridge-tutoring');
+    cpSync(join(ROOT, 'fixtures', 'tenants', 'oakridge-tutoring'), at, { recursive: true });
+    appendFileSync(join(at, 'theme.overlay.yaml'), overlay);
+    appendFileSync(join(at, 'tenant.yaml'), tenant);
+    mkdirSync(join(tmp, 'packs', 'brand', 'ui'), { recursive: true });
+    writeFileSync(join(tmp, 'packs', 'brand', 'ui', 'theme.yaml'), 'format: theme/1\nset: {}\nlook: modern\nbrand: { color: "#0f766e" }\n');
+    const out = join(ROOT, 'out', 'app-test', `l${process.pid}`);
+    const r = compile(['--product', '--tenants', join(tmp, 'tenants'), '--pack-root', join(tmp, 'packs'), '--tenant', 'oakridge-tutoring', '--out', out]);
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(readFileSync(join(out, 'theme', 'oakridge-tutoring', 'pack.json'), 'utf8'));
+  };
+  assert.deepEqual(built('', 'theme_pack: brand\n'), { pack: 'brand', look: 'modern' }, "the theme pack's look");
+  assert.deepEqual(built('look: modern\n', ''), { pack: 'tutoring', look: 'modern' }, "the agency's own look");
 });
 
 test('a product build is refused for several tenants at once, a tenant it does not hold, and a tenant off the records API', () => {

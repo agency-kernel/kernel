@@ -809,15 +809,15 @@ guest:
 signed_links:
   - { method: GET, path: "/test/content/{tenant}", kind: link }
 # The product web app (`crates/server/src/ui.rs`): static files of the built renderer under /app/, from the
-# directory AP_UI_DIR names. No action: the files carry no tenant data (the app reads that from /v1 with the reader's
-# token). Only `kind: ui` entries go here, under /app.
+# directory AP_UI_DIR names. No action: the files carry no tenant data but the agency's own colours
+# (`crates/server/src/look.rs`): the app reads the rest from /v1 with the reader's token. Only `kind: ui` entries go here, under /app.
 ui:
   - { method: GET, path: "/app", kind: ui }
   - { method: GET, path: "/app/", kind: ui }
   # the browser sign-in settings from the environment (`crates/server/src/web_signin.rs`), never the build's file
   - { method: GET, path: "/app/signin.json", kind: ui }
   - { method: GET, path: "/app/{*path}", kind: ui }
-# The usager app (the Expo web export, `ui::native_routes`): its build under /app/native/ from AP_NATIVE_DIR; a path that
+# The usager app (the Expo web export, `ui::routes`): its build under /app/native/ from AP_NATIVE_DIR; a path that
 # names no file but could be an app route answers its page (Expo Router routes by path).
   - { method: GET, path: "/app/native", kind: ui }
   # the usager app's sign-in settings (`web_signin::for_native`), never the build's file
