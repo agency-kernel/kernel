@@ -2445,3 +2445,376 @@ async fn a_site_counts_its_people_and_meetings() {
     let rows: Vec<_> = j["items"].as_array().unwrap().iter().map(counts).collect();
     assert_eq!(rows, [[2, 3, 1, 2]], "THE COORDINATOR'S SITE: {j}");
 }
+
+impl W {
+    async fn item(&self, who: &str, kind: &str, code: &str) -> String {
+        let item = json!({ "kind": kind, "code": code, "label": format!("Item {code}") });
+        self.create(who, "ref_item", item).await
+    }
+
+    async fn year(&self, who: &str, unit: Uuid, name: &str) -> String {
+        let y = json!({ "org_unit_id": unit, "kind": "school_year", "name": name, "time_zone": "Europe/Paris",
+            "starts_on": "2026-09-01", "ends_on": "2027-07-05" });
+        self.create(who, "period", y).await
+    }
+
+    /// The ids `who` finds of `entity` with `query`, sorted.
+    async fn found(&self, who: &str, entity: &str, query: &str) -> Vec<String> {
+        let path = format!("/v1/records/{entity}?{query}");
+        let (st, j) = self.call("GET", &path, who, None).await;
+        assert_eq!(st, StatusCode::OK, "{who} {path}: {j}");
+        let rows = j["items"].as_array().unwrap().iter();
+        let mut ids: Vec<_> = rows
+            .map(|r| r["id"].as_str().unwrap().to_string())
+            .collect();
+        ids.sort();
+        ids
+    }
+}
+
+/// A choice the field may not hold, whatever it is.
+fn unknown() -> (StatusCode, Option<&'static str>) {
+    (StatusCode::NOT_FOUND, Some("field.ref_not_found"))
+}
+
+fn sorted(ids: &[&String]) -> Vec<String> {
+    let mut v: Vec<String> = ids.iter().map(|s| s.to_string()).collect();
+    v.sort();
+    v
+}
+
+/// A class is one per school, school year and name, also when two people add it at once; the same name is free at another
+/// school, in another year and in another agency, and an archived class keeps its own.
+#[tokio::test]
+async fn a_class_is_one_per_school_year_and_name() {
+    let Some(w) = world().await else { return };
+    let y26 = w.year("manager", w.net, "2026-2027").await;
+    let y27 = w.year("manager", w.net, "2027-2028").await;
+    let level = w.item("manager", "level", "L6").await;
+    let class = |site: Uuid, year: &str, name: &str| json!({ "site_id": site, "school_year_id": year, "name": name, "level_id": level });
+    let first = w
+        .create("coord", "school_class", class(w.north, &y26, "3B"))
+        .await;
+    w.create("manager", "school_class", class(w.south, &y26, "3B"))
+        .await;
+    w.create("manager", "school_class", class(w.north, &y27, "3B"))
+        .await;
+    let theirs = w.year("other", w.other_root, "2026-2027").await;
+    let mut own = class(w.other_root, &theirs, "3B");
+    own["level_id"] = json!(w.item("other", "level", "L6").await);
+    w.create("other", "school_class", own).await;
+    let taken = (StatusCode::CONFLICT, Some("record.duplicate"));
+    for same in ["3B", "3b", " 3B "] {
+        let (st, j) = w
+            .post("manager", "school_class", class(w.north, &y26, same))
+            .await;
+        assert_eq!(
+            (st, W::code(&j)),
+            taken,
+            "THE SAME CLASS TWICE: {same:?} {j}"
+        );
+    }
+    let second = w
+        .create("coord", "school_class", class(w.north, &y26, " 3 C "))
+        .await;
+    let name = async || w.get("coord", "school_class", &second).await.1["name"].clone();
+    assert_eq!(name().await, "3 C", "SPACES KEPT on a create");
+    let rename = async |name: &str| {
+        let body = json!({ "name": name });
+        let (st, j) = w.patch("coord", "school_class", &second, body).await;
+        (st.as_u16(), W::code(&j).map(str::to_string))
+    };
+    assert_eq!(rename("3b ").await, (409, Some("record.duplicate".into())));
+    assert_eq!(rename("3C ").await, (200, None));
+    assert_eq!(name().await, "3C", "SPACES KEPT on a change");
+    assert_eq!(rename("  ").await, (422, Some("field.too_short".into())));
+    // Its length is that of the text stored, not of the spaces typed around it.
+    let long = "x".repeat(80);
+    let sent = class(w.north, &y26, &format!(" {long} "));
+    let (st, j) = w.post("coord", "school_class", sent).await;
+    assert_eq!(st, StatusCode::CREATED, "SPACES COUNTED: {j}");
+    let sent = format!("  {} ", "y".repeat(80));
+    assert_eq!(rename(&sent).await, (200, None), "SPACES COUNTED");
+    assert_eq!(rename(&"y".repeat(81)).await.0, 422);
+    assert_eq!(rename("3C").await, (200, None));
+
+    let archive = format!("/v1/commands/school_classes/{first}/archive");
+    let body = json!({});
+    let (st, j) = w.call("POST", &archive, "coord", Some(body)).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (st, j) = w
+        .post("coord", "school_class", class(w.north, &y26, "3B"))
+        .await;
+    assert_eq!((st, W::code(&j)), taken, "an archived class: {j}");
+    let body = json!({ "name": "3D" });
+    let (st, j) = w.patch("coord", "school_class", &first, body).await;
+    let kept = (StatusCode::CONFLICT, Some("lifecycle.read_only"));
+    assert_eq!((st, W::code(&j)), kept, "AN ARCHIVED CLASS CHANGED: {j}");
+
+    // Whoever does not read the class cannot run its commands: it is not there for them.
+    let back = format!("/v1/commands/school_classes/{first}/reactivate");
+    let body = json!({});
+    for who in ["tutor", "parent", "child", "other"] {
+        for path in [&archive, &back] {
+            let (st, j) = w.call("POST", path, who, Some(body.clone())).await;
+            assert_eq!(st, StatusCode::NOT_FOUND, "{who} {path}: {j}");
+        }
+    }
+    let (st, _) = w.call("POST", &back, "remote", Some(body.clone())).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "a reader runs a command");
+    let (st, j) = w.call("POST", &back, "coord", Some(body)).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+
+    let at_once = || w.post("manager", "school_class", class(w.north, &y26, "4A"));
+    let (a, b) = tokio::join!(at_once(), at_once());
+    let mut got = [a.0.as_u16(), b.0.as_u16()];
+    got.sort();
+    assert_eq!(got, [201, 409], "TWO AT ONCE: {} {}", a.1, b.1);
+
+    // The school and its year are fixed; a year is a school year, of the caller's own agency, not an archived one.
+    for (body, to) in [
+        (json!({ "school_year_id": y27 }), "YEAR"),
+        (json!({ "site_id": w.south }), "SCHOOL"),
+    ] {
+        let (st, j) = w.patch("manager", "school_class", &second, body).await;
+        let refused = st == StatusCode::UNPROCESSABLE_ENTITY;
+        assert!(refused, "MOVED TO ANOTHER {to}: {st} {j}");
+    }
+    let holiday = json!({ "org_unit_id": w.net, "kind": "holiday", "name": "Winter", "time_zone": "Europe/Paris",
+        "starts_on": "2026-12-19", "ends_on": "2027-01-03" });
+    let holiday = w.create("manager", "period", holiday).await;
+    let gone = w.year("manager", w.net, "2020-2021").await;
+    let path = format!("/v1/commands/periods/{gone}/archive");
+    let body = json!({});
+    let (st, j) = w.call("POST", &path, "manager", Some(body)).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    for (year, why) in [
+        (&holiday, "a holiday"),
+        (&gone, "an archived year"),
+        (&theirs, "another agency's year"),
+    ] {
+        let (st, j) = w
+            .post("manager", "school_class", class(w.north, year, "5A"))
+            .await;
+        assert_eq!((st, W::code(&j)), unknown(), "{why}: {j}");
+    }
+}
+
+/// Classes filter by school, year and level; a level is one of the agency's own. Managers keep every class, coordinators
+/// those of their sites, remote coordinators read them, and nobody else learns that one exists.
+#[tokio::test]
+async fn classes_filter_by_level_and_stay_with_the_staff_of_the_school() {
+    let Some(w) = world().await else { return };
+    let year = w.year("manager", w.net, "2026-2027").await;
+    let (l6, l7) = (
+        w.item("manager", "level", "L6").await,
+        w.item("manager", "level", "L7").await,
+    );
+    let class = |site: Uuid, name: &str, level: &String| json!({ "site_id": site, "school_year_id": year, "name": name, "level_id": level });
+    let a = w
+        .create("manager", "school_class", class(w.north, "6A", &l6))
+        .await;
+    let b = w
+        .create("manager", "school_class", class(w.north, "7A", &l7))
+        .await;
+    let c = w
+        .create("manager", "school_class", class(w.south, "6A", &l6))
+        .await;
+    let d = w
+        .create("manager", "school_class", class(w.south, "7A", &l7))
+        .await;
+    let (north, one, two) = (
+        w.north,
+        format!("f.level_id={l6}"),
+        format!("f.level_id={l7}"),
+    );
+    for (who, query, want) in [
+        ("manager", one.clone(), vec![&a, &c]),
+        ("manager", two.clone(), vec![&b, &d]),
+        ("manager", format!("{one}&f.site_id={north}"), vec![&a]),
+        (
+            "manager",
+            format!("f.school_year_id={year}"),
+            vec![&a, &b, &c, &d],
+        ),
+        ("manager", "f.name=6A".into(), vec![&a, &c]),
+        ("remote", one.clone(), vec![&a, &c]),
+        ("narrow", one.clone(), vec![&a]),
+        ("scopeless", one.clone(), vec![]),
+        ("coord", one.clone(), vec![&a]),
+        ("coord", two, vec![&b]),
+    ] {
+        let got = w.found(who, "school_class", &query).await;
+        assert_eq!(got, sorted(&want), "BY LEVEL: {who} {query}");
+    }
+    let (_, j) = w.get("manager", "school_class", &a).await;
+    let labels = (&j["level_label"], &j["school_year_label"], &j["site_label"]);
+    let want = (&json!("Item L6"), &json!("2026-2027"), &json!("North site"));
+    assert_eq!(labels, want, "{j}");
+
+    for who in ["tutor", "parent", "child", "other", "other_coord"] {
+        let (st, j) = w.get(who, "school_class", &a).await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "{who} reads a class: {j}");
+        assert!(
+            w.listed(who, "school_class").await.is_empty(),
+            "{who} lists"
+        );
+    }
+    for (who, site) in [
+        ("coord", w.south),
+        ("narrow", w.south),
+        ("scopeless", w.north),
+        ("remote", w.north),
+        ("tutor", w.north),
+        ("other", w.north),
+    ] {
+        let (st, j) = w.post(who, "school_class", class(site, "8A", &l6)).await;
+        assert!(st.is_client_error(), "{who} ADDED A CLASS: {st} {j}");
+    }
+    let archive = format!("/v1/commands/school_classes/{c}/archive");
+    for who in ["coord", "narrow", "scopeless"] {
+        let (st, _) = w.get(who, "school_class", &c).await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "{who} reads another site's");
+        let body = json!({ "name": "6Z" });
+        let (st, _) = w.patch(who, "school_class", &c, body).await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "{who} changes another site's");
+        let (st, _) = w.call("POST", &archive, who, Some(json!({}))).await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "{who} archives another site's");
+    }
+    w.create("narrow", "school_class", class(w.north, "6B", &l6))
+        .await;
+    let mut none = class(w.north, "9A", &l6);
+    none.as_object_mut().unwrap().remove("level_id");
+    let (st, j) = w.post("manager", "school_class", none).await;
+    assert_eq!(st.as_u16(), 422, "a class of no level: {j}");
+    let subject = w.item("manager", "subject", "maths").await;
+    let their_level = w.item("other", "level", "L6").await;
+    let old = w.item("manager", "level", "L0").await;
+    let path = format!("/v1/commands/ref_items/{old}/archive");
+    let (st, j) = w.call("POST", &path, "manager", Some(json!({}))).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    for (level, why) in [
+        (&subject, "a subject"),
+        (&their_level, "another agency's"),
+        (&old, "A LEVEL NO LONGER USED"),
+    ] {
+        let (st, j) = w
+            .post("manager", "school_class", class(w.north, "9A", level))
+            .await;
+        assert_eq!((st, W::code(&j)), unknown(), "{why}: {j}");
+    }
+}
+
+/// A specialty names the levels it is taught at, active ones of the high cycle, from the agency's own list; a filter.
+#[tokio::test]
+async fn specialties_go_by_level() {
+    let Some(w) = world().await else { return };
+    let l11 = w.item("manager", "level", "L11").await;
+    let l12 = w.item("manager", "level", "L12").await;
+    let l13 = w.item("manager", "level", "L13").await;
+    let l7 = w.item("manager", "level", "L7").await;
+    for (id, cycle) in [
+        (&l11, "high"),
+        (&l12, "high"),
+        (&l13, "high"),
+        (&l7, "middle"),
+    ] {
+        let body = json!({ "cycle": cycle });
+        let (st, j) = w.patch("manager", "ref_item", id, body).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+    }
+    let path = format!("/v1/commands/ref_items/{l13}/archive");
+    let (st, j) = w.call("POST", &path, "manager", Some(json!({}))).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let maths = w.item("manager", "specialty", "maths").await;
+    let arts = w.item("manager", "specialty", "arts").await;
+    let levels = async |id: &str, l: &[&String]| {
+        w.patch("manager", "ref_item", id, json!({ "level_ids": l }))
+            .await
+    };
+    for (id, l) in [(&maths, vec![&l12, &l11]), (&arts, vec![&l12])] {
+        let (st, j) = levels(id, &l).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+    }
+    let at = async |l: &String| {
+        let term = format!(
+            "%7B%22field%22:%22level_ids%22,%22op%22:%22contains_any%22,%22values%22:[%22{l}%22]%7D"
+        );
+        let q = format!("f.kind=specialty&filter={term}");
+        w.found("coord", "ref_item", &q).await
+    };
+    assert_eq!(at(&l11).await, sorted(&[&maths]), "BY LEVEL");
+    assert_eq!(at(&l12).await, sorted(&[&maths, &arts]), "BY LEVEL");
+    let (_, j) = w.get("manager", "ref_item", &maths).await;
+    assert_eq!(j["level_ids"], json!([l12, l11]), "the order sent: {j}");
+    let names = json!([{ "id": l12, "label": "Item L12" }, { "id": l11, "label": "Item L11" }]);
+    assert_eq!(j["level_labels"], names, "THE NAMES OF ITS LEVELS: {j}");
+    for (id, level, why) in [
+        (&l11, &l12, "A LEVEL OF LEVELS"),
+        (&maths, &l7, "ANOTHER CYCLE"),
+        (&maths, &l13, "AN ARCHIVED LEVEL"),
+    ] {
+        let (st, j) = levels(id, &[level]).await;
+        assert_eq!((st, W::code(&j)), unknown(), "{why}: {j}");
+    }
+    let (st, j) = levels(&maths, &[&arts]).await;
+    assert_eq!((st, W::code(&j)), unknown(), "not a level: {j}");
+}
+
+/// An upper secondary school names the specialties it teaches, active ones of the agency's own list, and no other school
+/// does; a filter.
+#[tokio::test]
+async fn specialties_go_by_school() {
+    let Some(w) = world().await else { return };
+    let level = w.item("manager", "level", "L11").await;
+    let maths = w.item("manager", "specialty", "maths").await;
+    let arts = w.item("manager", "specialty", "arts").await;
+    let school = |unit: Uuid, s: &[&String]| json!({ "org_unit_id": unit, "school_type": "upper_secondary", "specialty_ids": s });
+    let north = w
+        .create("manager", "site_profile", school(w.north, &[&maths, &arts]))
+        .await;
+    let south = w
+        .create("manager", "site_profile", school(w.south, &[&arts]))
+        .await;
+    let teaches = async |s: &String| {
+        let term = format!(
+            "%7B%22field%22:%22specialty_ids%22,%22op%22:%22contains_any%22,%22values%22:[%22{s}%22]%7D"
+        );
+        w.found("manager", "site_profile", &format!("filter={term}"))
+            .await
+    };
+    assert_eq!(teaches(&maths).await, sorted(&[&north]), "BY SPECIALTY");
+    assert_eq!(teaches(&arts).await, sorted(&[&north, &south]));
+    let (_, j) = w.get("manager", "site_profile", &north).await;
+    let names =
+        json!([{ "id": maths, "label": "Item maths" }, { "id": arts, "label": "Item arts" }]);
+    assert_eq!(j["specialty_labels"], names, "THE NAMES OF WHAT IT TEACHES");
+    let theirs = w.item("other", "specialty", "maths").await;
+    let old = w.item("manager", "specialty", "latin").await;
+    let path = format!("/v1/commands/ref_items/{old}/archive");
+    let (st, j) = w.call("POST", &path, "manager", Some(json!({}))).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    for (id, why) in [
+        (&level, "a level"),
+        (&theirs, "another agency's"),
+        (&old, "A SPECIALTY NO LONGER TAUGHT"),
+    ] {
+        let body = json!({ "specialty_ids": [id] });
+        let (st, j) = w.patch("manager", "site_profile", &south, body).await;
+        assert_eq!((st, W::code(&j)), unknown(), "{why}: {j}");
+    }
+
+    // Only an upper secondary school teaches them: a change of type clears them, and none sent beside another
+    // type is stored.
+    let set = async |body: J| w.patch("manager", "site_profile", &south, body).await;
+    let (st, j) = set(json!({ "school_type": "lower_secondary" })).await;
+    assert_eq!(
+        (st, &j["specialty_ids"]),
+        (StatusCode::OK, &J::Null),
+        "SPECIALTIES of another type: {j}"
+    );
+    let kept = teaches(&arts).await;
+    assert_eq!(kept, sorted(&[&north]), "KEPT by a school of another type");
+    let (st, j) = set(json!({ "specialty_ids": [arts] })).await;
+    assert_eq!((st, &j["specialty_ids"]), (StatusCode::OK, &J::Null), "{j}");
+}

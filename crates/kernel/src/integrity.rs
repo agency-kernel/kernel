@@ -170,6 +170,7 @@ impl Kernel {
         fields: &Record,
         create: &Residual,
     ) -> Result<(Record, Uuid), KernelError> {
+        let fields = &*crate::trim::trimmed(t, fields);
         // Fields the tenant keeps short are cut before anything is written (kernel `shorten`).
         let fields = &*self.shortened(s, ctx, t, None, fields).await?;
         // A code its number says is read, never typed otherwise (kernel `coded`).
@@ -268,6 +269,7 @@ impl Kernel {
                 )));
             }
         };
+        let fields = &*crate::trim::trimmed(t, fields);
         // As on a create: what the tenant keeps short is cut before anything is written (kernel `shorten`).
         let fields = &*self.shortened(s, ctx, t, Some(cur), fields).await?;
         let fields = &*self.with_codes(s, ctx, t, Some(cur), fields).await?;

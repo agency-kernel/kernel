@@ -89,6 +89,7 @@ pub mod testkit;
 mod theme;
 pub mod training;
 mod tree;
+mod trim;
 mod turns;
 pub mod ui_overlays;
 mod user_prefs;

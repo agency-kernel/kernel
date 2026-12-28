@@ -11,6 +11,7 @@ export type ClosedValues = {
   'reports.status': 'draft' | 'signed';
   'learners.status': 'active' | 'archived';
   'background_checks.status': 'to_check' | 'validated' | 'turned_down' | 'run_out';
+  'school_classes.status': 'active' | 'archived';
   'service_types.status': 'active' | 'archived';
   'classrooms.status': 'active' | 'archived';
   'engagements.status': 'active' | 'paused' | 'ended';
@@ -87,6 +88,10 @@ export const closedOptions: { [K in keyof ClosedValues]: ReadonlyArray<ClosedOpt
     { value: 'validated', label: 'state.background_check.validated' },
     { value: 'turned_down', label: 'state.background_check.turned_down' },
     { value: 'run_out', label: 'state.background_check.run_out' },
+  ],
+  'school_classes.status': [
+    { value: 'active', label: 'state.school_class.active' },
+    { value: 'archived', label: 'state.school_class.archived' },
   ],
   'service_types.status': [
     { value: 'active', label: 'state.service_type.active' },

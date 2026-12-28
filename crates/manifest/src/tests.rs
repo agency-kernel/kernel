@@ -2193,6 +2193,11 @@ fn audiences_by_slot_role_sets_and_repeated_keys() {
             "Role::\"coordinator\"",
         ),
         (
+            "packs/tutoring/access/policies.d/school_class.cedar",
+            "Role::\"manager\"",
+            "Role::\"coordinator\"",
+        ),
+        (
             "packs/tutoring/access/policies.d/special_need.cedar",
             "Role::\"manager\"",
             "Role::\"coordinator\"",
@@ -10386,6 +10391,15 @@ fn a_decimal_field_is_checked_at_load() {
         "title: scale applies to decimal fields only",
     );
     refuses(
+        "trim on a number",
+        &[(
+            ENG,
+            AT,
+            &add(&field.replace("rules: {", "rules: { trim: true,")),
+        )],
+        "hours: length, format and options apply to text fields only",
+    );
+    refuses(
         "a decimal command input",
         &[(
             ENG,
@@ -13070,6 +13084,9 @@ fn each_refusal_of_a_follow_stands_alone() {
         ("a shorter list", "does not take every value", &|b| {
             field(b, "billing_city").rules.options = vec!["a".into()];
             field(b, "city").rules.options = vec!["a".into(), "b".into()];
+        }),
+        ("spaces kept", "does not take every value", &|b| {
+            field(b, "billing_city").rules.trim = true
         }),
         ("a format", "does not take every value", &|b| {
             field(b, "billing_city").rules.format = Some("email".into())

@@ -946,6 +946,38 @@
       "contains"
     ]
   },
+  "school_class": {
+    "id": [
+      "in"
+    ],
+    "site_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "school_year_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "name": [
+      "eq",
+      "in",
+      "not_in",
+      "starts_with",
+      "contains"
+    ],
+    "level_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "status": [
+      "eq",
+      "in",
+      "not_in"
+    ]
+  },
   "service_type": {
     "id": [
       "in"
@@ -1446,6 +1478,11 @@
       "is_not_empty"
     ],
     "situation_ids": [
+      "contains_any",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "level_ids": [
       "contains_any",
       "is_empty",
       "is_not_empty"
@@ -1975,6 +2012,11 @@
       "eq",
       "in",
       "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "specialty_ids": [
+      "contains_any",
       "is_empty",
       "is_not_empty"
     ],
