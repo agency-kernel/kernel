@@ -8,7 +8,7 @@ export type Draft = Readonly<Record<string, unknown>>;
  * The draft (bo-config-drafts, crates/server/src/settings_drafts.rs): in the product build the server's, read with
  * `GET /v1/settings/draft` and saved whole with `PUT` on the settings version it was based on; published with
  * `POST /v1/settings/draft/publish` and restored with `POST /v1/settings/restore`. Only settings keys reach it: the
- * other editing pages (look, modules, messages) are not connected, so nothing else can be drafted there. The fixtures
+ * theme page drafts the setting `brand.palette`, like any other. The fixtures
  * build keeps the draft in the tab (sessionStorage), so the pages can be built and tested against the planned behaviour.
  */
 export const DRAFT_ENDPOINT = 'GET /v1/settings/draft';

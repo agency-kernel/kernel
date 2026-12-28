@@ -140,12 +140,8 @@ fieldset.list-control { border: 0; margin: 0; padding: 0; min-width: 0; }
 .btn.blocked { background: #a3201a; color: #fff; cursor: not-allowed; }
 .theme-body { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
 .theme-side { flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
-.swatches { padding: 6px 16px; }
-.swatch { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid #eef0f3; }
-.swatch:last-child { border-bottom: 0; }
-.swatch input[type='color'] { flex: none; width: 44px; height: 44px; padding: 0; border: 1px solid #d5dae2; border-radius: 10px; background: none; }
-.swatch > div { min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
-.swatch .key { overflow-wrap: anywhere; }
+.colours { display: flex; flex-direction: column; gap: var(--space-2); }
+.colours input[type='color'] { width: 44px; height: 44px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-md); background: none; }
 .checks ul { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .checks li { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 .checks .key { overflow-wrap: anywhere; min-width: 0; }

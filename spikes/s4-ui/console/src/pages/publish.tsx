@@ -4,13 +4,13 @@ import { DRAFT_ENDPOINT, type Draft } from '../draft';
 import { agencyHash } from '../routes';
 import { show } from '../value';
 import { FIXTURES, type Loaded } from '../source';
-import { failingSchemes, type ThemeConfig } from '../theme-model';
+import { brandOf, drawnPack, failingSchemes, PALETTE_KEY, type Palette, type ThemeConfig } from '../theme-model';
 import type { MessagesConfig } from './messages';
 import { changedTexts, draftedTexts, ownTexts, TEXTS_KEY, type OwnTexts } from './messages';
 import type { ModulesConfig } from './modules';
 import { inheritedValue, type Explain } from './settings';
 import { failed, refused, Resourced, SupportName } from './state';
-import { draftOverlay, schemeLabel, THEME_DRAFT } from './theme';
+import { draftOverlay, schemeLabel } from './theme';
 
 export type { Versions } from '../versions';
 import type { Versions } from '../versions';
@@ -44,11 +44,15 @@ function rows(draft: Draft, s: Sources, t: T, tenant: string): Row[] {
   const modules = ok(s.modules);
   const messages = ok(s.messages);
   return Object.entries(draft).map(([key, value]): Row => {
-    if (key.startsWith(THEME_DRAFT)) {
-      const ref = key.slice(THEME_DRAFT.length);
-      const pack = theme?.pack.set?.[ref];
-      const now = theme?.overlay.set?.[ref] ?? pack;
-      return { key, label: t('publish.row.theme'), detail: ref, now: inWords(t, now), after: value === null ? t('publish.pack_value', { value: inWords(t, pack) }) : inWords(t, value), link: agencyHash(tenant, 'theme') };
+    if (key === PALETTE_KEY) {
+      // the agency's colours read as its main and second colour, the shades they make under Details on the Theme page
+      const said = (p: Palette) => {
+        if (!theme) return inWords(t, p);
+        const b = brandOf(theme.pack, p);
+        return t('publish.theme_colours', { color: b.color ?? '—', second: b.second ?? '—' });
+      };
+      const pack = said({});
+      return { key, label: t('publish.row.theme'), detail: key, now: theme ? said(theme.overlay) : inWords(t, undefined), after: value === null ? t('publish.pack_value', { value: pack }) : said(value as Palette), link: agencyHash(tenant, 'theme') };
     }
     const setting = explain?.items.find((x) => x.key === TEXTS_KEY);
     if (key === TEXTS_KEY && (setting || messages)) {
@@ -87,7 +91,7 @@ function rows(draft: Draft, s: Sources, t: T, tenant: string): Row[] {
 type Check = { id: string; ok: boolean; text: string };
 
 /** Which check a draft key needs: a theme token, a message wording, a module list, or a setting. */
-const isSetting = (k: string) => !k.startsWith(THEME_DRAFT) && k !== TEXTS_KEY && !(LIST_KEYS as readonly string[]).includes(k);
+const isSetting = (k: string) => k !== PALETTE_KEY && k !== TEXTS_KEY && !(LIST_KEYS as readonly string[]).includes(k);
 
 /**
  * The checks publish runs, computed here the same way (the server runs them again and has the last word). A check
@@ -105,7 +109,7 @@ function checks(draft: Draft, s: Sources, t: T): Check[] {
   };
   if (!explain) unchecked('range', t('publish.check.range'), isSetting);
   if (!messages) unchecked('variables', t('publish.check.variables'), (k) => k === TEXTS_KEY);
-  if (!theme) unchecked('contrast', t('publish.check.contrast'), (k) => k.startsWith(THEME_DRAFT));
+  if (!theme) unchecked('contrast', t('publish.check.contrast'), (k) => k === PALETTE_KEY);
   if (explain) {
     const bad = Object.entries(draft).filter(([k, v]) => {
       const e = explain.items.find((x) => x.key === k);
@@ -125,7 +129,7 @@ function checks(draft: Draft, s: Sources, t: T): Check[] {
   }
   if (theme) {
     const overlay = draftOverlay(theme.overlay, draft);
-    const failing = failingSchemes(theme.pack, overlay);
+    const failing = failingSchemes(drawnPack(theme.pack), overlay);
     out.push({ id: 'contrast', ok: failing.length === 0, text: failing.length ? t('publish.check.contrast_bad', { schemes: failing.map((x) => schemeLabel(t, x)).join(', ') }) : t('publish.check.contrast') });
   }
   return out;
