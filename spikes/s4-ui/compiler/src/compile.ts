@@ -2,8 +2,8 @@
 // Spike in TypeScript; production compiles in the Rust kernel with the same rules.
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
-import type { ClientManifest, DocAction, DocCall, DocNavItem, DocNode, ReasonCode, ScreenDoc, SizeClass, UpdateRequiredDoc } from '@s4/schema';
-import { Action, BLOCK_PROPS, DENY, Navigation, Page, pluginBlockSchema, REF_FREE_KEYS, REF_KINDS, SCOPE_ROOTS, type RefKind, HOME_ROUTE, walkValue, type WalkHooks } from '@s4/schema';
+import type { FormReader, ClientManifest, DocAction, DocCall, DocNavItem, DocNode, ReasonCode, ScreenDoc, SizeClass, UpdateRequiredDoc } from '@s4/schema';
+import { Action, platformOf, variantFor, BLOCK_PROPS, DENY, Navigation, Page, pluginBlockSchema, REF_FREE_KEYS, REF_KINDS, SCOPE_ROOTS, type RefKind, HOME_ROUTE, walkValue, type WalkHooks } from '@s4/schema';
 import { z } from 'zod';
 import { cascade, celBool, celRoots, COMPILE_TIME_ROOTS, decide, interpolate, overlayStrings, principalFor, type Principal } from '@s4/runtime';
 import { expandPage } from './overlay.ts';
@@ -158,6 +158,17 @@ export class Compiler {
   celCtx() {
     const c = this.sel.client;
     return { principal: this.principal, client: { id: c.id, platform: c.platform, form: this.sel.size === 'compact' ? 'phone' : this.sel.size === 'medium' || this.sel.size === 'expanded' ? 'tablet' : 'desktop' } };
+  }
+  /** Whom a form's variants are chosen for: the roles are the principal's, never a claim of the client. */
+  private reader(): FormReader {
+    return { roles: this.sel.roles, platform: platformOf(this.sel.client.platform) };
+  }
+  /** A form's props as this reader gets them, `null` when nothing of it is theirs; any other block's as they are. Props
+   *  that do not match their schema are left alone: they are refused below. */
+  private variant(block: string, props: any): any {
+    if (!block.startsWith('form@') || !blockSchema(this.b, block)?.safeParse(props).success) return props;
+    const mine = variantFor(props, this.opts.stripPresentationRules ? null : this.reader());
+    return mine.layout.length ? mine : null;
   }
   /** Presentation rule: compile-time when it only reads principal/client; otherwise left for the client. */
   showIf(expr: string | undefined): boolean | 'client' {
@@ -558,7 +569,9 @@ export class Compiler {
     let block: string = n.block;
     // A block of a module that is off goes, with its fallback: the module is not there for this tenant.
     if (this.blockOff(block)) return this.prune(n.id, 'module_off');
-    let props: any = structuredClone(n.props ?? {});
+    // The form's variant for this reader (`applies_when`, a presentation rule), before a downgrade merges its groups.
+    let props: any = this.variant(block, structuredClone(n.props ?? {}));
+    if (!props) return this.prune(n.id, 'presentation');
     let fallback_of: string | undefined;
     let notice = false;
     const caps = this.sel.client.blocks;
@@ -582,7 +595,8 @@ export class Compiler {
         fb({ node: n.id, from: block, to: n.fallback.block, reason: { code: 'ui.block.fallback', params: { block, fallback: n.fallback.block } } });
         fallback_of = block;
         block = n.fallback.block;
-        props = structuredClone(n.fallback.props ?? {});
+        props = this.variant(block, structuredClone(n.fallback.props ?? {}));
+        if (!props) return this.prune(n.id, 'presentation');
       } else {
         const missing = required.find((r) => !caps.includes(r))!;
         fb({ node: n.id, from: block, to: 'notice@1', reason: { code: 'ui.block.unsupported', params: { block: missing } } });
