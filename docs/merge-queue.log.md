@@ -1208,3 +1208,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-28 18:11 | `approved/kmod/match-status-mutations/bdab10fbf440` | 1 | landed | in a batch of 3; main is now 4edc627b2c2a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52348469739 |
 | 2026-12-28 18:11 | `approved/kvid/assistant-popups/3321d3e3cb4d` | 1 | landed | in a batch of 3; main is now 4edc627b2c2a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52348469739 |
 | 2026-12-28 18:11 | `approved/boui/console-e2e-operators/7c7fb6a34a3f` | 1 | landed | in a batch of 3; main is now 4edc627b2c2a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52348469739 |
+| 2026-12-28 18:12 | `approved/kmsg/low-rating/e633e3813474` | 1 | conflict | kmsg/low-rating does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52348469739 |
