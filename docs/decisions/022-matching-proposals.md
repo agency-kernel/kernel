@@ -108,8 +108,9 @@ the Cedar filter), measured in slice work.
     items of `subject_ids`) with the person, as the same principal and under the same cap, and `params` passes text
     settings into the rules. The tutoring rule `matching.rule.subject` (off by default: until an agency's subjects
     carry their kinds a pupil with none would get nobody): all of the beneficiary's subjects' kinds together are among
-    the provider's (both needs both); a subject with no kind on either side needs the same subject or a parent of one
-    in the other; a beneficiary with no subject fits nobody; a provider with none follows
+    the provider's (both needs both); when a subject of either side has no kind, kinds are not compared and one shared
+    subject (the same, or one the parent of the other) is enough for the pair; a beneficiary with no subject fits
+    nobody; a provider with none follows
     `matching.provider_without_subject` (compatible or excluded). A subject's kinds are its ref item's `kinds`.
 - Not built: the WASM scoring hook (packs score natively), availability exceptions as a negative constraint (needs
   an `exists` term over a relation).
