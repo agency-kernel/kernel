@@ -4,6 +4,7 @@ import { At, Args, BlockRef, Cel, essential, IconName, Label, map, NodeId, PageI
 import { QueryRef, SourceRef } from './refs.ts';
 import { Action, RouteAction } from './actions.ts';
 import { FILTER_OPS } from './blocks/filter-bar.ts';
+import { Personal } from './personal.ts';
 
 /** A records filter in its wire form (docs/filters.md): a term, or an AND / OR of filters. The validator holds each
  * term to the target list's filter contract; the server checks it again. */
@@ -59,7 +60,7 @@ export type ConfigNode =
 export const Node: z.ZodType<ConfigNode> = z.lazy(() =>
   z.discriminatedUnion('type', [
     z.object({ type: z.literal('stack'), ...NodeCommon, gap: z.number().int().min(0).max(8).optional(), children: z.array(Node) }).strict(),
-    z.object({ type: z.literal('grid'), ...NodeCommon, gap: z.number().int().min(0).max(8).optional(), children: z.array(Node) }).strict(),
+    z.object({ type: z.literal('grid'), ...NodeCommon, gap: z.number().int().min(0).max(8).optional(), personal: Personal.optional(), children: z.array(Node) }).strict(),
     z
       .object({
         type: z.literal('split'),

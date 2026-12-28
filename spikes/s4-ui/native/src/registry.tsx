@@ -32,6 +32,7 @@ import { drawerFrame, SHEET } from './drawer-sheet.ts';
 import { initialView } from '../../web/src/calendar-views.ts';
 import { RECORDS_BLOCKS, RECORDS_ONLY_BLOCKS } from './blocks/index.ts';
 import { NativeMedia } from '../../web/src/blocks/media/native.tsx';
+import { NativePersonalGrid } from './dashboard.tsx';
 
 export { Icon, ThemeCtx, type Theme };
 const px = (v: string | undefined, d: number) => (v ? parseFloat(v) : d);
@@ -157,7 +158,10 @@ export function Card({ children, style }: { children: ReactNode; style?: ViewSty
 const Stack = ({ node, ctx }: NodeProps) => <View style={{ gap: LAYOUT.gap, minWidth: 0 }}>{node.children.map((c: DocNode) => ctx.render(c))}</View>;
 
 /** 12-column grid = flex-wrap row with computed widths; same cell widths as the CSS grid. */
-function Grid({ node, ctx }: NodeProps) {
+// k-dashboard-personal: a grid that declares `personal` shows the person's own layout (native/src/dashboard.tsx)
+const Grid = ({ node, ctx }: NodeProps) => (node.personal ? <NativePersonalGrid node={node} ctx={ctx} /> : <PlainGrid node={node} ctx={ctx} />);
+
+function PlainGrid({ node, ctx }: NodeProps) {
   const [w, setW] = useState(0);
   const g = LAYOUT.gap;
   const cellW = (span: number) => (w ? ((w - 11 * g) / 12) * span + (span - 1) * g : `${(span / 12) * 100}%`);

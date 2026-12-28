@@ -15,6 +15,7 @@ pub mod content;
 pub mod crm;
 pub mod erase;
 pub mod expr;
+mod facts;
 pub mod fanout;
 pub mod follows;
 pub mod form_rules;

@@ -10,7 +10,7 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/timeframe.test.ts
     fails_with: "PERIOD: NO TREND WHEN BEFORE IS 0"
-  # A comparing tile counted once: its second read escapes the page's query budget.
+  # A folded comparing tile counted once: its second read escapes the budget of what opens later.
   - id: kgap-ui-period-two-reads
     rule: kgap-ui-period-2
     file: spikes/s4-ui/compiler/src/validate.ts
@@ -18,7 +18,7 @@ mutations:
     replace: "      const before = false;"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/timeframe.test.ts
-    fails_with: "PERIOD: A COMPARING TILE IS TWO READS"
+    fails_with: "PERIOD: A FOLDED COMPARING TILE IS TWO READS"
   # A target's own date field ignored: a sessions tile narrowed on the learners' field.
   - id: kgap-ui-period-own-field
     rule: kgap-ui-period-1

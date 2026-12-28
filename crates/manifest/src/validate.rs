@@ -667,7 +667,12 @@ fn command_rules(
         crate::cel::check_bool(&g.require, &env).map_err(|e| err(f, format!("{what}: {e}")))?;
         conflict_code(m, f, &what, &g.refused)?;
     }
-    let env = crate::cel::command_env(m, b, c);
+    let mut env = crate::cel::command_env(m, b, c);
+    if !c.settings.is_empty() {
+        let read =
+            tenant_settings(m, &c.settings).map_err(|e| err(f, format!("command {name}: {e}")))?;
+        env.insert("settings".into(), read);
+    }
     let lifecycle = b.lifecycle.as_ref().map(|l| l.field.as_str());
     for (field, expr) in &c.set {
         let what = format!("command {name}: set {field}");
@@ -1751,6 +1756,11 @@ fn blueprint(
         if r.read == RelationRead::Visible {
             crate::visible::check(b, name).map_err(|e| err(f, e))?;
         }
+        if r.read == RelationRead::Facts {
+            crate::facts::check(b, target, name, r).map_err(|e| err(f, e))?;
+        } else if !r.shows.is_empty() {
+            return Err(err(f, format!("relation {name}: shows is for read: facts")));
+        }
         if !r.many && !unique {
             return Err(err(
                 f,
@@ -2141,6 +2151,7 @@ fn blueprint(
         );
         crate::cel::check_bool(&r.require, &env).map_err(|e| err(f, format!("{what}: {e}")))?;
         rule_when(b, r, &env).map_err(|e| err(f, format!("{what}: when: {e}")))?;
+        rule_also_on(m, b, r).map_err(|e| err(f, format!("{what}: also_on {e}")))?;
         crate::sources::check_rule(b, r).map_err(|e| err(f, format!("{what}: {e}")))?;
         // An invariant (no `on_set`) is checked again when a related record changes, found by the relation's `to`;
         // a relation through a list (G78) has no such key: only a rule checked on its own writes reads one.
@@ -3183,6 +3194,55 @@ fn shown<'m>(
         }
     }
     Ok(x)
+}
+
+/// A rule asked again when a related record changes (`also_on`): of that one record by its id, which the rule reads, and
+/// with nothing in it that only the row's own write has (`when`, `before`) or that is read as the writer (`visible`).
+pub(crate) fn rule_also_on(m: &Manifest, b: &Blueprint, r: &RuleDecl) -> Result<(), String> {
+    if r.also_on.is_empty() {
+        return Ok(());
+    }
+    if r.on_set.is_empty() || r.when.is_some() || crate::cel::idents(&r.require).contains("before")
+    {
+        return Err("goes with on_set, without when or before".into());
+    }
+    let read = crate::cel::selected(&r.require, "related");
+    if let Some(v) = read.iter().find(|x| {
+        b.relations
+            .get(*x)
+            .is_some_and(|d| d.read == RelationRead::Visible)
+    }) {
+        return Err(format!("the rule reads {v} as the writer sees it"));
+    }
+    for (rel, a) in &r.also_on {
+        let target = b
+            .relations
+            .get(rel)
+            .filter(|d| {
+                d.to == "id"
+                    && !d.many
+                    && d.where_eq.is_empty()
+                    && d.also.is_empty()
+                    && read.contains(rel)
+            })
+            .and_then(|d| m.blueprint(&d.entity))
+            .ok_or_else(|| {
+                format!("{rel}: a relation to one record by its id, read by the rule")
+            })?;
+        if a.fields.is_empty() || a.fields.iter().any(|x| target.field(x).is_none()) {
+            return Err(format!("{rel}: names fields of {}", target.entity));
+        }
+        let text = |c: &String, lit: &String| {
+            b.field(c).is_some_and(|x| {
+                x.ty == FieldType::Text
+                    && (x.rules.options.is_empty() || x.rules.options.contains(lit))
+            })
+        };
+        if !a.where_eq.iter().all(|(c, lit)| text(c, lit)) {
+            return Err(format!("{rel}: where is on text fields of {}", b.entity));
+        }
+    }
+    Ok(())
 }
 
 /// A rule's `when`: it reads the row's own visible fields, so that who is refused `field.hidden` tells nothing, and the
@@ -5246,8 +5306,24 @@ fn rule_settings(m: &Manifest, b: &Blueprint, r: &RuleDecl) -> Result<crate::cel
     if !r.settings.is_empty() && r.on_set.is_empty() {
         return Err("reads settings, so it needs on_set".into());
     }
-    let mut out = BTreeMap::new();
     for (name, key) in &r.settings {
+        if b.rules
+            .iter()
+            .any(|o| o.settings.get(name).is_some_and(|k| k != key))
+        {
+            return Err(format!("settings.{name}: names two keys in this blueprint"));
+        }
+    }
+    tenant_settings(m, &r.settings)
+}
+
+/// What `settings.<name>` holds for `names`: declared keys a tenant may set, of a type an expression reads.
+fn tenant_settings(
+    m: &Manifest,
+    names: &BTreeMap<String, String>,
+) -> Result<crate::cel::Ty, String> {
+    let mut out = BTreeMap::new();
+    for (name, key) in names {
         let ty = m
             .key(key)
             .filter(|d| d.scopes.contains(&crate::Scope::Tenant))
@@ -5255,12 +5331,6 @@ fn rule_settings(m: &Manifest, b: &Blueprint, r: &RuleDecl) -> Result<crate::cel
             .ok_or(format!(
                 "settings.{name}: {key} is no int, bool, text or text_list key of a tenant"
             ))?;
-        if b.rules
-            .iter()
-            .any(|o| o.settings.get(name).is_some_and(|k| k != key))
-        {
-            return Err(format!("settings.{name}: names two keys in this blueprint"));
-        }
         out.insert(name.clone(), ty);
     }
     Ok(crate::cel::Ty::Object("settings".into(), out))

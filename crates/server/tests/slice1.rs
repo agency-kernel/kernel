@@ -830,6 +830,18 @@ async fn same_tenant_scope_probes() {
             "background checks are not in this world: covered by background_check.rs a_document_nobody_decided_on_goes_after_a_week (the tutor and staff cannot run it)",
         ),
         (
+            "/v1/commands/background_checks/{id}/send_next",
+            "background checks are not in this world: covered by background_check.rs a_validation_holds_for_a_year_and_is_renewed (staff, another tutor and a guardian cannot)",
+        ),
+        (
+            "/v1/commands/background_checks/{id}/lapse",
+            "background checks are not in this world: covered by background_check.rs a_validation_holds_for_a_year_and_is_renewed (staff cannot run it)",
+        ),
+        (
+            "/v1/commands/background_checks/{id}/lapse_waiting",
+            "background checks are not in this world: covered by background_check.rs a_validation_holds_for_a_year_and_is_renewed (staff cannot run it)",
+        ),
+        (
             "/v1/commands/volunteer_assessments/{id}/fill_in",
             "assessments of volunteers are not in this world: covered by volunteer_assessments.rs the_person_fills_it_in_and_a_coordinator_where_allowed (404 for everyone else)",
         ),

@@ -4,7 +4,8 @@
 export { useAppLanguages } from './use-languages.ts';
 export { useReports } from './use-reports.ts';
 import { setReportSink } from './diagnostics.ts';
-import { forgetOffline } from './offline.ts';
+import { forgetOffline, type Flushed } from './offline.ts';
+import { flushedText, mergeFlushed, outboxApi, sentToastKept } from './offline-host.ts';
 import { fetchRetrying } from './retry.ts';
 import { forgetRemembered, listMemory, principalOf, tabStore, type ListMemory } from './remember.ts';
 import { createContext, createElement, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
@@ -239,6 +240,9 @@ export function useScreenHost(opts: {
   const [toast, setToast] = useState<string | null>(null);
   // one per command result: the same text twice is still two results (the shell's toast stack keys on this)
   const [toastId, setToastId] = useState(0);
+  // k-offline-queue: what a send of kept writes did outlives the next page (a form sent goes to its next page, and
+  // this toast is all the person gets of it)
+  const sentToast = useRef(0);
   const [tick, setTick] = useState(0);
   const [pageState, setPageState] = useState<{ page: string; vals: Record<string, string> }>({ page: '', vals: {} });
   // G37: the shell's Retry fetches the tenant data, document and theme again in place (no page reload: native has none)
@@ -254,7 +258,17 @@ export function useScreenHost(opts: {
     let live = true;
     const asked = loc.page;
     readJson(docUrl)
-      .then((d) => live && (setDoc(d), setDocPage(asked), setToast(null)), (e) => live && setError(String(e)));
+      .then(
+        (d) => {
+          if (!live) return;
+          setDoc(d);
+          setDocPage(asked);
+          // only a page opened while that toast still shows keeps it (not one opened much later)
+          if (!sentToastKept(sentToast.current, Date.now())) setToast(null);
+          sentToast.current = 0;
+        },
+        (e) => live && setError(String(e)),
+      );
     return () => {
       live = false;
     };
@@ -304,6 +318,23 @@ export function useScreenHost(opts: {
           : createMockApi(tenantData, sel.roles),
     [tenantData, sel.roles.join('+'), sel.token, sel.locale, registry.platform],
   );
+  // k-offline-queue: a write of a form the agency lets wait is kept on the phone without network and sent when it is
+  // back (or at the next start); what such a send did is told once, a dropped write with its reason.
+  const [flushed, setFlushed] = useState<Flushed | null>(null);
+  const outbox = useMemo(
+    () =>
+      api && api.kind === 'records'
+        ? outboxApi(api as RecordsApi, sel.tenant, principalOf(sel.token, sel.roles), {
+            idb: globalThis.indexedDB,
+            target: typeof window === 'undefined' ? undefined : window,
+            networked: () => typeof navigator === 'undefined' || navigator.onLine !== false,
+            onFlushed: (f) => setFlushed((was) => mergeFlushed(was, f)),
+          })
+        : null,
+    [api],
+  );
+  useEffect(() => () => outbox?.dispose(), [outbox]);
+  const writer: DataApi | null = outbox?.api ?? api;
   // k-overlay-in-apps: the agency's published screen changes over the compiled page
   const doc = useLiveDoc(joined, api);
   const [pageData, setPageData] = useState<{ key: string; data: Record<string, QueryResult> } | null>(null);
@@ -340,7 +371,7 @@ export function useScreenHost(opts: {
     const state = { ...(pageState.page === shown.page ? pageState.vals : {}), ...timeframeState(doc.root, shown.args) };
     const ctx: RenderCtx = {
       doc: withTimes(doc, times),
-      api,
+      api: writer ?? api,
       tick,
       state,
       setState: (key, value) =>
@@ -377,14 +408,31 @@ export function useScreenHost(opts: {
             const os = (action as any).on_success;
             if (res.ok && os && typeof os === 'object') navigate(os.route, evalArgs(os.args, sc));
           };
-          const res = api.command(action.command, { ...evalArgs(action.args, sc), ...((extra as any)?.input ?? {}) });
+          const res = (writer ?? api).command(action.command, { ...evalArgs(action.args, sc), ...((extra as any)?.input ?? {}) });
           if (res instanceof Promise) res.then(done);
           else done(res);
         }
       },
     };
     return ctx;
-  }, [api, doc, times, theme, shown, sizeClass, registry, tick, pageData, pageState, location]);
+  }, [api, writer, doc, times, theme, shown, sizeClass, registry, tick, pageData, pageState, location]);
+  useEffect(() => {
+    if (!flushed || !doc || doc.kind !== 'screen') return;
+    const s = (key: string) => doc.strings[key] ?? key;
+    setFlushed(null);
+    // each dropped write says what it was (the command's label), so the person knows what to enter again
+    const labelOf = async (command: string) => {
+      const [entity, name] = command.split('.');
+      const m = await (api as RecordsApi).meta(entity).catch(() => null);
+      return m?.commands?.[name]?.label ?? m?.label ?? command;
+    };
+    void flushedText(flushed, s, labelOf, interpolate).then((t) => {
+      sentToast.current = Date.now();
+      setToast(t);
+      setToastId((n) => n + 1);
+      setTick((n) => n + 1);
+    });
+  }, [flushed, doc, api]);
 
   // Page data through the records API: fetched, then the context is rebuilt.
   useEffect(() => {

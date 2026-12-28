@@ -1,7 +1,8 @@
 //! f-ai-assistant part 1: `POST /v1/occurrences/{id}/assistant`. A tutor of the session (`video.assistant.ways`) asks
 //! the AI about it once the agency lists `session_assistant` in `ai.features` and the simulator is connected; the
 //! pupil, the parent, another tutor and a stranger get not found; what reaches the provider is the platform text, the
-//! session's closed choices and times (`video.assistant.context`) and the conversation, never a title or a person.
+//! session's closed choices the agency allows (`video.assistant.context`, `video.assistant.allowed`) and times, and the
+//! conversation, never a title or a person.
 //! A file of its own: the video provider is set once per process.
 #![cfg(feature = "testkit")]
 
@@ -142,9 +143,10 @@ impl W {
         RequestCtx::user(self.tenant, ActorId(self.admin_id))
     }
 
-    async fn set(&self, values: J) {
+    /// Writes the agency's settings as `values`, over the version `version` (0 for the first write).
+    async fn set(&self, version: i64, values: J) {
         let change = SettingsChange {
-            version: 0,
+            version,
             values: values
                 .as_object()
                 .unwrap()
@@ -310,8 +312,9 @@ async fn a_tutor_of_the_session_asks_the_assistant_and_nobody_else_may() {
     );
     // On, with the session's title and pupil listed for the context too: they are left out (below).
     // The agency's clock is Paris's: the session's time reaches the AI in it (owner, 27 Dec).
-    w.set(json!({ "ai.features": ["session_assistant"], "tenant.time_zone": "Europe/Paris",
-                  "video.assistant.context": ["title", "kind", "beneficiary_id", "starts_at", "data"] }))
+    w.set(0, json!({ "ai.features": ["session_assistant"], "tenant.time_zone": "Europe/Paris",
+                  "video.assistant.context": ["title", "kind", "beneficiary_id", "starts_at", "data"],
+                  "video.assistant.allowed": ["kind.tutorial"] }))
         .await;
     let (st, j) = ask(tutor, question("Key points?")).await;
     assert_eq!(st, StatusCode::OK, "THE SESSION'S TUTOR MAY NOT ASK: {j}");
@@ -387,6 +390,27 @@ async fn a_tutor_of_the_session_asks_the_assistant_and_nobody_else_may() {
         );
     }
     assert!(sent.ends_with("The session:\ntime_zone: Europe/Paris\nkind: tutorial\nstarts_at: 2027-02-01T17:00:00+01:00\n[AiMessage { speaker: Person, text: \"Key points?\" }]"), "THE SESSION'S FACTS ARE NOT TOLD IN THE AGENCY'S ZONE: {sent}");
+
+    // A choice the agency did not allow is not told, though its field is listed (owner, 28 Dec: a closed choice can
+    // still say something about a pupil).
+    w.set(1, json!({ "ai.features": ["session_assistant"], "tenant.time_zone": "Europe/Paris",
+                  "video.assistant.context": ["title", "kind", "beneficiary_id", "starts_at", "data"],
+                  "video.assistant.allowed": ["kind.meeting"] }))
+        .await;
+    let b: server::help_chat::Body = serde_json::from_value(question("Key points?")).unwrap();
+    let q = server::session_assistant::question(
+        &w.s,
+        &RequestCtx::user(w.tenant, ActorId(tutor)),
+        RecordId(o),
+        Ok(b),
+    )
+    .await
+    .unwrap_or_else(|e| panic!("{:?}", e.0));
+    let sent = format!("{}\n{:?}", q.instructions, q.messages);
+    assert!(
+        !sent.contains("kind:") && sent.contains("starts_at: 2027-02-01T17:00:00+01:00"),
+        "A CHOICE THE AGENCY DID NOT ALLOW REACHES THE PROVIDER: {sent}"
+    );
 
     // A cancelled session: the answer an unknown session gets, for its tutor too.
     w.ok(

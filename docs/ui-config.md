@@ -434,13 +434,36 @@ choice is in the address under the block's id, so a link, back and reload keep i
 reader picks one (default: this month, last 3 months, this year, all time). A tile with `compare: previous` also
 counts the same calendar span one period back (`back: 1`, docs/filters.md) and shows the change as an arrow and a
 percentage: none when the period before counted nothing, for a counted span (`last_days`) or for all time. Such a
-tile is two reads of the page's query budget, and it must be the target of a period (`ui.tile.compare_without_period`). A node is the target of one period at most
+tile is two reads of the page's budget of figures, and it must be the target of a period (`ui.tile.compare_without_period`). A node is the target of one period at most
 (`ui.timeframe.two_periods`).
 
 ```yaml
     - { type: block, id: period, block: timeframe@1,
         props: { targets: [t_new, t_sessions, by_status], field: created_at, fields: { t_sessions: starts_at } } }
     - { type: block, id: t_new, block: tile@1, props: { query: q.kpi.new_learners, value: count, compare: previous } }
+```
+
+Figures on tiles (G-PCW-11): a query of `kind: metric` reads one of the pack's declared measures (ADR 025,
+`metrics.yaml`): an average, a sum, a share. Its fields are `value`, `part` and `whole` for a share or a ratio, and
+`<field>__<value>` for one category of a field the measure may be cut by (`args: { by: ... }`). The server computes it
+over the records its reader may see; a share of nothing is a dash, never 0, and a category without records is 0 where
+records are counted or summed. A tile names its own `format` (`percent`, `hours`), and must for a share or a ratio;
+without one, two decimals at most. `caption_values` lists the figures the caption quotes, in every language; they are
+written in the tile's format, `part` and `whole` as numbers. Only tiles read a measure. The query's `by` is the only
+cut: a tile's own `args` narrow the records.
+One query may feed several tiles: declare it in the page's `data` and give each tile its `source` (such a tile is not
+the target of a period). Tiles that read their own count or figure have a budget of their own, 12 a page
+(`ui.limit.figures`), so they take nothing from the six queries of the lists.
+
+```yaml
+queries:
+  q.kpi.held:  { entity: occurrence, kind: metric, metric: sessions_held_share, fields: [value, part, whole] }
+  q.kpi.count: { entity: learner, kind: count, fields: [count, status__active], args: { by: status } }
+# page: the captions are texts such as "{part} of {whole} sessions" and "{status__active} active"
+    - { type: block, id: held, block: tile@1, props: { query: q.kpi.held, label: { t: kpi.held }, value: value,
+        format: percent, caption: { t: kpi.held_of }, caption_values: [part, whole] } }
+    - { type: block, id: all, block: tile@1, props: { query: q.kpi.count, label: { t: kpi.learners }, value: count,
+        caption: { t: kpi.active_n }, caption_values: [status__active] } }
 ```
 
 ### 2.8 Role / device variants (selection, not security)
@@ -696,7 +719,8 @@ three-pane drag-and-drop planner, spacious 18 px type vs compact dense tables, l
   text); density cannot go under target sizes (24 px pointer, 44 px touch); contrast of brand overrides checked against
   surfaces in all schemes; focus/reading order = tree order (no CSS reordering beyond `order` within one row; `order`
   changes emit a warning and a screen-reader order check).
-- **Limits (Shopify-style hard caps):** ≤ 8 levels deep, ≤ 40 blocks per page, ≤ 6 page queries, ≤ 12 tabs,
+- **Limits (Shopify-style hard caps):** ≤ 8 levels deep, ≤ 40 blocks per page, ≤ 6 page queries and, beside them, ≤ 12 figures
+  read by tiles, ≤ 12 tabs,
   ≤ 7 bottom-tab items (5 visible), ≤ 200 rows per page fetch, screen document ≤ 32 KB gzipped.
 - **Dependency graph:** the config graph (ADR 011, foundations) records UI → query → field edges, so removing a field
   shows every page that uses it and blocks the publish until fixed.
@@ -760,7 +784,7 @@ three-pane drag-and-drop planner, spacious 18 px type vs compact dense tables, l
 ### 4.7 Performance and offline
 
 - **Budgets:** screen document ≤ 32 KB gz and ≤ 40 blocks; first meaningful paint on a mid-range phone ≤ 1.5 s on a
-  warm cache, ≤ 3 s cold on 4G; ≤ 6 parallel queries per page; JS for a block loaded lazily on web (code-split per
+  warm cache, ≤ 3 s cold on 4G; ≤ 6 parallel queries per page, plus ≤ 12 tile figures; JS for a block loaded lazily on web (code-split per
   block family); lists virtualised beyond 50 rows.
 - **Caching:** the resolved screen document is keyed by `(bundle hash, role-set hash + scope hash, size-class family,
   capability hash, locale)` and served with a strong ETag; it changes only on publish or membership change, so clients

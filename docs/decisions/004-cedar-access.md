@@ -428,6 +428,16 @@ read a record about that person (`access.readers` of a blueprint, one tenant set
   staff hold `edit` for their decisions, so the entry has no plain update and its one command is `subject_only`; every
   decision refuses the person themselves, whatever other role they hold. The record keeps the result (which document,
   its date, who decided and when), never a number, a copy or free text.
+- A record rule may judge a person by a record about them the writer cannot see (`read: facts`, 26 Dec,
+  k-background-check: is this tutor's check in force?). The writer names the person, so the answer is kept small, all
+  checked at load: one record by a unique field, only the bool, date or time fields listed in `shows` and none
+  internal, each named (`related.<name>.<field>`, nothing that could reach another), read by record rules with
+  `on_set` only. Such a rule may be asked again when a related record changes (`also_on`: a session that moves asks
+  for each person who delivers it), with the kernel's rights, as an invariant is. Whoever may plan a session with a
+  tutor can so learn that their check does not hold, never why, nor which document; where the check must hold to the
+  session's start (`to_the_day`), trying dates also tells when it ends. A record with its own listed readers
+  (`access.readers`) is never read so. Under the writer's own view, staff of a second site could plan nothing with
+  that tutor.
 
 - An access attribute may read a label that copies another record's text (`read_model.labels` with a `field`), a column
   of its own kept in step in the same transaction (24 Dec 2026, k-report-v2): a report's sections and scores follow the

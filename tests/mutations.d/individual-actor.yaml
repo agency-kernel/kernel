@@ -85,8 +85,8 @@ mutations:
   - id: relation-visible-on-set
     rule: ia-3
     file: crates/manifest/src/visible.rs
-    search: "            if r.on_set.is_empty() {"
-    replace: "            if r.on_set.is_empty() && false {"
+    search: "        if reads && r.on_set.is_empty() {"
+    replace: "        if reads && r.on_set.is_empty() && false {"
     run: cargo test -p manifest --lib tests::a_visible_relation_is_only_asked_whether_a_seen_row_matches
     fails_with: "a rule without on_set"
 
@@ -103,8 +103,8 @@ mutations:
   - id: relation-visible-rules-only
     rule: ia-3
     file: crates/manifest/src/visible.rs
-    search: "        if names(&e, rel).map_err(|e| at(format!(\"{where_}: {e}\")))? {"
-    replace: "        if names(&e, rel).map_err(|e| at(format!(\"{where_}: {e}\")))? && false {"
+    search: "        if names(&e, rel).map_err(|e| format!(\"{where_}: {e}\"))? {"
+    replace: "        if names(&e, rel).map_err(|e| format!(\"{where_}: {e}\"))? && false {"
     run: cargo test -p manifest --lib tests::a_visible_relation_is_only_asked_whether_a_seen_row_matches
     fails_with: "a timer|a guard reading a visible relation"
 

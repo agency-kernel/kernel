@@ -18,6 +18,10 @@ export const TileProps = z
     icon: IconName.optional(),
     tone: ToneName.optional(),
     caption: Label.optional(),
+    /** G-PCW-11: figures the caption quotes, each a field of the tile's query: `{status__active} active` takes the
+     *  one it names, written as the tile's value is (`format`); a share's two counts, `part` and `whole`, are plain
+     *  numbers. The caption shows once they are read. */
+    caption_values: z.array(z.string()).min(1).max(6).optional(),
     /** A short explanation of the value (G20): a tooltip on hover and keyboard focus, and the tile's accessible
      * description (`aria-describedby`), not only a `title`. */
     hint: Label.optional(),

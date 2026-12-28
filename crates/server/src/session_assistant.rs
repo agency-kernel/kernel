@@ -1,9 +1,9 @@
 //! `POST /v1/occurrences/{id}/assistant` (f-ai-assistant, part 1): a tutor asks the AI about one session, to prepare
 //! or run it (adapted exercises, key points, points to revisit, teaching tips). Who may ask, and which of the session's
 //! facts the assistant is told, is the scheduling module's (`mod_occurrences::assistant`): a person in the call holding
-//! a way `video.assistant.ways` lists; a closed choice or a time of the fields `video.assistant.context` lists, never a
-//! title, a person, a note, a reference or a field the blueprint marks internal. Anyone else gets the answer an
-//! unknown session gets.
+//! a way `video.assistant.ways` lists; of the fields `video.assistant.context` lists, a closed choice whose value
+//! `video.assistant.allowed` names, or a time; never a title, a person, a note, a reference or a field the blueprint
+//! marks internal. Anyone else gets the answer an unknown session gets.
 //!
 //! The conversation is the page's, as the help chat's: the body carries it, nothing here keeps it, and the gate stores
 //! no word of it. No model call: the gate holds the simulator only. Off until the agency lists `session_assistant` in

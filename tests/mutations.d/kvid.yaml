@@ -798,8 +798,8 @@ mutations:
   - id: kai-assistant-no-reference-told
     rule: kai-3
     file: crates/mod-occurrences/src/assistant.rs
-    search: "if f.ref_to.is_none() && f.rules.options.contains(t)"
-    replace: "if f.rules.options.contains(t)"
+    search: "            if f.ref_to.is_none()\n                && f.rules.options.contains(t)\n"
+    replace: "            if f.rules.options.contains(t)\n"
     run: cargo test -p mod-occurrences --lib assistant
     fails_with: "A FIELD THAT COULD NAME A PUPIL IS TOLD"
   - id: kai-assistant-no-internal-field-told
@@ -812,8 +812,8 @@ mutations:
   - id: kai-assistant-only-closed-choices
     rule: kai-3
     file: crates/mod-occurrences/src/assistant.rs
-    search: "(FieldType::Text, Value::Text(t)) if f.ref_to.is_none() && f.rules.options.contains(t) => {"
-    replace: "(FieldType::Text, Value::Text(t)) => {"
+    search: "        (FieldType::Text, Value::Text(t))\n            if f.ref_to.is_none()\n"
+    replace: "        (FieldType::Text, Value::Text(t))\n            if true || f.ref_to.is_none()\n"
     run: cargo test -p server --all-features --test session_assistant
     fails_with: "A PUPIL REACHES THE PROVIDER"
     needs: [db]
@@ -1567,6 +1567,28 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/bulk-bar.test.ts
     fails_with: "AN UNTOUCHED REQUIRED YES/NO IS NOT SENT AS NO"
+  - id: kaa-choice-allowed-for-its-own-field
+    rule: kaa-1
+    file: crates/mod-occurrences/src/assistant.rs
+    search: "                    .any(|a| a.split_once('.') == Some((name, t.as_str()))) =>"
+    replace: "                    .any(|a| a.split_once('.').map(|x| x.1) == Some(t.as_str())) =>"
+    run: cargo test -q -p mod-occurrences --lib assistant
+    fails_with: "A CLOSED CHOICE THE AGENCY DID NOT ALLOW IS TOLD"
+  - id: kaa-nothing-allowed-tells-no-choice
+    rule: kaa-1
+    file: crates/mod-occurrences/src/assistant.rs
+    search: "                && allowed\n"
+    replace: "                && allowed.is_empty() || allowed\n"
+    run: cargo test -q -p mod-occurrences --lib assistant
+    fails_with: "A CLOSED CHOICE IS TOLD WITH NOTHING ALLOWED"
+  - id: kaa-provider-gets-only-allowed-values
+    rule: kaa-1
+    file: crates/mod-occurrences/src/assistant.rs
+    search: "                    .any(|a| a.split_once('.') == Some((name, t.as_str()))) =>"
+    replace: "                    .any(|a| a.split_once('.').map(|x| x.0) == Some(name)) =>"
+    run: cargo test -p server --all-features --test session_assistant
+    fails_with: "A CHOICE THE AGENCY DID NOT ALLOW REACHES THE PROVIDER"
+    needs: [db]
   - id: kca-attendance-declared
     rule: kca-1
     file: spikes/s4-ui/fixtures/core/calls.yaml
@@ -1615,3 +1637,27 @@ mutations:
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off bulk-call-input -g "web: a bulk call asks a yes/no"'
     fails_with: "BULK CALL WEB: A TICKED YES/NO DOES NOT STAY TICKED"
+  - id: kvj-late-read-of-the-page-left-keeps-the-page
+    rule: kvj-1
+    file: spikes/s4-ui/runtime/src/overlay-live.ts
+    search: "  for (let i = done.length - 1; i >= 0; i--) {"
+    replace: "  for (let i = done.length - 1; i >= done.length - 1; i--) {"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/overlay-in-apps.test.ts
+    fails_with: "THE PAGE SHOWN WAITS FOR A READ OF THE PAGE LEFT"
+  - id: kvj-another-page-never-shown
+    rule: kvj-1
+    file: spikes/s4-ui/runtime/src/overlay-live.ts
+    search: " && a.src.page === doc.page) return a.out;"
+    replace: ") return a.out;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/overlay-in-apps.test.ts
+    fails_with: "ANOTHER PAGE IS SHOWN WHILE THIS ONE WAITS"
+  - id: kvj-this-document-read-for-this-person
+    rule: kvj-1
+    file: spikes/s4-ui/runtime/src/overlay-live.ts
+    search: "  const exact = done.find((a) => a.src === doc && a.api === api);"
+    replace: "  const exact = done.find((a) => a.src === doc);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/overlay-in-apps.test.ts
+    fails_with: "ANOTHER PERSON'S READ OF THIS DOCUMENT IS SHOWN"

@@ -438,7 +438,11 @@ impl Kernel {
                 .env(s, ctx, t, rec, own.iter().map(|r| r.require.as_str()))
                 .await?
                 .with("before", command::record_cel(t, before.unwrap_or(rec)))
-                .with("settings", self.rule_settings(s, ctx, &own).await?);
+                .with(
+                    "settings",
+                    self.settings_read(s, ctx, own.iter().flat_map(|r| &r.settings))
+                        .await?,
+                );
             own.retain(|r| r.when.as_deref().is_none_or(|w| env.holds(w)));
             // What a rule with a `when` reads is hidden from this writer: the same refusal whatever it holds, before the
             // rule answers. On a create the row holds what the caller gave (`create_touches`).
@@ -474,16 +478,16 @@ impl Kernel {
         refusal(&failed)
     }
 
-    /// The tenant's values the rules of this write read, as `settings.<name>`: read in the write's transaction, so a
+    /// The tenant's values the rules of this write, or a command's `set`, read as `settings.<name>`: read in the write's transaction, so a
     /// value just saved counts at once.
-    async fn rule_settings(
+    pub(crate) async fn settings_read<'a>(
         &self,
         s: &Session,
         ctx: &RequestCtx,
-        rules: &[&RecordRule],
+        names: impl Iterator<Item = (&'a String, &'a String)>,
     ) -> Result<cel_interpreter::Value, KernelError> {
         let mut out = serde_json::Map::new();
-        for (name, key) in rules.iter().flat_map(|r| &r.settings) {
+        for (name, key) in names {
             if !out.contains_key(name) {
                 let v = self.setting_in_str(&s.tx, ctx.tenant, key).await?;
                 out.insert(name.clone(), v);
@@ -506,11 +510,12 @@ impl Kernel {
         before: Option<&Record>,
         rec: &Record,
     ) -> Result<Vec<&RecordRule>, KernelError> {
-        let max = self.limits.related;
         let mut failed: Vec<&RecordRule> = vec![];
         for d in &t.rule_dependents {
             let dt = self.internal(d.table)?;
-            let rules: Vec<&RecordRule> = dt
+            // The invariants that read this relation, of every row pointing here; then each rule with `on_set` that names
+            // a field this write changed (`also_on`), of the rows it is about.
+            let invariants: Vec<&RecordRule> = dt
                 .record_rules
                 .iter()
                 .filter(|r| r.invariant())
@@ -519,48 +524,83 @@ impl Kernel {
                         .contains(&d.relation)
                 })
                 .collect();
-            let names = command::relations_read(rules.iter().map(|r| r.require.as_str()));
-            let mut keys = vec![rec.get(d.to).cloned().unwrap_or(Value::Null)];
-            if let Some(b) = before.and_then(|b| b.get(d.to))
-                && !keys.contains(b)
-            {
-                keys.push(b.clone());
-            }
-            for key in keys.into_iter().filter(|k| *k != Value::Null) {
-                let q = ListQuery::default()
-                    .filter(d.on, Op::Eq, key)
-                    .order(dt.id_column, Dir::Asc)
-                    .limit(max + 1);
-                let rows =
-                    s.tx.query(&query::for_share(query::select_list(
-                        dt,
-                        ctx.tenant,
-                        &q,
-                        &Residual::Always,
-                        self.limits.list,
-                    )?))
+            let changed = |f: &String| before.is_some_and(|b| b.get(f) != rec.get(f));
+            let again = dt.record_rules.iter().filter_map(|r| {
+                let a = r.also_on.get(&d.relation)?;
+                let asked = a.fields.iter().any(changed);
+                asked.then_some((vec![r], a.where_eq.as_slice()))
+            });
+            for (rules, only) in std::iter::once((invariants, [].as_slice())).chain(again) {
+                self.dependents_hold(s, ctx, (dt, d), &rules, only, (before, rec), &mut failed)
                     .await?;
-                if rows.len() > max as usize {
-                    return Err(KernelError::Refused(
-                        refused("command.related_too_many")
-                            .with("relation", d.relation.as_str())
-                            .with("max", max),
-                    ));
-                }
-                for row in &rows {
-                    let r = db::decode(dt, row)?;
-                    let related = self.related(s, ctx, dt, &r, &names, true).await?;
-                    let env = command::Env::new(dt, &r, ctx, self.clock.now(ctx.tenant))
-                        .with("related", related);
-                    for x in rules.iter().copied().filter(|x| !env.holds(&x.require)) {
-                        if !failed.contains(&x) {
-                            failed.push(x);
-                        }
+            }
+        }
+        Ok(failed)
+    }
+
+    /// Checks `rules` on the rows of `dt` that point at the written record through `d` and hold the values `only`
+    /// names, adding those that fail (see [`Kernel::dependent_failures`]).
+    #[allow(clippy::too_many_arguments)]
+    async fn dependents_hold<'a>(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        (dt, d): (&Table, &crate::catalog::RuleDependent),
+        rules: &[&'a RecordRule],
+        only: &[(&'static str, String)],
+        (before, rec): (Option<&Record>, &Record),
+        failed: &mut Vec<&'a RecordRule>,
+    ) -> Result<(), KernelError> {
+        if rules.is_empty() {
+            return Ok(());
+        }
+        let max = self.limits.related;
+        let settings = self
+            .settings_read(s, ctx, rules.iter().flat_map(|r| &r.settings))
+            .await?;
+        let names = command::relations_read(rules.iter().map(|r| r.require.as_str()));
+        let mut keys = vec![rec.get(d.to).cloned().unwrap_or(Value::Null)];
+        if let Some(b) = before.and_then(|b| b.get(d.to))
+            && !keys.contains(b)
+        {
+            keys.push(b.clone());
+        }
+        for key in keys.into_iter().filter(|k| *k != Value::Null) {
+            let mut q = ListQuery::default().filter(d.on, Op::Eq, key);
+            for (c, lit) in only {
+                q = q.filter(c, Op::Eq, Value::Text(lit.clone()));
+            }
+            let q = q.order(dt.id_column, Dir::Asc).limit(max + 1);
+            let rows =
+                s.tx.query(&query::for_share(query::select_list(
+                    dt,
+                    ctx.tenant,
+                    &q,
+                    &Residual::Always,
+                    self.limits.list,
+                )?))
+                .await?;
+            if rows.len() > max as usize {
+                return Err(KernelError::Refused(
+                    refused("command.related_too_many")
+                        .with("relation", d.relation.as_str())
+                        .with("max", max),
+                ));
+            }
+            for row in &rows {
+                let r = db::decode(dt, row)?;
+                let related = self.related(s, ctx, dt, &r, &names, true).await?;
+                let env = command::Env::new(dt, &r, ctx, self.clock.now(ctx.tenant))
+                    .with("related", related)
+                    .with("settings", settings.clone());
+                for x in rules.iter().copied().filter(|x| !env.holds(&x.require)) {
+                    if !failed.contains(&x) {
+                        failed.push(x);
                     }
                 }
             }
         }
-        Ok(failed)
+        Ok(())
     }
 }
 

@@ -369,7 +369,11 @@ pub(crate) fn dependent_reads(
         let dt = cat
             .table(d.table)
             .ok_or_else(|| KernelError::Config(format!("no table {}", d.table)))?;
-        for r in dt.record_rules.iter().filter(|r| r.invariant()) {
+        for r in dt
+            .record_rules
+            .iter()
+            .filter(|r| r.asked_through(&d.relation))
+        {
             let mut read: BTreeSet<&str> = BTreeSet::from([d.to]);
             let mut whole = false;
             let paths = manifest::cel::selected_paths(&r.require, "related");
@@ -866,6 +870,26 @@ mod tests {
             touched(", only_if: \"record.homework != 'x'\""),
             "ONLY IF reads an internal field"
         );
+    }
+
+    /// A rule asked again when a related record changes (`also_on`) reads that record's internal fields then, as an
+    /// invariant does: the write of someone who may not see them is refused before the rule answers.
+    #[test]
+    fn a_rule_asked_again_reads_the_internal_fields_of_the_record_written() {
+        let mut m = manifest::tutoring().clone();
+        let b = m.blueprints.iter_mut().find(|b| b.entity == "occurrence");
+        b.and_then(|b| b.access.as_mut())
+            .unwrap()
+            .internal
+            .push("kind".into());
+        let cat = Catalog::from_manifest(&m);
+        let t = cat.table("occurrences").unwrap();
+        let read = |f: &str| dependent_reads(&cat, t, &BTreeSet::from([f])).unwrap();
+        assert!(
+            read("starts_at").contains("kind"),
+            "ASKED AGAIN FROM A HIDDEN FIELD"
+        );
+        assert!(!read("title").contains("kind"), "a write it does not read");
     }
 
     /// An `on_set` rule runs only on a write that changes one of its fields (`RecordRule::applies`), so it reads its

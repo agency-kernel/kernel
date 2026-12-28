@@ -1476,7 +1476,7 @@ mutations:
   - id: kmob-offline-client-waits
     rule: kmob-30
     file: spikes/s4-ui/runtime/src/offline.ts
-    search: "        return { ok: false, waiting: true };\n      });"
+    search: "        return { ok: false, waiting: true, key };\n      });"
     replace: "        throw new TypeError('lost');\n      });"
     dir: spikes/s4-ui
     run: node --import tsx --test --test-timeout=20000 test/unit/offline-queue.test.ts
@@ -1716,15 +1716,199 @@ mutations:
   - id: kmob-offline-client-store-refused-kept
     rule: kmob-30
     file: spikes/s4-ui/runtime/src/offline.ts
-    search: "          if (!(await put(w).then(ok, no))) {\n"
-    replace: "          await put(w).catch(() => undefined);\n          if (false) {\n"
+    search: "          if (!(await put(w).then(ok, no))) return unkept();\n"
+    replace: "          await put(w).catch(() => undefined);\n"
     dir: spikes/s4-ui
     run: node --import tsx --test --test-timeout=20000 test/unit/offline-queue.test.ts
     fails_with: "OFFLINE: A WRITE THE PHONE COULD NOT KEEP SAYS IT WAITS"
+  - id: kmob-offline-host-wired
+    rule: kmob-31
+    file: spikes/s4-ui/runtime/src/offline-host.ts
+    search: "const r = await box.write(id, args, body, { replaces: opts.replaces });"
+    replace: "const r = await api.command(id, args, body);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-host.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) OFFLINE: A FORM SAVED WITHOUT NETWORK WAITS"
+  - id: kmob-offline-host-told
+    rule: kmob-31
+    file: spikes/s4-ui/runtime/src/offline-host.ts
+    search: "return (r.waiting ? {"
+    replace: "return (false ? {"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-host.test.ts
+    fails_with: "OFFLINE: A KEPT WRITE DOES NOT SAY IT WAITS"
+  - id: kmob-offline-host-online
+    rule: kmob-31
+    file: spikes/s4-ui/runtime/src/offline-host.ts
+    search: "  o.target?.addEventListener('online', shown);\n"
+    replace: "  void online;\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-host.test.ts
+    fails_with: "OFFLINE: THE NETWORK CAME BACK AND NOTHING WAS SENT"
+  - id: kmob-offline-host-start
+    rule: kmob-31
+    file: spikes/s4-ui/runtime/src/offline-host.ts
+    search: "        void flush();\n        return box;\n"
+    replace: "        return box;\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-host.test.ts
+    fails_with: "OFFLINE: A WRITE LEFT WAITING IS NOT SENT AT START"
+  - id: kmob-offline-host-own-key
+    rule: kmob-31
+    file: spikes/s4-ui/runtime/src/offline-host.ts
+    search: "!box || opts.dryRun || opts.key"
+    replace: "!box || opts.dryRun"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-host.test.ts
+    fails_with: "OFFLINE: A DRY RUN OR AN OWN KEY WENT THROUGH THE OUTBOX"
+  - id: kmob-offline-host-release
+    rule: kmob-31
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: "  if (active === o) active = null;\n"
+    replace: "  active = null;\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-host.test.ts
+    fails_with: "OFFLINE: SIGN-OUT LEFT THE SIGNED-IN ACCOUNT'S WRITES"
+  - id: kmob-offline-host-held
+    rule: kmob-31
+    file: spikes/s4-ui/runtime/src/offline-host.ts
+    search: "    setActiveOutbox(held);\n"
+    replace: "    void held;\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 --test-name-pattern="SIGN-OUT EMPTIES THE ACCOUNT" test/unit/offline-host.test.ts
+    fails_with: "OFFLINE: SIGN-OUT LEFT WRITES WHOSE SETTINGS WERE NOT READ"
+  - id: kmob-offline-host-reread
+    rule: kmob-31
+    file: spikes/s4-ui/runtime/src/offline-host.ts
+    search: "const online = () => void (box ? flush() : start());"
+    replace: "const online = () => void (box ? flush() : null);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-host.test.ts
+    fails_with: "OFFLINE: SETTINGS NOT READ AT START ARE NEVER READ AGAIN"
+  - id: kmob-offline-host-gone-early
+    rule: kmob-31
+    file: spikes/s4-ui/runtime/src/offline-host.ts
+    search: "if (gone || signedOut || !s"
+    replace: "if (signedOut || !s"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-host.test.ts
+    fails_with: "OFFLINE: A PAGE GONE BEFORE ITS SETTINGS MADE AN OUTBOX"
+  - id: kmob-offline-host-signed-out
+    rule: kmob-31
+    file: spikes/s4-ui/runtime/src/offline-host.ts
+    search: "if (gone || signedOut || !s"
+    replace: "if (gone || !s"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-host.test.ts
+    fails_with: "OFFLINE: A SIGNED-OUT ACCOUNT GOT AN OUTBOX"
+  - id: kmob-offline-host-kept-read
+    rule: kmob-31
+    file: spikes/s4-ui/runtime/src/offline-host.ts
+    search: "!r.ok && r.error?.code === 'offline.waiting';"
+    replace: "false;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-host.test.ts
+    fails_with: "OFFLINE: A FORM DOES NOT TAKE A KEPT WRITE FOR KEPT"
+  - id: kmob-offline-native-waiting
+    rule: kmob-31
+    file: spikes/s4-ui/native/src/blocks/records/form.tsx
+    search: "        {waiting ? (\n"
+    replace: "        {false ? (\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=60000 --test-name-pattern="k-offline-queue" test/unit/native-detail-form.test.ts
+    fails_with: "OFFLINE: A KEPT SAVE DOES NOT SAY IT WAITS"
+  - id: kmob-offline-host-gone-told
+    rule: kmob-31
+    file: spikes/s4-ui/runtime/src/offline-host.ts
+    search: "  const told = (f: Flushed) => {\n    if (gone) return;\n"
+    replace: "  const told = (f: Flushed) => {\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-host.test.ts
+    fails_with: "OFFLINE: A PAGE THAT IS GONE IS TOLD WHAT ITS SEND DID"
+  - id: kmob-offline-host-open-early
+    rule: kmob-31
+    file: spikes/s4-ui/runtime/src/offline-host.ts
+    search: "    void store.all().catch(() => undefined);\n"
+    replace: "    void 0;\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-host.test.ts
+    fails_with: "OFFLINE: A WRITE AFTER ANOTHER PAGE SIGNED OUT SAYS IT IS KEPT"
+  - id: kmob-offline-replace
+    rule: kmob-31
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: "const earlier = opts.replaces ? waiting.find((x) => x.key === opts.replaces) : undefined;"
+    replace: "const earlier = undefined as Waiting | undefined;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-host.test.ts
+    fails_with: "OFFLINE: A CORRECTION MADE OFFLINE IS DROPPED AND THE WRONG VALUE STANDS"
+  - id: kmob-offline-same-save
+    rule: kmob-31
+    file: spikes/s4-ui/runtime/src/offline-host.ts
+    search: "  if (f.kept.current?.body !== JSON.stringify(body)) return false;\n"
+    replace: "  return false;\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-host.test.ts
+    fails_with: "OFFLINE: A SECOND PRESS OFFLINE KEEPS A SECOND WRITE"
+  - id: kmob-offline-edited-meanwhile
+    rule: kmob-31
+    file: spikes/s4-ui/runtime/src/offline-host.ts
+    search: "  f.waiting(!editedSince);\n"
+    replace: "  f.waiting(true);\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-host.test.ts
+    fails_with: "OFFLINE: A FORM EDITED DURING ITS KEPT SAVE SAYS IT CAN BE LEFT"
+  - id: kmob-offline-answered
+    rule: kmob-31
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: "        done.answered.push({ write: w, answer: r });\n"
+    replace: "        void r;\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-host.test.ts
+    fails_with: "OFFLINE: A FORM KEEPS THE OLD VERSION AFTER ITS KEPT SAVE IS SENT"
+  - id: kmob-offline-refused-told
+    rule: kmob-31
+    file: spikes/s4-ui/runtime/src/offline-host.ts
+    search: "    for (const { write, error } of f.refused) answer(write.key, { ok: false, error });\n"
+    replace: "    void answer;\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-host.test.ts
+    fails_with: "OFFLINE: THE FORM OF A KEPT SAVE REFUSED ONCE SENT IS NOT TOLD"
+  - id: kmob-offline-kept-forgotten
+    rule: kmob-31
+    file: spikes/s4-ui/runtime/src/offline-host.ts
+    search: "    if (!stillSending(r)) f.kept.current = null;\n    return false;"
+    replace: "    return false;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-host.test.ts
+    fails_with: "OFFLINE: A FORM STILL REPLACES A SAVE THAT WAS ANSWERED"
+  - id: kmob-offline-latest-kept
+    rule: kmob-31
+    file: spikes/s4-ui/runtime/src/offline-host.ts
+    search: "if (f.gone() || f.kept.current?.key !== key) return;"
+    replace: "if (f.gone()) return;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-host.test.ts
+    fails_with: "OFFLINE: THE ANSWER OF A REPLACED SAVE ACTS ON THE FORM"
+  - id: kmob-offline-flushed-merged
+    rule: kmob-31
+    file: spikes/s4-ui/runtime/src/offline-host.ts
+    search: "  a ? { sent: a.sent + b.sent, refused: [...a.refused, ...b.refused], answered: [...a.answered, ...b.answered], left: b.left } : b;"
+    replace: "  (void a, b);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-host.test.ts
+    fails_with: "OFFLINE: A SEND TOLD BEFORE THE PAGE IS DRAWN IS LOST"
+  - id: kmob-offline-refused-what
+    rule: kmob-31
+    file: spikes/s4-ui/runtime/src/offline-host.ts
+    search: "what: await labelOf(r.write.command)"
+    replace: "what: ''"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-host.test.ts
+    fails_with: "OFFLINE: A DROPPED WRITE DOES NOT SAY WHAT IT WAS"
   - id: kmob-offline-client-unkept-after
     rule: kmob-30
     file: spikes/s4-ui/runtime/src/offline.ts
-    search: "            if (left > 0) throw new TypeError('Failed to fetch');\n"
+    search: "          if (left > 0) throw new TypeError('Failed to fetch');\n"
     replace: "            void pass;\n"
     dir: spikes/s4-ui
     run: node --import tsx --test --test-timeout=20000 test/unit/offline-queue.test.ts
@@ -1737,3 +1921,141 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test --test-timeout=20000 test/unit/offline-queue.test.ts
     fails_with: "(✖|not ok [0-9]+ -) OFFLINE: A WRITE THE PHONE CANNOT KEEP IS SENT ONCE THE WAITING ONES WENT"
+  - id: kmob-offline-replace-unkept
+    rule: kmob-31
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: "          if (!(await put({ ...earlier, command, args, body, at: now() }).then(ok, no))) return unkept();"
+    replace: "          if (!(await put({ ...earlier, command, args, body, at: now() }).then(ok, no))) return direct();"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-queue.test.ts
+    fails_with: "OFFLINE: A CORRECTION THE PHONE COULD NOT KEEP IS SENT BEFORE THE SAVE IT CORRECTS"
+  # rev9 round 2 (#436): a dead connection the phone calls online; Save on a form back to its kept save; a sent form goes on.
+  - id: kmob-offline-still-sending
+    rule: kmob-31
+    file: spikes/s4-ui/runtime/src/offline.ts
+    search: "        if (earlier && earlier.reached !== undefined) return { ok: false, error: { code: 'offline.still_sending', params: {} } };\n"
+    replace: "\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-host.test.ts
+    fails_with: "OFFLINE: A WRITE THAT MAY BE ON THE SERVER IS REPLACED"
+  - id: kmob-offline-still-sending-awaited
+    rule: kmob-31
+    file: spikes/s4-ui/runtime/src/offline-host.ts
+    search: "    if (!stillSending(r)) f.kept.current = null;\n"
+    replace: "    f.kept.current = null;\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-host.test.ts
+    fails_with: "OFFLINE: THE ANSWER OF A SAVE THAT LEFT THE PHONE IS LOST TO ITS FORM"
+  - id: kmob-offline-same-save-said
+    rule: kmob-31
+    file: spikes/s4-ui/runtime/src/offline-host.ts
+    search: "  f.waiting(true);\n  f.retry();\n"
+    replace: "  f.retry();\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-host.test.ts
+    fails_with: "OFFLINE: SAVE ON A FORM BACK TO ITS KEPT SAVE SAYS NOTHING"
+  - id: kmob-offline-sent-unchanged
+    rule: kmob-31
+    file: spikes/s4-ui/runtime/src/offline-host.ts
+    search: "    const unchanged = f.kept.current.body === JSON.stringify(f.body());\n"
+    replace: "    const unchanged = false;\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-host.test.ts
+    fails_with: "OFFLINE: A FORM NOTHING WAS EDITED IN SINCE ITS KEPT SAVE IS UNSAVED ONCE SENT"
+  - id: kmob-offline-sent-goes-on
+    rule: kmob-31
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "      if (unchanged && p.on_success) return ctx.navigate("
+    replace: "      if (false && p.on_success) return ctx.navigate("
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off offline-queue --grep "k-offline-queue web"
+    fails_with: "OFFLINE web: A SENT FORM STAYS, FILLED, AS IF UNSAVED"
+  - id: kmob-offline-native-sent-goes-on
+    rule: kmob-31
+    file: spikes/s4-ui/native/src/blocks/records/form.tsx
+    search: "      if (unchanged && p.on_success) return ctx.navigate("
+    replace: "      if (false && p.on_success) return ctx.navigate("
+    dir: spikes/s4-ui
+    run: npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off offline-queue --grep "k-offline-queue native"
+    fails_with: "OFFLINE native: A SENT FORM STAYS, FILLED, AS IF UNSAVED"
+  - id: kmob-offline-sent-toast-kept
+    rule: kmob-31
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "          if (!sentToastKept(sentToast.current, Date.now())) setToast(null);\n"
+    replace: "          setToast(null);\n"
+    dir: spikes/s4-ui
+    run: npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off offline-queue --grep "k-offline-queue native"
+    fails_with: "OFFLINE native: THE SEND IS NOT TOLD"
+  - id: kmob-offline-toast-redrawn
+    rule: kmob-31
+    file: spikes/s4-ui/web/src/shell/toasts.tsx
+    search: "  const seen = useRef(message === null ? resultId : -1);\n"
+    replace: "  const seen = useRef(resultId);\n"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off offline-queue --grep "k-offline-queue web"
+    fails_with: "OFFLINE web: THE SEND IS NOT TOLD"
+  # rev9 round 3 (#443): a dead connection the phone calls online never says it is back.
+  - id: kmob-offline-ask-send
+    rule: kmob-31
+    file: spikes/s4-ui/runtime/src/offline-host.ts
+    search: "        if (r.waiting || (!r.ok && r.error?.code === 'offline.still_sending')) void flush();\n"
+    replace: "\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-host.test.ts
+    fails_with: "OFFLINE: A SAVE STILL SENDING IS NEVER SENT WHEN ASKED AGAIN"
+  - id: kmob-offline-same-save-send
+    rule: kmob-31
+    file: spikes/s4-ui/runtime/src/offline-host.ts
+    search: "  f.waiting(true);\n  f.retry();\n"
+    replace: "  f.waiting(true);\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-host.test.ts
+    fails_with: "OFFLINE: SAVE PRESSED AGAIN ON A KEPT SAVE SENDS NOTHING WHEN THE NETWORK IS BACK"
+  - id: kmob-offline-retry
+    rule: kmob-31
+    file: spikes/s4-ui/runtime/src/offline-host.ts
+    search: "    timer = setTimeout(() => void flush(), delay);\n"
+    replace: "\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-host.test.ts
+    fails_with: "OFFLINE: A DEAD CONNECTION IS NOT TRIED AGAIN"
+  - id: kmob-offline-retry-grows
+    rule: kmob-31
+    file: spikes/s4-ui/runtime/src/offline-host.ts
+    search: "    delay = Math.min(delay * 2, tries.max);\n"
+    replace: "    delay = Math.min(delay, tries.max);\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-host.test.ts
+    fails_with: "OFFLINE: A DEAD CONNECTION IS TRIED AGAIN WITHOUT A GROWING DELAY"
+  - id: kmob-offline-retry-top
+    rule: kmob-31
+    file: spikes/s4-ui/runtime/src/offline-host.ts
+    search: "    delay = Math.min(delay * 2, tries.max);\n"
+    replace: "    delay = delay * 2;\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-host.test.ts
+    fails_with: "OFFLINE: THE NETWORK BACK WITHOUT AN ONLINE EVENT, THE KEPT SAVE IS NEVER SENT"
+  - id: kmob-offline-shown
+    rule: kmob-31
+    file: spikes/s4-ui/runtime/src/offline-host.ts
+    search: "  o.target?.addEventListener('focus', shown);\n"
+    replace: "\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-host.test.ts
+    fails_with: "OFFLINE: THE PAGE SHOWN AGAIN SENDS NOTHING"
+  - id: kmob-offline-gone-offline
+    rule: kmob-31
+    file: spikes/s4-ui/runtime/src/offline-host.ts
+    search: "networked: () => !gone && networked(), onFlushed: told"
+    replace: "networked, onFlushed: told"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-host.test.ts
+    fails_with: "OFFLINE: A PAGE THAT IS GONE STILL SENDS"
+  - id: kmob-offline-sent-toast-window
+    rule: kmob-31
+    file: spikes/s4-ui/runtime/src/offline-host.ts
+    search: "shownAt > 0 && now - shownAt <= SENT_TOAST_KEPT_MS;"
+    replace: "shownAt > 0;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=20000 test/unit/offline-host.test.ts
+    fails_with: "OFFLINE: THE TOAST OF A SEND SHOWS AGAIN ON A PAGE OPENED MUCH LATER"

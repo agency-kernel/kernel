@@ -26,7 +26,7 @@ mutations:
   - id: ui-nav-badge-unread-inbox
     rule: uifix-nit-1
     file: spikes/s4-ui/compiler/src/validate.ts
-    search: "    if ((b.count ?? 'total') === 'unread' ? !inbox : inbox)\n"
+    search: "    if ((b.count ?? 'total') === 'unread' ? !inbox : inbox || queries[b.query].kind === 'metric')\n"
     replace: "    if (false)\n"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/nav-badge.test.ts

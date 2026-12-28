@@ -1,7 +1,7 @@
 // Validation at save and publish (docs/ui-config.md §4.2). Every finding is a reason code with typed
 // parameters (ADR 024); nothing here returns free text for clients to parse.
 import type { z } from 'zod';
-import { HOME_ROUTE, ONE_LOAD_BLOCKS } from '@s4/schema';
+import { HOME_ROUTE, ONE_LOAD_BLOCKS, PERSONAL_TILES_MAX } from '@s4/schema';
 import { CONTEXT_KEYS, CONTEXT_ROOT } from '@s4/schema';
 import { Action, BOOKING_FIELDS, hostKey, FILTER_PANEL_OP, HISTORY_FIELDS, ONBOARDING_FIELDS, INT_WIDGETS, REF_FREE_KEYS, Navigation, Page, Search, Bell, UserMenu, pluginBlockSchema, Screens, SCOPE_ROOTS, SIZE_CLASSES, PackTheme, Tenant, ThemeOverlay, unwrap, walkValue, type ReasonCode } from '@s4/schema';
 import { cascade, celCheck, celRoots, COMPILE_TIME_ROOTS, DIRECTORY_FIELDS, DIRECTORY_LINK_FIELDS, directoryArg, fieldOf, tableFilterControl } from '@s4/runtime';
@@ -17,7 +17,7 @@ const NAV_SHAPE = unwrap(Navigation).t._zod.def.shape;
 const NAV_ITEM = unwrap(NAV_SHAPE.items).t._zod.def.element as z.ZodTypeAny;
 const NAV_GROUP = unwrap(NAV_SHAPE.groups).t._zod.def.element as z.ZodTypeAny;
 
-export const LIMITS = { depth: 8, blocks: 40, queries: 6, lazy_queries: 6, tabs: 12, nav_bottom_items: 7, nav_side_items: 12, nav_group_items: 12, doc_gz_bytes: 32 * 1024 } as const;
+export const LIMITS = { depth: 8, blocks: 40, queries: 6, lazy_queries: 6, figures: 12, tabs: 12, nav_bottom_items: 7, nav_side_items: 12, nav_group_items: 12, doc_gz_bytes: 32 * 1024 } as const;
 
 function zodIssues(file: string, schema: z.ZodTypeAny, value: unknown, out: ReasonCode[]) {
   const r = schema.safeParse(value);
@@ -132,16 +132,34 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         for (const k of Object.keys(q.args ?? {})) out.push({ code: 'ui.query.not_filterable', params: { query: id, field: k } });
         continue;
       }
-      for (const fl of q.fields ?? []) {
+      const valuesOf = (g: string) => (g === c.status_field ? c.states : (c.fields[g]?.options ?? []));
+      // G-PCW-11: one of the pack's figures over the entity's list (GET /v1/metrics/{entity}/{id}): its value, the two
+      // counts it divides, and its value for one category of a field it may be cut by (`<field>__<value>`).
+      if (q.kind === 'metric') {
+        const m = Object.hasOwn(c.metrics, q.metric ?? '') ? c.metrics[q.metric] : undefined;
+        if (!m) {
+          out.push({ code: 'ui.query.unknown_metric', params: { query: id, entity: String(q.entity), metric: String(q.metric ?? '') } });
+          continue;
+        }
+        const cut = String(q.args?.by ?? '').split(',').filter(Boolean);
+        for (const g of cut) if (!m.by.includes(g)) out.push({ code: 'ui.query.not_a_dimension', params: { query: id, metric: q.metric, field: g } });
+        for (const fl of q.fields ?? []) {
+          const [g, v] = String(fl).split('__');
+          const known = v === undefined ? fl === 'value' || (DIVIDES.has(m.measure) && (fl === 'part' || fl === 'whole')) : cut.includes(g) && valuesOf(g).includes(v);
+          if (!known) out.push({ code: 'ui.query.unknown_field', params: { query: id, field: String(fl) } });
+        }
+        for (const k of Object.keys(q.args ?? {})) if (k !== 'by' && !metricArg(k)) out.push({ code: 'ui.query.arg_not_taken', params: { query: id, arg: k } });
+      } else if (q.metric !== undefined) out.push({ code: 'ui.query.unknown_metric', params: { query: id, entity: String(q.entity), metric: String(q.metric) } });
+      for (const fl of q.kind === 'metric' ? [] : (q.fields ?? [])) {
         if (fl in c.fields || c.read.includes(fl) || (q.kind === 'count' && fl === 'count')) continue;
         const [g, v] = String(fl).split('__');
-        const values = g === c.status_field ? c.states : (c.fields[g]?.options ?? []);
+        const values = valuesOf(g);
         if (q.kind === 'count' && v !== undefined && filterable(g) && values.includes(v)) continue;
         out.push({ code: 'ui.query.unknown_field', params: { query: id, field: String(fl) } });
       }
       for (const [k, v] of Object.entries<any>(q.args ?? {})) {
         if (k.startsWith('f.') && !filterable(k.slice(2))) out.push({ code: 'ui.query.not_filterable', params: { query: id, field: k.slice(2) } });
-        if (k === 'by') for (const g of String(v).split(',').filter(Boolean)) if (!filterable(g)) out.push({ code: 'ui.query.not_filterable', params: { query: id, field: g } });
+        if (k === 'by' && q.kind !== 'metric') for (const g of String(v).split(',').filter(Boolean)) if (!filterable(g)) out.push({ code: 'ui.query.not_filterable', params: { query: id, field: g } });
         if (k === 'sort' && typeof v === 'string' && !c.list.sort.includes(v.replace(/^-/, ''))) out.push({ code: 'ui.query.not_sortable', params: { query: id, field: v.replace(/^-/, '') } });
         if (k === 'q' && !c.list.search.length) out.push({ code: 'ui.query.no_search', params: { query: id, entity: String(q.entity) } });
       }
@@ -241,7 +259,7 @@ export function validateBundle(b: Bundle): ReasonCode[] {
     const b = it.badge;
     if (!b || typeof b.query !== 'string' || !(b.query in queries)) continue;
     const inbox = queries[b.query].kind === 'inbox';
-    if ((b.count ?? 'total') === 'unread' ? !inbox : inbox)
+    if ((b.count ?? 'total') === 'unread' ? !inbox : inbox || queries[b.query].kind === 'metric')
       out.push({ code: 'ui.query.wrong_kind', params: { node: `nav.${it.id}.badge`, query: b.query, kind: (b.count ?? 'total') === 'unread' ? 'inbox' : 'list' } });
   }
   // k-query-context-args: the navigation reads no context (its args are not a page's query args; a mode switch
@@ -335,12 +353,35 @@ export function validateBundle(b: Bundle): ReasonCode[] {
       return name !== undefined ? recordField(where, root, name) : [];
     };
     // query budget: what loads with the page and what loads on interaction (pageQueries, below)
-    const { page: queryRefs, lazy: lazyRefs } = pageQueries(page);
+    const { page: queryRefs, lazy: lazyRefs, figures = 0 } = pageQueries(page, new Set(Object.keys(queries).filter((k) => FIGURE_KINDS.has(queries[k]?.kind))));
+    if (figures > LIMITS.figures) out.push({ code: 'ui.limit.figures', params: { page: pid, count: String(figures), max: String(LIMITS.figures) } });
     if (queryRefs > LIMITS.queries) out.push({ code: 'ui.limit.queries', params: { page: pid, count: String(queryRefs), max: String(LIMITS.queries) } });
     if (lazyRefs > LIMITS.lazy_queries) out.push({ code: 'ui.limit.lazy_queries', params: { page: pid, count: String(lazyRefs), max: String(LIMITS.lazy_queries) } });
     const blocksById = new Map<string, any>();
     walk(page.layout, (n) => {
       if (n.type === 'block') blocksById.set(n.id, n);
+    });
+    // k-dashboard-personal: a personal grid names its own block tiles only, roles the tenant declares, and leaves a
+    // tile out of a role's standard (it starts hidden) only when the person may show it again (`hideable`)
+    walk(page.layout, (n) => {
+      if (n.type !== 'grid' || !n.personal) return;
+      const where = `${pid}.${n.id}`;
+      const kids: any[] = n.children ?? [];
+      if (kids.length > PERSONAL_TILES_MAX) out.push({ code: 'ui.dashboard.too_many_tiles', params: { node: where, count: String(kids.length), max: String(PERSONAL_TILES_MAX) } });
+      for (const k of kids) if (k.type !== 'block') out.push({ code: 'ui.dashboard.tile_not_block', params: { node: where, tile: String(k.id) } });
+      const tiles = new Set(kids.filter((k) => k.type === 'block').map((k) => String(k.id)));
+      const hideable = new Set<string>(n.personal.hideable ?? []);
+      for (const id of hideable) if (!tiles.has(id)) out.push({ code: 'ui.dashboard.unknown_tile', params: { node: where, tile: id } });
+      for (const [role, list] of Object.entries<any[]>(n.personal.standard ?? {})) {
+        if (!(f.tenant.roles ?? []).includes(role)) out.push({ code: 'ui.dashboard.unknown_role', params: { node: where, role } });
+        const named = new Set<string>();
+        for (const t of list) {
+          if (!tiles.has(t.id)) out.push({ code: 'ui.dashboard.unknown_tile', params: { node: where, tile: String(t.id) } });
+          else if (named.has(t.id)) out.push({ code: 'ui.dashboard.tile_twice', params: { node: where, role, tile: String(t.id) } });
+          named.add(t.id);
+        }
+        for (const id of tiles) if (!named.has(id) && !hideable.has(id)) out.push({ code: 'ui.dashboard.not_hideable', params: { node: where, role, tile: id } });
+      }
     });
     /**
      * Controls bound to tables (`bound_to_targets`): every target is a records list on this page (for a filter bar or
@@ -360,7 +401,7 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         // a records list, or for a filter bar or panel a count tile with its own query (G7: tiles over the period the
         // reader picks)
         const list = String(tn?.block).startsWith('table@') && (q?.kind ?? 'list') === 'list';
-        const tile = blockRef.startsWith('filter-') && String(tn?.block).startsWith('tile@') && q?.kind === 'count';
+        const tile = blockRef.startsWith('filter-') && String(tn?.block).startsWith('tile@') && FIGURE_KINDS.has(q?.kind);
         // G-PCL-18: a chart, whose every series ANDs the control's filter to its own count: each series' query (the
         // chart's own unless it names one) counts the control's entity
         const series = String(tn?.block).startsWith('chart@') ? ((tn.props.counts ?? []) as any[]).map((s) => queries[typeof s?.query === 'string' ? s.query : tn.props.query]) : [];
@@ -477,7 +518,7 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         const kind = (q: string | undefined) => (q && queries[q] ? (queries[q].kind ?? 'list') : undefined);
         const block = String(tn?.block);
         const qs: string[] = !tn ? [] : block.startsWith('chart@') ? [tn.props.query, ...(tn.props.series ?? []).map((s: any) => s.query ?? tn.props.query)] : [tn.props?.query];
-        const ok = (block.startsWith('tile@') && kind(qs[0]) === 'count') || (block.startsWith('chart@') && qs.every((q) => kind(q) === 'count')) || (block.startsWith('table@') && kind(qs[0]) === 'list');
+        const ok = (block.startsWith('tile@') && FIGURE_KINDS.has(kind(qs[0]))) || (block.startsWith('chart@') && qs.every((q) => kind(q) === 'count')) || (block.startsWith('table@') && kind(qs[0]) === 'list');
         if (!ok) {
           out.push({ code: 'ui.filter.unknown_target', params: { node: where, target: String(t) } });
           continue;
@@ -660,7 +701,22 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         if (props.title && typeof props.title === 'string' && blockRef.startsWith('detail')) fieldRefs.push(props.title);
         // a detail's subtitle names fields; a page header's is a label (G102)
         if (blockRef.startsWith('detail@') && Array.isArray(props.subtitle)) for (const x of props.subtitle) fieldRefs.push(x);
-        if (blockRef.startsWith('tile')) fieldRefs.push(props.value);
+        if (blockRef.startsWith('tile')) fieldRefs.push(props.value, ...(props.caption_values ?? []));
+        if (blockRef.startsWith('tile')) {
+          const tq = queries[props.query ?? page.data?.[props.source]?.query];
+          // A share is 0.75 unless the tile says how to write it; its own args narrow the read, never cut it again.
+          if (tq?.kind === 'metric') {
+            if (!props.format && DIVIDES.has(core.records?.[tq.entity]?.metrics[tq.metric]?.measure ?? '')) out.push({ code: 'ui.tile.figure_format', params: { node: where, metric: String(tq.metric) } });
+            for (const k of Object.keys(props.args ?? {})) if (!metricArg(k)) out.push({ code: 'ui.query.arg_not_taken', params: { query: String(props.query ?? props.source), arg: k } });
+          }
+          if (props.caption_values && tq && !FIGURE_KINDS.has(tq.kind)) out.push({ code: 'ui.tile.caption_values', params: { node: where, text: String(tq.kind ?? 'list') } });
+          // The caption names the figures it quotes, in every language, and only those: anything else would show as
+          // written, braces and all.
+          const texts: string[] = props.caption === undefined ? [''] : typeof props.caption === 'string' ? [props.caption] : (f.tenant.locales as string[]).map((l) => b.strings[l]?.[props.caption?.t] ?? '');
+          const names = (xs: string[]) => [...new Set(xs)].sort().join(',');
+          for (const text of texts)
+            if (names([...text.matchAll(/\{(\w+)\}/g)].map((x) => x[1])) !== names(props.caption_values ?? [])) out.push({ code: 'ui.tile.caption_values', params: { node: where, text } });
+        }
         // G40: a page header's title placeholders read fields of the row `title_from` binds (a query or a page data
         // entry, never neither), and a fallback title shows while that row is absent, refused or missing a value
         // a fallback without `title_from` would replace the written title for everyone: the author meant a binding
@@ -828,6 +884,20 @@ export function validateBundle(b: Bundle): ReasonCode[] {
     });
     // a tile compares with the period before only under a `timeframe@1` (f-stats-period)
     for (const [id, n] of blocksById) if (n.props?.compare !== undefined && !timeframeTargets.has(id)) out.push({ code: 'ui.tile.compare_without_period', params: { node: id } });
+    // One of the pack's figures is one row of numbers: a tile reads it, nothing else can draw it.
+    const figureReads = (x: any): void => {
+      if (!x || typeof x !== 'object') return;
+      if (Array.isArray(x)) return x.forEach(figureReads);
+      const tile = typeof x.block === 'string' && x.block.startsWith('tile@');
+      for (const [k, y] of Object.entries<any>(x)) {
+        if (tile && k === 'props' && y && typeof y === 'object') figureReads({ ...y, query: undefined, source: undefined });
+        else if (typeof y === 'string' && (k === 'query' || k === 'source')) {
+          const id = k === 'query' ? y : page.data?.[y]?.query;
+          if (queries[id]?.kind === 'metric') out.push({ code: 'ui.query.wrong_kind', params: { node: String(x.id ?? pid), query: String(id), kind: 'metric' } });
+        } else figureReads(y);
+      }
+    };
+    figureReads(page.layout);
     if (maxDepth > LIMITS.depth) out.push({ code: 'ui.limit.depth', params: { page: pid, depth: String(maxDepth), max: String(LIMITS.depth) } });
     if (blocks > LIMITS.blocks) out.push({ code: 'ui.limit.blocks', params: { page: pid, count: String(blocks), max: String(LIMITS.blocks) } });
   }
@@ -913,6 +983,13 @@ function blockReadKey(query: string, x: Record<string, unknown>): string {
   return `block|${query}|${stable(rest)}`;
 }
 
+/** The kinds of query that answer one row of figures: a count, or a figure the pack declares. */
+const FIGURE_KINDS: ReadonlySet<unknown> = new Set(['count', 'metric']);
+/** The measures that divide one figure by another: they come with their `part` and `whole`. */
+const DIVIDES: ReadonlySet<string> = new Set(['share', 'ratio']);
+/** What narrows a figure (GET /v1/metrics/{entity}/{id}): the list's filters, its search, whose records. */
+const metricArg = (k: string) => k.startsWith('f.') || ['q', 'filter', 'self', 'audience', 'audience_mode'].includes(k);
+
 /** The list a one-load block (a chart) reads in its load besides its counts: its category names, by the same declared
  *  query with no args as a picker over that list. Its series are counts (`/count`), another read than a list. */
 function oneLoadReads(props: any): string[] {
@@ -933,10 +1010,12 @@ function oneLoadReads(props: any): string[] {
  * each distinct declared read once (G-PCL-32): pickers, inputs and drawer sources by query and args; a folded block by
  * its query and everything it declares beside it, so two folded tables narrowed by different `filter_from` count two;
  * and a picker over the list a folded chart names its categories from (same declared query, no args) is not counted
- * again. A folded filter panel's `ref` field, or `chips` over a reference, reads its options list as a picker does
+ * again. A tile's own count or figure (G-PCW-11) is one row, not a list: those that load with the page have a budget of
+ * their own, so a dashboard of figures keeps its lists. A folded filter panel's `ref` field, or `chips` over a reference, reads its options list as a picker does
  * (orch #171). A comparing tile's previous period and each chart still count on their own; the limit itself is unchanged.
  */
-export function pageQueries(page: any): { page: number; lazy: number } {
+export function pageQueries(page: any, figureQueries?: ReadonlySet<string>): { page: number; lazy: number; figures?: number } {
+  let figures = 0;
   let queryRefs = Object.keys(page.data ?? {}).length;
   let lazyRefs = 0;
   const pageSources = new Set<string>();
@@ -960,6 +1039,11 @@ export function pageQueries(page: any): { page: number; lazy: number } {
       if (folded) oneLoadReads(x.props).forEach((k) => chartReads.add(k));
       return void (folded ? lazyRefs++ : queryRefs++);
     }
+    // props of a tile that reads its own figure (twice when it compares), loaded with the page
+    if (x.type === 'block' && !folded && String(x.block).startsWith('tile@') && figureQueries?.has(x.props?.query)) {
+      figures += x.props.compare === 'previous' ? 2 : 1;
+      return x.fallback && countQueries(x.fallback, folded, inDrawer, picker, panel);
+    }
     for (const [k, y] of Object.entries(x)) {
       if (FREE.has(k)) continue;
       // a tile that compares (f-stats-period) reads its count twice: this period and the one before (one more here)
@@ -975,7 +1059,7 @@ export function pageQueries(page: any): { page: number; lazy: number } {
   countQueries(page.layout, false, false);
   lazyRefs += [...lazyReads].filter((k) => !chartReads.has(k)).length;
   queryRefs += pageSources.size;
-  return { page: queryRefs, lazy: lazyRefs };
+  return figureQueries ? { page: queryRefs, lazy: lazyRefs, figures } : { page: queryRefs, lazy: lazyRefs };
 }
 
 /**

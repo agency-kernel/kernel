@@ -22,8 +22,8 @@ mutations:
   - id: kppl-check-subject-only
     rule: ADR-004
     file: packs/tutoring/blueprints/background_check.yaml
-    search: "    subject_only: true\n    subject_field: person_id\n    inputs:\n      - { name: document"
-    replace: "    subject_only: false\n    subject_field: person_id\n    inputs:\n      - { name: document"
+    search: "    from: [to_check, turned_down, run_out]\n    to: to_check\n    by: [user]\n    subject_only: true\n    subject_field: person_id\n    inputs:\n      - { name: document"
+    replace: "    from: [to_check, turned_down, run_out]\n    to: to_check\n    by: [user]\n    subject_only: false\n    subject_field: person_id\n    inputs:\n      - { name: document"
     run: cargo test -p server --all-features --test background_check only_the_tutor_writes_the_entry
     fails_with: "CHANGED THE ENTRY"
     needs: [db]
@@ -157,8 +157,8 @@ mutations:
   - id: kppl-check-move-decides-again
     rule: ADR-004
     file: packs/tutoring/blueprints/background_check.yaml
-    search: "    from: [to_check, validated, turned_down]\n    to: to_check\n"
-    replace: "    from: [to_check, validated, turned_down]\n    to: validated\n"
+    search: "    from: [to_check, validated, turned_down, run_out]\n    to: to_check\n"
+    replace: "    from: [to_check, validated, turned_down, run_out]\n    to: validated\n"
     run: cargo test -p server --all-features --test background_check a_tutor_who_moved_sends_the_check_to_their_new_site
     fails_with: "THE DECISION FOLLOWED"
     needs: [db]
@@ -171,7 +171,6 @@ mutations:
     run: cargo test -p server --all-features --test background_check a_tutor_who_moved_sends_the_check_to_their_new_site
     fails_with: "MOVED THE CHECK"
     needs: [db]
-
 
   - id: kppl-check-file-own-only
     rule: ADR-031
@@ -194,8 +193,8 @@ mutations:
   - id: kppl-check-file-decision
     rule: ADR-031
     file: packs/tutoring/blueprints/background_check.yaml
-    search: "      decided_by: actor\n      decided_at: now\n    clears_files: [document_file]\n"
-    replace: "      decided_by: actor\n      decided_at: now\n"
+    search: "settings.valid_months * 730 - settings.remind_days * 24) + 'h')\"\n    clears_files: [document_file]\n"
+    replace: "settings.valid_months * 730 - settings.remind_days * 24) + 'h')\"\n"
     run: cargo test -p server --all-features --test background_check the_document_is_the_tutors_and_goes_at_the_decision
     fails_with: "STILL NAMES IT AFTER approve"
     needs: [db]
@@ -203,8 +202,8 @@ mutations:
   - id: kppl-check-file-refusal
     rule: ADR-031
     file: packs/tutoring/blueprints/background_check.yaml
-    search: "      refused_reason: inputs.reason\n    clears_files: [document_file]\n"
-    replace: "      refused_reason: inputs.reason\n"
+    search: "      remind_at: \"null\"\n    clears_files: [document_file]\n"
+    replace: "      remind_at: \"null\"\n"
     run: cargo test -p server --all-features --test background_check the_document_is_the_tutors_and_goes_at_the_decision
     fails_with: "STILL NAMES IT AFTER turn_down"
     needs: [db]
@@ -248,8 +247,8 @@ mutations:
   - id: kppl-check-file-clean-up-by
     rule: ADR-031
     file: packs/tutoring/blueprints/background_check.yaml
-    search: "    to: to_check\n    by: [flow]\n"
-    replace: "    to: to_check\n    by: [flow, user]\n"
+    search: "    label: command.background_check.drop_document_file\n    from: [to_check]\n    to: to_check\n    by: [flow]\n"
+    replace: "    label: command.background_check.drop_document_file\n    from: [to_check]\n    to: to_check\n    by: [flow, user]\n"
     run: cargo test -p server --all-features --test background_check a_document_nobody_decided_on_goes_after_a_week
     fails_with: "RAN THE CLEAN-UP"
     needs: [db]
@@ -314,3 +313,359 @@ mutations:
     replace: "x if always.contains(x) && false =>"
     run: cargo test -p kernel --all-features --lib a_paused_flow_that_now_always_runs
     fails_with: "A FLOW THAT NOW ALWAYS RUNS WAS NOT REPORTED"
+
+  - id: kppl-check-year-renew-early
+    rule: ADR-004
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "record.remind_at != null && now >= record.remind_at"
+    replace: "record.remind_at != null"
+    run: cargo test -p server --all-features --test background_check a_validation_holds_for_a_year_and_is_renewed
+    fails_with: "RENEWED TOO EARLY"
+    needs: [db]
+
+  - id: kppl-check-year-reminder
+    rule: ADR-004
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: " - settings.remind_days * 24) + 'h')"
+    replace: ") + 'h')"
+    run: cargo test -p server --all-features --test background_check a_validation_holds_for_a_year_and_is_renewed
+    fails_with: "NOT REMINDED A MONTH BEFORE"
+    needs: [db]
+
+  - id: kppl-check-year-renew-own
+    rule: ADR-004
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "    label: command.background_check.send_next\n    from: [validated]\n    to: to_check\n    by: [user]\n    subject_only: true"
+    replace: "    label: command.background_check.send_next\n    from: [validated]\n    to: to_check\n    by: [user]\n    subject_only: false"
+    run: cargo test -p server --all-features --test background_check a_validation_holds_for_a_year_and_is_renewed
+    fails_with: "RENEWED IT"
+    needs: [db]
+
+  - id: kppl-check-year-lapses-waiting
+    rule: ADR-004
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "    from: [to_check]\n    to: to_check\n    by: [flow]\n    set: { in_force: \"false\" }"
+    replace: "    from: [to_check]\n    to: to_check\n    by: [flow]\n    set: { in_force: \"true\" }"
+    run: cargo test -p server --all-features --test background_check a_validation_holds_for_a_year_and_is_renewed
+    fails_with: "A WAITING RENEWAL KEPT IT PAST ITS END"
+    needs: [db]
+
+  - id: kppl-check-year-lapses
+    rule: ADR-004
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "    to: run_out\n    by: [flow]\n    set: { in_force: \"false\" }"
+    replace: "    to: run_out\n    by: [flow]\n    set: { in_force: \"true\" }"
+    run: cargo test -p server --all-features --test background_check a_validation_holds_for_a_year_and_is_renewed
+    fails_with: "HELD FOR MORE THAN A YEAR"
+    needs: [db]
+
+  - id: kppl-check-year-settings
+    rule: ADR-004
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "valid_months: background_check.valid_months"
+    replace: "valid_months: background_check.honorability_months"
+    run: cargo test -p server --all-features --test background_check the_agency_sets_how_long_a_validation_holds
+    fails_with: "THE AGENCY'S PERIOD IS NOT READ"
+    needs: [db]
+
+  - id: kppl-check-year-reopen
+    rule: ADR-004
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "      refused_reason: \"null\"\n      in_force: \"false\"\n      next_check_at: \"null\"\n      remind_at: \"null\"\n  # The next check, once the reminder is due: the last decision holds until it runs out or staff decide again.\n"
+    replace: "      refused_reason: \"null\"\n      in_force: \"true\"\n      next_check_at: \"null\"\n      remind_at: \"null\"\n  # The next check, once the reminder is due: the last decision holds until it runs out or staff decide again.\n"
+    run: cargo test -p server --all-features --test background_check the_agency_sets_how_long_a_validation_holds
+    fails_with: "STILL IN FORCE AFTER reopen"
+    needs: [db]
+
+  - id: kppl-check-move-validation
+    rule: ADR-004
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "      site_id: inputs.site_id\n      in_force: \"false\"\n"
+    replace: "      site_id: inputs.site_id\n      in_force: \"true\"\n"
+    run: cargo test -p server --all-features --test background_check a_tutor_who_moved_sends_the_check_to_their_new_site
+    fails_with: "THE VALIDATION FOLLOWED"
+    needs: [db]
+
+  - id: kppl-check-command-settings-load
+    rule: ADR-004
+    file: crates/manifest/src/validate.rs
+    search: "        env.insert(\"settings\".into(), read);"
+    replace: "        env.insert(\"settings\".into(), crate::cel::Ty::Dyn);\n        let _ = read;"
+    run: cargo test -p manifest --all-features --lib command_settings_are_checked
+    fails_with: "COMMAND SETTINGS: no refusal: has no field"
+
+  - id: kppl-check-always-lapses
+    rule: ADR-008
+    file: packs/tutoring/automations.yaml
+    search: "    label: automation.background_check_lapses\n    always_runs: true\n"
+    replace: "    label: automation.background_check_lapses\n"
+    run: cargo test -p manifest --all-features --lib an_automation_that_always_runs
+    fails_with: "A DUTY AN AGENCY CAN STOP"
+
+  - id: kppl-check-year-late-renewal
+    rule: ADR-004
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "in_force: \"record.next_check_at != null && now < record.next_check_at\""
+    replace: "in_force: \"record.in_force\""
+    run: cargo test -p server --all-features --test background_check no_setting_keeps_a_validation_past_its_end
+    fails_with: "A LATE RENEWAL BROUGHT IT BACK"
+    needs: [db]
+
+  - id: kppl-check-sessions-rule
+    rule: ADR-004
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "(related.provider_check != null && related.provider_check.in_force == true && related.provider_check.next_check_at != null && now < related.provider_check.next_check_at && "
+    replace: "("
+    run: cargo test -p server --all-features --test background_check sessions_need_a_check_that_holds
+    fails_with: "PLANNED WITHOUT A CHECK"
+    needs: [db]
+
+  - id: kppl-check-sessions-day
+    rule: ADR-004
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "record.starts_at < related.provider_check.next_check_at"
+    replace: "true"
+    run: cargo test -p server --all-features --test background_check sessions_need_a_check_that_holds
+    fails_with: "PLANNED PAST THE END OF THE CHECK"
+    needs: [db]
+
+  - id: kppl-check-sessions-move
+    rule: ADR-004
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "on_set: [provider_id, starts_at, kind]"
+    replace: "on_set: [provider_id, kind]"
+    run: cargo test -p server --all-features --test background_check sessions_need_a_check_that_holds
+    fails_with: "MOVED WITHOUT A CHECK"
+    needs: [db]
+
+  - id: kppl-check-sessions-substitute
+    rule: ADR-004
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "record.substitute_id == null || (related"
+    replace: "true || (related"
+    run: cargo test -p server --all-features --test background_check sessions_need_a_check_that_holds
+    fails_with: "A SUBSTITUTE WITHOUT A CHECK"
+    needs: [db]
+
+  - id: kppl-check-sessions-ended
+    rule: ADR-004
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "now < related.provider_check.next_check_at && "
+    replace: "true && "
+    run: cargo test -p server --all-features --test background_check sessions_need_a_check_that_holds
+    fails_with: "PLANNED AFTER THE END OF THE CHECK"
+    needs: [db]
+
+  - id: kppl-check-sessions-roster
+    rule: ADR-004
+    file: packs/tutoring/blueprints/participation.yaml
+    search: "record.role != 'provider' || record.status"
+    replace: "true || record.status"
+    run: cargo test -p server --all-features --test background_check sessions_need_a_check_that_holds
+    fails_with: "DELIVERED WITHOUT A CHECK"
+    needs: [db]
+
+  - id: kppl-check-facts-readers
+    rule: ADR-004
+    file: crates/manifest/src/facts.rs
+    search: "target.access.iter().any(|a| a.readers.is_some())"
+    replace: "false && target.access.iter().any(|a| a.readers.is_some())"
+    run: cargo test -p manifest --all-features --lib facts_relations_are_checked
+    fails_with: "FACTS: no refusal: special_need is for its listed readers only"
+
+  - id: kppl-check-facts-whoever-writes
+    rule: ADR-004
+    file: crates/kernel/src/lifecycle.rs
+    search: "                _ if !rel.facts.is_empty() => Residual::Always,\n"
+    replace: "                _ if !rel.facts.is_empty() && false => Residual::Always,\n"
+    run: cargo test -p server --all-features --test background_check sessions_need_a_check_that_holds
+    fails_with: "PLANNED ON A CHECK NOBODY DECIDED.*access.forbidden"
+    needs: [db]
+
+  - id: kppl-check-facts-small
+    rule: ADR-004
+    file: crates/manifest/src/facts.rs
+    search: "if !small || internal(f)"
+    replace: "if (!small && false) || internal(f)"
+    run: cargo test -p manifest --all-features --lib facts_relations_are_checked
+    fails_with: "FACTS: no refusal: shows refused_reason"
+
+  - id: kppl-check-facts-only-shown
+    rule: ADR-004
+    file: crates/manifest/src/facts.rs
+    search: "if !r.shows.contains(&s.field) {"
+    replace: "if !r.shows.contains(&s.field) && false {"
+    run: cargo test -p manifest --all-features --lib facts_relations_are_checked
+    fails_with: "FACTS: no refusal: reads next_check_at"
+
+  - id: kppl-check-sessions-added-moved
+    rule: ADR-004
+    file: packs/tutoring/blueprints/participation.yaml
+    search: "fields: [starts_at], where: { role: provider }"
+    replace: "fields: [title], where: { role: provider }"
+    run: cargo test -p server --all-features --test background_check whoever_delivers_a_session_is_asked_again_when_it_moves
+    fails_with: "MOVED WITH SOMEONE WHO HAS NO CHECK"
+    needs: [db]
+
+  - id: kppl-check-sessions-added-off
+    rule: ADR-004
+    file: packs/tutoring/blueprints/participation.yaml
+    search: "settings.checks == 'off' || record.role != 'provider'"
+    replace: "record.role != 'provider'"
+    run: cargo test -p server --all-features --test background_check whoever_delivers_a_session_is_asked_again_when_it_moves
+    fails_with: "ASKED WHILE THE AGENCY DOES NOT"
+    needs: [db]
+
+  - id: kppl-check-sessions-added-removed
+    rule: ADR-004
+    file: packs/tutoring/blueprints/participation.yaml
+    search: "record.status == 'removed' || !(related.occurrence.kind"
+    replace: "!(related.occurrence.kind"
+    run: cargo test -p server --all-features --test background_check whoever_delivers_a_session_is_asked_again_when_it_moves
+    fails_with: "HELD UP BY SOMEONE TAKEN OFF"
+    needs: [db]
+
+  - id: kppl-check-sessions-added-day
+    rule: ADR-004
+    file: packs/tutoring/blueprints/participation.yaml
+    search: "related.occurrence.starts_at < related.party_check.next_check_at"
+    replace: "true"
+    run: cargo test -p server --all-features --test background_check whoever_delivers_a_session_is_asked_again_when_it_moves
+    fails_with: "PUT ON A SESSION PAST THE END OF THEIR CHECK"
+    needs: [db]
+
+  - id: kppl-check-sessions-own-provider
+    rule: ADR-004
+    file: packs/tutoring/blueprints/participation.yaml
+    search: "record.party_id == related.occurrence.provider_id || "
+    replace: "false || "
+    run: cargo test -p server --all-features --test background_check whoever_delivers_a_session_is_asked_again_when_it_moves
+    fails_with: "ITS OWN PROVIDER ASKED FOR AGAIN"
+    needs: [db]
+
+  - id: kppl-check-sessions-own-substitute
+    rule: ADR-004
+    file: packs/tutoring/blueprints/participation.yaml
+    search: "record.party_id == related.occurrence.substitute_id || "
+    replace: "false || "
+    run: cargo test -p server --all-features --test background_check whoever_delivers_a_session_is_asked_again_when_it_moves
+    fails_with: "ITS SUBSTITUTE ASKED FOR AGAIN"
+    needs: [db]
+
+  - id: kppl-check-sessions-joint
+    rule: ADR-004
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "!(record.kind in ['tutorial', 'joint']) || (related.provider_check"
+    replace: "!(record.kind in ['tutorial']) || (related.provider_check"
+    run: cargo test -p server --all-features --test background_check whoever_delivers_a_session_is_asked_again_when_it_moves
+    fails_with: "A JOINT SESSION WITHOUT A CHECK"
+    needs: [db]
+
+  - id: kppl-check-sessions-substitute-day
+    rule: ADR-004
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "record.starts_at < related.substitute_check.next_check_at"
+    replace: "true"
+    run: cargo test -p server --all-features --test background_check whoever_delivers_a_session_is_asked_again_when_it_moves
+    fails_with: "A SUBSTITUTE PAST THE END OF THEIR CHECK"
+    needs: [db]
+
+  - id: kppl-check-again-settings
+    rule: ADR-004
+    file: crates/kernel/src/integrity.rs
+    search: "                    .with(\"settings\", settings.clone());"
+    replace: "                    ;"
+    run: cargo test -p server --all-features --test background_check whoever_delivers_a_session_is_asked_again_when_it_moves
+    fails_with: "ASKED ON A MOVE WHILE THE AGENCY DOES NOT"
+    needs: [db]
+
+  - id: kppl-check-again-fields
+    rule: ADR-004
+    file: crates/kernel/src/integrity.rs
+    search: "a.fields.iter().any(changed)"
+    replace: "a.fields.iter().any(|f| changed(f) || true)"
+    run: cargo test -p server --all-features --test background_check whoever_delivers_a_session_is_asked_again_when_it_moves
+    fails_with: "ASKED ON A NEW TITLE"
+    needs: [db]
+
+  - id: kppl-check-again-rows
+    rule: ADR-004
+    file: crates/kernel/src/integrity.rs
+    search: "for (c, lit) in only {"
+    replace: "for (c, lit) in only.iter().take(0) {"
+    run: cargo test -p server --all-features --test background_check whoever_delivers_a_session_is_asked_again_when_it_moves
+    fails_with: "HELD UP BY THE MANY WHO ATTEND"
+    needs: [db]
+
+  - id: kppl-check-again-hidden
+    rule: ADR-004
+    file: crates/kernel/src/masks.rs
+    search: ".filter(|r| r.asked_through(&d.relation))"
+    replace: ".filter(|r| r.invariant())"
+    run: cargo test -p kernel --all-features --lib a_rule_asked_again_reads_the_internal_fields
+    fails_with: "ASKED AGAIN FROM A HIDDEN FIELD"
+
+  - id: kppl-check-facts-shown-only
+    rule: ADR-004
+    file: crates/kernel/src/lifecycle.rs
+    search: "r.retain(|c, _| rel.facts.contains(&c.as_str()));"
+    replace: "r.retain(|c, _| rel.facts.contains(&c.as_str()) || true);"
+    run: cargo test -p kernel --all-features --lib a_rule_reads_only_the_facts_shown
+    fails_with: "A FACT NOT SHOWN"
+    needs: [db]
+
+  - id: kppl-check-facts-by-name
+    rule: ADR-004
+    file: crates/manifest/src/facts.rs
+    search: "if uses == fine {"
+    replace: "if uses == fine || true {"
+    run: cargo test -p manifest --all-features --lib facts_relations
+    fails_with: "FACTS: no refusal: other than as"
+
+  - id: kppl-check-facts-internal
+    rule: ADR-004
+    file: crates/manifest/src/facts.rs
+    search: "if !small || internal(f) {"
+    replace: "if !small || (internal(f) && false) {"
+    run: cargo test -p manifest --all-features --lib facts_relations
+    fails_with: "FACTS: AN INTERNAL FIELD SHOWN"
+
+  - id: kppl-check-facts-one
+    rule: ADR-004
+    file: crates/manifest/src/facts.rs
+    search: "if r.many || !one || "
+    replace: "if r.many || "
+    run: cargo test -p manifest --all-features --lib facts_relations
+    fails_with: "does not mention one record by a unique field"
+
+  - id: kppl-check-facts-rules-only
+    rule: ADR-004
+    file: crates/manifest/src/facts.rs
+    search: "crate::visible::rules_on_set_only(b, rel).or_else(at)?;"
+    replace: "let _ = crate::visible::rules_on_set_only(b, rel);"
+    run: cargo test -p manifest --all-features --lib facts_relations
+    fails_with: "FACTS: no refusal: `related` used other than as related.<name>"
+
+  - id: kppl-check-facts-some
+    rule: ADR-004
+    file: crates/manifest/src/facts.rs
+    search: "if r.shows.is_empty() {"
+    replace: "if r.shows.is_empty() && false {"
+    run: cargo test -p manifest --all-features --lib facts_relations
+    fails_with: "does not mention shows names the fields read"
+
+  - id: kppl-check-facts-shows
+    rule: ADR-004
+    file: crates/manifest/src/validate.rs
+    search: "} else if !r.shows.is_empty() {"
+    replace: "} else if !r.shows.is_empty() && false {"
+    run: cargo test -p manifest --all-features --lib facts_relations
+    fails_with: "FACTS: no refusal: shows is for read: facts"
+
+  - id: kppl-check-facts-form
+    rule: ADR-004
+    file: crates/manifest/src/form_rules.rs
+    search: "let own_rights = matches!(r.read, RelationRead::Caller | RelationRead::Visible);"
+    replace: "let own_rights = r.read != RelationRead::Kernel;"
+    run: cargo test -p manifest --all-features --lib facts_relations
+    fails_with: "FACTS: READ BY A FORM"

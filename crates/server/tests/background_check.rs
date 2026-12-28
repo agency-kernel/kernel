@@ -13,7 +13,10 @@ use http_body_util::BodyExt;
 use kernel::SystemClock;
 use kernel::automations::Automations;
 use kernel::testkit::TestDb;
-use kernel_api::{ActorId, Cause, Clock, ListQuery, RecordId, Records, RequestCtx, TenantId, Uuid};
+use kernel_api::{
+    ActorId, Cause, Clock, ListQuery, PortError, Record, RecordId, Records, RequestCtx, TenantId,
+    Uuid, Value,
+};
 use serde_json::{Value as J, json};
 use server::{AppState, DevAuth, Shared, app};
 use tower::ServiceExt;
@@ -520,6 +523,7 @@ async fn a_tutor_who_moved_sends_the_check_to_their_new_site() {
         (StatusCode::OK, &json!("to_check"), &J::Null, &J::Null),
         "THE DECISION FOLLOWED: {j}"
     );
+    assert_eq!(j["in_force"], json!(false), "THE VALIDATION FOLLOWED: {j}");
     let (st, j) = w.get("coord_a", &id).await;
     assert_eq!(st, StatusCode::NOT_FOUND, "THE FIRST SITE READS IT: {j}");
     // A document sent before a move goes with the check, and is read by the new site's staff alone.
@@ -702,4 +706,475 @@ async fn no_setting_stops_the_clean_up() {
         }
         assert_eq!(w.stored().await, (0, 0), "KEPT BY {key}");
     }
+}
+
+/// A validation holds for the agency's period: a reminder before its end, the next document while it still holds, and
+/// nothing after it until staff validate again.
+#[tokio::test]
+async fn a_validation_holds_for_a_year_and_is_renewed() {
+    let Some(w) = world().await else { return };
+    let jobs = Automations::new(w.s.kernel.clone());
+    let pass = async |days: i64| {
+        w.s.test_clock
+            .advance(w.tenant, chrono::TimeDelta::days(days));
+        jobs.drain(w.tenant).await.unwrap();
+    };
+    let state = async |id: &str| {
+        let (_, j) = w.get("coord_a", id).await;
+        (
+            j["status"].as_str().unwrap().to_string(),
+            j["in_force"].as_bool().unwrap(),
+        )
+    };
+    let is = |s: &str, held: bool| (s.to_string(), held);
+    let reminders = async || {
+        let q =
+            "SELECT count(*) FROM deliveries x WHERE x::text LIKE '%background_check_renew_soon%'";
+        w.db.scalar(q).await
+    };
+    let id = w.entered("tutor").await;
+    assert_eq!(state(&id).await, is("to_check", false));
+    let (st, j) = w.cmd("coord_a", &id, "approve", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(state(&id).await, is("validated", true));
+
+    pass(334).await;
+    assert_eq!(reminders().await, 0, "REMINDED TOO EARLY");
+    let (st, j) = w.cmd("tutor", &id, "send_next", again(5)).await;
+    assert_eq!(
+        (st, &j["code"]),
+        (StatusCode::CONFLICT, &json!("background_check.still_valid")),
+        "RENEWED TOO EARLY: {j}"
+    );
+    pass(2).await;
+    assert_eq!(reminders().await, 1, "NOT REMINDED A MONTH BEFORE");
+    // The entry's date is judged by the agency's clock.
+    let next = json!({ "document": "honorability", "issued_on": W::day(-330), "sworn": true });
+    for who in ["coord_a", "manager", "tutor2", "parent"] {
+        let (st, j) = w.cmd(who, &id, "send_next", next.clone()).await;
+        assert!(st.is_client_error(), "{who} RENEWED IT: {st} {j}");
+    }
+    let (st, j) = w.cmd("tutor", &id, "send_next", next).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        state(&id).await,
+        is("to_check", true),
+        "THE LAST DECISION WAS LOST BY RENEWING"
+    );
+    pass(30).await;
+    assert_eq!(
+        state(&id).await,
+        is("to_check", false),
+        "A WAITING RENEWAL KEPT IT PAST ITS END"
+    );
+
+    let (st, j) = w.cmd("coord_a", &id, "approve", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    pass(364).await;
+    assert_eq!(state(&id).await, is("validated", true), "ENDED TOO EARLY");
+    pass(2).await;
+    assert_eq!(
+        state(&id).await,
+        is("run_out", false),
+        "HELD FOR MORE THAN A YEAR"
+    );
+    for command in ["lapse", "lapse_waiting"] {
+        let (st, j) = w.cmd("coord_a", &id, command, json!({})).await;
+        assert!(st.is_client_error(), "STAFF RAN {command}: {st} {j}");
+    }
+    let last = json!({ "document": "honorability", "issued_on": W::day(-700), "sworn": true });
+    let (st, j) = w.cmd("tutor", &id, "resubmit", last).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+}
+
+/// The end of a validation is not an agency's to put off, whether the tutor renewed or not; and a renewal sent after it
+/// brings nothing back.
+#[tokio::test]
+async fn no_setting_keeps_a_validation_past_its_end() {
+    let Some(w) = world().await else { return };
+    let jobs = Automations::new(w.s.kernel.clone());
+    let days = |n| w.s.test_clock.advance(w.tenant, chrono::TimeDelta::days(n));
+    let entry =
+        |at: i64| json!({ "document": "honorability", "issued_on": W::day(5 - at), "sworn": true });
+    let ok = async |who: &str, id: &str, name: &str, body: J| {
+        let (st, j) = w.cmd(who, id, name, body).await;
+        assert_eq!(st, StatusCode::OK, "{name}: {j}");
+    };
+    let held = async |id: &str| {
+        let (_, j) = w.get("coord_a", id).await;
+        j["in_force"] == json!(true)
+    };
+    let flows = json!(["background_check_lapses", "background_check_lapses_waiting"]);
+    let id = w.entered("tutor").await;
+    let mut at = 0;
+    for key in ["automations.paused", "automations.shadow"] {
+        w.db.exec(&format!(
+            "INSERT INTO config_values (tenant_id, id, key, value) VALUES ('{}', '{}', '{key}', '{flows}')",
+            w.tenant.0,
+            Uuid::now_v7()
+        ))
+        .await;
+        ok("coord_a", &id, "approve", json!({})).await;
+        days(336);
+        at += 336;
+        ok("tutor", &id, "send_next", entry(at)).await;
+        assert!(held(&id).await, "THE LAST DECISION WAS LOST BY RENEWING");
+        days(30);
+        at += 30;
+        jobs.drain(w.tenant).await.unwrap();
+        assert!(!held(&id).await, "A RENEWAL HELD PAST ITS END BY {key}");
+        ok("coord_a", &id, "approve", json!({})).await;
+        days(366);
+        at += 366;
+        jobs.drain(w.tenant).await.unwrap();
+        assert!(!held(&id).await, "HELD PAST ITS END BY {key}");
+        ok("tutor", &id, "resubmit", entry(at)).await;
+    }
+    ok("coord_a", &id, "approve", json!({})).await;
+    days(366);
+    ok("tutor", &id, "send_next", entry(at + 366)).await;
+    assert!(!held(&id).await, "A LATE RENEWAL BROUGHT IT BACK");
+}
+
+/// The agency's own period, read when staff validate; taking a decision back ends it at once.
+#[tokio::test]
+async fn the_agency_sets_how_long_a_validation_holds() {
+    let Some(w) = world().await else { return };
+    let id = w.entered("tutor").await;
+    w.setting("background_check.valid_months", json!(3)).await;
+    w.setting("background_check.remind_days", json!(10)).await;
+    let (st, j) = w.cmd("coord_a", &id, "approve", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let at = |f: &str| chrono::DateTime::parse_from_rfc3339(j[f].as_str().unwrap()).unwrap();
+    let hours = |f: &str| (at(f) - at("decided_at")).num_hours();
+    assert_eq!(
+        (hours("next_check_at"), hours("remind_at")),
+        (2190, 1950),
+        "THE AGENCY'S PERIOD IS NOT READ"
+    );
+    let turn_down = json!({ "reason": "other" });
+    for (command, inputs, who) in [
+        ("reopen", json!({}), "coord_a"),
+        ("turn_down", turn_down, "coord_a"),
+    ] {
+        let (st, j) = w.cmd(who, &id, command, inputs).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        assert_eq!(
+            (&j["in_force"], &j["next_check_at"], &j["remind_at"]),
+            (&json!(false), &J::Null, &J::Null),
+            "STILL IN FORCE AFTER {command}: {j}"
+        );
+    }
+}
+
+/// Where the agency asks for it, a tutorial is planned or moved only for a tutor whose check holds, on its day too if
+/// it says so. Staff of another site plan by the same rule and still cannot read the check.
+#[tokio::test]
+async fn sessions_need_a_check_that_holds() {
+    let Some(w) = world().await else { return };
+    w.db.bootstrap_member(w.tenant, ActorId(w.id["tutor"]), w.site_b, "tutor", &[])
+        .await;
+    w.db.bootstrap_member(w.tenant, ActorId(w.id["tutor2"]), w.site_b, "tutor", &[])
+        .await;
+    w.db.bootstrap_member(w.tenant, ActorId(w.id["child"]), w.site_b, "learner", &[])
+        .await;
+    let at = |days: i64| {
+        let t = chrono::Utc::now() + chrono::Duration::days(days);
+        let end = t + chrono::Duration::hours(1);
+        json!({ "starts_at": t.to_rfc3339(), "ends_at": end.to_rfc3339() })
+    };
+    let plan = async |who: &str, days: i64, more: J| {
+        let mut b = json!({ "site_id": w.site_b, "provider_id": w.id["tutor"], "beneficiary_id": w.id["child"], "title": "Maths" });
+        for (k, v) in at(days)
+            .as_object()
+            .unwrap()
+            .iter()
+            .chain(more.as_object().unwrap())
+        {
+            b[k] = v.clone();
+        }
+        w.call("POST", "/v1/occurrences", who, Some(b)).await
+    };
+    let key = "background_check.sessions";
+    // Off: nobody asks.
+    let (st, early) = plan("coord_b", 3, json!({})).await;
+    assert_eq!(st, StatusCode::CREATED, "{early}");
+    w.setting(key, json!("when_planned")).await;
+    let refused = |(st, j): (StatusCode, J), code: &str, why: &str| {
+        assert_eq!(
+            (st, &j["code"]),
+            (StatusCode::CONFLICT, &json!(code)),
+            "{why}: {j}"
+        );
+    };
+    let no = "occurrence.provider_not_checked";
+    refused(
+        plan("coord_b", 4, json!({})).await,
+        no,
+        "PLANNED WITHOUT A CHECK",
+    );
+    let check = w.entered("tutor").await;
+    refused(
+        plan("coord_b", 4, json!({})).await,
+        no,
+        "PLANNED ON A CHECK NOBODY DECIDED",
+    );
+    // The session already there stays, but does not move.
+    let moved = async |id: &J, days: i64| {
+        let mut i = at(days);
+        i["reason"] = json!("schedule_change");
+        let path = format!("/v1/commands/occurrences/{}/move", id.as_str().unwrap());
+        w.call("POST", &path, "coord_b", Some(json!({ "inputs": i })))
+            .await
+    };
+    refused(moved(&early["id"], 5).await, no, "MOVED WITHOUT A CHECK");
+    // A meeting is no tutorial.
+    let (st, j) = plan("coord_b", 6, json!({ "kind": "meeting" })).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let (st, j) = w.cmd("coord_a", &check, "approve", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    // Staff of the other site plan on it without reading it.
+    assert_eq!(w.get("coord_b", &check).await.0, StatusCode::NOT_FOUND);
+    let (st, j) = plan("coord_b", 7, json!({})).await;
+    assert_eq!(
+        st,
+        StatusCode::CREATED,
+        "HELD UP BY A CHECK THEY CANNOT SEE: {j}"
+    );
+    let (st, j) = moved(&early["id"], 8).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    // No route names a substitute yet: the rule holds for whatever writes one.
+    let ctx = RequestCtx::user(w.tenant, ActorId(w.id["coord_b"]));
+    let soon = chrono::Utc::now() + chrono::Duration::days(9);
+    let sub = Record::from([
+        ("site_id".to_string(), Value::Uuid(w.site_b)),
+        ("provider_id".to_string(), Value::Uuid(w.id["tutor"])),
+        ("beneficiary_id".to_string(), Value::Uuid(w.id["child"])),
+        ("substitute_id".to_string(), Value::Uuid(w.id["tutor2"])),
+        ("title".to_string(), Value::Text("Maths".into())),
+        ("starts_at".to_string(), Value::Time(soon)),
+        (
+            "ends_at".to_string(),
+            Value::Time(soon + chrono::Duration::hours(1)),
+        ),
+    ]);
+    match w.s.kernel.create(&ctx, "occurrences", sub).await {
+        Err(PortError::Refused(r)) => assert_eq!(r.code, "occurrence.substitute_not_checked"),
+        other => panic!("A SUBSTITUTE WITHOUT A CHECK: {other:?}"),
+    }
+    // Put on somebody else's session to deliver it: the same check. Another role needs none.
+    let path = format!(
+        "/v1/occurrences/{}/participants",
+        early["id"].as_str().unwrap()
+    );
+    let put_on = async |who: &str, role: &str| {
+        let b = json!({ "party_id": w.id[who], "role": role });
+        w.call("POST", &path, "coord_b", Some(b)).await
+    };
+    refused(
+        put_on("tutor2", "provider").await,
+        no,
+        "DELIVERED WITHOUT A CHECK",
+    );
+    let (st, j) = put_on("tutor2", "organiser").await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    // Past its end it holds no more, whether or not the period's own job has run.
+    let ends = async |at: &str| {
+        w.db.exec(&format!(
+            "UPDATE background_checks SET next_check_at = {at} WHERE id = '{check}'"
+        ))
+        .await;
+    };
+    ends("now() - interval '1 minute'").await;
+    refused(
+        plan("coord_b", 10, json!({})).await,
+        no,
+        "PLANNED AFTER THE END OF THE CHECK",
+    );
+    ends("now() + interval '365 days'").await;
+    // To the day: the check must still hold then.
+    let (st, j) = plan("coord_b", 400, json!({})).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    w.setting(key, json!("to_the_day")).await;
+    refused(
+        plan("coord_b", 401, json!({})).await,
+        no,
+        "PLANNED PAST THE END OF THE CHECK",
+    );
+    let (st, j) = plan("coord_b", 300, json!({})).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    // Taken back: nothing new.
+    let (st, j) = w.cmd("coord_a", &check, "reopen", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    refused(
+        plan("coord_b", 301, json!({})).await,
+        no,
+        "PLANNED ON A DECISION TAKEN BACK",
+    );
+}
+
+/// Whoever delivers a session beside its own provider is asked for again when it moves, and to the day, as its provider
+/// and its substitute are; a joint session asks as a tutorial does.
+#[tokio::test]
+async fn whoever_delivers_a_session_is_asked_again_when_it_moves() {
+    let Some(w) = world().await else { return };
+    let now = chrono::Utc::now();
+    let hour = chrono::Duration::hours(1);
+    let on = |days: i64| now + chrono::Duration::days(days);
+    let plan = async |days: i64, kind: &str| {
+        let b = json!({ "site_id": w.site_a, "provider_id": w.id["tutor"], "beneficiary_id": w.id["child"],
+            "title": "Maths", "kind": kind, "starts_at": on(days).to_rfc3339(), "ends_at": (on(days) + hour).to_rfc3339() });
+        w.call("POST", "/v1/occurrences", "coord_a", Some(b)).await
+    };
+    let planned = async |days: i64| {
+        let (st, j) = plan(days, "tutorial").await;
+        assert_eq!(st, StatusCode::CREATED, "{j}");
+        j["id"].as_str().unwrap().to_string()
+    };
+    let put_on = async |id: &str, who: &str| {
+        let b = json!({ "party_id": w.id[who], "role": "provider" });
+        w.call(
+            "POST",
+            &format!("/v1/occurrences/{id}/participants"),
+            "coord_a",
+            Some(b),
+        )
+        .await
+    };
+    let moved = async |id: &str, days: i64| {
+        let i = json!({ "reason": "schedule_change", "starts_at": on(days).to_rfc3339(), "ends_at": (on(days) + hour).to_rfc3339() });
+        w.call(
+            "POST",
+            &format!("/v1/commands/occurrences/{id}/move"),
+            "coord_a",
+            Some(json!({ "inputs": i })),
+        )
+        .await
+    };
+    let no = "occurrence.provider_not_checked";
+    let refused = |(st, j): (StatusCode, J), why: &str| {
+        assert_eq!(
+            (st, &j["code"]),
+            (StatusCode::CONFLICT, &json!(no)),
+            "{why}: {j}"
+        );
+    };
+    let fine = |(st, j): (StatusCode, J), why: &str| assert!(st.is_success(), "{why}: {st} {j}");
+    let ends = async |check: &str, at: &str| {
+        w.db.exec(&format!(
+            "UPDATE background_checks SET next_check_at = {at} WHERE id = '{check}'"
+        ))
+        .await;
+    };
+    let key = "background_check.sessions";
+
+    // Off: nobody asks, neither then nor when it moves.
+    let early = planned(3).await;
+    fine(
+        put_on(&early, "tutor2").await,
+        "ASKED WHILE THE AGENCY DOES NOT",
+    );
+    fine(
+        moved(&early, 4).await,
+        "ASKED ON A MOVE WHILE THE AGENCY DOES NOT",
+    );
+    w.setting(key, json!("when_planned")).await;
+    refused(plan(5, "joint").await, "A JOINT SESSION WITHOUT A CHECK");
+    let first = w.entered("tutor").await;
+    fine(
+        w.cmd("manager", &first, "approve", json!({})).await,
+        "approve",
+    );
+    refused(
+        moved(&early, 5).await,
+        "MOVED WITH SOMEONE WHO HAS NO CHECK",
+    );
+    let second = w.entered("tutor2").await;
+    fine(
+        w.cmd("manager", &second, "approve", json!({})).await,
+        "approve",
+    );
+    fine(moved(&early, 5).await, "MOVED WITH TWO CHECKS THAT HOLD");
+    ends(&second, "now() - interval '1 minute'").await;
+    refused(moved(&early, 6).await, "MOVED WITH A CHECK THAT ENDED");
+    // Only a move asks: the rest of the session still changes.
+    let ctx = RequestCtx::user(w.tenant, ActorId(w.id["coord_a"]));
+    let path = format!("/v1/occurrences/{early}");
+    let (_, at) = w.call("GET", &path, "coord_a", None).await;
+    let mut titled = Record::from([("title".to_string(), Value::Text("Algebra".into()))]);
+    titled.insert(
+        "version".into(),
+        Value::Int(at["version"].as_i64().unwrap()),
+    );
+    let id = RecordId(early.parse().unwrap());
+    let done = w.s.kernel.update(&ctx, "occurrences", id, titled).await;
+    assert!(done.is_ok(), "ASKED ON A NEW TITLE: {done:?}");
+    // Someone taken off it no longer counts, nor do the many who only attend (more than a rule may read).
+    w.db.exec(&format!(
+        "UPDATE participations SET status = 'removed' WHERE occurrence_id = '{early}' AND party_id = '{}'",
+        w.id["tutor2"]
+    ))
+    .await;
+    fine(moved(&early, 6).await, "HELD UP BY SOMEONE TAKEN OFF");
+    w.db.exec(&format!(
+        "INSERT INTO participations (tenant_id, id, occurrence_id, site_id, party_id, role)
+         SELECT '{}', gen_random_uuid(), '{early}', '{}', gen_random_uuid(), 'observer' FROM generate_series(1, 60)",
+        w.tenant.0, w.site_a
+    ))
+    .await;
+    fine(moved(&early, 7).await, "HELD UP BY THE MANY WHO ATTEND");
+
+    // To the day: the added person's check, the substitute's, and again on a move past its end.
+    ends(&second, "now() + interval '20 days'").await;
+    w.setting(key, json!("to_the_day")).await;
+    let late = planned(30).await;
+    refused(
+        put_on(&late, "tutor2").await,
+        "PUT ON A SESSION PAST THE END OF THEIR CHECK",
+    );
+    let soon = planned(10).await;
+    fine(put_on(&soon, "tutor2").await, "put on");
+    refused(
+        moved(&soon, 31).await,
+        "MOVED PAST THE END OF AN ADDED PERSON'S CHECK",
+    );
+    fine(moved(&soon, 15).await, "moved within it");
+    let replaced = |days: i64| {
+        let mut r: Record = [
+            ("site_id", w.site_a),
+            ("provider_id", w.id["tutor"]),
+            ("beneficiary_id", w.id["child"]),
+            ("substitute_id", w.id["tutor2"]),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), Value::Uuid(v)))
+        .collect();
+        r.insert("title".into(), Value::Text("Maths".into()));
+        r.insert("starts_at".into(), Value::Time(on(days)));
+        r.insert("ends_at".into(), Value::Time(on(days) + hour));
+        w.s.kernel.create(&ctx, "occurrences", r)
+    };
+    match replaced(32).await {
+        Err(PortError::Refused(r)) => assert_eq!(r.code, "occurrence.substitute_not_checked"),
+        other => panic!("A SUBSTITUTE PAST THE END OF THEIR CHECK: {other:?}"),
+    }
+    let covered = replaced(12)
+        .await
+        .expect("a substitute whose check holds that day");
+    let Value::Uuid(covered) = covered["id"] else {
+        panic!("{covered:?}")
+    };
+
+    // The session's own provider joins it whatever became of their check since: the session stays as planned.
+    ends(&first, "now() - interval '1 minute'").await;
+    fine(
+        put_on(&late, "tutor").await,
+        "ITS OWN PROVIDER ASKED FOR AGAIN",
+    );
+    // So does its substitute.
+    ends(&second, "now() - interval '1 minute'").await;
+    fine(
+        put_on(&covered.to_string(), "tutor2").await,
+        "ITS SUBSTITUTE ASKED FOR AGAIN",
+    );
 }

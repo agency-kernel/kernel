@@ -7,6 +7,8 @@ runtime.your_time: "{time} your time"
 runtime.sign: Sign here
 runtime.quick_actions: Quick actions
 toast.done: Done
+toast.offline_sent: "{count} change(s) kept on this phone sent."
+toast.offline_refused: "Not sent: {what}. {reason}"
 reason.access.command_denied: "You cannot do this ({command})."
 reason.access.query_denied: "You cannot see this list ({query})."
 reason.client.version_below_min: "This app version ({current}) is no longer supported. Please update to {min} or later."
@@ -18,6 +20,7 @@ split.detail: Details
 split.map: Map
 form.dismiss: Cancel
 form.submit: Save
+form.offline_waiting: "Kept on this phone: it is sent when the network is back. You can leave this page."
 form.yes_no.unset: "Not set"
 form.yes_no.clear: "Clear"
 form.filters: Apply filters
@@ -231,6 +234,7 @@ call.occurrences.edit.title: Title
 call.occurrences.edit.saved: "Sessions changed: {count}."
 reason.access.forbidden: "You may not do this."
 reason.network.unreachable: "The server cannot be reached. Try again."
+reason.offline.still_sending: "Your last save is still being sent; save again once it is answered."
 reason.record.not_found: "This record no longer exists."
 reason.series.not_in_series: "This session is not part of a series."
 reason.series.scope_this_only: "Only this session can be changed."
@@ -701,8 +705,8 @@ call.bookings.attendance.saved: "Attendance recorded."
 call.bookings.attendance.party_id: "Person"
 call.bookings.attendance.attended: "They came"
 reason.booking.attendance_day: "Attendance is confirmed once the meeting has started, and within the same year"
-reason.booking.no_person_record: "Whoever booked this place has no record to note the meeting on"
-reason.booking.several_person_records: "Whoever booked this place has several records: keep one before noting the meeting"
+reason.booking.no_person_record: "Whoever booked this place, or the attendee if staff added them, has no record to note the meeting on"
+reason.booking.several_person_records: "Whoever booked this place, or the attendee if staff added them, has several records: keep one before noting the meeting"
 reason.occurrence.not_open: "This session is no longer open: it was cancelled or archived"
 reason.field.locked: "This can no longer be changed"
 reason.booking.full: "This meeting has no place left"
@@ -723,3 +727,22 @@ reason.engagement.not_active: "This pair is not active"
 reason.engagement.not_remote: "You may only plan sessions of a remote pair yourself"
 reason.engagement.staff_plan: "Staff plan the sessions of this pair"
 reason.occurrence.planned_in_past: "A session is planned at a time to come"
+# k-dashboard-personal: arranging a personal grid
+dashboard.customise: Customise
+dashboard.save: Save
+dashboard.stop: Cancel
+dashboard.reset: Back to the standard
+dashboard.earlier: Move earlier
+dashboard.later: Move later
+dashboard.size: Size
+dashboard.size_own: As the page sets it
+dashboard.size_small: Small
+dashboard.size_medium: Medium
+dashboard.size_large: Large
+dashboard.hide: Hide
+dashboard.show: Show
+dashboard.show_one: 'Show {name}'
+dashboard.hidden_one: '{name}: hidden'
+dashboard.hidden: Hidden tiles
+dashboard.place: '{name}: place {n} of {m}'
+dashboard.not_kept: 'Your layout was not kept. Try again.'

@@ -365,6 +365,10 @@ pub struct CommandDecl {
     /// for example `signed_at: now`.
     #[serde(default)]
     pub set: BTreeMap<String, String>,
+    /// Settings of the tenant its `set` reads as `settings.<name>`, as they are when the command runs: a name to a
+    /// declared key of type int, bool, text or text_list. A changed setting rewrites nothing already set.
+    #[serde(default)]
+    pub settings: BTreeMap<String, String>,
     /// Fields the command may set besides the lifecycle field. Empty: none.
     #[serde(default)]
     pub fields: Vec<String>,
@@ -502,10 +506,26 @@ pub struct RuleDecl {
     /// changes. Empty: an invariant, checked on every write and when its related records change.
     #[serde(default)]
     pub on_set: Vec<String>,
+    /// With `on_set`: the rule is asked again, of the rows of this entity that point at a related record through the
+    /// named relation, when a write of that record changes one of the listed fields of it (a session moves: do those
+    /// who deliver it still qualify on the new day?). Read as the kernel, like an invariant.
+    #[serde(default)]
+    pub also_on: BTreeMap<String, AlsoOn>,
     /// Settings of the tenant the rule reads as `settings.<name>`: a name to a declared key of type int, bool, text or
     /// text_list. Only a rule with `on_set` takes them, so a changed setting refuses no record until its field is set.
     #[serde(default)]
     pub settings: BTreeMap<String, String>,
+}
+
+/// When a rule is asked again on a related record's write (`RuleDecl::also_on`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AlsoOn {
+    /// Fields of the related record; a write that changes none of them asks nothing.
+    pub fields: Vec<String>,
+    /// Only the rows of this entity where these text fields hold these values: the others are not read, nor counted.
+    #[serde(default, rename = "where")]
+    pub where_eq: BTreeMap<String, String>,
 }
 
 /// Declared conflict rule (planning step 4, §3.1 #3): the record occupies `[starts, ends)` for each value of its
@@ -587,6 +607,9 @@ pub struct RelationDecl {
     /// whose `to` is a key the hop gives. See [`RelationThrough`].
     #[serde(default)]
     pub through: Option<RelationThrough>,
+    /// With `read: facts`: the only fields a rule reads of the record; every other one is not there for it.
+    #[serde(default)]
+    pub shows: Vec<String>,
 }
 
 /// The hop of a relation through a list (G78: a guardian's children are the `children` of the guardian's parent
@@ -621,6 +644,10 @@ pub enum RelationRead {
     /// only ask whether a visible row exists (`related.<rel>.exists(...)`, checked at load), so the answer never
     /// depends on a hidden row (same answer for hidden and unknown).
     Visible,
+    /// The one record about a person the writer names, whether they see it or not, and of it only the fields in
+    /// `shows` (yes or no, a date): for record rules that judge the person at the moment of the write (`on_set`),
+    /// where a refusal for a hidden record would stop writes the rule allows (checked at load, `facts`).
+    Facts,
 }
 
 fn id_field() -> String {

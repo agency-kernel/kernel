@@ -1509,6 +1509,7 @@ fn flow_steps_and_template_variants() {
             "automation.session_cancelled_volunteers/v1.tell",
             "automation.training_reminder/v1.tell_person",
             "automation.daily_report_ready/v1.tell",
+            "automation.background_check_renew_soon/v1.tell_person",
         ]
     );
     let t = m.template("message.occurrence.provider_late").unwrap();
@@ -2804,7 +2805,7 @@ fn the_guests_of_an_event_fit_one_read() {
 #[test]
 fn automations_resolve_in_the_pack() {
     let m = tutoring();
-    assert_eq!(m.live_automations().len(), 46);
+    assert_eq!(m.live_automations().len(), 49);
     assert_eq!(m.principal("planning").unwrap().role(), "system_planning");
     refused(
         AUTO,
@@ -2980,7 +2981,16 @@ fn fanout_filters_are_checked_at_load() {
 fn an_automation_that_always_runs_is_live_and_sends_nothing() {
     let m = tutoring();
     let always: Vec<&str> = m.always_running().collect();
-    assert_eq!(always, ["guest_retention", "background_check_file_expires"]);
+    assert_eq!(
+        always,
+        [
+            "guest_retention",
+            "background_check_file_expires",
+            "background_check_lapses",
+            "background_check_lapses_waiting"
+        ],
+        "A DUTY AN AGENCY CAN STOP"
+    );
     const WHY: &str = "always_runs is for a live version that runs commands only";
     let on = "    always_runs: true\n";
     refused(AUTO, on, &format!("{on}    mode: shadow\n"), WHY);
@@ -4994,6 +5004,50 @@ fn kernel_read_relations_are_fixed_parent_links() {
         "      returned_reason: inputs.reason\n      report_id: record.report_id\n",
         "relation report: read: kernel needs report_id not written by command send_back",
     );
+}
+
+/// A relation read whoever writes (`read: facts`) shows a rule a yes or no and dates of one record, and nothing else
+/// reads it (k-background-check).
+#[test]
+fn facts_relations_are_checked() {
+    const REL: &str = "provider_check: { entity: background_check, on: provider_id, to: person_id, read: facts, shows: [in_force, next_check_at] }";
+    const HELD: &str = "related.provider_check.in_force == true";
+    let cases = [
+        // Several records, or a narrowed read.
+        (REL, REL.replace("to: person_id", "to: site_id"), "one record by a unique field of background_check"),
+        (REL, REL.replace("read: facts", "read: facts, many: true"), "one record by a unique field of background_check"),
+        // What it shows: something, small, and all a rule reads.
+        (REL, REL.replace(", shows: [in_force, next_check_at]", ""), "shows names the fields read"),
+        (REL, REL.replace("[in_force,", "[refused_reason, in_force,"), "shows refused_reason: not a bool, date or timestamp"),
+        (REL, REL.replace("[in_force, next_check_at]", "[in_force]"), "reads next_check_at, not in shows"),
+        (REL, REL.replace("read: facts, ", ""), "shows is for read: facts"),
+        (REL, REL.replace("[in_force,", "[nothing_there, in_force,"), "shows nothing_there: not a bool, date or timestamp"),
+        // Read by its name only: an index, a function or a whole record compared could show another field.
+        (HELD, "related.provider_check['status'] == null".into(), "other than as related.provider_check.<field>"),
+        (HELD, "size(related.provider_check) == 2".into(), "other than as related.provider_check.<field>"),
+        (HELD, "related.provider_check == related.substitute_check".into(), "other than as related.provider_check.<field>"),
+        (HELD, "related['provider_check'] != null".into(), "`related` used other than as related.<name>"),
+        // Read by a rule about one change only: no guard, no rule without `on_set`.
+        (
+            "      - { require: \"now < record.ends_at\", refused: occurrence.already_ended }",
+            "      - { require: \"related.provider_check != null\", refused: occurrence.already_ended }".into(),
+            "read by command cancel guard; record rules only",
+        ),
+        (
+            "on_set: [provider_id, starts_at, kind], settings",
+            "settings".into(),
+            "has no on_set",
+        ),
+        // A record only its listed readers know of.
+        (REL, format!("{REL}\n  need: {{ entity: special_need, on: beneficiary_id, to: person_id, read: facts, shows: [declared] }}"), "special_need is for its listed readers only"),
+    ];
+    for (from, to, why) in cases {
+        let e = tutoring_with(OCC, from, &to).expect_err(&format!("FACTS: no refusal: {why}"));
+        assert!(
+            e.to_string().contains(why),
+            "FACTS: {e} does not mention {why}"
+        );
+    }
 }
 
 /// Planning step 8: a cascade names a relation of the right arity, commands and fields of both sides, the target's
@@ -8266,6 +8320,33 @@ fn rule_settings_are_checked() {
             .expect_err(&format!("RULE SETTINGS: no refusal: {needle}"))
             .to_string();
         assert!(e.contains(needle), "RULE SETTINGS: {e} lacks {needle}");
+    }
+}
+
+/// A command's `set` reads the settings it declares, and only there: a guard's answer shows on the row before anyone
+/// runs the command, so it reads none.
+#[test]
+fn command_settings_are_checked() {
+    const CHECK: &str = "packs/tutoring/blueprints/background_check.yaml";
+    const MONTHS: &str = "valid_months: background_check.valid_months";
+    let guard = "require: \"record.remind_at != null";
+    for (from, to, needle) in [
+        (MONTHS, "valid_months: background_check.nosuch", "is no int"),
+        (
+            MONTHS,
+            "months: background_check.valid_months",
+            "has no field `valid_months`",
+        ),
+        (
+            guard,
+            "require: \"settings.remind_days > 0 && record.remind_at != null",
+            "settings",
+        ),
+    ] {
+        let e = tutoring_with(CHECK, from, to)
+            .expect_err(&format!("COMMAND SETTINGS: no refusal: {needle}"))
+            .to_string();
+        assert!(e.contains(needle), "COMMAND SETTINGS: {e} lacks {needle}");
     }
 }
 
@@ -12507,6 +12588,7 @@ fn each_refusal_of_a_follow_stands_alone() {
             when: None,
             refused: "a.rule".into(),
             on_set: vec![],
+            also_on: Default::default(),
             settings: Default::default(),
         });
     }
@@ -13446,4 +13528,105 @@ fn a_landing_pair_names_a_page_and_no_status_is_member() {
         e.to_string().contains("state of a member with no dossier"),
         "LANDING: THE REFUSAL NAMES THE RESERVED STATE: {e}"
     );
+}
+
+/// Nor an internal field, though a yes or no; nor a form's rule, which the asker reads for themselves.
+#[test]
+fn facts_relations_show_nothing_internal_and_serve_no_form() {
+    const CHECK: &str = "packs/tutoring/blueprints/background_check.yaml";
+    let mut m = tutoring().clone();
+    let access = |m: &mut Manifest| {
+        let b = m
+            .blueprints
+            .iter_mut()
+            .find(|b| b.entity == "background_check")
+            .unwrap();
+        b.access.as_mut().unwrap().internal.push("in_force".into());
+    };
+    access(&mut m);
+    let (o, t) = (
+        m.blueprint("occurrence").unwrap(),
+        m.blueprint("background_check").unwrap(),
+    );
+    let e = crate::facts::check(o, t, "provider_check", &o.relations["provider_check"])
+        .expect_err("FACTS: AN INTERNAL FIELD SHOWN");
+    assert!(
+        e.contains("shows in_force") && e.contains("or internal"),
+        "{CHECK}: {e}"
+    );
+    let m = tutoring();
+    let o = m.blueprint("occurrence").unwrap();
+    let env = crate::cel::rule_env(m, o);
+    let e = crate::form_rules::check_expr(m, o, &env, "related.provider_check.in_force == true")
+        .expect_err("FACTS: READ BY A FORM");
+    assert!(
+        e.contains("not a single record read with the caller's rights"),
+        "{e}"
+    );
+}
+
+/// A rule asked again when a related record changes (`also_on`) says of which record, which fields and which rows.
+#[test]
+fn rules_asked_again_are_checked() {
+    const PART: &str = "packs/tutoring/blueprints/participation.yaml";
+    const ON: &str = "also_on: { occurrence: { fields: [starts_at], where: { role: provider } } }";
+    const ONLY: &str = "on_set: [party_id, role, status], also_on";
+    let cases = [
+        (ONLY, "also_on".to_string(), "has no on_set"),
+        (
+            ON,
+            ON.replace("starts_at", "nothing_there"),
+            "occurrence: names fields of occurrence",
+        ),
+        (
+            ON,
+            ON.replace("[starts_at]", "[]"),
+            "occurrence: names fields of occurrence",
+        ),
+        (
+            ON,
+            ON.replace("role: provider", "role: nobody"),
+            "where is on text fields of participation",
+        ),
+        (
+            ON,
+            ON.replace("role: provider", "party_id: x"),
+            "where is on text fields of participation",
+        ),
+        (
+            ON,
+            ON.replace("{ occurrence:", "{ party_check:"),
+            "party_check: a relation to one record by its id",
+        ),
+        (
+            ON,
+            ON.replace("{ occurrence:", "{ session:"),
+            "session: a relation to one record by its id, read by the rule",
+        ),
+        (
+            "record.role != 'provider' || record.status",
+            "before.role != 'provider' || record.status".into(),
+            "without when or before",
+        ),
+    ];
+    for (from, to, why) in cases {
+        let e = tutoring_with(PART, from, &to).expect_err(&format!("ALSO_ON: no refusal: {why}"));
+        assert!(
+            e.to_string().contains(why),
+            "ALSO_ON: {e} does not mention {why}"
+        );
+    }
+    // What the writer sees is nothing to ask of someone else's row.
+    let mut m = tutoring().clone();
+    let part = m
+        .blueprints
+        .iter_mut()
+        .find(|b| b.entity == "participation")
+        .unwrap();
+    part.relations.get_mut("party_check").unwrap().read = RelationRead::Visible;
+    let b = m.blueprint("participation").unwrap();
+    let rule = b.rules.iter().find(|r| !r.also_on.is_empty()).unwrap();
+    let e = crate::validate::rule_also_on(&m, b, rule)
+        .expect_err("ALSO_ON: READ AS THE WRITER SEES IT");
+    assert!(e.contains("reads party_check as the writer sees it"), "{e}");
 }

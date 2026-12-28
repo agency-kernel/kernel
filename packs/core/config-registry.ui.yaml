@@ -75,6 +75,9 @@ keys:
   background_check.ask_document_file: { group: organisation, order: 263, risk: high, level: advanced, help: registry.help.background_check.ask_document_file }
   background_check.criminal_record_months: { group: organisation, order: 264, risk: medium, level: advanced, help: registry.help.background_check.criminal_record_months }
   background_check.honorability_months: { group: organisation, order: 266, risk: medium, level: advanced, help: registry.help.background_check.honorability_months }
+  background_check.valid_months: { group: organisation, order: 265, risk: medium, level: advanced, help: registry.help.background_check.valid_months }
+  background_check.remind_days: { group: organisation, order: 268, risk: medium, level: advanced, help: registry.help.background_check.remind_days }
+  background_check.sessions: { group: organisation, order: 269, risk: high, level: advanced, help: registry.help.background_check.sessions }
   occurrence.late_alert_minutes: { group: sessions, order: 10, risk: low, help: registry.help.occurrence.late_alert_minutes, level: simple, sentence: registry.sentence.occurrence.late_alert_minutes, effect: registry.effect.occurrence.late_alert_minutes, words: registry.words.occurrence.late_alert_minutes }
   occurrence.pupil_late_minutes: { group: sessions, order: 12, risk: low, help: registry.help.occurrence.pupil_late_minutes, level: advanced }
   occurrence.missing_alerts: { group: sessions, order: 14, risk: low, help: registry.help.occurrence.missing_alerts, level: advanced }
@@ -105,6 +108,7 @@ keys:
   video.rating.hours: { group: sessions, order: 55, risk: low, help: registry.help.video.rating.hours, level: advanced }
   video.assistant.ways: { group: sessions, order: 101, risk: medium, help: registry.help.video.assistant.ways, level: advanced }
   video.assistant.context: { group: sessions, order: 102, risk: high, help: registry.help.video.assistant.context, level: advanced }
+  video.assistant.allowed: { group: sessions, order: 103, risk: high, help: registry.help.video.assistant.allowed, level: advanced }
   video.chat.enabled: { group: sessions, order: 56, risk: medium, help: registry.help.video.chat.enabled, level: advanced }
   video.chat.max_chars: { group: sessions, order: 57, risk: low, help: registry.help.video.chat.max_chars, level: advanced }
   video.chat.keep_days: { group: sessions, order: 58, risk: medium, help: registry.help.video.chat.keep_days, level: advanced }

@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import type { FormReader, ClientManifest, DocAction, DocCall, DocNavItem, DocNode, ReasonCode, ScreenDoc, SizeClass, UpdateRequiredDoc } from '@s4/schema';
-import { Action, platformOf, variantFor, BLOCK_PROPS, DENY, Navigation, Page, pluginBlockSchema, REF_FREE_KEYS, REF_KINDS, SCOPE_ROOTS, type RefKind, HOME_ROUTE, walkValue, type WalkHooks } from '@s4/schema';
+import { Action, platformOf, variantFor, BLOCK_PROPS, DENY, TILE_SIZES, TILE_SPANS, type DocPersonal, type PersonalConfig, Navigation, Page, pluginBlockSchema, REF_FREE_KEYS, REF_KINDS, SCOPE_ROOTS, type RefKind, HOME_ROUTE, walkValue, type WalkHooks } from '@s4/schema';
 import { z } from 'zod';
 import { cascade, celBool, celRoots, COMPILE_TIME_ROOTS, decide, interpolate, overlayStrings, principalFor, type Principal } from '@s4/runtime';
 import { expandPage } from './overlay.ts';
@@ -23,6 +23,13 @@ export function buildBundle(core: Core, files: TenantFiles): { bundle: Bundle; e
   const errors: ReasonCode[] = [];
   const pages: Record<string, any> = {};
   for (const [id, p] of Object.entries(files.pages)) pages[id] = expandPage(p, core.presets, errors);
+  // G-PCW-11: a figure's query says what it measures, from the pack: the app reads a missing category by it
+  for (const q of Object.values<any>(files.tenant.queries ?? {}))
+    if (q?.kind === 'metric') {
+      delete q.measure;
+      const m = core.records?.[q.entity]?.metrics ?? {};
+      if (typeof q.metric === 'string' && Object.hasOwn(m, q.metric)) q.measure = m[q.metric].measure;
+    }
   const strings: Record<string, Record<string, string>> = {};
   // a tenant's count text without its singular keeps its own wording for one too (overlayStrings)
   for (const l of files.tenant.locales) strings[l] = overlayStrings(core.i18n[l] ?? {}, files.i18n[l] ?? {});
@@ -136,6 +143,15 @@ export class Compiler {
     if (typeof v === 'string') return v;
     if (isLabel(v)) return this.strings[v.t] ?? v.t;
     return '';
+  }
+  /** k-dashboard-personal: a personal grid as the reader gets it. The hideable tiles and the standard are cut to the
+   *  tiles the reader sees (`seen`); the standard is the first one, in the page's order, of a role the reader holds. */
+  personalGrid(p: PersonalConfig, seen: string[]): DocPersonal {
+    const has = new Set(seen);
+    const role = Object.keys(p.standard ?? {}).find((r) => this.sel.roles.includes(r));
+    const standard = role ? p.standard![role].filter((t) => has.has(t.id)) : null;
+    const spans = Object.fromEntries(TILE_SIZES.map((z) => [z, TILE_SPANS[z][this.sel.size]])) as DocPersonal['spans'];
+    return { hideable: (p.hideable ?? []).filter((id) => has.has(id)), spans, standard };
   }
   /** The reader's roles in plain words (G-PCC #380): the labels `roles` declares for the roles this document is
    *  compiled for (already localised by the walk: they are labels; none is empty, validate.ts), in the order
@@ -485,7 +501,9 @@ export class Compiler {
       case 'grid': {
         const children = kids(n.children);
         if (!children.length) return this.prune(n.id, 'empty');
-        return withSpan({ type: n.type, id: n.id, gap: n.gap ?? 4, children } as DocNode);
+        // k-dashboard-personal: over the tiles this reader sees only, so a kept layout never names one they may not
+        const personal = n.type === 'grid' && n.personal ? { personal: this.personalGrid(n.personal, children.map((c) => c.id)) } : {};
+        return withSpan({ type: n.type, id: n.id, gap: n.gap ?? 4, ...personal, children } as DocNode);
       }
       case 'region': {
         const children = kids(n.children);
@@ -794,7 +812,7 @@ function namedOf(v: unknown, key: string, out = new Set<string>()): Set<string> 
 
 /** The key families the renderers ask for by key (`ctx.s`); each ships whole to every document, in its locale,
  * plus the two loading and error texts of the `state` family (its other keys are packs' state labels). */
-export const RUNTIME_FAMILIES = /^(runtime|toast|reason|notice|form|table|calendar|region|field|option|filter|view|history|onboarding|settings|action|directory|picker|quiz|shell|inbox|message|bulk|chart|compare|chooser|file|import|media|order|video|weekly|tile|timeframe)\.|^state\.(loading|error|retry)$/;
+export const RUNTIME_FAMILIES = /^(runtime|dashboard|toast|reason|notice|form|table|calendar|region|field|option|filter|view|history|onboarding|settings|action|directory|picker|quiz|shell|inbox|message|bulk|chart|compare|chooser|file|import|media|order|video|weekly|tile|timeframe)\.|^state\.(loading|error|retry)$/;
 
 /** Strings the renderer asks for by key at run time: fixed families, plus the labels of each command and each module
  * route (`call.<id>`, `call.<id>.<input>...`) the pruned document still names (never one a role may not use). The

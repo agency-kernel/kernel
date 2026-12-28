@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0142_remote_sessions_closed.sql
+-- Newest migration when written: 0143_background_checks_yearly.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -1295,9 +1295,12 @@ CREATE TABLE IF NOT EXISTS background_checks (
   refused_reason text CHECK (refused_reason IN ('wrong_document', 'out_of_date', 'not_matching', 'unreadable', 'other')),
   document_file jsonb,
   document_file_at timestamptz,
+  in_force boolean NOT NULL DEFAULT false,
+  next_check_at timestamptz,
+  remind_at timestamptz,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT background_checks_status_values CHECK (status IN ('to_check', 'validated', 'turned_down')),
+  CONSTRAINT background_checks_status_values CHECK (status IN ('to_check', 'validated', 'turned_down', 'run_out')),
   PRIMARY KEY (tenant_id, id)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS background_checks_person ON background_checks (tenant_id, person_id);

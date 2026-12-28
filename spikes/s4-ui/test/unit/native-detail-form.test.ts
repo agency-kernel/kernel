@@ -134,3 +134,9 @@ test('no DOM in the native detail and form', () => {
     assert.doesNotMatch(src, /\b(document|window)\b/, file);
   }
 });
+
+test('k-offline-queue: a save kept on this phone says so, as a status, and only then', () => {
+  const kept = view({ waiting: true });
+  assert.match(kept, /role="status"[^>]*data-testid="form-waiting"|data-testid="form-waiting"[^>]*role="status"/, 'OFFLINE: A KEPT SAVE DOES NOT SAY IT WAITS');
+  assert.ok(!view().includes('form-waiting'), 'OFFLINE: A FORM SAYS IT WAITS WITH NOTHING KEPT');
+});

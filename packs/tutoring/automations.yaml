@@ -30,6 +30,8 @@ principals:
   - { id: guest_retention, label: principal.guest_retention }
   # Deletes a background check's document nobody decided on (blueprints/background_check.yaml).
   - { id: document_cleaner, label: principal.document_cleaner }
+  # Reminds a tutor of their next background check and ends the last one.
+  - { id: check_keeper, label: principal.check_keeper }
   # Opens the assessments of the people who serve a commitment (crates/mod-reports/src/moments.rs).
   - { id: commitment_moments, label: principal.commitment_moments }
   # Opens the daily report of each school (crates/mod-reports/src/daily.rs).
@@ -1128,3 +1130,36 @@ automations:
     when: "record.status == 'to_check'"
     actions:
       - command: { name: drop_document_file }
+
+  # The next background check: a reminder first, then the last decision stops holding.
+  - id: background_check_renew_soon
+    version: 1
+    label: automation.background_check_renew_soon
+    run_as: check_keeper
+    trigger: { relative_time: { entity: background_check, field: remind_at, offset: { minutes: 0 } } }
+    when: "record.status == 'validated'"
+    actions:
+      - notify:
+          id: tell_person
+          to: person_id
+          channel: in_app
+          template: message.background_check.renew_soon
+          purpose: session_updates
+  - id: background_check_lapses
+    version: 1
+    label: automation.background_check_lapses
+    always_runs: true
+    run_as: check_keeper
+    trigger: { relative_time: { entity: background_check, field: next_check_at, offset: { minutes: 0 } } }
+    when: "record.status == 'validated'"
+    actions:
+      - command: { name: lapse }
+  - id: background_check_lapses_waiting
+    version: 1
+    label: automation.background_check_lapses_waiting
+    always_runs: true
+    run_as: check_keeper
+    trigger: { relative_time: { entity: background_check, field: next_check_at, offset: { minutes: 0 } } }
+    when: "record.status == 'to_check' && record.in_force == true"
+    actions:
+      - command: { name: lapse_waiting }

@@ -430,3 +430,44 @@ async fn stale_and_blind_writes_are_refused() {
     drop(k);
     w.db.drop_all(&[]).await;
 }
+
+/// Of a record read as facts a rule sees what the relation shows and nothing else, even if the load check let a rule
+/// name more (here the rule is added after it).
+#[tokio::test]
+async fn a_rule_reads_only_the_facts_shown() {
+    let Some(w) = world().await else {
+        return;
+    };
+    w.admin.batch_execute(&format!(
+        "INSERT INTO background_checks (tenant_id, id, person_id, site_id, document, issued_on, sworn, status) \
+         VALUES ('{}', gen_random_uuid(), '{}', '{}', 'criminal_record', '2026-09-01', true, 'to_check')",
+        w.t.id.0, w.t.tutors[0], w.t.org.sites[0][0]
+    ))
+    .await
+    .unwrap();
+    let mut m = without_conflicts(&[]).clone();
+    let b = m
+        .blueprints
+        .iter_mut()
+        .find(|b| b.entity == "occurrence")
+        .unwrap();
+    b.rules.push(manifest::RuleDecl {
+        require:
+            "related.provider_check.in_force == false && related.provider_check.status == null"
+                .into(),
+        when: None,
+        refused: "occurrence.already_ended".into(),
+        on_set: vec!["title".into()],
+        also_on: Default::default(),
+        settings: Default::default(),
+    });
+    let k = w.kernel(Box::leak(Box::new(m)), NOW);
+    let occ = w.occ("A").await;
+    let titled = Record::from([("title".to_string(), Value::Text("B".into()))]);
+    let done = k
+        .update(&w.coord, "occurrences", occ, at_version(titled, 1))
+        .await;
+    assert!(done.is_ok(), "A FACT NOT SHOWN: {done:?}");
+    drop(k);
+    w.db.drop_all(&[]).await;
+}

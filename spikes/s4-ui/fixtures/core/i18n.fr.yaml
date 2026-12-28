@@ -6,6 +6,8 @@ runtime.your_time: "{time} chez vous"
 runtime.sign: Signer ici
 runtime.quick_actions: Actions rapides
 toast.done: Fait
+toast.offline_sent: "{count} modification(s) gardée(s) sur ce téléphone envoyée(s)."
+toast.offline_refused: "Non envoyé : {what}. {reason}"
 reason.access.command_denied: "Vous ne pouvez pas faire ceci ({command})."
 reason.access.query_denied: "Vous ne pouvez pas voir cette liste ({query})."
 reason.client.version_below_min: "Cette version ({current}) n'est plus prise en charge. Mettez à jour vers {min} ou plus."
@@ -17,6 +19,7 @@ split.detail: Détails
 split.map: Carte
 form.dismiss: Annuler
 form.submit: Enregistrer
+form.offline_waiting: "Gardé sur ce téléphone : envoyé dès le retour du réseau. Vous pouvez quitter cette page."
 form.yes_no.unset: "Non renseigné"
 form.yes_no.clear: "Effacer"
 form.filters: Appliquer les filtres
@@ -230,6 +233,7 @@ call.occurrences.edit.title: Titre
 call.occurrences.edit.saved: "Séances modifiées : {count}."
 reason.access.forbidden: "Vous ne pouvez pas faire cela."
 reason.network.unreachable: "Le serveur est injoignable. Réessayez."
+reason.offline.still_sending: "Votre dernier enregistrement est encore en cours d'envoi ; enregistrez à nouveau une fois qu'il a reçu sa réponse."
 reason.record.not_found: "Cet enregistrement n'existe plus."
 reason.series.not_in_series: "Cette séance ne fait pas partie d'une série."
 reason.series.scope_this_only: "Seule cette séance peut être modifiée."
@@ -706,8 +710,8 @@ call.bookings.attendance.saved: "Présence notée."
 call.bookings.attendance.party_id: "Personne"
 call.bookings.attendance.attended: "La personne est venue"
 reason.booking.attendance_day: "La présence se confirme une fois la réunion commencée, et dans la même année"
-reason.booking.no_person_record: "La personne qui a réservé cette place n'a pas de fiche où noter la réunion"
-reason.booking.several_person_records: "La personne qui a réservé cette place a plusieurs fiches : n'en gardez qu'une avant de noter la réunion"
+reason.booking.no_person_record: "La personne qui a réservé cette place, ou la personne présente si l'équipe l'a ajoutée, n'a pas de fiche où noter la réunion"
+reason.booking.several_person_records: "La personne qui a réservé cette place, ou la personne présente si l'équipe l'a ajoutée, a plusieurs fiches : n'en gardez qu'une avant de noter la réunion"
 reason.occurrence.not_open: "Cette séance n'est plus ouverte : elle a été annulée ou archivée"
 reason.field.locked: "Ceci ne peut plus être modifié"
 reason.booking.full: "Cette réunion est complète"
@@ -728,3 +732,22 @@ reason.engagement.not_active: "Ce binôme n'est pas actif"
 reason.engagement.not_remote: "Vous ne planifiez vous-même que les séances d'un binôme à distance"
 reason.engagement.staff_plan: "L'équipe planifie les séances de ce binôme"
 reason.occurrence.planned_in_past: "Une séance se planifie à une heure à venir"
+# k-dashboard-personal: arranging a personal grid
+dashboard.customise: Personnaliser
+dashboard.save: Enregistrer
+dashboard.stop: Annuler
+dashboard.reset: Revenir à la disposition standard
+dashboard.earlier: Avancer
+dashboard.later: Reculer
+dashboard.size: Taille
+dashboard.size_own: Comme la page la fixe
+dashboard.size_small: Petite
+dashboard.size_medium: Moyenne
+dashboard.size_large: Grande
+dashboard.hide: Masquer
+dashboard.show: Afficher
+dashboard.show_one: 'Afficher {name}'
+dashboard.hidden_one: '{name} : masquée'
+dashboard.hidden: Tuiles masquées
+dashboard.place: '{name} : place {n} sur {m}'
+dashboard.not_kept: "Votre disposition n'a pas été enregistrée. Réessayez."

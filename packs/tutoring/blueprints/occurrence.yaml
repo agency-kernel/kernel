@@ -417,6 +417,9 @@ relations:
   theme: { entity: ref_item, on: theme_id }
   event_type: { entity: ref_item, on: event_type_id }
   activity: { entity: ref_item, on: activity_id }
+  # Whether a tutor's background check holds, and until when, whoever plans (they may not see the check itself).
+  provider_check: { entity: background_check, on: provider_id, to: person_id, read: facts, shows: [in_force, next_check_at] }
+  substitute_check: { entity: background_check, on: substitute_id, to: person_id, read: facts, shows: [in_force, next_check_at] }
 # What a write of an occurrence does to its group or its children, in the same unit of work (planning step 8):
 # cancelling a group cancels its open children (each with the group's reason, its own messages and trail); moving
 # a group moves its planned children by the move command (guards, trail and messages per child); a series edit that
@@ -669,6 +672,10 @@ rules:
   - { require: "record.theme_id == null || related.theme.status == 'active'", refused: occurrence.reference_archived, on_set: [theme_id] }
   - { require: "record.event_type_id == null || related.event_type.status == 'active'", refused: occurrence.reference_archived, on_set: [event_type_id] }
   - { require: "record.activity_id == null || related.activity.status == 'active'", refused: occurrence.reference_archived, on_set: [activity_id] }
+  # k-background-check: where the agency asks for it, a tutorial is planned or moved only for a tutor whose background
+  # check holds (`when_planned`), and still holds when it starts (`to_the_day`: to the minute). What is already planned stays as it is.
+  - { require: "settings.checks == 'off' || !(record.kind in ['tutorial', 'joint']) || (related.provider_check != null && related.provider_check.in_force == true && related.provider_check.next_check_at != null && now < related.provider_check.next_check_at && (settings.checks == 'when_planned' || record.starts_at < related.provider_check.next_check_at))", refused: occurrence.provider_not_checked, on_set: [provider_id, starts_at, kind], settings: { checks: background_check.sessions } }
+  - { require: "settings.checks == 'off' || !(record.kind in ['tutorial', 'joint']) || record.substitute_id == null || (related.substitute_check != null && related.substitute_check.in_force == true && related.substitute_check.next_check_at != null && now < related.substitute_check.next_check_at && (settings.checks == 'when_planned' || record.starts_at < related.substitute_check.next_check_at))", refused: occurrence.substitute_not_checked, on_set: [substitute_id, starts_at, kind], settings: { checks: background_check.sessions } }
   # A child belongs to a joint session, and a joint session to none (one level, no cycle); checked when the link is
   # set (the create, by a writer who may change the joint session: `ref_edit` above).
   - { require: "record.parent_id == null || (record.kind != 'joint' && related.parent.kind == 'joint')", refused: occurrence.not_in_joint, on_set: [parent_id] }

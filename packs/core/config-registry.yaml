@@ -796,7 +796,8 @@ keys:
     label: config.video.rating.hours
   # f-ai-assistant: who in a session's call may ask the session assistant (the ways a person joins: a participant
   # role, `organiser`, `guardian`, `staff`; none by default), and which of the session's fields it is told. Only a
-  # field with a closed list of values or a time is ever told; any other listed field is left out. The assistant
+  # field with a closed list of values (a value `video.assistant.allowed` names) or a time is ever told; any other
+  # listed field is left out. The assistant
   # itself is off until `ai.features` lists `session_assistant`.
   - key: video.assistant.ways
     owner: mod-occurrences
@@ -812,6 +813,15 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [mod-occurrences]
     label: config.video.assistant.context
+  # The values of those closed choices the assistant may read, each as `<field>.<value>` (`kind.tutorial`): a choice
+  # can still say something about a pupil (an absence's reason), so none is told until the agency names it.
+  - key: video.assistant.allowed
+    owner: mod-occurrences
+    type: text_list
+    default: []
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.video.assistant.allowed
   - key: video.chat.enabled
     owner: mod-occurrences
     type: bool
@@ -1904,12 +1914,12 @@ keys:
     max: 500
     label: config.views.read_max
   # A person's own preferences (k-user-prefs): the keys a person may keep, each with a short text value (a key, or a
-  # key and a suffix after a dot, like one list's choice), and the most bytes they take together. Filters are not
-  # preferences: saved views keep them.
+  # key and a suffix after a dot, like one list's choice, or one dashboard's layout: k-dashboard-personal), and the
+  # most bytes they take together. Filters are not preferences: saved views keep them.
   - key: prefs.kept
     owner: kernel
     type: text_list
-    default: [scheme, density, list_layout]
+    default: [scheme, density, list_layout, dashboard]
     scopes: [platform, pack]
     consumers: [kernel]
     label: config.prefs.kept
@@ -3609,6 +3619,35 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.background_check.honorability_months
+  # How long a validation holds, and how long before its end the tutor is reminded (always within it). Read when staff
+  # validate: a change touches no check already validated.
+  - key: background_check.valid_months
+    owner: kernel
+    type: int
+    default: 12
+    min: 3
+    max: 36
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.background_check.valid_months
+  - key: background_check.remind_days
+    owner: kernel
+    type: int
+    unit: days
+    default: 30
+    min: 1
+    max: 90
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.background_check.remind_days
+  - key: background_check.sessions
+    owner: kernel
+    type: text
+    default: "off"
+    allowed: ["off", when_planned, to_the_day]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.background_check.sessions
   # Who reads a special-needs answer (blueprint `access.readers`, kernel `readers`), as `mode:role` entries, and the modes
   # whose lists show it. An empty list: nobody. Never wider than what a role reads of people.
   - key: health.readers

@@ -122,6 +122,8 @@ relations:
   occurrence: { entity: occurrence, on: occurrence_id }
   # The same session for the messages about it: a fixed link, read as the kernel.
   session: { entity: occurrence, on: occurrence_id, read: kernel }
+  # Whether the background check of the person put on the session holds (k-background-check), and nothing else of it.
+  party_check: { entity: background_check, on: party_id, to: person_id, read: facts, shows: [in_force, next_check_at] }
   sections: { entity: report_section, on: occurrence_id, to: occurrence_id, many: true }
   scores: { entity: report_score, on: id, to: participation_id, many: true }
 # The outcome of an in-person session follows the attendance, recorded during it or later: the session's state is
@@ -154,6 +156,10 @@ rules:
   - { when: "record.absence_reason == 'other' || record.absence_reason_code == 'other'", require: "record.attendance_note != null", refused: participation.absence_note_required, on_set: [absence_reason, absence_reason_id, attendance_note] }
   # The provider copied is the session's: the attribute grants the provider's reads and writes (G18, a1-4).
   - { require: "record.provider_id == null || related.occurrence.provider_id == record.provider_id", refused: participation.provider_not_the_session, on_set: [occurrence_id, provider_id] }
+  # Whoever is put on a tutorial or joint session to deliver it needs the check its own provider needs, and again when
+  # the session moves (`also_on`; an event's guests are not read). The session's own rules judge the people
+  # it names, so their join never asks again.
+  - { require: "settings.checks == 'off' || record.role != 'provider' || record.status == 'removed' || !(related.occurrence.kind in ['tutorial', 'joint']) || record.party_id == related.occurrence.provider_id || record.party_id == related.occurrence.substitute_id || (related.party_check != null && related.party_check.in_force == true && related.party_check.next_check_at != null && now < related.party_check.next_check_at && (settings.checks == 'when_planned' || related.occurrence.starts_at < related.party_check.next_check_at))", refused: occurrence.provider_not_checked, on_set: [party_id, role, status], also_on: { occurrence: { fields: [starts_at], where: { role: provider } } }, settings: { checks: background_check.sessions } }
 access:
   entity_type: Participation
   attrs:

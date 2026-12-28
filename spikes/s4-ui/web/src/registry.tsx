@@ -1,13 +1,14 @@
 // Web registry: React DOM components for the 6 primitives and the spike blocks.
 import { Component, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react';
 import { REPEAT_ITEM, type DocAction, type DocNode } from '@s4/schema';
-import { bothTimes, activePreset, breaksAnywhere, cardBadgeFormat, cardBadgeIcons, celBool, columnFor, columnValue, fieldLabel, fieldOf, formatValue, getPath, interpolate, presetState } from '@s4/runtime';
+import { bothTimes, activePreset, breaksAnywhere, cardBadgeFormat, cardBadgeIcons, captionText, celBool, columnFor, columnValue, fieldLabel, fieldOf, formatValue, getPath, interpolate, presetState } from '@s4/runtime';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, secondLine, tileAccent, tileTone } from './formats.tsx';
 import { Icon } from './icons.tsx';
 import { DetailSection } from './sections.tsx';
 import { bindingResult, toHash, useBinding, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
 import { reportCrash, sectionCount, type Row } from '@s4/runtime';
 import { LinkFrom } from './link-from.tsx';
+import { PersonalGrid } from './dashboard.tsx';
 import { FilterPanel } from './blocks/filter-panel/web.tsx';
 import { Timeframe } from './blocks/timeframe/web.tsx';
 import { foldOnPhone } from './blocks/filter-sheet/web.tsx';
@@ -116,11 +117,15 @@ function gridCells(children: any[], ctx: RenderCtx): ReactNode[] {
   }
   return cells;
 }
-const Grid = ({ node, ctx }: NodeProps) => (
-  <div className="grid" style={gap(node.gap)}>
-    {gridCells(node.children, ctx)}
-  </div>
-);
+// k-dashboard-personal: a grid that declares `personal` shows the person's own layout (web/src/dashboard.tsx)
+const Grid = ({ node, ctx }: NodeProps) =>
+  node.personal ? (
+    <PersonalGrid node={node} ctx={ctx} gap={gap(node.gap)} />
+  ) : (
+    <div className="grid" style={gap(node.gap)}>
+      {gridCells(node.children, ctx)}
+    </div>
+  );
 
 function TabsView({ id, tabs, ctx, scroll }: { id: string; tabs: { id: string; label: string; content: () => ReactNode }[]; ctx: RenderCtx; scroll?: boolean }) {
   const [active, setActive] = useState(0);
@@ -484,13 +489,14 @@ const MockTile = ({ node, ctx }: NodeProps) => {
   // G-PCL-9: the label above the value when the theme says so (reading order follows the drawing order)
   const labelFirst = ctx.theme['tile.label.placement'] === 'before';
   const labelEl = <span className="tile-label">{label}</span>;
+  const caption = captionText(p, row, ctx.locale, formatOptions(ctx));
   const body = (
     <>
       {p.icon ? <Icon name={p.icon} size={24} /> : null}
       {labelFirst ? labelEl : null}
       <span className="tile-value">{formatValue(value, p.format, ctx.locale, formatOptions(ctx))}</span>
       {labelFirst ? null : labelEl}
-      {p.caption ? <span className="tile-caption">{p.caption}</span> : null}
+      {caption ? <span className="tile-caption">{caption}</span> : null}
       {flagged !== 'neutral' && <span className="tile-flag">{ctx.s('runtime.attention')}</span>}
     </>
   );

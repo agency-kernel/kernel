@@ -114,7 +114,7 @@ routes:
     input:
       - { name: stars, type: int }
   # f-ai-assistant part 1: a tutor asks the AI about one session (crates/server/src/session_assistant.rs). Who may ask
-  # (`video.assistant.ways`) and what it is told (`video.assistant.context`, closed choices and times only) are the
+  # (`video.assistant.ways`) and what it is told (`video.assistant.context`, times and the closed choices `video.assistant.allowed` names) are the
   # module's; anyone else gets not found. The body is the conversation, nothing is kept; off until `ai.features`
   # lists session_assistant, the simulator only. `crates/server/tests/session_assistant.rs`.
   - method: POST
@@ -536,6 +536,9 @@ routes:
       background_check.turn_down: { inputs: { reason: unreadable } }
       background_check.reopen: {}
       background_check.drop_document_file: {}
+      background_check.send_next: { inputs: { document: criminal_record, issued_on: "2026-01-05", sworn: true } }
+      background_check.lapse: {}
+      background_check.lapse_waiting: {}
       volunteer_assessment.fill_in: {}
       volunteer_assessment.hand_in: {}
       volunteer_assessment.write_up: {}

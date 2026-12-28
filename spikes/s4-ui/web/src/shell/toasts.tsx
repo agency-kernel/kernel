@@ -41,7 +41,9 @@ function ToastItem({ t, closeLabel, onExpire, onClose }: { t: Toast; closeLabel:
 export function Toasts({ message, resultId, strings }: { message: string | null; resultId: number; strings: Strings }) {
   const [list, setList] = useState<Toast[]>([]);
   const next = useRef(1);
-  const seen = useRef(resultId);
+  // a stack drawn anew (the page's loading state came between) shows a toast still current: the host keeps one across
+  // a page only when it must outlive it (k-offline-queue: kept writes sent as their form goes to its next page)
+  const seen = useRef(message === null ? resultId : -1);
   const box = useRef<HTMLDivElement>(null);
   // where focus was before it entered the stack: it goes back there when the last focused toast closes
   const before = useRef<HTMLElement | null>(null);

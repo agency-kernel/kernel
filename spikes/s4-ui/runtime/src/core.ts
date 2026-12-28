@@ -92,6 +92,7 @@ export function evalArgs(args: Record<string, string> | undefined, scope: Record
 }
 
 // ---- formatting (deterministic: UTC, locale from the document)
+import { formatValue, type FormatOptions } from './registry/formats.ts';
 export { blankValue, bothTimes, formatValue, withTimes } from './registry/formats.ts';
 
 export function fieldOf(c: string | { field: string }): string {
@@ -136,6 +137,15 @@ export function fieldLabel(strings: Record<string, string>, field: string, expli
 
 export function interpolate(text: string, params: Record<string, string>): string {
   return text.replace(/\{(\w+)\}/g, (_, k) => params[k] ?? `{${k}}`);
+}
+
+/** A tile's caption (G-PCW-11): the figures it quotes in their places, a dash for one with nothing to tell; none of it
+ *  before they are read. */
+export function captionText(p: { caption?: string; caption_values?: string[]; format?: string }, row: Record<string, unknown> | undefined, locale: string, options: FormatOptions = {}): string | null {
+  if (!p.caption) return null;
+  if (!p.caption_values) return p.caption;
+  if (!row) return null;
+  return interpolate(p.caption, Object.fromEntries(p.caption_values.map((k) => [k, formatValue(row[k], k === 'part' || k === 'whole' ? 'number' : (p.format ?? 'number'), locale, options)])));
 }
 
 /** G-PCL-7: whether the locale's plural rule reads `n` as one (English 1; French 0 and 1). */
