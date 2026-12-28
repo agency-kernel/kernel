@@ -233,8 +233,8 @@ function Agencies({ list, onChanged, added, onAdded }: { list: Loaded<TenantList
 
 function Settings({ tenant, draft }: { tenant: string; draft: ReturnType<typeof useDraft> }) {
   const { t, locale } = useLang();
-  const v = useResource<Explain>('settings', token, tenant, locale);
-  return <SettingsPage v={v} t={t} edit={draft} />;
+  const v = useResource<Explain>('settings', token, tenant, locale, true, draft.published);
+  return <SettingsPage key={tenant} v={v} t={t} edit={draft} />;
 }
 
 function Theme({ tenant, draft }: { tenant: string; draft: ReturnType<typeof useDraft> }) {

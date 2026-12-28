@@ -284,3 +284,9 @@ tr[aria-current='true'] th { font-weight: 700; }
 /* the settings a new agency starts with: one per row, its way back at its start */
 .first-settings [data-setting] { padding-top: var(--space-2); border-top: 1px solid var(--line); }
 .first-settings [data-setting] > button { align-self: flex-start; }
+.confirm-list ul { list-style: none; margin: 0; padding: 0; }
+.control .confirm-list .yes-no { display: flex; }
+.confirm-list .yes-no input { flex: none; }
+.confirm-list .btn:disabled { opacity: 0.5; }
+.confirm-list .ask { margin-top: var(--space-2); padding: var(--space-3); border-radius: var(--radius-md); background: var(--bg); }
+.confirm-list .ask .btn { margin-right: var(--space-2); }

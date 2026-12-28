@@ -55,7 +55,9 @@ point 7 sends the removal.
 
 - When an agency moves to another CRM account, everyone is sent to the new one. The old account is out of reach from
   then on: the agency empties it itself.
-- A console shows the confirmation from `confirm` in `GET /v1/settings/explain`; the server holds the rule without it.
+- The console's Settings page asks for a yes per new value (`confirm` in `GET /v1/settings/explain`) and saves such a
+  setting at once with `PUT /v1/settings`, not with the draft; a change to that setting waiting in the draft is taken
+  out, as it would undo what was confirmed. The server holds the rule without the page.
 - A version with a sensitive field that is no longer set cannot be restored in one step: the admin first confirms
   the field in the settings. This is on purpose: a restore must not send health data again unnoticed.
 - After `email` is renamed to `Email`, an update holds both: the new name with the value, the old one to empty. A

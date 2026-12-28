@@ -1,7 +1,8 @@
 import { useId, useMemo, useState } from 'react';
 import type { Key, T } from '../i18n';
 import type { Loaded } from '../source';
-import { DRAFT_ENDPOINT, type Draft } from '../draft';
+import { DRAFT_ENDPOINT, type Draft, type Refusal, type useDraft } from '../draft';
+import { ConfirmList, type Ticked } from './confirm-list';
 import { refused, Resourced, SupportName } from './state';
 import { show } from '../value';
 
@@ -34,8 +35,9 @@ export type Explained = {
   options: string[];
   org_unit_overrides: number;
   secret: boolean;
-  /** A new value is confirmed by name when it is set (ADR 041); each value is `option=name`: not shown yet. */
+  /** A new value is confirmed by name when it is set (ADR 041): pages/confirm-list.tsx. */
   confirm?: boolean;
+  /** each value is `option=name`: not shown yet */
   pairs?: boolean;
   can_edit: boolean;
   /** the registry's words (ADR 029 item 7, bok-ux-registry-words): `simple` in the agency's plain view, `advanced`
@@ -63,7 +65,7 @@ const IN_SENTENCE = ['time_zone', 'int', 'time_of_day', 'text_list', 'date_list'
 const holdsValue = (s: Explained) => !s.secret && (s.options.length > 0 || IN_SENTENCE.includes(s.type));
 const byOrder = (a: Explained, b: Explained) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER);
 
-type Edit = { connected: boolean; refusal?: { message: string; status?: number; code?: string } | null; server?: { state: string; message?: string; status?: number }; draft: Draft; set: (key: string, value: unknown) => void };
+type Edit = { connected: boolean; refusal?: Refusal | null; server?: { state: string; message?: string; status?: number }; draft: Draft; busy: boolean; set: (key: string, value: unknown) => void; confirmNow: ReturnType<typeof useDraft>['confirmNow']; heard: (key: string) => void };
 
 export function SettingsPage({ v, t, edit }: { v: Loaded<Explain>; t: T; edit: Edit }) {
   return <Resourced v={v} t={t}>{(d) => <Settings d={d} t={t} edit={edit} />}</Resourced>;
@@ -82,6 +84,8 @@ function Settings({ d, t, edit }: { d: Explain; t: T; edit: Edit }) {
   const [group, setGroup] = useState(groups[0]?.[0] ?? '');
   const tenantValue = (s: Explained) => (s.key in edit.draft ? edit.draft[s.key] : s.levels.tenant);
   const [advanced, setAdvanced] = useState(false);
+  // what is ticked and not saved yet in the lists confirmed by name: kept while a search or another area hides them
+  const [ticked, setTicked] = useState<Record<string, Ticked>>({});
   // a key at the platform level is the platform console's: the agency never sees it here
   const items = d.items.filter((s) => s.level !== 'platform');
   const said = (s: Explained) => [s.label, s.key, s.help, s.sentence, s.effect, ...(s.words ?? [])].join(' ').toLowerCase();
@@ -91,6 +95,8 @@ function Settings({ d, t, edit }: { d: Explain; t: T; edit: Edit }) {
   const simple = inArea.filter((s) => s.level === 'simple');
   const rest = inArea.filter((s) => s.level !== 'simple');
   const shown = q || !simple.length ? inArea : advanced ? [...simple, ...rest] : simple;
+  // a list saved alone says its refusal on its own card, when that is on the page
+  const own = !!edit.refusal?.key && shown.some((s) => s.key === edit.refusal!.key);
   return (
     <div className="settings">
       <div className="toolbar">
@@ -111,7 +117,7 @@ function Settings({ d, t, edit }: { d: Explain; t: T; edit: Edit }) {
           {t('settings.read_only', { endpoint: DRAFT_ENDPOINT })}
         </p>
       )}
-      {(edit.refusal ?? (edit.server?.state === 'error' ? edit.server : null)) && (
+      {!own && (edit.refusal ?? (edit.server?.state === 'error' ? edit.server : null)) && (
         <p className="card note" role="note" data-state="read-only">
           {t('draft.cannot_save', { why: refused((edit.refusal ?? edit.server) as { message: string; status?: number; code?: string }, t) })}
         </p>
@@ -127,7 +133,7 @@ function Settings({ d, t, edit }: { d: Explain; t: T; edit: Edit }) {
         </nav>
         <section className="cards" aria-live="polite">
           {shown.map((s) => (
-            <SettingCard key={s.key} s={s} t={t} edit={edit} tenantValue={tenantValue(s)} />
+            <SettingCard key={s.key} s={s} t={t} edit={edit} tenantValue={tenantValue(s)} version={d.version} ticked={ticked} setTicked={setTicked} />
           ))}
           {shown.length === 0 && <p className="card empty">{t('settings.no_match')}</p>}
           {!q && simple.length > 0 && rest.length > 0 && (
@@ -148,7 +154,9 @@ function when(w: Record<string, unknown>): string {
     .join(', ');
 }
 
-function SettingCard({ s, t, edit, tenantValue }: { s: Explained; t: T; edit: Edit; tenantValue: unknown }) {
+type Ticks = { ticked: Record<string, Ticked>; setTicked: (f: (all: Record<string, Ticked>) => Record<string, Ticked>) => void };
+
+function SettingCard({ s, t, edit, tenantValue, version, ticked, setTicked }: { s: Explained; t: T; edit: Edit; tenantValue: unknown; version: number } & Ticks) {
   const isDraft = s.key in edit.draft;
   const own = isSet(tenantValue);
   const from = inheritedLevel(s);
@@ -167,7 +175,7 @@ function SettingCard({ s, t, edit, tenantValue }: { s: Explained; t: T; edit: Ed
   const [round, setRound] = useState(0);
   const reset = () => (setRound((n) => n + 1), isSet(s.levels.tenant) ? edit.set(s.key, null) : edit.set(s.key, undefined));
   const undo = () => (setRound((n) => n + 1), edit.set(s.key, undefined));
-  const control = s.secret ? <span className="muted">{t('settings.secret')}</span> : <Control key={round} s={s} t={t} value={current} disabled={disabled} onChange={change} />;
+  const control = s.secret ? <span className="muted">{t('settings.secret')}</span> : s.confirm ? <ConfirmList s={s} t={t} disabled={disabled} version={version} edit={edit} ticked={ticked} setTicked={setTicked} /> : <Control key={round} s={s} t={t} value={current} disabled={disabled} onChange={change} />;
   const tags = (
     <>
       {isDraft && <span className="tag draft-tag">{t('settings.draft_badge')}</span>}
@@ -200,7 +208,8 @@ function SettingCard({ s, t, edit, tenantValue }: { s: Explained; t: T; edit: Ed
       {s.org_unit_overrides > 0 && <p className="org">{t('settings.org_overrides', { n: s.org_unit_overrides })}</p>}
     </>
   );
-  const resetting = own && !disabled && (
+  // a list confirmed by name is emptied in its own control, saved at once like every change to it
+  const resetting = own && !disabled && !s.confirm && (
     <button type="button" className="link" onClick={reset}>
       {t(RESET_KEY[from])}
     </button>
