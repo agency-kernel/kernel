@@ -36,7 +36,8 @@ struct Usage {
 }
 
 /// The answer is what follows the last thinking, which some models do not open; one still open at the end hides what
-/// follows it. A word before a thinking is lost with it: better than showing the thinking.
+/// follows it. A word before a thinking is lost with it: better than showing the thinking. So is what stands before the
+/// tag in an answer that is about the tag itself.
 fn spoken(text: &str) -> &str {
     let answer = text
         .rsplit_once(THINKING.1)

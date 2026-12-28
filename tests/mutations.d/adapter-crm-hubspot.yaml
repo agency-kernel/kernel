@@ -78,8 +78,8 @@ mutations:
   - id: crm-hubspot-old-name-kept
     rule: ADR 041
     file: crates/adapter-crm-hubspot/src/lib.rs
-    search: 'answer.is_ok_and(|(status, body)| is_gone(status, &body))'
-    replace: 'answer.is_ok_and(|(status, _)| status == StatusCode::NOT_FOUND)'
+    search: 'known.retain(|name, v| !v.is_empty() || there.contains(name));'
+    replace: 'known.retain(|name, v| !v.is_empty() || there.len() > name.len() * 99);'
     run: cargo test -p adapter-crm-hubspot a_misspelt_name
     fails_with: 'A NAME WAS LEFT FULL'
 
@@ -114,3 +114,19 @@ mutations:
     replace: '        if let Some(f) = r.err().filter(|_| false) {'
     run: cargo test -p adapter-crm --test conformance each_fault
     fails_with: 'A BROKEN CRM PASSES'
+
+  - id: crm-hubspot-names-unread
+    rule: ADR 041
+    file: crates/adapter-crm-hubspot/src/lib.rs
+    search: 'let there = self.properties(&account).await?;'
+    replace: 'let Ok(there) = self.properties(&account).await else { return first };'
+    run: cargo test -p adapter-crm-hubspot a_misspelt_name
+    fails_with: 'A PERSON BLAMED FOR 404'
+
+  - id: crm-hubspot-names-nobody
+    rule: ADR 041
+    file: crates/adapter-crm-hubspot/src/lib.rs
+    search: 'if why == Failure::PersonRefused {'
+    replace: 'if why == Failure::Busy {'
+    run: cargo test -p adapter-crm-hubspot a_misspelt_name
+    fails_with: 'A PERSON BLAMED FOR 400'

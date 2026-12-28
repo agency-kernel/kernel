@@ -154,8 +154,11 @@ fn refusal(status: StatusCode, said: &Said) -> Failure {
         StatusCode::FORBIDDEN => Failure::KeyRefused,
         StatusCode::BAD_REQUEST if about("from") => Failure::SenderRefused,
         StatusCode::BAD_REQUEST if about("personalizations") => Failure::AddressRefused,
-        // It does not say what for: cut, too long, or not SendGrid's own words (a proxy). Nothing left, so it waits.
-        _ if said.errors.is_empty() => Failure::Busy,
+        // The address of the service itself is wrong: no message is at fault.
+        StatusCode::NOT_FOUND => Failure::KeyRefused,
+        // It does not say what for: cut, too long, no field named, or not SendGrid's own words (a proxy). Nothing left,
+        // so it waits.
+        _ if said.errors.iter().all(|e| e.field.is_none()) => Failure::Busy,
         _ => Failure::MessageRefused,
     }
 }

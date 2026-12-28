@@ -165,10 +165,34 @@ mutations:
   - id: email-sendgrid-says-not-why
     rule: ADR 010
     file: crates/adapter-email-sendgrid/src/lib.rs
-    search: '_ if said.errors.is_empty() => Failure::Busy'
-    replace: '_ if said.errors.is_empty() => Failure::MessageRefused'
+    search: '_ if said.errors.iter().all(|e| e.field.is_none()) => Failure::Busy'
+    replace: '_ if said.errors.iter().all(|e| e.field.is_none()) => Failure::MessageRefused'
     run: cargo test -p adapter-email-sendgrid each_answer
     fails_with: "WRONG MEANING OF 400 x"
+
+  - id: email-sendgrid-no-field-waits
+    rule: ADR 010
+    file: crates/adapter-email-sendgrid/src/lib.rs
+    search: 'said.errors.iter().all(|e| e.field.is_none())'
+    replace: 'said.errors.is_empty()'
+    run: cargo test -p adapter-email-sendgrid each_answer
+    fails_with: 'WRONG MEANING OF 400 ."errors"'
+
+  - id: email-sendgrid-one-field
+    rule: ADR 010
+    file: crates/adapter-email-sendgrid/src/lib.rs
+    search: '_ if said.errors.iter().all(|e| e.field.is_none())'
+    replace: '_ if said.errors.is_empty() || said.errors.iter().any(|e| e.field.is_none())'
+    run: cargo test -p adapter-email-sendgrid each_answer
+    fails_with: 'WRONG MEANING OF 400 ."errors":..".*subject'
+
+  - id: email-sendgrid-no-such-address
+    rule: ADR 010
+    file: crates/adapter-email-sendgrid/src/lib.rs
+    search: 'StatusCode::NOT_FOUND => Failure::KeyRefused,'
+    replace: 'StatusCode::NOT_FOUND => Failure::MessageRefused,'
+    run: cargo test -p adapter-email-sendgrid each_answer
+    fails_with: 'WRONG MEANING OF 404 ."errors"'
 
   - id: email-sendgrid-reference
     rule: ADR 010

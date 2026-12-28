@@ -173,6 +173,7 @@ async fn each_answer() {
     };
     let none = json!({ "errors": [{ "message": "...", "field": null }] }).to_string();
     let two = json!({ "errors": [{ "field": "subject" }, { "field": "from" }] }).to_string();
+    let mixed = json!({ "errors": [{ "field": null }, { "field": "subject" }] }).to_string();
     for id in ["abcde_-8", LONGEST] {
         let (_, s) = fake(200, id, "").await;
         assert_eq!(send(&s).await, Ok(id.into()), "AN ACCEPTED EMAIL IS LOST");
@@ -192,9 +193,14 @@ async fn each_answer() {
         // Too long to read: what is refused is not known, and nothing left.
         (400, "", "x".repeat(70_000), Failure::Busy),
         (401, "", "x".repeat(70_000), Failure::KeyRefused),
-        (400, "", none.clone(), Failure::MessageRefused),
-        (404, "", none.clone(), Failure::MessageRefused),
-        (413, "", none.clone(), Failure::MessageRefused),
+        // No field named: nothing says that this message is at fault.
+        (400, "", none.clone(), Failure::Busy),
+        (413, "", none.clone(), Failure::Busy),
+        // One of two names the message.
+        (400, "", mixed, Failure::MessageRefused),
+        // No message is at fault for an address that is not there, whatever it names.
+        (404, "", none.clone(), Failure::KeyRefused),
+        (404, "", about("content.0.value"), Failure::KeyRefused),
         // It does not say what for: a proxy's page, or nothing.
         (400, "", "<html>".into(), Failure::Busy),
         (413, "", String::new(), Failure::Busy),
