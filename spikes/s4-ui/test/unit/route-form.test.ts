@@ -113,6 +113,31 @@ test('a call sends the inputs its route takes, a list as an array (G-PCW-33, G50
   assert.deepEqual([one.input, callPath(one.path, { id: 'p1' })], [[], null], 'a step is never posted without its name');
 });
 
+test('staff can record that someone came to a meeting (G-PCW-67)', () => {
+  // the route the kernel mounts for it (k-call-attendance): a call a page can make, Cedar's edit on the meeting
+  const came = core.calls['bookings.attendance'];
+  assert.ok(came?.declared, 'ATTENDANCE IS NOT A CALL A PAGE CAN MAKE');
+  assert.deepEqual([came.action, came.entity, came.preview], ['edit', 'occurrence', true]);
+  const r = (parse(readFileSync(ROUTES, 'utf8')).routes as any[]).find((x) => x.method === came.method && x.path === came.path);
+  const of = (l: any[]) => l.map((i) => [i.name, i.type, i.required === true]);
+  assert.deepEqual(of(came.input), of(r.input), 'ATTENDANCE DOES NOT SEND THE INPUTS ITS ROUTE TAKES');
+  // a no is sent as false (taking a confirmation back), never left out
+  assert.deepEqual(bodyOf(came.input, { party_id: 'p1', attended: 'false' }), { party_id: 'p1', attended: false });
+  // the person's record a confirmation completes is found from the party picked: those refusals are shown on it
+  assert.deepEqual(came.at, { 'booking.no_person_record': 'party_id', 'booking.several_person_records': 'party_id' }, 'A PERSON-RECORD REFUSAL IS NOT SHOWN AT THE PERSON');
+  // every refusal the handler gives (crates/mod-occurrences/src/booking.rs, attendance) reads as words in each locale,
+  // the pack's own words where the pack has them (occurrence.not_open and field.locked are shared with other routes, and
+  // the pack's field.locked names a {field} the form has no label for: the spike's own)
+  const codes = ['booking.not_bookable', 'occurrence.not_open', 'booking.attendance_day', 'booking.no_person_record', 'booking.several_person_records', 'field.locked'];
+  for (const l of ['en', 'fr']) {
+    const pack = parse(readFileSync(new URL(`../../../../packs/core/i18n/${l}.yaml`, import.meta.url), 'utf8'));
+    for (const k of ['call.bookings.attendance', 'call.bookings.attendance.saved', 'call.bookings.attendance.party_id', 'call.bookings.attendance.attended', ...codes.map((c) => `reason.${c}`)]) {
+      assert.ok(core.i18n[l][k], `ATTENDANCE HAS NO WORDS: ${l} ${k}`);
+      if (k.startsWith('reason.booking.')) assert.equal(core.i18n[l][k], pack[k], `${l} ${k}: the pack's words`);
+    }
+  }
+});
+
 test('a time of day is typed as a time and sent as its minutes (G-PCW-36)', () => {
   const input = core.calls['matching.propose'].input.filter((i) => i.name.endsWith('_minute'));
   assert.deepEqual(input.map((i) => [i.type, i.widget]), [['int', 'minutes'], ['int', 'minutes']]);

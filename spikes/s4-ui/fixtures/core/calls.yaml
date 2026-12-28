@@ -297,3 +297,14 @@ bookings.book:
 bookings.cancel:
   method: POST
   path: /v1/bookings/{id}/cancel
+# k-call-attendance (G-PCW-67): staff confirm that someone came to a meeting, or take it back; a yes completes the
+# day of that person's onboarding step. `id` is the meeting's; the inputs are the route's own (crates/server/routes.yaml).
+bookings.attendance:
+  method: POST
+  path: /v1/bookings/{id}/attendance
+  input:
+    - { name: party_id, type: ref, required: true }
+    - { name: attended, type: bool, required: true }
+  at:
+    booking.no_person_record: party_id
+    booking.several_person_records: party_id
