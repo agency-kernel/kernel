@@ -78,7 +78,8 @@ values:
   video.controls.mic_boost: [provider, beneficiary, organiser, guardian, staff]
   video.rating.ways: [beneficiary, guardian]
   # The session assistant (f-ai-assistant), still off until an agency lists it in ai.features: for the tutor and the
-  # organiser, told the session's kind, mode and times.
+  # organiser, told the session's times, and its kind and mode once the agency names the values it allows
+  # (video.assistant.allowed, empty: a pack allows no value for an agency, the owner's choice of 28 Dec).
   video.assistant.ways: [provider, organiser]
   video.assistant.context: [kind, delivery_mode, starts_at, ends_at]
   # A programme may be limited to any role but the managers', who always see it.

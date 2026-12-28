@@ -50,6 +50,7 @@ config.video.rating.ways: "Qui est invité à noter un appel après avoir raccro
 config.video.rating.hours: "Délai après un appel pendant lequel une note est acceptée"
 config.video.assistant.ways: "Qui peut interroger l'assistant de séance"
 config.video.assistant.context: "Ce que l'assistant de séance sait de la séance"
+config.video.assistant.allowed: "Les choix que l'assistant de séance peut lire"
 config.video.chat.enabled: "Discussion pendant les appels"
 config.video.chat.max_chars: "Message de discussion le plus long (caractères)"
 config.video.chat.keep_days: "Durée pendant laquelle la discussion d'un appel reste visible"

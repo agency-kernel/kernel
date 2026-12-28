@@ -796,7 +796,8 @@ keys:
     label: config.video.rating.hours
   # f-ai-assistant: who in a session's call may ask the session assistant (the ways a person joins: a participant
   # role, `organiser`, `guardian`, `staff`; none by default), and which of the session's fields it is told. Only a
-  # field with a closed list of values or a time is ever told; any other listed field is left out. The assistant
+  # field with a closed list of values (a value `video.assistant.allowed` names) or a time is ever told; any other
+  # listed field is left out. The assistant
   # itself is off until `ai.features` lists `session_assistant`.
   - key: video.assistant.ways
     owner: mod-occurrences
@@ -812,6 +813,15 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [mod-occurrences]
     label: config.video.assistant.context
+  # The values of those closed choices the assistant may read, each as `<field>.<value>` (`kind.tutorial`): a choice
+  # can still say something about a pupil (an absence's reason), so none is told until the agency names it.
+  - key: video.assistant.allowed
+    owner: mod-occurrences
+    type: text_list
+    default: []
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.video.assistant.allowed
   - key: video.chat.enabled
     owner: mod-occurrences
     type: bool
