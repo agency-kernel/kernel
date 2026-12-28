@@ -411,6 +411,29 @@ layout:
     autosave: draft                              # local draft, offline-safe (ADR 016)
 ```
 
+One form per related record (ADR 033 decision 23): the form sits in a `repeat`, each row's form is saved by its own
+write and says whether it is saved. No `on_success`: a save never leaves the page. The forms drawn stay where they
+are until the page changes, whatever the list answers after a save; `max` counts the forms drawn.
+
+```yaml
+- type: repeat
+  id: each_child
+  source: children                               # a list entry of the page's data; its query returns `id`
+  max: 12
+  template:
+    type: block
+    id: child_form
+    block: form@2
+    props:
+      entity: learner
+      mode: edit
+      command: learner.update
+      item_title: last_name                      # the row's field that names the form
+      args: { id: item.id }
+      record: { query: q.learner.one, args: { id: item.id } }
+      layout: [{ fields: [level, notes] }]
+```
+
 Field visibility, masking and read-only state come from the field-level policy in the API answer (ADR 004 + the
 "Field-level rules" row of the architecture page). The form only lays out the fields the server sent; a field the
 principal may not see is absent from both the schema and the data.

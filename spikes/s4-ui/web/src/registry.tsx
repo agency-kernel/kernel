@@ -5,7 +5,7 @@ import { bothTimes, activePreset, breaksAnywhere, cardBadgeFormat, cardBadgeIcon
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, secondLine, tileAccent, tileTone } from './formats.tsx';
 import { Icon } from './icons.tsx';
 import { DetailSection } from './sections.tsx';
-import { bindingResult, toHash, useBinding, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
+import { bindingResult, toHash, useBinding, type NodeProps, type Registry, type RenderCtx, useRepeatRows } from '@s4/runtime/host';
 import { reportCrash, sectionCount, type Row } from '@s4/runtime';
 import { LinkFrom } from './link-from.tsx';
 import { PersonalGrid } from './dashboard.tsx';
@@ -96,14 +96,13 @@ const Stack = ({ node, ctx }: NodeProps) => (
   </div>
 );
 
-function gridCells(children: any[], ctx: RenderCtx): ReactNode[] {
+function gridCells(children: any[], ctx: RenderCtx, rowsOf: ReturnType<typeof useRepeatRows>): ReactNode[] {
   const cells: ReactNode[] = [];
   for (const c of children) {
     if (c.type === 'repeat') {
-      const rows = (ctx.data[c.source]?.rows ?? []).slice(0, c.max);
-      rows.forEach((row: Row, i: number) =>
+      rowsOf(c).forEach(({ key, row }) =>
         cells.push(
-          <div key={`${c.id}-${i}`} className="cell" style={{ gridColumn: `span ${c.span ?? 12}` }}>
+          <div key={`${c.id}-${key}`} className="cell" style={{ gridColumn: `span ${c.span ?? 12}` }}>
             {ctx.render(c.template, { [REPEAT_ITEM]: row })}
           </div>,
         ),
@@ -118,14 +117,16 @@ function gridCells(children: any[], ctx: RenderCtx): ReactNode[] {
   return cells;
 }
 // k-dashboard-personal: a grid that declares `personal` shows the person's own layout (web/src/dashboard.tsx)
-const Grid = ({ node, ctx }: NodeProps) =>
-  node.personal ? (
+const Grid = ({ node, ctx }: NodeProps) => {
+  const rowsOf = useRepeatRows(ctx);
+  return node.personal ? (
     <PersonalGrid node={node} ctx={ctx} gap={gap(node.gap)} />
   ) : (
     <div className="grid" style={gap(node.gap)}>
-      {gridCells(node.children, ctx)}
+      {gridCells(node.children, ctx, rowsOf)}
     </div>
   );
+};
 
 function TabsView({ id, tabs, ctx, scroll }: { id: string; tabs: { id: string; label: string; content: () => ReactNode }[]; ctx: RenderCtx; scroll?: boolean }) {
   const [active, setActive] = useState(0);
@@ -243,9 +244,10 @@ const Region = ({ node, ctx }: NodeProps) => {
   );
 };
 
-const Repeat = ({ node, ctx }: NodeProps) => (
-  <div className="stack">{(ctx.data[node.source]?.rows ?? []).slice(0, node.max).map((row: Row, i: number) => <div key={i}>{ctx.render(node.template, { [REPEAT_ITEM]: row })}</div>)}</div>
-);
+const Repeat = ({ node, ctx }: NodeProps) => {
+  const rowsOf = useRepeatRows(ctx);
+  return <div className="stack">{rowsOf(node).map(({ key, row }) => <div key={key}>{ctx.render(node.template, { [REPEAT_ITEM]: row })}</div>)}</div>;
+};
 
 // ---------------- blocks
 function Cell({ row, col, ctx, inLink }: { row: Row; col: any; ctx: RenderCtx; inLink?: boolean }) {

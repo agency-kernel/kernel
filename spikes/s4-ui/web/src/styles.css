@@ -340,6 +340,9 @@ fieldset.ff { border: 0; padding: 0; margin: 0; min-width: 0; }
 .ff-error, .form-error { color: var(--color-status-danger); font-size: var(--font-size-small); }
 /* k-offline-queue: a save kept on this phone until the network is back */
 .form-waiting { background: var(--color-status-infoSoft); color: var(--color-status-onInfo); font-size: var(--font-size-small); }
+/* What a form in a repeat says of its own write (ADR 033 decision 23). */
+.form-saved { color: var(--color-text-muted); font-size: var(--font-size-small); }
+.form-saved[data-saved] { color: var(--color-status-success); }
 /* A refused value (aria-invalid): the field's border and its label take the field.invalid tokens (G-THEME-30). */
 .app :is(input, select, textarea)[aria-invalid='true']:not([type='checkbox']):not([type='radio']) { border-color: var(--field-invalid-border); }
 .app .ff:has([aria-invalid='true']) > .ff-label, .app label:has(+ [aria-invalid='true']) { color: var(--field-invalid-label); }

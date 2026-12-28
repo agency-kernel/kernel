@@ -21,6 +21,7 @@ struct Agency {
     tenant: TenantId,
     site: Uuid,
     staff: String,
+    staff_id: Uuid,
     period: Uuid,
 }
 
@@ -66,6 +67,7 @@ async fn agency(db: &TestDb, s: &Shared) -> Agency {
         db.bootstrap_member(tenant, ActorId(staff), net, role, &[net])
             .await;
     }
+    let staff_id = staff;
     let staff = s.auth.issue(tenant, ActorId(staff), 3600).unwrap();
     let post = |path, b| send(s, "POST", path, &staff, Some(b));
     let (st, j) = post("/test/clock", json!({ "set": "2027-01-02T10:00:00Z" })).await;
@@ -82,6 +84,7 @@ async fn agency(db: &TestDb, s: &Shared) -> Agency {
         site,
         period: id(&j["id"]),
         staff,
+        staff_id,
     }
 }
 
@@ -900,6 +903,346 @@ async fn a_series_keeps_its_theme_and_fits_its_room() {
         code(&r),
         (409, "occurrence.room_too_small"),
         "a series with more places than its room"
+    );
+    w.done().await;
+}
+/// A tutor brings in a pupil they meet at their own in-person session (k-tutor-creates-pupil): the pupil's record at the
+/// session's site, a new member there, and their place on it, in one step. Who may is the record's access rules', the
+/// tutor's own right (`adds_pupils`) once the agency lists tutors, not the site's `occurrence.provider_adds_people`,
+/// which still holds for the add of someone who exists.
+#[tokio::test]
+async fn a_tutor_brings_in_a_pupil_met_at_their_session() {
+    let Some(w) = world().await else { return };
+    let a = &w.a;
+    w.set(
+        a,
+        "people.create_pupil_roles",
+        json!(["manager", "coordinator", "tutor"]),
+    )
+    .await;
+    w.set(
+        a,
+        "people.create_teaching_roles",
+        json!(["manager", "coordinator"]),
+    )
+    .await;
+    let b = w.body(a, "2027-01-04T16:00:00Z", json!({})).await;
+    let tutor = id(&b["provider_id"]);
+    let tok = w.token(a, tutor);
+    let (_, o) = w.create(a, b.clone()).await;
+    let o = o["id"].clone();
+    let pupil = |first: &str| {
+        json!({ "entity": "individual", "role": "beneficiary",
+            "fields": { "first_name": first, "last_name": "Stone", "kind": "learner" } })
+    };
+    let (st, j) = w.roster(&tok, &o, "pupils", pupil("Tia")).await;
+    assert_eq!(st, 403, "A TUTOR WITHOUT THE RIGHT BRINGS IN A PUPIL: {j}");
+    // Staff give the tutor the right on their own tutor record.
+    let me = json!({ "site_id": a.site, "first_name": "Sam", "last_name": "Hale", "kind": "tutor",
+        "actor_id": tutor, "adds_pupils": true });
+    w.ok(a, "POST", "/v1/records/individual", Some(me)).await;
+    let (st, j) = w.roster(&tok, &o, "pupils", pupil("Tia")).await;
+    assert_eq!(st, 201, "{j}");
+    let new = id(&j["record"]["party_id"]);
+    assert!(
+        w.on(a, &o).await.contains(&new),
+        "the pupil is on the session"
+    );
+    // Their record, at the session's site, is theirs; they are a learner there.
+    let path = format!("/v1/records/individual?f.actor_id={new}&limit=5");
+    let rows = w.ok(a, "GET", &path, None).await;
+    let rows = rows["items"].as_array().unwrap();
+    assert_eq!(
+        rows.len(),
+        1,
+        "THE PERSON ON THE SESSION IS NOT THE ONE BROUGHT IN: {rows:?}"
+    );
+    assert_eq!(
+        (&rows[0]["site_id"], &rows[0]["kind"]),
+        (&json!(a.site), &json!("learner"))
+    );
+    let path = format!("/v1/records/membership?f.actor_id={new}&limit=5");
+    let m = w.ok(a, "GET", &path, None).await;
+    let m = m["items"].as_array().unwrap();
+    assert_eq!(m.len(), 1, "{m:?}");
+    assert_eq!(
+        (&m[0]["org_unit_id"], &m[0]["role"]),
+        (&json!(a.site), &json!("learner"))
+    );
+    // Someone of that name they do not see changes nothing: the answer tells no one exists.
+    let (st, j) = w.roster(&tok, &o, "pupils", pupil(" tia ")).await;
+    assert_eq!(
+        st, 201,
+        "A HIDDEN PERSON OF THE SAME NAME CHANGES THE ANSWER: {j}"
+    );
+    // No chosen id: one would tell a record they do not see from none (GA17); both answer as the generic create.
+    for chosen in [rows[0]["id"].clone(), json!(Uuid::new_v4())] {
+        let mut p = pupil("Ida");
+        p["fields"]["id"] = chosen;
+        let (st, j) = w.roster(&tok, &o, "pupils", p).await;
+        assert_eq!(
+            (st, &j["code"], &j["params"]["field"]),
+            (422, &json!("field.not_creatable"), &json!("id")),
+            "A PUPIL IS BROUGHT IN WITH AN ID THE TUTOR CHOSE: {j}"
+        );
+    }
+    // Only on their own session, in person, and only in a seated role.
+    let (st, j) = w
+        .roster(&tok, &o, "pupils", {
+            let mut p = pupil("Una");
+            p["role"] = json!("organiser");
+            p
+        })
+        .await;
+    assert_eq!(st, 403, "A PUPIL IS BROUGHT IN AS AN ORGANISER: {j}");
+    // Another tutor's session for their own child: they see it as a parent, it is not theirs.
+    let mut theirs = w.body(a, "2027-01-05T16:00:00Z", json!({})).await;
+    theirs["beneficiary_id"] = json!(w.child_of(a, tutor).await);
+    let (st, theirs) = w.create(a, theirs).await;
+    assert_eq!(st, 201, "{theirs}");
+    let (st, j) = w.roster(&tok, &theirs["id"], "pupils", pupil("Una")).await;
+    assert_eq!(
+        st, 403,
+        "A PUPIL IS BROUGHT IN ON ANOTHER TUTOR'S SESSION: {j}"
+    );
+    // A cancelled session of theirs takes no one.
+    let mut gone = w.body(a, "2027-01-07T16:00:00Z", json!({})).await;
+    gone["provider_id"] = json!(tutor);
+    let (_, gone) = w.create(a, gone).await;
+    let cancel = format!(
+        "/v1/commands/occurrences/{}/cancel",
+        gone["id"].as_str().unwrap()
+    );
+    w.ok(
+        a,
+        "POST",
+        &cancel,
+        Some(json!({ "inputs": { "reason": "site_closed" } })),
+    )
+    .await;
+    let (st, j) = w.roster(&tok, &gone["id"], "pupils", pupil("Una")).await;
+    assert_eq!(
+        (st, &j["code"]),
+        (409, &json!("occurrence.not_open")),
+        "A PUPIL IS BROUGHT IN ON A CANCELLED SESSION: {j}"
+    );
+    // A preview writes nothing.
+    let before = w.on(a, &o).await.len();
+    let path = format!(
+        "/v1/occurrences/{}/pupils?dry_run=true",
+        o.as_str().unwrap()
+    );
+    let (st, j) = send(&w.s, "POST", &path, &tok, Some(pupil("Pia"))).await;
+    assert_eq!((st, &j["dry_run"]), (200, &json!(true)), "{j}");
+    assert_eq!(
+        w.on(a, &o).await.len(),
+        before,
+        "A PREVIEW BRINGS A PUPIL IN"
+    );
+    // Someone of that name and kind they do see, as a guardian of a learner of the school, refuses it.
+    let child = w.child_of(a, tutor).await;
+    let lea = json!({ "site_id": a.site, "first_name": "Lea", "last_name": "Visible", "kind": "learner", "actor_id": child });
+    w.ok(a, "POST", "/v1/records/individual", Some(lea)).await;
+    let mut same = pupil(" LEA ");
+    same["fields"]["last_name"] = json!("visible");
+    let (st, j) = w.roster(&tok, &o, "pupils", same).await;
+    assert_eq!(
+        (st, &j["code"]),
+        (409, &json!("identity.same_person")),
+        "A PERSON OF THE SAME NAME THE TUTOR SEES IS BROUGHT IN: {j}"
+    );
+    // Staff of the site, who may add anyone to any session, are not its provider: the route is the provider's.
+    let lead = Uuid::new_v4();
+    w.db.bootstrap_member(a.tenant, ActorId(lead), a.site, "coordinator", &[a.site])
+        .await;
+    let (st, j) = w
+        .roster(&w.token(a, lead), &o, "pupils", pupil("Ula"))
+        .await;
+    assert_eq!(
+        st, 403,
+        "A PUPIL IS BROUGHT IN BY SOMEONE NOT THE SESSION'S PROVIDER: {j}"
+    );
+    let remote = w
+        .body(
+            a,
+            "2027-01-06T16:00:00Z",
+            json!({ "delivery_mode": "remote" }),
+        )
+        .await;
+    let mut remote = remote;
+    remote["provider_id"] = json!(tutor);
+    let (st, r) = w.create(a, remote).await;
+    assert_eq!(st, 201, "{r}");
+    let (st, j) = w.roster(&tok, &r["id"], "pupils", pupil("Una")).await;
+    assert_eq!(st, 403, "A PUPIL IS BROUGHT IN ON A REMOTE SESSION: {j}");
+    // Acting for their own child, they bring no one in.
+    let own_child = w.child_of(a, tutor).await;
+    let path = format!("/v1/occurrences/{}/pupils", o.as_str().unwrap());
+    let sent = send_for(
+        &w.s,
+        "POST",
+        &path,
+        &tok,
+        Some(own_child),
+        Some(pupil("Ivy")),
+    );
+    let (st, j) = sent.await;
+    assert_eq!(
+        st, 403,
+        "A PUPIL IS BROUGHT IN BY SOMEONE ACTING FOR ANOTHER: {j}"
+    );
+    // The site setting is still off: adding someone who exists stays refused.
+    let other = w.pupil_of(a, tutor).await;
+    assert_eq!(
+        w.add(&tok, &o, other, "beneficiary").await.0,
+        403,
+        "THE RIGHT OPENS THE ADD OF SOMEONE WHO EXISTS"
+    );
+    // A plain create's rules, for a provider who reads all of the record (a coordinator): an empty optional text
+    // from a form is no value, and the agency's own required field is asked.
+    let mut mine = w.body(a, "2027-01-07T16:00:00Z", json!({})).await;
+    mine["provider_id"] = json!(lead);
+    let (st, mine) = w.create(a, mine).await;
+    assert_eq!(st, 201, "{mine}");
+    let lt = w.token(a, lead);
+    let mut blank = pupil("Eda");
+    blank["fields"]["email"] = json!("");
+    blank["fields"]["city"] = json!("");
+    let (st, j) = w.roster(&lt, &mine["id"], "pupils", blank).await;
+    assert_eq!(
+        st, 201,
+        "AN EMPTY OPTIONAL TEXT FROM A FORM IS REFUSED: {j}"
+    );
+    let path = format!(
+        "/v1/records/individual?f.actor_id={}&limit=5",
+        id(&j["record"]["party_id"])
+    );
+    let eda = w.ok(a, "GET", &path, None).await;
+    assert_eq!(
+        (&eda["items"][0]["email"], &eda["items"][0]["city"]),
+        (&J::Null, &J::Null),
+        "AN EMPTY OPTIONAL TEXT FROM A FORM IS STORED: {eda}"
+    );
+    let card = json!({ "entity": "individual", "code": "card", "type": "text", "label": "card", "required": true });
+    let boss = Uuid::new_v4();
+    w.db.bootstrap_member(a.tenant, ActorId(boss), a.site, "manager", &[a.site])
+        .await;
+    let path = "/v1/records/tenant_field";
+    let (st, j) = send(&w.s, "POST", path, &w.token(a, boss), Some(card)).await;
+    assert_eq!(st, 201, "{j}");
+    let (st, j) = w.roster(&lt, &mine["id"], "pupils", pupil("Fay")).await;
+    assert_eq!(
+        (st, &j["code"], &j["params"]["field"]),
+        (422, &json!("field.missing"), &json!("x.card")),
+        "A PUPIL IS BROUGHT IN WITHOUT THE AGENCY'S REQUIRED FIELD: {j}"
+    );
+    w.done().await;
+}
+
+/// `Write::Person` (k-tutor-creates-pupil), as the kernel judges it for any caller: acting as themself, at a unit where
+/// they hold a role, a record of a person of a kind with one role, its site and person the kernel's. A person of the same
+/// name and kind the caller sees refuses it; the person's id is the one the kernel mints, never the batch's name for it.
+/// Acting for another is held over HTTP (`a_tutor_brings_in_a_pupil_met_at_their_session`).
+#[tokio::test]
+async fn bringing_in_a_person_is_the_kernels_write() {
+    use kernel_api::{Records, RequestCtx, Value, Write};
+    let Some(w) = world().await else { return };
+    let a = &w.a;
+    w.set(
+        a,
+        "people.create_pupil_roles",
+        json!(["manager", "coordinator"]),
+    )
+    .await;
+    // A coordinator of the site itself: a person is brought in where the caller holds a role.
+    w.db.bootstrap_member(
+        a.tenant,
+        ActorId(a.staff_id),
+        a.site,
+        "coordinator",
+        &[a.site],
+    )
+    .await;
+    let me = RequestCtx::user(a.tenant, ActorId(a.staff_id));
+    let fields = |first: &str, kind: &str| -> kernel_api::Record {
+        [
+            ("first_name", first),
+            ("last_name", "Stone"),
+            ("kind", kind),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), Value::Text(v.into())))
+        .collect()
+    };
+    let person = |f: kernel_api::Record, unit: Uuid| Write::Person {
+        entity: "individuals".into(),
+        fields: f,
+        actor: Uuid::nil(),
+        unit,
+    };
+    let code = |r: Result<Vec<kernel_api::Record>, kernel_api::PortError>| match r {
+        Ok(_) => "ok".to_string(),
+        Err(e) => format!("{e:?}"),
+    };
+    let k = &w.s.kernel;
+    let rows = k
+        .batch(&me, vec![person(fields("Tia", "learner"), a.site)])
+        .await
+        .unwrap();
+    let minted = rows[0]["actor_id"].clone();
+    assert!(
+        matches!(minted, Value::Uuid(u) if u != Uuid::nil()),
+        "THE BATCH'S NAME FOR THE PERSON IS STORED: {minted:?}"
+    );
+    let again = k
+        .batch(&me, vec![person(fields(" TIA ", "learner"), a.site)])
+        .await;
+    assert!(
+        code(again).contains("identity.same_person"),
+        "A PERSON OF THE SAME NAME THE CALLER SEES IS BROUGHT IN"
+    );
+    let other_kind = k
+        .batch(&me, vec![person(fields("Tia", "tutor"), a.site)])
+        .await;
+    assert!(
+        !code(other_kind).contains("same_person"),
+        "a person of another kind is no match"
+    );
+    let staff = k
+        .batch(&me, vec![person(fields("Ava", "staff"), a.site)])
+        .await;
+    assert!(
+        code(staff).contains("identity.person_role"),
+        "A KIND OF SEVERAL ROLES IS BROUGHT IN"
+    );
+    let mut nobody = person(fields("Ava", "learner"), a.site);
+    if let Write::Person { entity, .. } = &mut nobody {
+        *entity = "occurrences".into();
+    }
+    assert!(
+        code(k.batch(&me, vec![nobody]).await).contains("identity.not_a_person"),
+        "A RECORD THAT NAMES NO PERSON IS BROUGHT IN AS ONE"
+    );
+    let mut there = fields("Ava", "learner");
+    there.insert("site_id".into(), Value::Uuid(Uuid::new_v4()));
+    let there = k.batch(&me, vec![person(there, a.site)]).await;
+    assert!(
+        code(there).contains("identity.person_unit"),
+        "A PERSON IS BROUGHT IN AT ANOTHER SITE THAN THE UNIT"
+    );
+    let mut theirs = fields("Ava", "learner");
+    theirs.insert("actor_id".into(), Value::Uuid(a.staff_id));
+    let theirs = k.batch(&me, vec![person(theirs, a.site)]).await;
+    assert!(
+        code(theirs).contains("field.not_creatable"),
+        "AN ACCOUNT OF SOMEONE'S IS BROUGHT IN"
+    );
+    let nowhere = k
+        .batch(&me, vec![person(fields("Ava", "learner"), Uuid::new_v4())])
+        .await;
+    assert!(
+        code(nowhere).contains("Forbidden"),
+        "A PERSON IS BROUGHT IN WHERE THE CALLER HOLDS NO ROLE"
     );
     w.done().await;
 }

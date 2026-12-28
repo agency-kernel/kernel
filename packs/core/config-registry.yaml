@@ -3736,6 +3736,14 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.background_check.sessions
+  # Staff may validate a tutor's dossier (the onboarding step) only while their background check holds.
+  - key: background_check.dossier
+    owner: kernel
+    type: bool
+    default: true
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.background_check.dossier
   # Who reads a special-needs answer (blueprint `access.readers`, kernel `readers`), as `mode:role` entries, and the modes
   # whose lists show it. An empty list: nobody. Never wider than what a role reads of people.
   - key: health.readers

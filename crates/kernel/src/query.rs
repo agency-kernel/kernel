@@ -982,6 +982,43 @@ pub(crate) fn person_rights_held(
     )))
 }
 
+/// Links a record the kernel just created to the person it minted (`Write::Person`): its `by` column.
+pub(crate) fn set_person(t: &Table, tenant: TenantId, id: Uuid, by: &str, person: Uuid) -> Built {
+    let mut b = Binder::new(tenant);
+    let (who, row) = (b.bind(Param::Uuid(person)), b.bind(Param::Uuid(id)));
+    b.finish(format!(
+        "UPDATE {} SET {by} = {who}, version = version + 1, updated_at = now() WHERE {} = {} AND {} = {row}",
+        t.name,
+        t.tenant_column,
+        Binder::TENANT,
+        t.id_column
+    ))
+}
+
+/// The ids of the rows of `kind` whose `values` columns hold the same text, trimmed and without case
+/// (`access.same_person`), among the rows `sight` lets the caller read (a record read's: `view`, or its summary).
+pub(crate) fn same_person(
+    t: &Table,
+    tenant: TenantId,
+    (kind_col, kind): (&str, &str),
+    values: &[(&str, String)],
+    sight: &Residual,
+) -> Result<Built, KernelError> {
+    let mut b = Binder::new(tenant);
+    let k = b.bind(Param::Text(kind.to_string()));
+    let mut conds = vec![format!("{kind_col} = {k}")];
+    // The columns are the blueprint's (`same_person`, checked at load), never a caller's.
+    for (c, v) in values {
+        let v = b.bind(Param::Text(v.clone()));
+        conds.push(format!("lower(btrim({c}::text)) = lower({v}::text)"));
+    }
+    let w = where_clause(t, &mut b, conds, sight)?;
+    Ok(b.finish(format!(
+        "SELECT {} FROM {} {w} LIMIT 1",
+        t.id_column, t.name
+    )))
+}
+
 /// The ids of the person's other rows of one kind (`access.person_status`): `by` is `person`, `kind` is `kind`, the id
 /// is not `except`.
 pub(crate) fn person_kind_others(

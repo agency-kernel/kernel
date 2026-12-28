@@ -98,7 +98,9 @@ person never gives it to themself: the field is in no `self_update` (checked at 
 it, where its person is the caller and the right is on, a write that changes the person, the kind or the right is
 refused as `field.own_right` whatever the caller may edit. So a coordinator who also tutors neither sets it on their
 record nor links to themself a record that has it. The pack's first right is `adds_pupils`: a listed tutor adds a pupil only once
-staff set it on their tutor record.
+staff set it on their tutor record. Bringing a pupil in at their own session (ADR 006, a person someone brings in) asks the
+same access rules: the session's `occurrence.provider_adds_people` is not asked there, as it would open the add of
+anyone who exists to every tutor of the site; it still holds for that add.
 
 **Proposed 24 Dec 2026 (k-policy-overlay; not yet accepted, no code until it is):** a tenant's policies are an
 **addition** to the pack's set, not a replacement.

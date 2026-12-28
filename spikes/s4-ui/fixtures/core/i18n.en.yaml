@@ -23,6 +23,8 @@ form.submit: Save
 form.offline_waiting: "Kept on this phone: it is sent when the network is back. You can leave this page."
 form.yes_no.unset: "Not set"
 form.yes_no.clear: "Clear"
+form.saved: Saved
+form.not_saved: Not saved
 form.filters: Apply filters
 table.empty: Nothing here yet
 table.actions: Actions

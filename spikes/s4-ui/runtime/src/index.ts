@@ -7,6 +7,7 @@ export * from "./records.ts";
 export * from "./onboarding.ts";
 export * from "./filters.ts";
 export * from "./preview.ts";
+export * from "./repeat.ts";
 export * from "./form-rules.ts";
 export * from "./popups.ts";
 export * from "./form-help.ts";

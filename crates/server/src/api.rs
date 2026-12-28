@@ -40,6 +40,7 @@ pub fn routes() -> Router<Shared> {
         .route("/v1/occurrences/{id}", get(occurrence))
         .route("/v1/occurrences/{id}/edit", post(edit_occurrence))
         .route("/v1/occurrences/{id}/participants", post(add_participant))
+        .route("/v1/occurrences/{id}/pupils", post(add_new_person))
         .route("/v1/occurrences/{id}/guests", post(add_guest))
         .route(
             "/v1/occurrences/{id}/participants/remove",
@@ -639,6 +640,49 @@ async fn add_participant(
             j["sessions"] = json!(rows.len());
             (StatusCode::CREATED, Json(j))
         }
+    })
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewPersonBody {
+    /// The person's record: an entity of the generic records edge and its fields (never its person or its site).
+    entity: String,
+    fields: serde_json::Map<String, J>,
+    /// Their role on the session: a seated one.
+    role: String,
+}
+
+/// A session's provider brings in a person they meet there (k-tutor-creates-pupil): their record at the session's site,
+/// a new member, and their place on the session, in one unit of work (`add_new_person`). The answer is the
+/// participation and the person's id, not their record, which the provider may not read.
+async fn add_new_person(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Path(i): Path<String>,
+    Query(p): Query<BTreeMap<String, String>>,
+    Json(b): Json<NewPersonBody>,
+) -> Result<(StatusCode, Json<J>), Problem> {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let run = crate::modules::run_of(&p)?;
+    let id = id(&i)?;
+    let sessions = occurrences(&s).with_run(run);
+    // The session is read under the caller's view first: one they may not see is unknown before the body is read.
+    sessions.detail(&c, id).await?;
+    let bp = crate::records::bp(&s, &b.entity)?;
+    let entity = bp.table.as_str();
+    // Read as the generic create reads its body: an empty optional text from a form is no value.
+    let fields = crate::records::body_record(&s, bp, &J::Object(b.fields))?;
+    let rows = sessions
+        .with_roster(s.manifest)?
+        .add_new_person(&c, id, &b.role, entity, fields)
+        .await?;
+    let seat = rows.get(1).map(participant_json).unwrap_or(J::Null);
+    let j = json!({ "record": seat, "dry_run": run == Run::Preview });
+    Ok(match run {
+        Run::Preview => (StatusCode::OK, Json(j)),
+        Run::Commit => (StatusCode::CREATED, Json(j)),
     })
 }
 

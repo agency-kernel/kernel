@@ -6,7 +6,7 @@
 // win over a record arriving after them, a write answered after the user edited again does not overwrite the edit.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { createPreview, pickedName, fieldHelp, evalArgs, fieldOf, withDeviceZone, formValues, formFieldMeta, changedOwn, savedOver, tenantForm, formWrite, shutFields, savedAsIs, unanswered, writeFields, hiddenFields, sentFields, shortenHint, formKey, interpolate, refusalParams, visibleRefusals, writeBody, sentBody, drawnValues, shownFields, undrawn, type EntityMeta, type FieldState, type PreviewState, type RecordsApi, type WriteOutcome } from '@s4/runtime';
+import { createPreview, pickedName, fieldHelp, evalArgs, fieldOf, withDeviceZone, formValues, formFieldMeta, changedOwn, savedOver, tenantForm, formWrite, shutFields, savedAsIs, unanswered, writeFields, hiddenFields, sentFields, shortenHint, formKey, interpolate, refusalParams, visibleRefusals, writeBody, sentBody, drawnValues, shownFields, undrawn, type EntityMeta, type FieldState, type PreviewState, type RecordsApi, type WriteOutcome, createLocked, domId, repeatItem, savedText, type OnceWrite } from '@s4/runtime';
 import { useFormRules, useHoldPopups, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { keptOptions, keptSave, sameAsKept, type KeptForm } from '@s4/runtime';
 import { Btn, Card, ErrorState, H, Txt, useMeta, useRecords, useT } from '../kit.tsx';
@@ -42,6 +42,13 @@ function RecordForm({ node, ctx }: NodeProps) {
   const [saved, setSaved] = useState(false);
   // and which write that is, with what it sent: a later save replaces it, the same save again sends nothing
   const kept = useRef<{ key: string; body: string } | null>(null);
+  /** Where a create stands (`createLocked`): the ref answers a second press before the page is drawn again. */
+  const [once, setOnce] = useState<OnceWrite>('ready');
+  const sending = useRef<OnceWrite>('ready');
+  const standsAt = (w: OnceWrite) => {
+    sending.current = w;
+    setOnce(w);
+  };
   useEffect(() => {
     if (src && loadedFor !== String(src.id)) {
       const cur = latest.current;
@@ -74,7 +81,9 @@ function RecordForm({ node, ctx }: NodeProps) {
   const zone = p.zone_field && src?.[p.zone_field] ? String(src[p.zone_field]) : undefined;
   // G89: a self-edit form (marked by the compiler) is enabled on the row's own flags and sends only the fields they open.
   const write = p.command && ctx.api.decide('command', p.command) ? formWrite(p, src) : null;
-  const enabled = write !== null;
+  // one form of a repeat (ADR 033): a create that went through is over, sending it again would make a second record
+  const locked = createLocked(ctx.scope, p.mode, once);
+  const enabled = write !== null && !locked;
   const extra = Object.keys(given).filter((k) => !all.includes(k));
   const fixed = yesNo(Object.fromEntries(extra.map((k) => [k, given[k]])), extra);
   // A field whose `show_if` does not hold over the form's values is not drawn (FormView), and a create does not send it.
@@ -125,8 +134,9 @@ function RecordForm({ node, ctx }: NodeProps) {
   }, []);
   useEffect(() => {
     if (enabled && meta && latest.current.touched.size > 0) preview.schedule(bodyOf(latest.current.values));
-  }, [enabled, served, loadedFor, rules.known]);
+  }, [write !== null, served, loadedFor, rules.known]); // not when a refused create opens again: its reason stays
   const change = (n: string, v: any, label?: string, filled?: Record<string, unknown>, auto?: boolean) => {
+    if (createLocked(scope.current, p.mode, sending.current)) return;
     const cur = latest.current;
     // With what the choice fills, and without the choices that depended on it (ADR 035).
     Object.assign(cur, edited(meta, cur, all, n, v, label, filled, auto));
@@ -150,8 +160,10 @@ function RecordForm({ node, ctx }: NodeProps) {
     body: () => bodyOf(latest.current.values),
     retry: () => (ctx.api as RecordsApi).sendKept?.(),
     waiting: (on) => (setWaiting(on), setSaved(on)),
-    refused: (a) => (setOutcome(a), setState('refused')),
-    sent: (a, unchanged) => {
+    refused: (a) => (standsAt('ready'), setOutcome(a), setState('refused')),
+    sent: (a, same) => {
+      standsAt('made');
+      const unchanged = same || createLocked(scope.current, p.mode, sending.current); // nothing is edited in a locked form
       ctx.refresh?.();
       // nothing edited since: saved, as online (its next page, else the form says it is saved); else what was edited
       // since is still to save
@@ -167,6 +179,7 @@ function RecordForm({ node, ctx }: NodeProps) {
     },
   };
   const submit = async () => {
+    if (createLocked(scope.current, p.mode, sending.current)) return;
     preview.supersede();
     setSubmitted(true);
     if (missing(latest.current.values, latest.current.labels).length) return setState('refused');
@@ -174,10 +187,16 @@ function RecordForm({ node, ctx }: NodeProps) {
     // k-offline-queue: the save already kept on this phone, unchanged since: there is nothing to send again
     if (sameAsKept(keptForm, bodyOf(sent))) return;
     setState('pending');
-    const r = await send(bodyOf(sent), keptOptions(keptForm));
+    standsAt('sending');
+    const r = await send(bodyOf(sent), keptOptions(keptForm)).catch((e: unknown) => {
+      standsAt('ready'); // no answer: whoever typed it may try again
+      throw e;
+    });
     if (gone.current) return;
-    const editedSince = JSON.stringify(bodyOf(latest.current.values)) !== JSON.stringify(bodyOf(sent));
+    const editedSince = !createLocked(scope.current, p.mode, sending.current) && JSON.stringify(bodyOf(latest.current.values)) !== JSON.stringify(bodyOf(sent));
+    // kept on this phone: a create of a repeat stays as it was sent until its answer (`keptForm`)
     if (keptSave(ctx.api as RecordsApi, r, bodyOf(sent), editedSince, keptForm)) return setState('idle');
+    standsAt(r.ok ? 'made' : 'ready');
     if (!editedSince) {
       setOutcome(r);
       setState(r.ok ? 'ok' : 'refused');
@@ -194,13 +213,14 @@ function RecordForm({ node, ctx }: NodeProps) {
     }
     if (editedSince && enabled && meta) preview.schedule(bodyOf(cur.values));
   };
-  if (rec.error) return <Card><ErrorState ctx={ctx} error={rec.error} meta={meta} /></Card>;
+  // a form of a repeat that was read once stays: its save may have put the record out of the reader's sight
+  if (rec.error && !(repeatItem(ctx.scope) && loadedFor)) return <Card><ErrorState ctx={ctx} error={rec.error} meta={meta} /></Card>;
   // no loading state: the form is usable while its record is on its way, and keeps edits made meanwhile (form-race)
-  return <FormView node={{ ...node, props: p }} ctx={ctx} meta={meta} values={values} labels={labels} outcome={outcome} rules={rules.states} touched={touched} afterSubmit={submitted} state={state} waiting={waiting} enabled={enabled} zone={zone} stored={p.record ? (src ?? {}) : undefined} change={change} submit={submit} />;
+  return <FormView node={{ ...node, props: p }} ctx={ctx} meta={meta} values={values} labels={labels} outcome={outcome} rules={rules.states} saved={saved} locked={locked} touched={touched} afterSubmit={submitted} state={state} waiting={waiting} enabled={enabled} zone={zone} stored={p.record ? (src ?? {}) : undefined} change={change} submit={submit} />;
 }
 
 /** The form as drawn from its state (no fetching, no writes): what the unit tests render from catalogue cases. */
-export function FormView({ node, ctx, meta, values, labels, outcome, rules = {}, touched, afterSubmit, state, waiting, enabled, zone, stored, change, submit }: { node: any; ctx: RenderCtx; meta: EntityMeta | null; values: Record<string, any>; labels: Record<string, string>; outcome: WriteOutcome | null; rules?: Record<string, FieldState>; touched: ReadonlySet<string>; afterSubmit: boolean; state: PreviewState; waiting?: boolean; enabled: boolean; zone?: string; stored?: Record<string, unknown>; change(n: string, v: any, label?: string, filled?: Record<string, unknown>, auto?: boolean): void; submit(): void }) {
+export function FormView({ node, ctx, meta, values, labels, outcome, rules = {}, saved = false, locked = false, touched, afterSubmit, state, waiting, enabled, zone, stored, change, submit }: { node: any; ctx: RenderCtx; meta: EntityMeta | null; values: Record<string, any>; labels: Record<string, string>; outcome: WriteOutcome | null; rules?: Record<string, FieldState>; saved?: boolean; locked?: boolean; touched: ReadonlySet<string>; afterSubmit: boolean; state: PreviewState; waiting?: boolean; enabled: boolean; zone?: string; stored?: Record<string, unknown>; change(n: string, v: any, label?: string, filled?: Record<string, unknown>, auto?: boolean): void; submit(): void }) {
   const p = node.props;
   const th = useT();
   // G-PCL-19: a pinned submit bar goes to the foot of the drawer the form is in (inline outside a drawer); the button
@@ -229,7 +249,10 @@ export function FormView({ node, ctx, meta, values, labels, outcome, rules = {},
     else formErrors.push(t);
   }
   if (afterSubmit) for (const k of missingWords(meta, shown, drawn, labels)) errors[k] ??= text('field.missing', { field: k });
-  const title = p.title ?? '';
+  const item = repeatItem(ctx.scope);
+  const title = item && p.item_title ? String(item[p.item_title] ?? '') : (p.title ?? '');
+  const status = waiting ? null : savedText(item !== null, saved, touched.size > 0, afterSubmit); // while it waits on this phone, the form says that instead
+  const uid = domId(node.id, ctx.scope);
   return (
     <Card>
       <View role="form" aria-label={title || node.id} testID={`node-${node.id}`} data-preview={state} style={{ gap: th.space(3) }}>
@@ -255,7 +278,7 @@ export function FormView({ node, ctx, meta, values, labels, outcome, rules = {},
               const n = fieldOf(f);
               const rule = rules[n];
               if (rule?.visible === false) return null;
-              const id = `${node.id}-${n}`;
+              const id = `${uid}-${n}`;
               const base = formFieldMeta(meta, p.command, n);
               const asked = otherAsked(meta, shown, drawn, labels, n);
               if (asked === false) return null;
@@ -267,7 +290,7 @@ export function FormView({ node, ctx, meta, values, labels, outcome, rules = {},
                 <View key={n} style={{ gap: th.space(1) }} testID={`ff-${n}`}>
                   <Txt style={{ fontWeight: '600', ...(errors[n] ? { color: th.t['field.invalid.label'] ?? th.c('status.danger') } : {}) }}>{`${label}${m?.required ? ' *' : ''}`}</Txt>
                   {/* read-only by a form rule: nothing inside takes a touch, and a change is dropped */}
-                  <View aria-disabled={rule?.read_only || undefined} pointerEvents={rule?.read_only ? 'none' : 'auto'} testID={rule?.read_only ? `ff-read-only-${n}` : undefined}>
+                  <View aria-disabled={rule?.read_only || locked || undefined} pointerEvents={rule?.read_only || locked ? 'none' : 'auto'} testID={rule?.read_only ? `ff-read-only-${n}` : undefined}>
                     {typeof f === 'object' && f.picker ? (
                       <RefPicker m={m} f={f} id={id} ctx={ctx} value={drawn[n]} values={drawn} meta={meta} other={all.includes(otherOf(m) ?? '')} filling={!rule?.read_only && !otherAsked(meta, shown, drawn, labels, otherOf(m) ?? '') && (p.mode === 'create' || (sourceOf(m)?.depends.some((d) => d.on !== undefined && touched.has(d.on)) ?? false))} label={label} shown={pickedName(n, labels, values, m?.label_column, !!rule?.read_only, stored) || (otherOf(m) && values[otherOf(m)!] ? ctx.s('picker.other', 'Other') : undefined)} err={errors[n]} set={(v, l, filled, auto) => set(v, l ?? '', filled, auto)} />
                     ) : sourceOf(m)?.connector ? (
@@ -297,6 +320,11 @@ export function FormView({ node, ctx, meta, values, labels, outcome, rules = {},
           </View>
         ))}
         {pin ? null : <Btn label={submitLabel} primary disabled={!enabled || state === 'pending'} onPress={submit} />}
+        {item ? (
+          <View role="status" testID="form-saved">
+            <Txt style={{ fontSize: th.small }}>{status ? ctx.s(status) : ''}</Txt>
+          </View>
+        ) : null}
       </View>
     </Card>
   );

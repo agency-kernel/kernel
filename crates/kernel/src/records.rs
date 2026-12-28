@@ -997,10 +997,12 @@ impl Kernel {
         ctx: &RequestCtx,
         writes: Vec<Write>,
     ) -> Result<Vec<Record>, KernelError> {
+        // The people `Write::Person` brought in, by the name the batch gives them: later writes get the minted id.
+        let mut people: Vec<(Uuid, Uuid)> = vec![];
         if writes.len() < 2 {
             let mut out = Vec::with_capacity(writes.len());
             for w in writes {
-                out.push(self.s_write(s, ctx, w).await?);
+                out.push(self.s_write_named(s, ctx, w, &mut people).await?);
             }
             return Ok(out);
         }
@@ -1008,7 +1010,7 @@ impl Kernel {
         let mut refusals: Vec<(bool, Reason)> = vec![];
         for (i, w) in writes.into_iter().enumerate() {
             s.tx.batch_savepoint().await?;
-            match self.s_write(s, ctx, w).await {
+            match self.s_write_named(s, ctx, w, &mut people).await {
                 Ok(r) => {
                     s.tx.release_batch_savepoint().await?;
                     out.push(r);
@@ -1038,6 +1040,29 @@ impl Kernel {
         })
     }
 
+    /// One write of a batch, with the names of the people brought in before it replaced by their minted ids.
+    async fn s_write_named(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        mut w: Write,
+        people: &mut Vec<(Uuid, Uuid)>,
+    ) -> Result<Record, KernelError> {
+        crate::identity::name_people(&mut w, people);
+        if let Write::Person {
+            entity,
+            fields,
+            actor,
+            unit,
+        } = w
+        {
+            let (record, person) = self.s_person(s, ctx, &entity, fields, unit).await?;
+            people.push((actor, person.0));
+            return Ok(record);
+        }
+        self.s_write(s, ctx, w).await
+    }
+
     async fn s_write(
         &self,
         s: &Session,
@@ -1061,6 +1086,12 @@ impl Kernel {
             }
             Write::Deliver(intent) => self.s_deliver(s, ctx, *intent).await,
             Write::Timer(job) => self.s_plan_timer(s, ctx, &job).await,
+            Write::Person {
+                entity,
+                fields,
+                unit,
+                ..
+            } => Ok(self.s_person(s, ctx, &entity, fields, unit).await?.0),
         }
     }
 }

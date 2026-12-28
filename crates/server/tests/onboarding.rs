@@ -790,7 +790,10 @@ async fn a_step_for_several_people_judges_each_as_the_single_one() {
 /// changed.
 #[tokio::test]
 async fn a_tutor_hands_in_as_many_slots_as_pupils_wanted() {
-    let Some(w) = world().await else { return };
+    // Their background check is another rule's (`a_dossier_is_validated_after_the_check`).
+    let Some(w) = world_with(&[("background_check.dossier", json!(false))]).await else {
+        return;
+    };
     let code = |r: (StatusCode, J)| (r.0, r.1["code"].clone(), r.1["params"].clone());
     let short = |offered: i64| {
         (
@@ -914,7 +917,9 @@ async fn more_slots_than_the_read_cap_are_refused() {
 /// programme with no window sets no limit, and a window with no weekday covers every day.
 #[tokio::test]
 async fn a_remote_tutors_slots_lie_inside_their_programmes_windows() {
-    let Some(w) = world().await else { return };
+    let Some(w) = world_with(&[("background_check.dossier", json!(false))]).await else {
+        return;
+    };
     let (st, p) = w
         .call(
             "POST",

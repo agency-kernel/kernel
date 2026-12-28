@@ -19,8 +19,8 @@ test('each card sums up what its page reads and links to it', async ({ page }) =
   await expect(card(page, 'home').locator('.chip')).toHaveText('Live');
   await expect(card(page, 'publish')).toContainText('No changes waiting in settings, look, modules or messages');
   await expect(card(page, 'publish')).toContainText('Live: version 7, published Dec 21, 2026, 2:48 PM Europe/Paris');
-  // counted from the fixtures: 6 of the 17 settings have a tenant value, 1 of the 64 texts is the tenant's
-  await expect(card(page, 'settings')).toHaveText(/6 of 17 settings set for your agency/);
+  // counted from the fixtures: 6 of the 18 settings have a tenant value, 1 of the 64 texts is the tenant's
+  await expect(card(page, 'settings')).toHaveText(/6 of 18 settings set for your agency/);
   await expect(card(page, 'modules')).toContainText('4 of 4 modules on');
   await expect(card(page, 'modules')).toContainText('1 of 8 automations paused');
   await expect(card(page, 'messages')).toContainText('1 of 64 texts changed for your agency');
@@ -75,7 +75,7 @@ test('a source that fails says so on its own card; the other cards still show', 
   await page.route('**/assets/config-modules-*.js', (r) => r.abort());
   await open(page, FIXTURES, at(), 1280);
   await expect(card(page, 'modules').getByRole('alert')).toContainText('Could not load');
-  await expect(card(page, 'settings')).toContainText('6 of 17 settings set for your agency');
+  await expect(card(page, 'settings')).toContainText('6 of 18 settings set for your agency');
   await expect(card(page, 'messages')).toContainText('1 of 64 texts changed for your agency');
 });
 
@@ -91,7 +91,7 @@ test('product build: the live settings, messages and modules endpoints are summe
   await page.route('**/v1/config/messages**', (r) => r.fulfill({ json: fixture('config-messages') }));
   await page.route('**/v1/config/modules**', (r) => r.fulfill({ json: fixture('config-modules') }));
   await open(page, LIVE, at(), 1280);
-  await expect(card(page, 'settings')).toContainText('6 of 17 settings set for your agency');
+  await expect(card(page, 'settings')).toContainText('6 of 18 settings set for your agency');
   await expect(card(page, 'messages')).toContainText('1 of 64 texts changed for your agency');
   await expect(card(page, 'home')).toContainText('Example Tutoring North');
   await expect(card(page, 'home')).toContainText('Production · Shared database');

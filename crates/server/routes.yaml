@@ -175,6 +175,9 @@ routes:
       - { name: party_id, type: ref, required: true }
       - { name: role, type: choice, required: true, options: [organiser, provider, beneficiary] }
       - { name: scope, type: choice, options: [this, following] }
+  # A session's own provider brings in a person they meet there (k-tutor-creates-pupil): the person's record (entity,
+  # fields) at the session's site, a new member, and their place on it, in one unit of work.
+  - { method: POST, path: "/v1/occurrences/{id}/pupils", action: create, entity: participation, id_of: occurrence, kind: write, preview: true, probe_body: { entity: individual, role: beneficiary, fields: {} } }
   # Takes a person off this session only.
   - method: POST
     path: "/v1/occurrences/{id}/participants/remove"

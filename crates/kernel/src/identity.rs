@@ -33,6 +33,8 @@ pub(crate) mod codes;
 mod ends;
 pub(crate) use ends::ends_at_unchanged;
 mod children;
+mod people;
+pub(crate) use people::name_people;
 mod family;
 mod invite;
 mod shown;

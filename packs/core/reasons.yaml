@@ -284,6 +284,7 @@ reasons:
   - { code: engagement.staff_plan, status: 409 }
   - { code: learner.person_not_eligible, status: 422 }
   - { code: learner.group_of_other_site, status: 422 }
+  - { code: individual.check_not_validated, status: 409 }
   - { code: individual.actor_not_member, status: 422 }
   - { code: individual.archive_open_pair, status: 409 }
   - { code: individual.reactivate_without_guardian, status: 409 }
@@ -376,6 +377,10 @@ reasons:
   - { code: identity.access_closed, status: 403 }
   - { code: identity.kind_held, status: 409 }
   - { code: identity.not_guardian, status: 403 }
+  - { code: identity.not_a_person, status: 422, params: [entity] }
+  - { code: identity.person_role, status: 422, params: [kind] }
+  - { code: identity.person_unit, status: 422, params: [field] }
+  - { code: identity.same_person, status: 409 }
   - { code: identity.family_code_entity, status: 422 }
   - { code: identity.family_code_no_person, status: 409 }
   - { code: identity.family_codes_off, status: 503 }

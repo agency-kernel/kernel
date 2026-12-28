@@ -209,6 +209,9 @@ pub(crate) fn uid(ty: &str, id: &str) -> Result<EntityUid, KernelError> {
     Ok(EntityUid::from_type_name_and_id(t, EntityId::new(id)))
 }
 
+/// The Cedar type of an org unit (the principal's scope and units, a record's place).
+pub(crate) const ORG_UNIT: &str = "OrgUnit";
+
 fn ent(ty: &str, id: &str) -> Value {
     json!({"__entity": {"type": ty, "id": id}})
 }
@@ -228,7 +231,7 @@ pub(crate) fn principal_entities(tenant: TenantId, actor: ActorId, p: &Principal
         v.push(json!({
             "uid": {"type": "Role", "id": r},
             "attrs": {
-                "scope": scope.iter().map(|s| ent("OrgUnit", &s.to_string())).collect::<Vec<_>>(),
+                "scope": scope.iter().map(|s| ent(ORG_UNIT, &s.to_string())).collect::<Vec<_>>(),
                 "children": p.children_of(r).iter().map(|c| ent("User", &c.to_string())).collect::<Vec<_>>(),
                 "units": p.units_of(r).iter().map(|u| ent("OrgUnit", &u.to_string())).collect::<Vec<_>>(),
                 "paired": p.paired_of(r).iter().map(|c| ent("User", &c.to_string())).collect::<Vec<_>>(),
