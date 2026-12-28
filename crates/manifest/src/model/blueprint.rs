@@ -357,6 +357,8 @@ pub struct CommandDecl {
     /// Predicates that must hold before anything is written (409 with the guard's reason code otherwise).
     #[serde(default)]
     pub guards: Vec<GuardDecl>,
+    /// Not twice on one record within a pause of the agency's (a reminder), read after the guards.
+    pub not_again: Option<NotAgainDecl>,
     /// Fields the command sets, each from a CEL expression of the field's type (same variables as guards),
     /// for example `signed_at: now`.
     #[serde(default)]
@@ -379,6 +381,16 @@ pub struct CommandDecl {
     /// (`provides.checks`). A refusal answers 409 with the check's reason, like a guard.
     #[serde(default)]
     pub checks: Vec<String>,
+}
+
+/// The pause of a command on one record: refused (409, `refused`) until the minutes `within_key` gives have passed since
+/// `since`, the timestamp the command itself stamps (`set: now`). A record it never ran on has none.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NotAgainDecl {
+    pub since: String,
+    pub within_key: String,
+    pub refused: String,
 }
 
 /// One conditional `requires` entry of a command: `fields` are required when the record's `when` fields each hold

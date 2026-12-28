@@ -178,7 +178,8 @@ fn config_keys_are_declared_and_consumed() {
                 .requires_when
                 .iter()
                 .filter_map(|w| w.fields_key.as_deref());
-            forms.chain(c.roles_key.as_deref())
+            let pause = c.not_again.iter().map(|p| p.within_key.as_str());
+            forms.chain(c.roles_key.as_deref()).chain(pause)
         })
         .collect();
     // Named by an effect of a derived state, read by the consumer through `states_key`, `listed` and
@@ -448,6 +449,7 @@ fn reason_codes_are_declared_used_and_labelled() {
         for c in b.commands.values() {
             from_blueprints.extend(c.refused.as_deref());
             from_blueprints.extend(c.guards.iter().map(|g| g.refused.as_str()));
+            from_blueprints.extend(c.not_again.iter().map(|p| p.refused.as_str()));
         }
         for l in &b.locks {
             from_blueprints.insert(l.refused.as_deref().unwrap_or(manifest::LOCKED));

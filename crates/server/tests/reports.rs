@@ -59,8 +59,9 @@ fn form(mut extra: J) -> J {
 }
 
 /// What a family never reads on a report section (`access.internal`): the author, the review, the assessment.
-const HIDDEN_FROM_FAMILIES: [&str; 31] = [
+const HIDDEN_FROM_FAMILIES: [&str; 32] = [
     "author_id",
+    "reminded_at",
     "returned_reason",
     "returned_at",
     "summary",
@@ -1901,6 +1902,107 @@ when { resource.tenant == principal.tenant && resource.site in Role::"remote_coo
     w.done().await;
 }
 
+/// Staff ask the author of a report that is not handed in for it (G-PCW-16), one by one or in bulk: a message of its
+/// own, and none twice within the agency's pause, which the row's flag tells. Only the roles the agency lists, in their
+/// own schools, and never for a report already handed in.
+#[tokio::test]
+async fn staff_remind_an_author_and_not_twice_in_a_row() {
+    let Some(w) = world().await else { return };
+    w.clock(at("2026-11-04T17:00:00Z")).await;
+    let parts = [("tutor", "provider"), ("child", "beneficiary")];
+    let mut secs = vec![];
+    for end in ["10:00", "12:00", "14:00"] {
+        let end = format!("2026-11-04T{end}:00Z");
+        let (_, rep) = w.session(w.site_a, "tutor", "child", &parts, &end).await;
+        assert_eq!(w.open(rep, "tutor").await.0, StatusCode::OK);
+        secs.push((rep, w.sections(rep, "tutor").await["tutor"].clone()));
+    }
+    let id = |i: usize| secs[i].1["id"].clone();
+    let remind = async |i: usize, who: &str| w.command(&id(i), "remind", who, json!({})).await;
+    let set = async |key: &str, v: J| {
+        let k = &w.s.kernel;
+        k.set_tenant_setting(&w.ctx("admin"), key, v).await.unwrap();
+    };
+    let sent = async || {
+        w.run_timers().await;
+        w.sent("message.report.section_asked").await
+    };
+    let flag = async |i: usize| {
+        let j = w.get("report_section", &id(i), "coord_a").await.1;
+        j["_can"]["remind"].clone()
+    };
+
+    for who in ["tutor", "parent"] {
+        let (st, j) = remind(0, who).await;
+        assert_ne!(st, StatusCode::OK, "REMINDED BY {who}: {j}");
+    }
+    let end = "2026-11-04T16:00:00Z";
+    let far = [("tutor_b", "provider"), ("child2", "beneficiary")];
+    let (_, rep) = w.session(w.site_b, "tutor_b", "child2", &far, end).await;
+    assert_eq!(w.open(rep, "tutor_b").await.0, StatusCode::OK);
+    let far = w.sections(rep, "tutor_b").await["tutor_b"]["id"].clone();
+    let (st, j) = w.command(&far, "remind", "coord_a", json!({})).await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "another site: {j}");
+    set("report.reminded_by", json!(["manager"])).await;
+    let (st, j) = remind(0, "coord_a").await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "A ROLE NOT LISTED: {j}");
+    set("report.reminded_by", json!(["coordinator"])).await;
+
+    assert_eq!(flag(0).await, json!(true));
+    let (st, j) = remind(0, "coord_a").await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let got = sent().await;
+    assert_eq!(got.len(), 1, "THE AUTHOR IS ASKED: {got:?}");
+    assert_eq!(got[0].0, w.id["tutor"]);
+    // Within the pause nobody asks again, in bulk either: that row alone is refused.
+    let lately = (StatusCode::CONFLICT, "report_section.reminded_lately");
+    let (st, j) = remind(0, "coord_a").await;
+    assert_eq!((st, code(&j)), lately, "TWICE IN A ROW: {j}");
+    assert_eq!(flag(0).await, json!(false), "FLAG: asked lately");
+    let items = json!({ "items": [{ "id": id(0) }, { "id": id(1) }] });
+    let path = "/v1/bulk/report_section/remind";
+    let (st, job) = w.call("POST", path, "coord_a", Some(items)).await;
+    assert_eq!(st, StatusCode::ACCEPTED, "{job}");
+    assert_eq!(sent().await.len(), 2, "one more, for the other report");
+    // The pause is the agency's.
+    set("report.remind_pause_minutes", json!(60)).await;
+    w.clock(at("2026-11-04T18:01:00Z")).await;
+    assert_eq!(flag(0).await, json!(true), "THE PAUSE IS OVER");
+    let (st, j) = remind(0, "coord_a").await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(sent().await.len(), 3);
+    // Handed in: nobody is asked for it.
+    w.complete(&secs[2].1, "tutor").await;
+    let (st, j) = w.command(&id(2), "hand_in", "tutor", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (st, j) = remind(2, "coord_a").await;
+    assert_eq!(st, StatusCode::CONFLICT, "HANDED IN: {j}");
+    // ... even when it was asked for just before.
+    let (st, j) = remind(1, "coord_a").await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    w.complete(&secs[1].1, "tutor").await;
+    let (st, j) = w.command(&id(1), "hand_in", "tutor", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(sent().await.len(), 3, "ASKED FOR WHAT IS HANDED IN");
+    // An author who is staff too asks nobody for their own: that would keep the others from asking.
+    let (user, site) = (w.id["tutor"], w.site_a);
+    w.db.bootstrap_member(
+        w.tenant,
+        kernel_api::ActorId(user),
+        site,
+        "coordinator",
+        &[],
+    )
+    .await;
+    w.clock(at("2026-11-04T20:00:00Z")).await;
+    let (st, j) = remind(0, "tutor").await;
+    let own = (StatusCode::CONFLICT, "report_section.own_section");
+    assert_eq!((st, code(&j)), own, "THEIR OWN: {j}");
+    let j = w.get("report_section", &id(0), "tutor").await.1;
+    assert_eq!(j["_can"]["remind"], json!(false), "FLAG: their own");
+    w.done().await;
+}
+
 /// Staff delete a report not validated yet, one by one or in bulk (G-PCW-6): in their scope, never their own, by the
 /// roles the agency lists. Its author and the family then read it like an unknown id, staff still see it, nothing opens
 /// it again, and a validated one stays.
@@ -3489,6 +3591,9 @@ async fn families_read_validated_sections_without_internal_fields() {
         )
         .await;
     assert_eq!(st, StatusCode::OK, "{j}");
+    // Staff asked for it, and its author was told: between them, never the family's to read.
+    run(&own, "remind", "coord_a", json!({})).await;
+    w.run_timers().await;
     // Own child's section: handed in, returned with a reason, handed in again, observed, validated. The other:
     // validated.
     run(&own, "hand_in", "tutor", json!({})).await;
@@ -3528,6 +3633,7 @@ async fn families_read_validated_sections_without_internal_fields() {
         "{staff}"
     );
     assert!(staff["returned_at"].is_string(), "{staff}");
+    assert!(staff["reminded_at"].is_string(), "{staff}");
     assert_eq!(
         (
             &staff["summary"],
@@ -3858,6 +3964,13 @@ async fn families_read_validated_sections_without_internal_fields() {
         !actions.contains(&"observe"),
         "parent reads the observation in the history: {actions:?}"
     );
+    // ... nor that staff asked for it, nor the run that told its author, a transaction of its own.
+    assert!(
+        !actions
+            .iter()
+            .any(|a| *a == "remind" || a.contains("section_asked")),
+        "PARENT READS THAT STAFF ASKED: {actions:?}"
+    );
     assert!(actions.contains(&"approve"), "{actions:?}");
     for e in &ph {
         assert_eq!(e["inputs"], J::Null, "parent reads history inputs: {e}");
@@ -3865,13 +3978,18 @@ async fn families_read_validated_sections_without_internal_fields() {
     // Every other entry is there, the same (its time, its states): only the writes that may set an internal field
     // are left out (the return, the observation, and plain updates, whose list names the assessment).
     let ids = |items: &[J]| -> Vec<J> { items.iter().map(|e| e["id"].clone()).collect() };
+    let asked = "automation.report_section_asked@v1";
     let staff_items: Vec<J> = h["items"]
         .as_array()
         .unwrap()
         .iter()
-        .filter(|e| !["send_back", "observe", "update"].contains(&e["action"].as_str().unwrap()))
+        .filter(|e| {
+            let a = e["action"].as_str().unwrap();
+            !["send_back", "observe", "update", "remind"].contains(&a) && a != asked
+        })
         .cloned()
         .collect();
+    assert!(h.to_string().contains(asked), "staff read the run: {h}");
     assert!(
         h["items"]
             .as_array()

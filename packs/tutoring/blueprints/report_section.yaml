@@ -69,6 +69,8 @@ fields:
   # The last send-back or reopening: why the section came back to its author.
   - { name: returned_reason, type: text, nullable: true, label: field.report_section.returned_reason, rules: { options: [incomplete, inaccurate, correction, other] } }
   - { name: returned_at, type: timestamp, nullable: true, label: field.report_section.returned_at }
+  # When staff last asked its author for it (command `remind`): between staff and the author, as a return is.
+  - { name: reminded_at, type: timestamp, nullable: true, label: field.report_section.reminded_at }
 indexes:
   - { name: report_sections_once, columns: [tenant_id, report_id, author_id], unique: true }
   - { name: report_sections_site_status, columns: [tenant_id, site_id, status] }
@@ -156,6 +158,19 @@ commands:
     from: [submitted]
     to: draft
     by: [flow]
+  # Staff ask its author for a report that is not handed in, one by one or in bulk: a message of its own beside the
+  # one at the deadline, and never twice within the agency's pause.
+  remind:
+    label: command.report_section.remind
+    from: [draft]
+    to: draft
+    by: [user]
+    roles_key: report.reminded_by
+    guards:
+      - { require: "record.author_id != actor", refused: report_section.own_section }
+    not_again: { since: reminded_at, within_key: report.remind_pause_minutes, refused: report_section.reminded_lately }
+    set:
+      reminded_at: now
   # A report opened by mistake or for nothing: staff delete it before it is validated, one by one or in bulk. A
   # validated one stays. It is never opened again for the same session and author.
   discard:
@@ -262,4 +277,4 @@ access:
   # in-person form's subjects, feeling and comment, and the session's kind and mode, G58/G61/G67). A
   # family reading their child's validated section sees only what is written for them: the advice and messages to
   # the pupil and the parent, with the section's state and dates (ADR 004 field masks).
-  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, feeling_label, feeling_code, activity_ids, activity_labels, comment, occurrence_kind, occurrence_mode]
+  internal: [author_id, returned_reason, returned_at, reminded_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, feeling_label, feeling_code, activity_ids, activity_labels, comment, occurrence_kind, occurrence_mode]

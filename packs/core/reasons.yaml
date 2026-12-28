@@ -519,6 +519,7 @@ reasons:
   # Reporting module (planning step 13).
   - { code: report_section.incomplete, status: 409 }
   - { code: report_section.own_section, status: 409 }
+  - { code: report_section.reminded_lately, status: 409 }
   - { code: report_section.locked, status: 409 }
   - { code: report_section.not_open, status: 409, params: [status] }
   - { code: report_section.no_participant, status: 409 }
