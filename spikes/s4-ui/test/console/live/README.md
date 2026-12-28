@@ -26,18 +26,16 @@ BO-S's) are held against `GET /v1/screen-overlays` and `/v1/screen-overlays/rout
 seeded agency has none of (a screen draft, translated labels and texts); a field one lacks is a known gap with its
 owner (`KNOWN_GAPS`), and the test fails once it is fixed. A value the server sends as null or as an empty list fits
 any kind, so it is not compared (four settings today). Fixtures of endpoints not on main (theme, modules, messages)
-wait for them; `platform-tenants` and `platform-operators` wait for the operator door: their endpoints answer operator
-tokens only, and the seeded server signs none yet.
+wait for them. The nine `platform-*` fixtures are held against what the server answers its platform admin, after a
+spare agency is added and suspended so the audit log holds those rows too.
 
-Not walked yet: the operator. The seeded server signs agency tokens only (`DevAuth`), and `/v1/platform/*` takes an
-operator audience from an OIDC verifier, so an agency token there gets 404 (no operator door), where a production
-server answers 401. The operator walk comes once the seeded example can sign operator tokens. Not in CI yet, like
-`test/live.config.ts`.
+The operators: seed.json asks the seeded server for its three (`operators`), so it signs a token for each and opens
+`/v1/platform/*` (`asOperator` in seeded.ts). Not in CI yet, like `test/live.config.ts`.
 
 `walk.spec.ts` walks every agency page as the admin (bo-console-e2e). Each page shows its heading and then content
 or a worded state, with no fixture banner and no bare status. No call answers with a server error or a 404: a 404
 would mean the console reads a route that is not on main. The pages still waiting for their endpoint are listed
 (`WAITING`, each with the endpoint it names), so the walk fails when one lands until the list follows.
-`platform.spec.ts` walks every platform page with that admin's token. The seeded server is started without an
-operator sign-in, so it opens no platform route (`route.not_found`): each page says so in words and lists nothing.
-The operator's own walk waits for the seeded server to sign operator tokens.
+`platform.spec.ts` walks every platform page as each operator: each shows what the server holds, with no refusal
+and no call outside `/v1/platform/`. Only the platform admin may add or suspend an agency, and it adds one for real.
+The agency admin's token walks the same pages and is refused (401) on each, in words, with nothing listed.

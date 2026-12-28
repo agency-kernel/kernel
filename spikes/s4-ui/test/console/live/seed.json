@@ -1,4 +1,5 @@
 {
+  "operators": ["platform_admin", "support", "read_only"],
   "tenants": [
     {
       "key": "console-agency",

@@ -141,6 +141,8 @@ jobs:
         run: node --import tsx --test --test-timeout=60000 test/unit/offline-queue.test.ts
       - name: asset names across two builds (GO5a)
         run: npm run -s compile && npm run -s check:assets
+      - name: every block a person types in holds popups back, or says why it need not (ADR 036)
+        run: node --import tsx --test test/unit/popups.test.ts
       - name: native code uses no DOM outside its declared browser-only files (native/web-only.json)
         run: node --import tsx --test test/unit/native-no-dom.test.ts
       - name: the person's own fields on a screen are those of the blueprints (a pack change can break it, G89)

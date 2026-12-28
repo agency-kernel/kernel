@@ -4,6 +4,7 @@
 // nothing) for the whole call: hidden while the line is down, shown again with it once joined again. Leaving the call
 // ends it. A refusal (switched off, not connected, the month's limit) says so, and the question stays in the box.
 import { useEffect, useRef, useState } from 'react';
+import { useHoldPopups } from '@s4/runtime/host';
 import type { CallAnswer } from './board-view.tsx';
 
 /** One message of the conversation, as the route takes it: the person's or the assistant's. */
@@ -20,12 +21,18 @@ export function answerOf(body: unknown): { text: string; cut: boolean } | null {
   return b && typeof b.text === 'string' && b.text.trim() ? { text: b.text, cut: b.cut_short === true } : null;
 }
 
+/** ADR 036: whether the panel holds popups back: while it is shown and holds a question being typed or asked (an ask
+ *  that fails puts it back in the box). A hidden panel holds none: it keeps its text for when it is shown again, and a
+ *  person on "the call was cut off" must still get theirs. */
+export const holdsPopups = ({ text, busy, hidden }: { text: string; busy: boolean; hidden: boolean }): boolean => !hidden && (!!text.trim() || busy);
+
 export function CallAssistant({ api, s, hidden }: { api: AssistantApi; s: (key: string, fallback?: string) => string; hidden?: boolean }) {
   const [said, setSaid] = useState<AssistantSaid[]>([]);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [cut, setCut] = useState(false);
+  useHoldPopups(holdsPopups({ text, busy, hidden: !!hidden }));
   const box = useRef<HTMLTextAreaElement>(null);
   const asked = useRef(false);
   // the buttons are disabled while the assistant answers: focus goes back to the box once it answered or refused

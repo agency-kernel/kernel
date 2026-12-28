@@ -109,10 +109,11 @@ export function useDraft(tenant: string, token?: string) {
     }
   }, [token, tenant]);
   useEffect(() => {
-    if (FIXTURES) return;
+    // the platform's pages show no agency: there is no draft to read, and the agency route would refuse the operator
+    if (FIXTURES || !tenant) return;
     setServer({ state: 'loading' });
     void reload();
-  }, [reload]);
+  }, [reload, tenant]);
   const setOut = useCallback(
     (keys: readonly string[]) => {
       setOutState(keys);

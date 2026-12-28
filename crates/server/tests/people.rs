@@ -2194,7 +2194,10 @@ async fn a_person_counts_their_pairs_sessions_and_attendance() {
 async fn a_person_reads_their_matching_status_under_their_view() {
     let Some(w) = world().await else { return };
     let t = w.tenant.0;
-    let people = ["Arch", "Hid", "Idle", "One", "Part", "Seen", "Two"].map(|n| (n, Uuid::new_v4()));
+    let people = [
+        "Arch", "Hid", "Idle", "One", "Over", "Part", "Paus", "Seen", "Two",
+    ]
+    .map(|n| (n, Uuid::new_v4()));
     let who = |n: &str| people.iter().find(|p| p.0 == n).unwrap().1;
     let mut ids = vec![];
     for (first, actor) in people {
@@ -2245,6 +2248,16 @@ async fn a_person_reads_their_matching_status_under_their_view() {
             ledger(a, who("Two"), 2, 0, "active"),
             pair(a, "paused", who("Two")),
             pair(b, "active", who("Two")),
+            // Two places, one held by a paused pair; an ended pair holds none: partly (rev5 #296). The ledger's own
+            // count still says both are left, so only the grade tells the paused pair from the ended one.
+            ledger(a, who("Paus"), 2, 2, "active"),
+            pair(a, "paused", who("Paus")),
+            pair(a, "ended", who("Paus")),
+            // One place and two active pairs (an overbooked ledger): nothing is left, never less than nothing, full as
+            // the matching page grades it (`holds::grade` clamps at 0).
+            ledger(a, who("Over"), 1, 0, "active"),
+            pair(a, "active", who("Over")),
+            pair(a, "active", who("Over")),
             // Three places, one taken at site A: partly, for both.
             ledger(a, who("Part"), 3, 2, "active"),
             pair(a, "active", who("Part")),
@@ -2299,14 +2312,23 @@ async fn a_person_reads_their_matching_status_under_their_view() {
     };
     let row =
         |n: &str, offered: i64, left: i64, status: i64| (n.to_string(), offered, left, status);
+    let manager = read(w.manager.clone(), "&sort=first_name").await;
+    let paus = manager.iter().find(|r| r.0 == "Paus").cloned().unwrap();
+    // The ledger still says both places are left; the grade counts the pairs that hold one.
+    assert!(paus.3 > 0, "a paused pair holds a place: {paus:?}");
+    assert!(paus.3 < 2, "an ended pair holds no place: {paus:?}");
+    let over = manager.iter().find(|r| r.0 == "Over").cloned().unwrap();
+    assert_eq!(over.3, 2, "more pairs than places: full, not partly");
     assert_eq!(
-        read(w.manager.clone(), "&sort=first_name").await,
+        manager,
         vec![
             row("Arch", 0, 0, 2),
             row("Hid", 2, 1, 1),
             row("Idle", 2, 2, 0),
             row("One", 0, 0, 2),
+            row("Over", 1, 0, 2),
             row("Part", 3, 2, 1),
+            row("Paus", 2, 2, 1),
             row("Seen", 2, 1, 1),
             row("Two", 2, 0, 2)
         ],
@@ -2331,6 +2353,12 @@ async fn a_person_reads_their_matching_status_under_their_view() {
         "the ledger caps what is left: one pair seen, both places taken, full"
     );
     assert_eq!(of("Seen").3, 1, "no pair seen but a place taken: partly");
+    assert_eq!(of("Over").3, 2, "the same for the site-A coordinator");
+    assert_eq!(
+        of("Paus"),
+        row("Paus", 2, 2, 1),
+        "the same for the site-A coordinator"
+    );
     assert_eq!(
         coord,
         vec![
@@ -2338,7 +2366,9 @@ async fn a_person_reads_their_matching_status_under_their_view() {
             row("Hid", 0, 0, 0),
             row("Idle", 2, 2, 0),
             row("One", 0, 0, 2),
+            row("Over", 1, 0, 2),
             row("Part", 3, 2, 1),
+            row("Paus", 2, 2, 1),
             row("Seen", 2, 1, 1),
             row("Two", 2, 0, 2)
         ],
@@ -2349,12 +2379,12 @@ async fn a_person_reads_their_matching_status_under_their_view() {
         |rows: Vec<(String, i64, i64, i64)>| rows.into_iter().map(|r| r.0).collect::<Vec<_>>();
     assert_eq!(
         names(read(w.coord_a.clone(), "&f.matching_status=1&sort=first_name").await),
-        ["Part", "Seen"],
+        ["Part", "Paus", "Seen"],
         "partly matched, for the site-A coordinator"
     );
     assert_eq!(
         names(read(w.manager.clone(), "&f.matching_status=1&sort=first_name").await),
-        ["Hid", "Part", "Seen"],
+        ["Hid", "Part", "Paus", "Seen"],
         "partly matched, for the manager"
     );
     let mut first_two = names(read(w.coord_a.clone(), "&sort=matching_status").await)[..2].to_vec();
@@ -2390,6 +2420,98 @@ async fn a_person_reads_their_matching_status_under_their_view() {
             &json!(["Not matched", "Partly matched", "Fully matched"])
         ),
         "{fill}"
+    );
+}
+
+/// A fill with no `room` (it is optional): what is left is the places less the pairs, never capped by a ledger count,
+/// so a person with places and no pair reads not matched, and one whose ledger says nothing is left but who holds one
+/// pair of two places reads partly.
+#[tokio::test]
+async fn a_fill_without_room_reads_the_places_less_the_pairs() {
+    let from = "over: places_offered, room: places_left, over_default: 1";
+    let owned: Vec<(String, String)> = manifest::tutoring_sources()
+        .files
+        .iter()
+        .map(|(p, t)| {
+            let t = if *p == "packs/tutoring/blueprints/individual.yaml" {
+                assert!(t.contains(from), "the pack's fill changed");
+                t.replacen(from, "over: places_offered, over_default: 1", 1)
+            } else {
+                t.to_string()
+            };
+            (p.to_string(), t)
+        })
+        .collect();
+    let m = manifest::Manifest::from_sources(&manifest::Sources {
+        files: owned
+            .iter()
+            .map(|(p, t)| (p.as_str(), t.as_str()))
+            .collect(),
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    let Some(w) = world_on(Box::leak(Box::new(m))).await else {
+        return;
+    };
+    let t = w.tenant.0;
+    let mut sql = String::new();
+    let mut ids = vec![];
+    for (first, slots, remaining, pairs) in [("Idle", 2, 2, 0), ("Half", 2, 0, 1)] {
+        let actor = Uuid::new_v4();
+        w.db.bootstrap_member(w.tenant, ActorId(actor), w.site_a, "tutor", &[])
+            .await;
+        let body = json!({ "site_id": w.site_a, "first_name": first, "last_name": "Room", "kind": "tutor" });
+        let (st, j) = w
+            .call("POST", "/v1/records/individual", &w.manager, Some(body))
+            .await;
+        assert_eq!(st, StatusCode::CREATED, "{j}");
+        let path = format!("/v1/records/individual/{}", j["id"].as_str().unwrap());
+        let link = json!({ "actor_id": actor, "version": j["version"] });
+        let (st, l) = w.call("PATCH", &path, &w.coord_a, Some(link)).await;
+        assert_eq!(st, StatusCode::OK, "{l}");
+        ids.push(j["id"].clone());
+        sql += &format!(
+            "INSERT INTO capacities (tenant_id, id, site_id, party_id, slots, remaining, status) \
+             VALUES ('{t}', '{}', '{}', '{actor}', {slots}, {remaining}, 'active');",
+            Uuid::new_v4(),
+            w.site_a
+        );
+        for _ in 0..pairs {
+            sql += &format!(
+                "INSERT INTO engagements (tenant_id, id, site_id, title, service_type_id, provider_id, beneficiary_id, starts_on, status) \
+                 VALUES ('{t}', '{}', '{}', 'Pair', '{}', '{actor}', '{}', '2026-09-01', 'active');",
+                Uuid::new_v4(),
+                w.site_a,
+                Uuid::new_v4(),
+                Uuid::new_v4()
+            );
+        }
+    }
+    w.db.exec(&sql).await;
+    let (st, list) = w
+        .call(
+            "GET",
+            "/v1/records/individual?limit=100&sort=first_name",
+            &w.manager,
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{list}");
+    let got: Vec<(String, i64)> = list["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| ids.contains(&r["id"]))
+        .map(|r| {
+            (
+                r["first_name"].as_str().unwrap().to_string(),
+                r["matching_status"].as_i64().unwrap_or(-1),
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [("Half".to_string(), 1), ("Idle".to_string(), 0)],
+        "WITHOUT ROOM: capped by nothing"
     );
 }
 
