@@ -263,6 +263,7 @@ fn fits(c: &Field, s: &Field) -> Result<(), &'static str> {
         format,
         min,
         max,
+        trim,
         ..
     } = &c.rules;
     let r = &s.rules;
@@ -276,6 +277,7 @@ fn fits(c: &Field, s: &Field) -> Result<(), &'static str> {
         && most(*max, r.max)
         && least(*min, r.min)
         && closed
+        && (!trim || r.trim)
         && (format.is_none() || *format == r.format);
     ok.then_some(()).ok_or("does not take every value")
 }

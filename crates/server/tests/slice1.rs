@@ -1050,6 +1050,14 @@ async fn same_tenant_scope_probes() {
             "counts per site, not an items list, and no report in this world: covered by reports.rs who_reads_and_corrects_sections",
         ),
         (
+            "/v1/commands/school_classes/{id}/archive",
+            "classes are not in this world: covered by sites.rs a_class_is_one_per_school_year_and_name (404 for everyone but the staff of the school)",
+        ),
+        (
+            "/v1/commands/school_classes/{id}/reactivate",
+            "classes are not in this world: covered by sites.rs a_class_is_one_per_school_year_and_name (404 for everyone but the staff of the school)",
+        ),
+        (
             "/v1/commands/learners/{id}/archive",
             "no learner in this world: covered by records.rs learner_back_office_contract (other site ⇒ 404)",
         ),

@@ -151,6 +151,9 @@ pub struct FieldRules {
     pub options: Vec<String>,
     /// A named format from the core list (`FORMATS`).
     pub format: Option<String>,
+    /// The spaces around a text are not kept: a write stores it without them, before its other rules are checked.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub trim: bool,
     /// Smallest value (int).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min: Option<i64>,
@@ -233,7 +236,7 @@ pub struct AudienceDecl {
 #[serde(deny_unknown_fields)]
 pub struct IndexDecl {
     pub name: String,
-    /// Column names, optionally followed by ` DESC`. The first must be `tenant_id` (ADR 003).
+    /// Column names, computed ones included (`fold(name)`: unique whatever the case), optionally followed by ` DESC`. The first must be `tenant_id` (ADR 003).
     pub columns: Vec<String>,
     #[serde(default)]
     pub unique: bool,

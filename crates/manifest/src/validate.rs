@@ -1514,7 +1514,10 @@ fn blueprint(
     if id.ty != FieldType::Uuid || id.nullable {
         return Err(err(f, "`id` is a non-null uuid"));
     }
-    let has = |c: &str| c == "tenant_id" || b.field(c).is_some();
+    let has = |c: &str| {
+        let computed = || b.read_model.computed.iter().any(|x| x.name == c);
+        c == "tenant_id" || b.field(c).is_some() || computed()
+    };
     let field_of = |name: &str, ty: FieldType, what: &str| -> Result<&Field, ManifestError> {
         match b.field(name) {
             Some(fd) if fd.ty == ty => Ok(fd),
@@ -3465,7 +3468,7 @@ fn rules(
 ) -> Result<(), ManifestError> {
     let f = b.entity.as_str();
     let r = &fd.rules;
-    let texty = r.min_len.is_some() || r.max_len.is_some() || r.format.is_some();
+    let texty = r.min_len.is_some() || r.max_len.is_some() || r.format.is_some() || r.trim;
     if (texty || (!r.options.is_empty() && !r.multiple)) && fd.ty != FieldType::Text {
         return Err(err(
             f,

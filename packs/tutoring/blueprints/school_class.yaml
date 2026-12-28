@@ -1,0 +1,57 @@
+# A class of a school in one school year ("3B" of 2026-2027), at a level from the agency's own list. Not `cohort`, a group
+# the agency makes of its own pupils, with no year, nor `classroom`, a room that is booked. A class belongs to its school
+# and its year for good: next year's "3B" is another class. It names no pupil. A class no longer in use is archived, and
+# keeps its name for that year.
+format: blueprint/1
+entity: school_class
+table: school_classes
+label: entity.school_class
+generic_api: true
+display: "{name}"
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: site_id, type: uuid, label: field.common.site, ref: org_unit }
+  - { name: school_year_id, type: uuid, label: field.school_class.school_year, ref: period, ref_where: { kind: school_year }, source: { live: [planned, open, closing] } }
+  - { name: name, type: text, label: field.school_class.name, rules: { trim: true, min_len: 1, max_len: 80 } }
+  - { name: level_id, type: uuid, label: field.school_class.level, ref: ref_item, ref_where: { kind: level }, source: { live: [active], search: { labels: labels } } }
+  - { name: status, type: text, label: field.common.status }
+indexes:
+  # "3B" and "3b" are one class. Held by the database, so of two people who add the same class at once one is refused.
+  - { name: school_classes_once, columns: [tenant_id, site_id, school_year_id, name_key], unique: true }
+  - { name: school_classes_year, columns: [tenant_id, school_year_id] }
+  - { name: school_classes_level, columns: [tenant_id, level_id] }
+lifecycle:
+  field: status
+  initial: active
+  states:
+    - { id: active, label: state.school_class.active }
+    - { id: archived, label: state.school_class.archived }
+  transitions: []
+  read_only: [archived]
+commands:
+  archive: { label: command.school_class.archive, from: [active], to: archived, by: [user] }
+  reactivate: { label: command.school_class.reactivate, from: [archived], to: active, by: [user] }
+create:
+  fields: [site_id, school_year_id, name, level_id]
+update:
+  fields: [name, level_id]
+read_model:
+  computed:
+    - { name: name_key, expr: "fold(name)", label: field.school_class.name_key }
+  labels:
+    - { name: site_label, of: site_id, label: field.common.site }
+    - { name: school_year_label, of: school_year_id, label: field.school_class.school_year }
+    - { name: level_label, of: level_id, label: field.school_class.level }
+list:
+  search: [name]
+  filter: [site_id, school_year_id, level_id, name, status]
+  sort: [name, site_label, school_year_label, level_label, status]
+  default_sort: name
+access:
+  entity_type: SchoolClass
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    site: { field: site_id, ref: OrgUnit, closure: org_closure }
+# A class names no person (ADR 048).
+erase:
+  stays: [site_id, school_year_id, name, level_id]

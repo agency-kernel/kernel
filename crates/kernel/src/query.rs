@@ -1946,6 +1946,8 @@ pub(crate) fn delete_by_id(t: &Table, tenant: TenantId, id: Uuid) -> Result<Buil
 /// kernel-owned fields, wrong types and nulls, field rules, and on a create the fields that must be given. The
 /// builders still check the same (fail fast); this is what lets a write answer every field refusal together.
 pub(crate) fn field_refusals(t: &Table, fields: &Record, create: bool) -> Vec<Reason> {
+    // Its rules are those of the text it stores.
+    let fields = &*crate::trim::trimmed(t, fields);
     let mut out = vec![];
     let mut push = |r: Result<(), KernelError>| {
         if let Err(KernelError::Invalid(r)) = r {

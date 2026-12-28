@@ -493,6 +493,8 @@ routes:
       capacity.set_places: { inputs: { slots: 3 } }
       classroom.archive: {}
       classroom.reactivate: {}
+      school_class.archive: {}
+      school_class.reactivate: {}
       engagement.change_referent: { inputs: { referent_id: "00000000-0000-0000-0000-000000000001", end_kind: reassigned } }
       engagement.end_pair: { inputs: { end_kind: completed } }
       engagement.pause: {}

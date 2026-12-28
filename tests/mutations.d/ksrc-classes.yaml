@@ -1,0 +1,156 @@
+# Mutation checks of lane K-SRC: the classes of schools (k-school-classes). Format and rules: tests/mutations.d/README.md.
+format: mutations/1
+mutations:
+  - id: class-once
+    rule: ksrc-cls-1
+    file: crates/kernel/migrations/0150_z_school_classes.sql
+    search: "CREATE UNIQUE INDEX IF NOT EXISTS school_classes_once ON school_classes (tenant_id, site_id, school_year_id, name_key);"
+    replace: "CREATE INDEX IF NOT EXISTS school_classes_once ON school_classes (tenant_id, site_id, school_year_id, name_key);"
+    run: cargo test -p server --all-features --test sites a_class_is_one_per_school
+    fails_with: "THE SAME CLASS TWICE"
+    needs: [db]
+
+  - id: class-coordinator-scope
+    rule: ksrc-cls-1
+    file: packs/tutoring/access/policies.d/school_class.cedar
+    search: "when { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope };"
+    replace: "when { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test sites classes_filter_by_level
+    fails_with: "BY LEVEL: coord"
+    needs: [db]
+
+  - id: class-name-case
+    rule: ksrc-cls-1
+    file: crates/manifest/src/expr.rs
+    search: 'Closed::Fold(a) => format!("lower(btrim({}))", a.sql()),'
+    replace: 'Closed::Fold(a) => a.sql(),'
+    run: cargo test -p manifest --all-features --lib subset_compiles_to_sql
+    fails_with: "lower\\(btrim"
+
+  - id: class-name-trim-create
+    rule: ksrc-cls-1
+    file: crates/kernel/src/integrity.rs
+    search: |2-
+              let fields = &*crate::trim::trimmed(t, fields);
+              // Fields the tenant keeps short
+    replace: |2-
+              // Fields the tenant keeps short
+    run: cargo test -p server --all-features --test sites a_class_is_one_per_school
+    fails_with: "SPACES KEPT on a create"
+    needs: [db]
+
+  - id: class-name-trim-change
+    rule: ksrc-cls-1
+    file: crates/kernel/src/integrity.rs
+    search: |2-
+              let fields = &*crate::trim::trimmed(t, fields);
+              // As on a create
+    replace: |2-
+              // As on a create
+    run: cargo test -p server --all-features --test sites a_class_is_one_per_school
+    fails_with: "SPACES KEPT on a change"
+    needs: [db]
+
+  - id: class-specialty-levels
+    rule: ksrc-cls-2
+    file: packs/tutoring/blueprints/ref_item.yaml
+    search: "map: { specialty: [high] }"
+    replace: "map: { specialty: [high, middle] }"
+    run: cargo test -p server --all-features --test sites specialties_go_by_level
+    fails_with: "ANOTHER CYCLE"
+    needs: [db]
+
+  - id: class-specialty-school
+    rule: ksrc-cls-2
+    file: packs/tutoring/blueprints/site_profile.yaml
+    search: "visible: \"record.school_type == 'upper_secondary'\" }"
+    replace: "visible: \"record.school_type != 'primary'\" }"
+    run: cargo test -p server --all-features --test sites specialties_go_by_school
+    fails_with: "SPECIALTIES of another type"
+    needs: [db]
+
+  - id: class-manager-scope
+    rule: ksrc-cls-1
+    file: packs/tutoring/access/policies.d/school_class.cedar
+    search: '&& resource.site in Role::"manager".scope };'
+    replace: '};'
+    run: cargo test -p server --all-features --test sites classes_filter_by_level
+    fails_with: 'BY LEVEL: narrow'
+    needs: [db]
+
+  - id: class-name-trim-first
+    rule: ksrc-cls-1
+    file: crates/kernel/src/query.rs
+    search: 'let fields = &*crate::trim::trimmed(t, fields);'
+    replace: 'let _ = crate::trim::trimmed(t, fields);'
+    run: cargo test -p server --all-features --test sites a_class_is_one_per_school
+    fails_with: 'SPACES COUNTED'
+    needs: [db]
+
+  - id: class-archived
+    rule: ksrc-cls-1
+    file: packs/tutoring/blueprints/school_class.yaml
+    search: 'read_only: [archived]'
+    replace: 'read_only: []'
+    run: cargo test -p server --all-features --test sites a_class_is_one_per_school
+    fails_with: 'AN ARCHIVED CLASS CHANGED'
+    needs: [db]
+
+  - id: class-level-live
+    rule: ksrc-cls-1
+    file: packs/tutoring/blueprints/school_class.yaml
+    search: 'ref_where: { kind: level }, source: { live: [active], '
+    replace: 'ref_where: { kind: level }, source: { live: [active, archived], '
+    run: cargo test -p server --all-features --test sites classes_filter_by_level
+    fails_with: 'A LEVEL NO LONGER USED'
+    needs: [db]
+
+  - id: class-specialty-live
+    rule: ksrc-cls-2
+    file: packs/tutoring/blueprints/site_profile.yaml
+    search: 'ref_where: { kind: specialty }, source: { live: [active], '
+    replace: 'ref_where: { kind: specialty }, source: { live: [active, archived], '
+    run: cargo test -p server --all-features --test sites specialties_go_by_school
+    fails_with: 'A SPECIALTY NO LONGER TAUGHT'
+    needs: [db]
+
+  - id: class-level-names
+    rule: ksrc-cls-2
+    file: packs/tutoring/blueprints/ref_item.yaml
+    search: '- { name: level_labels, of: level_ids,'
+    replace: '- { name: level_labels, of: situation_ids,'
+    run: cargo test -p server --all-features --test sites specialties_go_by_level
+    fails_with: 'THE NAMES OF ITS LEVELS'
+    needs: [db]
+
+  - id: class-trim-text-only
+    rule: ksrc-cls-1
+    file: crates/manifest/src/validate.rs
+    search: 'r.format.is_some() || r.trim;'
+    replace: 'r.format.is_some();'
+    run: cargo test -p manifest --all-features --lib a_decimal_field_is_checked_at_load
+    fails_with: 'trim on a number'
+
+  - id: class-trim-follows
+    rule: ksrc-cls-1
+    file: crates/manifest/src/follows.rs
+    search: '&& (!trim || r.trim)'
+    replace: '&& (!trim || c.name != s.name)'
+    run: cargo test -p manifest --all-features --lib each_refusal_of_a_follow_stands_alone
+    fails_with: 'spaces kept'
+
+  - id: class-fixed-school
+    rule: ksrc-cls-1
+    file: packs/tutoring/blueprints/school_class.yaml
+    search: "update:\n  fields: [name, level_id]"
+    replace: "update:\n  fields: [name, level_id, site_id]"
+    run: cargo test -p server --all-features --test sites a_class_is_one_per_school
+    fails_with: "MOVED TO ANOTHER SCHOOL"
+
+  - id: class-fixed-year
+    rule: ksrc-cls-1
+    file: packs/tutoring/blueprints/school_class.yaml
+    search: "update:\n  fields: [name, level_id]"
+    replace: "update:\n  fields: [name, level_id, school_year_id]"
+    run: cargo test -p server --all-features --test sites a_class_is_one_per_school
+    fails_with: "MOVED TO ANOTHER YEAR"

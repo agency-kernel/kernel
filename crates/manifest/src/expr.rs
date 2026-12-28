@@ -7,7 +7,8 @@
 //! literals, `+` (text concatenation, a null text is empty; or int addition), `-` and `*` on ints, `/` of an int by a
 //! positive int literal (integer division, truncating toward zero as the database does; a zero, negative or
 //! non-literal divisor is a load error, so the column never fails at a write), comparisons
-//! of two values of one type, `x == null` / `x != null`, `&&`, `||`, `!`, `c ? a : b`, `size(text)` and
+//! of two values of one type, `x == null` / `x != null`, `&&`, `||`, `!`, `c ? a : b`, `size(text)`,
+//! `fold(text)` (the text in lower case, without the spaces around it: what a unique name is compared by) and
 //! `add_months(date, int)` (a date some whole months later; null when either is null), and a map literal of
 //! identifier keys to bools (`{'info_meeting': info_meeting_on != null}`, G-PCA-5: a JSON object, never null, for a
 //! `steps` cell), only as the whole expression.
@@ -30,6 +31,7 @@ pub enum Closed {
     IsNull(Box<Closed>, bool),
     If(Box<Closed>, Box<Closed>, Box<Closed>),
     Size(Box<Closed>),
+    Fold(Box<Closed>),
     /// A date plus whole months (both immutable in SQL, so the column can be generated).
     AddMonths(Box<Closed>, Box<Closed>),
     /// A JSON object of identifier keys to bools, in declaration order (a null bool reads false).
@@ -57,6 +59,7 @@ impl Closed {
                 b.sql()
             ),
             Closed::Size(a) => format!("char_length(coalesce({}, ''))", a.sql()),
+            Closed::Fold(a) => format!("lower(btrim({}))", a.sql()),
             Closed::AddMonths(d, n) => {
                 format!(
                     "(({} + make_interval(months => {}::int))::date)",
@@ -107,7 +110,7 @@ impl Closed {
                 a.walk(f);
                 b.walk(f);
             }
-            Closed::Not(a) | Closed::IsNull(a, _) | Closed::Size(a) => a.walk(f),
+            Closed::Not(a) | Closed::IsNull(a, _) | Closed::Size(a) | Closed::Fold(a) => a.walk(f),
             Closed::If(c, a, b) => {
                 c.walk(f);
                 a.walk(f);
@@ -314,6 +317,10 @@ fn call(
             arity(1)?;
             Ok((Closed::Size(b(want(0, Text)?)), Some(Int)))
         }
+        "fold" => {
+            arity(1)?;
+            Ok((Closed::Fold(b(want(0, Text)?)), Some(Text)))
+        }
         "add_months" => {
             arity(2)?;
             Ok((
@@ -379,6 +386,11 @@ mod tests {
         assert_eq!(e.columns(), vec!["group_label", "group_label"]);
         let (_, t) = compile("birth_date != null && age * 2 >= size(last_name)", &cols).unwrap();
         assert_eq!(t, FieldType::Bool);
+        let (e, t) = compile("fold(first_name)", &cols).unwrap();
+        assert_eq!(
+            (e.sql().as_str(), t),
+            ("lower(btrim(first_name))", FieldType::Text)
+        );
         let (e, t) = compile("age * 3 / 2", &cols).unwrap();
         assert_eq!((e.sql().as_str(), t), ("((age * 3) / 2)", FieldType::Int));
         let (e, _) = compile("first_name + \"it's\"", &cols).unwrap();
@@ -406,6 +418,7 @@ mod tests {
             "first_name.size()  > 1 ? 1 : 'x'",
             "add_months(birth_date, 'x')",
             "add_months(age, 3)",
+            "fold(age)",
             "first_name + 'a\\\\b'",
             "has(first_name)",
             "1.5 > age",
