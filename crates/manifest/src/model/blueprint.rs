@@ -1028,6 +1028,9 @@ pub struct Blueprint {
     /// Codes read from another field (a district from a postal code): see [`CodedDecl`].
     #[serde(default)]
     pub coded: Vec<CodedDecl>,
+    /// The records that show in a person's own activity feed (`FeedDecl`).
+    #[serde(default)]
+    pub feed: Vec<FeedDecl>,
     /// Contacts kept to one person each, as the tenant's setting says (`UniqueContactsDecl`).
     #[serde(default)]
     pub unique_contacts: Option<UniqueContactsDecl>,

@@ -54,6 +54,7 @@ provides:
     - { method: GET, path: "/v1/periods" }
     - { method: POST, path: "/v1/periods" }
     - { method: GET, path: "/v1/programmes/{id}/slot-popularity" }
+    - { method: GET, path: "/v1/me/activity" }
     - { method: POST, path: "/v1/reports/{id}/sign" }
   config_keys:
     - occurrence.late_alert_minutes

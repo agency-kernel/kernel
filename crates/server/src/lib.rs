@@ -1,6 +1,7 @@
 //! HTTP edge for slice 1. Every handler builds a `RequestCtx` from the verified token (tenant and actor) and an
 //! optional `X-Acting-For` subject, calls a module through ports, and maps every error to a problem document
 //! `{code, params, status}` whose code is declared in the reason registry (ADR 024).
+mod activity;
 pub mod api;
 mod assignment;
 pub mod assisted;
@@ -500,6 +501,7 @@ fn routes(state: Shared, builds: ui::Builds) -> axum::Router<Shared> {
         .merge(pairs::routes())
         .merge(lookup::routes())
         .merge(booking::routes())
+        .merge(activity::routes())
         .merge(popularity::routes())
         .merge(assignment::routes())
         .merge(history::routes())

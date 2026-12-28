@@ -897,6 +897,34 @@ keys:
     scopes: [platform, pack]
     consumers: [mod-occurrences]
     label: config.video.chat.read_max
+  # A person's own activity feed (`feed:` of the blueprints, `GET /v1/me/activity`): the kinds shown (empty: the feed is
+  # empty), and how many entries it gives when the request says no number. A request may ask for at most the largest.
+  - key: activity_feed.kinds
+    owner: server
+    type: text_list
+    default: [session_given, report_handed_in]
+    allowed: [session_given, report_handed_in]
+    scopes: [platform, pack, tenant]
+    consumers: [server]
+    label: config.activity_feed.kinds
+  - key: activity_feed.entries
+    owner: server
+    type: int
+    default: 50
+    min: 1
+    max: 100
+    scopes: [platform, pack, tenant]
+    consumers: [server]
+    label: config.activity_feed.entries
+  - key: activity_feed.entries_max
+    owner: server
+    type: int
+    default: 100
+    min: 1
+    max: 100
+    scopes: [platform, pack]
+    consumers: [server]
+    label: config.activity_feed.entries_max
   - key: api.page_size_max
     owner: server
     type: int

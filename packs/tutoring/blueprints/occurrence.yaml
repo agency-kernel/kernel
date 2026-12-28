@@ -179,6 +179,25 @@ list:
   measure:
     - { name: duration_minutes, from: starts_at, to: ends_at, unit: minutes, label: measure.occurrence.duration_minutes }
     - { name: duration_hours, from: starts_at, to: ends_at, unit: hours, label: measure.occurrence.duration_hours }
+  # Who gives it, by its roster: beside its main tutor, others may.
+  related:
+    - { name: givers, entity: participation, by: occurrence_id, where: { role: [provider], status: [active] }, fields: [party_id] }
+# A person's own activity feed (k-person-history, G-TRI-ACTFED-1): their sessions that are over, whoever was absent, as
+# main tutor or on the roster. Each tutor of a joint session has their own session within it: that one counts, not the
+# shared one above it (without such sessions it shows to nobody). A field event's other givers have it only where they may
+# see the event (participants.cedar leaves it out). A cancelled one is not there, nor one put away: its state no longer
+# says how it ended.
+feed:
+  - kind: session_given
+    person: provider
+    when: { kind: [tutorial, meeting, field_event], status: [done, beneficiary_absent, provider_absent, missed] }
+    at: starts_at
+    shows: [title, kind, delivery_mode, status]
+  - kind: session_given
+    person: givers.party_id
+    when: { kind: [tutorial, meeting, field_event], status: [done, beneficiary_absent, provider_absent, missed] }
+    at: starts_at
+    shows: [title, kind, delivery_mode, status]
 create: { module_only: true }
 update: { module_only: true }
 lifecycle:
