@@ -1,0 +1,23 @@
+# Mutation checks of the design system's controls (ds-components; spikes/s4-ui; format and rules:
+# tests/mutations.d/README.md). Rules: docs/lessons.d/kds-components.md.
+format: mutations/1
+mutations:
+  # A block leaves the gallery: no look is checked on it any more.
+  - id: kds-co-block-not-shown
+    rule: kds-co-2
+    file: spikes/s4-ui/gallery/messages.yaml
+    search: "block: import@1, props: { command: learner.create, fields: [last_name, first_name], title: Bring in a file }"
+    replace: "block: notice@1, props: { label: Bring in a file }"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/gallery.test.ts
+    fails_with: "EVERY BLOCK IS IN THE GALLERY"
+
+  # The compiler reads a chooser's number of columns as a list of fields and stops.
+  - id: kds-co-columns-number
+    rule: kds-co-3
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "for (const c of Array.isArray(props.columns) ? props.columns : [])"
+    replace: "for (const c of props.columns ?? [])"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/gallery.test.ts
+    fails_with: "is not iterable"

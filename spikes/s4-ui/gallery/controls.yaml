@@ -1,0 +1,97 @@
+# The gallery's first page: what every page is made of. Buttons, fields and pickers, badges, tabs, a drawer, a menu, a
+# dialog, tables and cards. No colour and no size here, as in every page file.
+format: ui/1
+id: page.controls
+route: /gallery
+title: Controls
+layout:
+  type: stack
+  id: root
+  children:
+    - type: block
+      id: header
+      block: page-header@1
+      props: { title: Every control, subtitle: The same page in each look, icon: settings }
+      actions:
+        - { command: learner.create, label: Main action }
+        - { route: page.controls, args: { open: '"1"' }, label: Open the drawer }
+        - { command: learner.archive, args: { id: '"l-1"' }, label: Danger, confirm: { t: confirm.archive, danger: true } }
+    - { type: block, id: info, block: notice@1, props: { label: Something to know, tone: info } }
+    - { type: block, id: warn, block: notice@1, props: { label: Something to watch, tone: warning } }
+    - type: block
+      id: modes
+      block: mode-switch@1
+      props: { label: Pages, options: [{ label: Controls, route: page.controls, icon: settings }, { label: Figures, route: page.figures, icon: chart }] }
+    - type: tabs
+      id: tabs
+      tabs:
+        - id: fields
+          label: Fields
+          children:
+            - type: block
+              id: form
+              block: form@2
+              props:
+                entity: learner
+                mode: create
+                title: Every field
+                command: learner.create
+                layout:
+                  - { columns: { compact: 1, medium: 2 }, fields: [last_name, first_name, birth_date, email] }
+                  - { fields: [{ field: level, widget: segmented }, { field: mode, widget: radio }, { field: site_id, picker: { query: q.org_units.list } }, { field: notes, widget: textarea }] }
+        - id: badges
+          label: Badges
+          children:
+            - type: block
+              id: badges_table
+              block: table@2
+              props:
+                query: q.learners.list
+                title: Badges and cells
+                page_size: 5
+                collapse: cards
+                columns:
+                  - last_name
+                  - { field: level, format: pill, tone_map: { primary: success, middle: warning, high: danger, adult: info } }
+                  - { field: status, format: pill }
+                  - { field: created_at, format: date }
+    - type: block
+      id: filters
+      block: filter-bar@1
+      props: { targets: [list], fields: [status, mode, { field: last_name, ops: [contains] }] }
+    - { type: block, id: views, block: saved-views@1, props: { targets: [list] } }
+    - type: block
+      id: bulk
+      block: bulk-bar@1
+      props: { targets: [list], actions: [{ command: learner.archive, label: Archive all, danger: true }] }
+    - type: block
+      id: list
+      block: table@2
+      props:
+        query: q.learners.list
+        title: Learners
+        page_size: 5
+        search: { label: Search }
+        export: { fields: [last_name, first_name] }
+        create: { route: page.controls, args: { open: '"1"' }, command: learner.create, label: New }
+        columns: [{ field: last_name, sort: true }, first_name, { field: level, sort: true }, mode, { field: status, format: pill }, { field: created_at, format: date, sort: true }]
+        row_action: { route: page.controls, args: { open: row.id } }
+        row_actions:
+          - { command: learner.archive, args: { id: row.id }, label: Archive, confirm: { t: confirm.archive, danger: true } }
+          - { command: learner.assign_group, args: { id: row.id }, label: Move to a group, input: { field: group_id, query: q.cohorts.list, value: id, label: name, prompt: Which group } }
+        collapse: cards
+    - type: region
+      id: drawer
+      label: A record
+      drawer: { open_on: open, close: { route: page.controls } }
+      children:
+        - type: block
+          id: detail
+          block: detail@1
+          props:
+            query: q.learner.one
+            args: { id: '"l-1"' }
+            title: last_name
+            sections: [{ label: Identity, fields: [first_name, last_name, birth_date, email] }, { label: Schooling, fields: [level, mode, status] }]
+          actions:
+            - { command: learner.archive, args: { id: '"l-1"' }, label: Archive this one }

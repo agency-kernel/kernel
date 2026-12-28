@@ -46,6 +46,12 @@ ships the Modern font too (`native/assets/fonts`, Open Font License, one file pe
 `brand.font` has no file in the app, so the look's font is drawn instead. A new look is a new entry under `looks`, a name
 in `Look` (`schema/src/theme.ts`), and its font in `native/app.json`.
 
+## The gallery
+
+`npm run gallery` in `spikes/s4-ui` (optional: `-- "#0f766e"`, an agency's colour) serves every block and control in both
+looks, light and dark: http://localhost:47320. Its pages are in `spikes/s4-ui/gallery/`. A new block goes on one of them, or
+the unit tests fail.
+
 ## Which block for what
 
 | For | Use |

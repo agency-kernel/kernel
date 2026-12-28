@@ -1,0 +1,14 @@
+# The gallery: see figures.yaml.
+format: ui/1
+id: page.filters
+route: /gallery-filters
+title: Filters
+layout:
+  type: stack
+  id: root
+  children:
+    - type: block
+      id: panel
+      block: filter-panel@1
+      props: { targets: [rows], title: Filters, collapsible: true, presentation: inline, fields: [{ field: level, kind: chips }, { field: created_at, kind: date_range }, { field: group_id, kind: ref, query: q.cohorts.list, value: id, option_label: name }, { field: last_name, kind: text }] }
+    - { type: block, id: rows, block: table@1, props: { query: q.learners.list, page_size: 5, columns: [last_name, level] } }

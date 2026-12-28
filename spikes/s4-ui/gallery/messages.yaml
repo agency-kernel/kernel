@@ -1,0 +1,14 @@
+# The gallery: see figures.yaml.
+format: ui/1
+id: page.messages
+route: /gallery-messages
+title: Messages and media
+layout:
+  type: stack
+  id: root
+  children:
+    - { type: block, id: media, block: media@1, props: { query: q.gallery.media, title: Resources, variant: cards, hosts: [media.example.org], icon: video, fields: { url: email, title: last_name, description: first_name } } }
+    - { type: block, id: videos, block: media-card@1, props: { query: q.gallery.media, title: Videos, hosts: [media.example.org], fields: { url: email, caption: last_name } } }
+    - { type: block, id: import, block: import@1, props: { command: learner.create, fields: [last_name, first_name], title: Bring in a file } }
+    - { type: block, id: inbox, block: inbox@1, props: { query: q.inbox, title: Messages, max: 3 } }
+    - { type: block, id: trail, block: history@1, props: { query: q.session.history, args: { id: '"o-1"' }, title: What happened } }
