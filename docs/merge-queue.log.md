@@ -1170,3 +1170,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-28 11:11 | `approved/kform/agency-rules-set/2652e172014a` | 1 | landed | in a batch of 7; main is now a3a746801e00; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52275863316 |
 | 2026-12-28 11:11 | `approved/boui/bo-theme-page/a917d577d1bc` | 1 | landed | in a batch of 7; main is now a3a746801e00; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52275863316 |
 | 2026-12-28 11:49 | `approved/kds/paging-console-lists/16ae541a819a` | 1 | landed | in a batch of 4; main is now a23e10b4e3a2; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52281923005 |
+| 2026-12-28 11:49 | `approved/kvid/k-call-attendance/1a2c451d28ba` | 1 | landed | in a batch of 4; main is now a23e10b4e3a2; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52281923005 |
