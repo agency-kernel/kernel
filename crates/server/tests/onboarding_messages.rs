@@ -628,6 +628,7 @@ async fn a_moved_meeting_tells_whoever_booked_it() {
 #[tokio::test]
 async fn a_step_done_is_told_and_so_is_a_complete_file() {
     let Some(w) = world().await else { return };
+    w.set("background_check.dossier", json!(false)).await;
     let (tutor, tutor_user) = w.person("tutor", "tutor", "Ana").await;
     let (family, family_user) = w.person("guardian", "parent", "Ben").await;
     w.step(tutor, "info_meeting_on").await;

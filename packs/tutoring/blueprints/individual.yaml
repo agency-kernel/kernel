@@ -208,6 +208,8 @@ relations:
   # The situation the person chose, for its code (`form_rules`).
   situation: { entity: ref_item, on: situation_id }
   site_memberships_seen: { entity: membership, on: actor_id, to: actor_id, many: true, also: { org_unit_id: site_id }, read: visible }
+  # The person's background check, whoever validates the dossier and wherever the check was decided: whether it holds.
+  tutor_check: { entity: background_check, on: actor_id, to: person_id, read: facts, shows: [in_force, next_check_at] }
   # Open pairs (G78): engagements this person gives or receives, active or paused. One the writer cannot see refuses
   # the archive, as an open one does.
   pairs_given_active: { entity: engagement, on: actor_id, to: provider_id, many: true, where: { status: active } }
@@ -249,6 +251,9 @@ rules:
   - { require: "record.engagement_months == null || record.engagement_months in [3, 6, 12]", refused: individual.engagement_months_not_offered, on_set: [engagement_months] }
   # Followed by a staff person, never by oneself: one level, so no chain or loop is ever read.
   - { require: "record.managed_by == null || (record.managed_by != record.id && related.manager.kind == 'staff')", refused: individual.manager_not_staff, on_set: [managed_by] }
+  # A tutor's dossier is validated once their background check is, and holds (k-background-check). Asked again when the
+  # record is given to another person: its kind changes only while it is linked to nobody.
+  - { require: "record.record_validated_on == null || record.kind != 'tutor' || record.actor_id == null || !settings.check_first || (related.tutor_check != null && related.tutor_check.in_force == true && related.tutor_check.next_check_at != null && now < related.tutor_check.next_check_at)", refused: individual.check_not_validated, on_set: [record_validated_on, actor_id], settings: { check_first: background_check.dossier } }
   # One leaves after one enters.
   - { require: "record.exited_on == null || record.entered_on == null || record.exited_on >= record.entered_on", refused: individual.exit_before_entry, on_set: [entered_on, exited_on] }
   # A choice or its "Other", never both.

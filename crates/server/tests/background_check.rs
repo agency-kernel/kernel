@@ -1178,3 +1178,91 @@ async fn whoever_delivers_a_session_is_asked_again_when_it_moves() {
         "ITS SUBSTITUTE ASKED FOR AGAIN",
     );
 }
+
+/// Staff validate a tutor's dossier once the background check holds, wherever that check was decided.
+#[tokio::test]
+async fn a_dossier_is_validated_after_the_check() {
+    let Some(w) = world().await else { return };
+    let dossier = async |who: &str, kind: &str| {
+        let id = Uuid::new_v4();
+        w.db.exec(&format!(
+            "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id, info_meeting_on, \
+             rules_accepted_on) VALUES ('{}', '{id}', '{}', 'Ana', 'Martin', '{kind}', '{}', '2026-10-01', '2026-10-02')",
+            w.tenant.0, w.site_b, w.id[who]
+        ))
+        .await;
+        format!("/v1/onboarding/{id}/steps/validation")
+    };
+    let validate = async |step: &str| {
+        let (st, j) = w.call("POST", step, "coord_b", Some(json!({}))).await;
+        (st, j["code"].clone(), j)
+    };
+    let refused = |(st, code, j): (StatusCode, J, J), why: &str| {
+        let no = json!("individual.check_not_validated");
+        assert_eq!((st, code), (StatusCode::CONFLICT, no), "{why}: {j}");
+    };
+    let step = dossier("tutor", "tutor").await;
+    refused(validate(&step).await, "VALIDATED WITHOUT A CHECK");
+    // Their check is another site's: the staff here cannot read it, and are told only that it does not hold.
+    let id = w.entered("tutor").await;
+    assert_eq!(w.get("coord_b", &id).await.0, StatusCode::NOT_FOUND);
+    refused(validate(&step).await, "VALIDATED ON A CHECK THAT WAITS");
+    let (st, j) = w.cmd("coord_a", &id, "approve", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let ends = async |at: &str| {
+        w.db.exec(&format!(
+            "UPDATE background_checks SET next_check_at = {at} WHERE id = '{id}'"
+        ))
+        .await;
+    };
+    ends("now() - interval '1 minute'").await;
+    refused(
+        validate(&step).await,
+        "VALIDATED AFTER THE END OF THE CHECK",
+    );
+    ends("now() + interval '365 days'").await;
+    let (st, _, j) = validate(&step).await;
+    assert_eq!(st, StatusCode::OK, "REFUSED ON A CHECK THAT HOLDS: {j}");
+    // The validated record goes to nobody else without a check; taken from its person and given back, it stays theirs.
+    for who in ["tutor", "tutor2"] {
+        let unit = w.site_b;
+        w.db.bootstrap_member(w.tenant, ActorId(w.id[who]), unit, "tutor", &[])
+            .await;
+    }
+    let edit = async |step: &str, mut b: J| {
+        let record = step.split('/').nth(3).unwrap();
+        let path = format!("/v1/records/individual/{record}");
+        b["version"] = w.call("GET", &path, "manager", None).await.1["version"].clone();
+        let (st, j) = w.call("PATCH", &path, "manager", Some(b)).await;
+        (st, j["code"].clone(), j)
+    };
+    let link = async |to: J| edit(&step, json!({ "actor_id": to })).await;
+    refused(
+        link(json!(w.id["tutor2"])).await,
+        "GIVEN TO SOMEBODY WITHOUT A CHECK",
+    );
+    let (st, _, j) = link(J::Null).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    refused(
+        link(json!(w.id["tutor2"])).await,
+        "GIVEN TO SOMEBODY WITHOUT A CHECK, FROM NOBODY",
+    );
+    let (st, _, j) = link(json!(w.id["tutor"])).await;
+    assert_eq!(st, StatusCode::OK, "GIVEN BACK: {j}");
+    // A parent needs none, and an agency can keep the two apart.
+    let parents = dossier("parent", "guardian").await;
+    let (st, _, j) = validate(&parents).await;
+    assert_eq!(st, StatusCode::OK, "A PARENT NEEDS A CHECK: {j}");
+    // Theirs, once validated, becomes no unchecked tutor's either.
+    for b in [json!({ "actor_id": null }), json!({ "kind": "tutor" })] {
+        let (st, _, j) = edit(&parents, b).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+    }
+    let given = edit(&parents, json!({ "actor_id": w.id["tutor2"] })).await;
+    refused(given, "A PARENT'S RECORD GIVEN TO A TUTOR WITHOUT A CHECK");
+    let step = dossier("tutor2", "tutor").await;
+    refused(validate(&step).await, "VALIDATED WITHOUT A CHECK");
+    w.setting("background_check.dossier", json!(false)).await;
+    let (st, _, j) = validate(&step).await;
+    assert_eq!(st, StatusCode::OK, "ASKED WHILE IT IS OFF: {j}");
+}

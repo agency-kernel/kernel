@@ -669,3 +669,39 @@ mutations:
     replace: "let own_rights = r.read != RelationRead::Kernel;"
     run: cargo test -p manifest --all-features --lib facts_relations
     fails_with: "FACTS: READ BY A FORM"
+
+  - id: kppl-check-dossier-rule
+    rule: ADR-004
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "(related.tutor_check != null && related.tutor_check.in_force == true && related.tutor_check.next_check_at != null && now < related.tutor_check.next_check_at)"
+    replace: "true"
+    run: cargo test -p server --all-features --test background_check a_dossier_is_validated_after_the_check
+    fails_with: "VALIDATED WITHOUT A CHECK"
+    needs: [db]
+
+  - id: kppl-check-dossier-holds
+    rule: ADR-004
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "related.tutor_check != null && related.tutor_check.in_force == true && related.tutor_check.next_check_at != null && now < related.tutor_check.next_check_at"
+    replace: "related.tutor_check != null"
+    run: cargo test -p server --all-features --test background_check a_dossier_is_validated_after_the_check
+    fails_with: "VALIDATED ON A CHECK THAT WAITS"
+    needs: [db]
+
+  - id: kppl-check-dossier-ended
+    rule: ADR-004
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "now < related.tutor_check.next_check_at"
+    replace: "true"
+    run: cargo test -p server --all-features --test background_check a_dossier_is_validated_after_the_check
+    fails_with: "VALIDATED AFTER THE END OF THE CHECK"
+    needs: [db]
+
+  - id: kppl-check-dossier-person
+    rule: ADR-004
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "on_set: [record_validated_on, actor_id]"
+    replace: "on_set: [record_validated_on]"
+    run: cargo test -p server --all-features --test background_check a_dossier_is_validated_after_the_check
+    fails_with: "GIVEN TO SOMEBODY WITHOUT A CHECK"
+    needs: [db]

@@ -3349,7 +3349,12 @@ async fn a_person_answers_for_their_situation_until_their_file_is_validated() {
         )
         .await
         .unwrap();
-    // The team validates the file: the answers are staff's again, the name and phone stay the person's.
+    // The team validates the file: the answers are staff's again, the name and phone stay the person's. Whether their
+    // background check holds is another rule's (`a_dossier_is_validated_after_the_check`).
+    w.s.kernel
+        .set_tenant_setting(&w.admin, "background_check.dossier", json!(false))
+        .await
+        .unwrap();
     step_on(
         &w,
         &w.admin,

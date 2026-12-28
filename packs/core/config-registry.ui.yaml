@@ -78,6 +78,7 @@ keys:
   background_check.valid_months: { group: organisation, order: 265, risk: medium, level: advanced, help: registry.help.background_check.valid_months }
   background_check.remind_days: { group: organisation, order: 268, risk: medium, level: advanced, help: registry.help.background_check.remind_days }
   background_check.sessions: { group: organisation, order: 269, risk: high, level: advanced, help: registry.help.background_check.sessions }
+  background_check.dossier: { group: organisation, order: 270, risk: high, level: advanced, help: registry.help.background_check.dossier }
   occurrence.late_alert_minutes: { group: sessions, order: 10, risk: low, help: registry.help.occurrence.late_alert_minutes, level: simple, sentence: registry.sentence.occurrence.late_alert_minutes, effect: registry.effect.occurrence.late_alert_minutes, words: registry.words.occurrence.late_alert_minutes }
   occurrence.pupil_late_minutes: { group: sessions, order: 12, risk: low, help: registry.help.occurrence.pupil_late_minutes, level: advanced }
   occurrence.missing_alerts: { group: sessions, order: 14, risk: low, help: registry.help.occurrence.missing_alerts, level: advanced }

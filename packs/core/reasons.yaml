@@ -284,6 +284,7 @@ reasons:
   - { code: engagement.staff_plan, status: 409 }
   - { code: learner.person_not_eligible, status: 422 }
   - { code: learner.group_of_other_site, status: 422 }
+  - { code: individual.check_not_validated, status: 409 }
   - { code: individual.actor_not_member, status: 422 }
   - { code: individual.archive_open_pair, status: 409 }
   - { code: individual.reactivate_without_guardian, status: 409 }

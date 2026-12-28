@@ -126,6 +126,8 @@ impl W {
         self.set(&a, "training.groups", json!(["remote=online"]))
             .await;
         self.set(&a, "training.enrol", json!(true)).await;
+        // These tests are about the training alone.
+        self.set(&a, "background_check.dossier", json!(false)).await;
         self.set(&a, "inbound.providers", json!(["simulator"]))
             .await;
         a
