@@ -19,3 +19,4 @@ layout:
     - { type: block, id: order, block: order@1, props: { query: q.gallery.order, title: In order, fields: { label: label }, edit: { command: option_value.update } } }
     - { type: block, id: move, block: route-form@1, props: { call: occurrences.edit, title: Move sessions } }
     - { type: block, id: call, block: video-call@1, props: { title: The call, join: { call: occurrences.join, field: join_url, args: { id: '"o-1"' } }, hosts: [video.example.test] } }
+    - { type: block, id: board, block: board@1, props: { read: { call: occurrences.assignment, args: { id: '"o-1"' } }, columns: { query: q.learners.list, label: [first_name, last_name] }, cards: { query: q.learners.list, label: [first_name, last_name] }, left: { label: Not placed yet }, title: Who goes where } }

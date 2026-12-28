@@ -1,0 +1,15 @@
+/* board@1: tokens only. Columns wrap: side by side when there is room, one under another on a phone. */
+.board .board-columns { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: var(--space-3); }
+.board .board-column { min-width: 0; padding: var(--space-3); border: 1px solid var(--color-surface-border); border-radius: var(--radius-md); background: var(--color-surface-base); }
+.board .board-column[data-over] { border-color: var(--color-focus-ring); }
+.board .board-column[data-frozen] { background: var(--color-surface-clear); }
+.board .board-column h3 { margin: 0 0 var(--space-2); overflow-wrap: anywhere; }
+.board .board-count { font-weight: var(--font-weight-regular); color: var(--color-text-muted); }
+.board .board-column ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+.board .board-card { display: grid; gap: var(--space-1); padding: var(--space-2); border: 1px solid var(--color-surface-border); border-radius: var(--radius-sm); background: var(--color-surface-raised); overflow-wrap: anywhere; }
+.board .board-card[draggable='true'] { cursor: grab; }
+.board .board-name { font-weight: var(--font-weight-strong); }
+.board .board-why { font-size: var(--font-size-small); }
+.board .board-move { display: grid; gap: var(--space-1); font-size: var(--font-size-small); }
+.board .board-move select { width: 100%; min-height: 44px; }
+.board .board-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }

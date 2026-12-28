@@ -210,6 +210,11 @@ content.offered:
 occurrences.board:
   method: GET
   path: /v1/occurrences/{id}/board
+# Who works with whom in an in-person group session (k-assign-auto): the proposed split of its pupils over its parts,
+# read by board@1 (k-assign-board-ui); an `edit` on the group session.
+occurrences.assignment:
+  method: GET
+  path: /v1/occurrences/{id}/assignment
 occurrences.board_stroke:
   method: POST
   path: /v1/occurrences/{id}/board/strokes

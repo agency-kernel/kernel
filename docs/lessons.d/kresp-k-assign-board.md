@@ -1,0 +1,8 @@
+# Findings: kresp/k-assign-board
+
+Same columns as [lessons.md](../lessons.md). Lane K-RESP, k-assign-board-ui: a board block, columns of cards the server proposes and saves.
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| kresp-k-assign-board-1 | A board was first drafted with its route hard-coded in the runtime (a list of placements mapped to paths), outside the per-role access the compiler gives every other module route | A block that reads or writes a module route names it as a declared call (`fixtures/core/calls.yaml`, matched to `crates/server/routes.yaml`): the compiler then decides it per role like a command (no read call: no block; no save call: read only), and the runtime holds no route of its own | `test/unit/board.test.ts` (the board compiled for a reader who may not ask, may not read the names, may not save); mutations `kresp-board-read-call`, `kresp-board-save-call`, `kresp-board-read-only` | none | done |
+| kresp-k-assign-board-2 | (rev7 #429) A cut connection makes `api.call` throw, and nothing caught it: the first read stayed "Loading", a proposal locked every card, a save said nothing. A save accepted whose read after it failed read "not saved", with Save open on the old version | Every call of a block is settled: a throw reads as a failure of its own, and the block says which step failed (first read with Retry, proposal, save, read after a save). An accepted save says saved; nothing moves or saves until the stored board and its version are read again | e2e board.spec.ts (cut at each step; accepted save whose read fails; a stale refusal in its words; Save waits for a proposal); mutations kresp-board-cut-said, kresp-board-saved-unread, kresp-board-save-waits-offer | - | enforced |
