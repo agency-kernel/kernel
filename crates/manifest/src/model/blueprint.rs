@@ -30,6 +30,10 @@ pub struct FileDecl {
     /// automation can count from it. Nobody writes it.
     #[serde(default)]
     pub stamp: Option<String>,
+    /// Written once (a signed copy): the first upload stays, and no later write replaces or deletes it, whoever asks
+    /// (`file.written_once`); no command clears it. Only erasing the person (ADR 048) removes it.
+    #[serde(default)]
+    pub once: bool,
 }
 
 /// The file types a field may take: a closed kernel list with no active content (no SVG, HTML or script). `csv` and

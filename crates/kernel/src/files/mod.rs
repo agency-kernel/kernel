@@ -3,7 +3,9 @@
 //! (`s_update_as`): the record's `edit`, the field among its update fields, its read-only states, locks and trail.
 //! A delete is the same update, to null; a command that empties the field (`clears_files`) deletes the bytes with it. A get is a read of the field: the record's `view`, and its masks, so an
 //! internal field's file needs `view_internal`. A record the caller may not see, a masked field or a field without a
-//! file is `NotFound`, the same answer as a record that does not exist.
+//! file is `NotFound`, the same answer as a record that does not exist. A field written once (`file.once`) takes its
+//! first upload and no other: a second put and every delete are refused (`file.written_once`), and no command clears
+//! it (refused at load).
 mod sniff;
 
 use chrono::{DateTime, Utc};
@@ -34,6 +36,9 @@ const LOCK: &str =
 // The tenant's stored bytes, less the field's own file (a replace counts only the new one).
 const USED: &str = "SELECT COALESCE(sum(size), 0)::int8 FROM files \
      WHERE tenant_id = $1 AND NOT (entity = $2 AND record_id = $3 AND field = $4)";
+// Whether the field holds bytes at all, whatever the caller's masks show (a field written once).
+const HELD: &str =
+    "SELECT 1 FROM files WHERE tenant_id = $1 AND entity = $2 AND record_id = $3 AND field = $4";
 // The bytes the field's metadata names: a row of another digest is not this field's file.
 const SELECT: &str = "SELECT bytes FROM files \
      WHERE tenant_id = $1 AND entity = $2 AND record_id = $3 AND field = $4 AND sha256 = $5";
@@ -73,6 +78,18 @@ pub(crate) fn cleared(c: &CommandDecl) -> Record {
 
 fn refused(code: &str, at: &FileAt) -> KernelError {
     KernelError::Invalid(Reason::new(code).with("field", at.field.as_str()))
+}
+
+/// What a put must keep to: the tenant's total, and whether the field takes its first file only (`file.once`).
+#[derive(Clone, Copy)]
+struct PutRule {
+    tenant_max: i64,
+    once: bool,
+}
+
+/// A field written once holds its file for good (409, whoever asks).
+fn written_once(at: &FileAt) -> KernelError {
+    KernelError::Refused(Reason::new("file.written_once").with("field", at.field.as_str()))
 }
 
 /// The field's declaration: a `file` field of an entity the caller may reach through the records port.
@@ -121,8 +138,9 @@ impl Kernel {
         at: &FileAt,
         meta: &FileMeta,
         bytes: &[u8],
-        tenant_max: i64,
+        rule: PutRule,
     ) -> Result<(), KernelError> {
+        let PutRule { tenant_max, once } = rule;
         let rec = self.s_get(s, ctx, &at.entity, at.id).await?;
         let version = rec.get(manifest::VERSION).cloned().unwrap_or(Value::Null);
         let json = serde_json::json!({
@@ -134,6 +152,18 @@ impl Kernel {
             .await?;
         let files = self.internal(TABLE)?;
         let row = key(at, ctx);
+        // Asked only after the update: a caller who may not see or edit the record gets its 404 or 403 whether a file
+        // is there or not. Of two first puts, the update's version check sends the second back; a later one finds
+        // the first's bytes, so a field written once never takes two.
+        if once {
+            let held = Built {
+                sql: HELD.into(),
+                params: row.clone(),
+            };
+            if !s.tx.query(&held).await?.is_empty() {
+                return Err(written_once(at));
+            }
+        }
         let lock = Built {
             sql: LOCK.into(),
             params: vec![Param::Uuid(ctx.tenant.0)],
@@ -278,9 +308,12 @@ impl Files for Kernel {
                 .map(|b| format!("{b:02x}"))
                 .collect(),
         };
-        let tenant_max = settings::int(self, ctx, TENANT_MAX_BYTES).await?;
+        let rule = PutRule {
+            tenant_max: settings::int(self, ctx, TENANT_MAX_BYTES).await?,
+            once: decl.once,
+        };
         unit!(self, ctx, true, |s| self
-            .s_file_put(s, ctx, at, &meta, &bytes, tenant_max)
+            .s_file_put(s, ctx, at, &meta, &bytes, rule)
             .await)?;
         Ok(meta)
     }
@@ -293,7 +326,10 @@ impl Files for Kernel {
     }
 
     async fn delete_file(&self, ctx: &RequestCtx, at: &FileAt) -> PortResult<()> {
-        file_field(self, at)?;
+        // Refused from the declaration alone, before any read: the answer tells nothing about the record.
+        if file_field(self, at)?.1.once {
+            return Err(written_once(at).into());
+        }
         unit!(self, ctx, true, |s| self.s_file_delete(s, ctx, at).await)?;
         Ok(())
     }

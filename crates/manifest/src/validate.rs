@@ -2310,6 +2310,18 @@ fn blueprint(
                     format!("command {name}: clears_files {x}: a file field that is not internal"),
                 ));
             }
+            // A file written once stays (`file.once`): no command clears it.
+            if b.field(x)
+                .and_then(|fd| fd.file.as_ref())
+                .is_some_and(|d| d.once)
+            {
+                return Err(err(
+                    f,
+                    format!(
+                        "command {name}: clears_files {x}: a file written once is never cleared"
+                    ),
+                ));
+            }
         }
     }
     for (name, c) in &b.commands {

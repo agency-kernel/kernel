@@ -10867,6 +10867,7 @@ fn a_file_field_declares_its_types_and_size_and_holds_nothing_before_its_upload(
             max_mb: Some(10),
             types: vec![FileKind::Pdf],
             stamp: None,
+            once: false,
         })
     );
     // Listed as an update field: an upload is an update of the field (ADR 031).
@@ -10946,7 +10947,8 @@ fn a_file_field_declares_its_types_and_size_and_holds_nothing_before_its_upload(
     );
 }
 
-/// A file's upload time is the kernel's alone, one per file, and a command empties file fields only (ADR 031).
+/// A file's upload time is the kernel's alone, one per file, and a command empties file fields only (ADR 031), never
+/// one written once.
 #[test]
 fn a_file_stamp_and_what_a_command_clears_are_checked_at_load() {
     const CHECK: &str = "packs/tutoring/blueprints/background_check.yaml";
@@ -10979,6 +10981,12 @@ fn a_file_stamp_and_what_a_command_clears_are_checked_at_load() {
             "clears_files: [document_file]",
             "clears_files: [nonsense]",
             "a file field that is not internal",
+        ),
+        // A file written once is never cleared, by any command.
+        (
+            "stamp: document_file_at } }",
+            "stamp: document_file_at, once: true } }",
+            "clears_files document_file: a file written once is never cleared",
         ),
     ] {
         let e = load(from, to).expect_err(why);

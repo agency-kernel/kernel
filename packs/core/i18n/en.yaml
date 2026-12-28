@@ -852,6 +852,7 @@ reason.edge.rate_limited: "Too many requests: try again in {retry_after} seconds
 reason.edge.body_too_large: "The request is too large (at most {max} bytes)"
 reason.file.too_large: "The file is too large (at most {max} bytes)"
 reason.file.tenant_full: "The organisation's file storage is full (at most {max} bytes)"
+reason.file.written_once: "This file is kept as it was first written ({field}): it cannot be replaced or deleted"
 reason.file.type_refused: "{field} does not take this type of file"
 reason.field.not_a_file: "{field} does not hold a file"
 reason.edge.origin_refused: "Requests must come through the platform's address"

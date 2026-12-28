@@ -54,6 +54,13 @@ none is used without the owner's yes.
    and the bytes go in its unit of work, after its checks. A field may name a timestamp the kernel stamps at each upload
    and empties with the file (`file.stamp`), so an automation deletes it after a time. The trail keeps the digests of
    what was uploaded, never its name or its bytes; backups keep the bytes until they expire.
+8. **Written once** (27 Dec, f-onboarding-docs-contract). A field may be declared `file.once` (a signed copy): it
+   takes its first upload and no other. A second upload by anyone who may edit the record, and every delete, are
+   refused `file.written_once` (409); the delete is refused from the declaration alone, before the record is read.
+   The upload checks for bytes only after its record update, so a caller who may not see or edit the record gets
+   its 404 or 403 whether a file is there or not. Of two first uploads at once, the update's version check sends
+   the second back (409); a later one finds the first's bytes. A command naming the field in `clears_files` is refused at load. Only erasing the person
+   (ADR 048) or removing the tenant takes it away.
 
 ## Alternatives considered
 
