@@ -197,5 +197,10 @@ A publish names every refusal with its place (`filters.0.items.2`): `ui.overlay.
 `type` or `unknown`), `filter_look`, `filter_operator`, `filter_parent` (missing, or a loop), `too_many_filters`
 (`filters.per_block_max`), and the filter's own `filter.*` codes, which here carry `path` too.
 
-Not yet: a publish neither looks for the records a filter names nor times it; a published filter is stored, and neither served to a reader nor enabled in the list, and `stale` and
+A choice or a start value is a record the publisher sees and the field may hold, or a value in use of the agency's own
+list: else `filter_value`. In a draft with nothing else to refuse, a filter on a field the pack does not filter by is
+timed on the agency's own data: one that is too slow is refused (`filter_slow`), a slow one is published and named in
+`slow_filters` of that answer.
+
+Not yet: a published filter is stored, and neither served to a reader nor enabled in the list, and `stale` and
 `draft_stale` say nothing of the filters.

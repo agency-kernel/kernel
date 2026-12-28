@@ -657,7 +657,7 @@ impl Kernel {
     }
 
     /// Is each of `ids` a live value of the option list `list` that the writer sees?
-    async fn chosen_from(
+    pub(crate) async fn chosen_from(
         &self,
         s: &Session,
         ctx: &RequestCtx,

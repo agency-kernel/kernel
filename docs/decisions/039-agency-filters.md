@@ -87,7 +87,7 @@ a pack upgrade removes its field; and a second filter language beside the kernel
 9. **Publish checks everything and gathers every refusal:** unknown page, block or field; a field the catalogue does
    not allow, with its reason (sensitive); a look or operator the type
    does not take; a value that is no option; a parent that is missing or loops; a role the pack does not have; a
-   repeated id; too many filters. Then the cost: a filter on a field with no index is timed on the agency's own data
+   repeated id; too many filters. Then, for a draft with none of these, the cost: a filter on a field with no index is timed on the agency's own data
    and is fine, slow (published with a warning) or refused. No index is created from a console.
 10. **A pack upgrade never breaks a page.** A filter whose field or value is gone, or whose field the catalogue no
     longer allows (decision 5), is skipped when the page is served and listed as stale by the admin read, as in

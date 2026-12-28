@@ -812,6 +812,12 @@ fn check_term(t: &Table, x: &Term, lim: &FilterLimits) -> Result<Leaf, KernelErr
     })
 }
 
+/// The table a reference, or a list of references, leads to.
+pub(crate) fn target<'a>(t: &'a Table, field: &str) -> Option<&'a String> {
+    let list = || t.ref_lists.get(field).map(|l| &l.target);
+    t.refs.get(field).or_else(list)
+}
+
 /// Checks the values of `x` against the type of `field`, whether or not the list takes it yet.
 pub(crate) fn check_values(
     t: &Table,
