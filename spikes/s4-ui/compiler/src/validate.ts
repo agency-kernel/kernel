@@ -400,7 +400,8 @@ export function validateBundle(b: Bundle): ReasonCode[] {
           for (const x of a.ask ?? []) {
             const cc = a.update ? undefined : c.commands[command[1]];
             const target = a.update ? c.fields[x.field]?.ref : cc?.refs[x.field];
-            const type = a.update ? c.fields[x.field]?.type : cc?.types[x.field];
+            // a call's ask is typed from its own input (G-PCW-66), so `multiline` is refused there as anywhere
+            const type = call ? call.input.find((y) => y.name === String(x.field))?.type : a.update ? c.fields[x.field]?.type : cc?.types[x.field];
             const p = { node: where, field: String(x.field) };
             // one list for every picked row (k-bulk-picker-r2): a single reference (a list of references is not asked),
             // and a source that depends on a field of the row only where the command fixes that field, or where the

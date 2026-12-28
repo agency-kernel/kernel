@@ -178,13 +178,13 @@ test('a call action asks a value typed from the call\'s own input: a last day is
 
 test('a bulk call asks only what the bar draws and sends as typed: a text, a day, a choice or a yes/no (G-PCW-66)', () => {
   const t = 'oakridge-tutoring';
-  const with_ = (input: any[], ask: string) => (f: any) => {
+  const with_ = (input: any[], ask: string | Record<string, unknown>) => (f: any) => {
     f.tenant.queries['q.learners.list'] = { entity: 'individual', kind: 'list', fields: ['id', 'first_name', 'last_name'] };
     f.tenant.calls = [...(f.tenant.calls ?? []), 'onboarding.step_many'];
     f.cedar.roles.manager.calls = [...f.cedar.roles.manager.calls, 'onboarding.step_many'];
-    f.pages['page.learners'].layout.children.unshift({ type: 'block', id: 'bulk', block: 'bulk-bar@1', props: { targets: ['list'], actions: [{ call: 'onboarding.step_many', args: { step: "'validation'" }, label: 'Go', ask: [{ field: ask }] }] } });
+    f.pages['page.learners'].layout.children.unshift({ type: 'block', id: 'bulk', block: 'bulk-bar@1', props: { targets: ['list'], actions: [{ call: 'onboarding.step_many', args: { step: "'validation'" }, label: 'Go', ask: [typeof ask === 'string' ? { field: ask } : ask] }] } });
   };
-  const codes = (input: any[], ask: string) => {
+  const codes = (input: any[], ask: string | Record<string, unknown>) => {
     const calls = structuredClone(core.calls);
     calls['onboarding.step_many'].input = [...calls['onboarding.step_many'].input, ...input];
     const files = structuredClone(loadTenant(t));
@@ -195,6 +195,10 @@ test('a bulk call asks only what the bar draws and sends as typed: a text, a day
   for (const type of ['text', 'date', 'choice', 'bool']) assert.deepEqual(codes([{ name: 'v', type }], 'v'), [], type);
   for (const i of [{ name: 'v', type: 'int' }, { name: 'v', type: 'time' }, { name: 'v', type: 'list' }, { name: 'v', type: 'ref' }, { name: 'v', type: 'text', under: 'fields' }, { name: 'v', type: 'int', widget: 'minutes' }])
     assert.deepEqual(codes([i], 'v'), ['ui.bulk.call_input_not_asked:v'], `A BULK CALL ASKS WHAT THE BAR CANNOT SEND AS TYPED: ${JSON.stringify(i)}`);
+  // over several lines is a text's only, for a call's ask as for a command's (rev8 #399)
+  assert.deepEqual(codes([{ name: 'v', type: 'text' }], { field: 'v', multiline: true }), []);
+  for (const type of ['date', 'choice', 'bool'])
+    assert.deepEqual(codes([{ name: 'v', type }], { field: 'v', multiline: true }), ['ui.bulk.multiline_not_text:v'], `A BULK CALL ASKS A ${type} OVER SEVERAL LINES`);
 });
 
 test('a call answer reads as a finished job, each row as the route answered it', () => {
