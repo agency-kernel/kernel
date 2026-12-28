@@ -358,6 +358,7 @@ keys:
   forms.rules_max: { group: lists, order: 220, risk: low, help: registry.help.forms.rules_max, level: platform }
   forms.agency_rules_max: { group: lists, order: 222, risk: low, help: registry.help.forms.agency_rules_max, level: platform }
   forms.agency_rules_max_bytes: { group: lists, order: 223, risk: low, help: registry.help.forms.agency_rules_max_bytes, level: platform }
+  forms.rule_alternatives_max: { group: lists, order: 224, risk: low, help: registry.help.forms.rule_alternatives_max, level: platform }
   forms.followers_max: { group: lists, order: 225, risk: low, help: registry.help.forms.followers_max, level: platform }
   popups.condition_max_length: { group: lists, order: 230, risk: low, help: registry.help.popups.condition_max_length, level: platform }
   popups.counts_max: { group: lists, order: 240, risk: low, help: registry.help.popups.counts_max, level: platform }

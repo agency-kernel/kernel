@@ -284,7 +284,8 @@ for its rules too, except where one of these says otherwise. "Pack rule" below i
     - `config.form_rule_loop`: a cycle among the joined `visible` conditions; it names the pack rule that takes part. A
       `required` or `read_only` that reads its own field is no loop;
     - `config.form_rule_unseen`: a field that can never be both required and shown, for one set of roles. Required
-      always and shown sometimes is an ordinary rule;
+      always and shown sometimes is an ordinary rule, and so is a field that a `visible: "false"` hides from one of
+      the roles: whoever holds it is not asked;
     - `config.form_rule_not_open`, `config.form_rule_unknown` (a field, option, role, page or node that is not there),
       `config.form_rule_fate` (decision 16), `config.form_rule_reads` and `config.form_rule_blocks` (decision 17),
       `config.form_rule_tie` (two rules naming as much, for one role), `config.form_rule_format` (a repeated id, a
@@ -303,6 +304,7 @@ for its rules too, except where one of these says otherwise. "Pack rule" below i
     check may miss a condition that cannot hold.
     An agency condition with more than `forms.rule_alternatives_max` alternatives (64) is refused, so that the check
     stays short; where the pack's part takes the joined one past it, the check says it could not prove it (a warning).
+    What it tries of two conditions together is counted for the whole entity: past that count it refuses nothing more.
 
     A restore is all or nothing: a version with a rule that no longer passes is refused whole, naming the rule.
 20. **When the ground moves.** A pack upgrade, an archived field, a `read_by` changed after the publish or a lowered

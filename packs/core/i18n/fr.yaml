@@ -19,6 +19,7 @@ config.connections.hold_recheck_seconds: "Fréquence de relecture d'un message r
 config.forms.expression_max_length: "Plus longue condition d'une règle de formulaire"
 config.forms.agency_rules_max: "Nombre maximal de règles de formulaire qu'une agence écrit par entité"
 config.forms.agency_rules_max_bytes: "Taille maximale des règles de formulaire d'une agence"
+config.forms.rule_alternatives_max: "Nombre maximal de façons dont une condition d'une agence peut être vraie"
 config.forms.followers_max: "Nombre maximal de fiches qui suivent une même fiche"
 config.forms.rules_max: "Nombre maximal de règles de formulaire par entité"
 config.popups.condition_max_length: "Plus longue condition d'une fenêtre"

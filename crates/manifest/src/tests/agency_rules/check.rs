@@ -11,12 +11,12 @@ use crate::form_rules_agency::{AgencyField, AgencyFields, Why, check, parse};
 const PERSON: &str = "packs/tutoring/blueprints/individual.yaml";
 
 /// The pack with people open to the agency's rules.
-fn open() -> Manifest {
+pub(super) fn open() -> Manifest {
     let to = "agency_rules: open\ntenant_fields: open\n";
     tutoring_with(PERSON, "tenant_fields: open\n", to).unwrap()
 }
 
-fn fields() -> AgencyFields {
+pub(super) fn fields() -> AgencyFields {
     let f = |code: &str, ty: &str, options: &[&str], read_by: &[&str]| AgencyField {
         code: code.into(),
         ty: ty.into(),
@@ -29,6 +29,7 @@ fn fields() -> AgencyFields {
         f("rank", "int", &[], &["tutor", "manager"]),
         f("empty", "choice", &[], &["tutor", "manager"]),
         f("since", "date", &[], &[]),
+        f("until", "date", &[], &[]),
         f("rate", "decimal", &[], &[]),
         f("agreed", "bool", &[], &[]),
     ];
@@ -38,7 +39,7 @@ fn fields() -> AgencyFields {
 }
 
 /// Why each rule of `set` is refused, by rule and field.
-fn refused(m: &Manifest, set: J) -> Vec<(Why, String, Option<String>)> {
+pub(super) fn refused(m: &Manifest, set: J) -> Vec<(Why, String, Option<String>)> {
     let found = match parse(m, &set) {
         Err(found) => found,
         Ok(rules) => check(m, &rules, &fields()),
@@ -556,13 +557,13 @@ fn a_rule_may_be_on_the_inputs_of_a_command() {
 }
 
 /// The pack with `entity` open to an agency's rules, and `more` changed in its blueprint.
-fn opened(entity: &str, more: &[(&str, &str)]) -> Manifest {
+pub(super) fn opened(entity: &str, more: &[(&str, &str)]) -> Manifest {
     try_open(entity, more).unwrap()
 }
 
 /// What a session and its series give a module to write, and the same with their questions listed.
-const MODULE: &str = "create: { module_only: true }\nupdate: { module_only: true }\n";
-const LISTED: &str = "create: { module_only: true, fields: [level_ids] }\nupdate:\n  fields: [classroom_id, theme_id, level_ids]\n";
+pub(super) const MODULE: &str = "create: { module_only: true }\nupdate: { module_only: true }\n";
+pub(super) const LISTED: &str = "create: { module_only: true, fields: [level_ids] }\nupdate:\n  fields: [classroom_id, theme_id, level_ids]\n";
 
 /// Where a create or an update lists nothing, a field that only the kernel or a module writes would look like a question.
 #[test]

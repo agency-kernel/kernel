@@ -412,7 +412,7 @@ pub(crate) fn literals(e: &IdedExpr) -> Vec<&str> {
 }
 
 /// The declared values of a field: its states or its options.
-fn values<'a>(b: &'a Blueprint, f: &'a Field) -> Vec<&'a str> {
+pub(crate) fn values<'a>(b: &'a Blueprint, f: &'a Field) -> Vec<&'a str> {
     match &b.lifecycle {
         Some(lc) if lc.field == f.name => lc.states.iter().map(|s| s.id.as_str()).collect(),
         _ => f.rules.options.iter().map(String::as_str).collect(),
