@@ -227,11 +227,7 @@ fn entry(b: &Blueprint, t: &Table, field: &str, label: &str, group: Group) -> Op
     if (stamped && !declared) || filter::operand(t, field).is_none() {
         return None;
     }
-    let (mut operators, drawn) = filter::by_type(t, field);
-    // A text the pack searches takes it today, whatever draws it.
-    if drawn == Drawn::Text || filter::operators(t, field).contains(&"contains") {
-        operators.push("contains");
-    }
+    let (operators, drawn) = filter::offered(t, field);
     let looks = looks(drawn);
     let e = Entry {
         field: field.to_string(),
@@ -249,7 +245,7 @@ fn entry(b: &Blueprint, t: &Table, field: &str, label: &str, group: Group) -> Op
 }
 
 /// The pack's part: everything but the agency's own fields. Nothing of an entity whose module is not `on`.
-fn declared(
+pub(crate) fn declared(
     cat: &crate::Catalog,
     m: &Manifest,
     b: &Blueprint,
@@ -305,9 +301,7 @@ fn declared(
             }
             e.field = format!("{}.{}", f.name, g.name);
             e.through = Some(Label::Key(f.label.clone()));
-            // An empty answer would tell a hidden linked record from none (ADR 039 decision 6).
-            e.operators
-                .retain(|o| !matches!(*o, "is_empty" | "is_not_empty"));
+            e.operators = filter::offered_linked(far, &g.name);
             e.declared = false;
             // A field of the linked record tells which record it is: the reference's own marks hold here too.
             held(e, followed, [(b, f.name.as_str())])
@@ -696,6 +690,21 @@ mod tests {
         }
         let e = named(&all, "department").unwrap();
         assert_eq!(e.refused, None, "marked, and the pack filters by it");
+    }
+
+    /// ADR 039 decision 5: what a release no longer allows is not enabled from it on, whatever was published before.
+    #[test]
+    fn a_field_a_release_marks_sensitive_is_enabled_no_more() {
+        use crate::ui_overlays::Addable;
+        let file = "blueprints/learner.yaml";
+        let inside = "  internal: [email, birth_date, notes]";
+        let (c, m) = pack(file, inside, inside);
+        assert!(Addable::of(&m, &c).takes("learners", "notes"), "before");
+        let marked = format!("  sensitive: [notes]\n{inside}");
+        let (c, m) = pack(file, inside, &marked);
+        let after = Addable::of(&m, &c);
+        assert!(!after.takes("learners", "notes"), "SENSITIVE FIELD ENABLED");
+        assert!(after.takes("learners", "email"), "the others stay");
     }
 
     #[test]

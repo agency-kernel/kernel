@@ -202,5 +202,18 @@ list: else `filter_value`. In a draft with nothing else to refuse, a filter on a
 timed on the agency's own data: one that is too slow is refused (`filter_slow`), a slow one is published and named in
 `slow_filters` of that answer.
 
-Not yet: a published filter is stored, and neither served to a reader nor enabled in the list, and `stale` and
-`draft_stale` say nothing of the filters.
+A published filter lets that agency's list take its field, for every reader: in `/v1/records/<entity>`, its count, values
+and export, and in saved views. Another agency's request on the field is refused as before, and a view that used it is
+served without that term once the filter is gone. It opens filtering only: the free search (`q`), `group_by`, distinct
+counts and metrics keep the pack's fields. A text field takes `contains` from then
+on, a looked-up name too, and one the pack filters by already. A field the running pack marks sensitive or no longer has
+is not taken, whatever was published before. Rights are unchanged: an internal field matches only the rows where the
+reader reads it.
+
+A term on a field of a linked record (`site_id.name`) matches the rows whose linked record the reader sees and which
+matches there. A row whose linked record they cannot see matches nothing, `not_in` included; `is_empty` and
+`is_not_empty` are refused, because they would tell a hidden record from none. The short form `f.site_id.name=x`
+is refused as `list.not_filterable` for an agency that did not publish it, and with an empty id it reads nothing.
+
+Not yet: a published filter is not served to a reader; the values of a linked record's field are not listed; a saved view
+takes no term on one.

@@ -66,6 +66,7 @@ fn sql_of(j: J, access: &Residual, target_view: &Residual) -> query::Built {
         })
         .collect();
     let c = Compiled {
+        linked: vec![],
         plan,
         outer: t,
         counts: vec![],
@@ -393,6 +394,7 @@ fn reference_terms_are_bounded_by_the_target_view() {
     )
     .unwrap();
     let c = Compiled {
+        linked: vec![],
         plan,
         outer: &learners(),
         counts: vec![],
@@ -468,6 +470,7 @@ fn compiled_filters_pass_the_sql_lint_under_real_residuals() {
         for built in [sql_of(all.clone(), &lv, &cv), {
             let plan = check(learners, all.clone()).unwrap();
             let c = Compiled {
+                linked: vec![],
                 plan,
                 outer: learners,
                 counts: vec![],
@@ -572,6 +575,7 @@ fn an_exists_term_passes_the_sql_lint_and_keeps_its_tenant_bound() {
             internal_view: Residual::Always,
             self_view: None,
             related: BTreeMap::from([("availabilities", wv)]),
+            linked: vec![],
         };
         let built = query::select_filtered(
             people,

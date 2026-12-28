@@ -5533,3 +5533,115 @@ async fn report_sections_show_their_sessions_title_and_date() {
     );
     w.done().await;
 }
+
+/// A validated section after `set` (SQL), a published filter on its `field`, and a guardian who reads the section
+/// without its internal fields.
+async fn a_section_a_guardian_reads(w: &W, field: &str, set: &str) -> J {
+    w.clock(at("2026-10-24T17:00:00Z")).await;
+    let (_, rep) = w
+        .session(
+            w.site_a,
+            "tutor",
+            "child",
+            &[("tutor", "provider"), ("child", "beneficiary")],
+            "2026-10-24T16:00:00Z",
+        )
+        .await;
+    assert_eq!(w.open(rep, "coord_a").await.0, StatusCode::OK);
+    let sec = w.sections(rep, "tutor").await["tutor"].clone();
+    let live = json!({ "format": "screen-overlays/1", "filters": [{ "page": "page.reports", "node": "filters",
+        "items": [{ "id": "f_a", "field": field, "look": "text", "op": "contains" }] }] });
+    w.db.exec(&format!(
+        "UPDATE report_sections SET status = 'validated', {set};
+         INSERT INTO ui_overlays (tenant_id, id, draft, live, version)
+         VALUES ('{t}', gen_random_uuid(), '{live}', '{live}', 1)",
+        t = w.tenant.0,
+    ))
+    .await;
+    let set = format!(
+        "{}\n{}",
+        w.s.manifest.policies,
+        r#"
+permit (principal in Role::"parent", action == Action::"view", resource is ReportSection)
+when { resource.tenant == principal.tenant && Role::"parent".children.contains(resource.beneficiary) };
+"#
+    );
+    let k = &w.s.kernel;
+    k.publish_policies(&w.ctx("admin"), &set).await.unwrap();
+    let (st, j) = w.get("report_section", &sec["id"], "parent").await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    j
+}
+
+/// ADR 039 decision 5: a published filter on an internal field matches only for who reads that field. For a guardian
+/// who reads the section without it, the list, its count, its values and its export answer the same whatever it holds.
+#[tokio::test]
+async fn a_published_filter_on_an_internal_field_tells_nothing_of_it() {
+    let Some(w) = world().await else { return };
+    let read = a_section_a_guardian_reads(&w, "comment", "comment = 'Tired today'").await;
+    assert_eq!(read["comment"], J::Null, "{read}");
+    let ask = async |who: &str, q: &str| {
+        let list = w
+            .ok("GET", &format!("/v1/records/report_section?{q}"), who, None)
+            .await;
+        let path = format!("/v1/records/report_section/count?{q}");
+        let count = w.ok("GET", &path, who, None).await["total"].clone();
+        let path = format!("/v1/records/report_section/values?field=status&{q}");
+        let values = w.ok("GET", &path, who, None).await.to_string();
+        let path = format!("/v1/records/report_section/export.csv?fields=status&{q}");
+        let (st, file) = w.text(&path, who).await;
+        assert_eq!(st, StatusCode::OK, "{who}: {file}");
+        let rows = list["items"].as_array().unwrap().len();
+        let lines = file.trim_end().lines().count() - 1;
+        (rows, count, values.contains("validated"), lines)
+    };
+    let contains =
+        "filter=%7B%22field%22:%22comment%22,%22op%22:%22contains%22,%22value%22:%22tired%22%7D";
+    let no_row = (0, json!(0), false, 0);
+    for q in ["f.comment=Tired%20today", contains] {
+        assert_eq!(ask("coord_a", q).await, (1, json!(1), true, 1), "{q}");
+        let got = ask("parent", q).await;
+        assert_eq!(got, no_row, "AN INTERNAL FIELD told: {q}");
+    }
+    assert_eq!(ask("parent", "f.comment=Nope").await, no_row);
+    w.done().await;
+}
+
+/// ADR 039 decision 6: a filter through an internal reference matches only for who reads that reference, whatever its
+/// operator, though the subject itself is one every reader sees.
+#[tokio::test]
+async fn a_filter_through_an_internal_reference_tells_nothing_of_it() {
+    let Some(w) = world().await else { return };
+    let subject = Uuid::now_v7();
+    w.db.exec(&format!(
+        "INSERT INTO ref_items (tenant_id, id, kind, code, label, status)
+         VALUES ('{}', '{subject}', 'subject', 'probe', 'Probe', 'active')",
+        w.tenant.0
+    ))
+    .await;
+    let set = format!("subject_1_id = '{subject}'");
+    let read = a_section_a_guardian_reads(&w, "subject_1_id.label", &set).await;
+    assert_eq!(read["subject_1_id"], J::Null, "{read}");
+    let j = w
+        .ok("GET", "/v1/records/ref_item?q=Probe", "parent", None)
+        .await;
+    assert_eq!(j["total"], json!(1), "{j}");
+    let apart = r#"filter={"field":"subject_1_id.label","op":"not_in","values":["zz"]}"#;
+    let apart = apart
+        .replace('{', "%7B")
+        .replace('}', "%7D")
+        .replace('"', "%22");
+    for q in ["f.subject_1_id.label=Probe", &apart] {
+        let mut seen = vec![];
+        for who in ["coord_a", "parent"] {
+            let path = format!("/v1/records/report_section/count?{q}");
+            let n = w.ok("GET", &path, who, None).await["total"].clone();
+            let path = format!("/v1/records/report_section/values?field=status&{q}");
+            let v = w.ok("GET", &path, who, None).await;
+            seen.push((n, v.to_string().contains("validated")));
+        }
+        let want = [(json!(1), true), (json!(0), false)];
+        assert_eq!(seen, want, "AN INTERNAL REFERENCE told: {q}");
+    }
+    w.done().await;
+}

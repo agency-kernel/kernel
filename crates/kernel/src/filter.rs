@@ -546,6 +546,24 @@ pub(crate) fn by_type(t: &Table, field: &str) -> (Vec<&'static str>, Drawn) {
     (ops, drawn)
 }
 
+/// The operators an agency's filter may give `field`: its type's, and `contains` for a text and for what the pack
+/// searches today, whatever draws it.
+pub(crate) fn offered(t: &Table, field: &str) -> (Vec<&'static str>, Drawn) {
+    let (mut ops, drawn) = by_type(t, field);
+    if drawn == Drawn::Text || operators(t, field).contains(&"contains") {
+        ops.push("contains");
+    }
+    (ops, drawn)
+}
+
+/// [`offered`] for a field of the record a reference leads to. None on emptiness: an empty answer would tell a hidden
+/// linked record from none (ADR 039 decision 6).
+pub(crate) fn offered_linked(far: &Table, field: &str) -> Vec<&'static str> {
+    let mut ops = offered(far, field).0;
+    ops.retain(|o| !matches!(*o, "is_empty" | "is_not_empty"));
+    ops
+}
+
 /// Operators a field accepts on `t` (empty: not filterable). Served to clients by the meta endpoint.
 pub fn operators(t: &Table, field: &str) -> Vec<&'static str> {
     // A related set (G-PCW-18) is asked whether a matching child row exists, nothing else.
@@ -613,6 +631,84 @@ pub(crate) enum Plan {
     /// A term on a field the tenant added, not looked at yet: the tenant's definitions are read in the caller's
     /// session ([`crate::Kernel::settle_own`]). It never renders.
     Unsettled(Term),
+    /// A term on a field of the record a reference leads to, an agency's own filter (ADR 039 decision 6).
+    Linked(Box<Linked>),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Linked {
+    /// The reference of the filtered table.
+    pub by: &'static str,
+    /// The reference is an internal field of the filtered table.
+    internal: bool,
+    /// Its target table.
+    pub target: String,
+    /// The term, on the target.
+    pub term: Plan,
+}
+
+/// The fields `f` names, whole.
+pub(crate) fn fields<'a>(f: &'a Filter, out: &mut Vec<&'a str>) {
+    match f {
+        Filter::All(xs) | Filter::Any(xs) => xs.iter().for_each(|x| fields(x, out)),
+        Filter::Term(t) => out.push(&t.field),
+    }
+}
+
+/// Gives each term of `p` on a linked record's field its type, `far` being the target of each reference it may follow.
+pub(crate) fn link(
+    t: &Table,
+    p: Plan,
+    far: &BTreeMap<String, &Table>,
+    lim: &FilterLimits,
+) -> Result<Plan, KernelError> {
+    let all = |xs: Vec<Plan>| {
+        let each = xs.into_iter().map(|x| link(t, x, far, lim));
+        each.collect::<Result<Vec<_>, _>>()
+    };
+    Ok(match p {
+        Plan::All(xs) => Plan::All(all(xs)?),
+        Plan::Any(xs) => Plan::Any(all(xs)?),
+        Plan::Unsettled(x) if !crate::tenant_fields::names_one(t, &x.field) => {
+            let (by, field) = x.field.split_once('.').unwrap_or_default();
+            let Some(to) = far.get(by) else {
+                let r = Reason::new("list.not_filterable");
+                return Err(KernelError::Invalid(r.with("field", x.field.as_str())));
+            };
+            linked(t, by, to, field, &x, lim)?
+        }
+        p => p,
+    })
+}
+
+/// The term `x` on `<reference>.<field>` of `t`, whose target is `far`.
+fn linked(
+    t: &Table,
+    by: &str,
+    far: &Table,
+    field: &str,
+    x: &Term,
+    lim: &FilterLimits,
+) -> Result<Plan, KernelError> {
+    let refused = || {
+        let r = Reason::new("list.not_filterable");
+        KernelError::Invalid(r.with("field", x.field.as_str()))
+    };
+    let by = t.column(by).ok_or_else(refused)?.name;
+    let op = x.op.name();
+    if !offered_linked(far, field).contains(&op) {
+        return Err(KernelError::Invalid(
+            Reason::new("filter.bad_operator")
+                .with("field", x.field.as_str())
+                .with("op", op),
+        ));
+    }
+    Ok(Plan::Linked(Box::new(Linked {
+        by,
+        internal: t.internal.contains(&by),
+        target: far.name.to_string(),
+        term: Plan::Leaf(typed_leaf(far, field, x, lim)?),
+    })))
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -682,7 +778,7 @@ impl Plan {
                     out.push(r.table);
                 }
             }
-            Plan::Unsettled(_) => {}
+            Plan::Unsettled(_) | Plan::Linked(_) => {}
         }
     }
 
@@ -691,7 +787,7 @@ impl Plan {
         match self {
             Plan::All(xs) | Plan::Any(xs) => xs.iter().any(Plan::reads_counts),
             Plan::Leaf(l) => matches!(l.operand, Operand::Count { .. }),
-            Plan::Unsettled(_) => false,
+            Plan::Unsettled(_) | Plan::Linked(_) => false,
         }
     }
 
@@ -700,7 +796,7 @@ impl Plan {
         match self {
             Plan::All(xs) | Plan::Any(xs) => xs.iter().any(Plan::reads_lookups),
             Plan::Leaf(l) => matches!(l.operand, Operand::Lookup { .. }),
-            Plan::Unsettled(_) => false,
+            Plan::Unsettled(_) | Plan::Linked(_) => false,
         }
     }
 
@@ -715,7 +811,8 @@ impl Plan {
                     out.push(t.clone());
                 }
             }
-            Plan::Unsettled(_) => {}
+            // Its target is read with its own filter.
+            Plan::Unsettled(_) | Plan::Linked(_) => {}
         }
     }
     /// Does a term need the tenant's calendar (zone, week start)?
@@ -725,7 +822,25 @@ impl Plan {
             Plan::Leaf(l) => {
                 matches!(l.test, Test::Relative(_)) || self.inner().is_some_and(Plan::has_relative)
             }
-            Plan::Unsettled(_) => false,
+            Plan::Unsettled(_) | Plan::Linked(_) => false,
+        }
+    }
+
+    /// The terms not settled yet.
+    pub(crate) fn waiting<'a>(&'a self, out: &mut Vec<&'a Term>) {
+        match self {
+            Plan::All(xs) | Plan::Any(xs) => xs.iter().for_each(|x| x.waiting(out)),
+            Plan::Unsettled(x) => out.push(x),
+            Plan::Leaf(_) | Plan::Linked(_) => {}
+        }
+    }
+
+    /// The terms on linked records, in the order they render.
+    pub(crate) fn linked(&self, out: &mut Vec<Linked>) {
+        match self {
+            Plan::All(xs) | Plan::Any(xs) => xs.iter().for_each(|x| x.linked(out)),
+            Plan::Linked(l) => out.push((**l).clone()),
+            Plan::Leaf(_) | Plan::Unsettled(_) => {}
         }
     }
 
@@ -737,7 +852,7 @@ impl Plan {
                 matches!(l.test, Test::Relative(Period::Calendar(_)))
                     || self.inner().is_some_and(Plan::has_calendar)
             }
-            Plan::Unsettled(_) => false,
+            Plan::Unsettled(_) | Plan::Linked(_) => false,
         }
     }
 }
@@ -797,7 +912,15 @@ fn check_term(t: &Table, x: &Term, lim: &FilterLimits) -> Result<Leaf, KernelErr
             ),
         });
     }
-    let o = operand(t, field).ok_or_else(|| refused("list.not_filterable"))?;
+    typed_leaf(t, field, x, lim)
+}
+
+/// `x` typed by `field` of `t`: a refusal names the field as `x` does.
+fn typed_leaf(t: &Table, field: &str, x: &Term, lim: &FilterLimits) -> Result<Leaf, KernelError> {
+    let o = operand(t, field).ok_or_else(|| {
+        let r = Reason::new("list.not_filterable");
+        KernelError::Invalid(r.with("field", x.field.as_str()))
+    })?;
     let k = kind(t, field, o);
     let test = check_test(x, o, &k, lim)?;
     Ok(Leaf {
@@ -825,8 +948,7 @@ pub(crate) fn check_values(
     x: &Term,
     lim: &FilterLimits,
 ) -> Result<(), KernelError> {
-    let o = operand(t, field).ok_or_else(|| bad_value(field))?;
-    check_test(x, o, &kind(t, field, o), lim).map(|_| ())
+    typed_leaf(t, field, x, lim).map(|_| ())
 }
 
 /// Checks the values of `x` against a field of type `ty` that the tenant added.
@@ -1118,7 +1240,9 @@ fn walk(
                     Reason::new("filter.too_many_terms").with("max", lim.terms),
                 ));
             }
-            if own && crate::tenant_fields::names_one(t, &x.field) {
+            // A field of a linked record is in the contract only by an agency's filter, whole.
+            let linked = || x.field.contains('.') && t.list.filter.contains(&x.field);
+            if own && (crate::tenant_fields::names_one(t, &x.field) || linked()) {
                 return Ok(Plan::Unsettled(x.clone()));
             }
             if let TermOp::Exists(inner) = &x.op {
@@ -1439,6 +1563,8 @@ pub(crate) struct Compiled<'a> {
     pub self_view: Option<(&'a [&'static str], Residual)>,
     /// The caller's `view` on the child table of each `exists` term (G-PCW-18), by table name.
     pub related: BTreeMap<&'static str, Residual>,
+    /// Each term on a linked record, compiled on its target with the caller's view of it.
+    pub linked: Vec<(Linked, Residual, Compiled<'a>)>,
 }
 
 fn param(v: &Value) -> Result<Param, KernelError> {
@@ -1489,6 +1615,7 @@ impl Compiled<'_> {
     fn node(&self, p: &Plan, b: &mut Binder) -> Result<String, KernelError> {
         let (xs, join) = match p {
             Plan::Leaf(l) => return self.leaf(l, b),
+            Plan::Linked(l) => return self.through(l, b),
             Plan::Unsettled(x) => {
                 return Err(KernelError::Config(format!("{} is not settled", x.field)));
             }
@@ -1500,6 +1627,19 @@ impl Compiled<'_> {
             .map(|x| self.node(x, b))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(format!("({})", parts.join(join)))
+    }
+
+    /// Rows whose linked record the caller sees and which matches there: one they cannot see matches no value.
+    fn through(&self, l: &Linked, b: &mut Binder) -> Result<String, KernelError> {
+        let found = self.linked.iter().find(|(x, ..)| x == l);
+        let (_, view, on) = found.ok_or(KernelError::Forbidden)?;
+        let cond = on.render(b)?;
+        let ids = crate::query::visible_ids_where(on.outer, b, view, cond)?;
+        let cond = format!("({} IN ({ids}))", l.by);
+        match l.internal {
+            true => self.where_internal(l.by, cond, b),
+            false => Ok(cond),
+        }
     }
 
     /// `cond` restricted to visible targets for a reference term (a hidden id matches like a missing one).
@@ -1522,12 +1662,22 @@ impl Compiled<'_> {
         if !l.internal {
             return Ok(cond);
         }
+        self.where_internal(l.operand.sql(), cond, b)
+    }
+
+    /// `cond` on the rows where the caller reads `field`, an internal one.
+    fn where_internal(
+        &self,
+        field: &str,
+        cond: String,
+        b: &mut Binder,
+    ) -> Result<String, KernelError> {
         // Fail closed: a term on an internal field renders only with the caller's `view_internal`, widened on a
         // self-viewed field to the rows where the caller reads it unmasked (their own): the term never
         // answers from a value the reader would see as null.
         let mut mask = self.internal_view.clone();
         if let Some((fields, view)) = &self.self_view
-            && fields.contains(&l.operand.sql())
+            && fields.contains(&field)
         {
             mask = crate::access::either(mask, view.clone());
         }
@@ -1589,6 +1739,7 @@ impl Compiled<'_> {
             internal_view: Residual::Never,
             self_view: None,
             related: BTreeMap::new(),
+            linked: vec![],
         }
         .render(b)?;
         Ok(format!(

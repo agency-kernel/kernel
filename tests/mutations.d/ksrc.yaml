@@ -536,8 +536,8 @@ mutations:
   - id: tenant-filter-kept
     rule: S66
     file: crates/kernel/src/filter.rs
-    search: '            if own && crate::tenant_fields::names_one(t, &x.field) {'
-    replace: '            if crate::tenant_fields::names_one(t, &x.field) {'
+    search: '            if own && (crate::tenant_fields::names_one(t, &x.field) || linked()) {'
+    replace: '            if crate::tenant_fields::names_one(t, &x.field) || (own && linked()) {'
     run: cargo test -p server --all-features --test tenant_fields a_kept_filter
     fails_with: "A SAVED VIEW"
     needs: [db]
@@ -967,4 +967,162 @@ mutations:
     replace: 'let (_, cur) = self.overlay_row(&s, ctx, false).await?;'
     run: cargo test -p server --all-features --test tenant_fields a_slow_filter
     fails_with: "TIMED FOR NOTHING: record.stale"
+    needs: [db]
+
+  - id: filter-enabled-live-only
+    rule: S66
+    file: crates/kernel/src/ui_overlays/enabled.rs
+    search: "        let live = self.overlay_row(s, ctx, false).await?.1.live;"
+    replace: "        let live = self.overlay_row(s, ctx, false).await?.1.draft;"
+    run: cargo test -p server --all-features --test tenant_fields a_published_filter_enables
+    fails_with: "a draft enables nothing"
+    needs: [db]
+
+  - id: filter-enabled-other-fields
+    rule: S66
+    file: crates/kernel/src/ui_overlays/enabled.rs
+    search: "            .filter(|f| fields.contains(f))"
+    replace: "            .chain(fields.iter().cloned())"
+    run: cargo test -p server --all-features --test tenant_fields a_published_filter_enables
+    fails_with: "another agency's filter"
+    needs: [db]
+
+  - id: filter-enabled-free-search
+    rule: S66
+    file: crates/kernel/src/browse.rs
+    search: "            q.search = Some((l.search.clone(), s));"
+    replace: "            let l = &self.as_filtered_for(None, ctx, t, &[\"notes\"]).await?.list;\n            q.search = Some((l.search.clone(), s));"
+    run: cargo test -p server --all-features --test tenant_fields a_published_filter_enables
+    fails_with: "the free search keeps the pack's fields"
+    needs: [db]
+
+  - id: filter-enabled-refused
+    rule: S66
+    file: crates/kernel/src/ui_overlays/enabled.rs
+    search: "e.refused.is_none() && more"
+    replace: "more"
+    run: cargo test -p kernel --all-features --lib a_field_a_release_marks_sensitive
+    fails_with: "SENSITIVE FIELD ENABLED"
+
+  - id: filter-enabled-no-grouping
+    rule: S66
+    file: crates/kernel/src/browse.rs
+    search: "        for g in &b.group_by {\n            // A text field"
+    replace: "        let t = &*self.as_filtered_for(None, ctx, t, &b.group_by.iter().map(String::as_str).collect::<Vec<_>>()).await?;\n        for g in &b.group_by {\n            // A text field"
+    run: cargo test -p server --all-features --test tenant_fields a_published_filter_enables
+    fails_with: "a filter opens grouping"
+    needs: [db]
+
+  - id: filter-enabled-views-read
+    rule: S66
+    file: crates/kernel/src/views.rs
+    search: "                return Ok(vec![]);\n            }\n            let t = &*self.as_filtered(&s, ctx, t).await?;\n"
+    replace: "                return Ok(vec![]);\n            }\n"
+    run: cargo test -p server --all-features --test tenant_fields a_published_filter_enables
+    fails_with: "A LIVE FILTER DROPPED"
+    needs: [db]
+
+  - id: filter-enabled-view-change
+    rule: S66
+    file: crates/kernel/src/views.rs
+    search: "            let t = &*self.as_filtered(&s, ctx, t).await?;\n            let vt = self.views_table()?;\n            let row = self.locked_view"
+    replace: "            let vt = self.views_table()?;\n            let row = self.locked_view"
+    run: cargo test -p server --all-features --test tenant_fields a_published_filter_enables
+    fails_with: "A CHANGED VIEW REFUSED"
+    needs: [db]
+
+  - id: filter-enabled-support
+    rule: S66
+    file: crates/kernel/src/ui_overlays/enabled.rs
+    search: "        if let Some(s) = on {"
+    replace: "        if let Some(s) = on.filter(|s| !s.support) {"
+    run: cargo test -p kernel --all-features --lib a_support_read_takes
+    fails_with: "a filter no agency published"
+    needs: [db]
+
+  - id: filter-enabled-no-figure
+    rule: S66
+    file: crates/kernel/src/browse.rs
+    search: "match b.measure.is_none() && refused(t) {"
+    replace: "match refused(t) {"
+    run: cargo test -p server --all-features --test tenant_fields a_published_text_filter
+    fails_with: "A FIGURE OPENED"
+    needs: [db]
+
+  - id: filter-enabled-own-page
+    rule: S66
+    file: crates/kernel/src/ui_overlays/enabled.rs
+    search: ".filter(|f| pages.contains(&f.page));"
+    replace: ".filter(|f| !pages.contains(\"\") || pages.contains(&f.page));"
+    run: cargo test -p kernel --all-features --lib a_filter_enables_its_field
+    fails_with: "ANOTHER LIST OPENED"
+
+  - id: filter-enabled-declared-text
+    rule: S66
+    file: crates/kernel/src/ui_overlays/enabled.rs
+    search: "e.refused.is_none() && more"
+    replace: "e.refused.is_none() && more && !e.declared"
+    run: cargo test -p kernel --all-features --lib every_offered_operator
+    fails_with: "OFFERED IN VAIN"
+
+  - id: filter-enabled-internal
+    rule: S66
+    file: crates/kernel/src/ui_overlays/enabled.rs
+    search: '        if !t.list.filter.contains(&f) {'
+    replace: "        t.internal.retain(|x| *x != f.as_str());\n        if !t.list.filter.contains(&f) {"
+    run: cargo test -p server --all-features --test reports a_published_filter_on_an_internal
+    fails_with: "AN INTERNAL FIELD told"
+
+  - id: filter-linked-hidden
+    rule: S67
+    file: crates/kernel/src/browse.rs
+    search: '            let view = self.residual(s, ctx, far, "view")?;'
+    replace: '            let view = Residual::Always;'
+    run: cargo test -p server --all-features --test tenant_fields a_filter_through_a_reference
+    fails_with: "a hidden group is told"
+    needs: [db]
+
+  - id: filter-linked-empty
+    rule: S67
+    file: crates/kernel/src/filter.rs
+    search: '    if !offered_linked(far, field).contains(&op) {'
+    replace: '    if !offered(far, field).0.contains(&op) {'
+    run: cargo test -p server --all-features --test tenant_fields a_filter_through_a_summary
+    fails_with: "EMPTINESS of a linked field"
+    needs: [db]
+
+  - id: filter-linked-internal
+    rule: S67
+    file: crates/kernel/src/filter.rs
+    search: '        internal: t.internal.contains(&by),'
+    replace: '        internal: false,'
+    run: cargo test -p server --all-features --test reports a_filter_through_an_internal_reference
+    fails_with: "AN INTERNAL REFERENCE told"
+    needs: [db]
+
+  - id: filter-linked-summary
+    rule: S67
+    file: crates/kernel/src/browse.rs
+    search: '            let view = self.residual(s, ctx, far, "view")?;'
+    replace: '            let view = self.summary_rows(s, ctx, far, self.residual(s, ctx, far, "view")?)?;'
+    run: cargo test -p server --all-features --test tenant_fields a_filter_through_a_summary
+    fails_with: "A SUMMARY matched"
+    needs: [db]
+
+  - id: filter-linked-module
+    rule: S67
+    file: crates/kernel/src/ui_overlays/enabled.rs
+    search: 'if to.exposed && self.module_on(&s.tx, ctx.tenant, to).await? {'
+    replace: 'if to.exposed {'
+    run: cargo test -p server --all-features --test tenant_fields a_filter_through_a_module
+    fails_with: "A LINK INTO A MODULE"
+    needs: [db]
+
+  - id: filter-linked-empty-id
+    rule: G-PCA-3
+    file: crates/kernel/src/browse.rs
+    search: '            Some((by, f)) if t.refs.contains_key(by) => (self.internal(&t.refs[by])?, f),'
+    replace: '            Some((_, f)) if t.refs.contains_key(f) => (t, f),'
+    run: cargo test -p server --all-features --test tenant_fields a_filter_through_a_summary
+    fails_with: "AN EMPTY ID read every row"
     needs: [db]

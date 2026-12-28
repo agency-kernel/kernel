@@ -334,6 +334,7 @@ impl Kernel {
             if self.residual(&s, ctx, t, "view")? == Residual::Never {
                 return Ok(vec![]);
             }
+            let t = &*self.as_filtered(&s, ctx, t).await?;
             let vt = self.views_table()?;
             let q = query::select_views(
                 vt,
@@ -366,6 +367,7 @@ impl Kernel {
         let s = self.open(ctx, true).await?;
         let r = async {
             let t = self.viewable(&s, ctx, entity)?;
+            let t = &*self.as_filtered(&s, ctx, t).await?;
             let vt = self.views_table()?;
             let d = parse_definition(definition)?;
             check_definition(t, &d, &self.limits.filter)?;
@@ -404,6 +406,7 @@ impl Kernel {
         let s = self.open(ctx, true).await?;
         let r = async {
             let t = self.viewable(&s, ctx, entity)?;
+            let t = &*self.as_filtered(&s, ctx, t).await?;
             let vt = self.views_table()?;
             let row = self.locked_view(&s, ctx, vt, t, id).await?;
             let role_changed = ch.role.is_some();

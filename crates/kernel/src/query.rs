@@ -796,6 +796,17 @@ pub(crate) fn visible_ids(
     Ok(format!("SELECT {} FROM {} {w}", t.id_column, t.name))
 }
 
+/// [`visible_ids`] of the rows where `cond` holds too.
+pub(crate) fn visible_ids_where(
+    t: &Table,
+    b: &mut Binder,
+    access: &Residual,
+    cond: String,
+) -> Result<String, KernelError> {
+    let w = where_clause(t, b, vec![cond], access)?;
+    Ok(format!("SELECT {} FROM {} {w}", t.id_column, t.name))
+}
+
 /// Filter and search conditions of a list (shared by the page query and its count).
 fn list_conditions(
     t: &Table,

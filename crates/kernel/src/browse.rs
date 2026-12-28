@@ -82,10 +82,26 @@ impl Kernel {
         Ok(self.exposed(entity)?)
     }
 
+    /// Is `field` an id: of the entity, or (`<reference>.<field>`) of the record one of its references leads to?
+    pub fn is_id(&self, entity: &str, field: &str) -> PortResult<bool> {
+        let t = self.exposed(entity)?;
+        let (t, field) = match field.split_once('.') {
+            Some((by, f)) if t.refs.contains_key(by) => (self.internal(&t.refs[by])?, f),
+            _ => (t, field),
+        };
+        Ok(t.column(field)
+            .is_some_and(|c| c.ty == crate::catalog::SqlType::Uuid))
+    }
+
     /// The value of a plain `field=text` filter. A field the tenant added is typed later, by its definition, which is
     /// read in the caller's session.
     pub fn filter_value(&self, entity: &str, field: &str, text: &str) -> PortResult<Value> {
-        if crate::tenant_fields::names_one(self.exposed(entity)?, field) {
+        let t = self.exposed(entity)?;
+        // As one of a linked record is, by the field it leads to.
+        let linked = field
+            .split_once('.')
+            .is_some_and(|(by, _)| t.refs.contains_key(by));
+        if linked || crate::tenant_fields::names_one(t, field) {
             return Ok(Value::Text(text.to_string()));
         }
         self.value_of(entity, field, &serde_json::Value::String(text.to_string()))
@@ -214,8 +230,23 @@ impl Kernel {
                 ));
             }
         }
+        // Where the pack's contract refuses, the list's with the agency's own filters; everything else, and a figure
+        // (ADR 039 decision 5), reads the pack's.
+        let find_min = self.limits.filter_values.find_min;
+        let refused = |t: &Table| {
+            let v = b.values.as_ref().map(|v| v.check(t, find_min));
+            v.is_some_and(|r| r.is_err())
+                || filter::check_all_own(t, &parts, &self.limits.filter).is_err()
+        };
+        let mut asked = vec![];
+        parts.iter().for_each(|f| filter::fields(f, &mut asked));
+        asked.extend(b.values.iter().map(|v| v.field.as_str()));
+        let taken = match b.measure.is_none() && refused(t) {
+            true => self.as_filtered_for(on.as_ref(), ctx, t, &asked).await?,
+            false => std::borrow::Cow::Borrowed(t),
+        };
         if let Some(v) = &b.values {
-            v.check(t, self.limits.filter_values.find_min)?;
+            v.check(&taken, find_min)?;
         }
         for g in &b.group_by {
             // A text field, or a reference field (G-PCA2-9: a chart counts by school), whose category is its id.
@@ -241,7 +272,7 @@ impl Kernel {
             ));
         }
         // Checked before any read: a refused filter costs no transaction.
-        let plan = filter::check_all_own(t, &parts, &self.limits.filter)?;
+        let plan = filter::check_all_own(&taken, &parts, &self.limits.filter)?;
         let plan = match (
             plan,
             filter::check_search(t, &searched, &self.limits.filter)?,
@@ -966,7 +997,17 @@ impl Kernel {
         } else {
             vec![]
         };
+        let mut hops = vec![];
+        plan.linked(&mut hops);
+        let mut linked = vec![];
+        for l in hops {
+            let far = self.exposed(&l.target)?;
+            let view = self.residual(s, ctx, far, "view")?;
+            let on = Box::pin(self.compile_filter(s, ctx, far, l.term.clone())).await?;
+            linked.push((l, view, on));
+        }
         Ok(crate::filter::Compiled {
+            linked,
             plan,
             outer: t,
             counts,

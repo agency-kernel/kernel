@@ -53,6 +53,8 @@ pub(crate) struct ConfigSource {
     pub(crate) training: manifest::TrainingPeople,
     /// The pack's look, under an agency's own colours.
     pub(crate) theme: manifest::theme::Theme,
+    /// The fields an agency's filters may let its lists take (ADR 039).
+    pub(crate) addable: crate::ui_overlays::Addable,
 }
 
 /// Admin roles may publish policies and set tenant config.

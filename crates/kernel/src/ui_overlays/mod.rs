@@ -8,6 +8,7 @@
 //! against the pack, refuses the whole publish with every refusal gathered, then copies the draft to live in the
 //! same transaction and writes one trail entry with the reason.
 mod doc;
+mod enabled;
 mod filters;
 mod help;
 mod narrow;
@@ -15,6 +16,7 @@ mod public;
 mod terms;
 
 pub use doc::{FORMAT, Labels, OverlayDoc, OverlayLimits, label_in, override_in};
+pub(crate) use enabled::Addable;
 pub use filters::{Choices, FilterItem, FilterOverlay, Place};
 pub use help::{
     Help, LINK as HELP_LINK, PHONE as HELP_PHONE, TEXT_PREFIX as HELP_TEXT_PREFIX, audiences_of,

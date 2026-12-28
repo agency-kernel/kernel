@@ -567,6 +567,7 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                     crate::filter::parse(&serde_json::json!({ "field": text, "op": "is_empty" }))
                         .unwrap();
                 let c = crate::filter::Compiled {
+                    linked: vec![],
                     plan: crate::filter::check(bt, &f, &crate::Limits::declared().filter).unwrap(),
                     outer: bt,
                     counts: vec![],
@@ -642,6 +643,7 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                 internal_view: Residual::Never,
                 self_view: None,
                 related: Default::default(),
+                linked: vec![],
             };
             let all = ListQuery::default();
             let q =
