@@ -399,6 +399,9 @@ async fn join_occurrence(
         // A line lost mid-call is joined again by the page, at most this many times (row k-call-reconnect); it asks
         // this route again for a new token before `expires_at`.
         let attempts = kernel_api::settings::int(s.kernel.as_ref(), &c, RECONNECT_ATTEMPTS).await?;
+        // The session assistant (f-ai-assistant): for a way `video.assistant.ways` lists, once the agency lists it.
+        let assistant = l.assistant
+            && crate::help_chat::listed(&s, &c, crate::session_assistant::FEATURE).await?;
         // The call controls this person gets, the agency's background pictures and the hands raised now (row
         // k-call-controls): the page shows only these. Whether it asks, after hanging up, how the call went (row
         // k-call-rating).
@@ -407,7 +410,7 @@ async fn join_occurrence(
                 "service": "livekit", "url": g.url, "token": g.token, "screen_share": l.screen_share,
                 "expires_at": rfc(g.expires_at), "reconnect": { "attempts": attempts },
                 "controls": l.controls, "backgrounds": l.backgrounds, "hands": l.hands.list, "hands_version": l.hands.version,
-                "rating": l.rating,
+                "rating": l.rating, "assistant": assistant,
             },
             "closes_at": rfc(l.closes_at),
         })

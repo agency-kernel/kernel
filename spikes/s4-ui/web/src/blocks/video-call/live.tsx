@@ -19,6 +19,7 @@ import { reportCall } from '@s4/runtime';
 import { applyBackdrop, canBackdrop, NO_BACKDROP, offered, type Backdrop } from './background.ts';
 import { CallBoard, type BoardApi } from './board-view.tsx';
 import { CallChat, type ChatApi } from './chat-view.tsx';
+import { CallAssistant, type AssistantApi } from './assistant-view.tsx';
 import { noticeOf } from './chat.ts';
 import { CallControls, captureOf, louder, NO_DEVICES, VOICE, type CallMedia, type CallPerson, type Devices, type HandApi, type Voice } from './controls.tsx';
 import { handsOf, isWatcher, newerHands, type HandList, type LiveRoom } from './logic.ts';
@@ -33,6 +34,7 @@ export function LiveCall({
   board,
   hand,
   chat,
+  assistant,
   pictures,
   s,
   onLeft,
@@ -46,6 +48,8 @@ export function LiveCall({
   hand?: HandApi;
   /** The session's chat routes, when the call page has a chat. */
   chat?: ChatApi;
+  /** The session assistant's route, when the join answer offers it (f-ai-assistant). */
+  assistant?: AssistantApi;
   /** The agency's background pictures by name (the brand's files), when it has some. */
   pictures?: Readonly<Record<string, string>>;
   s: (key: string, fallback?: string) => string;
@@ -443,6 +447,8 @@ export function LiveCall({
       )}
       {board && <CallBoard api={board} s={s} people={people} onData={onBoardData} />}
       {chat && (link === 'joined' || state.state === 'reconnecting') && <CallChat api={chat} s={s} people={people} me={me} onNotice={onChatNotice} />}
+      {/* mounted for the whole call, so its conversation outlives a lost line and a new try; shown once joined */}
+      {assistant && <CallAssistant api={assistant} s={s} hidden={!(link === 'joined' || state.state === 'reconnecting')} />}
       <p role="status">
         {link === 'joining' && s('video.joining', 'Joining the call...')}
         {link === 'failed' && s('video.join_failed', 'The call could not be joined.')}

@@ -78,6 +78,17 @@
 .video-call .vc-stars { display: flex; gap: var(--space-2); margin-bottom: var(--space-2); }
 .video-call .vc-stars button { font-size: 1.5rem; line-height: 1; min-width: 2.75rem; min-height: 2.75rem; }
 
+/* f-ai-assistant: the session assistant beside the call */
+.vc-assistant { display: grid; gap: var(--space-2); }
+.vc-assistant[hidden] { display: none; }
+/* the small window keeps the call only: the panel stays mounted (its conversation with it) but is not shown */
+.vc-dock[data-call-dock='mini'] .vc-assistant { display: none; }
+.vc-assistant-suggestions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.vc-assistant-log { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
+/* answers come as lists (exercises, key points): their lines kept; a long word wraps instead of widening the panel */
+.vc-assistant-log li { white-space: pre-line; overflow-wrap: anywhere; min-width: 0; }
+.vc-assistant-who { font-weight: var(--font-weight-strong); }
+.vc-assistant-ask { display: grid; gap: var(--space-1); }
 /* Row k-call-guests part 3: the organiser's guest links */
 .video-call .vc-guests { display: grid; gap: var(--space-2, 0.5rem); margin-top: var(--space-4, 1rem); }
 .video-call .vc-guest-made { display: grid; gap: var(--space-1, 0.25rem); }
