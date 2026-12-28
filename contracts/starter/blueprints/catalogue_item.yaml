@@ -39,3 +39,6 @@ access:
   attrs:
     tenant: { field: tenant_id, ref: Tenant }
     status: { field: status, kind: string }
+# No record here belongs to a person (ADR 048). Every field is still listed: a new one does not load undecided.
+erase:
+  stays: [name, is_billable]

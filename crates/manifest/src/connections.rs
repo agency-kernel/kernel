@@ -14,7 +14,7 @@ const FORMAT: &str = "connections/1";
 #[serde(deny_unknown_fields)]
 pub struct ConnectionKind {
     pub id: String,
-    /// It sends to people (email, sms, push, calendar): in `testing` it sends only to the test recipients. A kind
+    /// It sends to people (email, sms, push): in `testing` it sends only to the test recipients. A kind
     /// with no recipients runs only the connection check until it is `on`.
     pub recipients: bool,
     /// The i18n key of its name.

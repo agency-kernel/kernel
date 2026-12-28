@@ -192,6 +192,7 @@ form_rules:
             .find(']')
             .expect("the end of the self_update fields");
     f.1.insert_str(end, ", own_id, pen_id, nib_id, ink_id");
+    f.1 = manifest::erase::decided(&f.1);
     // Out of the pack only managers add people; here coordinators do too, who see fewer people than a manager.
     let config = files
         .iter_mut()

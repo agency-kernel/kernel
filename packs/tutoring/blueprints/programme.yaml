@@ -64,3 +64,6 @@ access:
     roles: { field: roles, kind: list }
   # Which roles a programme may be limited to (none: no programme takes a new limit).
   values_from: { roles: programme.limit_roles }
+# No record here belongs to a person the platform knows (ADR 048).
+erase:
+  stays: [label, code, description, delivery, track, sort_order, starts_on, ends_on, roles, created_at]

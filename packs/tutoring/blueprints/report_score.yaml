@@ -66,3 +66,11 @@ access:
     session_report: { field: session_report, kind: string }
     section_status: { field: section_status, kind: string }
     beneficiary: { field: beneficiary_id, ref: User }
+# When a person is erased (ADR 048): what goes, and what stays with an id that names nobody.
+erase:
+  of:
+    - by: [beneficiary_id]
+      clear: [comment]
+    - by: [author_id]
+  stays: [section_id, report_id, participation_id, occurrence_id, site_id, author_id, beneficiary_id, score, attitude,
+          removed_at]

@@ -35,3 +35,8 @@ access:
     unset: remote
     roles: health.readers
     lists: health.list_badge
+# When a person is erased (ADR 048): what goes, and what stays with an id that names nobody.
+erase:
+  of:
+    - by: [person_id]
+      delete: true

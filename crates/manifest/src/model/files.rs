@@ -59,6 +59,8 @@ pub struct Manifest {
     pub training: crate::TrainingPeople,
     /// Whose class opens the learning content (`content.yaml`, ADR 043).
     pub content: Option<crate::ContentFile>,
+    /// The sessions people can take into a calendar of their own (`calendar.yaml`, ADR 049).
+    pub calendar: Option<crate::CalendarFile>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

@@ -86,3 +86,10 @@ access:
     author: { field: author_id, ref: User }
     beneficiary: { field: beneficiary_id, ref: User }
     status: { field: status, kind: string }
+# When a person is erased (ADR 048): what goes, and what stays with an id that names nobody.
+erase:
+  of:
+    - by: [beneficiary_id]
+      clear: [body, summary, homework, next_steps]
+    - by: [author_id]
+  stays: [occurrence_id, site_id, author_id, beneficiary_id, signed_at, engagement_id, progress]

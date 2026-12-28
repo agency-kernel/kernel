@@ -64,3 +64,6 @@ access:
   attrs:
     tenant: { field: tenant_id, ref: Tenant }
     status: { field: status, kind: string }
+# No record here belongs to a person the platform knows (ADR 048).
+erase:
+  stays: [entity, code, type, label, labels, required, min_value, max_value, max_len, list_id, read_by, sort_order]

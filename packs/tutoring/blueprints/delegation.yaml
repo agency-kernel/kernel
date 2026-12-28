@@ -24,3 +24,8 @@ access:
   attrs:
     tenant: { field: tenant_id, ref: Tenant }
     org_unit: { field: org_unit_id, ref: OrgUnit, closure: org_closure }
+# When a person is erased (ADR 048): what goes, and what stays with an id that names nobody.
+erase:
+  of:
+    - by: [actor_id, subject_id]
+  stays: [actor_id, subject_id, org_unit_id, until]

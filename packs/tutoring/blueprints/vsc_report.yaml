@@ -122,3 +122,9 @@ access:
   # managers); coordinators read the rest of the report without it, and a write of it by them is refused
   # (`field.hidden`, ADR 004 field masks).
   internal: [difficulties]
+# When a person is erased (ADR 048): what goes, and what stays with an id that names nobody.
+erase:
+  of:
+    - by: [person_id]
+      clear: [activities, difficulties, returned_reason]
+  stays: [person_id, site_id, period_starts_on, period_ends_on, hours, submitted_at, validated_at, returned_at]

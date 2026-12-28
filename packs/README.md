@@ -24,6 +24,24 @@ Any other file name under `i18n/` is refused. `GET /v1/meta/{entity}?locale=<lan
 command labels and refusal texts in that language (`fr-CA` reads `fr`); no locale, or one the pack has no file for,
 reads English.
 
+**When a person is erased** ([ADR 048](../docs/decisions/048-erase-a-person.md), `crates/manifest/src/erase.rs`): every
+blueprint has an `erase:` block and does not load without a word on each of its fields. `contracts/starter/` has one
+per kind of record.
+
+```yaml
+erase:
+  of:                                  # one entry for each way a record belongs to someone; absent: to nobody
+    - by: [beneficiary_id]             # who: a field with the person's id (record or actor)
+      clear: [summary, homework]       # what goes: null, or the empty value of a required text or json
+    - by: [author_id]                  # named by id only: nothing goes
+  stays: [site_id, author_id, beneficiary_id, signed_at]   # every other field
+```
+
+`by` also takes `{ through: <reference field>, field: <field of that record> }` and `{ issuer: .., subject: .. }` (a
+login). `delete: true` instead of `clear` removes the record; when every way deletes, leave `stays` out. The loader
+refuses a `ref` to a person's record that no `by` names. It cannot tell that a text you list under `stays` names someone:
+read each one, and ask whose record it is before you clear what someone else still needs. The erase itself is being built (ADR 048, part 3).
+
 ## In-repo and external packs
 
 The packs in this directory are embedded at build time (`crates/manifest/build.rs`). The server also loads
@@ -42,6 +60,7 @@ start-up. The load is refused as a whole, and the server exits with code 2 and t
 - a pack id is used twice (two entries, or an external pack with a built-in pack's id), or differs from its
   directory name, or is `core`;
 - an entity or table name is already defined by another loaded pack (built-in or external);
+- a blueprint has a field its `erase:` block says nothing about;
 - a blueprint's entity or table is a kernel entity (`manifest::KERNEL_TABLES`: `trail`, `jobs`, `tenants`...);
 - any file fails the built-in validation (unknown file, untranslated label, bad CEL, unknown state...). Errors
   name the file by its real path.

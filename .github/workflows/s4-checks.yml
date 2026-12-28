@@ -122,6 +122,8 @@ jobs:
         run: node --import tsx --test test/unit/theme.test.ts
       - name: no new colour or size written by hand; a file's count only goes down (docs/design-system.md, kds-fd-3)
         run: node --import tsx --test test/unit/design-values.test.ts
+      - name: every block is in the gallery; each look's controls stay readable, and the app asks for the look's font
+        run: node --import tsx --test test/unit/gallery.test.ts test/unit/components-look.test.ts test/unit/look.test.ts test/unit/native-font.test.ts
       - name: every reference prop declared by its kind (the oracle reads documents by key)
         run: node --import tsx --test test/unit/refs.test.ts
       - name: pickers follow a field's declared source (ADR 035)

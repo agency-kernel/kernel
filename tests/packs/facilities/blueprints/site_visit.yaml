@@ -12,3 +12,6 @@ list:
   search: [title]
   sort: [title]
   default_sort: title
+# No record here belongs to a person the platform knows (ADR 048).
+erase:
+  stays: [title]

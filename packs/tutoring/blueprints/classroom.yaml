@@ -49,3 +49,6 @@ access:
     tenant: { field: tenant_id, ref: Tenant }
     site: { field: site_id, ref: OrgUnit, closure: org_closure }
     status: { field: status, kind: string }
+# No record here belongs to a person the platform knows (ADR 048).
+erase:
+  stays: [site_id, name, capacity, conflict_severity, notes]

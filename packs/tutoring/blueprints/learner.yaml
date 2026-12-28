@@ -101,3 +101,9 @@ access:
     status: { field: status, kind: string }
     person: { field: person_id, ref: User }
   internal: [email, birth_date, notes]
+# When a person is erased (ADR 048): what goes, and what stays with an id that names nobody.
+erase:
+  of:
+    - by: [id, person_id]
+      clear: [first_name, last_name, email, birth_date, notes]
+  stays: [site_id, level, mode, group_id, person_id, created_at]

@@ -20,3 +20,6 @@ access:
   entity_type: OccurrenceRoom
   attrs:
     tenant: { field: tenant_id, ref: Tenant }
+# No record here belongs to a person the platform knows (ADR 048).
+erase:
+  stays: [occurrence_id, room_id, join_url]

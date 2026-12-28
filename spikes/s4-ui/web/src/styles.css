@@ -53,7 +53,7 @@ a { color: var(--color-link); }
 .user-menu-initials { flex: none; display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--color-brand-primary); color: var(--color-brand-onPrimary); font-size: var(--font-size-caption); font-weight: var(--font-weight-strong); }
 .app[data-size='compact'] .user-menu-name { display: none; }
 /* G-PCM2-MENU: the compact header's user menu, a list under its button at the end of the bar */
-.user-menu-list { position: absolute; inset-inline-end: 0; top: calc(100% + 4px); z-index: 30; min-width: 200px; margin: 0; padding: var(--space-1); list-style: none; background: var(--color-surface-raised); border: 1px solid var(--color-surface-border); border-radius: var(--radius-md); box-shadow: var(--shadow-overlay); }
+.user-menu-list { position: absolute; inset-inline-end: 0; top: calc(100% + 4px); z-index: 30; min-width: 200px; margin: 0; padding: var(--space-1); list-style: none; background: var(--color-surface-raised); border: var(--border-width-thin) solid var(--menu-border); border-radius: var(--radius-md); box-shadow: var(--shadow-overlay); }
 .user-menu-list button { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 44px; padding: 0 var(--space-2); border: 0; background: none; color: inherit; font: inherit; text-align: start; border-radius: var(--radius-md); cursor: pointer; }
 .user-menu-list button:hover, .user-menu-list button:focus-visible { background: var(--color-surface-base); }
 .user-menu-list button[aria-checked='true']::after { content: '✓'; margin-inline-start: auto; }
@@ -149,6 +149,13 @@ button.nav-group-label[aria-expanded='true'] { color: var(--nav-group-expanded-t
 .btn.primary { background: var(--button-primary-background); color: var(--button-primary-text); border-color: transparent; font-weight: var(--button-primary-weight); border-radius: var(--button-primary-radius); box-shadow: var(--button-primary-shadow); }
 .btn.primary:hover { background: var(--button-primary-hover); }
 .btn.primary:active { background: var(--button-primary-active); }
+/* ds-components: these controls answer the pointer the same way (a main button and a search hit have colours of their own): the theme's state colour over its own fill. Nothing by
+   default, and never on a control that cannot be used. */
+@media (hover: hover) { :is(.btn:not(.primary), .nav-link, .tablist [role='tab'], .th-sort, .radios [role='radio'], .seg button, .segmented [role='radio'], .mode-option, .chooser-option, .user-menu-list button, .cal-open-day):not(:disabled, [aria-disabled='true'], [aria-selected='true'], [aria-checked='true'], [aria-pressed='true'], [aria-current]):hover { background-image: linear-gradient(var(--state-hover), var(--state-hover)); } }
+:is(.btn:not(.primary), .nav-link, .tablist [role='tab'], .th-sort, .radios [role='radio'], .seg button, .segmented [role='radio'], .mode-option, .chooser-option, .user-menu-list button, .cal-open-day):not(:disabled, [aria-disabled='true'], [aria-selected='true'], [aria-checked='true'], [aria-pressed='true'], [aria-current]):active { background-image: linear-gradient(var(--state-pressed), var(--state-pressed)); }
+/* a button whose action is running: a ring before its label, as wide as the theme says (none by default) */
+.btn[aria-busy='true']::before { content: ''; box-sizing: border-box; width: var(--state-busy); height: var(--state-busy); margin-inline-end: min(var(--space-2), var(--state-busy)); border-radius: 50%; border: calc(var(--state-busy) / 8) solid currentColor; border-right-color: transparent; animation: block-spin 0.8s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .btn[aria-busy='true']::before { animation: none; } }
 .btn.secondary { background: var(--color-brand-secondary); color: var(--color-brand-onSecondary); border-color: transparent; font-weight: var(--button-secondary-weight); border-radius: var(--button-secondary-radius); }
 .btn.danger { color: var(--color-status-danger); }
 .btn[aria-disabled='true'], .btn:disabled { opacity: 0.45; cursor: not-allowed; }
@@ -157,7 +164,8 @@ button.nav-group-label[aria-expanded='true'] { color: var(--nav-group-expanded-t
   background: var(--iconButton-background); border-color: var(--iconButton-border); color: var(--iconButton-icon); }
 .btn.icon-btn svg.icon { width: 20px; height: 20px; }
 .row-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.badge { display: inline-block; padding: 2px 8px; border-radius: var(--pill-radius); background: var(--pill-background); font-size: var(--font-size-small); border: 1px solid var(--pill-border); }
+.badge { display: inline-block; padding: 2px 8px; border-radius: var(--pill-radius); background: var(--pill-background); font-size: var(--font-size-small); font-weight: var(--pill-weight); border: 1px solid var(--pill-border); }
+.badge.pill[data-tone='success'] { background: var(--pill-success); } .badge.pill[data-tone='warning'] { background: var(--pill-warning); } .badge.pill[data-tone='danger'] { background: var(--pill-danger); } .badge.pill[data-tone='info'] { background: var(--pill-info); }
 /* G-PCL-6: an outlined pill with its value's icon: no fill, the border in the value's tone (set inline) */
 .badge.pill.outlined { display: inline-flex; align-items: center; gap: 4px; background: transparent; }
 .badge.pill.outlined svg.icon { width: 14px; height: 14px; }
@@ -222,6 +230,9 @@ button.nav-group-label[aria-expanded='true'] { color: var(--nav-group-expanded-t
   font: inherit; color: var(--color-text-default); background: var(--field-background); padding: var(--field-paddingY) var(--field-paddingX);
   min-height: var(--field-height); border: 1px solid var(--field-border); border-radius: var(--field-radius);
 }
+/* ds-components: a field under the pointer, and its label's weight; both today's by default */
+@media (hover: hover) { .app :is(input, select, textarea):not([type='checkbox']):not([type='radio']):not(:disabled, [readonly], [aria-invalid='true']):hover { border-color: var(--field-hover); } }
+.ff-label { font-weight: var(--field-label-weight); }
 /* a text area keeps at least a line's breathing room above and below its text */
 .app textarea { padding: max(var(--field-paddingY), var(--space-2)) var(--field-paddingX); }
 .ff :is(input, textarea, select):not([type='checkbox']):not([type='radio']) { width: 100%; }
@@ -229,7 +240,7 @@ button.nav-group-label[aria-expanded='true'] { color: var(--nav-group-expanded-t
 .filter-group { flex-direction: column; align-items: flex-start; gap: var(--space-1); }
 .radios { display: flex; flex-wrap: wrap; gap: 6px; }
 .radios [role='radio'] { min-height: var(--control-height-md); min-width: var(--target-min-pointer); padding: 0 12px; border-radius: var(--radius-card); border: 1px solid var(--color-surface-border); background: var(--color-surface-base); font: inherit; cursor: pointer; }
-.radios [role='radio'][aria-checked='true'] { background: var(--color-brand-primary); color: var(--color-brand-onPrimary); }
+.radios [role='radio'][aria-checked='true'] { background: var(--choice-picked-background); color: var(--choice-picked-text); }
 .sigpad { min-height: 96px; border: 2px dashed var(--color-surface-border); background: var(--color-surface-base); border-radius: var(--radius-card); font: inherit; }
 .form > .btn, .form > .form-submit-bar { margin-top: 12px; }
 .settings-list { display: grid; gap: var(--space-3); }
@@ -284,7 +295,7 @@ fieldset.ff { border: 0; padding: 0; margin: 0; min-width: 0; }
 .cal-bar { display: flex; gap: 8px; flex-wrap: wrap; justify-content: space-between; margin-bottom: 8px; }
 .seg { display: flex; gap: 4px; flex-wrap: wrap; }
 .seg button { min-height: var(--control-height-md); padding: 0 12px; border: 1px solid var(--color-surface-border); background: var(--color-surface-base); border-radius: var(--radius-card); font: inherit; cursor: pointer; }
-.seg button[aria-pressed='true'] { background: var(--color-brand-primary); color: var(--color-brand-onPrimary); }
+.seg button[aria-pressed='true'] { background: var(--choice-picked-background); color: var(--choice-picked-text); }
 .cal-agenda .cal-day ul, .cal-week .cal-day ul { list-style: none; margin: 0; padding: 0; }
 .cal-week { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
 .cal-event { padding: 6px 8px; margin: 4px 0; border-left: 3px solid var(--color-brand-primary); background: var(--color-surface-base); border-radius: var(--radius-sm); overflow-wrap: anywhere; }
@@ -309,7 +320,7 @@ fieldset.ff { border: 0; padding: 0; margin: 0; min-width: 0; }
 .pager.numbered .meta { margin: 0; }
 .pager.numbered nav { display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; }
 .pager.numbered .page { min-width: 2.25em; }
-.pager.numbered .page[aria-current='page'] { background: var(--color-brand-primary); border-color: transparent; color: var(--color-brand-onPrimary); }
+.pager.numbered .page[aria-current='page'] { background: var(--choice-picked-background); border-color: transparent; color: var(--choice-picked-text); }
 .pager.numbered .gap { padding: 0 var(--space-1); color: var(--color-text-muted); }
 /* the parts wrap onto rows of their own on a phone; on one row the pages stay at its end (ds-paging-web) */
 .pager.numbered { column-gap: var(--space-4); }
@@ -321,7 +332,7 @@ fieldset.ff { border: 0; padding: 0; margin: 0; min-width: 0; }
    padding) while the fields scroll above it, and a field or error scrolled to stays clear of it */
 .drawer .form-submit-bar[data-pinned] { position: sticky; bottom: calc(-1 * var(--space-4)); margin-inline: calc(-1 * var(--space-4)); margin-block-end: calc(-1 * var(--space-4)); padding: var(--space-3) var(--space-4); background: var(--color-surface-base); border-top: 1px solid var(--color-surface-border); z-index: 1; }
 .drawer form:has(> .form-submit-bar[data-pinned]) :is(input, select, textarea, button, [role='alert']) { scroll-margin-block-end: calc(var(--control-height-md) + 2 * var(--space-3) + var(--space-2)); }
-.drawer { position: fixed; inset: 0 0 0 auto; width: min(32rem, 100%); overflow: auto; background: var(--color-surface-base); box-shadow: var(--shadow-overlay); padding: var(--space-4); z-index: 20; border-left: 1px solid var(--color-surface-border); }
+.drawer { position: fixed; inset: 0 0 0 auto; width: min(32rem, 100%); overflow: auto; background: var(--color-surface-base); box-shadow: var(--shadow-overlay); padding: var(--space-4); z-index: 20; border-left: 1px solid var(--drawer-border); border-top-left-radius: var(--drawer-radius); border-bottom-left-radius: var(--drawer-radius); }
 .ff-hint { color: var(--color-text-muted); font-size: var(--font-size-small); }
 /* what a preview says of a field without refusing it (a call form), each in its tone's colour */
 .ff-notes { display: flex; flex-direction: column; font-size: var(--font-size-small); }
@@ -343,9 +354,9 @@ fieldset.ff { border: 0; padding: 0; margin: 0; min-width: 0; }
    close to the box as any other field's, and no room at all while nothing is chosen */
 .multi-picker .mp-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .multi-picker .mp-chips:not(:empty) { margin-block-end: var(--space-1); }
-.ref-options { list-style: none; margin: 2px 0 0; padding: 0; border: 1px solid var(--color-surface-border); border-radius: var(--radius-sm); max-height: 14em; overflow: auto; background: var(--color-surface-base); box-shadow: var(--shadow-overlay); }
+.ref-options { list-style: none; margin: 2px 0 0; padding: 0; border: 1px solid var(--menu-border); border-radius: var(--radius-sm); max-height: 14em; overflow: auto; background: var(--color-surface-base); box-shadow: var(--shadow-overlay); }
 .ref-options > li[id] { padding: 6px 10px; min-height: var(--target-min-touch); display: flex; align-items: center; cursor: pointer; }
-.ref-options > li[id]:is(:hover, [data-at]) { background: var(--color-brand-soft); }
+.ref-options > li[id]:is(:hover, [data-at]) { background: var(--menu-current); }
 .ref-options > li[id][aria-selected='true'] { font-weight: var(--font-weight-strong); }
 .ref-options button { display: block; width: 100%; text-align: left; padding: 6px 10px; background: none; border: 0; min-height: var(--target-min-touch); cursor: pointer; font: inherit; color: var(--color-text-default); }
 .ref-options [aria-selected='true'] button { font-weight: var(--font-weight-strong); background: var(--color-brand-soft); }
@@ -377,10 +388,10 @@ fieldset.ff { border: 0; padding: 0; margin: 0; min-width: 0; }
 .collapsible > summary::before { content: '▸'; color: var(--color-text-muted); }
 .collapsible[open] > summary::before { content: '▾'; }
 .collapsible > summary h3 { display: inline; margin: 0; }
-.mode-switch { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--color-surface-border); border-radius: var(--radius-md); overflow: hidden; }
-.mode-option { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-2) var(--space-3); text-decoration: none; color: var(--color-text-default); }
+.mode-switch { display: inline-flex; flex-wrap: wrap; border: var(--border-width-thin) solid var(--choice-border); border-radius: var(--radius-md); overflow: hidden; background: var(--choice-mode-background); padding: var(--choice-padding); }
+.mode-option { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-2) var(--space-3); text-decoration: none; color: var(--choice-text); border-radius: var(--choice-item-radius); }
 /* G-PCC-PW11: the current mode, on its own route (page) and on its other pages (true) */
-.mode-option[aria-current] { background: var(--color-brand-primary); color: var(--color-brand-onPrimary); }
+.mode-option[aria-current] { background: var(--choice-current-background); color: var(--choice-current-text); box-shadow: var(--choice-current-shadow); }
 
 /* G-UX-1, G37: a data block's loading and error states */
 .block-state { display: flex; align-items: center; gap: 8px; padding: 12px 0; color: var(--color-text-muted); }

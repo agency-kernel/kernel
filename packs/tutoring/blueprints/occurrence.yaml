@@ -778,3 +778,15 @@ access:
     kind: { field: kind, kind: string }
     programme: { field: programme_id, ref: Group }
     mode: { field: delivery_mode, kind: string }
+# When a person is erased (ADR 048): what goes, and what stays with an id that names nobody.
+erase:
+  of:
+    - by: [beneficiary_id, provider_id]
+      clear: [title, data]
+    - by: [substitute_id]
+  stays: [site_id, provider_id, beneficiary_id, substitute_id, starts_at, ends_at, series_id, original_start,
+          time_zone, overridden, closed_day_allowed, engagement_id, classroom_id, service_type_id, delivery_mode,
+          kind, parent_id, meeting_type, audience, max_participants, theme_id, event_type_id, activity_id,
+          budget_other, staff_fte, staff_unit_cost, programme_id, level_ids, subject_ids, specialty_ids, class_name,
+          absent_party, absence_reason, absence_reason_id, cancel_reason_id, cancel_explained, justified_at,
+          rejustify_allowed, has_report, report_state, phase, provider_alert, pupil_alert, cancel_counted_at]

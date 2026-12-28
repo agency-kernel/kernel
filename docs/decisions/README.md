@@ -51,4 +51,5 @@ Format: context, decision, alternatives, consequences, enforcement. Decided by t
 | [046](046-following-fields.md) | A field that starts from, or follows, a related record while a condition holds: the server writes the copy, its readers alone learn of it | proposed |
 | [047](047-command-checks.md) | Command checks: module code a blueprint command declares, run on every path in the command's own transaction, reading as the module's declared principal only; first, a move onto a closed day | proposed |
 | [043](043-learning-content.md) | Learning content of an outside platform: a short-lived link to the page of the class, for the roles an agency chose; the platform learns the page alone | proposed |
+| [049](049-calendar-sync.md) | Sessions in a person's own calendar: one way, their own sessions only, the least shown, read afresh each round, removed when access goes | proposed |
 | [048](048-erase-a-person.md) | Erasing a person: rows stay and are emptied in place, every blueprint says what goes and the loader refuses silence, a request with a wait, one queue, periods an agency sets | proposed |

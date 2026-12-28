@@ -413,3 +413,19 @@ access:
   # A guardian reads each child as a summary (G41, access/policies.d/individual.cedar): the name, kind, site, school
   # level and status; every other field reads null for them, and their lists filter, sort and search on these only.
   summary: [first_name, last_name, display_name, kind, site_id, site_label, level_id, status]
+# When a person is erased (ADR 048): what goes, and what stays with an id that names nobody.
+erase:
+  of:
+    - by: [id, actor_id]
+      clear: [first_name, last_name, birth_date, email, phone, locale, time_zone, address_line, postal_code, city,
+              department, exit_reason, training_certificate, notes, profile_flags, support_kind, situation_id,
+              employer_id, employer_other, sector_id, establishment_id, establishment_other, establishment_department,
+              curriculum_id, partner_id, club_id, email_proven_at, phone_proven_at, second_contact_name,
+              second_contact_link, second_contact_email, second_contact_phone]
+    - by: [managed_by]
+  stays: [site_id, kind, status, created_at, actor_id, gender, managed_by, modes, subject_ids, level_ids,
+          specialty_ids, volunteer_roles, entered_on, exited_on, exit_reason_id, engagement_starts_on,
+          engagement_months, engagement_custom_end_on, hours_target, info_meeting_on, rules_accepted_on,
+          record_validated_on, contract_signed_on, certificate_on, trained_on, training_since, training_reminded_on,
+          training_reminders, level_id, programme_id, wish_site_ids, pupils_wanted, programme_ids, share_phone,
+          share_email, adds_pupils]

@@ -43,3 +43,8 @@ access:
   attrs:
     tenant: { field: tenant_id, ref: Tenant }
     unit: { field: org_unit_id, ref: OrgUnit, closure: org_closure }
+# No record here belongs to a person the platform knows (ADR 048): a contact of a school is
+# removed by whoever edits the school.
+erase:
+  stays: [org_unit_id, name, job_title, email, phone, main, sort_order, notes,
+          function_id]

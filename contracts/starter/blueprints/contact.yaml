@@ -45,3 +45,10 @@ access:
   attrs:
     tenant: { field: tenant_id, ref: Tenant }
     status: { field: status, kind: string }
+# When a person is erased (ADR 048): what goes, and what stays with an id that names nobody. Every field is in one of
+# the two lists; the id and the lifecycle state need no word.
+erase:
+  of:
+    - by: [id]
+      clear: [first_name, last_name, email, birth_date]
+  stays: [created_at]

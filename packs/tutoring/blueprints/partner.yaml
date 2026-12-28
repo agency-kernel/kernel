@@ -80,3 +80,8 @@ access:
     status: { field: status, kind: string }
   # Staff-only (ADR 004 field masks): read as null without `view_internal`, and never searched, filtered or sorted.
   internal: [contact_name, contact_email, contact_phone, notes, agreement]
+# No record here belongs to a person the platform knows (ADR 048): a contact of a partner is
+# corrected or removed by whoever edits the partner.
+erase:
+  stays: [kind, name, code, description, sport_id, address_line1, address_line2, postal_code, city, country,
+          department, contact_name, contact_email, contact_phone, website, notes, agreement]

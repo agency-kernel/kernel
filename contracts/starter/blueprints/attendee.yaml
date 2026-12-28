@@ -21,3 +21,8 @@ access:
   entity_type: Attendee
   attrs:
     tenant: { field: tenant_id, ref: Tenant }
+# When a person is erased (ADR 048): an id that names nobody stays, so the attendance still counts.
+erase:
+  of:
+    - by: [contact_id]
+  stays: [appointment_id, contact_id, attendance]

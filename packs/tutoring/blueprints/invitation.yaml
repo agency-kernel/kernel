@@ -85,3 +85,8 @@ create:
   fields: [org_unit_id, actor_id, email, kind]
 update:
   fields: []
+# When a person is erased (ADR 048): what goes, and what stays with an id that names nobody.
+erase:
+  of:
+    - by: [actor_id]
+      delete: true

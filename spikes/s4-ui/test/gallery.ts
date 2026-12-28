@@ -46,6 +46,7 @@ const rows: Record<string, any[]> = {
   occurrence: ['Maths', 'French', 'Physics'].map((title, i) => ({ id: `o-${i}`, title, starts_at: day(9 + 2 * i), ends_at: day(10 + 2 * i), status: 'scheduled', time_zone: 'Europe/Paris', version: 1, _can: CAN })),
   availability: [{ id: 'w-1', party_id: 'p-1', weekday: 'mon', start_minute: 540, end_minute: 660, version: 1, _can: CAN }],
   option_value: ['First', 'Second', 'Third'].map((label, i) => ({ id: `v-${i}`, label, sort_order: (i + 1) * 10, status: 'active', version: 1, _can: CAN })),
+  report_score: [['Half of 6?', '2', '3', 2], ['Half of 8?', '4', '5', 1]].map(([comment, attitude, section_id, score], i) => ({ id: `q-${i}`, comment, attitude, section_id, score })),
 };
 export const NOW = '2026-11-04T10:00:00Z';
 
@@ -59,7 +60,7 @@ export function galleryAnswer(method: string, href: string): { status: number; b
   if (kind === 'views') return ok({ items: [{ id: 'view-1', name: 'My view', role: null, mine: true, definition: {}, degraded: [] }] });
   if (kind === 'history') return ok({ items: [{ id: 'h-1', at: day(9), action: 'occurrence.create', by_me: true, cause: null, from_state: null, to_state: 'scheduled', inputs: {} }] });
   if (kind === 'inbox') return ok({ items: [{ id: 'm-1', entity: 'occurrence', record_id: 'o-1', template: 'moved', params: {}, text: 'A session moved to 11:00.', sent_at: day(8), read_at: null, read: false }], unread: 1, total: 1 });
-  if (kind === 'onboarding') return ok({ journey: 'guardian', label: 'Joining', status: 'open', status_label: 'Open', steps: [{ id: 's-1', label: 'Contract signed', state: 'done', done_on: '2026-11-01' }, { id: 's-2', label: 'First session', state: 'open' }] });
+  if (kind === 'onboarding') return ok({ journey: 'guardian', label: 'Joining', status: 'open', status_label: 'Open', steps: [{ id: 's-1', label: 'Contract signed', state: 'completed', done_on: '2026-11-01' }, { id: 's-2', label: 'First session', state: 'available' }] });
   if (kind === 'settings') {
     const key = (k: string, label: string, type: string, value: unknown, o: string[] = []) => ({ key: k, type, label, value, source: 'tenant', default: value, min: null, max: null, options: o.map((v) => ({ value: v, label: v })), can_edit: true });
     return ok({ version: 1, items: [key('a.name', 'Shown name', 'text', 'Oakridge'), key('a.week', 'Week starts on', 'enum', 'mon', ['mon', 'sun']), key('a.rows', 'Rows on a page', 'int', 25)] });

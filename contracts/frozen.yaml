@@ -1554,3 +1554,13 @@ versions:
       surface.txt: "fnv64:a946d285b0a13d6f"
       http.json: "fnv64:b08423d69bbe4f6a"
       http-modules.json: "fnv64:867671e6184638cb"
+  - version: 311
+    files:
+      surface.txt: "fnv64:326dcf6dff7dddb7"
+      http.json: "fnv64:b08423d69bbe4f6a"
+      http-modules.json: "fnv64:867671e6184638cb"
+  - version: 312
+    files:
+      surface.txt: "fnv64:d6aa31b6aa004018"
+      http.json: "fnv64:b08423d69bbe4f6a"
+      http-modules.json: "fnv64:867671e6184638cb"

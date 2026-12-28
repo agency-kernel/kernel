@@ -189,3 +189,15 @@ access:
   attrs:
     tenant: { field: tenant_id, ref: Tenant }
     unit: { field: org_unit_id, ref: OrgUnit, closure: org_closure }
+# No record here belongs to a person the platform knows (ADR 048): the head of a school is
+# corrected by whoever edits the school.
+erase:
+  stays: [org_unit_id, category, code, registry_code, address_line1, address_line2, postal_code, department, city, region,
+          country, phone, email, website, head_name, head_title, head_email, head_phone, opening_hours, access_notes,
+          public_transport, accessible, parking, capacity, rooms_count, pupils_count, zone, priority_area, equipment,
+          agreement_signed_on, agreement_ends_on, notes, school_type, prospection_status, prospection_started_at,
+          partner_at, opening_delay_days, next_prospect_meeting,
+          target_volunteers, target_pupils, target_service_volunteers, backdating_days, renewal_next_year,
+          homework_scheme, boarding, involvement_level, relationship_quality, relationship_id, social_index,
+          priority_neighbourhood,
+          priority_network_id, sector_id, calendar_type]

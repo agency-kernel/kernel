@@ -45,7 +45,7 @@ connector row waits on it.
        and one success on the same version, or a successful test, brings it back to `on`. The admin sees the
        reason code.
      - In `testing`:
-       - a kind that sends to people (email, sms, push, calendar) sends only to the tenant's declared test
+       - a kind that sends to people (email, sms, push) sends only to the tenant's declared test
          recipients. A message to anyone else is not sent:
          - if the connection has been proven, the message is held in the outbox: it stays `pending` with the
            reason `connection.held`, looked at again every `connections.hold_recheck_seconds`, for at most
@@ -63,7 +63,8 @@ connector row waits on it.
            claim. A row the dispatcher prepared before that commit is checked again under the same lock right
            before it is sent or written held, and goes back to the queue if the connection changed.
            Nothing held is sent by a provider no test has proven, or after the admin stopped sending.
-       - a kind with no recipients (video, crm, training, content, ai) runs only the connection check of
+       - a kind with no recipients (calendar, video, crm, training, content, ai; a calendar is written for its own
+         person, who can connect it only once the state is `on`, ADR 049) runs only the connection check of
          `POST .../test`: no person's data leaves until the state is `on`.
        - an inbound message is checked and answered, but its handler does not run.
    - **Off and back:** the admin sets `off` and lifts it on the same `PUT` (`off: true` or `false`). `off` sends

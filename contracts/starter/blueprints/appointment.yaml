@@ -56,3 +56,9 @@ access:
     tenant: { field: tenant_id, ref: Tenant }
     status: { field: status, kind: string }
     starts: { field: starts_at, kind: epoch }
+# When a person is erased (ADR 048): the title may name them, the rest counts.
+erase:
+  of:
+    - by: [{ through: assignment_id, field: contact_id }]
+      clear: [title]
+  stays: [assignment_id, starts_at, ends_at]

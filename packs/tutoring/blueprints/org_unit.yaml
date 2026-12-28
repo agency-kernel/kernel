@@ -67,3 +67,6 @@ access:
     parent: { field: parent_id, ref: OrgUnit, closure: org_closure }
   # What a label read as the kernel shows (G-PCB-17): the unit's name, which is its display.
   summary: [name]
+# No record here belongs to a person the platform knows (ADR 048).
+erase:
+  stays: [parent_id, kind, name]

@@ -450,7 +450,9 @@
     "paddingX":   { "$type": "dimension", "$value": "{space.2}" },
     "paddingY":   { "$type": "dimension", "$value": "{space.0}" },
     "border":     { "$type": "color", "$value": "{color.surface.border}" },
+    "hover":      { "$type": "color", "$value": "{field.border}" },
     "background": { "$type": "color", "$value": "{color.surface.base}" },
+    "label": { "weight": { "$type": "fontWeight", "$value": "{font.weight.regular}" } },
     "invalid": {
       "$description": "A field whose value is refused (aria-invalid): its border and its label (G-THEME-30).",
       "border": { "$type": "color", "$value": "{color.status.danger}" },
@@ -460,7 +462,54 @@
   "pill": {
     "radius":     { "$type": "dimension", "$value": "{radius.pill}" },
     "border":     { "$type": "color", "$value": "{color.surface.border}" },
-    "background": { "$type": "color", "$value": "{color.surface.base}" }
+    "background": { "$type": "color", "$value": "{color.surface.base}" },
+    "weight":     { "$type": "fontWeight", "$value": "{font.weight.regular}" },
+    "success": { "$type": "color", "$value": "{pill.background}" },
+    "warning": { "$type": "color", "$value": "{pill.background}" },
+    "danger":  { "$type": "color", "$value": "{pill.background}" },
+    "info":    { "$type": "color", "$value": "{pill.background}" }
+  },
+  "state": {
+    "$description": "What a control draws over itself (ds-components) under the pointer and while it is pressed: nothing by default.",
+    "hover":   { "$type": "color", "$value": "{color.surface.clear}" },
+    "pressed": { "$type": "color", "$value": "{color.surface.clear}" },
+    "busy":    { "$description": "The ring on a button whose action is running; 0 draws none.", "$type": "dimension", "$value": "{space.0}" }
+  },
+  "choice": {
+    "$description": "One of a few, side by side (ds-components): a segmented field, a mode switch. The track, and the option chosen.",
+    "background": { "$type": "color", "$value": "{color.surface.base}" },
+    "border":     { "$type": "color", "$value": "{color.surface.border}" },
+    "padding":    { "$type": "dimension", "$value": "{space.0}" },
+    "radius":     { "$type": "dimension", "$value": "{radius.card}" },
+    "text":       { "$type": "color", "$value": "{color.text.default}", "$extensions": { "org.s4.contrast": ["choice.background"] } },
+    "item":       { "radius": { "$type": "dimension", "$value": "{radius.none}" } },
+    "mode":       { "background": { "$description": "The track of a mode switch.", "$type": "color", "$value": "{color.surface.clear}" } },
+    "current": {
+      "background": { "$type": "color", "$value": "{color.brand.primary}" },
+      "text":       { "$type": "color", "$value": "{color.brand.onPrimary}", "$extensions": { "org.s4.contrast": ["choice.current.background"] } },
+      "shadow":     { "$type": "shadow", "$value": "{shadow.none}" }
+    },
+    "picked": {
+      "$description": "One that stands alone and is chosen: a radio, a pressed button, the page shown, a search's current hit.",
+      "background": { "$type": "color", "$value": "{color.brand.primary}" },
+      "text":       { "$type": "color", "$value": "{color.brand.onPrimary}", "$extensions": { "org.s4.contrast": ["choice.picked.background"] } }
+    }
+  },
+  "dialog": {
+    "$description": "A question over the page (ds-components): a confirmation, a popup, the search.",
+    "border":  { "$type": "color", "$value": "{color.surface.border}" },
+    "radius":  { "$type": "dimension", "$value": "{radius.card}" },
+    "padding": { "$type": "dimension", "$value": "{space.4}" }
+  },
+  "drawer": {
+    "$description": "A panel at the side of the page; its corners are the ones towards the page (ds-components).",
+    "border": { "$type": "color", "$value": "{color.surface.border}" },
+    "radius": { "$type": "dimension", "$value": "{radius.none}" }
+  },
+  "menu": {
+    "$description": "A list that opens under a control: a menu, a picker's choices (ds-components). Its corners stay each control's own until a look sets them.",
+    "border":  { "$type": "color", "$value": "{color.surface.border}" },
+    "current": { "$type": "color", "$value": "{color.brand.soft}" }
   },
   "progress": {
     "fill":  { "$type": "color", "$value": "{color.brand.primary}" },

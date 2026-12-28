@@ -1,0 +1,19 @@
+# The sessions people can take into a calendar of their own (ADR 049). They get their own sessions only, of the kinds
+# offered to a role of theirs, once the agency lets that role connect a calendar.
+format: calendar/1
+entity: occurrence
+starts: starts_at
+ends: ends_at
+# Both leave only where the agency chose so (`calendar_sync.shows`): a title can name a pupil.
+title: title
+place: [classroom_id, site_id]
+off: [cancelled, archived]
+who:
+  by: [provider_id, substitute_id, beneficiary_id]
+  joined: { entity: participation, of: occurrence_id, person: party_id, states: [active] }
+kind: kind
+kinds:
+  tutorial: [learner, tutor]
+  joint: [learner, tutor]
+  meeting: [learner, parent, tutor, referent, remote_coordinator, coordinator, manager]
+  field_event: [learner, tutor, referent, remote_coordinator, coordinator, manager]

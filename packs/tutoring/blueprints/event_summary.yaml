@@ -83,3 +83,8 @@ access:
     site: { field: site_id, ref: OrgUnit, closure: org_closure }
     provider: { field: provider_id, ref: User }
     status: { field: status, kind: string }
+# When a person is erased (ADR 048): what goes, and what stays with an id that names nobody.
+erase:
+  of:
+    - by: [provider_id, filled_by]
+  stays: [occurrence_id, site_id, provider_id, text, filled_by, filled_at, created_at]

@@ -539,7 +539,11 @@ mod tests {
                 .find(|(n, _)| n.ends_with(file))
                 .unwrap();
             assert!(f.1.contains(from), "{from}");
-            f.1 = Box::leak(f.1.replacen(from, to, 1).into_boxed_str());
+            let mut text = f.1.replacen(from, to, 1);
+            if f.0.contains("/blueprints/") {
+                text = manifest::erase::decided(&text);
+            }
+            f.1 = Box::leak(text.into_boxed_str());
         }
         let m = Manifest::from_sources(&src).unwrap();
         (Catalog::from_manifest(&m), m)

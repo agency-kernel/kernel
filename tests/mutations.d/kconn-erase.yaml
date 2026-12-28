@@ -1,0 +1,92 @@
+# Mutation checks of area `kconn-erase` (format and rules: tests/mutations.d/README.md): what an erased person leaves is
+# decided for every field (ADR 048, `crates/manifest/src/erase.rs`).
+format: mutations/1
+mutations:
+
+  - id: erase-loader-asks
+    rule: ADR 048
+    file: crates/manifest/src/validate.rs
+    search: "    crate::erase::check(m, b).map_err(|e| err(f, format!(\"erase: {e}\")))?;\n"
+    replace: "    let _ = crate::erase::check(m, b);\n"
+    run: cargo test -p manifest --lib an_erase_that_leaves_a_field_undecided_is_refused_at_load
+    fails_with: "ERASE: A FIELD NOBODY DECIDED ABOUT LOADED"
+
+  - id: erase-undecided
+    rule: ADR 048
+    file: crates/manifest/src/erase.rs
+    search: "    match open.is_empty() {"
+    replace: "    match open.len() < b.fields.len() {"
+    run: cargo test -p manifest --lib an_erase_that_leaves_a_field_undecided_is_refused_at_load
+    fails_with: "ERASE REFUSAL undecided: accepted"
+
+  - id: erase-unique-empty
+    rule: ADR 048
+    file: crates/manifest/src/erase.rs
+    search: "(!has_empty(field) || unique.contains(f.as_str()))"
+    replace: "!has_empty(field)"
+    run: cargo test -p manifest --lib an_erase_that_leaves_a_field_undecided_is_refused_at_load
+    fails_with: "ERASE REFUSAL two empty texts in a unique index: accepted"
+
+  - id: erase-required-choice
+    rule: ADR 048
+    file: crates/manifest/src/erase.rs
+    search: "f.rules.options.is_empty() && f.rules.value_labels.is_empty()"
+    replace: "f.rules.value_labels.is_empty()"
+    run: cargo test -p manifest --lib an_erase_that_leaves_a_field_undecided_is_refused_at_load
+    fails_with: "ERASE REFUSAL a required choice: accepted"
+
+  - id: erase-holder-kept
+    rule: ADR 048
+    file: crates/manifest/src/erase.rs
+    search: "EraseBy::Field(f) => vec![f],"
+    replace: "EraseBy::Field(_) => vec![],"
+    run: cargo test -p manifest --lib an_erase_that_leaves_a_field_undecided_is_refused_at_load
+    fails_with: "ERASE REFUSAL the holder goes: accepted"
+
+  - id: erase-state-kept
+    rule: ADR 048
+    file: crates/manifest/src/erase.rs
+    search: "                .filter(|_| !silent(f))\n"
+    replace: "                .filter(|_| f != ID)\n"
+    run: cargo test -p manifest --lib an_erase_that_leaves_a_field_undecided_is_refused_at_load
+    fails_with: "ERASE REFUSAL the state goes"
+
+  - id: erase-login-kept
+    rule: ADR 048
+    file: crates/manifest/src/erase.rs
+    search: "EraseBy::Account(a) => vec![&a.issuer, &a.subject],"
+    replace: "EraseBy::Account(a) => vec![&a.subject],"
+    run: cargo test -p manifest --lib an_erase_that_leaves_a_field_undecided_is_refused_at_load
+    fails_with: "ERASE REFUSAL a login's issuer goes: accepted"
+
+  - id: erase-way-there-kept
+    rule: ADR 048
+    file: crates/manifest/src/erase.rs
+    search: "EraseBy::Through(t) => vec![&t.through],"
+    replace: "EraseBy::Through(_) => vec![],"
+    run: cargo test -p manifest --lib an_erase_that_leaves_a_field_undecided_is_refused_at_load
+    fails_with: "ERASE REFUSAL what leads to the holder goes: accepted"
+
+  - id: erase-unique-sorted
+    rule: ADR 048
+    file: crates/manifest/src/erase.rs
+    search: "c.strip_suffix(\" DESC\").unwrap_or(c)"
+    replace: "c.as_str()"
+    run: cargo test -p manifest --lib an_erase_that_leaves_a_field_undecided_is_refused_at_load
+    fails_with: "ERASE REFUSAL two empty texts in a unique index, newest first: accepted"
+
+  - id: erase-person-named
+    rule: ADR 048
+    file: crates/manifest/src/erase.rs
+    search: "to.is_some_and(is_person) && !named(&f.name)"
+    replace: "to.is_some_and(is_person) && !named(&f.name) && named(&f.name)"
+    run: cargo test -p manifest --lib an_erase_that_leaves_a_field_undecided_is_refused_at_load
+    fails_with: "ERASE REFUSAL a person nobody names"
+
+  - id: erase-holder-is-a-person
+    rule: ADR 048
+    file: crates/manifest/src/erase.rs
+    search: "to.is_none_or(|e| entity(m, e).is_some_and(is_person))"
+    replace: "to.is_none_or(|e| entity(m, e).is_some())"
+    run: cargo test -p manifest --lib an_erase_that_leaves_a_field_undecided_is_refused_at_load
+    fails_with: "ERASE REFUSAL a pair holds: accepted"

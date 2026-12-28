@@ -813,6 +813,7 @@ impl<T: Settings> Settings for std::sync::Arc<T> {
 }
 
 pub mod assistant;
+pub mod calendar;
 pub mod connections;
 pub mod content;
 pub mod crm;

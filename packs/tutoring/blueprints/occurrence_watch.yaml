@@ -21,3 +21,8 @@ access:
   entity_type: OccurrenceWatch
   attrs:
     tenant: { field: tenant_id, ref: Tenant }
+# When a person is erased (ADR 048): what goes, and what stays with an id that names nobody.
+erase:
+  of:
+    - by: [watcher_id]
+  stays: [occurrence_id, watcher_id, watched_at, shown]

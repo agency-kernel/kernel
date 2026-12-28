@@ -18,6 +18,8 @@ its numbers to the new names by hand, with the same total.
 | `color.*` | Colours by role: `surface`, `text`, `brand`, `status`, `category`, `link`, `focus` | every block |
 | `font.*`, `space.*`, `radius.*`, `shadow.*`, `border.*`, `control.*` | Text sizes and weights, spacing, corners, shadows, control heights | every block |
 | `motion.*` | How long a change takes. Not read when the device asks for less motion | the web's buttons, links, rows and filter sheet |
+| `state.*` | What any control draws over itself under the pointer (`hover`), while pressed (`pressed`), and the ring while its action runs (`busy`) | buttons, tabs, menu entries and choices on web |
+| `choice.*`, `dialog.*`, `drawer.*`, `menu.*` | One of a few side by side; a question over the page; a side panel; a list under a control | those parts |
 | `sheet`, `sidebar`, `nav`, `tab`, `table`, `button`, `iconButton`, `tile`, `card`, `panel`, `field`, `pill`, `progress`, `heading`, `section` | One part of a block; each follows a role above unless a look sets it | that block |
 
 Web reads them as CSS variables (`--color-text-muted`); the console has the same variables on its page, and its own styles

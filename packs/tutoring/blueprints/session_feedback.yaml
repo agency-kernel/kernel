@@ -171,3 +171,10 @@ access:
   # the product shows a tutor (on remote tutoring, the only mode with pupil feedback). Read as null without
   # `view_internal`, and a filter or sort on them sees nulls (ADR 004 field masks).
   internal: [rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation, feeling_id, impact_id, most_useful_ids, most_useful_other, feeling_label, impact_label, most_useful_labels]
+# When a person is erased (ADR 048): what goes, and what stays with an id that names nobody.
+erase:
+  of:
+    - by: [beneficiary_id, provider_id]
+      clear: [appreciation, most_useful_other, message_to_provider]
+  stays: [occurrence_id, site_id, provider_id, beneficiary_id, form, rating_overall, rating_manner, rating_clarity,
+          rating_exercises, feeling_id, impact_id, most_useful_ids, created_at, completed_at]

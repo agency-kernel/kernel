@@ -65,3 +65,8 @@ access:
   attrs:
     tenant: { field: tenant_id, ref: Tenant }
     site: { field: site_id, ref: OrgUnit, closure: org_closure }
+# About a school's day, and nobody's own. Whoever completed it leaves an id.
+erase:
+  of:
+    - by: [completed_by]
+  stays: [site_id, day, remarks, completed_by, completed_at, opened_at]

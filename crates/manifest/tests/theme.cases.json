@@ -91,7 +91,10 @@
     ["color.category.7","pill.background"],
     ["color.category.8","color.surface.base"],
     ["color.category.8","color.surface.raised"],
-    ["color.category.8","pill.background"]
+    ["color.category.8","pill.background"],
+    ["choice.current.text","choice.current.background"],
+    ["choice.picked.text","choice.picked.background"],
+    ["choice.text","choice.background"]
   ],
   "cases": [
     {"name":"no pack, nothing set","pack":{},"own":{},"low":[]},

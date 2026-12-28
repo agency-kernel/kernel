@@ -87,3 +87,10 @@ access:
     site: { field: site_id, ref: OrgUnit, closure: org_closure }
     person: { field: person_id, ref: User }
     status: { field: status, kind: string }
+# When a person is erased (ADR 048): what goes, and what stays with an id that names nobody.
+erase:
+  of:
+    - by: [person_id]
+      clear: [remarks]
+  stays: [assessment_type, person_id, site_id, moment, school_year, autonomy, motivation, organisation, understanding,
+          participation, behaviour, confidence, ended_at]

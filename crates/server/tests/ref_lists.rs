@@ -54,6 +54,7 @@ fn with_peers() -> &'static manifest::Manifest {
         "    - { name: peer_labels, of: peer_ids, label: field.individual.subject_labels }\n    - { name: level_labels,",
         1,
     );
+    f.1 = manifest::erase::decided(&f.1);
     let m = manifest::Manifest::from_sources(&manifest::Sources {
         files: files
             .iter()
