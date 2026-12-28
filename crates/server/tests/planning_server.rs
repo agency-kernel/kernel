@@ -6432,7 +6432,7 @@ async fn a_session_and_a_series_carry_their_teaching_context() {
                 mod_occurrences::series::NewSeries {
                     site_id: w.site_a,
                     provider_id: t,
-                    beneficiary_id: c,
+                    beneficiary_id: Some(c),
                     period_id: period,
                     title: "Maths".into(),
                     starts_at: "2027-01-04T16:00:00Z".parse().unwrap(),
@@ -7456,6 +7456,172 @@ async fn board_for_everyone_not_kept_and_bounded() {
         st,
         StatusCode::NOT_FOUND,
         "A BOARD SWITCHED OFF IS READ: {j}"
+    );
+    w.done().await;
+}
+
+/// k-collective-plan: a collective meeting and a field event are planned with several organisers and no pupil, any
+/// other session names its pupil. Its people read it as before, nobody else does, and the pack's messages to the pupil
+/// have nobody to go to: no job fails, planned, reminded, under way, over or cancelled.
+#[tokio::test]
+async fn a_meeting_and_an_event_are_planned_with_no_pupil() {
+    let Some(w) = world().await else { return };
+    let (lead, child) = w.people(w.site_a).await;
+    let (org1, org2) = (w.people(w.site_a).await.0, w.people(w.site_a).await.0);
+    let theme = Uuid::now_v7();
+    w.db.exec(&format!(
+        "INSERT INTO ref_items (tenant_id, id, kind, code, label, status) VALUES ('{}', '{theme}', 'theme', 'news', 'News', 'active')",
+        w.tenant.0
+    ))
+    .await;
+    let body = |day: u8, by: Uuid, more: J| {
+        let (from, to) = (
+            format!("2027-02-{day:02}T16:00:00Z"),
+            format!("2027-02-{day:02}T17:00:00Z"),
+        );
+        let mut b = W::occ_body(w.site_a, (by, child), None, &from, &to);
+        b.as_object_mut().unwrap().remove("beneficiary_id");
+        for (k, v) in more.as_object().unwrap() {
+            b[k] = v.clone();
+        }
+        b
+    };
+    let tok = |a: Uuid| w.s.auth.issue(w.tenant, ActorId(a), 3600).unwrap();
+    let post = async |t: &str, path: &str, b: J| w.req("POST", path, t, Some(b)).await;
+    let collective = json!({ "kind": "meeting", "meeting_type": "collective", "audience": "tutors", "theme_id": theme,
+        "organisers": [org1, org2] });
+    // The preview says there is no pupil to check, and keeps nothing.
+    let (st, j) = post(
+        &w.admin,
+        "/v1/occurrences?dry_run=true",
+        body(1, lead, collective.clone()),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(j["checks"]["beneficiary_id"], J::Null, "{j}");
+    // Whoever may not plan is refused, naming themselves as its organiser or not.
+    for who in [org1, child] {
+        let mut own = collective.clone();
+        own["organisers"] = json!([who]);
+        let (st, j) = post(&tok(who), "/v1/occurrences", body(1, lead, own)).await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "someone who may not plan: {j}");
+    }
+    let meeting = w.occ_ok(body(1, lead, collective.clone())).await;
+    // Another one at that time, by other people: nobody is not a person who is busy.
+    let (lead2, _) = w.people(w.site_a).await;
+    let event = w
+        .occ_ok(body(
+            1,
+            lead2,
+            json!({ "kind": "field_event", "organisers": [lead2] }),
+        ))
+        .await;
+    for (o, people) in [(&meeting, 3), (&event, 1)] {
+        assert_eq!(o["beneficiary_id"], J::Null, "{o}");
+        let path = format!("/v1/records/occurrence/{}", uuid(&o["id"]));
+        let row = w.ok("GET", &path, None).await;
+        assert_eq!(row["expected_count"], json!(people), "{row}");
+        assert_eq!(row["beneficiary_label"], J::Null, "{row}");
+    }
+    // Any other session is for someone.
+    for kind in ["tutorial", "joint"] {
+        let (st, j) = post(
+            &w.admin,
+            "/v1/occurrences",
+            body(2, lead, json!({ "kind": kind })),
+        )
+        .await;
+        assert_eq!(
+            (st, j["code"].as_str().unwrap_or_default()),
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "occurrence.beneficiary_required"
+            ),
+            "a session for nobody: {kind}"
+        );
+    }
+    // An organiser reads the meeting; a pupil who is not on it does not, in the list or alone.
+    let one = format!("/v1/records/occurrence/{}", uuid(&meeting["id"]));
+    for (who, sees) in [(org1, true), (child, false)] {
+        let (st, _) = w.req("GET", &one, &tok(who), None).await;
+        assert_eq!(st == StatusCode::OK, sees, "who reads a meeting");
+        let (st, j) = w
+            .req("GET", "/v1/records/occurrence", &tok(who), None)
+            .await;
+        assert_eq!((st, &j["total"]), (StatusCode::OK, &json!(i32::from(sees))));
+    }
+    // A pupil who joins it reads it, and gives no feedback on it: feedback is the pupil's a session was for.
+    let on = json!({ "party_id": child, "role": "beneficiary" });
+    let path = format!("/v1/occurrences/{}/participants", uuid(&meeting["id"]));
+    w.ok("POST", &path, Some(on)).await;
+    assert_eq!(
+        w.req("GET", &one, &tok(child), None).await.0,
+        StatusCode::OK
+    );
+    let (st, j) = post(
+        &tok(child),
+        "/v1/records/session_feedback",
+        json!({ "occurrence_id": meeting["id"] }),
+    )
+    .await;
+    assert_eq!(
+        (st, &j["code"], &j["params"]["field"]),
+        (
+            StatusCode::CONFLICT,
+            &json!("record.constraint"),
+            &json!("beneficiary_id")
+        ),
+        "feedback on a meeting: {j}"
+    );
+    // Staff find it by who it is for and by its theme.
+    for by in ["audience=tutors".to_string(), format!("theme_id={theme}")] {
+        let j = w
+            .ok("GET", &format!("/v1/records/occurrence?f.{by}"), None)
+            .await;
+        assert_eq!(ids(&j["items"]), [uuid(&meeting["id"])], "{by}");
+    }
+    let mut here = collective.clone();
+    here["delivery_mode"] = json!("in_person");
+    let held = w.occ_ok(body(4, lead2, here)).await;
+    let off = w.occ_ok(body(3, lead, collective)).await;
+    let cancel = format!("/v1/commands/occurrences/{}/cancel", uuid(&off["id"]));
+    let why = json!({ "inputs": { "reason": "site_closed" } });
+    w.ok("POST", &cancel, Some(why)).await;
+    for at in [
+        "2027-01-31T17:30:00Z",
+        "2027-02-01T16:20:00Z",
+        "2027-02-01T18:00:00Z",
+    ] {
+        w.ok("POST", "/test/clock", Some(json!({ "set": at })))
+            .await;
+        let j = w.ok("POST", "/test/timers/run", None).await;
+        assert_eq!(
+            (&j["jobs"]["dead"], &j["jobs"]["retried"]),
+            (&json!(0), &json!(0)),
+            "a message to nobody fails at {at}: {j}"
+        );
+    }
+    // Held in person, with an organiser there: it settles, and has no report, which is about a pupil.
+    let held = uuid(&held["id"]);
+    let run = async |at: &str| {
+        w.ok("POST", "/test/clock", Some(json!({ "set": at })))
+            .await;
+        w.ok("POST", "/test/timers/run", None).await
+    };
+    run("2027-02-04T16:30:00Z").await;
+    let path = format!("/v1/records/participation?f.occurrence_id={held}&f.party_id={org1}");
+    let row = w.ok("GET", &path, None).await["items"][0].clone();
+    let path = format!("/v1/records/participation/{}", uuid(&row["id"]));
+    let there = json!({ "attendance": "present", "version": row["version"] });
+    w.ok("PATCH", &path, Some(there)).await;
+    let j = run("2027-02-04T23:30:00Z").await;
+    let row = w
+        .ok("GET", &format!("/v1/records/occurrence/{held}"), None)
+        .await;
+    assert_eq!(
+        (&row["status"], &row["has_report"], &j["jobs"]["retried"]),
+        (&json!("done"), &J::Null, &json!(0)),
+        "a meeting that was held settles: {j}"
     );
     w.done().await;
 }

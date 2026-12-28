@@ -68,7 +68,7 @@ async fn module_through_kernel() {
     let new = NewOccurrence {
         site_id: a.org.sites[1][2],
         provider_id: tutor,
-        beneficiary_id: a.children[5],
+        beneficiary_id: Some(a.children[5]),
         substitute_id: None,
         classroom_id: None,
         title: "Physics".into(),

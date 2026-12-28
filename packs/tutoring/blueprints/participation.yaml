@@ -47,6 +47,8 @@ fields:
   # Of a removed row: the person, or whoever acts for them, gave the place back themselves. Only then may they book it
   # again; a removal by staff or by the session's provider stands.
   - { name: given_back, type: bool, default: false, label: field.participation.given_back }
+  # Whose place it is on that meeting: a family shares one (k-collective-booking).
+  - { name: place_of, type: uuid, nullable: true, label: field.participation.place_of }
 indexes:
   - { name: part_occurrence_party, columns: [tenant_id, occurrence_id, party_id], unique: true }
   # The sessions a person is on: asked on every read of sessions (`access` of occurrence, `participants`) and by the
@@ -87,7 +89,7 @@ commands:
     to: active
     by: [user, flow]
     module_only: true
-    fields: [role, booked_by]
+    fields: [role, booked_by, place_of]
     set:
       removed_at: "null"
       given_back: "false"
@@ -179,6 +181,6 @@ erase:
   of:
     - by: [party_id]
       clear: [attendance_note]
-    - by: [provider_id, booked_by]
+    - by: [provider_id, booked_by, place_of]
   stays: [occurrence_id, site_id, party_id, role, joined_at, left_at, attendance, absence_reason, absence_reason_id,
-          provider_id, removed_at, booked_by, given_back]
+          provider_id, removed_at, booked_by, given_back, place_of]

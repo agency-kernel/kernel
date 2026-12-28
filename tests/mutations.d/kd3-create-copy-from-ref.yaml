@@ -28,7 +28,7 @@ mutations:
   - id: create-copy-same-type
     rule: kd3-16
     file: crates/manifest/src/validate.rs
-    search: "(Some(s), Some(t)) if s.ty == t.ty && (t.nullable || !s.nullable) => {}"
+    search: "(Some(s), Some(t)) if s.ty == t.ty => {}"
     replace: "(Some(_), Some(_)) => {}"
     run: cargo test -p manifest --all-features a_create_copy_is_checked
     fails_with: "a copy of another type loads"

@@ -219,13 +219,18 @@ pub fn opened_by<'m>(
     let (Some(by), None) = (refs.next(), refs.next()) else {
         return None;
     };
-    // What the create copies from that record, by the relation its reference makes. The load already refuses
-    // to copy one that may be empty into a field that may not.
+    // What the create copies from that record, by the relation its reference makes: a field it always has, or one a
+    // record rule there asks for (a session names its pupil, unless it is of a kind that has none).
+    let given = |src: &str| {
+        let named = format!("record.{src} != null");
+        b.field(src).is_some_and(|x| !x.nullable)
+            || b.rules.iter().any(|r| r.require.contains(&named))
+    };
     let (from, _) = o.relations.iter().find(|(_, r)| r.on == by.name)?;
     let copied = |field: &str| {
         let copy = o.create.as_ref().and_then(|c| c.copy.get(field));
         copy.and_then(|c| c.split_once('.'))
-            .is_some_and(|(r, _)| r == from)
+            .is_some_and(|(r, src)| r == from && given(src))
     };
     let state = o.lifecycle.as_ref().map(|lc| lc.field.as_str());
     let filled = o.fields.iter().all(|x| {

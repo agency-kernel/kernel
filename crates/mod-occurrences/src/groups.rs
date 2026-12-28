@@ -38,7 +38,7 @@ mod tests {
             id: RecordId(id),
             site_id: Uuid::nil(),
             provider_id: Uuid::nil(),
-            beneficiary_id: Uuid::nil(),
+            beneficiary_id: Some(Uuid::nil()),
             substitute_id: None,
             status: "planned".into(),
             title: "t".into(),

@@ -510,6 +510,56 @@ async fn a_tutor_in_a_pupils_place_is_no_pupil() {
     w.done().await;
 }
 
+/// A tutor's meetings with no pupil count for nobody, held or planned as a part of the group session.
+#[tokio::test]
+async fn a_meeting_with_no_pupil_is_with_nobody() {
+    let Some(w) = world().await else { return };
+    let (a, b) = (w.tutor().await, w.tutor().await);
+    let p = w.pupils(3).await;
+    let g = w.group(&[(a, p[0]), (b, p[1])]).await;
+    w.add(g.id, p[2]).await;
+    w.past(b, p[2], 3, "done").await;
+    w.set("assignment.rules", json!(["frequent_pair"])).await;
+    let meeting = |more: J| {
+        let mut m = json!({ "provider_id": a, "kind": "meeting", "meeting_type": "collective", "organisers": [a] });
+        for (k, v) in more.as_object().unwrap() {
+            m[k] = v.clone();
+        }
+        m
+    };
+    let path = format!("/v1/occurrences/{}/assignment", g.id);
+    let c = w.tutor().await;
+    let of = json!({ "provider_id": c, "organisers": [c], "parent_id": g.id });
+    w.session(meeting(of)).await;
+    let (st, j) = w.send("GET", &path, &w.staff, None).await;
+    assert_eq!(st, 200, "ASSIGN A PART WITH NO PUPIL: {j}");
+    assert_eq!(
+        part(&j, c)["pupils"],
+        json!([]),
+        "ASSIGN A PART WITH NO PUPIL: {j}"
+    );
+    let day = json!({ "starts_at": "2027-01-04T10:00:00Z", "ends_at": "2027-01-04T11:00:00Z" });
+    let held = w.session(meeting(day)).await;
+    w.db.exec(&format!(
+        "UPDATE occurrences SET status = 'done' WHERE id = '{held}'"
+    ))
+    .await;
+    let (st, j) = w.send("GET", &path, &w.staff, None).await;
+    assert_eq!(st, 200, "ASSIGN AFTER A MEETING: {j}");
+    assert_eq!(
+        given(&j, b),
+        [(p[2], "frequent_pair".to_string())],
+        "ASSIGN AFTER A MEETING: {j}"
+    );
+    // The split is saved beside it.
+    let of_b = g.parts.iter().find(|x| x.1 == b).unwrap().0;
+    let split = json!([{ "occurrence_id": of_b, "pupils": [p[2]] }]);
+    let (st, j) = w.save(&w.staff, &g, "", &j["version"], split).await;
+    assert_eq!(st, 200, "ASSIGN SAVE BESIDE A MEETING: {j}");
+    assert_eq!(now(&j, b), sorted(vec![p[1], p[2]]), "{j}");
+    w.done().await;
+}
+
 /// A group with more people than one read takes gets no proposal from half its roster.
 #[tokio::test]
 async fn a_group_too_large_to_read_is_not_split() {

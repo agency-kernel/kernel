@@ -277,10 +277,10 @@ async fn slots_are_offered_to_their_audience_without_names() {
     let tutorial = w
         .meeting(
             &w.a,
-            "collective",
+            "information",
             "tutors",
             at,
-            json!({ "organisers": [w.people(&w.a).await.0] }),
+            json!({ "kind": "tutorial", "meeting_type": null, "audience": null }),
         )
         .await;
     let past = w
@@ -516,7 +516,7 @@ async fn the_last_place_is_booked_once() {
         "booking again changes nothing: {j}"
     );
     assert_eq!(w.open(loser, None).await, [], "a full meeting is offered");
-    // One of a kind at a time.
+    // One of a kind at a time: the other is on their list, and not counted as one to book.
     let next = w
         .meeting(
             &w.a,
@@ -526,6 +526,16 @@ async fn the_last_place_is_booked_once() {
             json!({}),
         )
         .await;
+    let (_, j) = w.call(winner, None, "GET", "open", None).await;
+    let of = |m: Uuid| {
+        let mut all = j["items"].as_array().unwrap().iter();
+        all.find(|s| s["id"] == json!(m)).unwrap()["to_book"].clone()
+    };
+    assert_eq!(
+        (of(last), of(next), &j["to_book"]),
+        (json!(false), json!(false), &json!(0)),
+        "a second meeting of a type is counted as one to book: {j}"
+    );
     assert_eq!(
         code(&w.book(winner, next).await),
         (409, "booking.already_booked"),
@@ -959,14 +969,14 @@ async fn taking_one_attendance_back_keeps_the_other_days() {
         );
     }
     // Neither a cancelled meeting nor one people do not book dates anything, now or as what is left.
-    for m in [off, class] {
+    for (m, why) in [
+        (off, "a meeting that does not count gives its day"),
+        (class, "a collective meeting gives its day"),
+    ] {
         row(m, who, "attendance = 'present'").await;
+        assert_eq!(mark(added, who, true).await, day("2027-01-09"));
+        assert_eq!(mark(added, who, false).await, day("2027-01-07"), "{why}");
     }
-    assert_eq!(
-        mark(added, who, false).await,
-        day("2027-01-07"),
-        "a meeting that does not count gives its day"
-    );
     assert_eq!(
         mark(off, who, true).await,
         (409, J::Null, json!("occurrence.not_open")),
@@ -1212,5 +1222,441 @@ async fn a_parent_sees_only_the_place_they_booked() {
         (404, vec![]),
         "a place given back still shows the meeting"
     );
+    w.done().await;
+}
+
+/// A collective meeting: one place for each tutor and each family, several meetings for each booker, and what is left
+/// to book counted.
+#[tokio::test]
+async fn a_family_has_one_place_on_a_collective_meeting() {
+    let Some(w) = world().await else { return };
+    let plan = async |a: &Agency, audience: &str, start: &str, places: i64| {
+        let more = json!({ "beneficiary_id": null, "max_participants": places,
+            "organisers": [w.people(a).await.0] });
+        w.meeting(a, "collective", audience, start, more).await
+    };
+    let taken = async |m: Uuid| {
+        w.db.scalar(&format!(
+            "SELECT count(DISTINCT place_of) FROM participations WHERE occurrence_id = '{m}' AND place_of IS NOT NULL"
+        ))
+        .await
+    };
+    let (mother, father) = (
+        w.member(&w.a, "parent").await,
+        w.member(&w.a, "parent").await,
+    );
+    let (child, _) = w.member(&w.a, "learner").await;
+    let of = json!([child]);
+    w.db.exec(&format!(
+        "UPDATE memberships SET children = '{of}' WHERE tenant_id = '{}' AND actor_id IN ('{}', '{}')",
+        w.a.tenant.0, mother.0, father.0
+    ))
+    .await;
+    let (_, stranger) = w.member(&w.a, "parent").await;
+    let first = plan(&w.a, "guardians", "2027-01-08T16:00:00Z", 1).await;
+    let second = plan(&w.a, "guardians", "2027-01-09T16:00:00Z", 1).await;
+    let left = async |tok: &str| {
+        let (st, j) = w.call(tok, None, "GET", "open", None).await;
+        assert_eq!(st, 200, "{j}");
+        let items = j["items"].as_array().unwrap();
+        let ids: Vec<Uuid> = items
+            .iter()
+            .filter(|s| s["to_book"] == json!(true))
+            .map(|s| id(&s["id"]))
+            .collect();
+        assert_eq!(j["to_book"], json!(ids.len()), "{j}");
+        ids
+    };
+    assert_eq!(left(&mother.1).await, [first, second]);
+    // Both parents press at once on the only place: one place, and both are on the meeting.
+    let (a, b) = tokio::join!(w.book(&mother.1, first), w.book(&father.1, first));
+    assert_eq!(
+        (a.0, b.0),
+        (200, 200),
+        "one family, two answers: {a:?} {b:?}"
+    );
+    assert_eq!(
+        (taken(first).await, w.places(first).await),
+        (1, 3),
+        "a family takes two places"
+    );
+    let r = w.book(&stranger, first).await;
+    assert_eq!(code(&r), (409, "booking.full"), "{}", r.1);
+    // The other parent has nothing left to book there, and may still join it.
+    let r = w.book(&mother.1, second).await;
+    assert_eq!(r.0, 200, "a second collective meeting: {}", r.1);
+    assert_eq!(
+        left(&father.1).await,
+        [] as [Uuid; 0],
+        "a family is asked for two places"
+    );
+    assert_eq!(
+        w.open(&father.1, None).await,
+        [(first, 0, true), (second, 0, false)]
+    );
+    let r = w
+        .call(&father.1, Some(child), "POST", &second.to_string(), None)
+        .await;
+    assert_eq!((r.0, taken(second).await), (200, 1), "{}", r.1);
+    let (_, j) = w.call(&father.1, None, "GET", "open", None).await;
+    for who in [mother.0, father.0, child] {
+        assert!(
+            !j.to_string().contains(&who.to_string()),
+            "a slot names someone: {j}"
+        );
+    }
+
+    // Whoever stopped acting for the child is of the family no more: their own place is not the family's.
+    w.db.bootstrap_member(w.a.tenant, ActorId(mother.0), w.a.site, "tutor", &[])
+        .await;
+    w.db.exec(&format!(
+        "UPDATE memberships SET ends_at = '2027-01-01T00:00:00Z' WHERE actor_id = '{}' AND role = 'parent'",
+        mother.0
+    ))
+    .await;
+    let more = json!({ "beneficiary_id": null, "audience": null, "max_participants": 3,
+        "organisers": [w.people(&w.a).await.0] });
+    let all = w
+        .meeting(&w.a, "collective", "tutors", "2027-01-11T16:00:00Z", more)
+        .await;
+    let r = w.book(&mother.1, all).await;
+    assert_eq!((r.0, taken(all).await), (200, 1), "{}", r.1);
+    assert_eq!(
+        left(&father.1).await,
+        [all],
+        "someone whose role ended takes the family's place"
+    );
+
+    // Tutors: one place each, whoever is their co-parent; two presses give one, and the last goes once.
+    let (one, two) = (w.member(&w.a, "tutor").await, w.member(&w.a, "tutor").await);
+    let m = plan(&w.a, "tutors", "2027-01-10T16:00:00Z", 2).await;
+    let (a, b) = tokio::join!(w.book(&one.1, m), w.book(&one.1, m));
+    assert_eq!(
+        (a.0, b.0, taken(m).await),
+        (200, 200, 1),
+        "two presses: {a:?} {b:?}"
+    );
+    let (_, three) = w.member(&w.a, "tutor").await;
+    let (a, b) = tokio::join!(w.book(&two.1, m), w.book(&three, m));
+    assert_eq!(
+        (a.0 + b.0, taken(m).await),
+        (200 + 409, 2),
+        "the last place is taken twice: {a:?} {b:?}"
+    );
+    let (_, elsewhere) = w.member(&w.b, "tutor").await;
+    assert_eq!(w.book(&elsewhere, m).await.0, 404, "another agency books");
+    // Coming to it opens no onboarding step.
+    let body = json!({ "party_id": one.0, "attended": true });
+    let r = w
+        .call(
+            &w.a.staff,
+            None,
+            "POST",
+            &format!("{m}/attendance"),
+            Some(body),
+        )
+        .await;
+    assert_eq!(code(&r), (409, "booking.not_bookable"), "{}", r.1);
+    w.done().await;
+}
+
+/// When booking closes, and whether people give a place on a collective meeting back, are each agency's settings.
+#[tokio::test]
+async fn an_agency_says_when_booking_closes_and_whether_a_place_is_given_back() {
+    let Some(w) = world().await else { return };
+    w.set(&w.a, "booking.closes_hours", json!(48)).await;
+    w.set(&w.b, "booking.several_cancel", json!(true)).await;
+    for (a, closes, back) in [
+        (&w.a, "2027-01-06T16:00:00Z", false),
+        (&w.b, "2027-01-08T16:00:00Z", true),
+    ] {
+        let more = json!({ "organisers": [w.people(a).await.0] });
+        let m = w
+            .meeting(a, "collective", "tutors", "2027-01-08T16:00:00Z", more)
+            .await;
+        let (_, tok) = w.member(a, "tutor").await;
+        let (_, late) = w.member(a, "tutor").await;
+        assert_eq!(w.book(&tok, m).await.0, 200);
+        let (_, j) = w.call(&tok, None, "GET", "open", None).await;
+        assert_eq!(j["items"][0]["closes_at"], json!(closes), "{j}");
+        w.clock(a, "2027-01-07T16:00:00Z").await;
+        let r = w.book(&late, m).await;
+        assert_eq!(
+            code(&r) == (409, "booking.closed"),
+            !back,
+            "booking after it closed: {}",
+            r.1
+        );
+        assert_eq!(
+            w.open(&late, None).await.len(),
+            usize::from(back),
+            "a closed meeting is offered"
+        );
+        // Booked before it closed: still on their list, and pressing again changes nothing.
+        assert_eq!(w.open(&tok, None).await.len(), 1);
+        assert_eq!(w.book(&tok, m).await.0, 200);
+        let r = w
+            .call(&tok, None, "POST", &format!("{m}/cancel"), None)
+            .await;
+        let want = if back {
+            (200, "")
+        } else {
+            (409, "booking.not_undone")
+        };
+        assert_eq!(
+            code(&r),
+            want,
+            "a place given back against the setting: {}",
+            r.1
+        );
+    }
+    w.done().await;
+}
+
+/// Whether a place is given back is each school's: the value of the meeting's own site counts, both ways.
+#[tokio::test]
+async fn a_school_says_whether_a_place_is_given_back() {
+    let Some(w) = world().await else { return };
+    let (a, other, staff) = (&w.a, Uuid::new_v4(), Uuid::new_v4());
+    w.db.add_org(a.tenant, &[(other, None)]).await;
+    for role in ["coordinator", "test_admin"] {
+        w.db.bootstrap_member(a.tenant, ActorId(staff), other, role, &[other])
+            .await;
+    }
+    let there = Agency {
+        tenant: a.tenant,
+        net: a.net,
+        site: other,
+        staff: w.token(a, staff),
+    };
+    let period = json!({ "org_unit_id": other, "kind": "school_year", "name": "2026-2027",
+        "starts_on": "2026-09-01", "ends_on": "2027-06-30", "time_zone": "Europe/Paris", "closed_days": [] });
+    w.ok(&there, "POST", "/v1/periods", Some(period)).await;
+    w.set(a, "booking.several_cancel", json!(false)).await;
+    w.db.exec(&format!(
+        "INSERT INTO org_unit_config_values (tenant_id, id, org_unit_id, key, value)
+         VALUES ('{}', '{}', '{other}', 'booking.several_cancel', 'true')",
+        a.tenant.0,
+        Uuid::now_v7()
+    ))
+    .await;
+    for (at, want) in [(&there, (200, "")), (a, (409, "booking.not_undone"))] {
+        let more = json!({ "organisers": [w.people(at).await.0] });
+        let m = w
+            .meeting(at, "collective", "tutors", "2027-01-08T16:00:00Z", more)
+            .await;
+        let (_, tok) = w.member(at, "tutor").await;
+        assert_eq!(w.book(&tok, m).await.0, 200);
+        let r = w
+            .call(&tok, None, "POST", &format!("{m}/cancel"), None)
+            .await;
+        assert_eq!(code(&r), want, "a school's own rule is not asked: {}", r.1);
+    }
+    w.done().await;
+}
+
+/// Whose place it is: a tutor's own on a meeting for tutors, whoever they have a child with; the family's on one for
+/// guardians or for everyone, whoever of them pressed, for whom, and before places had holders.
+#[tokio::test]
+async fn a_place_is_a_tutors_own_or_a_familys() {
+    let Some(w) = world().await else { return };
+    let host = w.people(&w.a).await.0;
+    let plan = async |audience: J, day: u32, places: i64| {
+        let more = json!({ "beneficiary_id": null, "audience": audience, "max_participants": places, "organisers": [host] });
+        let at = format!("2027-01-{day:02}T16:00:00Z");
+        w.meeting(&w.a, "collective", "tutors", &at, more).await
+    };
+    let children = async |who: Uuid, of: &[Uuid]| {
+        w.db.exec(&format!(
+            "UPDATE memberships SET children = '{}' WHERE actor_id = '{who}' AND role = 'parent'",
+            json!(of)
+        ))
+        .await;
+    };
+    let press = async |tok: &str, child: Option<Uuid>, m: Uuid| {
+        let r = w.call(tok, child, "POST", &m.to_string(), None).await;
+        (r.0, r.1["code"].as_str().unwrap_or_default().to_string())
+    };
+    let ok = (200, String::new());
+    let full = (409, "booking.full".to_string());
+
+    // Two tutors with a child of theirs: two places among tutors, one among everyone.
+    let (one, two) = (
+        w.member(&w.a, "parent").await,
+        w.member(&w.a, "parent").await,
+    );
+    let (theirs, _) = w.member(&w.a, "learner").await;
+    for who in [one.0, two.0] {
+        w.db.bootstrap_member(w.a.tenant, ActorId(who), w.a.site, "tutor", &[])
+            .await;
+        children(who, &[theirs]).await;
+    }
+    let m = plan(json!("tutors"), 8, 1).await;
+    assert_eq!(press(&one.1, None, m).await, ok);
+    assert_eq!(
+        press(&two.1, None, m).await,
+        full,
+        "two tutors share a place"
+    );
+    let m = plan(J::Null, 9, 1).await;
+    assert_eq!(press(&one.1, None, m).await, ok);
+    assert_eq!(
+        press(&two.1, None, m).await,
+        ok,
+        "a family takes two places on a meeting for everyone"
+    );
+
+    // Someone who acts for the children of two families books a place for each.
+    let (helper, helping) = w.member(&w.a, "tutor").await;
+    let kids = [
+        w.member(&w.a, "learner").await.0,
+        w.member(&w.a, "learner").await.0,
+    ];
+    for kid in kids {
+        w.db.exec(&format!(
+            "INSERT INTO delegations (tenant_id, id, actor_id, subject_id, org_unit_id)
+             VALUES ('{}', gen_random_uuid(), '{helper}', '{kid}', '{}')",
+            w.a.tenant.0, w.a.site
+        ))
+        .await;
+    }
+    let m = plan(json!("guardians"), 10, 1).await;
+    assert_eq!(press(&helping, Some(kids[0]), m).await, ok);
+    assert_eq!(
+        press(&helping, Some(kids[1]), m).await,
+        full,
+        "two families share the place of whoever acts for them"
+    );
+    let (guardian, tok) = w.member(&w.a, "parent").await;
+    children(guardian, &[kids[0]]).await;
+    // Booked before places had holders: their child is on the meeting, whoever booked.
+    w.db.exec(&format!(
+        "UPDATE participations SET place_of = NULL WHERE occurrence_id = '{m}'"
+    ))
+    .await;
+    assert_eq!(
+        press(&tok, None, m).await,
+        ok,
+        "a guardian does not share their child's place"
+    );
+
+    // A parent books for one child; the other child's other parent is of the same family.
+    let (both, tok) = w.member(&w.a, "parent").await;
+    let (elder, _) = w.member(&w.a, "learner").await;
+    let (younger, _) = w.member(&w.a, "learner").await;
+    children(both, &[elder, younger]).await;
+    let (other, other_tok) = w.member(&w.a, "parent").await;
+    children(other, &[younger]).await;
+    let m = plan(json!("guardians"), 11, 2).await;
+    assert_eq!(press(&tok, Some(elder), m).await, ok);
+    assert_eq!(press(&tok, None, m).await, ok);
+    w.db.exec(&format!(
+        "UPDATE participations SET place_of = NULL WHERE occurrence_id = '{m}'"
+    ))
+    .await;
+    let (_, stranger) = w.member(&w.a, "parent").await;
+    let left = async |tok: &str| {
+        let all = w.open(tok, None).await;
+        all.iter().find(|s| s.0 == m).map(|s| s.1)
+    };
+    assert_eq!(
+        left(&stranger).await,
+        Some(1),
+        "one booking of a parent and a child takes two places"
+    );
+    w.db.exec(&format!(
+        "DELETE FROM participations WHERE occurrence_id = '{m}' AND party_id = '{both}'"
+    ))
+    .await;
+    assert_eq!(press(&other_tok, None, m).await, ok);
+    assert_eq!(
+        left(&stranger).await,
+        Some(1),
+        "a place booked for one child is not the family's"
+    );
+
+    // Someone who shared a place gives it back, stops being of that family and books again: a place of their own.
+    w.set(&w.a, "booking.several_cancel", json!(true)).await;
+    let (first, first_tok) = w.member(&w.a, "parent").await;
+    let (second, second_tok) = w.member(&w.a, "parent").await;
+    let (kid, _) = w.member(&w.a, "learner").await;
+    for who in [first, second] {
+        children(who, &[kid]).await;
+    }
+    let m = plan(json!("guardians"), 12, 2).await;
+    assert_eq!(press(&first_tok, None, m).await, ok);
+    assert_eq!(press(&second_tok, None, m).await, ok);
+    let r = w
+        .call(&second_tok, None, "POST", &format!("{m}/cancel"), None)
+        .await;
+    assert_eq!(r.0, 200, "{}", r.1);
+    children(second, &[]).await;
+    assert_eq!(press(&second_tok, None, m).await, ok);
+    let holders = format!(
+        "SELECT count(DISTINCT place_of) FROM participations WHERE occurrence_id = '{m}' AND party_id IN ('{first}', '{second}')"
+    );
+    assert_eq!(
+        w.db.scalar(&holders).await,
+        2,
+        "booked again, a place stays the former family's"
+    );
+    w.done().await;
+}
+
+/// The meetings someone is on take no room on their list of those to book; an organiser does not take themselves off by
+/// giving a place back, and its provider is offered none.
+#[tokio::test]
+async fn what_someone_holds_hides_no_meeting_and_no_duty_is_given_back() {
+    let Some(w) = world().await else { return };
+    w.set(&w.a, "booking.slots_max", json!(1)).await;
+    w.set(&w.a, "booking.several_cancel", json!(true)).await;
+    let (who, tok) = w.member(&w.a, "tutor").await;
+    let host = w.people(&w.a).await.0;
+    let mut all = vec![];
+    for (day, organisers) in [
+        (8, json!([host])),
+        (9, json!([host])),
+        (10, json!([host, who])),
+    ] {
+        let more =
+            json!({ "beneficiary_id": null, "max_participants": 5, "organisers": organisers });
+        let at = format!("2027-01-{day:02}T16:00:00Z");
+        all.push(w.meeting(&w.a, "collective", "tutors", &at, more).await);
+    }
+    assert_eq!(w.open(&tok, None).await, [(all[0], 5, false)]);
+    assert_eq!(w.book(&tok, all[0]).await.0, 200);
+    let j = w.call(&tok, None, "GET", "open", None).await.1;
+    assert_eq!(
+        j["to_book"],
+        json!(1),
+        "a meeting booked hides the next: {j}"
+    );
+    assert_eq!(w.book(&tok, all[1]).await.0, 200);
+    let r = w
+        .call(&tok, None, "POST", &format!("{}/cancel", all[2]), None)
+        .await;
+    assert_eq!(
+        (code(&r), w.places(all[2]).await),
+        ((409, "booking.not_undone"), 2),
+        "an organiser took themselves off"
+    );
+    // Nor does whoever runs it take a place on it, though they may on another.
+    let more = json!({ "beneficiary_id": null, "organisers": [who] });
+    let run = w
+        .meeting(&w.a, "collective", "tutors", "2027-01-07T16:00:00Z", more)
+        .await;
+    let j = w
+        .ok(&w.a, "GET", &format!("/v1/occurrences/{run}"), None)
+        .await;
+    let provider = id(&j["provider_id"]);
+    w.db.bootstrap_member(w.a.tenant, ActorId(provider), w.a.site, "tutor", &[])
+        .await;
+    let provider = w.token(&w.a, provider);
+    assert_eq!(
+        w.book(&provider, run).await.0,
+        404,
+        "a provider booked a place on their own meeting"
+    );
+    assert_eq!(w.book(&provider, all[0]).await.0, 200);
     w.done().await;
 }

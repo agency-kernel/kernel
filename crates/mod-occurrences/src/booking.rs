@@ -6,12 +6,16 @@
 //! for their child by acting for them (the kernel checks that they may); who booked is kept (`booked_by`). A slot that
 //! is not offered to the person (another audience or site, past, cancelled, unknown) is not found, whatever the cause.
 //!
+//! A family (the guardians of the same children) holds one place, whoever of them presses (`place_of`). A tutor holds
+//! their own on a meeting for tutors, whoever they have a child with; someone who acts for a child without being their
+//! guardian books the place of that child's family.
+//!
 //! Every booking of a meeting writes the meeting at the version its places were counted on, so of two people racing
 //! for the last one the second starts again and finds it taken. Attendance is recorded with the caller's own rights.
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use chrono::{DateTime, Datelike, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
 use kernel_api::{
     Clock, ConfigKey, Dir, ListQuery, Op, PortError, PortResult, Reason, Record, RecordId, Records,
     RequestCtx, Settings, Uuid, Value, Write, read, settings,
@@ -29,6 +33,9 @@ const AUDIENCES: ConfigKey = ConfigKey("booking.audience_roles");
 const SINGLE: ConfigKey = ConfigKey("booking.single_types");
 const PLACES: ConfigKey = ConfigKey("booking.default_places");
 const SLOTS: ConfigKey = ConfigKey("booking.slots_max");
+const SEVERAL: ConfigKey = ConfigKey("booking.several_types");
+const SEVERAL_CANCEL: ConfigKey = ConfigKey("booking.several_cancel");
+const CLOSES: ConfigKey = ConfigKey("booking.closes_hours");
 const READ_MAX: ConfigKey = ConfigKey("occurrence.participations_read_max");
 /// The attendances of someone who came; the first is the one recorded here.
 const COMING: [&str; 2] = ["present", "late"];
@@ -43,12 +50,36 @@ pub struct Slot {
     pub meeting: Record,
     pub places_left: i64,
     pub booked: bool,
+    /// When booking it closes.
+    pub closes_at: DateTime<Utc>,
+    /// The person may still book it, and neither they nor their family has a place on it.
+    pub to_book: bool,
     /// The person's own row on it, whatever its state.
     mine: Option<Record>,
-    /// Who holds the place: the person, or the guardian acting for a child who does not book on their own.
+    /// Who books: the person, or whoever acts for a child who does not book on their own.
+    by: Uuid,
+    /// Whose place it is when nobody of the family has one yet.
     holder: Uuid,
-    /// The holder has a place there already (for another child, or for themselves).
-    shares: bool,
+    /// Who holds the place already: the person or someone of their family.
+    held: Option<Uuid>,
+    /// Booking is closed.
+    closed: bool,
+}
+
+/// Who books a meeting ([`Slot::by`]), whose place it is ([`Slot::holder`]) and the family who shares it.
+struct Booker {
+    by: Uuid,
+    holder: Uuid,
+    family: BTreeSet<Uuid>,
+}
+
+/// The places taken on a meeting.
+struct Taken {
+    places: i64,
+    /// Whose place the person would share.
+    held: Option<Uuid>,
+    /// The person's own row.
+    mine: Option<Record>,
 }
 
 pub struct Booking<R, S> {
@@ -85,10 +116,22 @@ impl<R: Records, S: Settings> Booking<R, S> {
     }
 
     /// The slots open to the request's subject, soonest first: bookable meetings still planned and not started, for
-    /// their audience, at a unit above or below one of theirs, with a place left or their own booking on it.
+    /// their audience, at a unit above or below one of theirs, that they may still book or have booked.
     pub async fn open(&self, ctx: &RequestCtx) -> PortResult<Vec<Slot>> {
         let mut all = self.slots(ctx).await?;
-        all.retain(|s| s.booked || s.places_left > 0);
+        all.retain(Slot::offered);
+        Ok(all)
+    }
+
+    /// The people of the family of someone who has or acts for `children`: those children and whoever has one of them.
+    async fn family(&self, children: BTreeSet<Uuid>) -> PortResult<BTreeSet<Uuid>> {
+        let mut all = children.clone();
+        for c in children {
+            let q = ListQuery::default().filter("children", Op::Has, Value::Uuid(c));
+            for m in self.live(self.records.list(&self.reader, MEMBERSHIPS, q).await?)? {
+                all.insert(read::uuid(&m, "actor_id")?);
+            }
+        }
         Ok(all)
     }
 
@@ -100,8 +143,14 @@ impl<R: Records, S: Settings> Booking<R, S> {
             .await?;
         let mut roles = BTreeSet::new();
         let mut units = BTreeSet::new();
+        let mut children = BTreeMap::<String, BTreeSet<Uuid>>::new();
         for m in self.live(self.of(MEMBERSHIPS, "actor_id", ctx.subject.0).await?)? {
-            roles.insert(read::text(&m, "role")?);
+            let role = read::text(&m, "role")?;
+            if let Some(Value::Json(serde_json::Value::Array(list))) = m.get("children") {
+                let list = list.iter().filter_map(|c| c.as_str()?.parse::<Uuid>().ok());
+                children.entry(role.clone()).or_default().extend(list);
+            }
+            roles.insert(role);
             units.insert(read::uuid(&m, "org_unit_id")?);
         }
         let mut lines = BTreeMap::new();
@@ -109,25 +158,45 @@ impl<R: Records, S: Settings> Booking<R, S> {
             self.line(&mut lines, *u).await?;
         }
         let audiences = texts(&self.settings, ctx, AUDIENCES).await?;
-        // Who holds the place when a meeting for `a` is open to the person: themselves, or for a `role*` (someone who
-        // does not book on their own) whoever acts for them.
-        let holder = |a: Option<&str>| {
-            let mut acting = None;
+        // The family each role gives the person: a guardian's, none for a tutor's.
+        let mut families = BTreeMap::new();
+        for (role, of) in children {
+            families.insert(role, self.family(of).await?);
+        }
+        let acted_for = self.family(BTreeSet::from([ctx.subject.0])).await?;
+        // Who books when a meeting for `a` is open to the person: themselves, sharing the place with the family of every
+        // role it admits; or for a `role*` (someone who does not book on their own) whoever acts for them.
+        let booker = |a: Option<&str>| {
+            let (mut own, mut acting) = (None, None);
             for (who, role) in audiences.iter().filter_map(|x| x.split_once(':')) {
                 if a.is_some_and(|a| a != who) {
                     continue;
                 }
                 match role.strip_suffix('*') {
-                    None if roles.contains(role) => return Some(ctx.subject.0),
+                    None if roles.contains(role) => {
+                        let b = own.get_or_insert_with(|| Booker {
+                            by: ctx.subject.0,
+                            holder: ctx.subject.0,
+                            family: BTreeSet::new(),
+                        });
+                        b.family.extend(families.get(role).into_iter().flatten());
+                    }
                     Some(r) if roles.contains(r) && ctx.actor != ctx.subject => {
-                        acting = Some(ctx.actor.0);
+                        let guardian = acted_for.contains(&ctx.actor.0);
+                        acting = Some(Booker {
+                            by: ctx.actor.0,
+                            holder: if guardian { ctx.actor.0 } else { ctx.subject.0 },
+                            family: acted_for.clone(),
+                        });
                     }
                     _ => {}
                 }
             }
-            acting
+            own.or(acting)
         };
         let single = texts(&self.settings, ctx, SINGLE).await?;
+        let several = texts(&self.settings, ctx, SEVERAL).await?;
+        let closes = Duration::hours(settings::int(&self.settings, ctx, CLOSES).await?);
         let default = settings::int(&self.settings, ctx, PLACES).await?;
         let now = self.clock.now(ctx.tenant);
         let max = settings::int(&self.settings, ctx, SLOTS).await?;
@@ -142,6 +211,7 @@ impl<R: Records, S: Settings> Booking<R, S> {
             if let Some(l) = &self.blueprint.lifecycle {
                 q = q.filter("status", Op::Eq, Value::Text(l.initial.clone()));
             }
+            let first = out.len();
             // Page after page: the meetings of other schools and full ones take none of the places on the list.
             let (mut offered, mut page) = (0, 0);
             while offered < max {
@@ -158,7 +228,7 @@ impl<R: Records, S: Settings> Booking<R, S> {
                         .iter()
                         .any(|u| lines[&site].contains(u) || lines[u].contains(&site));
                     let audience = read::opt_text(&meeting, "audience")?;
-                    let Some(holder) = holder(audience.as_deref()).filter(|_| near) else {
+                    let Some(booker) = booker(audience.as_deref()).filter(|_| near) else {
                         continue;
                     };
                     let places = match seats::places(&meeting) {
@@ -166,28 +236,45 @@ impl<R: Records, S: Settings> Booking<R, S> {
                         None if single.contains(&kind) => 1,
                         None => default,
                     };
-                    let (holders, mine) = self.holders(ctx, &meeting).await?;
+                    let taken = self.taken(ctx, &meeting, &booker).await?;
                     // Someone staff took off a meeting does not book their way back onto it.
-                    if mine.as_ref().map_or(Ok(false), taken_off)? {
+                    if taken.mine.as_ref().map_or(Ok(false), taken_off)? {
                         continue;
                     }
+                    let on = taken
+                        .mine
+                        .as_ref()
+                        .map_or(Ok(false), |p| removed(p).map(|r| !r))?;
+                    // Its provider runs it: a duty, not a place, like an organiser's.
+                    if !on && read::opt_uuid(&meeting, "provider_id")? == Some(booker.holder) {
+                        continue;
+                    }
+                    let closes_at = read::time(&meeting, "starts_at")? - closes;
                     let slot = Slot {
                         meeting,
-                        places_left: (places - holders.0).max(0),
-                        booked: mine
-                            .as_ref()
-                            .map_or(Ok(false), |p| removed(p).map(|r| !r))?,
-                        mine,
-                        holder,
-                        shares: holders.1.contains(&holder),
+                        places_left: (places - taken.places).max(0),
+                        booked: on,
+                        closes_at,
+                        to_book: false,
+                        mine: taken.mine,
+                        by: booker.by,
+                        holder: booker.holder,
+                        held: taken.held,
+                        closed: closes_at <= now,
                     };
-                    offered += i64::from(slot.booked || slot.places_left > 0);
+                    // Those the person is on already leave the list as long.
+                    offered += i64::from(slot.offered() && !slot.booked);
                     out.push(slot);
                 }
                 if last {
                     break;
                 }
                 page += 1;
+            }
+            // One upcoming meeting of a type at a time, unless the type is one people book several of.
+            let has = !several.contains(&kind) && out[first..].iter().any(|s| s.booked);
+            for s in &mut out[first..] {
+                s.to_book = s.offered() && !s.booked && s.held.is_none() && !has;
             }
         }
         out.sort_by_key(|s| read::time(&s.meeting, "starts_at").ok());
@@ -210,16 +297,17 @@ impl<R: Records, S: Settings> Booking<R, S> {
         Ok(())
     }
 
-    /// The places taken on `meeting` with who holds them (a guardian and their children share one), and the row of the
-    /// request's subject. A meeting with more people than one read takes is full.
-    async fn holders(
+    /// The places taken on `meeting`, whether `booker` or someone of their family holds one, and the row of the request's
+    /// subject. A meeting with more people than one read takes is full.
+    async fn taken(
         &self,
         ctx: &RequestCtx,
         meeting: &Record,
-    ) -> PortResult<((i64, BTreeSet<Uuid>), Option<Record>)> {
+        booker: &Booker,
+    ) -> PortResult<Taken> {
         let roles = seats::seated_roles(&self.blueprint);
         let cap = settings::int(&self.settings, &self.reader, READ_MAX).await?;
-        let (mut who, mut mine) = (BTreeSet::new(), None);
+        let (mut who, mut held, mut mine) = (BTreeSet::new(), None, None);
         let rows = self
             .of(PARTICIPATIONS, "occurrence_id", read::uuid(meeting, "id")?)
             .await?;
@@ -227,18 +315,30 @@ impl<R: Records, S: Settings> Booking<R, S> {
         for p in rows {
             let party = read::uuid(&p, "party_id")?;
             if roles.contains(&read::text(&p, "role")?) && !removed(&p)? {
-                who.insert(read::opt_uuid(&p, "booked_by")?.unwrap_or(party));
+                let of = match read::opt_uuid(&p, "place_of")? {
+                    Some(of) => of,
+                    None => read::opt_uuid(&p, "booked_by")?.unwrap_or(party),
+                };
+                let shares = |x: &Uuid| *x == booker.holder || booker.family.contains(x);
+                if shares(&party) || shares(&of) {
+                    held = Some(of);
+                }
+                who.insert(of);
             }
             if party == ctx.subject.0 {
                 mine = Some(p);
             }
         }
         let taken = i64::try_from(who.len()).unwrap_or(i64::MAX);
-        Ok(((if cut { i64::MAX } else { taken }, who), mine))
+        Ok(Taken {
+            places: if cut { i64::MAX } else { taken },
+            held,
+            mine,
+        })
     }
 
     /// Books `meeting` for the request's subject. Booked already: nothing changes. One upcoming meeting of a type at
-    /// a time; one that is cancelled is no longer upcoming, so its bookers are free.
+    /// a time, but for `booking.several_types`; one that is cancelled is no longer upcoming, so its bookers are free.
     pub async fn book(&self, ctx: &RequestCtx, meeting: RecordId) -> PortResult<()> {
         let mut round = 1;
         loop {
@@ -260,32 +360,41 @@ impl<R: Records, S: Settings> Booking<R, S> {
         if slot.booked {
             return Ok(());
         }
+        if slot.closed {
+            return Err(PortError::refused("booking.closed"));
+        }
         let kind = slot.meeting.get("meeting_type");
-        if all
-            .iter()
-            .any(|s| s.booked && s.meeting.get("meeting_type") == kind)
+        if !self.several(ctx, slot).await?
+            && all
+                .iter()
+                .any(|s| s.booked && s.meeting.get("meeting_type") == kind)
         {
             return Err(PortError::refused("booking.already_booked"));
         }
-        if slot.places_left == 0 && !slot.shares {
+        if slot.places_left == 0 && slot.held.is_none() {
             return Err(PortError::refused("booking.full"));
         }
         let role = seats::seated_roles(&self.blueprint)
             .pop_first()
             .ok_or_else(|| PortError::Internal("no seated role".into()))?;
-        let by = ("booked_by".to_string(), Value::Uuid(slot.holder));
+        let place_of = slot.held.unwrap_or(slot.holder);
+        let by = [("booked_by", slot.by), ("place_of", place_of)]
+            .map(|(f, who)| (f.to_string(), Value::Uuid(who)));
         let m = &slot.meeting;
         let place = match &slot.mine {
             Some(p) => bound_command(
                 p,
                 &Roster::of(self.manifest)?.back,
-                Record::from([("role".to_string(), Value::Text(role)), by]),
+                Record::from_iter(
+                    by.into_iter()
+                        .chain([("role".to_string(), Value::Text(role))]),
+                ),
             )?,
             None => {
                 let (site, provider) = (read::uuid(m, "site_id")?, read::uuid(m, "provider_id")?);
                 match participation(meeting.0, site, provider, ctx.subject.0, &role) {
                     Write::Create { entity, mut fields } => {
-                        fields.extend([by]);
+                        fields.extend(by);
                         Write::Create { entity, fields }
                     }
                     w => w,
@@ -301,11 +410,34 @@ impl<R: Records, S: Settings> Booking<R, S> {
         Ok(())
     }
 
-    /// Gives the subject's place on `meeting` back, before it starts. Not booked: nothing changes.
+    /// Whether people book several meetings of the slot's type.
+    async fn several(&self, ctx: &RequestCtx, slot: &Slot) -> PortResult<bool> {
+        let kind = read::opt_text(&slot.meeting, "meeting_type")?.unwrap_or_default();
+        Ok(texts(&self.settings, ctx, SEVERAL).await?.contains(&kind))
+    }
+
+    /// Gives the subject's place on `meeting` back, before it starts. Not booked: nothing changes. A place on a meeting
+    /// of a type people book several of is theirs to give back only where the tenant says so; what else staff put them
+    /// on it for (as an organiser) never is.
     pub async fn cancel(&self, ctx: &RequestCtx, meeting: RecordId) -> PortResult<()> {
         let all = self.slots(ctx).await?;
         let slot = the(&all, meeting)?;
         if let (true, Some(p)) = (slot.booked, &slot.mine) {
+            let seated = seats::seated_roles(&self.blueprint).contains(&read::text(p, "role")?);
+            if !seated {
+                return Err(PortError::refused("booking.not_undone"));
+            }
+            if self.several(ctx, slot).await?
+                && !settings::bool_at(
+                    &self.settings,
+                    ctx,
+                    SEVERAL_CANCEL,
+                    read::uuid(&slot.meeting, "site_id")?,
+                )
+                .await?
+            {
+                return Err(PortError::refused("booking.not_undone"));
+            }
             let back = Record::from([("given_back".to_string(), Value::Bool(true))]);
             let w = bound_command(p, &Roster::of(self.manifest)?.off, back)?;
             self.run
@@ -327,7 +459,7 @@ impl<R: Records, S: Settings> Booking<R, S> {
     ) -> PortResult<Option<NaiveDate>> {
         let m = self.records.get(ctx, ENTITY, meeting).await?;
         let kind = read::opt_text(&m, "meeting_type")?.unwrap_or_default();
-        if !texts(&self.settings, ctx, TYPES).await?.contains(&kind) {
+        if !self.dating(ctx).await?.contains(&kind) {
             return Err(PortError::refused("booking.not_bookable"));
         }
         self.check_live(&m)?;
@@ -402,7 +534,7 @@ impl<R: Records, S: Settings> Booking<R, S> {
     /// The day of the latest bookable meeting `who` came to, for themselves or for a child they booked for, leaving
     /// the row `but` out. Read as the module's principal: the staff taking one back may not see another school's.
     async fn last_came(&self, who: Uuid, but: Uuid) -> PortResult<Option<NaiveDate>> {
-        let types = texts(&self.settings, &self.reader, TYPES).await?;
+        let types = self.dating(&self.reader).await?;
         let size = self.page().await?;
         let mut meetings = BTreeSet::new();
         // Someone staff put on a meeting booked nothing: they are found by their own row.
@@ -440,6 +572,14 @@ impl<R: Records, S: Settings> Booking<R, S> {
             }
         }
         Ok(last)
+    }
+
+    /// The types of meeting whose attendance dates a step: those people book, but the ones they book several of.
+    async fn dating(&self, ctx: &RequestCtx) -> PortResult<Vec<String>> {
+        let several = texts(&self.settings, ctx, SEVERAL).await?;
+        let mut types = texts(&self.settings, ctx, TYPES).await?;
+        types.retain(|t| !several.contains(t));
+        Ok(types)
     }
 
     /// The rows one read takes.
@@ -501,6 +641,13 @@ impl<R: Records, S: Settings> Booking<R, S> {
 /// Whether someone else than the person (or whoever acts for them) took them off: their place was not given back.
 pub(crate) fn taken_off(p: &Record) -> PortResult<bool> {
     Ok(removed(p)? && p.get("given_back") != Some(&Value::Bool(true)))
+}
+
+impl Slot {
+    /// On the person's list: theirs already, or still to be had.
+    fn offered(&self) -> bool {
+        self.booked || (self.places_left > 0 || self.held.is_some()) && !self.closed
+    }
 }
 
 fn the(all: &[Slot], meeting: RecordId) -> PortResult<&Slot> {

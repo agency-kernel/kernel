@@ -23,6 +23,7 @@ pub const ENTITY: &str = "series";
 pub const BLUEPRINT: &str = "series";
 const MAX_OCCURRENCES: ConfigKey = ConfigKey("series.max_occurrences");
 const SHORT_MONTH: ConfigKey = ConfigKey("series.monthly_short_month");
+const FREQUENCIES: ConfigKey = ConfigKey("series.frequencies");
 const TENANT_ZONE: ConfigKey = ConfigKey("tenant.time_zone");
 const CLOSED_DAY_POLICY: ConfigKey = ConfigKey("series.closed_day_policy");
 const RETRO_DAYS: ConfigKey = ConfigKey("series.retro_edit_days");
@@ -85,7 +86,8 @@ pub struct SeriesOptions {
     pub engagement_id: Option<Uuid>,
     /// `in_person` or `remote` without a pair (default in person); with one, it must be the pair's.
     pub delivery_mode: Option<String>,
-    /// Its teaching context (fields of [`crate::CONTEXT`], as the kernel takes them), given to every occurrence.
+    /// What its sessions are and their teaching context (fields of [`crate::given`], as the kernel takes them), given to
+    /// every occurrence.
     pub context: Record,
 }
 
@@ -94,7 +96,7 @@ pub struct Series {
     pub id: RecordId,
     pub site_id: Uuid,
     pub provider_id: Uuid,
-    pub beneficiary_id: Uuid,
+    pub beneficiary_id: Option<Uuid>,
     pub period_id: Uuid,
     pub title: String,
     pub status: String,
@@ -116,7 +118,7 @@ pub struct Series {
     /// the blueprints' default, for the series and its occurrences.
     pub engagement_id: Option<Uuid>,
     pub delivery_mode: Option<String>,
-    /// Its teaching context (G-PCB-4): the set fields of [`crate::CONTEXT`], given to every occurrence it generates.
+    /// What its sessions are and their teaching context (G-PCB-4): the set fields of [`crate::given`], given to every occurrence it generates.
     pub context: Record,
     /// The kernel's version of the row (GT13).
     pub version: i64,
@@ -147,7 +149,7 @@ impl Series {
             id: RecordId(read::uuid(r, "id")?),
             site_id: read::uuid(r, "site_id")?,
             provider_id: read::uuid(r, "provider_id")?,
-            beneficiary_id: read::uuid(r, "beneficiary_id")?,
+            beneficiary_id: read::opt_uuid(r, "beneficiary_id")?,
             period_id: read::uuid(r, "period_id")?,
             title: read::text(r, "title")?,
             status: read::text(r, "status")?,
@@ -161,9 +163,8 @@ impl Series {
             classroom_id: read::opt_uuid(r, "classroom_id")?,
             engagement_id: read::opt_uuid(r, crate::PAIR_FIELD)?,
             delivery_mode: read::opt_text(r, "delivery_mode")?,
-            context: crate::CONTEXT
-                .iter()
-                .filter_map(|f| match r.get(*f) {
+            context: crate::given()
+                .filter_map(|f| match r.get(f) {
                     None | Some(Value::Null) => None,
                     Some(v) => Some((f.to_string(), v.clone())),
                 })
@@ -283,7 +284,7 @@ fn set_starts(
 pub struct NewSeries {
     pub site_id: Uuid,
     pub provider_id: Uuid,
-    pub beneficiary_id: Uuid,
+    pub beneficiary_id: Option<Uuid>,
     pub period_id: Uuid,
     pub title: String,
     /// First occurrence, as an instant: the device's own zone does not matter. Its wall time in `time_zone` is
@@ -504,6 +505,18 @@ impl<R: Records, S: Settings> Planner<R, S> {
         let short = ShortMonth::parse(&settings::text(&self.settings, ctx, SHORT_MONTH).await?);
         let o = new.options;
         crate::check_context(&o.context)?;
+        self.check_frequency(ctx, &new.rrule, &o.rules).await?;
+        let kind = match o.context.get("kind") {
+            Some(Value::Text(k)) => Some(k.as_str()),
+            _ => None,
+        };
+        if !o.roster.iter().any(|r| r.role == crate::ORGANISER)
+            && crate::needs_organiser(&self.settings, ctx, kind, &o.context).await?
+        {
+            return Err(PortError::Invalid(
+                Reason::new("occurrence.organiser_required").with("field", "organisers"),
+            ));
+        }
         let closed_days = match o.closed_days {
             Some(p) => p,
             None => ClosedDays::parse(
@@ -550,8 +563,9 @@ impl<R: Records, S: Settings> Planner<R, S> {
         let roles = self.seated_roles();
         let seated = draft.roster.iter().filter(|r| roles.contains(&r.role));
         let mut people: BTreeSet<Uuid> = seated.map(|r| r.party_id).collect();
-        people.insert(draft.beneficiary_id);
+        people.extend(draft.beneficiary_id);
         let people = i64::try_from(people.len()).unwrap_or(i64::MAX);
+        let people = people.max(seats::places(&draft.context).unwrap_or(0));
         let at = (draft.site_id, draft.classroom_id);
         seats::check(&self.records, &self.settings, ctx, at, people).await?;
         // Refuse a rule that does not parse, and a set with no date left once its site's and its period's closed
@@ -598,6 +612,30 @@ impl<R: Records, S: Settings> Planner<R, S> {
         let (first, occ) = self.commit_all(ctx, writes).await?;
         let s = Series::from_record(first.as_ref().ok_or(PortError::NotFound)?)?;
         Ok((s, occ))
+    }
+
+    /// Refuses a repeat the agency does not plan (`series.frequencies`). A series already planned goes on.
+    async fn check_frequency(
+        &self,
+        ctx: &RequestCtx,
+        rrule: &str,
+        more: &[ExtraRule],
+    ) -> PortResult<()> {
+        let allowed = crate::texts(&self.settings, ctx, FREQUENCIES).await?;
+        for text in [rrule]
+            .into_iter()
+            .chain(more.iter().map(|r| r.rrule.as_str()))
+        {
+            // A rule without one, or with one no series takes, is refused where the rule is read.
+            if let Some(f) = recurrence::frequency(text)
+                && !allowed.contains(&f)
+            {
+                return Err(PortError::Invalid(
+                    Reason::new("series.frequency_not_allowed").with("freq", f),
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// Adds the missing future occurrences (key: series id + original start), up to the horizon and the declared
@@ -688,7 +726,10 @@ impl<R: Records, S: Settings> Planner<R, S> {
                     ("id".to_string(), Value::Uuid(Uuid::now_v7())),
                     ("site_id".to_string(), Value::Uuid(s.site_id)),
                     ("provider_id".to_string(), Value::Uuid(s.provider_id)),
-                    ("beneficiary_id".to_string(), Value::Uuid(s.beneficiary_id)),
+                    (
+                        "beneficiary_id".to_string(),
+                        s.beneficiary_id.map_or(Value::Null, Value::Uuid),
+                    ),
                     ("title".to_string(), Value::Text(s.title.clone())),
                     ("starts_at".to_string(), Value::Time(st)),
                     ("ends_at".to_string(), Value::Time(st + dur)),
@@ -1505,7 +1546,10 @@ fn series_record(s: &Series) -> Record {
         ("id".to_string(), Value::Uuid(s.id.0)),
         ("site_id".to_string(), Value::Uuid(s.site_id)),
         ("provider_id".to_string(), Value::Uuid(s.provider_id)),
-        ("beneficiary_id".to_string(), Value::Uuid(s.beneficiary_id)),
+        (
+            "beneficiary_id".to_string(),
+            s.beneficiary_id.map_or(Value::Null, Value::Uuid),
+        ),
         ("period_id".to_string(), Value::Uuid(s.period_id)),
         ("title".to_string(), Value::Text(s.title.clone())),
         ("starts_at".to_string(), Value::Time(s.starts_at)),

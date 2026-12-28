@@ -49,7 +49,7 @@ impl Report {
 }
 
 /// The draft report of an occurrence, authored by its provider. One per occurrence (unique): a second draft is
-/// a no-op. An occurrence may be settled again (a late attendance), so the report is looked for first: the unique
+/// a no-op, and one with no pupil named has none (a report is about a pupil). An occurrence may be settled again (a late attendance), so the report is looked for first: the unique
 /// index's refusal would undo the whole unit of work, the new state with it. The caller has just written the
 /// occurrence, which orders two settlements of one.
 pub async fn draft<R: Records>(
@@ -57,6 +57,9 @@ pub async fn draft<R: Records>(
     ctx: &RequestCtx,
     occurrence: &Record,
 ) -> PortResult<()> {
+    let Some(pupil) = read::opt_uuid(occurrence, "beneficiary_id")? else {
+        return Ok(());
+    };
     let session = RecordId(read::uuid(occurrence, "id")?);
     let id = Value::Uuid(session.0);
     let q = ListQuery::default()
@@ -75,10 +78,7 @@ pub async fn draft<R: Records>(
             "author_id".to_string(),
             Value::Uuid(read::uuid(occurrence, "provider_id")?),
         ),
-        (
-            "beneficiary_id".to_string(),
-            Value::Uuid(read::uuid(occurrence, "beneficiary_id")?),
-        ),
+        ("beneficiary_id".to_string(), Value::Uuid(pupil)),
         // Its session's pair, so the pair counts its reports (D14).
         (
             crate::PAIR_FIELD.to_string(),

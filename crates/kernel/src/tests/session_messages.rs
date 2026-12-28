@@ -294,6 +294,7 @@ async fn a_series_is_announced_once_and_a_split_is_not() {
             "horizon_end = '2026-11-30T00:00Z'",
         ),
         ("ended since", next, "status = 'ended'"),
+        ("of meetings", next, "kind = 'meeting'"),
     ] {
         let id = series(&w, &a, &s, starts_at, None).await;
         if !then.is_empty() {

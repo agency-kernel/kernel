@@ -194,10 +194,11 @@ fn refused(code: &str) -> PortError {
     PortError::Refused(Reason::new(code))
 }
 
-/// The pupil session `s` was planned for; `None` when it names its own provider in their place.
+/// The pupil session `s` was planned for; `None` for a session with none, and when it names its own provider in their
+/// place.
 fn planned_for(s: &Record) -> PortResult<Option<Uuid>> {
-    let named = read::uuid(s, "beneficiary_id")?;
-    Ok(Some(named).filter(|n| s.get("provider_id") != Some(&Value::Uuid(*n))))
+    let named = read::opt_uuid(s, "beneficiary_id")?;
+    Ok(named.filter(|n| s.get("provider_id") != Some(&Value::Uuid(*n))))
 }
 
 /// Who gave session `s`, or is to: its substitute when it has one.
@@ -405,8 +406,9 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
                     if given_by(s)? != *provider || groups.contains(&read::text(s, "kind")?) {
                         continue;
                     }
-                    let (id, pupil) = (read::uuid(s, "id")?, read::uuid(s, "beneficiary_id")?);
-                    had.insert((*provider, pupil, id));
+                    let id = read::uuid(s, "id")?;
+                    // A meeting has none: only who was on its roster counts.
+                    had.extend(planned_for(s)?.map(|pupil| (*provider, pupil, id)));
                     on.insert(id, *provider);
                 }
             }

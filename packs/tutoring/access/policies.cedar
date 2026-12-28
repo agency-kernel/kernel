@@ -79,11 +79,11 @@ when {
 // Parents see occurrences, series and signed reports of the children they have legal authority for.
 @id("parent-children")
 permit (principal in Role::"parent", action == Action::"view", resource is Occurrence)
-when { resource.tenant == principal.tenant && Role::"parent".children.contains(resource.beneficiary) };
+when { resource.tenant == principal.tenant && resource has beneficiary && Role::"parent".children.contains(resource.beneficiary) };
 
 @id("parent-children-series")
 permit (principal in Role::"parent", action == Action::"view", resource is Series)
-when { resource.tenant == principal.tenant && Role::"parent".children.contains(resource.beneficiary) };
+when { resource.tenant == principal.tenant && resource has beneficiary && Role::"parent".children.contains(resource.beneficiary) };
 
 @id("parent-children-reports")
 permit (principal in Role::"parent", action == Action::"view", resource is Report)
@@ -299,7 +299,7 @@ when { resource.tenant == principal.tenant && Role::"parent".children.contains(r
 // Learners (a beneficiary's own profile) see their own sessions, series (policies.d/session-messages.cedar) and pairs.
 @id("learner-own-occurrences")
 permit (principal in Role::"learner", action == Action::"view", resource is Occurrence)
-when { resource.tenant == principal.tenant && resource.beneficiary == principal };
+when { resource.tenant == principal.tenant && resource has beneficiary && resource.beneficiary == principal };
 
 @id("learner-own-engagements")
 permit (principal in Role::"learner", action == Action::"view", resource is Engagement)
