@@ -9900,6 +9900,18 @@ fn sums_ratios_and_ages_read_only_what_they_may() {
         "count minutes_given: sum: minutes_between must name two visible timestamp fields of occurrence",
     );
     refused_as(
+        "sessions still to come by a field that is no date",
+        "where: { status: [done] }, label: field.individual.sessions_given",
+        "where: { status: [done] }, from_today: title, label: field.individual.sessions_given",
+        "count sessions_given: from_today: title is not a visible date or timestamp field of occurrence",
+    );
+    // A birth date is a date, and internal: the count would tell it.
+    let count = "by: group_id, label: field.cohort.learner_count";
+    match tutoring_with(COHORT, count, &format!("from_today: birth_date, {count}")) {
+        Ok(_) => panic!("records still to come by an internal date: loaded"),
+        Err(e) => assert!(e.to_string().contains("count learner_count: from_today: birth_date is not a visible date or timestamp field of learner"), "{e}"),
+    }
+    refused_as(
         "a ratio over a field that is no count",
         "over: attendance_recorded,",
         "over: entered_on,",

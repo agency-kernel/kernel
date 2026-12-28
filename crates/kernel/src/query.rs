@@ -1,7 +1,7 @@
 //! The tenant-bound query builder. Every statement it builds starts its parameters with the tenant (`$1`) and its
 //! `WHERE` (or `VALUES`) with `<tenant_column> = $1`, taken from table metadata. Field names come from the catalog
 //! only; values are always bound. There is no way to build a tenant-table statement without the predicate.
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use kernel_api::{Dir, ListQuery, Op, Reason, Record, TenantId, Value};
 use uuid::Uuid;
 
@@ -280,6 +280,8 @@ pub(crate) struct Count<'a> {
     /// Columns of `table` that must hold one of the values (declared options or states, checked at load; `None`:
     /// no value, on a nullable column).
     pub where_in: &'a [(&'static str, Vec<Option<String>>)],
+    /// A column of `table` and the first day it may hold, or the first instant of that day.
+    pub from: Option<(&'static str, NaiveDate, DateTime<Utc>)>,
     pub view: Residual,
     /// Counted through a list (G24), read under the caller's view of the list's table.
     pub through: Option<Through<'a>>,
@@ -384,6 +386,17 @@ pub(crate) fn count_expr(c: &Count, outer: &Table, b: &mut Binder) -> Result<Str
             continue;
         }
         narrow.push_str(&format!(" AND _rel.{col} = ANY({ph})"));
+    }
+    if let Some((f, day, start)) = c.from {
+        let col = c
+            .table
+            .column(f)
+            .ok_or_else(|| KernelError::Config(format!("count {}: no column {f}", c.name)))?;
+        let ph = b.bind(match col.ty {
+            SqlType::Date => Param::Date(day),
+            _ => Param::Time(start),
+        });
+        narrow.push_str(&format!(" AND _rel.{} >= {ph}", col.name));
     }
     if let Some(th) = &c.through {
         // `_rel.by` among the items of the list on the caller's visible `_th` rows that hold the listed row's `on`,

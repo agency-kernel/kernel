@@ -1678,6 +1678,48 @@ async fn a_series_edit_moves_a_joint_session_and_its_children_by_the_move_comman
     w.done().await;
 }
 
+/// `from_today` on a date column compares days: west of UTC, where the agency's day starts after midnight UTC, a pair that
+/// starts today counts and yesterday's does not.
+#[tokio::test]
+async fn a_count_from_today_on_a_date_reads_the_agencys_day() {
+    let count =
+        "on: actor_id, where: { status: [active, paused] }, label: field.individual.pairs_provided";
+    let m = pack_with(&[(
+        "packs/tutoring/blueprints/individual.yaml",
+        count,
+        &format!("from_today: starts_on, {count}"),
+    )]);
+    let Some(w) = world_on(m).await else { return };
+    let (t, child) = w.people(w.site_a).await;
+    w.db.exec(&format!(
+        "INSERT INTO config_values (tenant_id, id, key, value) VALUES ('{t0}', '{}', 'tenant.time_zone', '\"America/New_York\"');
+         INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id)
+           VALUES ('{t0}', '{}', '{s}', 'Ann', 'Doe', 'tutor', '{t}')",
+        Uuid::new_v4(),
+        Uuid::now_v7(),
+        t0 = w.tenant.0,
+        s = w.site_a,
+    ))
+    .await;
+    for day in ["2026-11-30", "2026-12-01"] {
+        w.db.exec(&format!(
+            "INSERT INTO engagements (tenant_id, id, site_id, title, service_type_id, delivery_mode, provider_id,
+               beneficiary_id, starts_on, status)
+             VALUES ('{}', '{}', '{}', 'Pair', '{}', 'in_person', '{t}', '{child}', '{day}', 'active')",
+            w.tenant.0,
+            Uuid::now_v7(),
+            w.site_a,
+            Uuid::now_v7()
+        ))
+        .await;
+    }
+    let path = format!("/v1/records/individual?f.actor_id={t}");
+    let (st, j) = w.req("GET", &path, &w.admin.clone(), None).await;
+    assert_eq!(st, StatusCode::OK, "PAIRS FROM TODAY ON: {j}");
+    let n = &j["items"][0]["pairs_provided"];
+    assert_eq!(n, &json!(1), "PAIRS FROM TODAY ON: {j}");
+}
+
 /// Review round 2 (S5): the flag offers no scope on a row the caller may not edit, and the edit agrees. With a
 /// policy (in memory, this test only) under which nobody may edit a cancelled session, the network
 /// coordinator may still edit the series: the cancelled row's flag is empty, and a series-wide edit from it is
@@ -3930,7 +3972,7 @@ async fn a_pair_counts_its_sessions_and_reports_as_its_reader_sees_them() {
     // Two sessions done (one at site A, one at site B), one planned at site A.
     let done_a = session(w.site_a, 1).await;
     let done_b = session(w.site_b, 2).await;
-    let _planned = session(w.site_a, 3).await;
+    let planned = session(w.site_a, 3).await;
     w.db.exec(&format!(
         "UPDATE occurrences SET status = 'done' WHERE id IN ('{done_a}', '{done_b}')"
     ))
@@ -4010,6 +4052,65 @@ async fn a_pair_counts_its_sessions_and_reports_as_its_reader_sees_them() {
         (json!(1), json!(1), json!(1)),
         "the site-A coordinator does not count the site-B session or its report"
     );
+    // Still to come: from the first instant of the agency's own today on, whatever the hour; yesterday's session, never
+    // held nor cancelled, is not. The list, its filter and the figure agree.
+    // The world's clock stands at 2026-12-01T10:00Z: midnight in Paris is an hour before midnight in UTC.
+    assert_eq!(
+        w.s.kernel.clock().now(w.tenant).to_rfc3339(),
+        "2026-12-01T10:00:00+00:00"
+    );
+    w.db.exec(&format!(
+        "INSERT INTO config_values (tenant_id, id, key, value) VALUES ('{}', '{}', 'tenant.time_zone', '\"Europe/Paris\"');",
+        w.tenant.0,
+        Uuid::new_v4()
+    ))
+    .await;
+    for (at, n, share) in [
+        ("2026-11-30T23:00:00Z", 1, "0.5000"),
+        ("2026-11-30T22:59:59Z", 0, "0.0000"),
+    ] {
+        w.db.exec(&format!(
+            "UPDATE occurrences SET starts_at = '{at}', ends_at = timestamptz '{at}' + interval '1 hour' WHERE id = '{planned}'"
+        ))
+        .await;
+        let get = |path: &str| {
+            let (w, path) = (&w, path.to_string());
+            async move { w.req("GET", &path, &w.admin.clone(), None).await }
+        };
+        let idle = "/v1/records/engagement?f.sessions_upcoming=0";
+        let (st, j) = get(idle).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        assert_eq!(j["total"], json!(2 - n), "STILL TO COME at {at}: {j}");
+        let (_, j) = get("/v1/metrics/engagement/pairs_with_sessions_share").await;
+        assert_eq!(j["value"], json!(share), "{at}: {j}");
+    }
+    // One under way counts too; at site B, for a reader who sees that site only. The row shows it, and it sorts.
+    let set = async |status: &str, site: Uuid, at: &str| {
+        w.db.exec(&format!(
+            "UPDATE occurrences SET status = '{status}', site_id = '{site}', starts_at = '{at}' WHERE id = '{planned}'"
+        ))
+        .await;
+    };
+    set("in_progress", w.site_b, "2026-11-30T23:00:00Z").await;
+    for (who, tok, n) in [
+        ("the admin", w.admin.clone(), 1),
+        ("the site-A coordinator", w.coord_a.clone(), 0),
+    ] {
+        let path = "/v1/records/engagement?sort=-sessions_upcoming";
+        let (st, j) = w.req("GET", path, &tok, None).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        let rows = j["items"].as_array().unwrap();
+        let row = rows.iter().find(|e| e["id"] == json!(pair));
+        assert_eq!(
+            row.unwrap()["sessions_upcoming"],
+            json!(n),
+            "SESSIONS TO COME AS {who} SEES THEM"
+        );
+        if n == 1 {
+            assert_eq!(rows[0]["id"], json!(pair), "sorted by sessions to come");
+        }
+    }
+    set("planned", w.site_a, "2026-11-30T22:59:59Z").await;
     // A sort on a conditional count uses the same condition (counts sort; they do not filter): the pair with two
     // sessions done comes before the one with none.
     let (st, j) = w

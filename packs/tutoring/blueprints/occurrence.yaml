@@ -153,6 +153,8 @@ indexes:
   - { name: occ_tenant_starts, columns: [tenant_id, starts_at DESC] }
   - { name: occ_series_key, columns: [tenant_id, series_id, original_start], unique: true }
   - { name: occ_parent, columns: [tenant_id, parent_id] }
+  # A pair's sessions, and those still to come (its counts, the share of pairs that have one).
+  - { name: occ_engagement_starts, columns: [tenant_id, engagement_id, starts_at] }
   # Overlap lookups of the conflict rule (step 4), one per `conflicts.over` field.
   - { name: occ_classroom_starts, columns: [tenant_id, classroom_id, starts_at] }
   - { name: occ_provider_starts, columns: [tenant_id, provider_id, starts_at] }

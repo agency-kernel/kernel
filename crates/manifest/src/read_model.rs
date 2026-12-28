@@ -81,6 +81,9 @@ pub struct CountDecl {
     pub on: Option<String>,
     #[serde(default, rename = "where")]
     pub where_in: BTreeMap<String, Vec<Option<String>>>,
+    /// Only the rows whose this date or instant is in the tenant's today or later (the sessions still to come).
+    #[serde(default)]
+    pub from_today: Option<String>,
     /// Counted through a list (G24): the counted rows are those whose `by` is one of the items of `through.list` on
     /// the rows of `through.entity` whose `through.by` holds this record's `on`, each distinct `by` counted once.
     /// Both reads are under the caller's own view: a list on a row the caller cannot see counts nothing.

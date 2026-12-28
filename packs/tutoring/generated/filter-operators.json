@@ -1021,6 +1021,10 @@
       "in",
       "not_in"
     ],
+    "sessions_upcoming": [
+      "eq",
+      "range"
+    ],
     "legacy_id": [
       "eq",
       "in",
