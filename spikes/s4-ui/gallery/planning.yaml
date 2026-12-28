@@ -1,0 +1,21 @@
+# The gallery: see figures.yaml.
+format: ui/1
+id: page.planning
+route: /gallery-planning
+title: Planning
+layout:
+  type: stack
+  id: root
+  children:
+    - type: block
+      id: chooser
+      block: chooser@1
+      props: { title: What to create, intro: Pick one., columns: 2, options: [{ id: learner, label: A learner, description: Added now, icon: user, tone: brand, command: learner.create }, { id: group, label: A group, icon: users, route: page.cohorts }] }
+    - type: block
+      id: calendar
+      block: calendar@1
+      props: { query: q.sessions.calendar, views: { compact: [agenda], medium: [week, month, agenda] }, event: { title: title, start: starts_at, end: ends_at }, zone_field: time_zone }
+    - { type: block, id: weekly, block: weekly-grid@1, props: { query: q.gallery.weekly, title: Weekly times, fields: { day: weekday, start: start_minute, end: end_minute }, days: [mon, tue, wed], hours: { from: 8, to: 12 }, step: 60, create: { command: availability.create }, remove: { command: availability.archive } } }
+    - { type: block, id: order, block: order@1, props: { query: q.gallery.order, title: In order, fields: { label: label }, edit: { command: option_value.update } } }
+    - { type: block, id: move, block: route-form@1, props: { call: occurrences.edit, title: Move sessions } }
+    - { type: block, id: call, block: video-call@1, props: { title: The call, join: { call: occurrences.join, field: join_url, args: { id: '"o-1"' } }, hosts: [video.example.test] } }

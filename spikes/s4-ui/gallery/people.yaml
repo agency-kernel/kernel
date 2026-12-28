@@ -1,0 +1,13 @@
+# The gallery: see figures.yaml.
+format: ui/1
+id: page.people
+route: /gallery-people
+title: People and settings
+layout:
+  type: stack
+  id: root
+  children:
+    - { type: block, id: joining, block: onboarding@1, props: { query: q.gallery.person, title: Joining, args: { id: '"p-1"' } } }
+    - { type: block, id: staff, block: directory@1, props: { query: q.people.staff, title: People } }
+    - { type: block, id: settings, block: settings@1, props: { query: q.settings, title: Settings } }
+    - { type: block, id: compare, block: compare@1, props: { query: q.gallery.media, title: Side by side, heading: last_name, subheading: first_name, max: 3, sections: [{ label: About, fields: [email, { field: notes, label: Notes }] }] } }

@@ -638,7 +638,7 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         if (props.query && props.query in queries) fields = queries[props.query].fields;
         if (props.source && page.data?.[props.source]) fields = queries[page.data[props.source].query]?.fields ?? null;
         const fieldRefs: string[] = [];
-        for (const c of props.columns ?? []) fieldRefs.push(fieldOf(c));
+        for (const c of Array.isArray(props.columns) ? props.columns : []) fieldRefs.push(fieldOf(c));
         for (const s of props.sections ?? []) for (const x of s.fields ?? []) fieldRefs.push(fieldOf(x));
         // G-UIK-2: a row's details show only fields the list's own query returns (no extra request)
         for (const s of props.row_detail?.sections ?? []) for (const x of s.fields ?? []) fieldRefs.push(fieldOf(x));

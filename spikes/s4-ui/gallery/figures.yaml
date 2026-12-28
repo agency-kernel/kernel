@@ -1,0 +1,26 @@
+# The gallery's other pages: every block of the schema that page.controls does not show (test/unit/gallery.test.ts
+# fails when one is on no page).
+format: ui/1
+id: page.figures
+route: /gallery-figures
+title: Figures
+data:
+  kpis: { query: q.learners.kpis }
+layout:
+  type: stack
+  id: root
+  children:
+    - type: block
+      id: period
+      block: timeframe@1
+      props: { targets: [active], field: created_at, label: Period, spans: [this_week, this_month, all] }
+    - type: grid
+      id: figures
+      children:
+        - { type: block, id: active, block: tile@1, span: { compact: 12, medium: 4 }, props: { query: q.learners.kpis, label: Active, value: count, icon: users, tone: success, caption: This term, hint: Counted each night, compare: previous } }
+        - { type: block, id: remote, block: tile@1, span: { compact: 12, medium: 4 }, props: { source: kpis, label: Online, value: mode__remote } }
+        - { type: block, id: widget, block: widget-card@1, span: { compact: 12, medium: 4 }, props: { title: Newest, overline: Learners, icon: users, count: { query: q.learners.list }, list: { query: q.learners.list, title: last_name, meta: [first_name], max: 3, link: { route: page.learners, args: { id: row.id } } }, more: { route: page.learners, label: All } } }
+    - type: block
+      id: chart
+      block: chart@1
+      props: { query: q.learners.kpis, by: level, kind: stacked_bar, title: By level, toggles: true, counts: [{ label: Active, args: { f.status: '"active"' }, tone: category.1 }, { label: Archived, args: { f.status: '"archived"' }, tone: category.2 }] }
