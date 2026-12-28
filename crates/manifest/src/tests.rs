@@ -13630,3 +13630,44 @@ fn rules_asked_again_are_checked() {
         .expect_err("ALSO_ON: READ AS THE WRITER SEES IT");
     assert!(e.contains("reads party_check as the writer sees it"), "{e}");
 }
+/// k-deploy-refresh: the oldest app version allowed is `platform=MAJOR.MINOR.PATCH`, so versions compare number by
+/// number; each platform once; the platform's alone.
+#[test]
+fn an_oldest_app_version_is_three_numbers_and_the_platforms_alone() {
+    let k = crate::tutoring().key("client.min_version").unwrap();
+    for good in [
+        serde_json::json!([]),
+        serde_json::json!(["web=0.0.0"]),
+        serde_json::json!(["web=1.4.0", "ios=1.4.0", "android=12.0.31"]),
+        serde_json::json!(["android=9999.9999.9999"]),
+    ] {
+        assert!(k.accepts(&good), "{good}");
+    }
+    for bad in [
+        "web=1.4",
+        "web=v1.4.0",
+        "web=01.4.0",
+        "web=1.04.0",
+        "web=1.4.0-beta",
+        "web= 1.4.0",
+        "web=1.4.0.1",
+        "web=10000.0.0",
+        "web=",
+        "desktop=1.0.0",
+        "1.0.0",
+    ] {
+        assert!(
+            !k.accepts(&serde_json::json!([bad])),
+            "VERSION: A VERSION OF ANOTHER SHAPE IS TAKEN: {bad:?}"
+        );
+    }
+    assert!(
+        !k.accepts(&serde_json::json!(["web=1.0.0", "web=2.0.0"])),
+        "VERSION: A PLATFORM HAS TWO OLDEST VERSIONS"
+    );
+    assert_eq!(
+        format!("{:?}", k.scopes),
+        "[Platform]",
+        "VERSION: A PACK OR AN AGENCY SETS ITS OWN OLDEST VERSION"
+    );
+}

@@ -195,7 +195,7 @@ pub struct KeyDecl {
     #[serde(default)]
     pub pack_choices: bool,
     /// A `text_list` of `choice=name` pairs: each `allowed` choice at most once, each name at most once and of at
-    /// most `max` bytes.
+    /// most `max` bytes, and of the key's `format` when it declares one.
     #[serde(default)]
     pub pairs: bool,
     /// A `text` key whose value must be one of this `text_list` key's values while that list is set (an agency's
@@ -230,6 +230,11 @@ fn texts(v: &Json, depth: u8) -> bool {
 }
 
 impl KeyDecl {
+    /// Its entries are `role:id`: the roles of `allowed` are no choices of a list, which offers none.
+    pub fn role_entries(&self) -> bool {
+        self.format.as_deref() == Some(crate::validate::ROLE_ID)
+    }
+
     /// Any value of its type: no choices are declared and none are awaited from the pack.
     fn open(&self) -> bool {
         self.allowed.is_empty() && !self.pack_choices
@@ -248,6 +253,7 @@ impl KeyDecl {
                             .max
                             .is_some_and(|m| i64::try_from(name.len()).is_ok_and(|n| n <= m))
                         && !name.contains(|c: char| c == '=' || c.is_control() || c.is_whitespace())
+                        && self.format.as_deref().is_none_or(|f| formatted(f, name))
                         && choices.insert(choice)
                         && (names.insert(name) || self.shared_names)
                 })

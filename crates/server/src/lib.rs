@@ -10,6 +10,7 @@ mod booking;
 pub mod bulk;
 pub mod chat;
 pub mod children;
+pub mod client;
 pub mod config_messages;
 pub mod config_modules;
 pub mod config_theme;
@@ -505,6 +506,7 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(diagnostics::routes())
         .merge(failed_messages::routes())
         .merge(prefs::routes())
+        .merge(client::routes())
         .merge(landing::routes())
         .merge(offline::routes())
         .merge(devices::routes())

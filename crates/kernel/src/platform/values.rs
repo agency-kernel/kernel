@@ -296,7 +296,7 @@ impl Kernel {
             (KeyType::ModuleSet, Some(c)) => {
                 c.modules.declared.iter().map(|m| m.id.clone()).collect()
             }
-            _ if d.format.is_some() => vec![],
+            _ if d.role_entries() => vec![],
             _ => d.allowed.clone(),
         }
     }

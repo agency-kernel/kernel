@@ -1314,6 +1314,25 @@ keys:
     consumers: [kernel]
     label: config.identity.terms_url
 
+  # The oldest app version the platform still serves, per platform (k-deploy-refresh, `GET /v1/me/client`):
+  # `platform=MAJOR.MINOR.PATCH` pairs, `web=2.1.0`. An app older than its platform's is asked to update before it goes
+  # on, without losing a form in progress; a platform not named takes every version. The platform's alone: an agency
+  # cannot let an older app in, nor hold one out.
+  - key: client.min_version
+    owner: server
+    type: text_list
+    default: []
+    allowed: [web, ios, android]
+    pairs: true
+    # Two platforms may hold the same version.
+    shared_names: true
+    format: version
+    # The longest version, in bytes (9999.9999.9999).
+    max: 14
+    scopes: [platform]
+    consumers: [server]
+    label: config.client.min_version
+
   # Where a member lands by their sign-up state (k-landing-by-state, `GET /v1/me/landing`): `role:state=page` pairs,
   # `*` for any role. The state is the member's own onboarding dossier status, else `member`. The first pair that
   # matches one of their roles and their state names the page; none keeps the app's own landing page.

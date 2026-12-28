@@ -714,6 +714,10 @@ kernel:
 # `offline.*` settings, under the caller's own `Prefs` view. `crates/server/tests/user_prefs.rs` probes acting for
 # someone and another tenant.
   - { method: GET, path: "/v1/me/offline", action: view, resource: Prefs, kind: detail }
+# k-deploy-refresh: the oldest app version the platform serves, per platform (`crates/server/src/client.rs`,
+# `client.min_version.*`), under the caller's own `Prefs` view. `crates/server/tests/user_prefs.rs` probes acting for
+# someone.
+  - { method: GET, path: "/v1/me/client", action: view, resource: Prefs, kind: detail }
 # ADR 045: the signed-in person's own push devices (`crates/server/src/devices.rs`, `kernel::push_devices`): `Devices`
 # is the caller's own (owner = principal), view to list, edit to register or remove. No answer holds a token.
   - { method: GET, path: "/v1/me/devices", action: view, resource: Devices, kind: list }

@@ -423,6 +423,7 @@ keys:
   offline.forms: { group: edge, order: 330, risk: medium, help: registry.help.offline.forms, level: advanced }
   offline.keep_days: { group: edge, order: 340, risk: medium, help: registry.help.offline.keep_days, level: advanced }
   offline.queue_max: { group: edge, order: 350, risk: low, help: registry.help.offline.queue_max, level: advanced }
+  client.min_version: { group: edge, order: 360, risk: high, help: registry.help.client.min_version, level: platform }
   config.group_name_max_length: { group: organisation, order: 28, risk: low, help: registry.help.config.group_name_max_length, level: platform }
   config.group_units_max: { group: organisation, order: 29, risk: low, help: registry.help.config.group_units_max, level: platform }
   config.groups_max: { group: organisation, order: 26, risk: low, help: registry.help.config.groups_max, level: advanced }

@@ -366,6 +366,74 @@ async fn only_kept_keys_within_the_size_are_kept() {
     w.done().await;
 }
 
+/// k-deploy-refresh: `GET /v1/me/client` answers the oldest app version the platform serves, per platform (every
+/// version until it is set); nobody reads it acting for me.
+#[tokio::test]
+async fn the_oldest_app_versions_are_the_platforms_and_never_read_for_someone() {
+    let Some(w) = world().await else { return };
+    const CLIENT: &str = "/v1/me/client";
+    let (st, mine) = w.call_at("GET", CLIENT, w.me, None, None).await;
+    assert_eq!(
+        (st, mine),
+        (
+            StatusCode::OK,
+            json!({ "min_version": { "web": "0.0.0", "ios": "0.0.0", "android": "0.0.0" } })
+        ),
+        "VERSION: THE PLATFORM'S OLDEST VERSIONS"
+    );
+    w.db.exec(
+        "INSERT INTO platform_operators (id, issuer, subject, email, role) VALUES \
+         (gen_random_uuid(), 'https://id.example.test', 'op', 'op@example.test', 'platform_admin')",
+    )
+    .await;
+    let by =
+        w.s.kernel
+            .operator_sign_in("https://id.example.test", "op")
+            .await
+            .expect("operator");
+    let change = kernel::platform::values::PlatformValuesChange {
+        version: 0,
+        values: [(
+            "client.min_version".to_string(),
+            Some(json!(["web=2.1.0", "android=1.4.0"])),
+        )]
+        .into(),
+        reason: "the old apps go".into(),
+    };
+    w.s.kernel
+        .set_platform_values(&by, &change)
+        .await
+        .expect("set");
+    let (_, now) = w.call_at("GET", CLIENT, w.me, None, None).await;
+    assert_eq!(
+        now,
+        json!({ "min_version": { "web": "2.1.0", "ios": "0.0.0", "android": "1.4.0" } }),
+        "VERSION: A PLATFORM'S OLDEST VERSION IS NOT THE ONE SET"
+    );
+    w.s.kernel
+        .create(
+            &RequestCtx::user(w.tenant, ActorId(w.admin)),
+            "delegations",
+            Record::from([
+                ("actor_id".to_string(), Value::Uuid(w.colleague)),
+                ("subject_id".to_string(), Value::Uuid(w.me)),
+                ("org_unit_id".to_string(), Value::Uuid(w.site)),
+                ("until".to_string(), Value::Null),
+            ]),
+        )
+        .await
+        .expect("delegation");
+    let (st, j) = w
+        .call_at("GET", CLIENT, w.colleague, Some(w.me), None)
+        .await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (StatusCode::FORBIDDEN, Some("access.forbidden")),
+        "VERSION: READ WHILE ACTING FOR SOMEONE: {j}"
+    );
+    w.done().await;
+}
+
 /// k-offline-queue: `GET /v1/me/offline` answers what my phone may do without network, my agency's settings (the
 /// pack's forms, the platform's days and queue); another agency's own value is theirs; nobody reads it acting for me.
 #[tokio::test]

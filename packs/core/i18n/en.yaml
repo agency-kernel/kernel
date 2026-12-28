@@ -93,6 +93,7 @@ config.identity.redeem_per_minute_address: "Invitation redeem attempts per minut
 config.identity.self_signup: "People may ask to join on their own (a coordinator accepts each request)"
 config.identity.terms_version: "Version of the terms a person accepts when asking to join"
 config.identity.child_role: "Role a guardian's new child gets (empty: guardians add no children)"
+config.client.min_version: "Oldest app version allowed, per platform"
 config.identity.landing_by_state: "Landing page by role and sign-up state"
 config.identity.code_attempts_max: "Wrong tries allowed on one sign-up code"
 config.identity.code_sends_per_hour: "Sign-up codes sent to one address per hour"

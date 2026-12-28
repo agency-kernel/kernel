@@ -63,7 +63,7 @@ pub(crate) const ROLE_ID: &str = "role_id";
 /// Named value formats a field rule may use (checked by the kernel, mirrored by clients).
 /// Named value formats and their pattern: the one source for the kernel's check and the clients' (served in the
 /// entity metadata). The pattern uses the syntax shared by Rust `regex` and JavaScript `RegExp`.
-pub const FORMATS: [(&str, &str); 13] = [
+pub const FORMATS: [(&str, &str); 14] = [
     // A stable key other data names: lowercase words of letters and digits joined by single `_` or `-`.
     ("code", r"^[a-z0-9]+([_-][a-z0-9]+)*$"),
     // A stable key a condition reads as a member (`record.x.<name>`): a letter first, then lowercase letters and digits
@@ -106,6 +106,12 @@ pub const FORMATS: [(&str, &str); 13] = [
     (
         "landing_pair",
         r"^(\*|[a-z][a-z_]*):[a-z][a-z0-9_]*=page\.[a-z][a-z0-9_]*$",
+    ),
+    // An app version, `MAJOR.MINOR.PATCH` (k-deploy-refresh): three numbers of at most four digits, without a leading
+    // zero, nothing before or after (no `v`, no pre-release tag), so versions compare number by number.
+    (
+        "version",
+        r"^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})$",
     ),
     // A country's calling code, without the `+`.
     ("calling_code", r"^[1-9][0-9]{0,2}$"),
@@ -758,17 +764,17 @@ pub(crate) fn manifest(m: &Manifest) -> Result<(), ManifestError> {
                 ),
             ));
         }
+        // A pair's format is that of its name (after `=`); its choices are `allowed`, so never `role_id`.
         if let Some(x) = &k.format
             && (!matches!(k.ty, KeyType::Text | KeyType::TextList)
-                || k.allowed.is_empty() == (x == ROLE_ID)
-                || (x == ROLE_ID && k.ty != KeyType::TextList)
-                || k.pairs
+                || (!k.pairs && k.allowed.is_empty() == (x == ROLE_ID))
+                || (x == ROLE_ID && (k.ty != KeyType::TextList || k.pairs))
                 || format_pattern(x).is_none())
         {
             return Err(err(
                 f,
                 format!(
-                    "{}: format {x} needs a known format on a free text key",
+                    "{}: format {x} needs a known format on a free text key or pairs",
                     k.key
                 ),
             ));

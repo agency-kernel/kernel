@@ -2059,3 +2059,46 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test --test-timeout=20000 test/unit/offline-host.test.ts
     fails_with: "OFFLINE: THE TOAST OF A SEND SHOWS AGAIN ON A PAGE OPENED MUCH LATER"
+  # k-deploy-refresh part 1: the platform's oldest app version, per platform (`client.min_version`, `GET /v1/me/client`).
+  - id: kmob-version-format
+    rule: kmob-33
+    file: crates/manifest/src/validate.rs
+    search: "r\"^(0|[1-9][0-9]{0,3})\\.(0|[1-9][0-9]{0,3})\\.(0|[1-9][0-9]{0,3})$\""
+    replace: "r\"^[0-9]{1,4}\\.(0|[1-9][0-9]{0,3})\\.(0|[1-9][0-9]{0,3})$\""
+    run: cargo test -p manifest --lib -- an_oldest_app_version_is_three_numbers_and_the_platforms_alone
+    fails_with: "VERSION: A VERSION OF ANOTHER SHAPE IS TAKEN: \"web=01.4.0\""
+  - id: kmob-version-pair-format
+    rule: kmob-33
+    file: crates/manifest/src/model/config.rs
+    search: "                        && self.format.as_deref().is_none_or(|f| formatted(f, name))\n"
+    replace: "\n"
+    run: cargo test -p manifest --lib -- an_oldest_app_version_is_three_numbers_and_the_platforms_alone
+    fails_with: "VERSION: A VERSION OF ANOTHER SHAPE IS TAKEN: \"web=1.4\""
+  - id: kmob-version-platform-only
+    rule: kmob-33
+    file: packs/core/config-registry.yaml
+    search: "    max: 14\n    scopes: [platform]\n"
+    replace: "    max: 14\n    scopes: [platform, pack]\n"
+    run: cargo test -p manifest --lib -- an_oldest_app_version_is_three_numbers_and_the_platforms_alone
+    fails_with: "VERSION: A PACK OR AN AGENCY SETS ITS OWN OLDEST VERSION"
+  - id: kmob-version-each-platform
+    rule: kmob-33
+    file: crates/server/src/client.rs
+    search: "            .find(|(platform, _)| *platform == p)\n"
+    replace: "            .next()\n"
+    run: cargo test -p server --all-features --test user_prefs -- the_oldest_app_versions_are_the_platforms_and_never_read_for_someone
+    fails_with: "VERSION: A PLATFORM'S OLDEST VERSION IS NOT THE ONE SET"
+  - id: kmob-version-own-only
+    rule: kmob-33
+    file: crates/server/src/client.rs
+    search: "    s.kernel.own_view(&c).await?;\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --test user_prefs -- the_oldest_app_versions_are_the_platforms_and_never_read_for_someone
+    fails_with: "VERSION: READ WHILE ACTING FOR SOMEONE"
+  - id: kmob-version-offered
+    rule: kmob-33
+    file: crates/manifest/src/model/config.rs
+    search: "        self.format.as_deref() == Some(crate::validate::ROLE_ID)\n"
+    replace: "        self.format.is_some()\n"
+    run: cargo test -p kernel --lib -- the_list_offers_the_automations_and_modules_a_value_may_name
+    fails_with: "THE PLATFORMS ARE NOT OFFERED"

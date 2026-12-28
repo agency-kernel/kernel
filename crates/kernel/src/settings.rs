@@ -506,7 +506,7 @@ impl Kernel {
                 min,
                 max,
                 // The roles of `role:id` entries are no choices of the list itself.
-                options: if d.format.is_some() {
+                options: if d.role_entries() {
                     vec![]
                 } else {
                     d.allowed.clone()
