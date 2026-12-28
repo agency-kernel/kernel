@@ -112,6 +112,19 @@ A blueprint timer's step says `to`.
 (nobody acts) and with `fallback: guardian` (whom that reaches is known at send time only, and may be the actor: name
 `guardians_of`).
 
+`unless` leaves out whoever already did what the message asks, read when it is queued:
+
+```yaml
+unless:
+  - { entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, validated] } }
+  - { entity: report, by: occurrence_id, where: { status: [signed] } }   # no party: one such row, and nobody is told
+```
+
+Use it rather than the automation's `when` for what one person did: `when` decides whether the run happens, and a run is
+on the record's history, where everyone who sees the record could read who was late. A run that leaves everyone out looks
+like any other. `party` may be an internal field, `by` and the fields of `where` may not. Load also refuses a value the
+field cannot hold, a blueprint timer's step, and `fallback: guardian` (name `guardians_of`).
+
 Being named is not being allowed. When an automation's message is sent, whoever it reaches must be able to view its
 record under their own live access, a guardian under theirs and not the child's; else the row is `refused` with
 `messaging.recipient_not_allowed`. A person with no membership views nothing. Blueprint timers and the kernel's own

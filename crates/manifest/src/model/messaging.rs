@@ -33,6 +33,10 @@ pub struct Notify {
     /// Leaves out the person whose act caused the message (an automation on a record event only).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub except_actor: bool,
+    /// Leaves out whoever a row of one of these names: they already did what the message asks (automations only). The
+    /// run and its trail are the same whether or not somebody is left out, so a record's history tells nobody.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unless: Vec<AlreadyDone>,
     /// Whose address replies go to (one person: a `field` or `through`), found when the message is sent.
     #[serde(
         default,
@@ -123,6 +127,22 @@ pub struct PersonIs {
     /// Its uuid field naming the Party.
     pub by: String,
     /// Fields with options (one value, or a list that holds one of these) and the values wanted.
+    #[serde(rename = "where")]
+    pub where_in: BTreeMap<String, Vec<String>>,
+}
+
+/// Rows that say a Party did what a message asks: those of `entity` whose `by` references the step's record and that hold
+/// every listed value, for the Party their `party` names (a section handed in, for its author).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AlreadyDone {
+    pub entity: String,
+    pub by: String,
+    /// Its uuid field naming the Party. It may be internal: each person is only told, or not, of their own part. Without
+    /// it one such row leaves everyone out: nobody can do what the message asks any more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub party: Option<String>,
+    /// Text fields and the values a row must hold.
     #[serde(rename = "where")]
     pub where_in: BTreeMap<String, Vec<String>>,
 }

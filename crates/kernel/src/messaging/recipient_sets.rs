@@ -73,6 +73,28 @@ pub(crate) enum Source {
     },
 }
 
+/// Rows that say someone did what the step asks (`manifest::AlreadyDone`), their entity resolved to its table.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Done {
+    table: String,
+    by: String,
+    party: Option<String>,
+    where_in: Vec<(String, Vec<String>)>,
+}
+
+/// Whom the step leaves out. An entity the pack does not have was refused at load.
+pub(crate) fn unless(m: &Manifest, n: &Notify) -> Vec<Done> {
+    let done = |d: &manifest::AlreadyDone| {
+        Some(Done {
+            table: m.blueprint(&d.entity)?.table.clone(),
+            by: d.by.clone(),
+            party: d.party.clone(),
+            where_in: d.where_in.clone().into_iter().collect(),
+        })
+    };
+    n.unless.iter().filter_map(done).collect()
+}
+
 /// What a Party's own record must hold (`manifest::PersonIs`), its entity resolved to its table.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Person {
@@ -166,6 +188,25 @@ impl Kernel {
                 return Err(KernelError::Refused(
                     Reason::new("messaging.too_many_recipients").with("max", max as i64),
                 ));
+            }
+        }
+        for d in &decl.unless {
+            let kept = query::Kept {
+                where_in: &d.where_in,
+                except: vec![],
+                person: None,
+            };
+            let t = self.internal(&d.table)?;
+            // Every one of them: a cut list would write to somebody who did it.
+            let party = d.party.as_deref().unwrap_or(&d.by);
+            let q = query::related_parties(t, tenant, (&d.by, id), party, kept, i64::MAX)?;
+            let rows = tx.query(&q).await?;
+            if d.party.is_none() && !rows.is_empty() {
+                return Ok(vec![]);
+            }
+            for r in rows {
+                let who: Uuid = r.try_get(0).map_err(|e| KernelError::Db(e.to_string()))?;
+                out.retain(|p| *p != who);
             }
         }
         Ok(out)

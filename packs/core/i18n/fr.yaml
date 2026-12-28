@@ -923,6 +923,8 @@ config.matching.rule.level: "Règle d'appariement : le niveau du bénéficiaire 
 config.matching.rule.subject: "Règle d'appariement : les matières de l'intervenant couvrent celles du bénéficiaire"
 config.matching.provider_without_subject: "Appariement : un intervenant sans matière"
 reason.record.module_only: "Cet enregistrement n'est écrit que par son module"
+config.report.reminder_first_minutes: "Premier rappel d'un compte rendu non écrit, combien de temps après"
+config.report.reminder_second_minutes: "Deuxième rappel d'un compte rendu non écrit, combien de temps après"
 config.report.opens_in: "Quand le compte rendu d'une séance s'ouvre"
 config.report.withheld_in: "Quand le compte rendu d'une séance est masqué"
 config.report.opens_for: "Types de séance qui ont un compte rendu"

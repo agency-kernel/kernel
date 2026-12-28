@@ -68,6 +68,8 @@ pub(crate) struct StepDecl {
     pub table: String,
     /// The people it reaches, worked out from the record when an automation queues it.
     pub recipients: Vec<recipient_sets::Source>,
+    /// Who is left out of them: they did what the step asks.
+    pub unless: Vec<recipient_sets::Done>,
     /// The field of its record that holds the address, instead of the person's contact points.
     pub address: Option<String>,
     /// When a message to that address is still sent.
@@ -130,6 +132,7 @@ impl Declarations {
                         entity: s.blueprint.entity.clone(),
                         table: s.blueprint.table.clone(),
                         recipients: recipient_sets::sources(m, s.blueprint, s.notify),
+                        unless: recipient_sets::unless(m, s.notify),
                         reply_to: s
                             .notify
                             .reply_to

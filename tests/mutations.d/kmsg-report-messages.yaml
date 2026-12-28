@@ -1,0 +1,177 @@
+# Mutation checks of lane K-MSG, report messages (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Each agency's reminders follow its own delays.
+  - id: report-reminder-own-delay
+    rule: rpm-1
+    file: packs/tutoring/automations.yaml
+    search: "offset: { after: report.reminder_first_minutes }"
+    replace: "offset: { minutes: 1440 }"
+    run: cargo test -p server --all-features --test report_messages a_report_not_written_is_asked_for_twice_on_the_agencys_delays
+    fails_with: "ITS OWN delays: the first"
+    needs: [db]
+
+  - id: report-second-reminder-own-delay
+    rule: rpm-1
+    file: packs/tutoring/automations.yaml
+    search: "offset: { after: report.reminder_second_minutes }"
+    replace: "offset: { minutes: 5760 }"
+    run: cargo test -p server --all-features --test report_messages a_report_not_written_is_asked_for_twice_on_the_agencys_delays
+    fails_with: "ITS OWN delays: the second"
+    needs: [db]
+
+  # Whoever did what a message asks is left out of it.
+  - id: message-leaves-out-who-did-it
+    rule: rpm-2
+    file: crates/kernel/src/messaging/recipient_sets.rs
+    search: "out.retain(|p| *p != who);"
+    replace: "out.retain(|p| *p != who || true);"
+    run: cargo test -p server --all-features --test report_messages only_who_has_not_handed_theirs_in_is_asked
+    fails_with: "LEFT OUT once handed in"
+    needs: [db]
+
+  # ... and everyone, once nobody can do it any more.
+  - id: message-nobody-can-do-it
+    rule: rpm-2
+    file: crates/kernel/src/messaging/recipient_sets.rs
+    search: "if d.party.is_none() && !rows.is_empty() {"
+    replace: "if false && d.party.is_none() && !rows.is_empty() {"
+    run: cargo test -p server --all-features --test report_messages only_who_has_not_handed_theirs_in_is_asked
+    fails_with: "SIGNED: nobody can write in it any more"
+    needs: [db]
+
+  # A value the field cannot hold would leave nobody out, in silence.
+  - id: message-unless-known-value
+    rule: rpm-2
+    file: crates/manifest/src/recipients.rs
+    search: "values.iter().find(|v| !known(v))"
+    replace: "values.iter().find(|v| false && !known(v))"
+    run: cargo test -p manifest --lib a_step_leaves_out_who_already_did_it
+    fails_with: "sent is no value of status"
+
+  # No report is asked for where none is due.
+  - id: report-reminder-not-withheld
+    rule: rpm-3
+    file: packs/tutoring/automations.yaml
+    search: "offset: { after: report.reminder_first_minutes } } }\n    when: \"record.report_state != 'withheld'"
+    replace: "offset: { after: report.reminder_first_minutes } } }\n    when: \"true"
+    run: cargo test -p server --all-features --test report_messages nothing_is_asked_where_no_report_is_due
+    fails_with: "ASKED FOR: out of sight"
+    needs: [db]
+
+  - id: report-reminder-not-cancelled
+    rule: rpm-3
+    file: packs/tutoring/automations.yaml
+    search: "offset: { after: report.reminder_first_minutes } } }\n    when: \"record.report_state != 'withheld' && !(record.status in ['cancelled', 'archived'])\""
+    replace: "offset: { after: report.reminder_first_minutes } } }\n    when: \"record.report_state != 'withheld'\""
+    run: cargo test -p server --all-features --test report_messages nothing_is_asked_where_no_report_is_due
+    fails_with: "ASKED FOR: cancelled"
+    needs: [db]
+
+  # The tutor is not asked at the deadline too.
+  - id: report-deadline-not-the-tutor
+    rule: rpm-4
+    file: packs/tutoring/automations.yaml
+    search: "(record.role != 'provider' || related.occurrence.report_asked_at == null) && "
+    replace: "true && "
+    run: cargo test -p server --all-features --test reports reminders_and_the_daily_notice_are_automations
+    fails_with: "ONLY WHO WRITES BESIDE THE TUTOR"
+    needs: [db]
+
+  # Its author hears of it when it is validated, not when they hand it in.
+  - id: report-validated-only-then
+    rule: rpm-5
+    file: packs/tutoring/automations.yaml
+    search: "state_entered: { entity: report_section, states: [validated] }"
+    replace: "record_created: { entity: report_section }"
+    run: cargo test -p server --all-features --test report_messages an_author_is_told_their_report_is_validated
+    fails_with: "not when handed in"
+    needs: [db]
+
+  # A tutor whose session was settled before the reminders existed keeps the deadline's.
+  - id: report-deadline-settled-before
+    rule: rpm-4
+    file: packs/tutoring/automations.yaml
+    search: "(record.role != 'provider' || related.occurrence.report_asked_at == null) && "
+    replace: "record.role != 'provider' && "
+    run: cargo test -p server --all-features --test reports reminders_and_the_daily_notice_are_automations
+    fails_with: "SETTLED BEFORE"
+    needs: [db]
+
+  # The delays count from when the report is asked for ...
+  - id: report-reminder-from-when-asked
+    rule: rpm-1
+    file: packs/tutoring/automations.yaml
+    search: "field: report_asked_at, offset: { after: report.reminder_first_minutes }"
+    replace: "field: ends_at, offset: { after: report.reminder_first_minutes }"
+    run: cargo test -p server --all-features --test report_messages a_session_settled_late_is_asked_for_from_then
+    fails_with: "nobody said it took place"
+    needs: [db]
+
+  - id: report-second-reminder-from-when-asked
+    rule: rpm-1
+    file: packs/tutoring/automations.yaml
+    search: "field: report_asked_at, offset: { after: report.reminder_second_minutes }"
+    replace: "field: ends_at, offset: { after: report.reminder_second_minutes }"
+    run: cargo test -p server --all-features --test report_messages a_session_settled_late_is_asked_for_from_then
+    fails_with: "NOR ASKED AGAIN before that"
+    needs: [db]
+
+  # ... and anew when it comes back into sight.
+  - id: report-asked-anew-when-back
+    rule: rpm-1
+    file: crates/mod-occurrences/src/reports.rs
+    search: "(!asked || hidden)"
+    replace: "!asked"
+    run: cargo test -p server --all-features --test report_rules a_report_is_out_of_sight_until_someone_says_the_session_took_place
+    fails_with: "SINCE IT CAME BACK"
+    needs: [db]
+
+  # The tutor is asked to write it once, however often it goes out of sight and back.
+  - id: report-asked-once-when-back
+    rule: rpm-1
+    file: crates/mod-occurrences/src/reports.rs
+    search: "        if !asked {"
+    replace: "        if true || !asked {"
+    run: cargo test -p server --all-features --test session_outcome a_tutor_is_asked_once_whoever_is_recorded_absent
+    fails_with: "ASKED ONCE, then done"
+    needs: [db]
+
+  - id: report-second-reminder-not-withheld
+    rule: rpm-3
+    file: packs/tutoring/automations.yaml
+    search: "offset: { after: report.reminder_second_minutes } } }\n    when: \"record.report_state != 'withheld'"
+    replace: "offset: { after: report.reminder_second_minutes } } }\n    when: \"true"
+    run: cargo test -p server --all-features --test report_messages nothing_is_asked_where_no_report_is_due
+    fails_with: "ASKED AGAIN FOR: out of sight"
+    needs: [db]
+
+  # Every tutor of the session is asked, not only the one it names.
+  - id: report-reminder-every-tutor
+    rule: rpm-2
+    file: packs/tutoring/automations.yaml
+    search: "            - field: provider_id\n            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [provider], status: [active] } }\n          unless:\n            - { entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, validated, deleted] } }\n            - { entity: report, by: occurrence_id, where: { status: [signed] } }\n          channel: in_app\n          template: message.report.reminder_first\n"
+    replace: "            - field: provider_id\n          unless:\n            - { entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, validated, deleted] } }\n            - { entity: report, by: occurrence_id, where: { status: [signed] } }\n          channel: in_app\n          template: message.report.reminder_first\n"
+    run: cargo test -p server --all-features --test report_messages only_who_has_not_handed_theirs_in_is_asked
+    fails_with: "THE SECOND TUTOR is asked too"
+    needs: [db]
+
+  # ... but nobody taken off it.
+  - id: report-reminder-not-the-removed
+    rule: rpm-2
+    file: packs/tutoring/automations.yaml
+    search: "            - field: provider_id\n            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [provider], status: [active] } }\n          unless:\n            - { entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, validated, deleted] } }\n            - { entity: report, by: occurrence_id, where: { status: [signed] } }\n          channel: in_app\n          template: message.report.reminder_first\n"
+    replace: "            - field: provider_id\n            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [provider] } }\n          unless:\n            - { entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, validated, deleted] } }\n            - { entity: report, by: occurrence_id, where: { status: [signed] } }\n          channel: in_app\n          template: message.report.reminder_first\n"
+    run: cargo test -p server --all-features --test report_messages only_who_has_not_handed_theirs_in_is_asked
+    fails_with: "NO LONGER a tutor of the session"
+    needs: [db]
+
+  # ... nor who had theirs validated.
+  - id: report-reminder-not-validated
+    rule: rpm-2
+    file: packs/tutoring/automations.yaml
+    search: "            - field: provider_id\n            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [provider], status: [active] } }\n          unless:\n            - { entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, validated, deleted] } }\n            - { entity: report, by: occurrence_id, where: { status: [signed] } }\n          channel: in_app\n          template: message.report.reminder_first\n"
+    replace: "            - field: provider_id\n            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [provider], status: [active] } }\n          unless:\n            - { entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, deleted] } }\n            - { entity: report, by: occurrence_id, where: { status: [signed] } }\n          channel: in_app\n          template: message.report.reminder_first\n"
+    run: cargo test -p server --all-features --test report_messages only_who_has_not_handed_theirs_in_is_asked
+    fails_with: "VALIDATED already"
+    needs: [db]

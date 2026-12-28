@@ -721,6 +721,9 @@ async fn the_shipped_steps_reach_people_who_may_see_their_records() {
                     (s.id, vec![s.beneficiary, guardian, s.provider])
                 }
                 ("occurrence", "") if auto.id.starts_with("meeting_") => (s.id, vec![guardian]),
+                ("occurrence", "") if auto.id.starts_with("report_reminder_") => {
+                    (s.id, vec![s.provider])
+                }
                 ("occurrence", "") if auto.id == "pupil_missing" => {
                     (s.id, vec![s.provider, s.beneficiary, guardian, a.admin.0])
                 }

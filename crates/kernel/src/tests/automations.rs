@@ -1579,7 +1579,9 @@ async fn a_shadow_run_records_what_it_would_do_and_writes_nothing() {
             "automation.session_reminder@v2.shadow"
         ]
     );
-    for j in w.db.jobs(w.tenant).await.iter().filter(|j| j.kind == "run") {
+    // The runs that are due: the reminders of the session's report wait for its end.
+    let ran = |j: &&JobEntry| j.kind == "run" && j.state != "pending";
+    for j in w.db.jobs(w.tenant).await.iter().filter(ran) {
         assert_eq!(j.reason.as_deref(), Some("automation.shadow"), "{j:?}");
     }
 

@@ -1501,6 +1501,13 @@ fn flow_steps_and_template_variants() {
             "automation.session_planned/v1.tell",
             "automation.report_section_overdue/v2.tell_author",
             "automation.report_section_overdue/v3.tell_author",
+            "automation.report_reminder_first/v1.tell",
+            "automation.report_reminder_first/v1.mail",
+            "automation.report_reminder_second/v1.tell",
+            "automation.report_reminder_second/v1.mail",
+            "automation.report_section_overdue/v4.tell_author",
+            "automation.report_validated/v1.tell_author",
+            "automation.report_validated/v1.mail_author",
             "automation.session_cancelled/v5.tell_beneficiary",
             "automation.session_cancelled/v5.tell_provider",
             "automation.session_cancelled_family/v3.tell_family",
@@ -2806,7 +2813,7 @@ fn the_guests_of_an_event_fit_one_read() {
 #[test]
 fn automations_resolve_in_the_pack() {
     let m = tutoring();
-    assert_eq!(m.live_automations().len(), 49);
+    assert_eq!(m.live_automations().len(), 52);
     assert_eq!(m.principal("planning").unwrap().role(), "system_planning");
     refused(
         AUTO,
@@ -5683,6 +5690,67 @@ fn no_set_of_recipients_reads_an_internal_field() {
 const FAMILY: &str = "{ family_of: { party: beneficiary_id, except: [provider_id] } }";
 const RELATED: &str = "{ related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [beneficiary] } } }";
 const THROUGH: &str = "{ through: { on: engagement_id, field: referent_id } }";
+
+/// Who already did what a message asks: rows of the step's own record, with values their field can hold, on an
+/// automation's step alone.
+#[test]
+fn a_step_leaves_out_who_already_did_it() {
+    const AUTO: &str = "packs/tutoring/automations.yaml";
+    const DONE: &str = "{ entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, validated, deleted] } }";
+    let with = |from: &str, to: &str, needle: &str| {
+        refused(AUTO, DONE, &DONE.replace(from, to), needle);
+    };
+    with(
+        "entity: report_section",
+        "entity: nothing",
+        "unless: unknown entity nothing",
+    );
+    with(
+        "by: occurrence_id",
+        "by: report_id",
+        "report_id of report_section does not reference occurrence",
+    );
+    with(
+        "party: author_id",
+        "party: role",
+        "role of report_section is Text",
+    );
+    with(
+        "status: [submitted, validated, deleted]",
+        "status: []",
+        "where status lists no value",
+    );
+    with("submitted,", "sent,", "sent is no value of status");
+    with(
+        "status: [submitted, validated, deleted]",
+        "role: [tutor]",
+        "tutor is no value of role",
+    );
+    with(
+        "status: [submitted, validated, deleted]",
+        "summary: [x]",
+        "summary of report_section is internal",
+    );
+    with(
+        "where: { status: [submitted, validated, deleted] }",
+        "where: {}",
+        "where names no field",
+    );
+    refused(
+        "packs/tutoring/blueprints/occurrence.yaml",
+        "to: provider_id",
+        &format!("to: provider_id\n        unless: [{DONE}]"),
+        "unless is for an automation's step",
+    );
+    refused(
+        AUTO,
+        "          to: beneficiary_id\n          channel: sms\n",
+        &format!(
+            "          to: beneficiary_id\n          unless: [{DONE}]\n          channel: sms\n"
+        ),
+        "unless with a guardian fallback",
+    );
+}
 
 /// What is asked of a participant's own record: closed lists it shows, and values among their options.
 #[test]
