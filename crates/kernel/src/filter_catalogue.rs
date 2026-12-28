@@ -69,6 +69,8 @@ pub struct Entry {
     pub operators: Vec<&'static str>,
     /// Served only to who reads internal fields on some row, and matched on those rows alone.
     pub internal: bool,
+    /// The tables that hold the internal fields it answers by: a count or a lookup may read several.
+    pub internal_on: Vec<String>,
     /// The pack filters by it already, for every agency.
     pub declared: bool,
     /// The pages whose filters show it.
@@ -85,6 +87,14 @@ pub(crate) enum Reads<'a> {
 }
 
 impl Reads<'_> {
+    /// The table and column it compares; none for a field the agency added.
+    pub(crate) fn column(&self) -> Option<(&Table, &str)> {
+        match self {
+            Reads::Column { table, name } => Some((table, name)),
+            Reads::Own { .. } => None,
+        }
+    }
+
     /// Checks the operator and values of `x`, whether or not the list takes the field yet.
     pub(crate) fn check(&self, x: &filter::Term, lim: &FilterLimits) -> Result<(), KernelError> {
         match self {
@@ -160,7 +170,10 @@ fn held<'a>(
         if m.sensitive && !declared {
             e.refused = Some(Refused::Sensitive);
         }
-        e.internal |= m.internal;
+        if m.internal {
+            e.internal = true;
+            e.internal_on.push(b.table.clone());
+        }
     }
     Some(e)
 }
@@ -214,6 +227,7 @@ fn agency(mut d: crate::tenant_fields::Def, locale: Option<&str>) -> Entry {
         looks: looks(own_drawn(&d.ty)),
         operators: filter::own_operators(&d.ty),
         internal: d.read_by.is_empty(),
+        internal_on: vec![],
         declared: true,
         used_on: vec![],
         refused: None,
@@ -237,6 +251,7 @@ fn entry(b: &Blueprint, t: &Table, field: &str, label: &str, group: Group) -> Op
         looks,
         operators,
         internal: t.internal.contains(&field),
+        internal_on: vec![],
         declared,
         used_on: vec![],
         refused: looks.is_empty().then_some(Refused::Type),

@@ -215,5 +215,17 @@ matches there. A row whose linked record they cannot see matches nothing, `not_i
 `is_not_empty` are refused, because they would tell a hidden record from none. The short form `f.site_id.name=x`
 is refused as `list.not_filterable` for an agency that did not publish it, and with an empty id it reads nothing.
 
-Not yet: a published filter is not served to a reader; the values of a linked record's field are not listed; a saved view
-takes no term on one.
+`GET /v1/screens/{entity}/live?platform=` (and `GET /v1/screens/{entity}`) answers `filters`: for each block the agency
+set, its filters in order, for the reader's roles and platform. Without `platform`, only those of every device. A block
+that is absent shows the pack's filters; one with no items shows none. Left out without a word: a filter on an internal
+field for who may read it on no row, one on a linked record they may never see, a count or a lookup made of records
+they never read, a value or a default they do not see, and what a pack upgrade took away. `GET /v1/screen-overlays`
+lists the last in `stale`, by its place (`filters.0.items.2`). A filter on a record, or on a field the agency added,
+that is gone or that the person reading the settings may not see is in `unseen_filters`: which of the two is not said.
+`draft_stale` and `draft_unseen_filters` say the same of the draft. An item is the document's own with `label`, in the
+reader's language, and `entity`, whose metadata describes the field of a linked record; `labels`, `devices` and `roles`
+are not told. A text the agency picked (a town, not a record) is its own wording, served as it is, like a label. A locked filter is
+only a control that cannot be cleared: the list asked without it answers every row the reader sees.
+
+Not yet: the values of a linked record's field are not listed; a saved view takes no term on one; the settings' preview
+does not show the filters.

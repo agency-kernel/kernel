@@ -91,7 +91,8 @@ a pack upgrade removes its field; and a second filter language beside the kernel
    and is fine, slow (published with a warning) or refused. No index is created from a console.
 10. **A pack upgrade never breaks a page.** A filter whose field or value is gone, or whose field the catalogue no
     longer allows (decision 5), is skipped when the page is served and listed as stale by the admin read, as in
-    ADR 030 decision 7.
+    ADR 030 decision 7. One on a record or a field of the agency that is gone is listed apart, with those the person
+    reading the settings may not see, and not told from them: the settings never say which records exist.
 11. **Limits are declared keys** with a minimum and maximum: filters per block, values picked per filter, labels'
     length (ADR 030's), the page of values and its shortest search, the time a value read may take, and the two
     times that separate fine, slow and refused.

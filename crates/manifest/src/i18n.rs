@@ -167,6 +167,19 @@ pub fn message_date_format(pattern: &str) -> Option<String> {
 /// The forms of a declared term, each an i18n key `term.<id>.<form>` (ADR 030 decision 10).
 pub const TERM_FORMS: [&str; 2] = ["one", "other"];
 
+/// The text of a tenant's own `labels` (by language) for a reader of `locale`: the tag, then each shorter one, then
+/// English.
+pub fn own_text<'a>(labels: &'a BTreeMap<String, String>, locale: Option<&str>) -> Option<&'a str> {
+    let mut tag = locale.and_then(canonical_tag);
+    while let Some(t) = tag {
+        if let Some(v) = labels.get(&t) {
+            return Some(v);
+        }
+        tag = t.rsplit_once('-').map(|(rest, _)| rest.to_string());
+    }
+    labels.get(ENGLISH).map(String::as_str)
+}
+
 impl Manifest {
     /// The label of `key` for a reader of `locale`, by RFC 4647 lookup: the canonical tag's text, else the tag with its
     /// last subtag dropped, and so on (`zh-Hant-TW`, `zh-Hant`, `zh`), else English. `None` only when English has no

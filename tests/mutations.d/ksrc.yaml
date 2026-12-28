@@ -864,8 +864,8 @@ mutations:
   - id: filter-config-foreign-record
     rule: S67
     file: crates/kernel/src/ui_overlays/filters.rs
-    search: '                Ok(s.tx.query(&q).await?.len() == ids.len())'
-    replace: '                Ok(s.tx.query(&q).await?.len() <= ids.len())'
+    search: '        Ok(seen.is_none_or(|k| ids(x).iter().all(|i| k.contains(i))))'
+    replace: '        Ok(seen.is_none_or(|k| k.len() <= ids(x).len()))'
     run: cargo test -p server --all-features --test tenant_fields a_publish_checks_every
     fails_with: '\(422, "ui.overlay.filter_value"\)'
     needs: [db]
@@ -900,8 +900,8 @@ mutations:
   - id: filter-config-own-list
     rule: S67
     file: crates/kernel/src/ui_overlays/filters.rs
-    search: 'self.chosen_from(s, ctx, *l, &ids(x.named())).await,'
-    replace: 'self.chosen_from(s, ctx, *l, &ids(x.named())).await.map(|_| true),'
+    search: 'if self.chosen_from(s, ctx, *l, &ids).await? {'
+    replace: 'if self.chosen_from(s, ctx, *l, &ids).await? || true {'
     run: cargo test -p server --all-features --test tenant_fields a_publish_refuses_a_choice
     fails_with: "A CHOICE OF ANOTHER LIST: .*x.colour"
     needs: [db]
@@ -909,8 +909,8 @@ mutations:
   - id: filter-config-fixed-values
     rule: S67
     file: crates/kernel/src/ui_overlays/filters.rs
-    search: 'query::ids_matching_where(to, ctx.tenant, &ids, &seen, &fixed)?'
-    replace: 'query::ids_matching_where(to, ctx.tenant, &ids, &seen, &fixed[..0])?'
+    search: 'query::ids_matching_where(to, ctx.tenant, &ids, &view, &fixed)?'
+    replace: 'query::ids_matching_where(to, ctx.tenant, &ids, &view, &fixed[..0])?'
     run: cargo test -p server --all-features --test tenant_fields a_publish_refuses_a_choice
     fails_with: "A CHOICE OF ANOTHER LIST: .*subject_ids"
     needs: [db]
@@ -1125,4 +1125,40 @@ mutations:
     replace: '            Some((_, f)) if t.refs.contains_key(f) => (t, f),'
     run: cargo test -p server --all-features --test tenant_fields a_filter_through_a_summary
     fails_with: "AN EMPTY ID read every row"
+    needs: [db]
+
+  - id: filter-served-unseen-value
+    rule: S67
+    file: crates/kernel/src/ui_overlays/served.rs
+    search: '                shown && y.takes(v, o, lim)'
+    replace: '                (shown || true) && y.takes(v, o, lim)'
+    run: cargo test -p server --all-features --test tenant_fields a_reader_is_given
+    fails_with: 'left: \["site", "south", "mode"\]'
+    needs: [db]
+
+  - id: filter-served-device
+    rule: S67
+    file: crates/kernel/src/ui_overlays/served.rs
+    search: 'let (true, true, Some(o)) = (device, role, offer) else {'
+    replace: 'let (_, true, Some(o)) = (device, role, offer) else {'
+    run: cargo test -p server --all-features --test tenant_fields a_reader_is_given
+    fails_with: "a filter of another device"
+    needs: [db]
+
+  - id: filter-served-internal
+    rule: S67
+    file: crates/kernel/src/ui_overlays/served.rs
+    search: 'if t.internal.contains(&by) && self.residual(s, ctx, t, "view_internal")?'
+    replace: 'if t.internal.contains(&"") && self.residual(s, ctx, t, "view_internal")?'
+    run: cargo test -p server --all-features --test tenant_fields a_reader_is_given
+    fails_with: "an internal field for who reads it on no row"
+    needs: [db]
+
+  - id: filter-served-parent
+    rule: S67
+    file: crates/kernel/src/ui_overlays/served.rs
+    search: "x.item.parent.take().filter(|p| left.contains(p))"
+    replace: "x.item.parent.take().filter(|p| left.contains(p) || true)"
+    run: cargo test -p server --all-features --test tenant_fields a_reader_is_given
+    fails_with: "a parent the reader is not served"
     needs: [db]

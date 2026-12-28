@@ -180,14 +180,7 @@ impl MetricDecl {
 
     /// An agency's own name for it in `locale`, by the fallback of the pack's labels: `fr-CA`, `fr`, English.
     pub fn own_label(&self, locale: Option<&str>) -> Option<&str> {
-        let mut tag = locale.and_then(crate::i18n::canonical_tag);
-        while let Some(t) = tag {
-            if let Some(v) = self.labels.get(&t) {
-                return Some(v);
-            }
-            tag = t.rsplit_once('-').map(|(rest, _)| rest.to_string());
-        }
-        self.labels.get("en").map(String::as_str)
+        crate::i18n::own_text(&self.labels, locale)
     }
 }
 
