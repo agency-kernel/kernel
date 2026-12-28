@@ -233,7 +233,7 @@ impl W {
         for d in self.db.deliveries(self.a.tenant).await {
             let off = d.reason.as_deref() == Some("messaging.switched_off");
             // Those of these messages: a session's own have other steps.
-            let ours = d.step == "v1.tell";
+            let ours = d.step.ends_with(".tell");
             assert!(!ours || d.state == "sent" || off, "not sent: {d:?}");
         }
         let all = self.s.channels.captured(self.a.tenant);
@@ -487,6 +487,94 @@ async fn a_cancelled_meeting_tells_whoever_booked_it() {
         w.sent().await,
         told,
         "a cancelled meeting is reminded, or not told"
+    );
+    w.done().await;
+}
+
+/// A reminder held through the night says nothing once its meeting is cancelled, has moved or has begun; one still true
+/// goes in the morning, and the moved meeting gets its own.
+#[tokio::test]
+async fn a_reminder_held_overnight_goes_only_while_it_is_true() {
+    let Some(w) = world().await else { return };
+    w.set("messaging.quiet_hours_channels", json!(["email"]))
+        .await;
+    // At 07:00 for a meeting at 16:00, at 22:30 the evening before for one at 07:30: the night lasts from 21:00 to 08:00.
+    w.set("reminder.signup_first_minutes", json!(540)).await;
+    let early = "2027-01-08T07:30:00Z";
+    let begun = w
+        .meeting(&w.a, "information", "tutors", early, json!({}))
+        .await;
+    let mut who = vec![];
+    let mut meetings = vec![begun];
+    for _ in 0..3 {
+        meetings.push(w.slot("information", "tutors").await);
+    }
+    for m in &meetings {
+        let (person, tok) = w.reachable("tutor").await;
+        assert_eq!(w.book(&tok, *m).await.0, 200);
+        who.push(person);
+    }
+    let (cancelled, moved, kept) = (meetings[1], meetings[2], who[3]);
+    let reminded = async || {
+        w.s.drain_jobs(w.a.tenant).await.unwrap();
+        w.s.dispatch_tenant(w.a.tenant).await.unwrap();
+        let all = w.s.channels.captured(w.a.tenant);
+        let ours = all
+            .iter()
+            .filter(|m| m.template.ends_with("info_reminder_day"));
+        ours.map(|m| m.to).collect::<Vec<_>>()
+    };
+    w.at("2027-01-07T22:31:00Z").await;
+    reminded().await;
+    w.at("2027-01-08T07:05:00Z").await;
+    assert!(reminded().await.is_empty(), "sent in the night");
+    let held = w.db.deliveries(w.a.tenant).await;
+    let day = |d: &&kernel::testkit::OutboxEntry| d.step == "v2.tell" && d.channel == "email";
+    let held = held.iter().filter(day).count();
+    assert_eq!(held, 4, "each meeting has its reminder waiting");
+    w.cancel(cancelled).await;
+    let b = json!({ "inputs": { "starts_at": "2027-01-09T20:00:00Z", "ends_at": "2027-01-09T21:00:00Z",
+        "reason": "schedule_change" } });
+    let path = format!("/v1/commands/occurrences/{moved}/move");
+    w.ok(&w.a, "POST", &path, Some(b)).await;
+    // Sent before the timers run: the meeting that has begun still reads as planned.
+    let morning = json!({ "set": "2027-01-08T08:01:00Z" });
+    w.ok(&w.a, "POST", "/test/clock", Some(morning)).await;
+    w.s.dispatch_tenant(w.a.tenant).await.unwrap();
+    let told = reminded().await;
+    let all = w.db.deliveries(w.a.tenant).await;
+    let late = Some("messaging.no_longer_due");
+    let gone = all.iter().filter(day);
+    let gone = gone.filter(|d| d.reason.as_deref() == late).count();
+    assert!(gone > 0, "NOTHING is judged when it is sent");
+    assert!(!told.contains(&who[0]), "a meeting that HAS BEGUN");
+    assert!(!told.contains(&who[1]), "a CANCELLED meeting");
+    assert!(!told.contains(&who[2]), "a moved meeting's OLD TIME");
+    assert_eq!((told, gone), (vec![kept], 3), "one goes, three say why");
+    w.at("2027-01-09T11:01:00Z").await;
+    assert_eq!(reminded().await, [kept, who[2]], "the moved one, once");
+    w.done().await;
+}
+
+/// The agency opens its video rooms two hours ahead: the meeting is under way then, and its reminder an hour before
+/// still goes.
+#[tokio::test]
+async fn a_meeting_whose_room_opens_early_is_still_reminded_of() {
+    let Some(w) = world().await else { return };
+    w.set("occurrence.join_window_minutes", json!(120)).await;
+    let video = json!({ "delivery_mode": "remote" });
+    let m = w.meeting(&w.a, "information", "tutors", START, video).await;
+    let (person, tok) = w.reachable("tutor").await;
+    assert_eq!(w.book(&tok, m).await.0, 200);
+    w.at("2027-01-08T14:30:00Z").await;
+    w.sent().await;
+    let open = "SELECT count(*) FROM occurrences WHERE status = 'in_progress'";
+    assert_eq!(w.db.scalar(open).await, 1, "the room is open");
+    w.at("2027-01-08T15:01:00Z").await;
+    let hour = to("info_reminder_hour", person);
+    assert!(
+        w.sent().await.contains(&hour),
+        "an OPEN ROOM silences the reminder"
     );
     w.done().await;
 }

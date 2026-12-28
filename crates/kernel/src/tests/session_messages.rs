@@ -327,7 +327,10 @@ async fn a_series_is_announced_once_and_a_split_is_not() {
         );
     }
     for (who, sees) in [(s.beneficiary, true), (stranger.beneficiary, false)] {
-        let ok = w.k.may_view(a.id, who, "series", first).await.unwrap();
+        let ok =
+            w.k.may_view(a.id, who, "series", first, false)
+                .await
+                .unwrap();
         assert_eq!(ok, sees, "a pupil's view of a series");
     }
     let ctx = crate::automations::principal_ctx(a.id, "reminders");

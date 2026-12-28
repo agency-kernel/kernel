@@ -213,6 +213,14 @@ pub struct AutomationDecl {
     /// selects, however many (`automations.fanout_max` cuts others).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub always_runs: bool,
+    /// Its condition reads internal fields of its own record (ADR 004 field masks). Its runs are then in the record's
+    /// history only for who may `view_internal` the record, its messages reach nobody else, and it runs no command.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub internal: bool,
+    /// Settings of the tenant the condition reads as `settings.<name>`: a name to a declared key of type int, bool,
+    /// text or text_list, read when the job runs.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub settings: BTreeMap<String, String>,
 }
 
 /// "Too often": the run goes on once the records that share something with its own, over the last `days`, are `count` or

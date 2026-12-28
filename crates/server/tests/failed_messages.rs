@@ -187,9 +187,14 @@ async fn staff_read_the_failures_of_records_they_see() {
     }
     let twice = json!({ "code": "messaging.already_reached", "params": {} });
     w.rows(1, w.s_here, "refused", 4, twice).await;
+    let late = json!({ "code": "messaging.no_longer_due", "params": {} });
+    w.rows(1, w.s_there, "refused", 5, late).await;
 
+    let all = w.failed(w.admin).await;
+    let late = all.to_string().contains("messaging.no_longer_due");
+    assert!(!late, "a message NO LONGER TRUE is a failure: {all}");
     assert_eq!(
-        records(&w.failed(w.admin).await),
+        records(&all),
         vec![w.s_there, w.s_here],
         "only what failed, newest first"
     );

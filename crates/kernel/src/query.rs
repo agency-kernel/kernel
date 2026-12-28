@@ -1730,6 +1730,7 @@ pub(crate) fn select_outbox(
             "state IN ('refused', 'dead')".to_string(),
             "reason->>'code' IS DISTINCT FROM 'messaging.already_reached'".to_string(),
             "reason->>'code' IS DISTINCT FROM 'messaging.switched_off'".to_string(),
+            "reason->>'code' IS DISTINCT FROM 'messaging.no_longer_due'".to_string(),
         ],
         Outbox::Channel(c) => vec![format!("channel = {}", b.bind(Param::Text(c.to_string())))],
     };

@@ -250,7 +250,10 @@ read a record about that person (`access.readers` of a blueprint, one tenant set
     fan-out filter reads one (or whose condition reads the changed fields) is refused at load, and so is a cascade that
     follows such a write onto related records (a command cascade, a copied field, a rederive) or writes a hidden field
     of its target (a `run` that sets or checks one there, a copy onto one) or whose `when` reads one there, by name or
-    by using the record whole (which records it writes would tell it). What the kernel computes and shows every
+    by using the record whole (which records it writes would tell it). One exception (27 Dec 2026): an automation
+    declared `internal` may read its record's internal fields in its condition, and be started by a change of them. Its run entries are left out of the history
+    of a reader without `view_internal`, its messages are held from whoever may not `view_internal` the record when they
+    are sent and in every list of messages when it is read, and it runs no command and writes to no address of its record. What the kernel computes and shows every
     reader reads none either: a derived state's rule or `at`, an instant, a timer, a participation; nor does a
     command's `set` copy one into a visible field.
   - *Policies.* A policy whose condition reads a resource attribute mapped to an internal field is refused, at load

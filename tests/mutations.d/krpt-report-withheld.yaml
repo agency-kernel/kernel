@@ -74,8 +74,8 @@ mutations:
   - id: report-withheld-not-asked
     rule: rpr-12
     file: crates/mod-occurrences/src/reports.rs
-    search: "    if !withheld\n        && read::time"
-    replace: "    if (withheld || !withheld)\n        && read::time"
+    search: "    if !withheld && read::time"
+    replace: "    if (withheld || !withheld) && read::time"
     run: cargo test -p server --all-features --test report_rules a_report_is_out_of_sight_until_someone_says_the_session_took_place
     fails_with: "NOT ASKED FOR while withheld"
     needs: [db]

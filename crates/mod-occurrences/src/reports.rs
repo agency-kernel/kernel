@@ -14,6 +14,8 @@ use kernel_api::{
 pub const ENTITY: &str = "reports";
 /// The occurrence's field that says it is over and has a report: whoever writes it is asked for it then.
 const OPENED: &str = "has_report";
+/// When its report was last asked for: the reminders of a report not written count from it.
+const ASKED_AT: &str = "report_asked_at";
 /// The occurrence's field that says its report is out of sight ([`WITHHELD`]), copied by the report's own records.
 const REPORT_STATE: &str = "report_state";
 const WITHHELD: &str = "withheld";
@@ -94,7 +96,7 @@ pub async fn draft<R: Records>(
 
 /// Marks an occurrence that has a report, in the unit of work that settled it: once it is over, that its report is asked
 /// for ([`OPENED`], once: a report that opened when the session started is asked for only then, one still to open is not
-/// asked for at all, and one out of sight is asked for when it comes back), and whether the report is out of sight in the state it is in ([`REPORT_STATE`]).
+/// asked for at all, and one out of sight is asked for when it comes back), since when ([`ASKED_AT`], anew when it comes back), and whether the report is out of sight in the state it is in ([`REPORT_STATE`]).
 pub async fn mark<R: Records>(
     records: &R,
     ctx: &RequestCtx,
@@ -103,11 +105,14 @@ pub async fn mark<R: Records>(
     withheld: bool,
 ) -> PortResult<()> {
     let mut set = Record::new();
-    if !withheld
-        && read::time(occurrence, "ends_at")? <= now
-        && occurrence.get(OPENED) != Some(&Value::Bool(true))
-    {
-        set.insert(OPENED.to_string(), Value::Bool(true));
+    let hidden = occurrence.get(REPORT_STATE) == Some(&Value::Text(WITHHELD.to_string()));
+    let asked = occurrence.get(OPENED) == Some(&Value::Bool(true));
+    if !withheld && read::time(occurrence, "ends_at")? <= now && (!asked || hidden) {
+        // Written once: a write of the same value sends the first message again.
+        if !asked {
+            set.insert(OPENED.to_string(), Value::Bool(true));
+        }
+        set.insert(ASKED_AT.to_string(), Value::Time(now));
     }
     let state = match withheld {
         true => Value::Text(WITHHELD.to_string()),

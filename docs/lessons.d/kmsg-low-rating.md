@@ -1,0 +1,10 @@
+# Findings: kmsg/low-rating (row f-messages-report, the message about a session rated low)
+
+Same columns as docs/lessons.md; folded there at merge.
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| lowr-1 | An automation's condition could only compare with a number written in the pack, so what counts as low could not be the agency's choice | A threshold a condition compares with is a declared setting, read when the job runs | `a_low_rating_is_told_to_the_schools_coordinators_once`, `an_internal_condition_is_declared_and_runs_no_command`; mutations `low-rating-own-setting`, `condition-setting-declared` | 008 | enforced |
+| lowr-2 | A report sent back and handed in again would have warned the same people again, its author among them when they also coordinate | A warning about a record reaches each person once, and never who caused it | the same test, `whoever_rated_the_session_is_not_told_of_it`; `a_low_rating_that_reached_nobody_is_told_at_the_next_hand_in`; mutations `message-once-per-record`, `message-once-counts-who-got-it`, `low-rating-not-to-its-author` | 008 | enforced |
+| lowr-3 | A run is in its record's history, so a condition on the hidden rating would have told the family that it was low | An automation that reads a hidden field says so (`internal`), and its runs and messages reach only who may read the field | `nobody_learns_of_a_low_rating_they_may_not_read`; mutations `internal-run-hidden-from-history`, `internal-message-to-its-readers`, `internal-automation-no-command`, `internal-automation-no-own-address` | 004 | enforced |
+| lowr-4 | The message itself was held from who may not read the rating, but the failed list, the email log and an inbox read after a role ended still showed it, because they asked only for the right to view the record | A list of messages judges each one as the sending does: a step that tells a hidden field shows only to who may read it now | `a_low_rating_leaves_the_lists_of_who_may_no_longer_read_it`; mutation `internal-message-leaves-the-lists` | 004 | enforced |

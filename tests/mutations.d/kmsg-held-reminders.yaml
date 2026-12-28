@@ -1,0 +1,99 @@
+# Mutation checks of lane K-MSG, reminders held for the morning (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  - id: held-reminder-not-once-cancelled
+    rule: held-1
+    file: packs/tutoring/automations.yaml
+    search: "          while_in: [planned, in_progress]\n          until: starts_at\n          channel: email\n          template: message.onboarding.info_reminder_day"
+    replace: "          until: starts_at\n          channel: email\n          template: message.onboarding.info_reminder_day"
+    run: cargo test -p server --all-features --test onboarding_messages a_reminder_held_overnight_goes_only_while_it_is_true
+    fails_with: "a CANCELLED meeting"
+    needs: [db]
+
+  - id: held-reminder-not-once-begun
+    rule: held-1
+    file: crates/kernel/src/messaging/address.rs
+    search: "in_time && (self.while_in"
+    replace: "(in_time || !in_time) && (self.while_in"
+    run: cargo test -p server --all-features --test onboarding_messages a_reminder_held_overnight_goes_only_while_it_is_true
+    fails_with: "a meeting that HAS BEGUN"
+    needs: [db]
+
+  - id: held-reminder-not-its-old-time
+    rule: held-1
+    file: crates/kernel/src/messaging/address.rs
+    search: "now.as_ref() == params.get(var)"
+    replace: "now.as_ref() == params.get(var) || true"
+    run: cargo test -p server --all-features --test onboarding_messages a_reminder_held_overnight_goes_only_while_it_is_true
+    fails_with: "a moved meeting's OLD TIME"
+    needs: [db]
+
+  - id: held-reminder-judged-at-send
+    rule: held-1
+    file: crates/kernel/src/messaging/address.rs
+    search: "if due.while_in.is_empty() && due.until.is_none() {"
+    replace: "if true || due.while_in.is_empty() && due.until.is_none() {"
+    run: cargo test -p server --all-features --test onboarding_messages a_reminder_held_overnight_goes_only_while_it_is_true
+    fails_with: "NOTHING is judged when it is sent"
+    needs: [db]
+
+  - id: held-reminder-judged-after-the-wait
+    rule: held-1
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "if let Some(reason) = over.await? {"
+    replace: "if let Some(reason) = over.await?.filter(|_| false) {"
+    run: cargo test -p kernel --all-features --lib a_message_prepared_before_a_cancel_is_not_sent_after_it
+    fails_with: "A SESSION CANCELLED MEANWHILE IS ANNOUNCED"
+    needs: [db]
+
+  - id: message-of-a-gone-record
+    rule: held-1
+    file: crates/kernel/src/messaging/address.rs
+    search: "r.is_some_and(|r| self.still(r, state, now)"
+    replace: "r.is_none_or(|r| self.still(r, state, now)"
+    run: cargo test -p kernel --all-features --lib a_message_ends_with_its_record_or_its_time
+    fails_with: "a record that is GONE"
+
+  - id: message-without-an-end
+    rule: held-1
+    file: crates/kernel/src/messaging/address.rs
+    search: "Some(Value::Time(end)) => now < *end,\n            _ => true,"
+    replace: "Some(Value::Time(end)) => now < *end,\n            _ => false,"
+    run: cargo test -p kernel --all-features --lib a_message_ends_with_its_record_or_its_time
+    fails_with: "a record with NO END"
+
+  - id: no-longer-due-is-no-failure
+    rule: held-2
+    file: crates/kernel/src/query.rs
+    search: "            \"reason->>'code' IS DISTINCT FROM 'messaging.no_longer_due'\".to_string(),\n"
+    replace: "            \"true\".to_string(),\n"
+    run: cargo test -p server --all-features --test failed_messages staff_read_the_failures_of_records_they_see
+    fails_with: "a message NO LONGER TRUE is a failure"
+    needs: [db]
+
+  - id: reminder-once-the-room-is-open
+    rule: held-3
+    file: packs/tutoring/automations.yaml
+    search: "record.status in ['planned', 'in_progress'] && record.starts_at > now\"\n    actions:\n      - notify:\n          id: tell\n          recipients: [{ related: { entity: participation, by: occurrence_id, party: booked_by, where: { status: [active] } } }]\n          while_in: [planned, in_progress]\n          until: starts_at\n          channel: in_app\n          template: message.onboarding.info_reminder_hour"
+    replace: "record.status == 'planned' && record.starts_at > now\"\n    actions:\n      - notify:\n          id: tell\n          recipients: [{ related: { entity: participation, by: occurrence_id, party: booked_by, where: { status: [active] } } }]\n          while_in: [planned, in_progress]\n          until: starts_at\n          channel: in_app\n          template: message.onboarding.info_reminder_hour"
+    run: cargo test -p server --all-features --test onboarding_messages a_meeting_whose_room_opens_early_is_still_reminded_of
+    fails_with: "an OPEN ROOM silences the reminder"
+    needs: [db]
+
+  - id: ran-out-invitation-is-a-failure
+    rule: held-2
+    file: crates/kernel/src/messaging/address.rs
+    search: "let ran_out = self.address && r"
+    replace: "let ran_out = false && r"
+    run: cargo test -p server --all-features --test signin an_invitation_taken_back_before_it_leaves_writes_to_nobody
+    fails_with: "staff never learn of an invitation that RAN OUT"
+    needs: [db]
+
+  - id: withdrawn-invitation-is-no-failure
+    rule: held-2
+    file: crates/kernel/src/messaging/address.rs
+    search: "open(r) && !self.in_time(r, now)"
+    replace: "(open(r) || true)"
+    run: cargo test -p server --all-features --test signin an_invitation_taken_back_before_it_leaves_writes_to_nobody
+    fails_with: "an invitation WITHDRAWN is a failure"
+    needs: [db]

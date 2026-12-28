@@ -1022,7 +1022,14 @@ mod tests {
             .iter()
             .map(|(p, text)| match *p == SECTION {
                 true => (*p, text.replacen("\nrelations:\n", RULES, 1)),
-                false => (*p, without_roster(p, text)),
+                // The rule makes validating clear a hidden field, so no automation may tell of it (refused at load).
+                false => {
+                    let validated =
+                        "state_entered: { entity: report_section, states: [validated] }";
+                    let text = without_roster(p, text)
+                        .replace(validated, "record_created: { entity: report_section }");
+                    (*p, text)
+                }
             })
             .collect();
         let m = manifest::Manifest::from_sources(&manifest::Sources {

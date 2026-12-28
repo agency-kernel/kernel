@@ -680,6 +680,9 @@ async fn the_shipped_steps_reach_people_who_may_see_their_records() {
         a.id.0, a.here
     ))
     .await;
+    let coordinator = Uuid::new_v4();
+    w.db.bootstrap_member(a.id, ActorId(coordinator), a.here, "coordinator", &[a.here])
+        .await;
     // A guardian booked the child's place on a meeting, and a tutor's sign-up goes on.
     let (place, person) = (Uuid::new_v4(), Uuid::new_v4());
     w.db.exec(&format!(
@@ -721,6 +724,9 @@ async fn the_shipped_steps_reach_people_who_may_see_their_records() {
                     (s.id, vec![s.beneficiary, guardian, s.provider])
                 }
                 ("occurrence", "") if auto.id.starts_with("meeting_") => (s.id, vec![guardian]),
+                ("occurrence", "") if auto.id.starts_with("report_reminder_") => {
+                    (s.id, vec![s.provider])
+                }
                 ("occurrence", "") if auto.id == "pupil_missing" => {
                     (s.id, vec![s.provider, s.beneficiary, guardian, a.admin.0])
                 }
@@ -736,6 +742,7 @@ async fn the_shipped_steps_reach_people_who_may_see_their_records() {
                 ("occurrence", "provider_id") => (s.id, vec![s.provider]),
                 ("engagement", "beneficiary_id") => (pair, vec![s.beneficiary]),
                 ("engagement", "provider_id") => (pair, vec![s.provider]),
+                ("report_section", "") => (section, vec![coordinator]),
                 ("report_section", "author_id") => (section, vec![s.provider]),
                 ("membership", "actor_id") => (seat, vec![manager]),
                 ("daily_report", "") => (report, vec![manager]),
@@ -748,7 +755,10 @@ async fn the_shipped_steps_reach_people_who_may_see_their_records() {
             }
             let table = &m.blueprint(entity).unwrap().table;
             for p in people {
-                let ok = w.k.may_view(a.id, p, table, id).await.unwrap();
+                let ok =
+                    w.k.may_view(a.id, p, table, id, auto.internal)
+                        .await
+                        .unwrap();
                 assert!(ok, "{} {} would be refused", auto.id, n.id);
             }
         }
@@ -976,5 +986,47 @@ async fn a_message_with_a_link_is_not_sent_without_the_apps_address() {
     assert_eq!(end[&guardian], sent());
     let no_link = ("dead".to_string(), Some("messaging.no_app_url".to_string()));
     assert_eq!(end[&a.admin.0], no_link, "a link to nowhere");
+    w.db.drop_db().await;
+}
+
+/// A session cancelled while its message waits for the recipient's turn, after it was prepared, is not announced.
+#[tokio::test]
+async fn a_message_prepared_before_a_cancel_is_not_sent_after_it() {
+    let m = telling_on(
+        "[{ field: provider_id }]",
+        "sms",
+        "          while_in: [planned]\n",
+    );
+    let Some(w) = world_on(m).await else { return };
+    let a = w.agency().await;
+    let s = w.session(&a).await;
+    w.db.bootstrap_member(a.id, ActorId(s.provider), a.here, "tutor", &[a.here])
+        .await;
+    w.phone(&a, s.provider, "+15550102", false).await;
+    assert_eq!(w.told(&a).await, [s.provider]);
+    // Another dispatcher holds the recipient's turn.
+    let turn = format!(
+        "SELECT pg_advisory_xact_lock(hashtextextended('{}/{}/sms', 0))",
+        a.id.0, s.provider
+    );
+    let held = w.db.hold(&turn).await;
+    let d = Dispatcher::new(w.k.clone(), Arc::new(CaptureChannels::new())).unwrap();
+    let id = a.id;
+    let run = tokio::spawn(async move { d.drain(id).await.unwrap() });
+    super::connection_gate::until_waiting(&w.db, &run).await;
+    held.exec(&format!(
+        "UPDATE occurrences SET status = 'cancelled' WHERE id = '{}'",
+        s.id
+    ))
+    .await;
+    held.release().await;
+    let r = run.await.unwrap();
+    assert_eq!(
+        (r.sent, r.refused),
+        (0, 1),
+        "A SESSION CANCELLED MEANWHILE IS ANNOUNCED: {r:?}"
+    );
+    let end = w.sent(&a).await;
+    assert_eq!(end[&s.provider], refused("messaging.no_longer_due"));
     w.db.drop_db().await;
 }

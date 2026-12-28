@@ -730,8 +730,14 @@ impl<H: TimerHandler> Automations<H> {
             // The parents it reads (checked at load: `read: kernel` links only), as guards read them.
             let names = crate::command::relations_read(std::iter::once(w.as_str()));
             let related = k.related(s, ctx, t, &rec, &names, false).await?;
+            let mut settings = serde_json::Map::new();
+            for (name, key) in &spec.settings {
+                let v = k.setting_in_str(&s.tx, ctx.tenant, key).await?;
+                settings.insert(name.clone(), v);
+            }
+            let settings = crate::command::json_cel(&settings.into());
             let now = k.clock.now(ctx.tenant);
-            match cel::holds_with(w, &rec, related, &job.event.json(), now) {
+            match cel::holds_with(w, &rec, related, settings, &job.event.json(), now) {
                 Ok(true) => {}
                 Ok(false) => return Ok(skipped("automation.condition_false")),
                 Err(e) => {
@@ -776,6 +782,10 @@ impl<H: TimerHandler> Automations<H> {
                     reached = k.step_recipients(&s.tx, ctx.tenant, key, id, &rec).await?;
                     if n.except_actor {
                         reached.retain(|p| Some(*p) != job.event.actor);
+                    }
+                    if n.once {
+                        let told = k.told_once(s, ctx, (&spec.flow(), &n.id), id).await?;
+                        reached.retain(|p| !told.contains(p));
                     }
                     let mut params = serde_json::Map::new();
                     for (var, f) in &n.payload {

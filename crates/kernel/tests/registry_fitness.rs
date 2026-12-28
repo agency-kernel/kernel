@@ -221,6 +221,13 @@ fn config_keys_are_declared_and_consumed() {
             _ => None,
         })
         .collect();
+    // Named by an automation's `settings`, read by its condition when a job runs.
+    let condition_keys: BTreeSet<&str> = m
+        .live_automations()
+        .into_iter()
+        .flat_map(|a| a.settings.values())
+        .map(String::as_str)
+        .collect();
     // Named by a `staff` set of a message's recipients, read by the kernel's `recipient_sets`.
     let told_keys: BTreeSet<&str> = m
         .live_automations()
@@ -381,12 +388,15 @@ fn config_keys_are_declared_and_consumed() {
             let via_repeated =
                 repeated_keys.contains(k.key.as_str()) && src.contains("[&r.count, &r.days]");
             let via_left_out = left_out_keys.contains(k.key.as_str()) && src.contains("&x.key");
+            let via_condition =
+                condition_keys.contains(k.key.as_str()) && src.contains("&spec.settings");
             let via_told = told_keys.contains(k.key.as_str()) && src.contains("match roles_key");
             let via_command = command_keys.contains(k.key.as_str()) && src.contains("fields_key");
             let via_answers = answer_keys.contains(k.key.as_str()) && src.contains("&u.open");
             assert!(
                 via_answers
                     || via_delay
+                    || via_condition
                     || via_told
                     || via_creators
                     || via_hand_in

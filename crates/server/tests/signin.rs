@@ -757,8 +757,25 @@ async fn an_invitation_taken_back_before_it_leaves_writes_to_nobody() {
         w.sent().await.is_empty(),
         "an invitation taken back is sent"
     );
+    let failed = async || {
+        let path = "/v1/messages/failed";
+        let (st, j) = w.req("GET", path, &w.staff, Some(w.a), None).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        let of = |i: &J| (i["record_id"].clone(), i["reason"]["code"].clone());
+        j["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(of)
+            .collect::<Vec<_>>()
+    };
+    let listed = failed().await;
+    assert!(
+        listed.is_empty(),
+        "an invitation WITHDRAWN is a failure: {listed:?}"
+    );
     let why = "SELECT count(*) FROM deliveries WHERE state = 'refused' AND reason->>'code' = 'messaging.no_longer_due'";
-    assert_eq!(w.db.scalar(why).await, 1, "staff read why");
+    assert_eq!(w.db.scalar(why).await, 1, "the row says why");
 
     let inv = w.invite(w.parent, "parent@example.test").await;
     Automations::new(w.s.kernel.clone())
@@ -768,6 +785,13 @@ async fn an_invitation_taken_back_before_it_leaves_writes_to_nobody() {
     let over = format!("UPDATE invitations SET expires_at = now() WHERE id = '{inv}'");
     w.db.exec(&over).await;
     assert!(w.sent().await.is_empty(), "an expired invitation is sent");
+    let listed = failed().await;
+    let ran_out = (json!(inv), json!("messaging.ran_out"));
+    assert_eq!(
+        listed,
+        [ran_out],
+        "staff never learn of an invitation that RAN OUT"
+    );
 }
 
 #[tokio::test]

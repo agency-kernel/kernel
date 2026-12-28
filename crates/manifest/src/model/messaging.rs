@@ -22,17 +22,25 @@ pub struct Notify {
     /// the one person it names: someone invited has none yet. Read when the message is sent, never stored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
-    /// The states its record must still be in when a message to an `address` is sent; elsewhere it is refused, as an
-    /// invitation withdrawn while its message waited. Empty asks for none.
+    /// The states its record must still be in when the message is sent; elsewhere it is refused, as an invitation
+    /// withdrawn, or a session cancelled, while its message waited for the morning. Empty asks for none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub while_in: Vec<String>,
-    /// The timestamp of its record until which a message to an `address` is still sent; empty on the record, it always
-    /// is. An invitation that ran out while its message waited is refused.
+    /// The timestamp of its record until which the message is still sent; empty on the record, it always is. An
+    /// invitation that ran out while its message waited is refused, and so is a message that tells this very time when
+    /// the record has another one now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub until: Option<String>,
     /// Leaves out the person whose act caused the message (an automation on a record event only).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub except_actor: bool,
+    /// Each person gets it once for the record, however often the automation runs on it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub once: bool,
+    /// Leaves out whoever a row of one of these names: they already did what the message asks (automations only). The
+    /// run and its trail are the same whether or not somebody is left out, so a record's history tells nobody.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unless: Vec<AlreadyDone>,
     /// Whose address replies go to (one person: a `field` or `through`), found when the message is sent.
     #[serde(
         default,
@@ -123,6 +131,22 @@ pub struct PersonIs {
     /// Its uuid field naming the Party.
     pub by: String,
     /// Fields with options (one value, or a list that holds one of these) and the values wanted.
+    #[serde(rename = "where")]
+    pub where_in: BTreeMap<String, Vec<String>>,
+}
+
+/// Rows that say a Party did what a message asks: those of `entity` whose `by` references the step's record and that hold
+/// every listed value, for the Party their `party` names (a section handed in, for its author).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AlreadyDone {
+    pub entity: String,
+    pub by: String,
+    /// Its uuid field naming the Party. It may be internal: each person is only told, or not, of their own part. Without
+    /// it one such row leaves everyone out: nobody can do what the message asks any more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub party: Option<String>,
+    /// Text fields and the values a row must hold.
     #[serde(rename = "where")]
     pub where_in: BTreeMap<String, Vec<String>>,
 }

@@ -63,3 +63,12 @@ background_check_renew_soon 1 ff859f7abe5b77a1
 background_check_lapses 1 d2daf1d7ca38c6d2
 background_check_lapses_waiting 1 71b5868329437388
 series_planned 2 6dcf4e2e26a24e4e
+meeting_info_reminder_day 2 8a69229eb5c2dda7
+meeting_info_reminder_hour 2 212f1db37c45e3a0
+meeting_welcome_reminder_day 2 6d27ec968d7156ff
+meeting_welcome_reminder_hour 2 47265928ff1a0ffa
+report_reminder_first 1 4c45e5001eff3c81
+report_reminder_second 1 f364bc59bc537453
+report_section_overdue 4 bf60c52d96212058
+report_validated 1 c34e54570795121b
+report_low_rating 1 fd311baeb190d762
