@@ -77,7 +77,7 @@ test('a key is sent once, the field is emptied, and its value is nowhere on the 
 test('why: sent once as `reason` with the next change of a provider or a key, a removal included, then emptied', async ({ page }) => {
   const asks = await serve(page);
   await open(page, LIVE, at, 1280);
-  const why = page.getByLabel('Why you make the next change (optional)');
+  const why = page.getByLabel('Why you make the next change (optional). Do not mention anyone.');
   await expect(page.locator('[data-section="reason"]')).toContainText('everyone who reads the activity log sees these words');
   await why.fill('  New contract with sms-b ');
   await row(page, 'sms').getByRole('button', { name: 'Turn off' }).click();
@@ -116,7 +116,7 @@ test('why: a test or a cleared failure sends no reason and keeps it for the chan
     return r.fulfill({ json: a.path.endsWith('/clear-failure') ? failing : { ...failing, ...(a.body as object) } });
   });
   await open(page, LIVE, at, 1280);
-  const why = page.getByLabel('Why you make the next change (optional)');
+  const why = page.getByLabel('Why you make the next change (optional). Do not mention anyone.');
   await why.fill('Contract ended');
   await row(page, 'sms').getByRole('button', { name: 'Test it' }).click();
   await expect(row(page, 'sms').locator('[data-tested]')).toBeVisible();
@@ -138,7 +138,7 @@ test('why: words typed while a change is on its way wait for the next change', a
     await r.fulfill({ json: { ...SMS, state: 'off' } });
   });
   await open(page, LIVE, at, 1280);
-  const why = page.getByLabel('Why you make the next change (optional)');
+  const why = page.getByLabel('Why you make the next change (optional). Do not mention anyone.');
   await why.fill('Contract ended');
   await row(page, 'sms').getByRole('button', { name: 'Turn off' }).click();
   await expect.poll(() => asks.filter((a) => a.method === 'PUT').length).toBe(1);
@@ -154,7 +154,7 @@ test('why: words typed while a change is on its way wait for the next change', a
 test('why: a refused change keeps it, to send again', async ({ page }) => {
   const asks = await serve(page, () => ({ status: 409, json: { code: 'version.conflict' } }));
   await open(page, LIVE, at, 1280);
-  const why = page.getByLabel('Why you make the next change (optional)');
+  const why = page.getByLabel('Why you make the next change (optional). Do not mention anyone.');
   await why.fill('New contract');
   await row(page, 'sms').getByRole('button', { name: 'Turn off' }).click();
   await expect(page.getByRole('alert')).toBeVisible();

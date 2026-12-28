@@ -92,7 +92,7 @@
   "connections.log_title": "Newest messages: {kind}",
   "connections.no_offer": "No provider on offer yet",
   "connections.none": "None chosen",
-  "connections.reason": "Why you make the next change (optional)",
+  "connections.reason": "Why you make the next change (optional). Do not mention anyone.",
   "connections.reason_note": "Sent with your next change of a provider or a key and kept in the activity log: everyone who reads the activity log sees these words. Never write a key here.",
   "connections.refused.changed": "Someone changed this connection meanwhile. Look again, then test it.",
   "connections.refused.missing_setting": "This provider needs settings this page cannot set yet.",

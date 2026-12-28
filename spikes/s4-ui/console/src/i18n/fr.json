@@ -92,7 +92,7 @@
   "connections.log_title": "Derniers messages : {kind}",
   "connections.no_offer": "Aucun fournisseur proposé pour l'instant",
   "connections.none": "Aucun choisi",
-  "connections.reason": "Pourquoi vous faites le prochain changement (facultatif)",
+  "connections.reason": "Pourquoi vous faites le prochain changement (facultatif). Ne nommez personne.",
   "connections.reason_note": "Envoyé avec votre prochain changement de fournisseur ou de clé et gardé dans le journal d’activité : tous ceux qui lisent le journal d’activité voient ces mots. N’écrivez jamais une clé ici.",
   "connections.refused.changed": "Quelqu'un a changé cette connexion entre-temps. Regardez à nouveau, puis testez-la.",
   "connections.refused.missing_setting": "Ce fournisseur demande des réglages que cette page ne sait pas encore définir.",

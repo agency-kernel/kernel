@@ -3,7 +3,8 @@
 # (Metro and Hermes, about 2 more minutes), about 4 minutes; and the UI security oracle
 # (test/unit/security.test.ts, lessons S5 and C75), one parallel job per part of the file and shard of that part: the
 # whole file takes over 90 job-minutes, so each part's units (one tenant's one check) are dealt to its shards by
-# measured cost (test/unit/security-weights.json), about 11 minutes a job. The full S4 suite (Playwright) stays manual.
+# measured cost (test/unit/security-weights.json), about 11 minutes a job; and the agency console's browser suite
+# (`console`, about 5 minutes). The rest of the S4 Playwright suites stays manual.
 # The security jobs run on every merge-queue run, merge_group event and push to main; on a pull request only when it
 # changes the suite or how CI runs it (tools/ci/s4_security.py INPUTS), since the queue runs every shard on the merge
 # it lands. `security-verdict` stands for them: it fails unless they passed, or were skipped by that gate on a pull
@@ -146,6 +147,42 @@ jobs:
         run: node --import tsx --test test/unit/native-blocks.test.ts test/unit/native-route-form.test.ts
       - name: native bundles compile for iOS and Android (Metro and Hermes, as on a device)
         run: npm run -s check:native-bundle
+
+  # The agency console's browser suite (spikes/s4-ui/console, test/console): both builds, the product one and the one
+  # on fixtures, then every Playwright test against them, about 5 minutes. Without it a break between two branches of
+  # one batch reached main unseen (#289: a console test and the field it checks, each passing alone). The live suite
+  # (test/console/live.config.ts) needs Postgres and the seeded server: it stays manual.
+  console:
+    if: ${{ !(github.event_name == 'push' && !inputs.merge_sha && github.event.head_commit.committer.name == 'merge-queue' && github.event.head_commit.committer.email == '41898282+github-actions[bot]@users.noreply.github.com' && startsWith(github.event.head_commit.message, 'Merge ') && contains(github.event.head_commit.message, ' via merge queue')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: spikes/s4-ui/console
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ (inputs.merge_sha || github.event_name == 'merge_group') && '0' || '1' }}
+      - uses: ./.github/actions/merge-queue-merge
+        with:
+          base: ${{ inputs.base }}
+          head: ${{ inputs.head }}
+          branch: ${{ inputs.branch }}
+          merge_sha: ${{ inputs.merge_sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: spikes/s4-ui/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: spikes/s4-ui
+      - name: the pinned Playwright's browser
+        run: npx playwright install --with-deps chromium
+      - run: npm run -s typecheck
+      - name: both builds, the product one and the one on fixtures
+        run: npm run -s build && npm run -s build:fixtures
+      - name: the console's browser suite
+        run: npx playwright test -c ../test/console/playwright.config.ts --trace off --reporter=line
 
   # The parts of the security file and each part's shard count (its `SHARDS` line), read from the tree under test: a
   # new part or a new shard count gets its jobs without editing this file. The file itself deals every unit of a part
