@@ -1,0 +1,182 @@
+# A list confirmed by name on the console's Settings page (ADR 041, `pages/confirm-list.tsx`).
+format: mutations/1
+mutations:
+  - id: console-confirm-asks-each
+    rule: ADR 041
+    file: spikes/s4-ui/console/src/pages/confirm-list.tsx
+    search: "disabled={locked || added.some((x) => !yes.includes(x))}"
+    replace: "disabled={locked || (added.length > 0 && !yes.length)}"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off settings-confirm -g "each new entry"'
+    fails_with: "Error: ONE YES FOR TWO"
+
+  - id: console-confirm-yes-goes
+    rule: ADR 041
+    file: spikes/s4-ui/console/src/pages/confirm-list.tsx
+    search: "(o === x ? on : now.includes(o))), yes: yes.filter((y) => y !== x), beside }"
+    replace: "(o === x ? on : now.includes(o))), yes, beside }"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off settings-confirm -g "taking one off"'
+    fails_with: "Error: AN OLD YES STOOD"
+
+  - id: console-confirm-beside
+    rule: ADR 041
+    file: spikes/s4-ui/console/src/pages/confirm-list.tsx
+    search: "mine && !saved && mine.beside === beside ? mine : null"
+    replace: "mine && !saved ? mine : null"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off settings-confirm -g "someone else changed"'
+    fails_with: "Error: AN OLD CHOICE STAYED"
+
+  - id: console-confirm-names-only-new
+    rule: ADR 041
+    file: spikes/s4-ui/console/src/pages/confirm-list.tsx
+    search: "edit.confirmNow(s.key, now, added, version)"
+    replace: "edit.confirmNow(s.key, now, now, version)"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off settings-confirm -g "each new entry"'
+    fails_with: "Error: THE NAMES SAID YES TO"
+
+  - id: console-confirm-locked-running
+    rule: ADR 041
+    file: spikes/s4-ui/console/src/pages/confirm-list.tsx
+    search: "const locked = edit.busy || Object"
+    replace: "const locked = Object"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off settings-confirm -g "while a save runs"'
+    fails_with: "Error: IT CAN BE SENT TWICE"
+
+  - id: console-confirm-locked-boxes
+    rule: ADR 041
+    file: spikes/s4-ui/console/src/pages/confirm-list.tsx
+    search: "checked={now.includes(x)} disabled={disabled || locked}"
+    replace: "checked={now.includes(x)} disabled={disabled}"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off settings-confirm -g "while a save runs"'
+    fails_with: "Error: TICKED WHILE IT RUNS"
+
+  - id: console-confirm-locked-unread
+    rule: ADR 041
+    file: spikes/s4-ui/console/src/pages/confirm-list.tsx
+    search: "x.made !== undefined && x.made > version)"
+    replace: "x.made !== undefined && x.made < 0)"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off settings-confirm -g "while a save runs"'
+    fails_with: "Error: TICKED BESIDE THE OLD LIST"
+
+  - id: console-confirm-saved-when-read
+    rule: ADR 041
+    file: spikes/s4-ui/console/src/pages/confirm-list.tsx
+    search: "mine?.made !== undefined && version >= mine.made;"
+    replace: "mine?.made !== undefined;"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off settings-confirm -g "while a save runs"'
+    fails_with: "Error: SAVED OVER THE OLD LIST"
+
+  - id: console-confirm-reader
+    rule: ADR 041
+    file: spikes/s4-ui/console/src/pages/confirm-list.tsx
+    search: "checked={now.includes(x)} disabled={disabled || locked}"
+    replace: "checked={now.includes(x)} disabled={locked}"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off settings-confirm -g "who may not change"'
+    fails_with: "Error: A READER CAN TICK"
+
+  - id: console-confirm-heard
+    rule: ADR 041
+    file: spikes/s4-ui/console/src/pages/confirm-list.tsx
+    search: "const drop = () => (edit.heard(s.key), setTicked"
+    replace: "const drop = () => (setTicked"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off settings-confirm -g "a refusal is said once"'
+    fails_with: "Error: IT NEVER ENDS"
+
+  - id: console-confirm-reads-again
+    rule: ADR 041
+    file: spikes/s4-ui/console/src/draft.ts
+    search: "    setPublished((n) => n + 1);\n    end(tenant);\n    return made;"
+    replace: "    end(tenant);\n    return made;"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off settings-confirm -g "each new entry"'
+    fails_with: "Error: THE PAGE STILL SHOWS WHAT WAS"
+
+  - id: console-confirm-on-its-version
+    rule: ADR 041
+    file: spikes/s4-ui/console/src/draft.ts
+    search: "        bases.current[tenant] = made;\n        if (shown"
+    replace: "        if (shown"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off settings-confirm -g "change to another setting"'
+    fails_with: "Error: THE OTHER CHANGE IS LOST"
+
+  - id: console-confirm-in-turn
+    rule: ADR 041
+    file: spikes/s4-ui/console/src/draft.ts
+    search: "    let made: number | null = null;\n    queue.current = queue.current.then(async"
+    replace: "    let made: number | null = null;\n    queue.current = Promise.resolve().then(async"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off settings-confirm -g "a draft save still running"'
+    fails_with: "Error: IT OVERTOOK THE DRAFT"
+
+  - id: console-confirm-draft-of-same-key
+    rule: ADR 041
+    file: spikes/s4-ui/console/src/draft.ts
+    search: "    if (made !== null && key in held(tenant)) {"
+    replace: "    if (made !== null && !(key in held(tenant))) {"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off settings-confirm -g "waiting in the draft"'
+    fails_with: "Error: THE DRAFT WOULD UNDO IT"
+
+  - id: console-confirm-refusal-kept
+    rule: ADR 041
+    file: spikes/s4-ui/console/src/draft.ts
+    search: "          setRefused((r) => (r?.why.key ? r : null));"
+    replace: "          setRefused(null);"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off settings-confirm -g "a refused save is being"'
+    fails_with: "Error: THE NEXT SAVE HID THE REFUSAL"
+
+  - id: console-confirm-edit-kept
+    rule: ADR 041
+    file: spikes/s4-ui/console/src/draft.ts
+    search: "      if (drafts.current[tenant] === before) {"
+    replace: "      if (before || !before) {"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off settings-confirm -g "a refused save is being"'
+    fails_with: "Error: THE PAGE LOST THE OTHER CHANGE"
+
+  - id: console-confirm-refusal-said
+    rule: ADR 041
+    file: spikes/s4-ui/console/src/draft.ts
+    search: "        setRefusal({ ...why(e), key });\n        await"
+    replace: "        await"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off settings-confirm -g "a refusal is said once"'
+    fails_with: "Error: REFUSED IN SILENCE"
+
+  - id: console-confirm-said-once
+    rule: ADR 041
+    file: spikes/s4-ui/console/src/pages/settings.tsx
+    search: "      {!own && (edit.refusal ??"
+    replace: "      {(edit.refusal ??"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off settings-confirm -g "a refusal is said once"'
+    fails_with: "Error: SAID TWICE"
+
+  - id: console-confirm-not-by-draft
+    rule: ADR 041
+    file: spikes/s4-ui/console/src/pages/settings.tsx
+    search: ": s.confirm ? <ConfirmList"
+    replace: ": s.confirm && s.pairs ? <ConfirmList"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off settings-confirm -g "each new entry"'
+    fails_with: "Error: NO QUESTION ASKED"
+
+  - id: console-confirm-no-reset
+    rule: ADR 041
+    file: spikes/s4-ui/console/src/pages/settings.tsx
+    search: "own && !disabled && !s.confirm && ("
+    replace: "own && !disabled && ("
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off settings-confirm -g "who may not change"'
+    fails_with: "Error: THE DRAFT CAN EMPTY IT"

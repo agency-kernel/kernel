@@ -32,6 +32,9 @@ export async function call(method: string, path: string, token: string | undefin
 /** What failed, for `failed()` in pages/state.tsx: the status, and the server's reason when it gave one. */
 export const why = (e: unknown) => ({ state: 'error' as const, message: e instanceof Error ? e.message : String(e), status: (e as { status?: number }).status, code: (e as { code?: string }).code, params: (e as { params?: Record<string, unknown> }).params });
 
+/** A refused save; `key`: the one setting it was about, when it was saved alone. */
+export type Refusal = ReturnType<typeof why> & { key?: string };
+
 const storeKey = (tenant: string) => `console.draft.${tenant}`;
 const outKey = (tenant: string) => `console.left-out.${tenant}`;
 
@@ -57,8 +60,8 @@ export function useDraft(tenant: string, token?: string) {
   const [server, setServer] = useState<Server>({ state: 'loading' });
   // the last save the server refused (stale, a value it does not take), for the agency it was refused in: said on
   // that agency's page until a save goes through
-  const [refused, setRefused] = useState<{ tenant: string; why: ReturnType<typeof why> } | null>(null);
-  const setRefusal = useCallback((w: ReturnType<typeof why> | null) => setRefused(w && { tenant, why: w }), [tenant]);
+  const [refused, setRefused] = useState<{ tenant: string; why: Refusal } | null>(null);
+  const setRefusal = useCallback((w: Refusal | null) => setRefused(w && { tenant, why: w }), [tenant]);
   const refusal = refused?.tenant === tenant ? refused.why : null;
   // per agency: the draft as last saved and the version the server holds. A call still running for one agency can
   // only ever write its own entry, never the one of the agency shown next
@@ -91,7 +94,9 @@ export function useDraft(tenant: string, token?: string) {
     setOutState(read<string[]>(outKey(tenant), []));
     if (!FIXTURES) setServer({ state: 'loading' });
   }
-  const reload = useCallback(async () => {
+  // `before`: the draft as it was when what needs the reload began. A change made since is not shown over: its own save
+  // is on its way, on the version read here
+  const reload = useCallback(async (before: Draft | undefined = drafts.current[tenant]) => {
     if (FIXTURES) return;
     try {
       const doc = await call('GET', '/v1/settings/draft', token, tenant);
@@ -99,8 +104,10 @@ export function useDraft(tenant: string, token?: string) {
       if (typeof doc.version !== 'number') throw Object.assign(new Error('no version'), { status: 404 });
       // the server saves a draft only on the version it holds now: a draft based on an older one is saved on it
       bases.current[tenant] = doc.version;
-      drafts.current[tenant] = doc.draft?.changes ?? {};
-      setDraft(drafts.current[tenant]);
+      if (drafts.current[tenant] === before) {
+        drafts.current[tenant] = doc.draft?.changes ?? {};
+        setDraft(drafts.current[tenant]);
+      }
       setServer({ state: 'ok', base: doc.version });
     } catch (e) {
       if (shown.current !== tenant) return;
@@ -130,7 +137,8 @@ export function useDraft(tenant: string, token?: string) {
           // the server keeps no empty draft: the last change taken out discards it
           if (Object.keys(next).length) await call('PUT', '/v1/settings/draft', token, tenant, { base_version: bases.current[tenant] ?? 0, changes: next });
           else await call('DELETE', '/v1/settings/draft', token, tenant);
-          setRefusal(null);
+          // not the refusal of a list saved alone: this save is not its answer
+          setRefused((r) => (r?.why.key ? r : null));
         } catch (e) {
           if (shown.current !== tenant) return;
           // refused or out of date: show the server's draft again, on the version it now holds, and why
@@ -216,6 +224,41 @@ export function useDraft(tenant: string, token?: string) {
     },
     [token, tenant, reload],
   );
+  /**
+   * Saves one setting at once, outside the draft: a value to be confirmed by name (ADR 041) is taken only with the
+   * names the admin said yes to, which a draft cannot carry. It takes its turn among the draft's saves: one still
+   * running is answered first, one made meanwhile goes out after, on the version this made. A change to the same key
+   * waiting in the draft is taken out of it: published later, it would undo what was just confirmed. Answers the version it made, null when it was refused.
+   */
+  const confirmNow = async (key: string, value: readonly string[], confirmed: readonly string[], version: number): Promise<number | null> => {
+    if (!start(tenant)) return null;
+    let made: number | null = null;
+    queue.current = queue.current.then(async () => {
+      const before = drafts.current[tenant];
+      try {
+        made = (await call('PUT', '/v1/settings', token, tenant, { version, values: { [key]: value }, confirmed: { [key]: confirmed } })).version as number;
+        bases.current[tenant] = made;
+        if (shown.current === tenant) setRefusal(null);
+      } catch (e) {
+        if (shown.current !== tenant) return;
+        setRefusal({ ...why(e), key });
+        await reload(before);
+      }
+    });
+    await queue.current;
+    if (made !== null && key in held(tenant)) {
+      const { [key]: _, ...rest } = held(tenant);
+      drafts.current[tenant] = rest;
+      if (shown.current === tenant) setDraft(rest);
+      await save(rest);
+    }
+    // saved, or refused because someone else published: either way the page reads what is live
+    setPublished((n) => n + 1);
+    end(tenant);
+    return made;
+  };
+  /** The refusal of `key` is answered: the admin ticks again or gives up. */
+  const heard = (key: string) => setRefused((r) => (r?.why.key === key ? null : r));
   /** One publish or restore at a time per agency: a second one while the first runs does nothing (null). */
   const publish = async (reason: string, keep_: readonly string[]) => {
     if (!start(tenant)) return null;
@@ -234,5 +277,5 @@ export function useDraft(tenant: string, token?: string) {
     }
   };
   const connected = FIXTURES || server.state === 'ok';
-  return { connected, server, refusal, draft, set, out, setOut, publish, restore, published, busy: busy.includes(tenant) };
+  return { connected, server, refusal, draft, set, out, setOut, publish, restore, confirmNow, heard, published, busy: busy.includes(tenant) };
 }
