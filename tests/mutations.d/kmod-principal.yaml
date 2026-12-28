@@ -49,6 +49,16 @@ mutations:
     run: cargo test -p manifest --lib matcher_compatibility_refusals_at_load
     fails_with: "no write check"
 
+  # The accept path itself: an accept's outcome is refused by the write check when the pair breaks a rule.
+  - id: match-accept-judged-by-write-check
+    rule: kmod-match-compatibility-1
+    file: crates/mod-matching/src/write_check.rs
+    search: "                        return Err(PortError::refused(INCOMPATIBLE));\n"
+    replace: "                        let _ = INCOMPATIBLE;\n"
+    run: cargo test -p server --all-features --test matching pairs_follow_the_gender_and_level_rules
+    needs: [db]
+    fails_with: "an accept that breaks the gender rule"
+
   # A party with two person records is judged on every one of them, not on the first one found.
   - id: match-every-person-record
     rule: kmod-match-compatibility-1
