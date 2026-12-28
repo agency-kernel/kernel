@@ -1895,6 +1895,24 @@ mutations:
     fails_with: "A READ CUT SHORT ENDS THE SWEEP"
     needs: [db]
 
+  - id: remote-session-signed
+    rule: rss-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "delivery_mode == 'in_person' && (related.sections.exists(s, s.status != 'deleted') ? related.sections.all(s, s.status == 'deleted' || s.status == 'validated') : related"
+    replace: "(related.sections.exists(s, s.status != 'deleted') ? delivery_mode == 'in_person' && related.sections.all(s, s.status == 'deleted' || s.status == 'validated') : related"
+    run: cargo test -p server --all-features --test reports a_remote_session_keeps_its_outcome_shown
+    fails_with: "A SIGNATURE HIDES THE OUTCOME, remote"
+    needs: [db]
+
+  - id: remote-session-closed
+    rule: rss-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "delivery_mode == 'in_person' && (related.sections"
+    replace: "delivery_mode != '' && (related.sections"
+    run: cargo test -p server --all-features --test reports a_remote_session_keeps_its_outcome_shown
+    fails_with: "THE OUTCOME IS HIDDEN, remote"
+    needs: [db]
+
   - id: pair-quiet-one-fails
     rule: quiet-4
     file: crates/mod-occurrences/src/idle.rs

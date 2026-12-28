@@ -344,7 +344,7 @@ attendance is recorded or corrected later, and its group with it (lessons `sout-
 answered for: its provider says once, within the agency's window (`justify_until` = end plus
 `occurrence.justify_window_minutes`, 7 days by default), that it took place or who was absent and why; staff correct
 the answer or allow a new one; lists filter on `justification` (lessons `absj-*`). What screens show beside the outcome
-(`to_launch` while the call is open before the start, `closed` once the whole report is validated) is a `mark`: a field
+(`to_launch` while the call is open before the start, `closed` once the whole report of a session held in person is validated) is a `mark`: a field
 the derivation writes by its rules, that no state, guard, lock or record rule reads (checked at load); lists filter on `stage` (lessons `sta-*`). Derived instants with
 offsets (`instants`: `opens_at` = start minus `occurrence.join_window_minutes`, `closes_at` = end plus
 `occurrence.overrun_grace_minutes`) and derived rules over related records (`related`, capped by

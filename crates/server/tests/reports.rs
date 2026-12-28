@@ -2932,7 +2932,7 @@ async fn a_co_provider_writes_and_hands_in_their_own_section() {
     w.done().await;
 }
 
-/// A session is shown closed once every section on it is validated, and open again when one is reopened; one whose
+/// A session held in person is shown closed once every section on it is validated, and open again when one is reopened; one whose
 /// report has no section, once it is signed (k-session-states).
 #[tokio::test]
 async fn a_session_is_closed_while_its_whole_report_is_validated() {
@@ -3047,6 +3047,120 @@ async fn a_session_is_closed_while_its_whole_report_is_validated() {
         json!("closed"),
         "signed, with no reporting module"
     );
+}
+
+/// A remote session goes on showing its outcome once its report is validated, for that is where staff read who was
+/// absent; the same report closes the session held in person (k-remote-session-stage).
+#[tokio::test]
+async fn a_remote_session_keeps_its_outcome_shown() {
+    let Some(w) = world().await else { return };
+    w.clock(at("2026-11-06T17:00:00Z")).await;
+    let parts = [("tutor", "provider"), ("child", "beneficiary")];
+    for (mode, end, closes) in [
+        ("in_person", "2026-11-06T16:00:00Z", true),
+        ("remote", "2026-11-05T16:00:00Z", false),
+    ] {
+        let (occ, rep) = w
+            .session_in(mode, w.site_a, "tutor", "child", &parts, end)
+            .await;
+        w.run_timers().await;
+        assert_eq!(w.open(rep, "tutor").await.0, StatusCode::OK);
+        let all = w.sections(rep, "coord_a").await;
+        let sec = all.values().next().unwrap().clone();
+        w.complete(&sec, "tutor").await;
+        for (command, who) in [("hand_in", "tutor"), ("approve", "coord_a")] {
+            let (st, j) = w.command(&sec["id"], command, who, json!({})).await;
+            assert_eq!(st, StatusCode::OK, "{command}: {j}");
+        }
+        w.run_timers().await;
+        let id = json!(occ.to_string());
+        let j = w.get("occurrence", &id, "coord_a").await.1;
+        assert_eq!(
+            j["stage"] == json!("closed"),
+            closes,
+            "THE OUTCOME IS HIDDEN, {mode}: {} shown {}",
+            j["status"],
+            j["stage"]
+        );
+        assert!(closes || j["stage"] == j["status"], "{j}");
+    }
+    // A report with no section is validated by its signature.
+    for (mode, end, closes) in [
+        ("in_person", "2026-11-04T16:00:00Z", true),
+        ("remote", "2026-11-03T16:00:00Z", false),
+    ] {
+        let only = [("tutor", "provider")];
+        let (occ, rep) = w
+            .session_in(mode, w.site_a, "tutor", "child2", &only, end)
+            .await;
+        w.run_timers().await;
+        let sign = format!("/v1/reports/{rep}/sign");
+        w.ok("POST", &sign, "tutor", Some(json!({}))).await;
+        w.run_timers().await;
+        let id = json!(occ.to_string());
+        let j = w.get("occurrence", &id, "coord_a").await.1;
+        assert_eq!(
+            j["stage"] == json!("closed"),
+            closes,
+            "A SIGNATURE HIDES THE OUTCOME, {mode}: {} shown {}",
+            j["status"],
+            j["stage"]
+        );
+    }
+    w.done().await;
+}
+
+/// Remote sessions closed under the earlier rule show their outcome once the migration ran, in the shared tables and in
+/// an own schema; those held in person, and a call still to launch, keep their mark. The test's database owner passes
+/// row-level security by, so the tenant the script sets for each agency is not proven here.
+#[tokio::test]
+async fn remote_sessions_closed_before_show_their_outcome_again() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let (_, script) = kernel::migrate::MIGRATIONS
+        .iter()
+        .find(|(n, _)| n.ends_with("_remote_sessions_closed.sql"))
+        .expect("the migration");
+    let [shared, own] = [0; 2].map(|_| TenantId(Uuid::new_v4()));
+    for t in [shared, own] {
+        db.add_tenant(t, true).await;
+    }
+    db.exec(&format!(
+        "SELECT kernel_create_tenant_schema('t_closed');
+         UPDATE tenants SET placement = 'own_schema', schema_name = 't_closed' WHERE id = '{}'",
+        own.0
+    ))
+    .await;
+    let places = [("public", shared), ("t_closed", own)];
+    for (schema, t) in places {
+        for (title, mode, status, phase) in [
+            ("a", "remote", "missed", "closed"),
+            ("b", "in_person", "done", "closed"),
+            ("c", "remote", "in_progress", "to_launch"),
+        ] {
+            let [id, site, tutor, child] = [0; 4].map(|_| Uuid::new_v4());
+            db.exec(&format!(
+                "INSERT INTO {schema}.occurrences (tenant_id, id, site_id, provider_id, beneficiary_id, status, title,
+                   starts_at, ends_at, delivery_mode, kind, phase)
+                 VALUES ('{}', '{id}', '{site}', '{tutor}', '{child}', '{status}', '{title}', '2026-11-02T16:00:00Z',
+                   '2026-11-02T17:00:00Z', '{mode}', 'tutorial', '{phase}')",
+                t.0
+            ))
+            .await;
+        }
+    }
+    db.exec(script).await;
+    db.exec(script).await;
+    for (schema, t) in places {
+        db.exec(&format!(
+            "DO $$ BEGIN IF (SELECT string_agg(title || '=' || stage, ' ' ORDER BY title) FROM {schema}.occurrences
+               WHERE tenant_id = '{}') IS DISTINCT FROM 'a=missed b=closed c=to_launch'
+             THEN RAISE EXCEPTION 'STILL CLOSED in {schema}'; END IF; END $$",
+            t.0
+        ))
+        .await;
+    }
 }
 
 /// A section deleted by staff is no part of the report; what closes a session writes that alone, never its outcome; and a
