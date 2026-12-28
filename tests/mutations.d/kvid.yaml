@@ -1519,3 +1519,51 @@ mutations:
     dir: spikes/s4-ui
     run: 'npm run -s compile >/dev/null && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call.spec -g "shared button"'
     fails_with: "A DISABLED SHARED BUTTON LOOKS CLICKABLE"
+  - id: kbc-call-asks-typed-from-its-input
+    rule: kbc-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/hooks.ts
+    search: "      if (a.call) {\n        const c = callAsked"
+    replace: "      if (false) {\n        const c = callAsked"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile >/dev/null && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off bulk-call-input -g "web:"'
+    fails_with: "BULK CALL WEB: A LAST DAY IS NOT A DATE FIELD"
+  - id: kbc-call-day-is-a-date
+    rule: kbc-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/logic.ts
+    search: "  return { label, type: input.type, required: input.required === true, options };"
+    replace: "  return { label, type: 'text', required: input.required === true, options };"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-bar.test.ts
+    fails_with: "A CALL'S DAY IS ASKED AS A TEXT"
+  - id: kbc-call-required-is-required
+    rule: kbc-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/logic.ts
+    search: "  return { label, type: input.type, required: input.required === true, options };\n}"
+    replace: "  return { label, type: input.type, required: false, options };\n}"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-bar.test.ts
+    fails_with: "A DAY THE CALL REQUIRES IS ASKED AS OPTIONAL"
+  - id: kbc-native-day-typed-as-a-day
+    rule: kbc-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/native.tsx
+    search: "{...(x.type === 'date' ? { placeholder: 'YYYY-MM-DD', inputMode: 'numeric' as const } : {})} "
+    replace: "{...{}} "
+    dir: spikes/s4-ui
+    run: 'npm run -s compile >/dev/null && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off bulk-call-input -g "native:"'
+    fails_with: "BULK CALL NATIVE: A LAST DAY IS NOT TYPED AS A DAY"
+  - id: kbc-call-asks-only-what-the-bar-sends
+    rule: kbc-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "const BULK_CALL_ASKS: readonly string[] = ['text', 'date', 'choice', 'bool'];"
+    replace: "const BULK_CALL_ASKS: readonly string[] = ['text', 'date', 'choice', 'bool', 'int', 'time', 'list', 'ref'];"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-bar.test.ts
+    fails_with: "A BULK CALL ASKS WHAT THE BAR CANNOT SEND AS TYPED"
+  - id: kbc-call-required-yes-no-sent-as-no
+    rule: kbc-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/logic.ts
+    search: "  ...Object.fromEntries(asked.filter((x) => x.start !== undefined).map((x) => [x.field, x.start])),\n"
+    replace: "  ...{},\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-bar.test.ts
+    fails_with: "AN UNTOUCHED REQUIRED YES/NO IS NOT SENT AS NO"

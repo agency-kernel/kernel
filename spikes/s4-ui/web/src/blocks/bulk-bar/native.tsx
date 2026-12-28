@@ -6,7 +6,7 @@ import { Text, TextInput } from '../../../../native/src/text.tsx';
 import { countText, interpolate } from '@s4/runtime';
 import { useHoldPopups, type NodeProps } from '@s4/runtime/host';
 import { useT } from '../../../../native/src/registry.tsx';
-import { RefPicker } from '../../../../native/src/blocks/records/inputs.tsx';
+import { Check, RefPicker } from '../../../../native/src/blocks/records/inputs.tsx';
 import { useBulkBar, useEveryRows } from './hooks.ts';
 import { askedValues, dependentsOf, without } from './logic.ts';
 
@@ -56,8 +56,12 @@ export function NativeBulkBar({ node, ctx }: NodeProps) {
                     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: th.space(1) }}>
                       {x.options.map((o) => btn(`${x.field}:${o.value}`, (answers[x.field] === o.value ? '✓ ' : '') + o.label, () => put(x.field, o.value)))}
                     </View>
+                  ) : x.type === 'bool' && asking.call ? (
+                    // a call's yes/no (G-PCW-66): a box, its label already said above
+                    <Check on={(answers[x.field] ?? x.start) === true} label={ctx.s('bulk.yes', 'Yes')} onPress={() => put(x.field, (answers[x.field] ?? x.start) !== true)} />
                   ) : (
-                    <TextInput aria-label={x.label} multiline={!!x.multiline} numberOfLines={x.multiline ? 3 : undefined} value={String(answers[x.field] ?? '')} onChangeText={(v) => put(x.field, v || undefined)} style={{ ...t, minHeight: th.control, borderWidth: 1, borderColor: th.c('surface.border'), borderRadius: th.radius, paddingHorizontal: 8 }} />
+                    // a day is typed as the native form types it (`YYYY-MM-DD`, G-PCW-66): no platform date picker yet
+                    <TextInput aria-label={x.label} {...(x.type === 'date' ? { placeholder: 'YYYY-MM-DD', inputMode: 'numeric' as const } : {})} multiline={!!x.multiline} numberOfLines={x.multiline ? 3 : undefined} value={String(answers[x.field] ?? '')} onChangeText={(v) => put(x.field, v || undefined)} style={{ ...t, minHeight: th.control, borderWidth: 1, borderColor: th.c('surface.border'), borderRadius: th.radius, paddingHorizontal: 8 }} />
                   )}
                 </View>
               )),

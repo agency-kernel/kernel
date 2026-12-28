@@ -10,6 +10,9 @@ import { walk } from './overlay.ts';
 import { targetProblems } from './form-targets.ts';
 import { validateTheme } from './tokens.ts';
 
+/** The types of a call's input a bulk bar asks (G-PCW-66): it draws and sends these as the call takes them. */
+const BULK_CALL_ASKS: readonly string[] = ['text', 'date', 'choice', 'bool'];
+
 const NAV_SHAPE = unwrap(Navigation).t._zod.def.shape;
 const NAV_ITEM = unwrap(NAV_SHAPE.items).t._zod.def.element as z.ZodTypeAny;
 const NAV_GROUP = unwrap(NAV_SHAPE.groups).t._zod.def.element as z.ZodTypeAny;
@@ -384,6 +387,12 @@ export function validateBundle(b: Bundle): ReasonCode[] {
           const call = a.call ? core.calls?.[a.call] : undefined;
           if (call && !call.input.some((i) => i.name === 'ids' && i.type === 'list')) out.push({ code: 'ui.bulk.call_without_ids', params: { node: where, call: String(a.call) } });
           if (call && call.entity !== entity) out.push({ code: 'ui.bulk.call_entity_mismatch', params: { node: where, call: String(a.call), entity } });
+          // G-PCW-66: the bar draws and sends what a call asks as typed from its input, a text, a day, a choice or a yes/no;
+          // any other input (a number, a time, a list, a reference, one sent under an object) is the route form's to ask
+          for (const x of call ? (a.ask ?? []) : []) {
+            const i = call!.input.find((y) => y.name === String(x.field));
+            if (i && (!BULK_CALL_ASKS.includes(i.type) || i.under !== undefined || i.widget !== undefined)) out.push({ code: 'ui.bulk.call_input_not_asked', params: { node: where, call: String(a.call), field: String(x.field), type: i.type } });
+          }
           const takes: string[] = a.update ? (c.update ?? []) : call ? call.input.filter((i) => i.name !== 'ids').map((i) => i.name) : (c.commands[command[1]]?.inputs ?? []);
           for (const field of [...(a.ask ?? []).map((x: any) => String(x.field)), ...Object.keys(a.values ?? {})])
             if (!takes.includes(field)) out.push({ code: a.update ? 'ui.bulk.not_updatable' : 'ui.bulk.unknown_input', params: { node: where, field, action: a.update ? 'update' : String(a.call ?? a.command) } });

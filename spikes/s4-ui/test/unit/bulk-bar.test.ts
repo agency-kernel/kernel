@@ -3,9 +3,9 @@
 // action is pruned with its command, and the bar with its table or its last action.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compileScreen, walkDoc } from '@s4/compiler';
+import { buildBundle, compileScreen, loadTenant, validateBundle, walkDoc } from '@s4/compiler';
 import { BLOCK_PROPS, BULK_MAX_ITEMS, selectionKey, type ScreenDoc } from '@s4/schema';
-import { actionItems, bulkTargeted, callJob, fixedValues, itemsOf, pageState, selectionOf, selectionScope, selectionValue, summary, toggle, toggleAll, versionsOf, versionsValue } from '../../web/src/blocks/bulk-bar/logic.ts';
+import { actionItems, bulkTargeted, callAsked, callJob, callValues, fixedValues, itemsOf, pageState, selectionOf, selectionScope, selectionValue, summary, toggle, toggleAll, versionsOf, versionsValue } from '../../web/src/blocks/bulk-bar/logic.ts';
 import { bundleFor, core } from './helpers.ts';
 
 test('the selection is page state: a list of ids, anything else none', () => {
@@ -154,6 +154,47 @@ test('a call action posts the picked rows to a route that takes them, and goes w
   assert.ok(!props({ ...validate, label: undefined }), 'a call action has a label');
   assert.ok(!props({ ...validate, command: 'individual.archive' }), 'an action is one of a command, an update or a call');
   assert.ok(!props({ command: 'individual.archive', args: { step: 'x' } }), 'only a call takes args');
+});
+
+test('a call action asks a value typed from the call\'s own input: a last day is a date field (G-PCW-66)', () => {
+  const s = (k: string, text: string) => core.i18n.en[k] ?? text;
+  const many = core.calls['pairs.extend_many'];
+  const until = callAsked(many.input.find((i) => i.name === 'until_on'), 'pairs.extend_many', s);
+  assert.equal(until.type, 'date', 'A CALL\'S DAY IS ASKED AS A TEXT');
+  assert.equal(until.required, true, 'A DAY THE CALL REQUIRES IS ASKED AS OPTIONAL');
+  // a choice offers the call's own options, each worded as the route form words it
+  const choice = callAsked({ name: 'scope', type: 'choice', options: ['this', 'all'] }, 'occurrences.edit', (k, text) => ({ 'call.occurrences.edit.scope.all': 'Every session' })[k] ?? text);
+  assert.deepEqual([choice.type, choice.options], ['choice', [{ value: 'this', label: 'this' }, { value: 'all', label: 'Every session' }]]);
+  // a yes/no is a box always answered: a required one untouched is sent as no, an optional one untouched left out
+  const yes = callAsked({ name: 'ok', type: 'bool', required: true }, 'x.y', s);
+  assert.deepEqual([yes.type, yes.required, yes.start], ['bool', false, false]);
+  const maybe = callAsked({ name: 'ok', type: 'bool' }, 'x.y', s);
+  assert.deepEqual(callValues([{ field: 'ok', ...yes }], {}), { ok: false }, 'AN UNTOUCHED REQUIRED YES/NO IS NOT SENT AS NO');
+  assert.deepEqual(callValues([{ field: 'ok', ...yes }], { ok: true }), { ok: true });
+  assert.deepEqual(callValues([{ field: 'ok', ...maybe }], {}), {});
+  // an input the call does not take is a text the page may still require
+  assert.deepEqual(callAsked(undefined, 'pairs.extend_many', s), { type: 'text', required: false, options: [] });
+});
+
+test('a bulk call asks only what the bar draws and sends as typed: a text, a day, a choice or a yes/no (G-PCW-66)', () => {
+  const t = 'oakridge-tutoring';
+  const with_ = (input: any[], ask: string) => (f: any) => {
+    f.tenant.queries['q.learners.list'] = { entity: 'individual', kind: 'list', fields: ['id', 'first_name', 'last_name'] };
+    f.tenant.calls = [...(f.tenant.calls ?? []), 'onboarding.step_many'];
+    f.cedar.roles.manager.calls = [...f.cedar.roles.manager.calls, 'onboarding.step_many'];
+    f.pages['page.learners'].layout.children.unshift({ type: 'block', id: 'bulk', block: 'bulk-bar@1', props: { targets: ['list'], actions: [{ call: 'onboarding.step_many', args: { step: "'validation'" }, label: 'Go', ask: [{ field: ask }] }] } });
+  };
+  const codes = (input: any[], ask: string) => {
+    const calls = structuredClone(core.calls);
+    calls['onboarding.step_many'].input = [...calls['onboarding.step_many'].input, ...input];
+    const files = structuredClone(loadTenant(t));
+    with_(input, ask)(files);
+    const { bundle, errors } = buildBundle({ ...core, calls }, files);
+    return [...errors, ...validateBundle(bundle)].filter((e) => e.code.startsWith('ui.bulk.')).map((e) => `${e.code}:${e.params.field ?? ''}`);
+  };
+  for (const type of ['text', 'date', 'choice', 'bool']) assert.deepEqual(codes([{ name: 'v', type }], 'v'), [], type);
+  for (const i of [{ name: 'v', type: 'int' }, { name: 'v', type: 'time' }, { name: 'v', type: 'list' }, { name: 'v', type: 'ref' }, { name: 'v', type: 'text', under: 'fields' }, { name: 'v', type: 'int', widget: 'minutes' }])
+    assert.deepEqual(codes([i], 'v'), ['ui.bulk.call_input_not_asked:v'], `A BULK CALL ASKS WHAT THE BAR CANNOT SEND AS TYPED: ${JSON.stringify(i)}`);
 });
 
 test('a call answer reads as a finished job, each row as the route answered it', () => {

@@ -1,0 +1,9 @@
+# Findings: kvid/k-bulk-call-input
+
+Rows to fold into [lessons.md](../lessons.md) and [guards.md](../guards.md) at merge. Same columns as the tables
+there. Mutations are entries of `tests/mutations.d/kvid.yaml` (`scripts/mutate.sh --only <id>`); each was run on this
+branch: its test passed unmutated and failed with the protection removed, with the assertion named in `fails_with`.
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| kbc-1 | In `bulk-bar@1` the type of a value an action asks was read from the entity's commands only, so a call action (G-PCW-53) always asked a plain text box: a pair's last day could be typed as anything, on web and phone (G-PCW-66). Typing it from the call's input alone then let a call ask a number, a time or a list the bar sends as raw text, and a required yes/no could not be sent as no without ticking it twice (pre-review). | A value a bulk call asks is typed from the call's own input (`calls.yaml`) as a command's is from its declared input: its type, whether it is required, its options, and its words (`call.<call>.<input>[.<option>]`); native types a day as its forms do (`YYYY-MM-DD`). A yes/no is a box always answered: a required one untouched is sent as no, an optional one left out. The bar asks of a call only what it draws and sends as typed (a text, a day, a choice, a yes/no); the compiler refuses any other (`ui.bulk.call_input_not_asked`: a number, time, list, reference, `under` or widget input is the route form's). A call takes no picker. | Unit `bulk-bar` "a call action asks a value typed from the call's own input"; e2e `bulk-call-input` (web and native). Mutations `kbc-call-asks-typed-from-its-input`, `kbc-call-day-is-a-date`, `kbc-call-required-is-required`, `kbc-native-day-typed-as-a-day`, `kbc-call-asks-only-what-the-bar-sends`, `kbc-call-required-yes-no-sent-as-no`. | - | new |
