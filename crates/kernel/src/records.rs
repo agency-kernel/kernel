@@ -731,9 +731,16 @@ impl Kernel {
         // Before the row itself: the record it follows (ADR 046).
         self.hold_sources(s, ctx, t, id.0, &fields).await?;
         // A tenant's fields are judged on the row as it is stored (ADR 038), and refused with the others.
+        // A guardian edit also reaches their child's row read as a summary only (f-guardian-child).
         let cur = match (&x, bad.is_empty()) {
-            (Some(_), false) => self.current(s, ctx, t, id.0, expected).await.ok(),
-            (_, true) => Some(self.current(s, ctx, t, id.0, expected).await?),
+            (Some(_), false) => self
+                .current_for_update(s, ctx, t, id.0, expected, &fields)
+                .await
+                .ok(),
+            (_, true) => Some(
+                self.current_for_update(s, ctx, t, id.0, expected, &fields)
+                    .await?,
+            ),
             (None, false) => None,
         };
         let mut beside = None;
@@ -743,7 +750,7 @@ impl Kernel {
             beside = Some(x);
         }
         invalid_all(bad)?;
-        let cur = cur.ok_or(KernelError::Db("a row read twice".into()))?;
+        let (cur, summary_read) = cur.ok_or(KernelError::Db("a row read twice".into()))?;
         // What the write sets: the caller's fields and the port's values, checked alike from here on.
         let mut fields_all = fields.clone();
         fields_all.extend(port.iter().map(|(k, v)| (k.clone(), v.clone())));
@@ -756,6 +763,9 @@ impl Kernel {
         let list: Vec<&str> = touched.iter().copied().collect();
         if !touched.is_empty() && !self.own_fields_shown(s, ctx, t, id.0, &list).await? {
             crate::masks::refuse_hidden(self.internal_shown(s, ctx, t, id.0).await?, touched)?;
+        }
+        if summary_read {
+            crate::self_edit::refuse_unread(t, &fields_all)?;
         }
         // Internal fields of related records its locks and rules read (`related.<rel>.<field>`), on the row before
         // and as written: the same refusal, before they read them.
@@ -903,6 +913,10 @@ impl Kernel {
             rec: &rec,
         };
         self.cascade(s, ctx, t, w).await?;
+        if summary_read {
+            // The answer is the record as they read it: the summary and the `guardian_view` fields.
+            return self.s_get_in(s, ctx, entity, id, false).await;
+        }
         self.mask_answer(s, ctx, t, rec).await
     }
 

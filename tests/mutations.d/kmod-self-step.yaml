@@ -24,8 +24,8 @@ mutations:
   - id: self-step-grant-on-some-field
     rule: kmod-onboarding-self-step-1
     file: crates/kernel/src/self_edit.rs
-    search: "        if !fields.keys().all(|f| ok(f)) {\n"
-    replace: "        if !fields.keys().any(|f| ok(f)) {\n"
+    search: "            if fields.keys().all(|f| ok(f)) {\n"
+    replace: "            if fields.keys().any(|f| ok(f)) {\n"
     run: cargo test -p server --all-features --test people the_step_command_takes_the_persons_own_acceptance_alone
     fails_with: "their acceptance with a staff date through the step command"
     needs: [db]

@@ -1220,6 +1220,10 @@ impl Kernel {
             }
             None => (BTreeSet::new(), BTreeSet::new()),
         };
+        // f-guardian-child: the rows whose person's guardian may set the `guardian_update` fields.
+        let guardian_ok = self
+            .own_update_rows(s, ctx, t, &ids, t.guardian_update.as_ref())
+            .await?;
         let cause = crate::cause_name(ctx.cause);
         let kept = self.kept_when_given(s, ctx, t, &editable, &edit).await?;
         let offsets = self.instant_offsets(s, ctx, t, t.commands.values()).await?;
@@ -1259,6 +1263,12 @@ impl Kernel {
                     && !read_only
                     && self.update_ok(s, ctx, t, row, &mut rel).await?;
                 p.insert("self_update".to_string(), own);
+            }
+            if t.guardian_update.is_some() {
+                let theirs = guardian_ok.contains(id)
+                    && !read_only
+                    && self.update_ok(s, ctx, t, row, &mut rel).await?;
+                p.insert("guardian_update".to_string(), theirs);
             }
             if until.is_some() {
                 let own = answers_ok.contains(id)
@@ -1404,6 +1414,39 @@ impl Kernel {
             crate::command::Env::new(t, row, ctx, self.clock.now(ctx.tenant))
                 .with("related", related.into()),
         ))
+    }
+
+    /// The rows of `ids` an update setting just `decl`'s fields may change without `edit` (`self_update`,
+    /// `guardian_update`): none without the declaration.
+    async fn own_update_rows(
+        &self,
+        s: &crate::Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        ids: &[Uuid],
+        decl: Option<&(&'static str, Vec<&'static str>)>,
+    ) -> Result<BTreeSet<Uuid>, KernelError> {
+        let Some((_, fields)) = decl else {
+            return Ok(BTreeSet::new());
+        };
+        let own: Record = fields
+            .iter()
+            .map(|f| (f.to_string(), Value::Null))
+            .collect();
+        let own = self
+            .update_residual(
+                s,
+                ctx,
+                t,
+                &own,
+                crate::self_edit::SelfWrite::Plain {
+                    cleared: &[],
+                    outgrown: &[],
+                },
+                Residual::Never,
+            )
+            .await?;
+        Self::ids_allowed(s, ctx, t, ids, &own).await
     }
 
     /// May an update write some field now? Off when every field a person's update may write is under a lock that may hold

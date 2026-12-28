@@ -250,7 +250,7 @@ rules:
   # Followed by a staff person, never by oneself: one level, so no chain or loop is ever read.
   - { require: "record.managed_by == null || (record.managed_by != record.id && related.manager.kind == 'staff')", refused: individual.manager_not_staff, on_set: [managed_by] }
   # One leaves after one enters.
-  - { require: "record.exited_on == null || record.entered_on == null || record.exited_on >= record.entered_on", refused: individual.exit_before_entry }
+  - { require: "record.exited_on == null || record.entered_on == null || record.exited_on >= record.entered_on", refused: individual.exit_before_entry, on_set: [entered_on, exited_on] }
   # A choice or its "Other", never both.
   - { require: "record.employer_id == null || record.employer_other == null", refused: individual.other_with_choice, on_set: [employer_id, employer_other] }
   - { require: "record.establishment_id == null || record.establishment_other == null", refused: individual.other_with_choice, on_set: [establishment_id, establishment_other] }
@@ -393,6 +393,10 @@ access:
     until: { set: record_validated_on, fields: [situation_id, sector_id, employer_id, employer_other, establishment_id, establishment_other, curriculum_id, establishment_department, address_line, postal_code, city, birth_date], open: person.own_answers }
   # Sharing a contact is the person's own choice: staff who edit the rest of the record do not make it for them.
   own_only: [share_phone, share_email]
+  # A guardian changes their child's names and the fields they read of them (f-guardian-child,
+  # access/policies.d/individual.cedar `parent-edits-child`): never the site, the status, the kind or the account,
+  # which stay with staff.
+  guardian_update: { by: actor, fields: [first_name, last_name, email, phone, address_line, postal_code, city, birth_date, gender] }
   # A person whose records of one kind are all suspended or archived loses that kind's roles (k-access-end); with no
   # role left they sign in as nobody and nobody acts for them. A pre-registered person still signs in, to finish
   # joining. A suspended tutor who is also a parent keeps the parent role.

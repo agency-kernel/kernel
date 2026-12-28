@@ -124,6 +124,12 @@ export function relationLookups(meta: EntityMeta | null, values: Record<string, 
   });
 }
 
+/** `states` with the fields of `shut` locked as a read-only rule locks them: drawn as stored, never sent. */
+export const shutStates = (states: Record<string, FieldState>, shut: string[], stored: Record<string, unknown>): Record<string, FieldState> => ({
+  ...states,
+  ...Object.fromEntries(shut.map((f) => [f, { visible: states[f]?.visible !== false, required: false, read_only: true, sent: false, stored: stored[f] }])),
+});
+
 /** The laid-out fields a form shows. */
 export const shownFields = (fields: string[], states: Record<string, FieldState>) => fields.filter((f) => states[f]?.visible !== false);
 /** The form's values as drawn: a read-only field shows what is stored, not what was typed before it locked. */

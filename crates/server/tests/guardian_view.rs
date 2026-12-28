@@ -76,7 +76,10 @@ fn reads_no_third_person(r: &J) {
 /// A parent of one learner of a site, next to another learner; `remote`: the parent is also a remote coordinator,
 /// who reads every person in full but no internal field.
 async fn world(remote: bool) -> Option<W> {
-    let man = manifest::tutoring();
+    world_in(remote, manifest::tutoring()).await
+}
+
+async fn world_in(remote: bool, man: &'static manifest::Manifest) -> Option<W> {
     let db = TestDb::new().await?;
     let tenant = TenantId(Uuid::new_v4());
     db.add_tenant(tenant, true).await;
@@ -113,7 +116,7 @@ async fn world(remote: bool) -> Option<W> {
     .await;
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let s = Arc::new(AppState {
-        kernel: Arc::new(db.kernel(clock.clone()).with_manifest(man)),
+        kernel: Arc::new(db.kernel_on(clock.clone(), man)),
         channels: Arc::new(CaptureChannels::new()),
         clock: clock.clone(),
         manifest: man,
@@ -396,6 +399,295 @@ async fn a_parent_adds_a_child_only_while_the_agency_lists_parents() {
         (StatusCode::FORBIDDEN, Some("access.forbidden")),
         "an agency that lists no parent: {j}"
     );
+}
+
+impl W {
+    /// A PATCH with the version as the parent reads it: a summary of their child carries it, or no guardian could
+    /// write.
+    async fn patch(&self, id: Uuid, mut body: J) -> (StatusCode, J) {
+        let (_, cur) = self.get(format!("/v1/records/individual/{id}")).await;
+        body["version"] = cur["version"].clone();
+        self.send_patch(id, body).await
+    }
+    /// A PATCH of a record they do not read at all, with its stored version: only access decides.
+    async fn patch_blind(&self, id: Uuid, mut body: J) -> (StatusCode, J) {
+        let v = self
+            ._db
+            .scalar(&format!(
+                "SELECT version::bigint FROM individuals WHERE id = '{id}'"
+            ))
+            .await;
+        body["version"] = json!(v);
+        self.send_patch(id, body).await
+    }
+    async fn send_patch(&self, id: Uuid, body: J) -> (StatusCode, J) {
+        let req = Request::builder()
+            .method("PATCH")
+            .uri(format!("/v1/records/individual/{id}"))
+            .header("authorization", format!("Bearer {}", self.tok))
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        let st = resp.status();
+        let b = resp.into_body().collect().await.unwrap().to_bytes();
+        (st, serde_json::from_slice::<J>(&b).unwrap_or(J::Null))
+    }
+    async fn stored(&self, id: Uuid, cols: &str, want: &str) -> bool {
+        // As the owner: the stored row, whatever the parent reads.
+        let n = self
+            ._db
+            .scalar(&format!(
+                "SELECT count(*) FROM individuals WHERE id = '{id}' AND concat_ws('|', {cols}) = '{want}'"
+            ))
+            .await;
+        n == 1
+    }
+}
+
+/// A parent edits their child's names and the fields they read of them (`guardian_update`), on a record they read as
+/// a summary only; never the site, the status, the kind, the account or a staff-only field, and never another
+/// learner's record. The answer is the record as they read it.
+#[tokio::test]
+async fn a_parent_edits_their_childs_names_and_contacts_and_nothing_else() {
+    let Some(w) = world(false).await else { return };
+    let (st, j) = w
+        .patch(
+            w.ci,
+            json!({ "first_name": "Léa", "city": "Lille", "birth_date": "2015-03-03" }),
+        )
+        .await;
+    assert_ne!(
+        st,
+        StatusCode::NOT_FOUND,
+        "a guardian edit reaches their child's summary-only row: {j}"
+    );
+    assert_ne!(
+        st,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "a guardian edit names the version their child's summary carries: {j}"
+    );
+    assert_ne!(
+        st,
+        StatusCode::FORBIDDEN,
+        "a guardian edit keeps their child's row in their reach: {j}"
+    );
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "a parent edits their child's name and contacts: {j}"
+    );
+    assert_eq!(
+        (
+            j["first_name"].as_str(),
+            j["city"].as_str(),
+            &j["notes"],
+            &j["hours_target"]
+        ),
+        (Some("Léa"), Some("Lille"), &J::Null, &J::Null),
+        "a guardian edit answers with the record as they read it, never the staff-only or full-view fields: {j}"
+    );
+    reads_no_third_person(&j);
+    // Their write names the version it was computed from, as any other.
+    let (_, cur) = w.get(format!("/v1/records/individual/{}", w.ci)).await;
+    let stale = cur["version"].as_i64().unwrap_or_default() - 1;
+    let (st, j) = w
+        .send_patch(w.ci, json!({ "city": "Paris", "version": stale }))
+        .await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (StatusCode::CONFLICT, Some("record.stale")),
+        "a guardian edit from an older version: {j}"
+    );
+    // The flag the screens read, on their child's row; never `edit`.
+    let (_, list) = w.get("/v1/records/individual".into()).await;
+    let row = list["items"]
+        .as_array()
+        .and_then(|i| i.iter().find(|r| r["id"] == json!(w.ci)))
+        .cloned()
+        .unwrap_or(J::Null);
+    assert_eq!(
+        (&row["_can"]["guardian_update"], &row["_can"]["edit"]),
+        (&json!(true), &json!(false)),
+        "a parent's flag on their child's row: {list}"
+    );
+    assert!(
+        w.stored(w.ci, "first_name, city, birth_date", "Léa|Lille|2015-03-03")
+            .await,
+        "stored"
+    );
+    let other = Uuid::new_v4();
+    for (body, why) in [
+        (json!({ "site_id": other }), "the site"),
+        (json!({ "status": "archived" }), "the status"),
+        (json!({ "kind": "tutor" }), "the kind"),
+        (json!({ "actor_id": other }), "the account"),
+        (json!({ "notes": "mine" }), "a staff-only field"),
+        (
+            json!({ "first_name": "Léo", "notes": "mine" }),
+            "a staff-only field beside a name",
+        ),
+        (
+            json!({ "hours_target": 1 }),
+            "a field a guardian does not read",
+        ),
+    ] {
+        let (st, j) = w.patch(w.ci, body).await;
+        assert!(
+            st == StatusCode::NOT_FOUND || st == StatusCode::FORBIDDEN,
+            "NOT FOR A GUARDIAN: {why} ({st}): {j}"
+        );
+    }
+    let kept = format!("Léa|{}|learner|staff only|20", w.site);
+    assert!(
+        w.stored(
+            w.ci,
+            "first_name, site_id::text, kind, notes, hours_target::text",
+            &kept
+        )
+        .await,
+        "nothing else changed"
+    );
+    let (st, j) = w.patch_blind(w.oi, json!({ "first_name": "Tim" })).await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "another learner's record: {j}");
+    assert!(w.stored(w.oi, "first_name", "Tom").await, "untouched");
+    // A child staff have archived is theirs to read, no longer to change.
+    w._db
+        .exec(&format!(
+            "UPDATE individuals SET status = 'archived' WHERE tenant_id = '{}' AND id = '{}'",
+            w.tenant.0, w.ci
+        ))
+        .await;
+    // The version as stored: a guardian who may no longer edit the row is not shown it.
+    let version = w
+        ._db
+        .scalar(&format!(
+            "SELECT version FROM individuals WHERE id = '{}'",
+            w.ci
+        ))
+        .await;
+    let (st, j) = w
+        .send_patch(w.ci, json!({ "city": "Arras", "version": version }))
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::FORBIDDEN,
+        "a parent changes nothing on a child staff have archived: {j}"
+    );
+    assert!(
+        w.stored(w.ci, "city", "Lille").await,
+        "the archived child's record is unchanged"
+    );
+}
+
+/// The tutoring pack with two of its files edited (`path` ends with it).
+/// A pack file (its path's end) and how to edit it.
+type FileEdit<'a> = (&'a str, &'a dyn Fn(&str) -> String);
+
+fn pack(edits: &[FileEdit]) -> &'static manifest::Manifest {
+    let owned: Vec<(String, String)> = manifest::tutoring_sources()
+        .files
+        .iter()
+        .map(|(p, t)| {
+            let t = match edits.iter().find(|(e, _)| p.ends_with(e)) {
+                Some((_, f)) => f(t),
+                None => t.to_string(),
+            };
+            (p.to_string(), t)
+        })
+        .collect();
+    let m = manifest::Manifest::from_sources(&manifest::Sources {
+        files: owned
+            .iter()
+            .map(|(p, t)| (p.as_str(), t.as_str()))
+            .collect(),
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    Box::leak(Box::new(m))
+}
+
+/// Once staff validate the file (`self_update.until`), its answers are staff's again for a guardian as for the person: a
+/// guardian edits their child's other fields still, and their flag is off on that row.
+#[tokio::test]
+async fn a_guardian_leaves_a_validated_files_answers_to_staff() {
+    let Some(w) = world(false).await else { return };
+    w._db
+        .exec(&format!(
+            "UPDATE individuals SET record_validated_on = '2026-12-01' WHERE id = '{}'",
+            w.ci
+        ))
+        .await;
+    let (st, j) = w.patch(w.ci, json!({ "city": "Probeville" })).await;
+    assert_eq!(
+        st,
+        StatusCode::FORBIDDEN,
+        "A GUARDIAN CHANGES AN ANSWER OF A VALIDATED FILE: {j}"
+    );
+    assert!(
+        !w.stored(w.ci, "city", "Probeville").await,
+        "A GUARDIAN CHANGES AN ANSWER OF A VALIDATED FILE"
+    );
+    let (_, list) = w.get("/v1/records/individual".into()).await;
+    let row = (list["items"].as_array())
+        .and_then(|i| i.iter().find(|r| r["id"] == json!(w.ci)))
+        .cloned()
+        .unwrap_or(J::Null);
+    assert_eq!(
+        row["_can"]["guardian_update"],
+        json!(false),
+        "A GUARDIAN'S FLAG IS ON FOR A VALIDATED FILE: {list}"
+    );
+    let (st, j) = w.patch(w.ci, json!({ "first_name": "Léa" })).await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "a guardian edits a validated file's other fields: {j}"
+    );
+}
+
+/// The kernel's own walls of a guardian edit, under a pack that grants too much: its policies let a parent edit any
+/// learner as a guardian, and a rule of the record reads a field a guardian does not read. The edit stays bound to
+/// their own children, and it never sets or checks a field they do not read, whatever the pack grants.
+#[tokio::test]
+async fn a_guardian_edit_stays_on_their_children_and_on_what_they_read() {
+    let wide: &dyn Fn(&str) -> String = &|t| {
+        format!(
+            "{t}\npermit (principal in Role::\"parent\", action == Action::\"view_summary\", resource is Individual) when {{ resource.tenant == principal.tenant }};\n\
+             permit (principal in Role::\"parent\", action == Action::\"guardian_update\", resource is Individual) when {{ resource.tenant == principal.tenant }};\n"
+        )
+    };
+    let rule: &dyn Fn(&str) -> String = &|t| {
+        t.replacen(
+            "\nrules:\n",
+            "\nrules:\n  - { require: \"record.hours_target == null || record.hours_target > 0\", refused: individual.name_too_short, on_set: [last_name] }\n",
+            1,
+        )
+    };
+    let man = pack(&[
+        ("access/policies.d/individual.cedar", wide),
+        ("blueprints/individual.yaml", rule),
+    ]);
+    let Some(w) = world_in(false, man).await else {
+        return;
+    };
+    let (st, j) = w.patch_blind(w.oi, json!({ "first_name": "Tim" })).await;
+    assert_eq!(
+        st,
+        StatusCode::FORBIDDEN,
+        "a guardian edit of a learner who is not their child, under policies that grant it: {j}"
+    );
+    let (st, j) = w.patch(w.ci, json!({ "last_name": "Marin" })).await;
+    assert_eq!(
+        (st, j["code"].as_str(), j["params"]["field"].as_str()),
+        (
+            StatusCode::FORBIDDEN,
+            Some("field.hidden"),
+            Some("hours_target")
+        ),
+        "a guardian edit whose rule reads a field they do not read: {j}"
+    );
+    let (st, j) = w.patch(w.ci, json!({ "first_name": "Léa" })).await;
+    assert_eq!(st, StatusCode::OK, "the rest of the edit still works: {j}");
 }
 
 /// A parent adding their child never opens the record to readers beyond the site (k-parent-adds-child-fields): a

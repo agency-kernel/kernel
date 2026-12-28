@@ -3,7 +3,7 @@
 // refusal at the field it names. No field rule is evaluated here: the reason code, its params and the labels all
 // come from the server, so the screen can never disagree with the write. Generic for every records form.
 import type { ReasonCode } from '@s4/schema';
-import type { FieldForm } from './form-rules.ts';
+import type { FieldForm, FieldState } from './form-rules.ts';
 import type { EntityMeta, FieldMeta } from './records.ts';
 import { celBool, evalArgs, fieldOf } from './core.ts';
 
@@ -185,26 +185,67 @@ export function formValues(values: Record<string, string | string[]> | undefined
 }
 
 /** A form's props as far as its write goes: `self_update` is set by the compiler (G89) on an edit form of the
- *  entity's own update whose every field the record's own person may change themself (`access.self_update`). */
-export type FormWriteProps = { entity: string; mode: string; command?: string; self_update?: string[] };
+ *  entity's own update whose every field the record's own person may change themself (`access.self_update`);
+ *  `self_answers` instead where some of them are theirs for a while only: its fields of each kind. */
+export type FormWriteProps = { entity: string; mode: string; command?: string; self_update?: string[]; self_answers?: { own: string[]; answers: string[] } };
+type FormRow = { can?: Record<string, boolean> } | undefined;
+
+/** The fields the record's own person may change now, each kind by its own flag of the row: `_can.self_update` for
+ *  those always theirs, `_can.self_answers` for the answers that close at a step. */
+function openToSelf(p: FormWriteProps, row: FormRow): string[] {
+  if (p.mode !== 'edit' || p.command !== `${p.entity}.update`) return [];
+  const own = row?.can?.[`${p.entity}.self_update`] === true ? (p.self_answers?.own ?? p.self_update ?? []) : [];
+  const answers = row?.can?.[`${p.entity}.self_answers`] === true ? (p.self_answers?.answers ?? []) : [];
+  return [...own, ...answers];
+}
 
 /**
  * Which write a form may make on its record, from the server's flags on the row: `full` for a create or where the
  * caller may run the form's command (`_can.edit` or the command's flag); `self` for a self-edit form (G89) where the
- * caller may set the record's `self_update` fields as its own person (`_can.self_update`); null otherwise. The
- * server decides the write either way.
+ * caller may set some of its fields as the record's own person (`_can.self_update`, `_can.self_answers`); null
+ * otherwise. The server decides the write either way.
  */
-export function formWrite(p: FormWriteProps, row: { can?: Record<string, boolean> } | undefined): 'full' | 'self' | null {
+export function formWrite(p: FormWriteProps, row: FormRow): 'full' | 'self' | null {
   if (!p.command) return null;
   if (p.mode === 'create' || row?.can?.[p.command] === true) return 'full';
-  if (p.mode === 'edit' && p.self_update?.length && p.command === `${p.entity}.update` && row?.can?.[`${p.entity}.self_update`] === true) return 'self';
-  return null;
+  return openToSelf(p, row).length ? 'self' : null;
 }
 
-/** The fields a write sends: on a self edit only the record's `self_update` fields (a plain update of those). */
-export function writeFields(p: FormWriteProps, write: 'full' | 'self' | null, shown: string[]): string[] {
-  return write === 'self' ? shown.filter((f) => p.self_update!.includes(f)) : shown;
+/** What a self edit knows of its answers: the values at hand, and those the server holds (as read, then as saved). */
+export type AnswersEdit = { values: Record<string, unknown>; stored: Record<string, unknown> };
+const held = (v: unknown) => JSON.stringify(v === undefined || v === '' || (Array.isArray(v) && !v.length) ? null : v);
+
+/** The fields a write sends: on a self edit only those open to the person on `row` (a plain update of those), and an
+ *  answer only when it is not what the server holds. An agency may leave some answers to its staff, which the row's
+ *  one flag does not tell: sent back as it is, empty and required included, such an answer would have the whole write
+ *  refused. */
+export function writeFields(p: FormWriteProps, write: 'full' | 'self' | null, shown: string[], row: FormRow, edit?: AnswersEdit): string[] {
+  if (write !== 'self') return shown;
+  const open = openToSelf(p, row);
+  const asIs = (f: string) => !!edit && !!p.self_answers?.answers.includes(f) && held(edit.values[f]) === held(edit.stored[f]);
+  return shown.filter((f) => open.includes(f) && !asIs(f));
 }
+
+/** The fields a form shows, may change and requires that are still empty. */
+export const unanswered = (meta: EntityMeta | null, shown: string[], states: Record<string, FieldState>, values: Record<string, unknown>): string[] =>
+  shown.filter((f) => !states[f]?.read_only && held(values[f]) === 'null' && (states[f]?.required || !!meta?.fields.find((m) => m.name === f)?.required));
+
+/** The answer to a self edit that asks answers and changes nothing, `null` for any other: there is no write to make (the
+ *  server refuses an empty one). It holds what the form holds, never a newer read: the next save is checked against
+ *  the version the person was shown. A required answer nobody gave is asked for here, as no server call does. */
+export function savedAsIs<R extends Record<string, unknown>>(p: FormWriteProps, body: Record<string, unknown>, holds: R, empty: string[]): { ok: true; record: R } | Extract<WriteOutcome, { ok: false }> | null {
+  if (p.mode !== 'edit' || !p.self_answers || Object.keys(body).some((k) => k !== 'version')) return null;
+  const errors = empty.map((field) => ({ code: 'form.field_required', params: { field } }));
+  return errors.length ? { ok: false, error: errors[0], errors } : { ok: true, record: holds };
+}
+
+/** The laid-out fields a form draws locked for the record's own person: those that are not theirs on `row`, or no
+ *  more. None while the record is on its way. */
+export const shutFields = (p: FormWriteProps, write: 'full' | 'self' | null, all: string[], row: FormRow): string[] => {
+  if (!row || write === 'full' || !p.self_answers) return [];
+  const open = write === 'self' ? openToSelf(p, row) : [];
+  return all.filter((f) => !open.includes(f));
+};
 
 /** A form@2 layout field: a name, or a field with its presentation rules. */
 type LayoutField = string | { field: string; show_if?: string };

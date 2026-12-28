@@ -6,7 +6,7 @@
 // win over a record arriving after them, a write answered after the user edited again does not overwrite the edit.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { createPreview, pickedName, fieldHelp, evalArgs, fieldOf, withDeviceZone, formValues, formFieldMeta, changedOwn, savedOver, tenantForm, formWrite, writeFields, hiddenFields, sentFields, shortenHint, formKey, interpolate, refusalParams, visibleRefusals, writeBody, sentBody, drawnValues, shownFields, undrawn, type EntityMeta, type FieldState, type PreviewState, type RecordsApi, type WriteOutcome } from '@s4/runtime';
+import { createPreview, pickedName, fieldHelp, evalArgs, fieldOf, withDeviceZone, formValues, formFieldMeta, changedOwn, savedOver, tenantForm, formWrite, shutFields, savedAsIs, unanswered, writeFields, hiddenFields, sentFields, shortenHint, formKey, interpolate, refusalParams, visibleRefusals, writeBody, sentBody, drawnValues, shownFields, undrawn, type EntityMeta, type FieldState, type PreviewState, type RecordsApi, type WriteOutcome } from '@s4/runtime';
 import { useFormRules, useHoldPopups, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { Btn, Card, ErrorState, H, Txt, useMeta, useRecords, useT } from '../kit.tsx';
 import { useDrawerFoot } from '../../registry.tsx';
@@ -43,6 +43,7 @@ function RecordForm({ node, ctx }: NodeProps) {
       const merged = { ...Object.fromEntries(Object.entries(src).filter(([k]) => k !== 'can')), ...Object.fromEntries([...cur.touched].map((k) => [k, cur.values[k]])) };
       cur.values = merged;
       setValues(merged);
+      stored.current = src;
       setLoadedFor(String(src.id));
     }
   }, [src]);
@@ -66,23 +67,33 @@ function RecordForm({ node, ctx }: NodeProps) {
   const yesNo = (v: Record<string, any>, of = all) => yesNoValues(meta, p, of, v);
   const values = yesNo(typedValues);
   const zone = p.zone_field && src?.[p.zone_field] ? String(src[p.zone_field]) : undefined;
-  // G89: a self-edit form (compiled `self_update`) is enabled on the row's `_can.self_update` and sends only those fields.
+  // G89: a self-edit form (marked by the compiler) is enabled on the row's own flags and sends only the fields they open.
   const write = p.command && ctx.api.decide('command', p.command) ? formWrite(p, src) : null;
   const enabled = write !== null;
   const extra = Object.keys(given).filter((k) => !all.includes(k));
   const fixed = yesNo(Object.fromEntries(extra.map((k) => [k, given[k]])), extra);
   // A field whose `show_if` does not hold over the form's values is not drawn (FormView), and a create does not send it.
   // ADR 033: which fields show, are required or read-only for the values at hand; a hidden or a locked one is not sent.
-  const rules = useFormRules(meta, { ...values, ...fixed }, ctx.api as RecordsApi, p.mode === 'create' ? null : (src ?? {}), p.command);
+  const rules = useFormRules(meta, { ...values, ...fixed }, ctx.api as RecordsApi, p.mode === 'create' ? null : (src ?? {}), p.command, shutFields(p, write, all, src));
   /** What the form draws for the values typed: its rules' states and the values. */
   const drawnFor = (typed: Record<string, any>) => {
     const states = rules.of({ ...yesNo(typed), ...fixed });
     const v = drawnValues(yesNo(typed), states);
     return { states, v };
   };
+  // What the server holds, for the answers of a self edit: the record as it was read into the form, then as saved.
+  const stored = useRef<Record<string, unknown>>({});
+  const answersOf = (v: Record<string, unknown>) => ({ values: { ...v, ...fixed }, stored: stored.current });
+  const send = async (body: Record<string, unknown>, opts?: { dryRun: boolean }) => {
+    const { states, v } = drawnFor(latest.current.values);
+    const off = hiddenFields(p.layout, v);
+    const empty = unanswered(meta, shownFields(all, states).filter((n) => !off.has(n)), states, v);
+    const asIs = savedAsIs(p, body, { ...src, ...stored.current, version: latest.current.values.version } as Record<string, any>, empty);
+    return asIs ?? (ctx.api as RecordsApi).command(p.command, evalArgs(p.args, scope.current), body, opts);
+  };
   const bodyOf = (typed: Record<string, any>) => {
     const { states, v } = drawnFor(typed);
-    const body = writeBody(meta, p.command, p.mode, writeFields(p, write, [...sentFields(p.mode, all, hiddenFields(p.layout, v)), ...Object.keys(fixed)]), { ...v, ...fixed });
+    const body = writeBody(meta, p.command, p.mode, writeFields(p, write, [...sentFields(p.mode, all, hiddenFields(p.layout, v)), ...Object.keys(fixed)], src, answersOf(v)), { ...v, ...fixed });
     return sentBody(changedOwn(body, p.mode, typed), states);
   };
   const scope = useRef(ctx.scope);
@@ -90,7 +101,7 @@ function RecordForm({ node, ctx }: NodeProps) {
   const preview = useMemo(
     () =>
       createPreview<Record<string, unknown>>({
-        run: (body) => (ctx.api as RecordsApi).command(p.command, evalArgs(p.args, scope.current), body, { dryRun: true }),
+        run: (body) => send(body, { dryRun: true }),
         onState: (st, out) => {
           setState(st);
           if (out) setOutcome(out);
@@ -133,7 +144,7 @@ function RecordForm({ node, ctx }: NodeProps) {
     if (missing(latest.current.values, latest.current.labels).length) return setState('refused');
     setState('pending');
     const sent = latest.current.values;
-    const r = await (ctx.api as RecordsApi).command(p.command, evalArgs(p.args, scope.current), bodyOf(sent));
+    const r = await send(bodyOf(sent));
     if (gone.current) return;
     const editedSince = JSON.stringify(bodyOf(latest.current.values)) !== JSON.stringify(bodyOf(sent));
     if (!editedSince) {
@@ -142,6 +153,7 @@ function RecordForm({ node, ctx }: NodeProps) {
       setSaved(r.ok);
     }
     if (!r.ok) return;
+    stored.current = { ...stored.current, ...bodyOf(sent), ...r.record };
     ctx.refresh?.();
     if (p.on_success && !editedSince) return ctx.navigate(p.on_success.route, evalArgs(p.on_success.args, { ...ctx.scope, record: r.record }));
     const cur = latest.current;

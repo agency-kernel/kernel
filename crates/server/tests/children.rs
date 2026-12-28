@@ -600,3 +600,44 @@ async fn a_child_added_without_a_membership_goes_on_the_parents_own() {
     }
     assert_eq!(w.counts().await, before);
 }
+/// A guardian adding a child through `POST /v1/children` sets no department or programme on the child's record
+/// (k-parent-adds-child-fields): each opens it to other sites' coordinators, and the record is created under the
+/// parent-adds-child grant (its follower case is proven in guardian_view). The parent is also a coordinator at site
+/// B, so they see its programme. Each refusal lists no child and keeps no record; the same child without them is added.
+#[tokio::test]
+async fn a_guardian_adds_a_child_the_site_alone_reads() {
+    let Some(w) = world(manifest::tutoring()).await else {
+        return;
+    };
+    let t = w.tenant.0;
+    let programme = Uuid::now_v7();
+    w.db.bootstrap_member(
+        w.tenant,
+        ActorId(w.parent),
+        w.site_b,
+        "coordinator",
+        &[w.site_b],
+    )
+    .await;
+    w.db.exec(&format!(
+        "INSERT INTO programmes (tenant_id, id, label, status) VALUES ('{t}', '{programme}', 'Reading', 'active')"
+    ))
+    .await;
+    let before = w.counts().await;
+    for (field, value, by) in [
+        ("department", json!("North"), "a department"),
+        ("programme_id", json!(programme), "a programme"),
+    ] {
+        let mut f = w.child(w.site_a, "learner");
+        f[field] = value;
+        let (st, j) = w.add(&w.ptok, w.pm, f).await;
+        assert_eq!(
+            (st, j["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("access.forbidden")),
+            "a guardian adds a child read beyond the site by {by}: {j}"
+        );
+        assert_eq!(w.counts().await, before, "a refusal by {by} leaves nothing");
+    }
+    let (st, j) = w.add(&w.ptok, w.pm, w.child(w.site_a, "learner")).await;
+    assert_eq!(st, StatusCode::OK, "the child the site alone reads: {j}");
+}

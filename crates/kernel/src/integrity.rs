@@ -137,6 +137,27 @@ impl Kernel {
         Ok(Current(cur))
     }
 
+    /// [`Kernel::current`] over the rows `reach` allows (a guardian edit's, `self_edit::current_for_update`); 404
+    /// outside them.
+    pub(crate) async fn current_within(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        id: uuid::Uuid,
+        expected: Option<i64>,
+        reach: &Residual,
+    ) -> Result<Current, KernelError> {
+        if *reach == Residual::Never {
+            return Err(KernelError::NotFound);
+        }
+        let rows =
+            s.tx.query(&query::select_by_id_for_update(t, ctx.tenant, id, reach)?)
+                .await?;
+        let cur = db::decode(t, rows.first().ok_or(KernelError::NotFound)?)?;
+        check_version(t, &cur, expected).map(|()| Current(cur))
+    }
+
     /// The one insert of a blueprint record (every create, for every writer): the row, the create condition
     /// (`create`: a conditional residual the new row must satisfy, otherwise nothing is kept, 403) and the record
     /// rules on the row as stored (defaults included). It makes the [`RecordWrite`] the record builder needs, so no
@@ -251,6 +272,13 @@ impl Kernel {
         let fields = &*self.shortened(s, ctx, t, Some(cur), fields).await?;
         let fields = &*self.with_codes(s, ctx, t, Some(cur), fields).await?;
         let view = self.residual(s, ctx, t, "view")?;
+        // A guardian edit's reach is also the rows they read as a summary (their children's, `self_edit`): its fields
+        // are never an access attribute's (checked at load), so it moves no record anywhere.
+        let view = if crate::self_edit::guardian_shaped(t, ctx, fields) {
+            self.summary_rows(s, ctx, t, view)?
+        } else {
+            view
+        };
         let mut derived = self.labels_for(s, ctx, t, fields).await?;
         // Values only a port writes (a file's metadata, kernel `files`): kernel-set, after the caller's checks.
         derived.extend(port.iter().map(|(k, v)| (k.clone(), v.clone())));

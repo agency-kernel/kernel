@@ -3,7 +3,7 @@
 // from the screen document. Used when the tenant's data door is the records API.
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DocAction, DocNode } from '@s4/schema';
-import { actionOffered, tableFilterControl, activeFilters, breaksAnywhere, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, celBool, detailSubtitle, columnFor, columnValue, createPreview, DEFAULT_SPANS, formFieldMeta, tenantDetail, changedOwn, savedOver, tenantForm, formWrite, sentBody, describedIds, fieldHelp, drawnValues, shownFields, undrawn, writeFields, hiddenFields, sentFields, requiredIf, formKey, formValues, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, countText, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
+import { actionOffered, tableFilterControl, activeFilters, breaksAnywhere, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, celBool, detailSubtitle, columnFor, columnValue, createPreview, DEFAULT_SPANS, formFieldMeta, tenantDetail, changedOwn, savedOver, tenantForm, formWrite, sentBody, describedIds, fieldHelp, drawnValues, shownFields, undrawn, shutFields, savedAsIs, unanswered, writeFields, type FieldState, hiddenFields, sentFields, requiredIf, formKey, formValues, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, countText, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
 import { NumberedPager } from './pager.tsx';
 import { bindingArgs, bindingQuery, drawerWording, toHash, useBinding, useFormRules, useHoldPopups, useWordedMeta, WordedBy, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, secondLine, tileAccent, tileTone } from './formats.tsx';
@@ -1132,6 +1132,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
       const merged = { ...Object.fromEntries(Object.entries(src).filter(([k]) => k !== 'can')), ...Object.fromEntries([...cur.touched].map((k) => [k, cur.values[k]])) };
       cur.values = merged;
       setValues(merged);
+      stored.current = src;
       setLoadedFor(String(src.id));
     }
   }, [src]);
@@ -1161,13 +1162,13 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
   const text = (code: string, params: Record<string, string>) =>
     interpolate(ctx.s(`reason.${code}`, meta?.messages?.[`reason.${code}`] ?? code), refusalParams(meta, p.command, params));
   // Policy reachable at all (compile time) and, when editing, this record's own flag from the API (state, rows).
-  // G89: a self-edit form (compiled `self_update`) is enabled on the row's `_can.self_update` and sends only those fields.
+  // G89: a self-edit form (marked by the compiler) is enabled on the row's own flags and sends only the fields they open.
   const write = p.command && ctx.api.decide('command', p.command) ? formWrite(p, src) : null;
   const enabled = write !== null;
   const extra = Object.keys(given).filter((k) => !all.includes(k));
   const fixed = yesNo(Object.fromEntries(extra.map((k) => [k, given[k]])), extra);
   // ADR 033: which fields show, are required or read-only for the values at hand; a hidden or a locked one is not sent.
-  const rules = useFormRules(meta, { ...values, ...fixed }, api(ctx), p.mode === 'create' ? null : (src ?? {}), p.command);
+  const rules = useFormRules(meta, { ...values, ...fixed }, api(ctx), p.mode === 'create' ? null : (src ?? {}), p.command, shutFields(p, write, all, src));
   const drawn = drawnValues(values, rules.states);
   // A field whose `show_if` does not hold over the form's values is not drawn, and a create does not send it.
   const hidden = hiddenFields(p.layout, drawn);
@@ -1177,9 +1178,19 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
     const v = drawnValues(yesNo(typed), states);
     return { states, v };
   };
+  // What the server holds, for the answers of a self edit: the record as it was read into the form, then as saved.
+  const stored = useRef<Record<string, unknown>>({});
+  const answersOf = (v: Record<string, unknown>) => ({ values: { ...v, ...fixed }, stored: stored.current });
+  const send = async (body: Record<string, unknown>, opts?: { dryRun: boolean }) => {
+    const { states, v } = drawnFor(latest.current.values);
+    const off = hiddenFields(p.layout, v);
+    const empty = unanswered(meta, shownFields(all, states).filter((n) => !off.has(n)), states, v);
+    const asIs = savedAsIs(p, body, { ...src, ...stored.current, version: latest.current.values.version } as Record<string, any>, empty);
+    return asIs ?? api(ctx).command(p.command, evalArgs(p.args, scope.current), body, opts);
+  };
   const bodyOf = (typed: Record<string, any>) => {
     const { states, v } = drawnFor(typed);
-    const body = writeBody(meta, p.command, p.mode, writeFields(p, write, [...sentFields(p.mode, all, hiddenFields(p.layout, v)), ...Object.keys(fixed)]), { ...v, ...fixed });
+    const body = writeBody(meta, p.command, p.mode, writeFields(p, write, [...sentFields(p.mode, all, hiddenFields(p.layout, v)), ...Object.keys(fixed)], src, answersOf(v)), { ...v, ...fixed });
     return sentBody(changedOwn(body, p.mode, typed), states);
   };
   const scope = useRef(ctx.scope);
@@ -1187,7 +1198,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
   const preview = useMemo(
     () =>
       createPreview<Record<string, unknown>>({
-        run: (body) => api(ctx).command(p.command, evalArgs(p.args, scope.current), body, { dryRun: true }),
+        run: (body) => send(body, { dryRun: true }),
         onState: (st, out) => {
           setState(st);
           if (out) setOutcome(out);
@@ -1245,7 +1256,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
     if (missing(latest.current.values, latest.current.labels).length) return setState('refused');
     setState('pending');
     const sent = latest.current.values;
-    const r = await api(ctx).command(p.command, evalArgs(p.args, scope.current), bodyOf(sent));
+    const r = await send(bodyOf(sent));
     if (gone.current) return;
     const editedSince = JSON.stringify(bodyOf(latest.current.values)) !== JSON.stringify(bodyOf(sent));
     if (!editedSince) {
@@ -1254,6 +1265,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
       setSaved(r.ok);
     }
     if (!r.ok) return;
+    stored.current = { ...stored.current, ...bodyOf(sent), ...r.record };
     ctx.refresh?.(); // lists and counts on the page show the write (finding B25)
     if (p.on_success && !editedSince) return ctx.navigate(p.on_success.route, evalArgs(p.on_success.args, { ...ctx.scope, record: r.record }));
     // The form stays: an edit made while the write was on its way is not saved yet, or there is no next page. It takes

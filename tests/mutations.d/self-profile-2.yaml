@@ -6,8 +6,8 @@ mutations:
   - id: self-edit-fields-only
     rule: kd6-self-1
     file: crates/kernel/src/self_edit.rs
-    search: "        if !fields.keys().all(|f| ok(f)) {\n"
-    replace: "        if allowed.is_empty() {\n"
+    search: "            if fields.keys().all(|f| ok(f)) {\n"
+    replace: "            if !allowed.is_empty() {\n"
     run: cargo test -p server --all-features --test people a_person_edits_their_own_name_and_phone_only
     fails_with: "a self edit beyond first name, last name and phone"
     needs: [db]

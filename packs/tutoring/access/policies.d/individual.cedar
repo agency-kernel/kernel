@@ -42,3 +42,11 @@ permit (principal in Role::"tutor", action == Action::"create", resource is Indi
 when { resource.tenant == principal.tenant && !(resource has actor) && resource.kind == "learner" && Role::"tutor".units.contains(resource.site) && resource.status != "suspended" && resource.status != "archived" &&
   Role::"tutor".rights.contains("adds_pupils") && !(resource has department) && !(resource has programme) && !(resource has manager) };
 // ---- end: a tutor adds a pupil ----
+// ---- begin: a parent edits their child (f-guardian-child) ----
+// A parent changes their child's `guardian_update` fields (individual.yaml: the names and the fields they read): a
+// learner listed in their parent membership, not archived. The kernel binds it to the caller's own children, acting
+// as themself, and to an update that sets nothing else; the site, status, kind and account stay with staff.
+@id("parent-edits-child")
+permit (principal in Role::"parent", action == Action::"guardian_update", resource is Individual)
+when { resource.tenant == principal.tenant && resource has actor && Role::"parent".children.contains(resource.actor) && resource.kind == "learner" && resource.status != "archived" };
+// ---- end: a parent edits their child ----

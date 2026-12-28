@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use crate::access::Residual;
 use crate::catalog::Table;
+use crate::integrity::Current;
 use crate::{Kernel, KernelError, Session, query};
 
 /// A create's caller fields (`create.as_caller`, G35): one left out (or null) is the caller's user id, any other value
@@ -124,6 +125,38 @@ pub(crate) fn mine(t: &Table, ctx: &RequestCtx, view: Residual) -> Result<Residu
     crate::access::own_rows(t, by, ctx.actor, view)
 }
 
+/// Whether an update of `fields` has a guardian edit's shape (`access.guardian_update`, f-guardian-child): the caller
+/// acts as themself and sets those fields only.
+pub(crate) fn guardian_shaped(t: &Table, ctx: &RequestCtx, fields: &Record) -> bool {
+    t.guardian_update.as_ref().is_some_and(|(_, allowed)| {
+        !fields.is_empty() && fields.keys().all(|f| allowed.contains(&f.as_str()))
+    }) && ctx.cause == Cause::User
+        && ctx.subject == ctx.actor
+}
+
+/// The fields a summary-only reader reads as null (G41): all but the id, the tenant, the summary and the
+/// `guardian_view` fields (those are bound to their own children by the edit check and `own_fields_shown`).
+fn summary_hidden(t: &Table) -> Vec<&'static str> {
+    let guardian: &[&str] = t.guardian_view.as_ref().map_or(&[], |(_, f)| f);
+    t.columns
+        .iter()
+        .map(|c| c.name)
+        .filter(|c| {
+            *c != t.id_column
+                && *c != t.tenant_column
+                && !t.summary.contains(c)
+                && !guardian.contains(c)
+        })
+        .collect()
+}
+
+/// A guardian edit of a row read as a summary only sets and checks only what the guardian reads: any other field it
+/// sets, or a lock, rule or form rule reads, answers `field.hidden`, whatever it holds.
+pub(crate) fn refuse_unread(t: &Table, fields: &Record) -> Result<(), KernelError> {
+    let touched = crate::masks::update_touches_of(t, summary_hidden(t), fields);
+    crate::masks::refuse_hidden(false, touched)
+}
+
 /// Which write asks [`Kernel::update_residual`].
 pub(crate) enum SelfWrite<'a> {
     /// A plain update.
@@ -189,10 +222,44 @@ impl Kernel {
         Ok(())
     }
 
-    /// The residual an update of `fields` runs under: `edit`, or, when every field is one the person may set and the
-    /// caller acts as themself, `edit` OR (`self_update` AND the row's person is the caller). The person sets the
-    /// `self_update` fields outside `until`, and those of `until` the agency opens, then only on a row whose
-    /// `until.set` column holds no value. See [`SelfWrite`] for `how`.
+    /// The row an update locks, and whether the caller reads it as a summary only. Any update reaches the rows the
+    /// caller may `view`; a guardian edit's shape ([`guardian_shaped`]) also those they read as a summary only (their
+    /// children's, G41). The edit check then decides (403); [`refuse_unread`] holds every field it sets or checks to
+    /// what they read, and the answer is the record as they read it.
+    pub(crate) async fn current_for_update(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        id: Uuid,
+        expected: Option<i64>,
+        fields: &Record,
+    ) -> Result<(Current, bool), KernelError> {
+        if t.summary.is_empty() || !guardian_shaped(t, ctx, fields) {
+            return Ok((self.current(s, ctx, t, id, expected).await?, false));
+        }
+        let view = self.residual(s, ctx, t, "view")?;
+        let reach = self.summary_rows(s, ctx, t, view.clone())?;
+        let cur = self.current_within(s, ctx, t, id, expected, &reach).await?;
+        let full = match &view {
+            Residual::Always => true,
+            Residual::Never => false,
+            v => !s
+                .tx
+                .query(&query::select_by_id(t, ctx.tenant, id, v)?)
+                .await?
+                .is_empty(),
+        };
+        Ok((cur, !full))
+    }
+
+    /// The residual an update of `fields` runs under: `edit`, OR, for a caller acting as themself:
+    /// - when every field is one the person may set, (`self_update` AND the row's person is the caller). The person
+    ///   sets the `self_update` fields outside `until`, and those of `until` the agency opens, then only on a row
+    ///   whose `until.set` column holds no value. See [`SelfWrite`] for `how`;
+    /// - when every field is a `guardian_update` field, (`guardian_update` AND the row's person is one of the caller's
+    ///   children, read from their live memberships), and for an `until` field only on a row whose `until.set` column
+    ///   holds no value.
     pub(crate) async fn update_residual(
         &self,
         s: &Session,
@@ -206,34 +273,47 @@ impl Kernel {
             SelfWrite::Plain { cleared, outgrown } => (cleared, outgrown, false),
             SelfWrite::Module => (&[][..], &[][..], true),
         };
-        let Some((by, plain)) = &t.self_update else {
-            return Ok(edit);
-        };
         if fields.is_empty() || ctx.cause != Cause::User || ctx.subject != ctx.actor {
             return Ok(edit);
         }
-        let until = t.self_update_until.as_ref();
-        let closing = |f: &str| until.is_some_and(|u| u.fields.contains(&f));
-        let extra: &[&str] = if module { &t.self_update_module } else { &[] };
-        let answers = self.open_answers(s, ctx, t).await?;
-        let allowed: Vec<&str> = (plain.iter().copied().filter(|f| !closing(f)))
-            .chain(answers.iter().copied())
-            .chain(extra.iter().copied())
-            .collect();
-        let ok = |f: &str| allowed.contains(&f) || (closing(f) && cleared.contains(&f));
-        let ok = |f: &str| ok(f) || outgrown.contains(&f);
-        if !fields.keys().all(|f| ok(f)) {
-            return Ok(edit);
+        let mut r = edit;
+        if let Some((by, plain)) = &t.self_update {
+            let until = t.self_update_until.as_ref();
+            let closing = |f: &str| until.is_some_and(|u| u.fields.contains(&f));
+            let extra: &[&str] = if module { &t.self_update_module } else { &[] };
+            let answers = self.open_answers(s, ctx, t).await?;
+            let allowed: Vec<&str> = (plain.iter().copied().filter(|f| !closing(f)))
+                .chain(answers.iter().copied())
+                .chain(extra.iter().copied())
+                .collect();
+            let ok = |f: &str| allowed.contains(&f) || (closing(f) && cleared.contains(&f));
+            let ok = |f: &str| ok(f) || outgrown.contains(&f);
+            if fields.keys().all(|f| ok(f)) {
+                let mut grant = self.residual(s, ctx, t, "self_update")?;
+                // A file once validated (`until.set`) is staff's again for these answers: the person's grant no
+                // longer reaches the row.
+                if let Some(u) = until
+                    && fields.keys().any(|f| closing(f))
+                {
+                    grant = crate::access::both(grant, crate::access::unset(u.set));
+                }
+                r = crate::access::self_or_internal(t, by, ctx.actor, r, grant)?;
+            }
         }
-        let mut grant = self.residual(s, ctx, t, "self_update")?;
-        // A file once validated (`until.set`) is staff's again for these answers: the person's grant no longer
-        // reaches the row.
-        if let Some(u) = until
-            && fields.keys().any(|f| closing(f))
+        if let Some((by, allowed)) = &t.guardian_update
+            && fields.keys().all(|f| allowed.contains(&f.as_str()))
         {
-            grant = crate::access::both(grant, crate::access::unset(u.set));
+            let mut grant = self.residual(s, ctx, t, "guardian_update")?;
+            // As for the person: once the file is validated (`until.set`), its `until` fields are staff's again, for
+            // the guardian too (k-onboarding-own-answers).
+            if let Some(u) = &t.self_update_until
+                && fields.keys().any(|f| u.fields.contains(&f.as_str()))
+            {
+                grant = crate::access::both(crate::access::unset(u.set), grant);
+            }
+            r = crate::access::guardian_or_internal(t, by, &s.principal.all_children(), r, grant)?;
         }
-        crate::access::self_or_internal(t, by, ctx.actor, edit, grant)
+        Ok(r)
     }
 
     /// The `self_update.until` fields the agency opens to the person (`open`, a `text_list` key read in the write's
@@ -297,6 +377,29 @@ impl Kernel {
             &s.principal.all_children(),
             self.residual(s, ctx, t, "view_internal")?,
             self.residual(s, ctx, t, "view_guardian")?,
+        )?))
+    }
+
+    /// The rows the caller may edit as a guardian of their person (`guardian_update` AND the `by` attribute is one of
+    /// their children, acting as themself); None without the declaration or outside that shape.
+    pub(crate) fn guardian_edit_mask(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+    ) -> Result<Option<Residual>, KernelError> {
+        let Some((by, _)) = &t.guardian_update else {
+            return Ok(None);
+        };
+        if ctx.cause != Cause::User || ctx.subject != ctx.actor {
+            return Ok(None);
+        }
+        Ok(Some(crate::access::guardian_or_internal(
+            t,
+            by,
+            &s.principal.all_children(),
+            Residual::Never,
+            self.residual(s, ctx, t, "guardian_update")?,
         )?))
     }
 
