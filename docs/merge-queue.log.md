@@ -1151,3 +1151,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-28 05:19 | `approved/kid/guardian-child-3/cfcf2aab47a3` | 1 | landed | in a batch of 2; main is now 4cf63c554e0c; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52224067209 |
 | 2026-12-28 05:19 | `approved/kform/self-answers-form/cecb02521047` | 1 | landed | in a batch of 2; main is now 4cf63c554e0c; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52224067209 |
 | 2026-12-28 05:53 | `approved/krpt/programme-list/1cfc979b945d` | 1 | landed | in a batch of 3; main is now 8284863f3754; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52228720045 |
+| 2026-12-28 05:53 | `approved/kform/form-variants/82d08f82fc53` | 1 | landed | in a batch of 3; main is now 8284863f3754; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52228720045 |
