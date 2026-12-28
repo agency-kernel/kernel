@@ -1,7 +1,7 @@
 // Validation at save and publish (docs/ui-config.md §4.2). Every finding is a reason code with typed
 // parameters (ADR 024); nothing here returns free text for clients to parse.
 import type { z } from 'zod';
-import { HOME_ROUTE, ONE_LOAD_BLOCKS } from '@s4/schema';
+import { HOME_ROUTE, ONE_LOAD_BLOCKS, PERSONAL_TILES_MAX } from '@s4/schema';
 import { CONTEXT_KEYS, CONTEXT_ROOT } from '@s4/schema';
 import { Action, BOOKING_FIELDS, hostKey, FILTER_PANEL_OP, HISTORY_FIELDS, ONBOARDING_FIELDS, INT_WIDGETS, REF_FREE_KEYS, Navigation, Page, Search, Bell, UserMenu, pluginBlockSchema, Screens, SCOPE_ROOTS, SIZE_CLASSES, PackTheme, Tenant, ThemeOverlay, unwrap, walkValue, type ReasonCode } from '@s4/schema';
 import { cascade, celCheck, celRoots, COMPILE_TIME_ROOTS, DIRECTORY_FIELDS, DIRECTORY_LINK_FIELDS, directoryArg, fieldOf, tableFilterControl } from '@s4/runtime';
@@ -337,6 +337,28 @@ export function validateBundle(b: Bundle): ReasonCode[] {
     const blocksById = new Map<string, any>();
     walk(page.layout, (n) => {
       if (n.type === 'block') blocksById.set(n.id, n);
+    });
+    // k-dashboard-personal: a personal grid names its own block tiles only, roles the tenant declares, and leaves a
+    // tile out of a role's standard (it starts hidden) only when the person may show it again (`hideable`)
+    walk(page.layout, (n) => {
+      if (n.type !== 'grid' || !n.personal) return;
+      const where = `${pid}.${n.id}`;
+      const kids: any[] = n.children ?? [];
+      if (kids.length > PERSONAL_TILES_MAX) out.push({ code: 'ui.dashboard.too_many_tiles', params: { node: where, count: String(kids.length), max: String(PERSONAL_TILES_MAX) } });
+      for (const k of kids) if (k.type !== 'block') out.push({ code: 'ui.dashboard.tile_not_block', params: { node: where, tile: String(k.id) } });
+      const tiles = new Set(kids.filter((k) => k.type === 'block').map((k) => String(k.id)));
+      const hideable = new Set<string>(n.personal.hideable ?? []);
+      for (const id of hideable) if (!tiles.has(id)) out.push({ code: 'ui.dashboard.unknown_tile', params: { node: where, tile: id } });
+      for (const [role, list] of Object.entries<any[]>(n.personal.standard ?? {})) {
+        if (!(f.tenant.roles ?? []).includes(role)) out.push({ code: 'ui.dashboard.unknown_role', params: { node: where, role } });
+        const named = new Set<string>();
+        for (const t of list) {
+          if (!tiles.has(t.id)) out.push({ code: 'ui.dashboard.unknown_tile', params: { node: where, tile: String(t.id) } });
+          else if (named.has(t.id)) out.push({ code: 'ui.dashboard.tile_twice', params: { node: where, role, tile: String(t.id) } });
+          named.add(t.id);
+        }
+        for (const id of tiles) if (!named.has(id) && !hideable.has(id)) out.push({ code: 'ui.dashboard.not_hideable', params: { node: where, role, tile: id } });
+      }
     });
     /**
      * Controls bound to tables (`bound_to_targets`): every target is a records list on this page (for a filter bar or

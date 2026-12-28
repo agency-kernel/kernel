@@ -1,5 +1,6 @@
 // Compiled documents: what clients receive.
 import type { SizeClass } from './common.ts';
+import type { DocPersonal } from './personal.ts';
 
 // ---------------------------------------------------------------------------------------------
 // Compiled screen document (`screen/1`): what clients receive. Labels are resolved for the locale,
@@ -15,7 +16,7 @@ export type DocAction =
   | { kind: 'plugin'; plugin: string; args?: Record<string, string>; label: string };
 export type DocNode =
   | { type: 'stack'; id: string; gap: number; children: DocNode[] }
-  | { type: 'grid'; id: string; gap: number; children: (DocNode & { span: number })[] }
+  | { type: 'grid'; id: string; gap: number; personal?: DocPersonal; children: (DocNode & { span: number })[] }
   | { type: 'split'; id: string; ratio: [number, number]; collapse?: 'stack' | 'tabs'; labels: { primary: string; secondary: string }; primary: DocNode[]; secondary: DocNode[] }
   | { type: 'tabs'; id: string; variant?: string; tabs: { id: string; label: string; children: DocNode[] }[]; presets?: { target: string; items: { id: string; label: string; where?: unknown }[] } }
   | { type: 'region'; id: string; label: string; collapse?: 'sheet'; drawer?: { open_on: string; close: DocAction; presentation?: 'inline'; subtitle?: string }; collapsible?: { label: string; collapsed: boolean }; title?: { icon?: string; count?: { query: string } }; children: DocNode[] }

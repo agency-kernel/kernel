@@ -1,0 +1,16 @@
+/* k-dashboard-personal: a personal grid's bar, its tiles' controls while arranging, and the hidden tiles' list.
+   Theme tokens only. */
+.dash { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.dash-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); justify-content: flex-end; }
+.dash-failed { color: var(--color-status-danger); font-size: var(--font-size-small); }
+.dash-tile.editing { outline: var(--border-width-thin) dashed var(--color-surface-border); outline-offset: var(--space-1); border-radius: var(--radius-sm); }
+.dash-tile.editing[draggable='true'] { cursor: grab; }
+.dash-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin-block-end: var(--space-2); }
+.dash-controls .btn { min-height: var(--target-min-touch); }
+/* a narrow tile (a small one on a phone) wraps its controls and narrows the size choice, never wider than the tile */
+.dash-controls > * { min-width: 0; max-width: 100%; }
+.dash-size { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); font-size: var(--font-size-small); color: var(--color-text-muted); }
+.dash-size select { min-height: var(--target-min-touch); min-width: 0; width: 100%; }
+.dash-hidden h3 { font-size: var(--font-size-small); font-weight: var(--font-weight-strong); color: var(--color-text-muted); margin: 0 0 var(--space-1); }
+.dash-hidden ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.dash-hidden li { display: inline-flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2); border: var(--border-width-thin) solid var(--color-surface-border); border-radius: var(--radius-sm); }

@@ -8,6 +8,7 @@ import { DetailSection } from './sections.tsx';
 import { bindingResult, toHash, useBinding, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
 import { reportCrash, sectionCount, type Row } from '@s4/runtime';
 import { LinkFrom } from './link-from.tsx';
+import { PersonalGrid } from './dashboard.tsx';
 import { FilterPanel } from './blocks/filter-panel/web.tsx';
 import { Timeframe } from './blocks/timeframe/web.tsx';
 import { foldOnPhone } from './blocks/filter-sheet/web.tsx';
@@ -116,11 +117,15 @@ function gridCells(children: any[], ctx: RenderCtx): ReactNode[] {
   }
   return cells;
 }
-const Grid = ({ node, ctx }: NodeProps) => (
-  <div className="grid" style={gap(node.gap)}>
-    {gridCells(node.children, ctx)}
-  </div>
-);
+// k-dashboard-personal: a grid that declares `personal` shows the person's own layout (web/src/dashboard.tsx)
+const Grid = ({ node, ctx }: NodeProps) =>
+  node.personal ? (
+    <PersonalGrid node={node} ctx={ctx} gap={gap(node.gap)} />
+  ) : (
+    <div className="grid" style={gap(node.gap)}>
+      {gridCells(node.children, ctx)}
+    </div>
+  );
 
 function TabsView({ id, tabs, ctx, scroll }: { id: string; tabs: { id: string; label: string; content: () => ReactNode }[]; ctx: RenderCtx; scroll?: boolean }) {
   const [active, setActive] = useState(0);
