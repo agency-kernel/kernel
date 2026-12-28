@@ -414,6 +414,7 @@ test('the agency’s pictures are offered as the join answer names them, only th
 });
 
 test('a picture goes behind the person under the server’s policy, from the app’s own files; then a blur, then as it is', async ({ page }) => {
+  test.slow(); // its waits alone add up to most of the default minute
   const away: string[] = [];
   page.on('request', (r) => void (new URL(r.url()).origin !== new URL(WEB).origin && !r.url().startsWith('ws:') && away.push(r.url())));
   const { dock, errors } = await joined(page, 'pupil', { backgrounds: ['classroom', 'library'], policy: SERVER_POLICY });
@@ -432,7 +433,9 @@ test('a picture goes behind the person under the server’s policy, from the app
   const edges = await crisp(page);
   const choice = dock.getByRole('combobox', { name: 'Background' });
   await choice.selectOption({ label: 'Classroom' });
-  await expect.poll(async () => (await own(page, 'camera'))?.processor, { message: 'NO BACKGROUND PROCESSOR ON THE CAMERA' }).toBe('call-background');
+  // the background takes seconds on a loaded machine, before or after the processor attaches (6 runs at once, #412):
+  // both this wait and the picture's are sized for it
+  await expect.poll(async () => (await own(page, 'camera'))?.processor, { message: 'NO BACKGROUND PROCESSOR ON THE CAMERA', timeout: 20_000 }).toBe('call-background');
   await expect.poll(() => red(page), { message: 'THE PICTURE IS NOT BEHIND THE PERSON', timeout: 20_000 }).toBe(true);
   // another picture: the same processor, switched
   await choice.selectOption({ label: 'Library' });
