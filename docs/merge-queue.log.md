@@ -1216,3 +1216,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-28 19:21 | `approved/bo-look-drawn-2/601f8370f4d1` | 1 | landed | in a batch of 3; main is now 410d9f25cafb; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52360475436 |
 | 2026-12-28 19:21 | `approved/boui/bo-platform-new-agency/08a7cdb4f538` | 1 | landed | in a batch of 3; main is now 410d9f25cafb; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52360475436 |
 | 2026-12-28 19:22 | `approved/kform/agency-rules-proofs/5482a3b87d82` | 1 | conflict | kform/agency-rules-proofs does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52360475436 |
+| 2026-12-28 19:23 | `approved/kmsg/report-messages/9bb0fdabcbd3` | 1 | conflict | kmsg/report-messages does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52360475436 |
