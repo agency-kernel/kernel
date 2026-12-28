@@ -1,0 +1,14 @@
+# k-user-prefs DONE: the person's choices follow them to a second browser (test/e2e/user-prefs-follow.spec.ts). The
+# look and the list choice have their own mutations (kresp-k-user-prefs-ui.yaml); a list's filters follow the person as
+# their saved view, read from the server on every browser.
+format: mutations/1
+mutations:
+  # The saved views picker shows the views the server keeps for the person.
+  - id: kresp-upf-views-read
+    rule: kresp-k-user-prefs-follow-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "on && (setViews(r.items),"
+    replace: "on && (setViews([]),"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off user-prefs-follow -g "web 1440"'
+    fails_with: "K-USER-PREFS FOLLOW: HER FILTER FOLLOWS HER AS HER VIEW"
