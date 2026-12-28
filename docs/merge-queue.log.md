@@ -1157,3 +1157,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-28 06:24 | `approved/kmob/offline-queue/04a31452e873` | 1 | landed | in a batch of 2; main is now f65322a91748; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52234929248 |
 | 2026-12-28 06:56 | `approved/kses/absence-alerts/15f4188c0b90` | 1 | landed | in a batch of 2; main is now 7fc748fbaac0; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52237752138 |
 | 2026-12-28 06:56 | `approved/kds/phone-scroll/d78b333ed2a1` | 1 | landed | in a batch of 2; main is now 7fc748fbaac0; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52237752138 |
+| 2026-12-28 09:41 | `approved/kvid/k-bulk-call-input/04b63837185e` | 1 | landed | in a batch of 2; main is now b8ff5a021370; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52261291960 |
