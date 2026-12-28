@@ -966,6 +966,7 @@ CREATE INDEX IF NOT EXISTS occ_tenant_starts ON occurrences (tenant_id, starts_a
 CREATE UNIQUE INDEX IF NOT EXISTS occ_series_key ON occurrences (tenant_id, series_id, original_start);
 CREATE INDEX IF NOT EXISTS occ_parent ON occurrences (tenant_id, parent_id);
 CREATE INDEX IF NOT EXISTS occ_engagement_starts ON occurrences (tenant_id, engagement_id, starts_at);
+CREATE INDEX IF NOT EXISTS occ_site ON occurrences (tenant_id, site_id);
 CREATE INDEX IF NOT EXISTS occ_classroom_starts ON occurrences (tenant_id, classroom_id, starts_at);
 CREATE INDEX IF NOT EXISTS occ_provider_starts ON occurrences (tenant_id, provider_id, starts_at);
 CREATE INDEX IF NOT EXISTS occ_beneficiary_starts ON occurrences (tenant_id, beneficiary_id, starts_at);
@@ -2320,6 +2321,7 @@ BEGIN
   EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS occ_series_key ON %I.occurrences (tenant_id, series_id, original_start)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS occ_parent ON %I.occurrences (tenant_id, parent_id)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS occ_engagement_starts ON %I.occurrences (tenant_id, engagement_id, starts_at)', s);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS occ_site ON %I.occurrences (tenant_id, site_id)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS occ_classroom_starts ON %I.occurrences (tenant_id, classroom_id, starts_at)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS occ_provider_starts ON %I.occurrences (tenant_id, provider_id, starts_at)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS occ_beneficiary_starts ON %I.occurrences (tenant_id, beneficiary_id, starts_at)', s);

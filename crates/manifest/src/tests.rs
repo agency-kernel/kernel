@@ -7661,17 +7661,57 @@ fn a_count_keys_on_a_uuid_and_narrows_by_declared_values() {
             .contains("count pairs_provided: where end_kind"),
         "an internal where: {e}"
     );
-    // A multi-select has no single value to match.
+    // A multi-select counts the rows that hold one of the values: one of its own.
     let e = tutoring_with(
         IND,
         "  counts:\n",
-        "  counts:\n    - { name: followed_remote, entity: individual, by: managed_by, where: { modes: [remote] }, label: field.individual.modes }\n",
+        "  counts:\n    - { name: followed_remote, entity: individual, by: managed_by, where: { modes: [by_phone] }, label: field.individual.modes }\n",
     )
     .expect_err("a multi-select where");
     assert!(
         e.to_string().contains("count followed_remote: where modes"),
         "a multi-select where: {e}"
     );
+    // ... and never "none", which a list says in two ways.
+    refused(
+        IND,
+        "  counts:\n",
+        "  counts:\n    - { name: followed_remote, entity: individual, by: managed_by, where: { modes: [remote, null] }, label: field.individual.modes }\n",
+        "null on a field of individual that always holds a value, or holds several",
+    );
+}
+
+/// A count is worked out for every row of a page, so the field it finds its rows by leads an index of the counted
+/// table (after the tenant): without one, each row of the page reads the whole table.
+#[test]
+fn a_count_finds_its_rows_by_an_index() {
+    // Known to have none yet: small tables, or counts from before this check.
+    const WITHOUT: [&str; 5] = [
+        "engagement.report_count",
+        "engagement.sessions_done",
+        "engagement.sessions_planned",
+        "option_value.contact_count",
+        "cohort.learner_count",
+    ];
+    let m = tutoring();
+    let mut found = vec![];
+    for b in &m.blueprints {
+        for c in &b.read_model.counts {
+            let (entity, by) = match &c.through {
+                Some(t) => (&t.entity, &t.by),
+                None => (&c.entity, &c.by),
+            };
+            let Some(target) = m.blueprint(entity) else {
+                continue; // a sum, a ratio or a date: no rows of its own
+            };
+            let led = |ix: &crate::model::IndexDecl| ix.columns.get(1) == Some(by);
+            if by != "id" && !target.indexes.iter().any(led) {
+                found.push(format!("{}.{}", b.entity, c.name));
+            }
+        }
+    }
+    found.retain(|c| !WITHOUT.contains(&c.as_str()));
+    assert!(found.is_empty(), "counts without an index: {found:?}");
 }
 
 /// A count through a list (G24): the hop names a uuid `by` and a list of uuids on an entity with access; anything else

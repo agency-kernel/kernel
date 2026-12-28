@@ -80,15 +80,6 @@ mutations:
     run: cargo test -p manifest --lib tests::a_count_keys_on_a_uuid_and_narrows_by_declared_values
     fails_with: "an internal where"
 
-  # A multi-select has no single value to match.
-  - id: count-where-not-multi
-    rule: pc-1
-    file: crates/manifest/src/validate.rs
-    search: "                    Some(fd) if !fd.rules.options.is_empty() && !fd.rules.multiple => {"
-    replace: "                    Some(fd) if !fd.rules.options.is_empty() => {"
-    run: cargo test -p manifest --lib tests::a_count_keys_on_a_uuid_and_narrows_by_declared_values
-    fails_with: "a multi-select where"
-
   # The entity's description names no counted entity of an off module.
   - id: count-meta-off-module
     rule: pc-2

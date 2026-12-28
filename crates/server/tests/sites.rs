@@ -2318,3 +2318,130 @@ async fn people_come_to_a_site_at_the_stages_the_agency_allows() {
         }
     }
 }
+
+/// Who is at a site now, beside its targets (k-school-core): active pupils, tutors and civic service volunteers, and
+/// the meetings held or planned there, in the list, its order and its export, under each reader's own view.
+#[tokio::test]
+async fn a_site_counts_its_people_and_meetings() {
+    let Some(w) = world().await else { return };
+    let new = async |who: &str, table: &str, fields: Vec<(&str, kernel_api::Value)>| {
+        let rec: kernel_api::Record = (fields.into_iter())
+            .map(|(k, v)| (k.to_string(), v))
+            .collect();
+        w.s.kernel
+            .create(&w.ctx(who), table, rec)
+            .await
+            .expect(table);
+    };
+    let text = |s: &str| kernel_api::Value::Text(s.into());
+    for unit in [w.north, w.south] {
+        let body = json!({ "org_unit_id": unit.to_string(), "target_pupils": 5 });
+        w.create("manager", "site_profile", body).await;
+    }
+    for (n, unit, kind, status, roles) in [
+        (1, w.north, "learner", "active", json!([])),
+        (2, w.north, "learner", "active", json!([])),
+        (3, w.north, "learner", "archived", json!([])),
+        (4, w.north, "learner", "pre_registered", json!([])),
+        (
+            5,
+            w.north,
+            "tutor",
+            "active",
+            json!(["civic_service", "other"]),
+        ),
+        (6, w.north, "tutor", "active", json!(["teacher"])),
+        (7, w.north, "tutor", "suspended", json!(["civic_service"])),
+        (8, w.north, "tutor", "active", J::Null),
+        (9, w.south, "learner", "active", json!([])),
+    ] {
+        let mut fields = vec![
+            ("site_id", kernel_api::Value::Uuid(unit)),
+            ("first_name", text("Person")),
+            ("last_name", text(&format!("Number {n}"))),
+            ("kind", text(kind)),
+            ("status", text("active")),
+        ];
+        if kind == "tutor" && !roles.is_null() {
+            fields.push(("volunteer_roles", kernel_api::Value::Json(roles)));
+        }
+        new("manager", "individuals", fields).await;
+        w.db.exec(&format!(
+            "UPDATE individuals SET status = '{status}' WHERE last_name = 'Number {n}'"
+        ))
+        .await;
+    }
+    let at = |d: i64| kernel_api::Value::Time(chrono::Utc::now() + chrono::TimeDelta::days(d));
+    for (day, status) in [(2, "planned"), (3, "cancelled"), (4, "done")] {
+        let end = kernel_api::Value::Time(
+            chrono::Utc::now() + chrono::TimeDelta::days(day) + chrono::TimeDelta::hours(1),
+        );
+        let title = format!("Meeting {day}");
+        let fields = vec![
+            ("site_id", kernel_api::Value::Uuid(w.north)),
+            ("kind", text("meeting")),
+            ("title", text(&title)),
+            (
+                "provider_id",
+                kernel_api::Value::Uuid(Uuid::from_u128(0xF001)),
+            ),
+            (
+                "beneficiary_id",
+                kernel_api::Value::Uuid(Uuid::from_u128(0xF002)),
+            ),
+            ("starts_at", at(day)),
+            ("ends_at", end),
+            ("time_zone", text("Europe/Paris")),
+        ];
+        new("coord", "occurrences", fields).await;
+        w.db.exec(&format!(
+            "UPDATE occurrences SET status = '{status}' WHERE title = '{title}'"
+        ))
+        .await;
+    }
+    let counts = |r: &J| {
+        [
+            "learners_active",
+            "tutors_active",
+            "service_volunteers_active",
+            "meeting_count",
+        ]
+        .map(|k| r[k].as_i64().unwrap_or(-1))
+    };
+    let list = "/v1/records/site_profile";
+    let (_, j) = w
+        .call(
+            "GET",
+            &format!("{list}?sort=-learners_active"),
+            "manager",
+            None,
+        )
+        .await;
+    let rows: Vec<_> = j["items"].as_array().unwrap().iter().map(counts).collect();
+    for (k, want, wall) in [
+        (0, [2, 1], "ACTIVE PUPILS"),
+        (1, [3, 0], "ACTIVE TUTORS"),
+        (2, [1, 0], "SERVICE VOLUNTEERS"),
+        (3, [2, 0], "MEETINGS"),
+    ] {
+        let got: Vec<i64> = rows.iter().map(|r| r[k]).collect();
+        assert_eq!(got, want, "{wall} OF EACH SITE: {j}");
+    }
+    let fields =
+        "learners_active,tutors_active,service_volunteers_active,meeting_count,target_pupils";
+    let (st, csv) = w
+        .raw(
+            &format!("{list}/export.csv?fields={fields}&sort=-learners_active"),
+            "manager",
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{csv}");
+    let lines: Vec<String> = (csv.lines().skip(1))
+        .map(|l| l.trim().replace('"', ""))
+        .collect();
+    assert_eq!(lines, ["2,3,1,2,5", "1,0,0,0,5"], "THE EXPORT: {csv}");
+    // The coordinator of one site reads that one.
+    let (_, j) = w.call("GET", list, "coord", None).await;
+    let rows: Vec<_> = j["items"].as_array().unwrap().iter().map(counts).collect();
+    assert_eq!(rows, [[2, 3, 1, 2]], "THE COORDINATOR'S SITE: {j}");
+}

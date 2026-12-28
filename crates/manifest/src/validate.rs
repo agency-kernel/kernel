@@ -2829,12 +2829,13 @@ fn read_model(
             ));
         }
         // `where`: a field of the target with declared values (options or the lifecycle's states), each listed value
-        // one of them or `null` (no value: only on a field that may hold none), never internal.
+        // one of them or `null` (no value: only on a field that may hold none), never internal. A field that holds
+        // several counts the rows that hold one of them.
         if let Some(x) = target {
             for (wf, listed) in &c.where_in {
                 let vals: Vec<&String> = listed.iter().flatten().collect();
                 let declared: Vec<&str> = match x.field(wf) {
-                    Some(fd) if !fd.rules.options.is_empty() && !fd.rules.multiple => {
+                    Some(fd) if !fd.rules.options.is_empty() => {
                         fd.rules.options.iter().map(String::as_str).collect()
                     }
                     Some(_) if x.lifecycle.as_ref().is_some_and(|lc| &lc.field == wf) => x
@@ -2857,11 +2858,13 @@ fn read_model(
                         ),
                     ));
                 }
-                if listed.contains(&None) && !x.field(wf).is_some_and(|fd| fd.nullable) {
+                // A field of several says "none" in two ways (null, an empty list), so it takes no `null`.
+                let one = |fd: &Field| fd.nullable && !fd.rules.multiple;
+                if listed.contains(&None) && !x.field(wf).is_some_and(one) {
                     return Err(err(
                         f,
                         format!(
-                            "count {}: where {wf}: null on a field of {} that always holds a value",
+                            "count {}: where {wf}: null on a field of {} that always holds a value, or holds several",
                             c.name, c.entity
                         ),
                     ));

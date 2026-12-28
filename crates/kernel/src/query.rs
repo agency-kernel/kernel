@@ -410,12 +410,17 @@ pub(crate) fn count_expr(c: &Count, outer: &Table, b: &mut Binder) -> Result<Str
     };
     let mut narrow = String::new();
     for (f, vals) in c.where_in {
-        let col = c
+        let column = c
             .table
             .column(f)
-            .ok_or_else(|| KernelError::Config(format!("count {}: no column {f}", c.name)))?
-            .name;
+            .ok_or_else(|| KernelError::Config(format!("count {}: no column {f}", c.name)))?;
+        let col = column.name;
         let ph = b.bind(Param::TextArray(vals.iter().flatten().cloned().collect()));
+        if column.ty == SqlType::Jsonb {
+            // A field of several: the rows that hold one of them (never `null`, refused at load).
+            narrow.push_str(&format!(" AND jsonb_exists_any(_rel.{col}, {ph})"));
+            continue;
+        }
         if vals.contains(&None) {
             // `null`: the rows where the column holds no value, too (a nullable field, checked at load).
             narrow.push_str(&format!(

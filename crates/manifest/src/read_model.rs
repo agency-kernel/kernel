@@ -70,7 +70,7 @@ pub struct ComputedDecl {
 
 /// The number of records of `entity` whose `by` field holds this record's `on` field (its id by default), counted
 /// under the caller's view of `entity` (nobody counts records they cannot see), and, with `where`, only those whose
-/// field holds one of the listed values (declared options or lifecycle states; `null`, on a nullable field, the rows
+/// field holds one of the listed values (declared options, of a field of one or of several, or lifecycle states; `null`, on a nullable field, the rows
 /// where it holds none). A count into a module's entity reads 0 for a tenant with that module off.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -161,6 +161,8 @@ indexes:
   - { name: occ_parent, columns: [tenant_id, parent_id] }
   # A pair's sessions, and those still to come (its counts, the share of pairs that have one).
   - { name: occ_engagement_starts, columns: [tenant_id, engagement_id, starts_at] }
+  # Sessions of a site: the counts of a site's list read them for every row.
+  - { name: occ_site, columns: [tenant_id, site_id] }
   # Overlap lookups of the conflict rule (step 4), one per `conflicts.over` field.
   - { name: occ_classroom_starts, columns: [tenant_id, classroom_id, starts_at] }
   - { name: occ_provider_starts, columns: [tenant_id, provider_id, starts_at] }

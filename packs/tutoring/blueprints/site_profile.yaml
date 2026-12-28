@@ -179,10 +179,17 @@ read_model:
     - { name: priority_network_code, of: priority_network_id, field: code, type: text, label: field.site_profile.priority_network_code }
     - { name: sector_label, of: sector_id, label: field.site_profile.sector_label }
     - { name: sector_code, of: sector_id, field: code, type: text, label: field.site_profile.sector_code }
+  # Who is there now, beside the targets, and the meetings held or planned there, counted under the reader's own view.
+  # The people are records, as the people list shows them with the same filters; an archived meeting is no longer counted.
+  counts:
+    - { name: learners_active, entity: individual, by: site_id, on: org_unit_id, where: { kind: [learner], status: [active] }, label: field.site_profile.learners_active }
+    - { name: tutors_active, entity: individual, by: site_id, on: org_unit_id, where: { kind: [tutor], status: [active] }, label: field.site_profile.tutors_active }
+    - { name: service_volunteers_active, entity: individual, by: site_id, on: org_unit_id, where: { kind: [tutor], status: [active], volunteer_roles: [civic_service] }, label: field.site_profile.service_volunteers_active }
+    - { name: meeting_count, entity: occurrence, by: site_id, on: org_unit_id, where: { kind: [meeting], status: [planned, in_progress, done] }, label: field.site_profile.meeting_count }
 list:
   search: [code, city, postal_code, head_name]
   filter: [org_unit_id, status, category, city, postal_code, department, region, zone, priority_area, accessible, capacity, agreement_ends_on, school_type, prospection_status, partner_at, opening_delay_days, renewal_next_year, involvement_level, relationship_quality, relationship_id, priority_network_id, sector_id, calendar_type, social_index, priority_neighbourhood]
-  sort: [org_unit_label, code, city, postal_code, department, capacity, pupils_count, agreement_ends_on, social_index, partner_at, opening_delay_days]
+  sort: [org_unit_label, code, city, postal_code, department, capacity, pupils_count, agreement_ends_on, social_index, partner_at, opening_delay_days, learners_active, tutors_active, service_volunteers_active, meeting_count]
   default_sort: org_unit_label
 access:
   entity_type: SiteProfile
