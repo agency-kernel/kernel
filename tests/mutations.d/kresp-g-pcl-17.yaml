@@ -35,8 +35,8 @@ mutations:
   - id: kresp-pcl17-keep-doc-across-step
     rule: kresp-g-pcl-17-2
     file: spikes/s4-ui/runtime/src/overlay-live.ts
-    search: "  return applied && applied.api === records && prev?.kind === 'screen' && prev.tenant === doc.tenant && prev.page === doc.page ? applied.out : null;"
-    replace: "  return null;"
+    search: "    if (a.api === api && a.src?.kind === 'screen' && a.src.tenant === doc.tenant && a.src.page === doc.page) return a.out;"
+    replace: "    void a;"
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off overlay-in-apps -g "half-filled form"'
     fails_with: "OVERLAY: A HALF-FILLED FORM KEEPS ITS TEXT ACROSS A WIDTH STEP"

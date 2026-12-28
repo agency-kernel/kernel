@@ -41,8 +41,8 @@ mutations:
   - id: kresp-overlay-host-applies
     rule: kresp-overlay-in-apps-1
     file: spikes/s4-ui/runtime/src/overlay-live.ts
-    search: "        done(applyOverlay(doc, o, (e, f) => req.get(e)?.has(f) ?? true));"
-    replace: "        done(doc);"
+    search: "        finish(applyOverlay(doc, o, (e, f) => req.get(e)?.has(f) ?? true));"
+    replace: "        finish(doc);"
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off overlay-in-apps'
     fails_with: "OVERLAY: A HIDDEN NODE IS NOT SHOWN"

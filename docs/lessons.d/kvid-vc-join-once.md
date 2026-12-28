@@ -1,0 +1,9 @@
+# Findings: kvid/vc-join-once
+
+Rows to fold into [lessons.md](../lessons.md) and [guards.md](../guards.md) at merge. Same columns as the tables
+there. Mutations are entries of `tests/mutations.d/kvid.yaml` (`scripts/mutate.sh --only <id>`); each was run on this
+branch: its test passed unmutated and failed with the protection removed, with the assertion named in `fails_with`.
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| kvj-1 | Coming back to the call page now and then asked the join route twice for one arrival (#417: e2e video-call-watch, about 1 run in 100 on a busy machine). Probes showed the app going ready, loading, ready: the live screen changes read for the page just left ended after the call page was drawn and replaced the one kept read (`useLiveDoc` kept only the last). Its document was another page's, so nothing was shown, the shell fell back to its loading state and every block of the page mounted again (each join answer makes a token). | What a page shows while its live changes are read is chosen from the last few reads kept (`liveShown`), never from the latest alone: the read of this document, else the last one of the same page, tenant and principal. A late read for a page already left changes nothing on screen. To find a remount, count a block's instances (an id per mount) and the shell's states, not only the requests. | Unit `overlay-in-apps` "a late read for a page already left keeps the page shown mounted". e2e `video-call-watch` "away from the page": 400 of 400 at 12 workers. Mutations `kvj-late-read-of-the-page-left-keeps-the-page`, `kvj-another-page-never-shown`, `kvj-this-document-read-for-this-person`. The race itself was shown with the probes (two block mounts per failing run, each after a ready-loading-ready); a run under load alone tells base from fix only over hundreds of runs (the reviewer's 240 of 240 passed on both). | 030 | new |

@@ -193,3 +193,27 @@ test('overlay-in-apps: a read started late in the menu search gets only the time
     globalThis.fetch = real;
   }
 });
+
+test('a late read for a page already left keeps the page shown mounted; another page, tenant or person waits (#417, G-PCL-17)', async () => {
+  const { liveShown } = await import('../../runtime/src/overlay-live.ts');
+  const api = {};
+  const other = {};
+  const doc = (page: string, tenant = 'oakridge-tutoring') => ({ kind: 'screen', page, tenant }) as unknown as ScreenDoc;
+  const call1 = doc('page.call');
+  const sessions = doc('page.sessions');
+  const call2 = doc('page.call'); // the call page's document again, on coming back to it
+  const out = (d: ScreenDoc) => ({ ...d, applied: true }) as unknown as ScreenDoc;
+  const read = (src: ScreenDoc, by: unknown = api) => ({ src, api: by, out: out(src) });
+  const [c1, s] = [read(call1), read(sessions)];
+  assert.equal(liveShown([c1], call1, api), c1.out, 'the read for this document');
+  assert.equal(liveShown([s], call2, api), null, 'ANOTHER PAGE IS SHOWN WHILE THIS ONE WAITS');
+  assert.equal(liveShown([c1, s], call2, api), c1.out, 'THE PAGE SHOWN WAITS FOR A READ OF THE PAGE LEFT');
+  assert.equal(liveShown([c1], call2, api), c1.out, 'the same page again keeps the one shown');
+  const c2 = read(call2);
+  assert.equal(liveShown([c1, s, c2], call2, api), c2.out, 'its own read once it is there');
+  assert.equal(liveShown([read(doc('page.call', 'another-tenant'))], call2, api), null, "ANOTHER TENANT'S PAGE IS SHOWN");
+  assert.equal(liveShown([read(call1, other)], call2, api), null, "ANOTHER PERSON'S PAGE IS SHOWN");
+  // a new token with the same roles reads the same document: the same object meets another records API
+  assert.equal(liveShown([read(call1, other)], call1, api), null, "ANOTHER PERSON'S READ OF THIS DOCUMENT IS SHOWN");
+  assert.equal(liveShown([], call2, null), call2, 'no records API: the page as compiled');
+});

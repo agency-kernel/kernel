@@ -1615,3 +1615,27 @@ mutations:
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off bulk-call-input -g "web: a bulk call asks a yes/no"'
     fails_with: "BULK CALL WEB: A TICKED YES/NO DOES NOT STAY TICKED"
+  - id: kvj-late-read-of-the-page-left-keeps-the-page
+    rule: kvj-1
+    file: spikes/s4-ui/runtime/src/overlay-live.ts
+    search: "  for (let i = done.length - 1; i >= 0; i--) {"
+    replace: "  for (let i = done.length - 1; i >= done.length - 1; i--) {"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/overlay-in-apps.test.ts
+    fails_with: "THE PAGE SHOWN WAITS FOR A READ OF THE PAGE LEFT"
+  - id: kvj-another-page-never-shown
+    rule: kvj-1
+    file: spikes/s4-ui/runtime/src/overlay-live.ts
+    search: " && a.src.page === doc.page) return a.out;"
+    replace: ") return a.out;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/overlay-in-apps.test.ts
+    fails_with: "ANOTHER PAGE IS SHOWN WHILE THIS ONE WAITS"
+  - id: kvj-this-document-read-for-this-person
+    rule: kvj-1
+    file: spikes/s4-ui/runtime/src/overlay-live.ts
+    search: "  const exact = done.find((a) => a.src === doc && a.api === api);"
+    replace: "  const exact = done.find((a) => a.src === doc);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/overlay-in-apps.test.ts
+    fails_with: "ANOTHER PERSON'S READ OF THIS DOCUMENT IS SHOWN"
