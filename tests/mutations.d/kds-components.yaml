@@ -2,6 +2,26 @@
 # tests/mutations.d/README.md). Rules: docs/lessons.d/kds-components.md.
 format: mutations/1
 mutations:
+  # The classic look takes a fill of the new look.
+  - id: kds-co-classic-hover
+    rule: kds-co-1
+    file: spikes/s4-ui/fixtures/core/tokens.core.tokens.json
+    search: '    "hover":   { "$type": "color", "$value": "{color.surface.clear}" },'
+    replace: '    "hover":   { "$type": "color", "$value": "{color.surface.border}" },'
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/components-look.test.ts
+    fails_with: "THE CLASSIC LOOK KEEPS ITS PARTS"
+
+  # A pressed control in the dark is so light that its label cannot be read.
+  - id: kds-co-pressed-readable
+    rule: kds-co-1
+    file: spikes/s4-ui/fixtures/core/tokens.resolver.json
+    search: '          "state.pressed": "rgb(247 244 242 / 0.16)",'
+    replace: '          "state.pressed": "rgb(247 244 242 / 0.6)",'
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/components-look.test.ts
+    fails_with: "READABLE IN EVERY STATE"
+
   # A block leaves the gallery: no look is checked on it any more.
   - id: kds-co-block-not-shown
     rule: kds-co-2
@@ -21,3 +41,33 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/gallery.test.ts
     fails_with: "is not iterable"
+
+  # A chosen thing takes the main button's colour, which an agency may have set alone.
+  - id: kds-co-picked-brand
+    rule: kds-co-1
+    file: spikes/s4-ui/web/src/shell/search.css
+    search: "var(--choice-picked-background)"
+    replace: "var(--button-primary-background)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/components-look.test.ts
+    fails_with: "THE CHOSEN KEEPS THE BRAND COLOUR"
+
+  # The ring ends with the first of two saves.
+  - id: kds-co-ring-last
+    rule: kds-co-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "setSending((n) => n - 1)"
+    replace: "setSending(0)"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off gallery -g "two saves"'
+    fails_with: "THE RING WAITS FOR THE LAST SAVE"
+
+  # A menu entry no longer answers the pointer.
+  - id: kds-co-chosen-still
+    rule: kds-co-1
+    file: spikes/s4-ui/web/src/styles.css
+    search: "@media (hover: hover) { :is(.btn:not(.primary), .nav-link,"
+    replace: "@media (hover: hover) { :is(.btn:not(.primary),"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off gallery -g "every kind of control"'
+    fails_with: "EVERY KIND ANSWERS THE POINTER"

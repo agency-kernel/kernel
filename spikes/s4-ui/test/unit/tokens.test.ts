@@ -24,8 +24,9 @@ test('every token has one tier; reference tokens are literal values, system colo
     if (tier(n) === 'reference' && a) bad.push(`${n}: a reference token aliases ${a}`);
     if (tier(n) === 'system' && d.$type === 'color' && !(a && tier(a) === 'reference')) bad.push(`${n}: a system colour must alias the reference palette`);
     // a part's state (an expanded menu group, G-PCL-8) may alias the same part's resting token, itself aliasing a
-    // system token: the state then follows what a pack or tenant sets for the part, unless set itself
-    const part = (x: string) => x.split('.').slice(0, 2).join('.');
+    // system token: the state then follows what a pack or tenant sets for the part, unless set itself. A small part has
+    // its states beside its values (`field.hover` follows `field.border`, `pill.success` follows `pill.background`)
+    const part = (x: string) => x.split('.').slice(0, ['field', 'pill'].includes(x.split('.')[0]) ? 1 : 2).join('.');
     const restingOk = (x: string) => tier(x) === 'component' && part(x) === part(n) && x !== n && (alias(defs[x]?.$value) ?? '') !== '' && tier(alias(defs[x].$value)!) === 'system';
     if (tier(n) === 'component' && !(a && (tier(a) === 'system' || restingOk(a)))) bad.push(`${n}: a component token must alias a system token (or its own part's resting token)`);
     if (a && !(a in defs)) bad.push(`${n}: aliases unknown ${a}`);

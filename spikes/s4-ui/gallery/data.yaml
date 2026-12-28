@@ -7,3 +7,4 @@ queries:
   q.gallery.weekly: { entity: availability, kind: list, fields: [id, party_id, weekday, start_minute, end_minute], args: { limit: "100" } }
   q.gallery.order:  { entity: option_value, kind: list, fields: [id, label, sort_order] }
   q.gallery.person: { entity: individual, kind: onboarding, fields: [id, state, done_on, label], params: { id: string } }
+  q.gallery.quiz:   { entity: report_score, kind: list, fields: [id, comment, attitude, section_id, score] }

@@ -1234,13 +1234,16 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
   };
   if (submitted) for (const k of missing(typedValues, labels)) errors[k] ??= text('field.missing', { field: k });
   useHoldPopups(latest.current.byHand.size > 0 && !saved); // ADR 036: no popup over unsaved input (not the form's own choices)
+  const [underway, setSending] = useState(0); // saves on their way: the ring ends with the last
+  const sending = underway > 0;
   const submit = async () => {
     preview.supersede(); // the write answers now; a preview still in flight is dropped
     setSubmitted(true);
     if (missing(latest.current.values, latest.current.labels).length) return setState('refused');
     setState('pending');
+    setSending((n) => n + 1);
     const sent = latest.current.values;
-    const r = await send(bodyOf(sent));
+    const r = await send(bodyOf(sent)).finally(() => gone.current || setSending((n) => n - 1));
     if (gone.current) return;
     const editedSince = JSON.stringify(bodyOf(latest.current.values)) !== JSON.stringify(bodyOf(sent));
     if (!editedSince) {
@@ -1343,7 +1346,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
       ))}
       {/* G-PCL-19: a pinned bar sticks to the foot of the drawer it is in (styles.css); elsewhere it is inline */}
       <div className="form-submit-bar" data-pinned={p.submit_bar === 'pinned' ? '' : undefined}>
-        <button type="submit" className="btn primary" aria-disabled={enabled ? undefined : true} disabled={!enabled}>
+        <button type="submit" className="btn primary" aria-disabled={enabled ? undefined : true} aria-busy={sending || undefined} disabled={!enabled}>
           {p.submit_label ?? ctx.s('form.submit')}
         </button>
       </div>

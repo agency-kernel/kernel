@@ -1,6 +1,6 @@
 {
   "$comment": "Resolver modes in the spirit of the DTCG 2025.10 resolver: brand = tenant overlay, then scheme, then density. Token tiers: `ref.*` is the reference palette (literal values, never read by a renderer); the component groups name block parts and alias system tokens (a part's state may alias the same part's resting token, which aliases a system token: nav.group.expanded.text -> nav.group.text); every other name is a system token. A scheme layer maps system colour and shadow tokens to the reference palette: every one of them has a dark value. A colour token names the tokens it must stay readable on in `$extensions.org.s4.contrast` (WCAG AA): the contrast pairs come from the token set.",
-  "tiers": { "reference": ["ref"], "component": ["nav", "tab", "table", "button", "iconButton", "tile", "card", "panel", "field", "pill", "progress", "heading", "sidebar", "section", "sheet"] },
+  "tiers": { "reference": ["ref"], "component": ["nav", "tab", "table", "button", "iconButton", "tile", "card", "panel", "field", "pill", "progress", "heading", "sidebar", "section", "sheet", "state", "choice", "dialog", "drawer", "menu"] },
   "modifiers": {
     "scheme": {
       "light": {},
@@ -155,7 +155,35 @@
         "field.border": "#85807b",
         "pill.radius": "7px",
         "pill.border": "{color.surface.clear}",
-        "pill.background": "{color.surface.raised}"
+        "pill.background": "{color.surface.base}",
+        "pill.weight": 600,
+        "pill.success": "{color.status.successSoft}",
+        "pill.warning": "{color.status.warningSoft}",
+        "pill.danger": "{color.status.dangerSoft}",
+        "pill.info": "{color.status.infoSoft}",
+        "field.hover": "{color.text.default}",
+        "field.label.weight": 600,
+        "state.hover": "rgb(23 20 19 / 0.06)",
+        "state.pressed": "rgb(23 20 19 / 0.12)",
+        "state.busy": "16px",
+        "choice.background": "{color.surface.border}",
+        "choice.mode.background": "{choice.background}",
+        "choice.border": "{color.surface.clear}",
+        "choice.padding": "3px",
+        "choice.radius": "{radius.md}",
+        "choice.item.radius": "7px",
+        "choice.text": "{color.text.muted}",
+        "choice.current.background": "{color.surface.base}",
+        "choice.current.text": "{color.text.default}",
+        "choice.current.shadow": "{shadow.raised}",
+        "choice.picked.background": "{color.text.default}",
+        "choice.picked.text": "{color.surface.base}",
+        "dialog.border": "{color.surface.clear}",
+        "dialog.radius": "18px",
+        "dialog.padding": "24px",
+        "drawer.border": "{color.surface.clear}",
+        "drawer.radius": "20px",
+        "menu.current": "{color.surface.raised}"
       },
       "schemes": {
         "dark": {
@@ -173,6 +201,10 @@
           "button.primary.hover": "#dcd7d4",
           "button.primary.active": "#c4beba",
           "panel.background": "#232020",
+          "state.hover": "rgb(247 244 242 / 0.08)",
+          "state.pressed": "rgb(247 244 242 / 0.16)",
+          "choice.current.background": "#43403e",
+          "choice.text": "{color.text.default}",
           "field.border": "#7d7772"
         },
         "high-contrast": {
@@ -181,13 +213,20 @@
           "panel.border": "{color.surface.border}",
           "tile.border": "{color.surface.border}",
           "pill.border": "{color.surface.border}",
+          "choice.border": "{color.text.default}",
+          "choice.background": "{color.surface.base}",
+          "choice.text": "{color.text.default}",
+          "choice.current.background": "{color.text.default}",
+          "choice.current.text": "{color.surface.base}",
+          "dialog.border": "{color.text.default}",
+          "drawer.border": "{color.text.default}",
           "button.border": "{color.text.default}",
           "iconButton.border": "{color.text.default}",
           "field.border": "{color.text.default}"
         }
       },
       "sizes": {
-        "compact": {"font.size.title": "34px", "sheet.margin": "0px", "sheet.radius": "0px"},
+        "compact": {"font.size.title": "34px", "sheet.margin": "0px", "sheet.radius": "0px", "drawer.radius": "0px", "dialog.padding": "20px"},
         "medium": {"font.size.title": "34px"},
         "expanded": {"font.size.body": "15px"},
         "large": {"font.size.body": "15px"},
