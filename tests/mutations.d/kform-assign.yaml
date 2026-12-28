@@ -112,8 +112,8 @@ mutations:
   - id: kform-assign-too-large
     rule: K-ASSIGN-3
     file: crates/mod-occurrences/src/assignment.rs
-    search: '        if reader.truncated {'
-    replace: '        if reader.truncated && pupils.is_empty() {'
+    search: 'if reader.truncated || every.truncated {'
+    replace: 'if (reader.truncated || every.truncated) && pupils.is_empty() {'
     run: cargo test -p server --all-features --test assignment a_group_too_large
     fails_with: "ASSIGN TOO LARGE"
     needs: [db]

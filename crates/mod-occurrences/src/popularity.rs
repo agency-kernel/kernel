@@ -190,7 +190,7 @@ pub(crate) struct Reader<'a, R> {
     caller: &'a RequestCtx,
     page: u32,
     values: usize,
-    max: usize,
+    pub(crate) max: usize,
     pub(crate) truncated: bool,
 }
 

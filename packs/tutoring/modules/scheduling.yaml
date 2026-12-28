@@ -22,6 +22,7 @@ provides:
     - { method: POST, path: "/v1/occurrences/{id}/participants/remove" }
     - { method: POST, path: "/v1/occurrences/{id}/guests" }
     - { method: GET, path: "/v1/occurrences/{id}/assignment" }
+    - { method: PUT, path: "/v1/occurrences/{id}/assignment" }
     - { method: GET, path: "/v1/occurrences/{id}/join" }
     - { method: GET, path: "/v1/occurrences/{id}/board" }
     - { method: POST, path: "/v1/occurrences/{id}/board/strokes" }
@@ -140,6 +141,9 @@ provides:
     - assignment.not_a_group
     - assignment.in_person_only
     - assignment.too_large
+    - assignment.unknown_part
+    - assignment.not_in_group
+    - assignment.twice
     - occurrence.organiser_required
     - occurrence.entered_too_late
     - occurrence.room_too_small

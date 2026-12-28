@@ -245,6 +245,9 @@ reasons:
   - { code: assignment.not_a_group, status: 409 }
   - { code: assignment.in_person_only, status: 409 }
   - { code: assignment.too_large, status: 409 }
+  - { code: assignment.unknown_part, status: 422, params: [id] }
+  - { code: assignment.not_in_group, status: 422, params: [id] }
+  - { code: assignment.twice, status: 422, params: [id] }
   - { code: participation.absence_reason_required, status: 422 }
   - { code: participation.reason_without_absence, status: 422 }
   - { code: participation.absence_note_required, status: 422 }

@@ -21,8 +21,8 @@ use crate::{
 };
 
 pub(crate) const IN_PERSON: &str = "in_person";
-const PROVIDER_ADDS: ConfigKey = ConfigKey("occurrence.provider_adds_people");
-const PROVIDER_REMOVES: ConfigKey = ConfigKey("occurrence.provider_removes_people");
+pub(crate) const PROVIDER_ADDS: ConfigKey = ConfigKey("occurrence.provider_adds_people");
+pub(crate) const PROVIDER_REMOVES: ConfigKey = ConfigKey("occurrence.provider_removes_people");
 /// The states of a participation: on the roster, or taken off it.
 pub(crate) const ACTIVE: &str = "active";
 const REMOVED: &str = "removed";
@@ -120,14 +120,14 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
         done.into_iter().next().ok_or(PortError::NotFound)
     }
 
-    fn roster(&self) -> PortResult<&Roster> {
+    pub(crate) fn roster(&self) -> PortResult<&Roster> {
         let none = || PortError::Internal("this host changes no roster".into());
         self.roster.as_ref().ok_or_else(none)
     }
 
     /// The limit on the session's own provider: in person, the learners only, and where `right` is on at its site.
     /// The provider is the signed-in person (`ctx.actor`), as the access rules see them, whoever they act for.
-    async fn check_right(
+    pub(crate) async fn check_right(
         &self,
         ctx: &RequestCtx,
         o: &Record,
