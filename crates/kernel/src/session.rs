@@ -189,6 +189,20 @@ impl Kernel {
         listed: Option<&[String]>,
         action: &str,
     ) -> Result<Residual, KernelError> {
+        self.residual_held(s, ctx, t, listed, true, action)
+    }
+
+    /// [`Kernel::residual_as`], where `by_pack` says whether the listed roles read no further than the pack itself lets
+    /// them. `false`: as far as the agency lets them, for what follows the reading of the record itself (`history`).
+    pub(crate) fn residual_held(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        listed: Option<&[String]>,
+        by_pack: bool,
+        action: &str,
+    ) -> Result<Residual, KernelError> {
         let map = t.access.as_ref().ok_or(KernelError::Forbidden)?;
         if !s.within_support(action) || !s.within_look(t.name, action) {
             return Ok(Residual::Never);
@@ -221,9 +235,11 @@ impl Kernel {
         };
         let mut p = held.clone();
         p.roles.retain(|r| l.contains(r));
-        let pack = self.pack_read_scopes()?;
-        for (role, scopes) in &mut p.reads {
-            scopes.retain(|x| pack.get(role).is_some_and(|own| own.contains(x)));
+        if by_pack {
+            let pack = self.pack_read_scopes()?;
+            for (role, scopes) in &mut p.reads {
+                scopes.retain(|x| pack.get(role).is_some_and(|own| own.contains(x)));
+            }
         }
         if p == *held {
             return Ok(whole);

@@ -404,8 +404,18 @@ impl Kernel {
             return Ok(());
         }
         let after = self.write_follower(s, ctx, t, &cur, &fields).await?;
-        self.trail(&s.tx, ctx, t, id, FOLLOW, None, None, None)
-            .await?;
+        self.trail_change(
+            &s.tx,
+            ctx,
+            t,
+            id,
+            FOLLOW,
+            None,
+            None,
+            None,
+            Some((&cur, &after)),
+        )
+        .await?;
         let ev = automations::WriteEvent {
             created: false,
             fields: fields.keys().cloned().collect(),

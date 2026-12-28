@@ -976,6 +976,9 @@ pub struct Blueprint {
     /// Contacts kept to one person each, as the tenant's setting says (`UniqueContactsDecl`).
     #[serde(default)]
     pub unique_contacts: Option<UniqueContactsDecl>,
+    /// Fields whose old and new value stay in the record's history, and who reads them (`HistoryDecl`).
+    #[serde(default)]
+    pub history: Option<HistoryDecl>,
     /// The columns and the duplicate rule of an import into this table (`ImportDecl`).
     #[serde(default)]
     pub import: Option<ImportDecl>,

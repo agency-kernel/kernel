@@ -69,7 +69,7 @@ impl Kernel {
         out
     }
 
-    /// Writes the trail row of a change, in the change's transaction.
+    /// Writes the trail row of a change that keeps no values, in the change's transaction.
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn trail(
         &self,
@@ -82,7 +82,38 @@ impl Kernel {
         to: Option<String>,
         inputs: Option<&Record>,
     ) -> Result<(), KernelError> {
+        self.trail_change(tx, ctx, t, id, action, from, to, inputs, None)
+            .await
+    }
+
+    /// Writes the trail row of a change, in the change's transaction. `rows`: the record before and after it, whose
+    /// kept fields (blueprint `history`) leave their old and new value when they differ.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn trail_change(
+        &self,
+        tx: &TenantTx,
+        ctx: &RequestCtx,
+        t: &Table,
+        id: Uuid,
+        action: &str,
+        from: Option<String>,
+        to: Option<String>,
+        inputs: Option<&Record>,
+        rows: Option<(&Record, &Record)>,
+    ) -> Result<(), KernelError> {
         let tt = self.internal("trail")?;
+        let mut changes = rows
+            .and_then(|(before, after)| crate::history::changes(t, before, after))
+            .unwrap_or_default();
+        if let Some((_, after)) = rows {
+            self.short_names_leave_none(tx, ctx.tenant, t, id, after, &mut changes)
+                .await?;
+        }
+        let changes = if changes.is_empty() {
+            Value::Null
+        } else {
+            Value::Json(changes.into())
+        };
         let opt = |v: Option<String>| v.map_or(Value::Null, Value::Text);
         let inputs = inputs.map_or(Value::Null, |i| {
             Value::Json(
@@ -94,6 +125,7 @@ impl Kernel {
         });
         let rec = Record::from([
             ("inputs".to_string(), inputs),
+            ("changes".to_string(), changes),
             ("entity".to_string(), Value::Text(t.name.to_string())),
             ("record_id".to_string(), Value::Uuid(id)),
             ("action".to_string(), Value::Text(action.to_string())),
@@ -840,7 +872,7 @@ impl Kernel {
         // A `ref_covers` reference stays in its target's branch: after the edit right and the write's own reach
         // check, so a unit outside the caller's reach answers like any such write (the refusal rolls it back).
         self.check_ref_covers(s, ctx, t, &rec, &fields).await?;
-        self.trail(
+        self.trail_change(
             &s.tx,
             ctx,
             t,
@@ -849,6 +881,7 @@ impl Kernel {
             change.0.clone(),
             change.1.clone(),
             Some(&noted).filter(|n| !n.is_empty()),
+            Some((&cur, &rec)),
         )
         .await?;
         let mut ev = automations::WriteEvent {

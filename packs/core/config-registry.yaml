@@ -3465,6 +3465,16 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.people.read_scopes
+  # Who reads the old and the new value of a person's changed fields (blueprint `history`), each on the people that role
+  # itself reaches. Nobody reads there a field they may not see on the person.
+  - key: people.history_roles
+    owner: kernel
+    type: text_list
+    default: [coordinator, manager]
+    allowed: [referent, remote_coordinator, coordinator, manager]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.people.history_roles
   # Which pairs a role reads of those its policies open (kernel `readers`, k-pair-lifecycle), as `role:scope` entries: with
   # none, a coordinator reads the pairs they are the referent of, not every pair of their sites.
   - key: access.read_scopes

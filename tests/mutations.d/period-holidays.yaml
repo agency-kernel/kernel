@@ -137,8 +137,8 @@ mutations:
   - id: ref-covers-on-update
     rule: period-4
     file: crates/kernel/src/records.rs
-    search: "        self.check_ref_covers(s, ctx, t, &rec, &fields).await?;\n        self.trail(\n            &s.tx,\n            ctx,\n            t,\n            id.0,\n            \"update\","
-    replace: "        self.trail(\n            &s.tx,\n            ctx,\n            t,\n            id.0,\n            \"update\","
+    search: "        self.check_ref_covers(s, ctx, t, &rec, &fields).await?;\n        self.trail_change(\n            &s.tx,\n            ctx,\n            t,\n            id.0,\n            \"update\","
+    replace: "        self.trail_change(\n            &s.tx,\n            ctx,\n            t,\n            id.0,\n            \"update\","
     run: cargo test -p server --all-features --test periods a_series_sits_in_a_period_of_its_branch
     fails_with: "period_id update: a series moved out of its period's branch must be refused"
     needs: [db]

@@ -313,6 +313,25 @@ impl Kernel {
         Ok(())
     }
 
+    /// The fields of `t` a new text of which the tenant stores short on the record `r`, read in the write's transaction.
+    pub(crate) async fn stored_short(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        t: &Table,
+        r: &Record,
+    ) -> Result<Vec<&'static str>, KernelError> {
+        let mut short = vec![];
+        for sh in t.shorten.iter().filter(|sh| applies(sh, r)) {
+            if let Some(p) = self.shorten_policy(tx, tenant, sh).await?
+                && verdict(&p, &held(sh, r)) != Verdict::Full
+            {
+                short.push(sh.field);
+            }
+        }
+        Ok(short)
+    }
+
     /// The fields of `t` the tenant keeps short now (their rule on), read in the write's transaction.
     pub(crate) async fn shortened_now(
         &self,

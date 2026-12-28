@@ -277,6 +277,7 @@ CREATE TABLE IF NOT EXISTS trail (
   from_state text,
   to_state text,
   inputs jsonb,
+  changes jsonb,
   at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id, id)
 );

@@ -37,6 +37,7 @@ async fn history(
             json!({
                 "id": x.id, "at": x.at, "action": x.action, "by_me": x.by_me,
                 "cause": x.cause, "from_state": x.from_state, "to_state": x.to_state, "inputs": x.inputs,
+                "changes": x.changes.iter().map(|c| c.json()).collect::<Vec<_>>(),
             })
         })
         .collect();

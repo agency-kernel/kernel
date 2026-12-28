@@ -19,7 +19,8 @@ A read of the whole schema (26 December) shows why this needs a decision and not
 - Names are required, some lists of editable fields are closed, some states are read-only: the normal write path would
   refuse the blanking, or send messages about it.
 - Copies sit outside any blueprint: rows of an import in `jobs.spec`, whole records in `command_replays.result`,
-  parameters of messages, reasons typed into a command and kept in the trail.
+  parameters of messages, reasons typed into a command and kept in the trail, and the old and new values a change of a
+  person leaves there (`trail.changes`, ADR 018).
 - Nothing marks a field as personal. `internal` is a rule for readers and leaves names out.
 
 ## Decision
@@ -42,7 +43,7 @@ A read of the whole schema (26 December) shows why this needs a decision and not
    that says what happens to it, or that it holds nobody, and why. A test refuses any table without a line: it does not
    filter by kind of column, because a plain text can be an email.
    - Deleted: links to an account, contact points, devices, codes, preferences, saved views, popup marks, files.
-   - Emptied: parameters and addresses of messages, typed text in the trail.
+   - Emptied: parameters and addresses of messages, typed text and `changes` in the trail.
    - Replays hold whole records, also under the staff member who sent the command. They are deleted for everyone when
      their window ends, and at an erase by the record as well as by the actor.
    - A bulk job holds many people. When it ends, in any final state, the typed values of its items are emptied for
@@ -56,6 +57,8 @@ A read of the whole schema (26 December) shows why this needs a decision and not
      publishes the id stays, and names nobody.
 4. **The trail keeps what happened, not what was typed.** The entries stay, with action, time, states and the inputs of
    a closed type. Typed text and the digests of files go from every entry about a record the erase emptied or deleted.
+   So does the whole of `changes` (ADR 018), whatever the type of the field: an old birth date, gender or choice is the
+   person's own, and "inputs of a closed type" above speaks of what a command was given, not of these values.
    The erase writes one entry of its own: who asked, when, for which record, and how many rows.
    `audit_log` is not emptied: the application cannot change it, by design. So it must hold no person of an agency. It
    holds settings, the emails of operators, and today also the email of an agency's first administrator, in the row of

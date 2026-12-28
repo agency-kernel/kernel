@@ -2454,6 +2454,9 @@ fn blueprint(
         u.check(m, b)
             .map_err(|e| err(f, format!("unique_contacts: {e}")))?;
     }
+    if let Some(h) = &b.history {
+        h.check(m, b).map_err(|e| err(f, format!("history: {e}")))?;
+    }
     if let Some(i) = &b.import {
         i.check(m, b).map_err(|e| err(f, format!("import: {e}")))?;
     }

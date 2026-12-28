@@ -303,6 +303,11 @@ async fn followers_move_with_a_source_whose_writer_never_sees_them() {
         "follow",
         "FOLLOW TRAIL"
     );
+    let q = "SELECT changes->'city' FROM trail WHERE record_id = $1 AND action = 'follow'";
+    let row = h.w.admin.query_one(q, &[&pupil.0]).await.unwrap();
+    let kept: Option<serde_json::Value> = row.get(0);
+    let kept = kept.map(|v| v[1].clone());
+    assert_eq!(kept, Some("Dale".into()), "FOLLOW VALUES");
     // The source's own trail holds its update, and its answer nothing of the pupil.
     assert_eq!(h.trail(staff).await.len(), seen.len() + 1, "FOLLOW TOLD");
     assert!(!format!("{said:?}").contains(&pupil.0.to_string()));

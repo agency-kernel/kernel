@@ -643,7 +643,7 @@ impl Kernel {
         // A `ref_covers` reference the command writes, or the unit it moves, stays in its target's branch (after the
         // edit right and the write's reach check, as an update).
         self.check_ref_covers(s, ctx, t, &rec, &fields).await?;
-        self.trail(
+        self.trail_change(
             &s.tx,
             ctx,
             t,
@@ -652,6 +652,7 @@ impl Kernel {
             from.clone(),
             cmd.to.clone(),
             Some(&inputs),
+            Some((&cur, &rec)),
         )
         .await?;
         let ev = automations::WriteEvent {

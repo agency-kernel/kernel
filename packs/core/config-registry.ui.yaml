@@ -49,6 +49,7 @@ keys:
   people.create_pupil_roles: { group: organisation, order: 234, risk: high, help: registry.help.people.create_roles, level: advanced }
   people.create_family_roles: { group: organisation, order: 236, risk: high, help: registry.help.people.create_roles, level: advanced }
   people.create_staff_roles: { group: organisation, order: 238, risk: high, help: registry.help.people.create_roles, level: advanced }
+  people.history_roles: { group: organisation, order: 267, risk: high, help: registry.help.people.history_roles, level: advanced }
   people.read_scopes: { group: organisation, order: 239, risk: high, help: registry.help.people.read_scopes, level: advanced }
   access.read_scopes: { group: organisation, order: 240, risk: high, help: registry.help.access.read_scopes, level: advanced }
   access.hidden_types: { group: organisation, order: 241, risk: high, help: registry.help.access.hidden_types, level: advanced }

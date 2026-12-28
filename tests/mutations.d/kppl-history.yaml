@@ -1,0 +1,151 @@
+# Mutation checks of lane K-PPL: the values a change of a person leaves in their history, and who reads them
+# (k-person-history). Format and rules: tests/mutations.d/README.md.
+format: mutations/1
+mutations:
+  - id: kppl-history-update
+    rule: S64
+    file: crates/kernel/src/records.rs
+    search: "            Some((&cur, &rec)),"
+    replace: "            Some((&cur, &cur)),"
+    run: cargo test -p server --all-features --test person_history a_change_keeps
+    fails_with: "THE VALUES"
+    needs: [db]
+
+  - id: kppl-history-command
+    rule: S64
+    file: crates/kernel/src/lifecycle.rs
+    search: "            Some((&cur, &rec)),"
+    replace: "            Some((&cur, &cur)),"
+    run: cargo test -p server --all-features --test person_history a_step_of_the_sign_up
+    fails_with: "THE STEP: <>"
+    needs: [db]
+
+  - id: kppl-history-follow
+    rule: S64
+    file: crates/kernel/src/follows.rs
+    search: "            Some((&cur, &after)),"
+    replace: "            Some((&cur, &cur)),"
+    run: cargo test -p kernel --all-features --lib followers_move_with
+    fails_with: "FOLLOW VALUES"
+    needs: [db]
+
+  - id: kppl-history-person
+    rule: S64
+    file: crates/kernel/src/history.rs
+    search: "if kept.contains(&c.field) &&"
+    replace: "if (true || kept.contains(&c.field)) &&"
+    run: cargo test -p server --all-features --test person_history the_person_reads
+    fails_with: "THE PERSON"
+    needs: [db]
+
+  - id: kppl-history-short
+    rule: S64
+    file: crates/kernel/src/history.rs
+    search: "if changes.remove(f).is_none() {"
+    replace: "if changes.get(f).is_none() {"
+    run: cargo test -p server --all-features --test person_history a_surname_stored_short
+    fails_with: "STORED SHORT: the change that shortens"
+    needs: [db]
+
+  - id: kppl-history-short-earlier
+    rule: S64
+    file: crates/kernel/src/history.rs
+    search: "AND record_id = $3 AND changes ? $4::text"
+    replace: "AND record_id = $3 AND false AND changes ? $4::text"
+    run: cargo test -p server --all-features --test person_history a_surname_stored_short
+    fails_with: "STORED SHORT: the earlier ones"
+    needs: [db]
+
+  - id: kppl-history-reach
+    rule: S64
+    file: crates/kernel/src/history.rs
+    search: "match self.residual_held(s, ctx, t, Some(listed), false, action)? {"
+    replace: "match self.residual(s, ctx, t, action)? {"
+    run: cargo test -p server --all-features --test person_history only_the_listed
+    fails_with: "WHO READS: a role left out: 1"
+    needs: [db]
+
+  - id: kppl-history-internal
+    rule: ADR-004
+    file: crates/kernel/src/history.rs
+    search: ".filter(|f| internal || !t.internal.contains(&f.as_str()))"
+    replace: ".filter(|_| internal || !t.internal.is_empty())"
+    run: cargo test -p server --all-features --test person_history an_internal_field
+    fails_with: "INTERNAL: referent alone: 2"
+    needs: [db]
+
+  - id: kppl-history-names
+    rule: ADR-004
+    file: crates/kernel/src/history.rs
+    search: "            if !seen[&key] {"
+    replace: "            if false && !seen[&key] {"
+    run: cargo test -p server --all-features --test person_history a_name_out_of_reach
+    fails_with: "OUT OF REACH: the new name: 1"
+    needs: [db]
+
+  - id: kppl-history-names-before
+    rule: ADR-004
+    file: crates/kernel/src/history.rs
+    search: "for id in named(&c.from).chain(named(&c.to)) {"
+    replace: "for id in named(&c.to) {"
+    run: cargo test -p server --all-features --test person_history a_name_out_of_reach
+    fails_with: "OUT OF REACH: the old name: 1"
+    needs: [db]
+
+  - id: kppl-history-names-list
+    rule: ADR-004
+    file: crates/kernel/src/history.rs
+    search: "ref_target(t, &c.field).or(list.map(|l| l.target.as_str()))"
+    replace: "ref_target(t, &c.field).or(list.map(|l| l.target.as_str()).filter(|_| false))"
+    run: cargo test -p server --all-features --test person_history a_name_out_of_reach
+    fails_with: "A LIST: 2"
+    needs: [db]
+
+  - id: kppl-history-agency-scope
+    rule: S64
+    file: crates/kernel/src/history.rs
+    search: "Some(listed), false, action"
+    replace: "Some(listed), true, action"
+    run: cargo test -p server --all-features --test person_history an_internal_field
+    fails_with: "INTERNAL: referent alone: 0"
+    needs: [db]
+
+  - id: kppl-history-own-readers
+    rule: S64
+    file: crates/manifest/src/model/history.rs
+    search: "Some(a) if a.readers.is_some() =>"
+    replace: "Some(a) if false && a.readers.is_some() =>"
+    run: cargo test -p manifest --all-features --lib a_history_names_real_fields
+    fails_with: "HISTORY: readers of its own"
+
+  - id: kppl-history-no-reader
+    rule: S64
+    file: crates/manifest/src/model/history.rs
+    search: "None => return Err(\"a blueprint nobody reads has no history to show\".into()),"
+    replace: "None => {}"
+    run: cargo test -p manifest --all-features --lib a_history_names_real_fields
+    fails_with: "HISTORY: read by nobody"
+
+  - id: kppl-history-file
+    rule: S64
+    file: crates/manifest/src/model/history.rs
+    search: "f.ty == FieldType::File || matches!"
+    replace: "matches!"
+    run: cargo test -p manifest --all-features --lib a_history_names_real_fields
+    fails_with: "HISTORY: no refusal: training_certificate has no value"
+
+  - id: kppl-history-id
+    rule: S64
+    file: crates/manifest/src/model/history.rs
+    search: 'matches!(name.as_str(), "id" | "version")'
+    replace: 'matches!(name.as_str(), "version")'
+    run: cargo test -p manifest --all-features --lib a_history_names_real_fields
+    fails_with: "lacks id has no value to keep"
+
+  - id: kppl-history-bare-id
+    rule: S64
+    file: crates/manifest/src/model/history.rs
+    search: "if f.ty == FieldType::Uuid && f.ref_to.is_none()"
+    replace: "if false && f.ref_to.is_none()"
+    run: cargo test -p manifest --all-features --lib a_history_names_real_fields
+    fails_with: "HISTORY: no refusal: actor_id is an id"

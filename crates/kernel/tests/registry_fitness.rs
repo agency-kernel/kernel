@@ -251,7 +251,8 @@ fn config_keys_are_declared_and_consumed() {
         .flat_map(|h| h.in_person_hours.iter())
         .flat_map(|x| [x.start.as_str(), x.end.as_str()])
         .collect();
-    // Named by a blueprint's `unique_contacts` or `import`, read by the kernel's `contacts` and `bulk`.
+    // Named by a blueprint's `unique_contacts`, `history` or `import`, read by the kernel's `contacts`, `history` and
+    // `bulk`.
     let person_keys: BTreeSet<&str> = m
         .blueprints
         .iter()
@@ -259,6 +260,7 @@ fn config_keys_are_declared_and_consumed() {
             let i = b.import.as_ref();
             [
                 b.unique_contacts.as_ref().map(|u| u.setting.as_str()),
+                b.history.as_ref().map(|h| h.roles_key.as_str()),
                 i.map(|i| i.columns.as_str()),
                 i.map(|i| i.duplicates.as_str()),
             ]

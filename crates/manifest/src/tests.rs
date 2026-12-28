@@ -8223,6 +8223,71 @@ fn readers_are_checked() {
     }
 }
 
+/// The fields a history keeps (`history`): real ones, each once, that hold a value, and a list of roles.
+#[test]
+fn a_history_names_real_fields_and_a_list_of_roles() {
+    const PERSON: &str = "packs/tutoring/blueprints/individual.yaml";
+    const HEAD: &str = "  roles_key: people.history_roles\n  fields: [site_id, ";
+    for (to, needle) in [
+        (
+            "  roles_key: people.history_roles\n  fields: [nickname, site_id, ",
+            "unknown field nickname",
+        ),
+        (
+            "  roles_key: people.history_roles\n  fields: [site_id, site_id, ",
+            "site_id twice",
+        ),
+        (
+            "  roles_key: people.history_roles\n  fields: [id, site_id, ",
+            "id has no value to keep",
+        ),
+        (
+            "  roles_key: people.history_roles\n  fields: [training_certificate, site_id, ",
+            "training_certificate has no value to keep",
+        ),
+        (
+            "  roles_key: people.history_roles\n  fields: [actor_id, site_id, ",
+            "actor_id is an id that names no table",
+        ),
+        (
+            "  roles_key: training.remind_days\n  fields: [site_id, ",
+            "not a text_list key",
+        ),
+        (
+            "  roles_key: people.history_rolez\n  fields: [site_id, ",
+            "not a text_list key",
+        ),
+    ] {
+        let e = tutoring_with(PERSON, HEAD, to)
+            .expect_err(&format!("HISTORY: no refusal: {needle}"))
+            .to_string();
+        assert!(e.contains(needle), "HISTORY: {e} lacks {needle}");
+    }
+    // Who reads the record decides who reads its history: a list of readers of its own would not be asked, and a
+    // blueprint nobody reads has no reader at all.
+    let m = tutoring();
+    let person = m.blueprint("individual").unwrap();
+    let history = person.history.clone().unwrap();
+    assert_eq!(history.check(m, person), Ok(()));
+    let need = m.blueprint("special_need").unwrap();
+    let readers = need.access.as_ref().unwrap().readers.clone();
+    assert!(readers.is_some());
+    let mut own = person.clone();
+    own.access.as_mut().unwrap().readers = readers;
+    assert_eq!(
+        history.check(m, &own),
+        Err("a blueprint with readers of its own keeps no history".into()),
+        "HISTORY: readers of its own"
+    );
+    let mut nobody = person.clone();
+    nobody.access = None;
+    assert_eq!(
+        history.check(m, &nobody),
+        Err("a blueprint nobody reads has no history to show".into()),
+        "HISTORY: read by nobody"
+    );
+}
+
 /// One contact, one person (`unique_contacts`): real fields, a setting that names them all and nothing else, a family
 /// that can be read, a declared refusal.
 #[test]
