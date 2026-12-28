@@ -12,7 +12,8 @@ async function server(page: Page, rows: Record<string, unknown>[] = []) {
   const reports: Record<string, unknown>[] = [];
   await page.route('**/v1/**', (route) => {
     const r = route.request();
-    if (new URL(r.url()).pathname === '/v1/diagnostics' && r.method() === 'POST') return (reports.push(r.postDataJSON()), route.fulfill({ json: { kept: true } }));
+    if (new URL(r.url()).pathname === '/v1/diagnostics' && r.method() === 'POST')
+      return (reports.push(r.postDataJSON()), route.fulfill({ json: { kept: true } }));
     // an entity's meta with no fields (the page's filters read them)
     if (new URL(r.url()).pathname.startsWith('/v1/meta/')) return route.fulfill({ json: { fields: [] } });
     return route.fulfill({ json: { items: rows, rows, more: false } });
@@ -75,6 +76,10 @@ for (const [kind, base, client, ready] of [
     await expect.poll(() => reports.length, `${kind}: A BLOCK'S CRASH IS REPORTED`).toBeGreaterThan(0);
     await page.waitForTimeout(300);
     expect(reports, `${kind}: A BLOCK'S CRASH IS REPORTED`).toHaveLength(1);
-    expect(reports[0]).toMatchObject({ ...(kind === 'web' ? { client: 'web' } : { client: 'native' }), kind: 'crash', route: 'page.sessions' });
+    expect(reports[0], `${kind}: A CRASH ON THE FIRST PAGE NAMES IT`).toMatchObject({
+      ...(kind === 'web' ? { client: 'web' } : { client: 'native' }),
+      kind: 'crash',
+      route: 'page.sessions',
+    });
     await page.unrouteAll({ behavior: 'ignoreErrors' });
   });

@@ -1464,6 +1464,86 @@ mutations:
     replace: "                [_one] => serde_json::Value::Array(all.clone()),\n"
     run: cargo test -p server --all-features --test commands -- t6_a_replay_is_answered_only_under_the_callers_view
     fails_with: "REPLAY: A COMMAND'S RESULT IS KEPT AS A LIST"
+  - id: kmob-diag-early-kept
+    rule: kmob-32
+    file: spikes/s4-ui/runtime/src/diagnostics.ts
+    search: "  if (!sink) return keep({ kind: 'crash', route: routeOf(drawing?.()), message, ...(stack ? { stack } : {}) }, `crash ${message}`);\n"
+    replace: "  if (!sink) return;\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/diagnostics.test.ts
+    fails_with: "DIAGNOSTICS: A CRASH BEFORE THE FIRST SINK IS LOST"
+  - id: kmob-diag-early-bounded
+    rule: kmob-32
+    file: spikes/s4-ui/runtime/src/diagnostics.ts
+    search: "if (early && early.length < MAX_REPORTS && !early.some((k) => k.key === key))"
+    replace: "if (early && !early.some((k) => k.key === key))"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/diagnostics.test.ts
+    fails_with: "DIAGNOSTICS: A CRASH LOOP BEFORE THE FIRST SINK KEEPS WITHOUT BOUND"
+  - id: kmob-diag-early-once
+    rule: kmob-32
+    file: spikes/s4-ui/runtime/src/diagnostics.ts
+    search: "  early = null;\n  if (s)"
+    replace: "  if (s)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/diagnostics.test.ts
+    fails_with: "DIAGNOSTICS: A CRASH AFTER A FIRST NONE IS KEPT"
+  - id: kmob-diag-early-app
+    rule: kmob-32
+    file: spikes/s4-ui/runtime/src/diagnostics.ts
+    search: "send({ ...s.app, ...k.r } as DiagnosticReport, k.key)"
+    replace: "send({ ...k.r } as DiagnosticReport, k.key)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/diagnostics.test.ts
+    fails_with: "DIAGNOSTICS: A KEPT CRASH HAS NO APP"
+  - id: kmob-diag-early-signout
+    rule: kmob-32
+    file: spikes/s4-ui/runtime/src/diagnostics.ts
+    search: "  sink = s;\n  const kept = early ?? [];\n  early = null;\n"
+    replace: "  const was = sink;\n  sink = s;\n  const kept = early ?? [];\n  early = !s && was ? [] : null;\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/diagnostics.test.ts
+    fails_with: "DIAGNOSTICS: A CRASH AFTER A SIGN-OUT LEAVES WITH THE NEXT PERSON'S API"
+  - id: kmob-diag-early-each-once
+    rule: kmob-32
+    file: spikes/s4-ui/runtime/src/diagnostics.ts
+    search: "if (early && early.length < MAX_REPORTS && !early.some((k) => k.key === key))"
+    replace: "if (early && early.length < MAX_REPORTS)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/diagnostics.test.ts
+    fails_with: "DIAGNOSTICS: A REPEATED START-UP CRASH CROWDS OUT THE OTHERS"
+  - id: kmob-diag-early-stack
+    rule: kmob-32
+    file: spikes/s4-ui/runtime/src/diagnostics.ts
+    search: "  if (!sink) return keep({ kind: 'crash', route: routeOf(drawing?.()), message, ...(stack ? { stack } : {}) }, `crash ${message}`);\n"
+    replace: "  if (!sink) return keep({ kind: 'crash', route: routeOf(drawing?.()), message }, `crash ${message}`);\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/diagnostics.test.ts
+    fails_with: "DIAGNOSTICS: A KEPT CRASH HAS NO STACK"
+  - id: kmob-diag-early-page
+    rule: kmob-32
+    file: spikes/s4-ui/runtime/src/diagnostics.ts
+    search: "  if (!sink) return keep({ kind: 'crash', route: routeOf(drawing?.()), message, ...(stack ? { stack } : {}) }, `crash ${message}`);\n"
+    replace: "  if (!sink) return keep({ kind: 'crash', message, ...(stack ? { stack } : {}) }, `crash ${message}`);\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/diagnostics.test.ts
+    fails_with: "DIAGNOSTICS: A CRASH ON THE FIRST PAGE NAMES NO PAGE"
+  - id: kmob-diag-early-page-drawn
+    rule: kmob-32
+    file: spikes/s4-ui/runtime/src/use-reports.ts
+    search: "  setReportPage(() => shown.current);\n"
+    replace: "\n"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off diagnostics.spec.ts
+    fails_with: "web: A CRASH ON THE FIRST PAGE NAMES IT"
+  - id: kmob-diag-early-page-reset
+    rule: kmob-32
+    file: spikes/s4-ui/runtime/src/diagnostics.ts
+    search: "  early = [];\n  drawing = null;\n"
+    replace: "  early = [];\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/diagnostics.test.ts
+    fails_with: "DIAGNOSTICS: A RESET KEEPS THE PAGE OF THE PAGE LOAD BEFORE"
   # k-offline-queue part 2: the client's waiting writes (runtime/src/offline.ts, test/unit/offline-queue.test.ts).
   - id: kmob-offline-client-key
     rule: kmob-30
