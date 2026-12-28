@@ -72,3 +72,8 @@ report_reminder_second 1 f364bc59bc537453
 report_section_overdue 4 bf60c52d96212058
 report_validated 1 c34e54570795121b
 report_low_rating 1 fd311baeb190d762
+background_check_waiting 1 44a91ef138c88a79
+background_check_moved 1 f8763119b4074158
+session_to_confirm 1 6815e8f5429bb0dc
+session_joined_roster 1 76a4f6742a47e667
+background_check_again 1 2360ce2c459ea326

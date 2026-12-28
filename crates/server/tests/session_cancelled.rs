@@ -661,3 +661,71 @@ async fn an_ended_pair_tells_the_volunteers_and_leaves_the_family_to_staff() {
     }
     w.done().await;
 }
+
+/// Who is put on a single session at a school to help is told, without its title: not of a meeting, a session by video,
+/// one of a series, one begun or one past, not a pupil, and not whoever puts themself on it.
+#[tokio::test]
+async fn someone_put_on_a_session_on_site_is_told() {
+    let Some(w) = world().await else { return };
+    let p = w.people().await;
+    let admin = w.a.admin;
+    let add = async |session: Uuid, who: Uuid, role: &str| {
+        let path = format!("/v1/occurrences/{session}/participants");
+        w.sent_by(admin, &path, json!({ "party_id": who, "role": role }))
+            .await
+    };
+    let told = want([("scheduled_at_site", p.volunteer, "in_app")]);
+    let single = w.session(&p, 8, json!({})).await;
+    assert_eq!(
+        add(single, p.volunteer, "organiser").await,
+        told,
+        "NOT TOLD"
+    );
+    let mail = w.s.channels.captured(w.a.tenant);
+    let mail = mail.iter().find(|m| m.to == p.volunteer).unwrap();
+    assert!(
+        !format!("{mail:?}").contains("Maths"),
+        "TELLS THE TITLE: {mail:?}"
+    );
+    let own = w.session(&p, 9, json!({})).await;
+    assert_eq!(
+        add(own, admin, "organiser").await,
+        [],
+        "told of WHAT THEY DID"
+    );
+    let pupil = w.session(&p, 10, json!({ "kind": "joint" })).await;
+    let got = add(pupil, p.child, "beneficiary").await;
+    assert_eq!(got, [], "A PUPIL is told they help");
+    let video = w
+        .session(&p, 11, json!({ "delivery_mode": "remote" }))
+        .await;
+    assert_eq!(add(video, p.volunteer, "organiser").await, [], "BY VIDEO");
+    let meeting = json!({ "kind": "meeting", "meeting_type": "information" });
+    let meeting = w.session(&p, 12, meeting).await;
+    assert_eq!(
+        add(meeting, p.volunteer, "organiser").await,
+        [],
+        "A MEETING"
+    );
+    let series = w.session(&p, 13, json!({})).await;
+    w.db.exec(&format!(
+        "UPDATE occurrences SET series_id = '{}' WHERE id = '{series}'",
+        Uuid::now_v7()
+    ))
+    .await;
+    assert_eq!(add(series, p.volunteer, "organiser").await, [], "A SERIES");
+    for (day, set, what) in [
+        (14, "status = 'in_progress'", "ALREADY BEGUN"),
+        (
+            15,
+            "starts_at = now() - interval '30 days', ends_at = now() - interval '29 days'",
+            "ALREADY PAST",
+        ),
+    ] {
+        let s = w.session(&p, day, json!({})).await;
+        w.db.exec(&format!("UPDATE occurrences SET {set} WHERE id = '{s}'"))
+            .await;
+        assert_eq!(add(s, p.volunteer, "organiser").await, [], "{what}");
+    }
+    w.done().await;
+}

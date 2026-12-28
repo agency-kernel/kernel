@@ -1266,3 +1266,150 @@ async fn a_dossier_is_validated_after_the_check() {
     let (st, _, j) = validate(&step).await;
     assert_eq!(st, StatusCode::OK, "ASKED WHILE IT IS OFF: {j}");
 }
+
+impl W {
+    /// Who was told that a check waits since the last time, sorted by name, each with the tutor's name they read.
+    async fn told(&self, seen: &mut usize) -> Vec<(&'static str, String)> {
+        self.s.drain_jobs(self.tenant).await.unwrap();
+        self.s.dispatch_tenant(self.tenant).await.unwrap();
+        let all = self.s.channels.captured(self.tenant);
+        let mut out = vec![];
+        for m in &all[*seen..] {
+            if m.template != "message.background_check.pending" {
+                continue;
+            }
+            let who = self.id.iter().find(|(_, id)| **id == m.to).unwrap().0;
+            out.push((*who, m.params["tutor_name"].as_str().unwrap().to_string()));
+        }
+        *seen = all.len();
+        out.sort();
+        out
+    }
+}
+
+/// The staff of the site who may decide are told of a check that waits, once each: when it is sent, sent again after a
+/// refusal, or moved to them; not for a correction, not the author, and nobody of another site.
+#[tokio::test]
+async fn staff_who_may_decide_are_told_that_a_check_waits() {
+    let Some(w) = world().await else { return };
+    for (who, name) in [("tutor", "Tom"), ("coord_self", "Sam")] {
+        w.db.exec(&format!(
+            "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, status, actor_id) \
+             VALUES ('{}', '{}', '{}', '{name}', 'Test', 'tutor', 'active', '{}')",
+            w.tenant.0,
+            Uuid::now_v7(),
+            w.site_a,
+            w.id[who]
+        ))
+        .await;
+    }
+    let at_a = ["admin", "coord_a", "coord_self", "remote_a"];
+    let names = |v: &[(&'static str, String)]| v.iter().map(|x| x.0).collect::<Vec<_>>();
+    let mut seen = 0;
+    let id = w.entered("tutor").await;
+    let first = w.told(&mut seen).await;
+    assert_eq!(names(&first), at_a, "a new check waits");
+    for (who, name) in &first {
+        assert!(name.contains("Tom"), "{who} is not told whose: {name}");
+    }
+    let (st, j) = w.cmd("tutor", &id, "resubmit", again(5)).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(w.told(&mut seen).await, [], "a CORRECTION is no news");
+    let (st, j) = w
+        .cmd(
+            "coord_a",
+            &id,
+            "turn_down",
+            json!({ "reason": "unreadable" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(w.told(&mut seen).await, [], "a decision");
+    let (st, j) = w.cmd("tutor", &id, "resubmit", again(4)).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let told = w.told(&mut seen).await;
+    assert_eq!(names(&told), at_a, "NOBODY KNOWS it was sent again");
+    // Their own check: the coordinator who tutors is not asked to decide it.
+    w.entered("coord_self").await;
+    let told = w.told(&mut seen).await;
+    let others = ["admin", "coord_a", "remote_a"];
+    assert_eq!(names(&told), others, "TOLD OF THEIR OWN check");
+    // To the other site: its staff, who had not heard of it.
+    w.db.bootstrap_member(w.tenant, ActorId(w.id["tutor"]), w.site_b, "tutor", &[])
+        .await;
+    let there = json!({ "site_id": w.site_b });
+    let (st, j) = w.cmd("tutor", &id, "change_site", there).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let told = w.told(&mut seen).await;
+    let at_b = ["admin", "coord_b", "remote_b", "two_roles"];
+    assert_eq!(names(&told), at_b, "the NEW SITE does not know");
+    // Away and back: those told once of the move are not told at every turn.
+    for site in [w.site_a, w.site_b] {
+        let to = json!({ "site_id": site });
+        let (st, j) = w.cmd("tutor", &id, "change_site", to).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        let told = names(&w.told(&mut seen).await);
+        let again: Vec<_> = told.iter().filter(|x| at_b.contains(x)).collect();
+        assert!(again.is_empty(), "TOLD AT EVERY MOVE: {again:?}");
+    }
+    // Decided before the message left: nobody is asked any more.
+    let id = w.entered("tutor2").await;
+    let (st, j) = w.cmd("coord_a", &id, "approve", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        w.told(&mut seen).await,
+        [],
+        "asked to decide a check ALREADY DECIDED"
+    );
+}
+
+/// A message held by the hourly limit and overtaken by the decision is not sent any more.
+#[tokio::test]
+async fn a_held_message_asks_nobody_to_decide_a_decided_check() {
+    let Some(w) = world().await else { return };
+    w.setting("messaging.rate_limit_per_hour", json!(1)).await;
+    let mut seen = 0;
+    w.entered("tutor").await;
+    assert_eq!(w.told(&mut seen).await.len(), 4, "the first check");
+    let id = w.entered("tutor2").await;
+    assert_eq!(w.told(&mut seen).await, [], "the second waits its turn");
+    let held = "SELECT count(*) FROM deliveries WHERE state = 'pending'";
+    assert_eq!(w.db.scalar(held).await, 4, "held for each of the four");
+    let (st, j) = w.cmd("coord_a", &id, "approve", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let later = SystemClock.now(w.tenant) + chrono::Duration::hours(3);
+    w.s.test_clock.set(w.tenant, later);
+    assert_eq!(
+        w.told(&mut seen).await,
+        [],
+        "HELD, then asked of a decided check"
+    );
+}
+
+/// A check that waits anew is told anew: the next document sent before the period ends, and one sent after it ran out.
+#[tokio::test]
+async fn staff_are_told_of_a_renewal_and_of_a_check_sent_after_it_ran_out() {
+    let Some(w) = world().await else { return };
+    let who = |v: &[(&'static str, String)]| v.iter().map(|x| x.0).collect::<Vec<_>>();
+    let at_a = ["admin", "coord_a", "coord_self", "remote_a"];
+    let entry =
+        |at: i64| json!({ "document": "honorability", "issued_on": W::day(5 - at), "sworn": true });
+    let mut seen = 0;
+    let id = w.entered("tutor").await;
+    w.told(&mut seen).await;
+    let mut at = 0;
+    for (days, command, what) in [
+        (336, "send_next", "A RENEWAL waits unseen"),
+        (366, "resubmit", "SENT AFTER IT RAN OUT, and nobody knows"),
+    ] {
+        let (st, j) = w.cmd("coord_a", &id, "approve", json!({})).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        w.s.test_clock
+            .advance(w.tenant, chrono::TimeDelta::days(days));
+        at += days;
+        assert_eq!(w.told(&mut seen).await, [], "before the tutor sends it");
+        let (st, j) = w.cmd("tutor", &id, command, entry(at)).await;
+        assert_eq!(st, StatusCode::OK, "{command}: {j}");
+        assert_eq!(who(&w.told(&mut seen).await), at_a, "{what}");
+    }
+}

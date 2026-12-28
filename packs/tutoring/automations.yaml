@@ -1341,6 +1341,102 @@ automations:
           template: message.report.daily_available
           purpose: session_updates
           payload: { day: day }
+  # A background check waits for a decision: the staff of its site who may decide are told, never its own author. When it
+  # is sent, when it is sent again after a refusal, for its next period or after that ran out (a correction while it
+  # waits is no news), and when it moves to a site.
+  - id: background_check_waiting
+    version: 1
+    label: automation.background_check_waiting
+    run_as: reminders
+    trigger: { record_created: { entity: background_check } }
+    actions:
+      - notify:
+          id: tell
+          recipients: [{ staff: { roles: [coordinator, remote_coordinator], at: site_id } }]
+          except_actor: true
+          while_in: [to_check]
+          channel: in_app
+          template: message.background_check.pending
+          purpose: session_updates
+          payload: {}
+          names:
+            tutor_name: person_label
+  - id: background_check_again
+    version: 1
+    label: automation.background_check_again
+    run_as: reminders
+    trigger: { command_run: { entity: background_check, commands: [resubmit, send_next] } }
+    when: "record.status == 'to_check' && event.from != 'to_check'"
+    actions:
+      - notify:
+          id: tell
+          recipients: [{ staff: { roles: [coordinator, remote_coordinator], at: site_id } }]
+          except_actor: true
+          while_in: [to_check]
+          channel: in_app
+          template: message.background_check.pending
+          purpose: session_updates
+          payload: {}
+          names:
+            tutor_name: person_label
+  - id: background_check_moved
+    version: 1
+    label: automation.background_check_moved
+    run_as: reminders
+    trigger: { command_run: { entity: background_check, commands: [change_site] } }
+    when: "record.status == 'to_check'"
+    actions:
+      - notify:
+          id: tell
+          recipients: [{ staff: { roles: [coordinator, remote_coordinator], at: site_id } }]
+          except_actor: true
+          once: true
+          while_in: [to_check]
+          channel: in_app
+          template: message.background_check.pending
+          purpose: session_updates
+          payload: {}
+          names:
+            tutor_name: person_label
+  # A session by video the pupil did not join: its tutor, the only one of its people who can answer, is asked whether it
+  # took place.
+  # Not once they, or staff, have answered. A tutor who was absent is asked by `session_missed_tutor`.
+  - id: session_to_confirm
+    version: 1
+    label: automation.session_to_confirm
+    run_as: reminders
+    trigger: { state_entered: { entity: occurrence, states: [beneficiary_absent] } }
+    when: "record.justified_at == null && record.kind == 'tutorial' && record.delivery_mode == 'remote'"
+    actions:
+      - notify:
+          id: tell
+          recipients: [{ field: provider_id }]
+          while_in: [beneficiary_absent]
+          channel: in_app
+          template: message.occurrence.confirm_attendance
+          purpose: session_updates
+          payload: { starts_at: starts_at }
+          names:
+            pupil_name: beneficiary_label
+  # Someone put on a single session at a school to help (a volunteer, above all) is told, while it is still to come. The
+  # dates of a series would be a message each. It says neither title nor hours: the message is about their own place, and
+  # not everyone who holds one may read the session.
+  - id: session_joined_roster
+    version: 1
+    label: automation.session_joined_roster
+    run_as: reminders
+    trigger: { state_entered: { entity: participation, states: [active] } }
+    when: "record.role == 'organiser' && related.session.status == 'planned' && related.session.kind in ['tutorial', 'joint'] && related.session.delivery_mode == 'in_person' && related.session.series_id == null && related.session.starts_at > now"
+    actions:
+      - notify:
+          id: tell
+          recipients: [{ field: party_id }]
+          except_actor: true
+          while_in: [active]
+          channel: in_app
+          template: message.occurrence.scheduled_at_site
+          purpose: session_updates
+          payload: {}
   # k-background-check: a tutor's document is kept 7 days at most, decision or not. A new upload counts from its own time.
   # No setting stops it (`always_runs`).
   - id: background_check_file_expires

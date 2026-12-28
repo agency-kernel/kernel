@@ -27,6 +27,11 @@ when { resource.tenant == principal.tenant && resource.status == "to_check" };
 @id("document-cleaner-no-inbox")
 forbid (principal in Role::"system_document_cleaner", action, resource is Inbox);
 
+// Tells the staff of the site that a check waits (automations `background_check_waiting`, `_again`, `_moved`).
+@id("reminders-read-waiting-background-checks")
+permit (principal in Role::"system_reminders", action == Action::"view", resource is BackgroundCheck)
+when { resource.tenant == principal.tenant && resource.status == "to_check" };
+
 // Reminds a tutor of their next check and ends the last one when its period is over.
 @id("check-keeper-background-checks")
 permit (principal in Role::"system_check_keeper", action in [Action::"view", Action::"edit"], resource is BackgroundCheck)

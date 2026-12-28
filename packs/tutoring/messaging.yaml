@@ -361,9 +361,7 @@ templates:
   - key: message.background_check.pending
     label: message_name.background_check.pending
     variables:
-      mode: text
-      count: int
-      link: link
+      tutor_name: text
     variants:
       - { id: default, text: message.background_check.pending }
   - key: message.background_check.renew_soon
@@ -411,12 +409,7 @@ templates:
       - { id: default, text: message.pair.cancellations_staff }
   - key: message.occurrence.scheduled_at_site
     label: message_name.occurrence.scheduled_at_site
-    variables:
-      site_name: text
-      starts_at: time
-      tutor_name: text
-      volunteer_name: text
-      pupil_names: text
+    variables: {}
     variants:
       - { id: default, text: message.occurrence.scheduled_at_site }
   - key: message.occurrence.added
@@ -458,9 +451,8 @@ templates:
   - key: message.occurrence.confirm_attendance
     label: message_name.occurrence.confirm_attendance
     variables:
-      link: link
-      help_link: text
-      support_phone: text
+      pupil_name: text
+      starts_at: time
     variants:
       - { id: default, text: message.occurrence.confirm_attendance }
   - key: message.occurrence.waiting_for_you
