@@ -184,6 +184,11 @@ reasons:
   - { code: module.version_conflict, status: 422, params: [module, needs, range, found] }
   - { code: module.cycle, status: 422, params: [cycle] }
   - { code: module.set_invalid, status: 409, params: [refusal] }
+  # An agency's own colours (`brand.palette`).
+  - { code: theme.colour_unknown, status: 422, params: [colour] }
+  - { code: theme.scheme_unknown, status: 422, params: [scheme] }
+  - { code: theme.not_a_colour, status: 422, params: [colour] }
+  - { code: theme.contrast_low, status: 422, params: [scheme, text, ground, ratio] }
   - { code: route.not_found, status: 404 }
   # Edge limits (ADR 026): the client waits `retry_after` seconds (also the Retry-After header) and sends again.
   - { code: edge.rate_limited, status: 429, params: [class, scope, retry_after] }
@@ -532,6 +537,14 @@ reasons:
   - { code: session_feedback.message_too_long, status: 422 }
   # Event summaries (G46).
   - { code: event_summary.occurrence_mismatch, status: 422 }
+  - { code: event_guest.off, status: 409 }
+  - { code: event_guest.contact_not_asked, status: 422 }
+  - { code: event_guest.contact_required, status: 422 }
+  - { code: event_guest.full, status: 409 }
+  - { code: event_guest.occurrence_mismatch, status: 422 }
+  - { code: event_guest.event_cancelled, status: 409 }
+  - { code: event_guest.time_over, status: 409 }
+  - { code: event_guest.event_moved, status: 409 }
   # Reference data (back office lane KD2: ref_item, programme).
   - { code: ref_item.age_range, status: 422 }
   - { code: tenant_field.bounds, status: 422 }
@@ -585,6 +598,7 @@ reasons:
   - { code: site_profile.agreement_dates, status: 422 }
   - { code: option_value.label_taken, status: 409 }
   - { code: site_profile.department_mismatch, status: 422, params: [field, expected] }
+  - { code: site_profile.prospection_move, status: 409 }
   # Availability windows of a party or a programme (lane KG-CFG, G99).
   - { code: availability.owner_missing, status: 422 }
   - { code: availability.hours_invalid, status: 422 }

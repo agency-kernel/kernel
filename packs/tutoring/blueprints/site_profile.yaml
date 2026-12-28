@@ -59,8 +59,13 @@ fields:
   - { name: notes, type: text, nullable: true, label: field.site_profile.notes, rules: { max_len: 4000 } }
   # School details (G103), all optional. What kind of school the site is.
   - { name: school_type, type: text, nullable: true, label: field.site_profile.school_type, rules: { options: [primary, lower_secondary, upper_secondary, vocational, other] } }
-  # Where the agency stands in bringing the site on board, and the next meeting planned for it.
-  - { name: prospection_status, type: text, nullable: true, label: field.site_profile.prospection_status, rules: { options: [none, contacted, meeting_planned, partner, declined] } }
+  # Where the agency stands in bringing the site on board (moved by `prospection_step` alone, null on a profile from
+  # before the steps: read as `none`), when the talks and the partnership first began, the days between the two, and
+  # the next meeting planned for it.
+  - { name: prospection_status, type: text, default: none, nullable: true, label: field.site_profile.prospection_status, rules: { options: [none, contacted, meeting_planned, partner, declined] } }
+  - { name: prospection_started_at, type: timestamp, nullable: true, label: field.site_profile.prospection_started_at }
+  - { name: partner_at, type: timestamp, nullable: true, label: field.site_profile.partner_at }
+  - { name: opening_delay_days, type: int, nullable: true, label: field.site_profile.opening_delay_days }
   - { name: next_prospect_meeting, type: date, nullable: true, label: field.site_profile.next_prospect_meeting }
   # The year's targets for the site: volunteers, pupils, and volunteers on civic service.
   - { name: target_volunteers, type: int, nullable: true, label: field.site_profile.target_volunteers, rules: { min: 0, max: 1000 } }
@@ -107,6 +112,23 @@ commands:
   suspend: { label: command.site_profile.suspend, from: [active], to: suspended, by: [user] }
   reactivate: { label: command.site_profile.reactivate, from: [suspended], to: active, by: [user] }
   close: { label: command.site_profile.close, from: [active, suspended], to: closed, by: [user] }
+  # The next prospection step, as the agency's moves allow (`site.prospection_moves`, see the rules). The dates keep the
+  # first time: a site refused, then won, opened after all the days since the talks began.
+  # Whole days: the time between the two, counted from the first day of 2001 (every fourth year is long until 2100).
+  prospection_step:
+    label: command.site_profile.prospection_step
+    from: [active]
+    to: active
+    by: [user]
+    inputs:
+      - { name: step, type: text, required: true, options: [none, contacted, meeting_planned, partner, declined], label: input.site_profile.prospection_step.step }
+    guards:
+      - { require: "inputs.step != record.prospection_status", refused: site_profile.prospection_move }
+    set:
+      prospection_status: inputs.step
+      prospection_started_at: "record.prospection_started_at == null && (record.prospection_status == null || record.prospection_status == 'none') && inputs.step in ['contacted', 'meeting_planned'] ? now : record.prospection_started_at"
+      partner_at: "record.partner_at == null && inputs.step == 'partner' ? now : record.partner_at"
+      opening_delay_days: "record.partner_at == null && inputs.step == 'partner' && record.prospection_started_at != null ? ((timestamp('2001-01-01T00:00:00Z') + (now - record.prospection_started_at)).getFullYear() - 2001) * 365 + ((timestamp('2001-01-01T00:00:00Z') + (now - record.prospection_started_at)).getFullYear() - 2001) / 4 + (timestamp('2001-01-01T00:00:00Z') + (now - record.prospection_started_at)).getDayOfYear() : record.opening_delay_days"
 indexes:
   # One profile per unit.
   - { name: site_profiles_unit, columns: [tenant_id, org_unit_id], unique: true }
@@ -116,6 +138,8 @@ rules:
   # An https address with no user part: `https://site.example.test@elsewhere.example.test/` would open another host.
   - { require: "record.website == null || (record.website.startsWith('https://') && !record.website.contains('@'))", refused: site_profile.website, on_set: [website] }
   - { require: "record.agreement_signed_on == null || record.agreement_ends_on == null || record.agreement_signed_on <= record.agreement_ends_on", refused: site_profile.agreement_dates, on_set: [agreement_signed_on, agreement_ends_on] }
+  # From the step it is at to the one asked. A create, which takes the default, is no move.
+  - { require: "before.prospection_status == record.prospection_status || (before.prospection_status == null ? 'none' : before.prospection_status) + ':' + record.prospection_status in settings.moves", refused: site_profile.prospection_move, on_set: [prospection_status], settings: { moves: site.prospection_moves } }
 # The department a French postal code is in: its first two digits; Corsica in two halves; three digits overseas.
 coded:
   - field: department
@@ -141,10 +165,10 @@ coded:
           "986": "986", "987": "987", "988": "988",
         }
 create:
-  fields: [org_unit_id, category, code, registry_code, address_line1, address_line2, postal_code, city, department, region, country, phone, email, website, head_name, head_title, head_email, head_phone, opening_hours, access_notes, public_transport, accessible, parking, capacity, rooms_count, pupils_count, zone, priority_area, equipment, agreement_signed_on, agreement_ends_on, notes, school_type, prospection_status, next_prospect_meeting, target_volunteers, target_pupils, target_service_volunteers, backdating_days, renewal_next_year, homework_scheme, boarding, involvement_level, relationship_quality, relationship_id, priority_network_id, sector_id, calendar_type, social_index, priority_neighbourhood]
+  fields: [org_unit_id, category, code, registry_code, address_line1, address_line2, postal_code, city, department, region, country, phone, email, website, head_name, head_title, head_email, head_phone, opening_hours, access_notes, public_transport, accessible, parking, capacity, rooms_count, pupils_count, zone, priority_area, equipment, agreement_signed_on, agreement_ends_on, notes, school_type, next_prospect_meeting, target_volunteers, target_pupils, target_service_volunteers, backdating_days, renewal_next_year, homework_scheme, boarding, involvement_level, relationship_quality, relationship_id, priority_network_id, sector_id, calendar_type, social_index, priority_neighbourhood]
 # The unit is fixed once created: a profile belongs to its unit for good.
 update:
-  fields: [category, code, registry_code, address_line1, address_line2, postal_code, city, department, region, country, phone, email, website, head_name, head_title, head_email, head_phone, opening_hours, access_notes, public_transport, accessible, parking, capacity, rooms_count, pupils_count, zone, priority_area, equipment, agreement_signed_on, agreement_ends_on, notes, school_type, prospection_status, next_prospect_meeting, target_volunteers, target_pupils, target_service_volunteers, backdating_days, renewal_next_year, homework_scheme, boarding, involvement_level, relationship_quality, relationship_id, priority_network_id, sector_id, calendar_type, social_index, priority_neighbourhood]
+  fields: [category, code, registry_code, address_line1, address_line2, postal_code, city, department, region, country, phone, email, website, head_name, head_title, head_email, head_phone, opening_hours, access_notes, public_transport, accessible, parking, capacity, rooms_count, pupils_count, zone, priority_area, equipment, agreement_signed_on, agreement_ends_on, notes, school_type, next_prospect_meeting, target_volunteers, target_pupils, target_service_volunteers, backdating_days, renewal_next_year, homework_scheme, boarding, involvement_level, relationship_quality, relationship_id, priority_network_id, sector_id, calendar_type, social_index, priority_neighbourhood]
 # The unit's name, copied on each write of `org_unit_id` and rewritten when the unit is renamed (H8).
 read_model:
   labels:
@@ -157,8 +181,8 @@ read_model:
     - { name: sector_code, of: sector_id, field: code, type: text, label: field.site_profile.sector_code }
 list:
   search: [code, city, postal_code, head_name]
-  filter: [org_unit_id, status, category, city, postal_code, department, region, zone, priority_area, accessible, capacity, agreement_ends_on, school_type, prospection_status, renewal_next_year, involvement_level, relationship_quality, relationship_id, priority_network_id, sector_id, calendar_type, social_index, priority_neighbourhood]
-  sort: [org_unit_label, code, city, postal_code, department, capacity, pupils_count, agreement_ends_on, social_index]
+  filter: [org_unit_id, status, category, city, postal_code, department, region, zone, priority_area, accessible, capacity, agreement_ends_on, school_type, prospection_status, partner_at, opening_delay_days, renewal_next_year, involvement_level, relationship_quality, relationship_id, priority_network_id, sector_id, calendar_type, social_index, priority_neighbourhood]
+  sort: [org_unit_label, code, city, postal_code, department, capacity, pupils_count, agreement_ends_on, social_index, partner_at, opening_delay_days]
   default_sort: org_unit_label
 access:
   entity_type: SiteProfile

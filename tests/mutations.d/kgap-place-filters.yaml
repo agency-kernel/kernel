@@ -1,0 +1,58 @@
+# Mutation checks of the people lists' place filters (k-people-list-fields, G-PCW-17; rules:
+# docs/lessons.d/kgap-person-place-filters.md).
+format: mutations/1
+mutations:
+  # The start of a postcode matched anywhere in it: a department finds postcodes that only hold its digits.
+  - id: kgap-place-filters-prefix
+    rule: kgap-person-place-filters-1
+    file: crates/kernel/src/query.rs
+    search: "    format!(\"{}%\", like_escaped(text))"
+    replace: "    format!(\"%{}%\", like_escaped(text))"
+    run: cargo test -p server --all-features --test people people_filter_on_city_and_postcode_start
+    fails_with: "PLACE FILTER: a department's postcodes are not found"
+    needs: [db]
+  # A prefix's pattern characters read as a pattern: `%` matches every postcode.
+  - id: kgap-place-filters-literal
+    rule: kgap-person-place-filters-1
+    file: crates/kernel/src/query.rs
+    search: "        .replace('%', \"\\\\%\")\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --test people people_filter_on_city_and_postcode_start
+    fails_with: "PLACE FILTER: \"%\" is read as a pattern"
+    needs: [db]
+  # A term on a self-viewed field matched under `view_internal` alone: the person no longer finds their own row by
+  # their own city, which their read shows them (owner decision V).
+  - id: kgap-place-filters-self
+    rule: kgap-person-place-filters-2
+    file: crates/kernel/src/filter.rs
+    search: "            mask = crate::access::either(mask, view.clone());"
+    replace: "            mask = crate::access::both(mask, view.clone());"
+    run: cargo test -p server --all-features --test people a_self_viewed_place_filters_only_where_the_reader_sees_it
+    fails_with: "SELF PLACE FILTER: THE PERSON DOES NOT FIND THEIR OWN ROW BY THEIR OWN CITY"
+    needs: [db]
+  # A self-viewed term matches on every row: a reader who reads the place masked finds people by it.
+  - id: kgap-place-filters-narrow
+    rule: kgap-person-place-filters-2
+    file: crates/kernel/src/filter.rs
+    search: "            mask = crate::access::either(mask, view.clone());"
+    replace: "            mask = Residual::Always;"
+    run: cargo test -p server --all-features --test people a_masked_place_never_answers_a_filter
+    fails_with: "SELF PLACE FILTER: A READER FINDS A PLACE THEY READ MASKED"
+    needs: [db]
+  # Every internal field widens to one's own row, not only the self-viewed ones.
+  - id: kgap-place-filters-fields
+    rule: kgap-person-place-filters-2
+    file: crates/kernel/src/filter.rs
+    search: "            && fields.contains(&l.operand.sql())"
+    replace: "            && !fields.is_empty()"
+    run: cargo test -p server --all-features --test people a_masked_place_never_answers_a_filter
+    fails_with: "SELF PLACE FILTER: AN INTERNAL FIELD OUTSIDE THE SELF VIEW FINDS ONE'S OWN ROW"
+    needs: [db]
+  # A contact view's internal field filtered on by a list loads (only a person view's may be, owner decision V).
+  - id: kgap-contact-view-filtered
+    rule: kgap-person-place-filters-1
+    file: crates/manifest/src/validate.rs
+    search: "        let listed = (!filtered && b.list.filter.contains(x))"
+    replace: "        let listed = (false && b.list.filter.contains(x))"
+    run: cargo test -p manifest --all-features --lib a_contact_view_names_unlisted_internal_fields
+    fails_with: "no refusal: contact_view: phone is not an internal field, or a list filters"

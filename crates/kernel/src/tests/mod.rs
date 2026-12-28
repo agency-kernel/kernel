@@ -13,6 +13,7 @@ mod command_checks;
 mod commands;
 mod config_groups;
 mod connection_gate;
+mod copies;
 mod diagnostics;
 mod files;
 mod filter_cost;

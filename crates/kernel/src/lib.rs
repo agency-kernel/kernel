@@ -29,6 +29,7 @@ mod conflicts;
 pub mod connections;
 mod contact_codes;
 mod contacts;
+mod copies;
 mod creators;
 pub mod crm;
 mod db;
@@ -84,6 +85,7 @@ mod tenant_fields;
 pub mod tenant_fields_meta;
 #[cfg(any(test, feature = "testkit"))]
 pub mod testkit;
+mod theme;
 pub mod training;
 mod tree;
 mod turns;

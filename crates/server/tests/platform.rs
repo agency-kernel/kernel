@@ -280,6 +280,12 @@ async fn a_worker_round_purges_the_reports_past_their_retention() {
         w.tenant.0
     ))
     .await;
+    w.db.exec(&format!(
+        "INSERT INTO command_replays (tenant_id, id, actor_id, replay_key, fingerprint, created_at) \
+         SELECT '{}', gen_random_uuid(), gen_random_uuid(), 'k', 'f', now() - interval '400 days'",
+        w.tenant.0
+    ))
+    .await;
     let jobs = server::worker::Jobs::new(&s).expect("jobs");
     let failed = server::worker::Rounds::round(&jobs).await;
     assert!(failed.is_empty(), "{failed:?}");
@@ -292,6 +298,11 @@ async fn a_worker_round_purges_the_reports_past_their_retention() {
         w.db.scalar(&count("")).await,
         1,
         "the report within the retention stays"
+    );
+    assert_eq!(
+        w.db.count(w.tenant, "command_replays").await,
+        0,
+        "THE WORKER'S ROUND LETS THE COPIES GO"
     );
     w.db.drop_db().await;
 }

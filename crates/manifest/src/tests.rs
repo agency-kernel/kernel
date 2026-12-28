@@ -2132,6 +2132,11 @@ fn audiences_by_slot_role_sets_and_repeated_keys() {
             "Role::\"coordinator\"",
         ),
         (
+            "packs/tutoring/access/policies.d/event_guest.cedar",
+            "Role::\"manager\"",
+            "Role::\"coordinator\"",
+        ),
+        (
             "packs/tutoring/access/policies.d/legacy_ref.cedar",
             "Role::\"manager\"",
             "Role::\"coordinator\"",
@@ -2768,12 +2773,22 @@ fn a_list_of_references_is_checked_at_load() {
 
 const AUTO: &str = "packs/tutoring/automations.yaml";
 
+/// An event's guests are read as one page when it moves: more of them than a page holds would keep it where it is.
+#[test]
+fn the_guests_of_an_event_fit_one_read() {
+    let m = tutoring();
+    let key = |k: &str| m.key(k).expect("declared");
+    let page = key("kernel.list_limit_max").default.as_i64().unwrap();
+    let most = key("event_guest.per_event_max").max.unwrap();
+    assert!(most < page, "AN EVENT WITH {most} GUESTS CANNOT MOVE");
+}
+
 /// Automations name only what the pack declares: entities, fields, states, commands a flow may run, principals,
 /// templates; conditions parse; offsets are exactly one kind.
 #[test]
 fn automations_resolve_in_the_pack() {
     let m = tutoring();
-    assert_eq!(m.live_automations().len(), 42);
+    assert_eq!(m.live_automations().len(), 43);
     assert_eq!(m.principal("planning").unwrap().role(), "system_planning");
     refused(
         AUTO,
@@ -2906,7 +2921,7 @@ fn fanout_filters_are_checked_at_load() {
 fn an_automation_that_always_runs_is_live_and_sends_nothing() {
     let m = tutoring();
     let always: Vec<&str> = m.always_running().collect();
-    assert_eq!(always, ["background_check_file_expires"]);
+    assert_eq!(always, ["guest_retention", "background_check_file_expires"]);
     const WHY: &str = "always_runs is for a live version that runs commands only";
     let on = "    always_runs: true\n";
     refused(AUTO, on, &format!("{on}    mode: shadow\n"), WHY);
@@ -3066,6 +3081,13 @@ fn a_safety_key_is_an_int_and_a_unit_key_takes_no_groups_of_sites() {
         "    scopes: [platform, pack, tenant, org_unit]\n",
         "    scopes: [platform, pack, tenant, org_unit]\n    targets: [org_unit]\n",
         "a key of the unit scope does not also take groups of sites",
+    );
+    // A ceiling and `higher` leave only the platform's value (3c pre-review).
+    refused(
+        REG,
+        "    label: config.series.retro_edit_days\n",
+        "    label: config.series.retro_edit_days\n    safety: higher\n",
+        "series.retro_edit_days: a ceiling key cannot be safety: higher",
     );
 }
 
@@ -7489,7 +7511,7 @@ fn a_count_through_a_list_names_a_uuid_list() {
 }
 
 /// `access.self_view` (G6): the person attribute is a `User` reference, and every field is internal and read by no
-/// list filter, sort or search.
+/// list sort or search (a filter may read it, owner decision V).
 #[test]
 fn a_self_view_names_a_person_and_unlisted_internal_fields() {
     const IND: &str = "packs/tutoring/blueprints/individual.yaml";
@@ -7518,15 +7540,35 @@ fn a_self_view_names_a_person_and_unlisted_internal_fields() {
         "a self view of a field that is not internal loads",
         "self_view: info_meeting_on is not an internal field",
     );
-    // A listed field: the pack's `department` filter, made internal and self-viewed.
-    let e = tutoring_with_all(&[
+    // A filtered field may be self-viewed (owner decision V, ADR 004): the pack's `department` filter, made internal
+    // and self-viewed, loads; its terms match only where the reader reads it unmasked.
+    tutoring_with_all(&[
         (IND, "internal: [email,", "internal: [department, email,"),
-        (IND, SV, "self_view: { by: actor, fields: [department] }"),
+        (
+            IND,
+            "self_view: { by: actor, fields: [email,",
+            "self_view: { by: actor, fields: [department, email,",
+        ),
     ])
-    .expect_err("a self-viewed list filter loads");
+    .expect("a self-viewed list filter is refused");
+    // A sorted field may not: the pack's `engagement_ends_on` sort, made internal and self-viewed.
+    let e = tutoring_with_all(&[
+        (
+            IND,
+            "internal: [email,",
+            "internal: [engagement_ends_on, email,",
+        ),
+        (
+            IND,
+            "self_view: { by: actor, fields: [email,",
+            "self_view: { by: actor, fields: [engagement_ends_on, email,",
+        ),
+    ])
+    .expect_err("a self-viewed list sort loads");
     assert!(
-        e.to_string()
-            .contains("self_view: department is not an internal field, or a list filters"),
+        e.to_string().contains(
+            "self_view: engagement_ends_on is not an internal field, or a list sorts or searches it"
+        ),
         "{e}"
     );
 }
@@ -7566,6 +7608,13 @@ fn a_contact_view_names_unlisted_internal_fields() {
         "contact_view: [email, phone]",
         "contact_view: [email, last_name]",
         "contact_view: last_name is not an internal field",
+    );
+    // A person view's internal field may be filtered on (owner decision V); a contact view's may not.
+    refused(
+        "packs/tutoring/blueprints/individual.yaml",
+        "  filter: [kind, site_id,",
+        "  filter: [phone, kind, site_id,",
+        "contact_view: phone is not an internal field, or a list filters, sorts or searches it",
     );
     // Every role the pack lets read people beyond its site has their contacts, until the agency says otherwise.
     let pack = include_str!("../../../packs/tutoring/config.yaml");
@@ -8221,6 +8270,71 @@ fn readers_are_checked() {
             .to_string();
         assert!(e.contains(needle), "READERS: {e} lacks {needle}");
     }
+}
+
+/// The fields a history keeps (`history`): real ones, each once, that hold a value, and a list of roles.
+#[test]
+fn a_history_names_real_fields_and_a_list_of_roles() {
+    const PERSON: &str = "packs/tutoring/blueprints/individual.yaml";
+    const HEAD: &str = "  roles_key: people.history_roles\n  fields: [site_id, ";
+    for (to, needle) in [
+        (
+            "  roles_key: people.history_roles\n  fields: [nickname, site_id, ",
+            "unknown field nickname",
+        ),
+        (
+            "  roles_key: people.history_roles\n  fields: [site_id, site_id, ",
+            "site_id twice",
+        ),
+        (
+            "  roles_key: people.history_roles\n  fields: [id, site_id, ",
+            "id has no value to keep",
+        ),
+        (
+            "  roles_key: people.history_roles\n  fields: [training_certificate, site_id, ",
+            "training_certificate has no value to keep",
+        ),
+        (
+            "  roles_key: people.history_roles\n  fields: [actor_id, site_id, ",
+            "actor_id is an id that names no table",
+        ),
+        (
+            "  roles_key: training.remind_days\n  fields: [site_id, ",
+            "not a text_list key",
+        ),
+        (
+            "  roles_key: people.history_rolez\n  fields: [site_id, ",
+            "not a text_list key",
+        ),
+    ] {
+        let e = tutoring_with(PERSON, HEAD, to)
+            .expect_err(&format!("HISTORY: no refusal: {needle}"))
+            .to_string();
+        assert!(e.contains(needle), "HISTORY: {e} lacks {needle}");
+    }
+    // Who reads the record decides who reads its history: a list of readers of its own would not be asked, and a
+    // blueprint nobody reads has no reader at all.
+    let m = tutoring();
+    let person = m.blueprint("individual").unwrap();
+    let history = person.history.clone().unwrap();
+    assert_eq!(history.check(m, person), Ok(()));
+    let need = m.blueprint("special_need").unwrap();
+    let readers = need.access.as_ref().unwrap().readers.clone();
+    assert!(readers.is_some());
+    let mut own = person.clone();
+    own.access.as_mut().unwrap().readers = readers;
+    assert_eq!(
+        history.check(m, &own),
+        Err("a blueprint with readers of its own keeps no history".into()),
+        "HISTORY: readers of its own"
+    );
+    let mut nobody = person.clone();
+    nobody.access = None;
+    assert_eq!(
+        history.check(m, &nobody),
+        Err("a blueprint nobody reads has no history to show".into()),
+        "HISTORY: read by nobody"
+    );
 }
 
 /// One contact, one person (`unique_contacts`): real fields, a setting that names them all and nothing else, a family
@@ -12110,6 +12224,20 @@ fn each_refusal_of_a_follow_stands_alone() {
                 )]
             },
         ),
+        ("a code's number", "zone is read from billing_city", &|b| {
+            b.coded = vec![y(
+                "{ field: zone, from: billing_city, setting: a.b, tables: {}, refused: a.b }",
+            )]
+        }),
+        (
+            "a code's condition",
+            "zone is read from billing_city",
+            &|b| {
+                b.coded = vec![y(
+                    "{ field: zone, from: city, when: { billing_city: [a] }, setting: a.b, tables: {}, refused: a.b }",
+                )]
+            },
+        ),
         ("unique where", "billing_city may have to be unique", &|b| {
             b.indexes.push(y(
                 "{ name: x, columns: [tenant_id], unique: true, where: { billing_city: a } }",
@@ -12413,7 +12541,7 @@ fn a_coded_field_names_its_tables_and_its_setting() {
     fn key<'a>(m: &'a mut crate::Manifest, c: &CodedDecl) -> &'a mut crate::model::KeyDecl {
         m.registry.iter_mut().find(|k| k.key == c.setting).unwrap()
     }
-    let cases: [(&str, &str, Bad); 16] = [
+    let cases: [(&str, &str, Bad); 17] = [
         ("options", "department is not a free text", |_, b, _| {
             field(b, "department").rules.options = vec!["75".into()]
         }),
@@ -12460,6 +12588,9 @@ fn a_coded_field_names_its_tables_and_its_setting() {
         }),
         ("a site's key", "is not a text key", |c, _, m| {
             key(m, c).scopes.push(Scope::OrgUnit)
+        }),
+        ("a key per target", "is not a text key", |c, _, m| {
+            key(m, c).targets.push("site".into())
         }),
         ("a number key", "is not a text key", |c, _, m| {
             key(m, c).ty = crate::model::KeyType::Int

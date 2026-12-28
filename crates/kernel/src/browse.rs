@@ -917,6 +917,10 @@ impl Kernel {
         } else {
             self.residual(s, ctx, t, "view_internal")?
         };
+        let self_view = match (&t.self_view, self.self_mask(s, ctx, t)?) {
+            (Some((_, fields)), Some(m)) => Some((fields.as_slice(), m)),
+            _ => None,
+        };
         let counts = if plan.reads_counts() {
             self.read_counts(s, ctx, t).await?
         } else {
@@ -936,6 +940,7 @@ impl Kernel {
             targets,
             calendar,
             internal_view,
+            self_view,
             related,
         })
     }
@@ -1096,6 +1101,8 @@ impl Kernel {
     /// Of `editable`, the rows still in the caller's reach after each command that gives them to somebody else: one that
     /// sets, from a required input, an optional reference the access policies read. Nobody moves a record out of their
     /// own reach (`apply`), so the flag of such a command is off where only that reference lets the caller in.
+    /// Asked as if the reference were empty, which fits a person; a command giving a record another optional school would
+    /// show its flag off to staff of both schools, though the write is allowed.
     async fn kept_when_given(
         &self,
         s: &crate::Session,

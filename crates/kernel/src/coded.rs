@@ -65,7 +65,9 @@ impl Kernel {
             row.extend(out.iter().map(|(k, v)| (k.clone(), v.clone())));
             let held = text(&row, &c.field);
             let code = match read(c, table, &row) {
-                Some(code) if sent && held.is_some_and(|h| !h.eq_ignore_ascii_case(code)) => {
+                Some(code)
+                    if sent && held.is_some_and(|h| !h.trim().eq_ignore_ascii_case(code)) =>
+                {
                     return Err(KernelError::Invalid(
                         Reason::new(&c.refused)
                             .with("field", c.field.as_str())

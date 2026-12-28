@@ -454,7 +454,10 @@ impl Kernel {
         mut fields: Record,
     ) -> Result<Record, KernelError> {
         let t = self.exposed(entity)?;
-        self.module_gate(&s.tx, ctx.tenant, t).await?;
+        // An `always_runs` flow does what the pack owes with the module off too.
+        if !s.owed {
+            self.module_gate(&s.tx, ctx.tenant, t).await?;
+        }
         let cmd = t.commands.get(name).ok_or_else(|| {
             KernelError::Invalid(
                 Reason::new("command.unknown")
@@ -643,7 +646,7 @@ impl Kernel {
         // A `ref_covers` reference the command writes, or the unit it moves, stays in its target's branch (after the
         // edit right and the write's reach check, as an update).
         self.check_ref_covers(s, ctx, t, &rec, &fields).await?;
-        self.trail(
+        self.trail_change(
             &s.tx,
             ctx,
             t,
@@ -652,6 +655,7 @@ impl Kernel {
             from.clone(),
             cmd.to.clone(),
             Some(&inputs),
+            Some((&cur, &rec)),
         )
         .await?;
         let ev = automations::WriteEvent {

@@ -674,6 +674,10 @@ async fn same_tenant_scope_probes() {
             "no meeting in this world, and one is offered to people it does not name: covered by booking.rs (another audience, another school, another agency)",
         ),
         (
+            "/v1/commands/event_guests/{id}/erase_guest",
+            "no event has a guest in this world: covered by event_guests.rs a_guest_is_read_by_the_sites_staff_only (another site's staff, the event's tutor, another agency)",
+        ),
+        (
             "/v1/commands/event_summaries/{id}/fill_in",
             "no field event has started in this world: covered by planning_server.rs a_field_event_opens_its_summary_when_it_starts_and_keeps_its_first_writer (another tutor, the family and another site's coordinator)",
         ),
@@ -912,6 +916,10 @@ async fn same_tenant_scope_probes() {
         (
             "/v1/commands/partners/{id}/reactivate",
             "partners are not in this world: covered by partners.rs partners_answer_non_staff_like_an_unknown_id (a tutor, a parent and a pupil get the unknown id's status and body on this route); reactivate is the manager's only (managers_keep_the_partners, on the records route)",
+        ),
+        (
+            "/v1/commands/site_profiles/{id}/prospection_step",
+            "site profiles are not in this world: covered by sites.rs site_profiles_suspend_reactivate_and_close (403 for a coordinator and a remote coordinator; a manager outside the unit's scope, a tutor, a parent and another agency get the unknown id's status and body on this route)",
         ),
         (
             "/v1/commands/site_profiles/{id}/suspend",

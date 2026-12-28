@@ -65,6 +65,9 @@ pub struct JoinLink {
     /// Whether the page asks this person, after hanging up, how the call went (row k-call-rating): `video.rating.ways`
     /// names one of their ways in, and they were not asked for this session yet.
     pub rating: bool,
+    /// Whether `video.assistant.ways` names one of this person's ways in (f-ai-assistant): the page offers the session
+    /// assistant (crate::assistant), if the agency also switched the feature on.
+    pub assistant: bool,
 }
 
 /// The call controls, each with the setting that lists who gets it.
@@ -275,6 +278,7 @@ impl<R: Records, S: Settings> Derivation<R, S> {
         };
         let hands = self.hands(ctx, occurrence).await?;
         let rating = self.to_ask(ctx, occurrence, &seat).await?;
+        let assistant = seat.granted(&self.settings.setting(ctx, crate::assistant::WAYS).await?);
         Ok(JoinAnswer::Link(JoinLink {
             join_url,
             closes_at: closes,
@@ -284,6 +288,7 @@ impl<R: Records, S: Settings> Derivation<R, S> {
             backgrounds,
             hands,
             rating,
+            assistant,
         }))
     }
 }

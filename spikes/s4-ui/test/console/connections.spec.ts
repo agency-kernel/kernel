@@ -74,6 +74,94 @@ test('a key is sent once, the field is emptied, and its value is nowhere on the 
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
+test('why: sent once as `reason` with the next change of a provider or a key, a removal included, then emptied', async ({ page }) => {
+  const asks = await serve(page);
+  await open(page, LIVE, at, 1280);
+  const why = page.getByLabel('Why you make the next change (optional)');
+  await expect(page.locator('[data-section="reason"]')).toContainText('everyone who reads the activity log sees these words');
+  await why.fill('  New contract with sms-b ');
+  await row(page, 'sms').getByRole('button', { name: 'Turn off' }).click();
+  await expect(why, 'THE REASON STAYS FOR A LATER CHANGE').toHaveValue('');
+  await row(page, 'sms').getByRole('button', { name: 'Turn off' }).click();
+  await expect.poll(() => asks.filter((a) => a.method === 'PUT').length).toBe(2);
+  await why.fill('Key rotated');
+  await key(page).getByLabel('Replace it with').fill('k-1');
+  await key(page).getByRole('button', { name: 'Save the key' }).click();
+  await expect(why).toHaveValue('');
+  await why.fill('Provider gone');
+  await key(page).getByRole('button', { name: 'Remove' }).click();
+  await expect(why).toHaveValue('');
+  // blank: sent as nothing, never as an empty reason
+  await why.fill('   ');
+  await key(page).getByRole('button', { name: 'Remove' }).click();
+  await expect.poll(() => asks.filter((a) => a.method !== 'GET').length).toBe(5);
+  expect(asks.filter((a) => a.method !== 'GET').map((a) => [a.method, a.path, a.body])).toEqual([
+    ['PUT', '/v1/settings/connections/sms', { provider: 'sms-a', settings: { sender: 'Agency' }, off: true, reason: 'New contract with sms-b' }],
+    ['PUT', '/v1/settings/connections/sms', { provider: 'sms-a', settings: { sender: 'Agency' }, off: true }],
+    ['PUT', '/v1/settings/secrets/sms.api_key', { value: 'k-1', reason: 'Key rotated' }],
+    ['DELETE', '/v1/settings/secrets/sms.api_key', { reason: 'Provider gone' }],
+    ['DELETE', '/v1/settings/secrets/sms.api_key', null],
+  ]);
+});
+
+test('why: a test or a cleared failure sends no reason and keeps it for the change after', async ({ page }) => {
+  const failing = { ...SMS, last_failure: 'provider.rejected' };
+  const asks: Ask[] = [];
+  await page.route(/\/v1\/settings\/(connections|secrets)/, async (r) => {
+    const q = r.request();
+    const a: Ask = { method: q.method(), path: new URL(q.url()).pathname, body: q.postDataJSON() };
+    asks.push(a);
+    if (a.method === 'GET') return r.fulfill({ json: a.path.endsWith('secrets') ? KEYS : { items: [kind('email'), failing] } });
+    if (a.path.endsWith('/test')) return r.fulfill({ json: { failure: null } });
+    return r.fulfill({ json: a.path.endsWith('/clear-failure') ? failing : { ...failing, ...(a.body as object) } });
+  });
+  await open(page, LIVE, at, 1280);
+  const why = page.getByLabel('Why you make the next change (optional)');
+  await why.fill('Contract ended');
+  await row(page, 'sms').getByRole('button', { name: 'Test it' }).click();
+  await expect(row(page, 'sms').locator('[data-tested]')).toBeVisible();
+  await row(page, 'sms').getByRole('button', { name: 'Clear the failure' }).click();
+  await expect.poll(() => asks.filter((a) => a.path.endsWith('/clear-failure')).length).toBe(1);
+  await expect(why, 'A TEST OR A CLEARED FAILURE EMPTIES THE REASON').toHaveValue('Contract ended');
+  await row(page, 'sms').getByRole('button', { name: 'Turn off' }).click();
+  await expect(why).toHaveValue('');
+  expect(asks.filter((a) => a.method === 'PUT').map((a) => (a.body as { reason?: string }).reason)).toEqual(['Contract ended']);
+});
+
+test('why: words typed while a change is on its way wait for the next change', async ({ page }) => {
+  const asks = await serve(page);
+  let release: () => void = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  await page.route(/\/v1\/settings\/connections\/sms$/, async (r) => {
+    asks.push({ method: 'PUT', path: '/v1/settings/connections/sms', body: r.request().postDataJSON() });
+    await held;
+    await r.fulfill({ json: { ...SMS, state: 'off' } });
+  });
+  await open(page, LIVE, at, 1280);
+  const why = page.getByLabel('Why you make the next change (optional)');
+  await why.fill('Contract ended');
+  await row(page, 'sms').getByRole('button', { name: 'Turn off' }).click();
+  await expect.poll(() => asks.filter((a) => a.method === 'PUT').length).toBe(1);
+  await why.fill('Second reason');
+  release();
+  await expect(key(page).getByRole('button', { name: 'Remove' })).toBeEnabled();
+  await expect(why, 'WORDS TYPED MEANWHILE ARE ERASED').toHaveValue('Second reason');
+  await key(page).getByRole('button', { name: 'Remove' }).click();
+  await expect(why).toHaveValue('');
+  expect(asks.filter((a) => a.method !== 'GET').map((a) => (a.body as { reason?: string } | null)?.reason)).toEqual(['Contract ended', 'Second reason']);
+});
+
+test('why: a refused change keeps it, to send again', async ({ page }) => {
+  const asks = await serve(page, () => ({ status: 409, json: { code: 'version.conflict' } }));
+  await open(page, LIVE, at, 1280);
+  const why = page.getByLabel('Why you make the next change (optional)');
+  await why.fill('New contract');
+  await row(page, 'sms').getByRole('button', { name: 'Turn off' }).click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(why).toHaveValue('New contract');
+  expect(asks.filter((a) => a.method === 'PUT').map((a) => (a.body as { reason?: string }).reason)).toEqual(['New contract']);
+});
+
 test('a refusal says why in words where it can, and changes nothing shown', async ({ page }) => {
   await serve(page, (a) => (a.path.includes('/secrets/') ? { status: 403, json: { code: 'access.denied', params: {}, status: 403 } } : { status: 422, json: { code: 'connection.missing_setting', params: { setting: 'sender' }, status: 422 } }));
   await open(page, LIVE, at, 1280);

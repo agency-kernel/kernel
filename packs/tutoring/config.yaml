@@ -49,6 +49,7 @@ values:
   access.read_scopes: ["coordinator:site_pairs"]
   # A French site's department is the one its postal code is in.
   site.department_table: fr_departments
+  site.prospection_moves: ["none:contacted", "none:meeting_planned", "none:partner", "none:declined", "contacted:meeting_planned", "contacted:partner", "contacted:declined", "meeting_planned:contacted", "meeting_planned:partner", "meeting_planned:declined", "declined:partner"]
   modules.enabled: [scheduling, roster, matching, reporting, onboarding]
   # An outside CRM gets names only, until the agency picks more (ADR 041).
   crm.fields: [first_name, last_name]

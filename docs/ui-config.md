@@ -187,6 +187,16 @@ assets:
   logo: asset://brand/logo.svg          # uploaded, scanned, served from our CDN; no external URLs
 ```
 
+**An agency's own colours at run time** (setting `brand.palette`, type `palette`): `{ "set": { "ref.color.primary.600":
+"#0f766e" }, "schemes": { "dark": { ... } } }`. Only the solid colours of the palette (`ref.color.*`), each as `#rrggbb` (capital
+letters are taken too); every other token follows them. The server refuses a value that leaves a text under the least contrast in any scheme or size
+class (`theme.contrast_low`), with the compiler's own rules (`crates/manifest/src/theme.rs`; both run
+`crates/manifest/tests/theme.cases.json`). It is drafted, published and restored like any setting. `GET /v1/config/theme`
+gives the pack's look, the colours an agency may change and its own. A new pack version whose look leaves a stored
+palette unreadable is reported by the pack upgrade's dry run (`upgrade.value_refused`); the stored colours stay as they
+are until the agency changes them. A release that changes the core tokens leaves them as they are too, and no dry run
+reports it: its author checks the stored palettes.
+
 ### 2.2 Size classes and responsive rules (owned by the core, not by agencies)
 
 ```yaml

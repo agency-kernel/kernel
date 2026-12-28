@@ -34,6 +34,7 @@ mod sources;
 mod sources_fill;
 pub mod targets;
 pub mod tenant_fields;
+pub mod theme;
 pub mod training;
 mod tree;
 pub mod ui;
@@ -332,6 +333,7 @@ impl Manifest {
             },
             targeted_config: overlay.targeted,
             ui: targeting.ui,
+            theme: targeting.theme,
             matching,
             metrics: metrics.metrics,
             onboarding,

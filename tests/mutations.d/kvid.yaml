@@ -977,6 +977,112 @@ mutations:
     replace: "            let _ = h;"
     run: cargo test -p server --lib edge::tests::a_guests_join_is_counted_per_link_per_address_and_per_tenant
     fails_with: "ANOTHER LINK FROM THE SAME ADDRESS IS NOT HELD"
+  # f-ai-assistant part 2 (rule kai-4): the call page offers the session assistant only to a person the join answer
+  # offers it, and each question goes with the conversation.
+  - id: kai-page-offered-by-the-ways
+    rule: kai-4
+    file: crates/mod-occurrences/src/join.rs
+    search: "        let assistant = seat.granted(&self.settings.setting(ctx, crate::assistant::WAYS).await?);"
+    replace: "        let assistant = true;"
+    run: cargo test -p server --all-features --test session_assistant
+    fails_with: "THE ASSISTANT OFFERED TO THE PUPIL"
+    needs: [db]
+  - id: kai-page-offered-once-switched-on
+    rule: kai-4
+    file: crates/server/src/api.rs
+    search: "            && crate::help_chat::listed(&s, &c, crate::session_assistant::FEATURE).await?;"
+    replace: "            || crate::help_chat::listed(&s, &c, crate::session_assistant::FEATURE).await?;"
+    run: cargo test -p server --all-features --test session_assistant
+    fails_with: "THE ASSISTANT OFFERED BEFORE THE AGENCY SWITCHED IT ON"
+    needs: [db]
+  - id: kai-page-never-to-a-watcher
+    rule: kai-4
+    file: spikes/s4-ui/web/src/blocks/video-call/logic.ts
+    search: "    assistant: !watching && assistant === true,"
+    replace: "    assistant: assistant === true,"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/video-call.test.ts
+    fails_with: "A WATCHER IS OFFERED THE ASSISTANT"
+  - id: kai-page-only-when-the-join-answer-offers-it
+    rule: kai-4
+    file: spikes/s4-ui/web/src/blocks/video-call/web.tsx
+    search: "assistant: room.live.assistant ? assistantApi(p, ctx) : undefined,"
+    replace: "assistant: assistantApi(p, ctx),"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile >/dev/null && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-assistant.spec -g "nobody the join answer does not offer it"'
+    fails_with: "THE ASSISTANT OFFERED TO A PERSON THE JOIN ANSWER DOES NOT NAME"
+  - id: kai-page-the-conversation-goes-with-the-question
+    rule: kai-4
+    file: spikes/s4-ui/web/src/blocks/video-call/assistant-view.tsx
+    search: "    const a: CallAnswer = await api(now).catch("
+    replace: "    const a: CallAnswer = await api(now.slice(-1)).catch("
+    dir: spikes/s4-ui
+    run: 'npm run -s compile >/dev/null && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-assistant.spec -g "asks a suggested question"'
+    fails_with: "THE CONVERSATION DOES NOT GO WITH THE QUESTION"
+  - id: kai-page-a-refused-question-is-kept
+    rule: kai-4
+    file: spikes/s4-ui/web/src/blocks/video-call/assistant-view.tsx
+    search: "      setSaid(said);\n      setText(q);"
+    replace: "      setSaid(said);"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile >/dev/null && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-assistant.spec -g "a refusal says so"'
+    fails_with: "THE REFUSED QUESTION IS LOST"
+  - id: kai-page-a-refused-question-leaves-the-conversation
+    rule: kai-4
+    file: spikes/s4-ui/web/src/blocks/video-call/assistant-view.tsx
+    search: "      setSaid(said);"
+    replace: "      void said;"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile >/dev/null && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-assistant.spec -g "a refusal says so"'
+    fails_with: "A REFUSED QUESTION STAYS IN THE CONVERSATION"
+  - id: kai-page-shown-once-joined
+    rule: kai-4
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "hidden={!(link === 'joined' || state.state === 'reconnecting')}"
+    replace: "hidden={false}"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile >/dev/null && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-assistant.spec -g "the panel is shown once joined"'
+    fails_with: "THE ASSISTANT SHOWN BEFORE THE CALL IS JOINED"
+  - id: kai-page-kept-through-a-lost-line
+    rule: kai-4
+    file: spikes/s4-ui/web/src/blocks/video-call/live.tsx
+    search: "{assistant && <CallAssistant api={assistant} s={s} hidden="
+    replace: "{assistant && (link === 'joined' || state.state === 'reconnecting') && <CallAssistant api={assistant} s={s} hidden="
+    dir: spikes/s4-ui
+    run: 'npm run -s compile >/dev/null && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-assistant.spec -g "the panel is shown once joined"'
+    fails_with: "THE CONVERSATION LOST WITH THE LINE"
+  - id: kai-page-not-in-the-small-window
+    rule: kai-4
+    file: spikes/s4-ui/web/src/blocks/video-call/styles.css
+    search: ".vc-dock[data-call-dock='mini'] .vc-assistant { display: none; }"
+    replace: ".vc-dock[data-call-dock='mini'] .vc-assistant { }"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile >/dev/null && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-assistant.spec -g "in the small window"'
+    fails_with: "THE ASSISTANT SHOWN IN THE SMALL WINDOW"
+  - id: kai-page-an-answer-keeps-its-lines
+    rule: kai-4
+    file: spikes/s4-ui/web/src/blocks/video-call/styles.css
+    search: ".vc-assistant-log li { white-space: pre-line; overflow-wrap: anywhere; min-width: 0; }"
+    replace: ".vc-assistant-log li { overflow-wrap: anywhere; min-width: 0; }"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile >/dev/null && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-assistant.spec -g "in the small window"'
+    fails_with: "AN ANSWER'S LINES ARE LOST"
+  - id: kai-page-a-long-word-wraps
+    rule: kai-4
+    file: spikes/s4-ui/web/src/blocks/video-call/styles.css
+    search: ".vc-assistant-log li { white-space: pre-line; overflow-wrap: anywhere; min-width: 0; }"
+    replace: ".vc-assistant-log li { white-space: pre-line; }"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile >/dev/null && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-assistant.spec -g "in the small window"'
+    fails_with: "A LONG WORD WIDENS THE PANEL"
+  - id: kai-page-a-blank-text-is-no-answer
+    rule: kai-4
+    file: spikes/s4-ui/web/src/blocks/video-call/assistant-view.tsx
+    search: "typeof b.text === 'string' && b.text.trim() ?"
+    replace: "typeof b.text === 'string' ?"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/video-call-assistant.test.ts
+    fails_with: "NOT AN ANSWER TAKEN FOR ONE"
   # k-call-guests part 3 (rule kcg-3): the organiser's guest links on the call page.
   - id: kcg-page-made-link-names-the-agency
     rule: kcg-3
@@ -1303,8 +1409,8 @@ mutations:
   - id: kai-help-offered
     rule: kai-2
     file: crates/server/src/help_chat.rs
-    search: "        .is_some_and(|a| a.iter().any(|f| f.as_str() == Some(FEATURE))))"
-    replace: "        .is_some_and(|a| a.iter().any(|f| f.as_str() == Some(\"other\"))))"
+    search: "    listed(s, c, FEATURE).await"
+    replace: "    listed(s, c, \"other\").await"
     run: cargo test -p server --all-features --test help_chat
     fails_with: "THE HELP DOES NOT OFFER A CHAT THAT IS ON"
     needs: [db]

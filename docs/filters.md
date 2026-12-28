@@ -31,7 +31,7 @@ keys are refused. A term's field must be in the blueprint's `list.filter` (or, f
 |---|---|
 | closed list (`rules.options`) or the lifecycle field (values must be declared options or states) | `eq`, `in`, `not_in` |
 | reference (`ref:`), uuid | `eq`, `in`, `not_in` |
-| other text | `eq`, `in`, `not_in`; `contains` when the field is in `list.search` (a text lookup may be: it matches the name the reader sees) |
+| other text | `eq`, `in`, `not_in`, `starts_with` (the value begins with `value`, case ignored: a postcode's department); `contains` when the field is in `list.search` (a text lookup may be: it matches the name the reader sees) |
 | int | `eq`, `range` |
 | decimal | `eq`, `range` (values as decimal text or an integer, compared as numbers) |
 | date, timestamp | `range`, `relative` |
@@ -74,6 +74,11 @@ does not exist: same status, same rows, same total.
 **Lookups never reveal hidden records either.** A term on a lookup renders the list's own lookup, read under the
 caller's view of the looked-up entity: a row whose target the caller cannot see reads null there, so it matches no
 value (and does match `is_empty`, as the caller reads it), in the rows and the total alike.
+
+**Masked fields never answer.** A term on an internal field matches only rows whose internal fields the caller may
+see (`view_internal`). A `self_view` field also matches on the row of the caller's own person, where their read shows
+it (owner decision V, ADR 004). So a term matches only
+values the caller reads unmasked. A list never sorts or searches on a `self_view` or `guardian_view` field (refused at load).
 
 The kernel compiles the filter to SQL inside the caller's view residual: column names come from the catalog, every
 value is a bound parameter, and the output goes through the SQL lint (S1).

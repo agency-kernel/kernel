@@ -184,6 +184,14 @@ test('list-remember: a kept sort is cleared by a saved view without a sort', asy
 // G-PCW-25: a remembered list keeps the filters its panel or filter bar set (page state) with its own controls, and
 // gives them back to both: the panel shows what narrows the list, the next read asks for it, the kept page stays.
 const LEVEL = { field: 'level', op: 'in', values: ['middle'] };
+/** Leaves the page and comes back by a link that holds no place of the list, with the page's own state gone: only the
+ *  tab's memory of the list is left (a reload would find its place in the address, ds-paging-web). */
+async function comeBack(page: Page) {
+  await page.evaluate(() => (location.hash = '#/page.sessions'));
+  await expect(page.locator('[data-node="list"] input[type="search"]')).toHaveCount(0);
+  await page.reload();
+  await page.evaluate(() => (location.hash = '#/page.learners'));
+}
 const filterOf = (l: URLSearchParams | undefined) => JSON.parse(l?.get('filter') || 'null');
 for (const width of [375, 768, 1440] as const)
   test(`list-remember: G-PCW-25 THE PANEL'S FILTER IS KEPT WITH THE LIST at ${width} px`, async ({ page }) => {
@@ -197,14 +205,13 @@ for (const width of [375, 768, 1440] as const)
     await expect.poll(() => filterOf(lists.at(-1))).toEqual(LEVEL);
     await page.locator('[data-node="list"]').getByRole('button', { name: /^Next/ }).first().click();
     await expect.poll(() => lists.at(-1)?.get('offset')).toBe('10');
-    // a reload drops the page's state; only the tab's memory of the list is left
     const before = lists.length;
-    await page.reload();
+    await comeBack(page);
     await expect.poll(() => filterOf(lists.slice(before).at(-1)), { message: 'G-PCW-25: THE LIST IS READ WITH THE KEPT FILTER' }).toEqual(LEVEL);
     await expect(panel.getByRole('button', { name: 'middle' }), 'G-PCW-25: THE PANEL SHOWS THE KEPT FILTER').toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('[data-node="filters"]'), 'the filter bar reads it too').toHaveAttribute('data-filter', JSON.stringify(LEVEL));
     expect(lists.slice(before).every((l) => filterOf(l)?.field === 'level'), 'G-PCW-25: NEVER READ WITHOUT THE KEPT FILTER').toBe(true);
-    expect(lists.slice(before).at(-1)?.get('offset'), 'the kept page stays').toBe('10');
+    expect(lists.slice(before).at(-1)?.get('offset'), 'G-PCW-25: THE KEPT PAGE STAYS WITH THE KEPT FILTER').toBe('10');
     await noOverflow(page);
   });
 
@@ -223,6 +230,7 @@ test('list-remember: G-PCW-25 a cleared filter stays cleared, and a list without
   expect(filterOf(lists.at(-1)), 'cleared: none kept').toBe(null);
 });
 
+// ds-paging-web: its address keeps it for a reload; the page opened anew, without that address, starts fresh.
 test('list-remember: G-PCW-25 a list without remember keeps no panel filter', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const { lists, go } = await setUp(page, 'manager', false, true);
@@ -231,8 +239,14 @@ test('list-remember: G-PCW-25 a list without remember keeps no panel filter', as
   await panel.getByRole('button', { name: 'middle' }).click();
   await expect.poll(() => filterOf(lists.at(-1))).toEqual(LEVEL);
   await page.reload();
+  await expect(panel.getByRole('button', { name: 'middle' }), 'A RELOAD OPENS THE SAME ADDRESS').toHaveAttribute('aria-pressed', 'true');
+  await page.evaluate(() => (location.hash = '#/page.sessions'));
+  await expect(panel).toHaveCount(0);
+  await page.reload(); // the page's own state goes; only an address or a memory could bring the filter back
+  await page.evaluate(() => (location.hash = '#/page.learners'));
+  const before = lists.length;
   await expect(panel.getByRole('button', { name: 'middle' })).toHaveAttribute('aria-pressed', 'false');
-  await expect.poll(() => lists.length).toBeGreaterThan(1);
+  await expect.poll(() => lists.length).toBeGreaterThan(before);
   expect(filterOf(lists.at(-1))).toBe(null);
 });
 
@@ -249,7 +263,7 @@ for (const targets of [['list', 'other'], ['other', 'list']])
     await expect.poll(() => filterOf(lists.filter(kept).at(-1))).toEqual(LEVEL);
     await expect.poll(() => filterOf(lists.filter((l) => !kept(l)).at(-1))).toEqual(LEVEL);
     const before = lists.length;
-    await page.reload();
+    await comeBack(page);
     await expect.poll(() => filterOf(lists.slice(before).filter(kept).at(-1))).toEqual(LEVEL);
     await expect(panel.getByRole('button', { name: 'middle' }), 'G-PCW-25: THE PANEL AGREES AFTER A RELOAD').toHaveAttribute('aria-pressed', 'true');
     await expect.poll(() => filterOf(lists.slice(before).filter((l) => !kept(l)).at(-1)), { message: 'G-PCW-25: EVERY LIST THE PANEL SETS GETS THE KEPT FILTER' }).toEqual(LEVEL);

@@ -211,8 +211,8 @@ mutations:
   - id: bok-cg-group-under-ceiling
     rule: ADR011
     file: crates/kernel/src/targets.rs
-    search: "            (None, Some(tv)) => Ok(d.capped(tv.clone(), &platform)),"
-    replace: "            (None, Some(tv)) => Ok(tv.clone()),"
+    search: "                    value: d.capped(first.value, &platform),"
+    replace: "                    value: first.value,"
     run: cargo test -p kernel --lib tests::config_groups::a_group_holds_by_every_role_and_its_programme_and_stays_under_the_ceiling
     fails_with: "A GROUP WENT ABOVE THE PLATFORM CEILING"
     needs: [db]
@@ -341,8 +341,8 @@ mutations:
   - id: bok-cg-safety-strictest
     rule: ADR011
     file: crates/kernel/src/targets.rs
-    search: ".reduce(|a, b| s.stricter(a, b));"
-    replace: ".reduce(|a, _| a);"
+    search: "            .reduce(|a, b| s.stricter(a, b));"
+    replace: "            .reduce(|a, _| {\n                let _ = s;\n                a\n            });"
     run: cargo test -p kernel --lib tests::config_groups::a_safety_key_reads_the_strictest_value_and_none_is_weaker_than_the_platform
     fails_with: "THE STRICTEST VALUE WAS NOT READ"
     needs: [db]
@@ -368,10 +368,10 @@ mutations:
   - id: bok-cg-platform-held-at-read
     rule: ADR011
     file: crates/kernel/src/targets.rs
-    search: ".chain([&base, &platform])"
-    replace: ".chain([&base])"
-    run: cargo test -p kernel --lib tests::config_groups::a_safety_key_reads_the_strictest_value_and_none_is_weaker_than_the_platform
-    fails_with: "A STORED VALUE WEAKER THAN THE PLATFORM WAS READ"
+    search: "            .chain([&base, &platform])"
+    replace: "            .chain([&base, &base])"
+    run: cargo test -p kernel --lib tests::config_groups::a_pack_value_weaker_than_the_platform_is_held_to_it
+    fails_with: "A PACK VALUE WEAKER THAN THE PLATFORM WAS READ"
     needs: [db]
   # Two safety groups that disagree are not refused at publish: the read takes the strictest.
   - id: bok-cg-safety-no-ambiguity
@@ -445,9 +445,9 @@ mutations:
   # A group whose unit left the tree is flagged.
   - id: bok-cg-explain-gone
     rule: ADR011
-    file: crates/kernel/src/config_explain.rs
-    search: "                    .filter(|g| report.gone.contains(*g))"
-    replace: "                    .filter(|_| false)"
+    file: crates/kernel/src/config_groups.rs
+    search: "            .filter(|(g, k)| k == key && self.gone.contains(g))"
+    replace: "            .filter(|(_, k)| k == key && false)"
     run: cargo test -p kernel --lib tests::config_groups::explain_shows_the_groups_the_ambiguous_pair_the_gone_units_and_the_strictest_level
     fails_with: "A GROUP OF A GONE UNIT WAS NOT FLAGGED"
     needs: [db]
@@ -470,6 +470,66 @@ mutations:
     replace: "        if true {\n            out.org_unit"
     run: cargo test -p kernel --lib tests::config_groups::a_read_for_a_record_takes_the_records_mode_and_site
     fails_with: "A RECORD READ OF A KEY WITHOUT ITS TARGETS WAS REFUSED"
+    needs: [db]
+
+  # A read names the group its value came from (ADR 011, "What a read shows").
+  - id: bok-cg-trace-group
+    rule: ADR011
+    file: crates/kernel/src/targets.rs
+    search: "            level: if group.is_some() { \"group\" } else { \"tenant\" },"
+    replace: "            level: \"tenant\","
+    run: cargo test -p server --all-features --test settings_groups a_record_reads_the_group_of_its_own_mode_and_site
+    fails_with: "A REMOTE RECORD UNDER A DID NOT READ ITS GROUP"
+    needs: [db]
+
+  # The level marked taken on a safety key is the strictest one's, not the most specific level's.
+  - id: bok-cg-trace-taken
+    rule: ADR011
+    file: crates/kernel/src/targets.rs
+    search: "                    .find(|a| a.value == value)"
+    replace: "                    .take(1).find(|_| true)"
+    run: cargo test -p server --all-features --test settings_groups a_safety_key_reads_the_strictest_whichever_level_sets_it
+    fails_with: "PRECEDENCE DECIDED A SAFETY KEY"
+    needs: [db]
+
+  # Every value that applied to a safety key is listed, the agency's beside the group's.
+  - id: bok-cg-trace-applied
+    rule: ADR011
+    file: crates/kernel/src/targets.rs
+    search: "                let mut applied: Vec<Applied> = tenant_value.into_iter().map(at).collect();"
+    replace: "                let mut applied: Vec<Applied> = tenant_value.into_iter().take(1).map(at).collect();"
+    run: cargo test -p server --all-features --test settings_groups a_safety_key_reads_the_strictest_whichever_level_sets_it
+    fails_with: "NOT EVERY VALUE THAT APPLIED WAS LISTED"
+    needs: [db]
+
+  # A read that fails closed for the record is shown refused, never answered.
+  - id: bok-cg-record-refused
+    rule: ADR011
+    file: crates/kernel/src/config_explain.rs
+    search: "                    json!({ \"refused\": { \"code\": r.code, \"params\": r.params } })"
+    replace: "                    json!({ \"value\": null, \"code\": r.code })"
+    run: cargo test -p server --all-features --test settings_groups a_record_reads_the_group_of_its_own_mode_and_site
+    fails_with: "A READ WHERE TWO GROUPS DISAGREE WAS ANSWERED"
+    needs: [db]
+
+  # The settings document flags a pair a unit move made ambiguous.
+  - id: bok-cg-settings-ambiguous
+    rule: ADR011
+    file: crates/kernel/src/settings.rs
+    search: "                ambiguous: report.ambiguous.get(&d.key).cloned().unwrap_or_default(),"
+    replace: "                ambiguous: vec![],"
+    run: cargo test -p server --all-features --test settings_groups a_record_reads_the_group_of_its_own_mode_and_site
+    fails_with: "THE SETTINGS READ DID NOT FLAG THE PAIR"
+    needs: [db]
+
+  # The read for one record never answers a secret key.
+  - id: bok-cg-record-secret
+    rule: ADR011
+    file: crates/kernel/src/config_explain.rs
+    search: "        for x in d.items.iter_mut().filter(|x| !x.secret) {"
+    replace: "        for x in d.items.iter_mut() {"
+    run: cargo test -p server --all-features --test settings_explain explain_never_answers_a_secret_value
+    fails_with: "SECRET VALUE READ FOR A RECORD by explain"
     needs: [db]
 
   # A record's mode is read from its own access attribute too: a pair and a session (rev7 #223, #228).
@@ -591,6 +651,54 @@ mutations:
     fails_with: "THE EXPLAIN ANSWER SHOWS A SAFETY KEY'S STORED VALUE, NOT ITS READ"
     needs: [db]
 
+  # A ceiling key cannot be safety: higher (the two leave only the platform's value; 3c pre-review).
+  - id: bok-cg-ceiling-higher
+    rule: ADR011
+    file: crates/manifest/src/validate.rs
+    search: "        if k.ceiling && k.safety == Some(Safety::Higher) {"
+    replace: "        if false && k.safety == Some(Safety::Higher) {"
+    run: cargo test -p manifest --lib tests::a_safety_key_is_an_int_and_a_unit_key_takes_no_groups_of_sites
+    fails_with: "a ceiling key cannot be safety: higher"
+
+  # A safety trace lists the platform level only where the platform sets the key (3c pre-review).
+  - id: bok-cg-trace-platform-once
+    rule: ADR011
+    file: crates/kernel/src/targets.rs
+    search: "                    (\"platform\", platform_value),"
+    replace: "                    (\"platform\", platform_value.or_else(|| Some(platform.clone()))),"
+    run: cargo test -p kernel --lib tests::config_groups::a_safety_trace_lists_each_level_once_the_default_included
+    fails_with: "A SAFETY TRACE LISTS A LEVEL TWICE"
+    needs: [db]
+
+  # ... and always the default.
+  - id: bok-cg-trace-default
+    rule: ADR011
+    file: crates/kernel/src/targets.rs
+    search: "                    (\"default\", default),"
+    replace: "                    (\"default\", None),"
+    run: cargo test -p kernel --lib tests::config_groups::a_safety_trace_lists_each_level_once_the_default_included
+    fails_with: "A SAFETY TRACE MISSES THE DEFAULT"
+    needs: [db]
+
+  # The settings read flags the groups whose unit is gone (3c pre-review).
+  - id: bok-cg-settings-gone
+    rule: ADR011
+    file: crates/kernel/src/settings.rs
+    search: "                units_gone: report.units_gone_of(&d.key),"
+    replace: "                units_gone: vec![],"
+    run: cargo test -p kernel --lib tests::config_groups::explain_shows_the_groups_the_ambiguous_pair_the_gone_units_and_the_strictest_level
+    fails_with: "THE SETTINGS READ DID NOT FLAG A GROUP OF A GONE UNIT"
+    needs: [db]
+
+  # An id without its entity is refused on the entity (3c pre-review).
+  - id: bok-cg-record-missing-entity
+    rule: ADR011
+    file: crates/server/src/settings_explain.rs
+    search: "if entity.is_some() { \"id\" } else { \"entity\" }"
+    replace: "if entity.is_some() { \"id\" } else { \"id\" }"
+    run: cargo test -p server --all-features --test settings_groups another_agency_reads_neither_the_record_nor_the_groups
+    fails_with: "AN ID WITHOUT ITS ENTITY WAS NOT REFUSED ON ITS ENTITY"
+
   # A read without a record counts the agency's own value of a safety key (rev1 #238).
   - id: bok-cg-safety-agency
     rule: ADR011
@@ -631,3 +739,22 @@ mutations:
     fails_with: "A RECORD OUTSIDE THE CALLER'S REACH WAS READ"
     needs: [db]
 
+  # The default counts only when the platform sets no value, as on the read without a record (rev1 #262).
+  - id: bok-cg-trace-default-under-platform
+    rule: ADR011
+    file: crates/kernel/src/targets.rs
+    search: "                let default = platform_value.is_none().then(|| d.default.clone());"
+    replace: "                let default = Some(d.default.clone());"
+    run: cargo test -p kernel --lib tests::config_groups::a_record_read_and_a_timer_read_agree_on_a_platform_weaker_than_the_default
+    fails_with: "A RECORD READ AND A TIMER READ DISAGREE"
+    needs: [db]
+
+  # The read for a record checks settings view like the plain read (rev1 #262).
+  - id: bok-cg-record-view-check
+    rule: ADR011
+    file: crates/kernel/src/config_explain.rs
+    search: "        let s = self.open(ctx, false).await?;\n        let r = async {\n            if !self.settings_allowed(&s, ctx, \"view\")? {\n                return Err(KernelError::Forbidden);\n            }\n            let mut d = self.explain_doc(&s, ctx).await?;\n            let rec"
+    replace: "        let s = self.open(ctx, false).await?;\n        let r = async {\n            let mut d = self.explain_doc(&s, ctx).await?;\n            let rec"
+    run: cargo test -p server --all-features --test settings_groups a_role_without_settings_view_is_refused_on_a_record_it_reads
+    fails_with: "A ROLE WITHOUT SETTINGS VIEW READ THE SETTINGS FOR A RECORD"
+    needs: [db]

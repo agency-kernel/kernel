@@ -16,9 +16,9 @@ name: s4-checks
 on:
   push:
     branches: [main]
-    paths: ["spikes/s4-ui/**", "packs/**", "crates/fitness/generated/**", ".github/workflows/**", ".github/actions/**"]
+    paths: ["spikes/s4-ui/**", "packs/**", "crates/fitness/generated/**", "crates/manifest/tests/theme.cases.json", ".github/workflows/**", ".github/actions/**"]
   pull_request:
-    paths: ["spikes/s4-ui/**", "packs/**", "crates/fitness/generated/**", ".github/workflows/**", ".github/actions/**"]
+    paths: ["spikes/s4-ui/**", "packs/**", "crates/fitness/generated/**", "crates/manifest/tests/theme.cases.json", ".github/workflows/**", ".github/actions/**"]
   workflow_call: # the merge queue tests its merge commit with this workflow (tools/merge-queue/README.md)
     inputs:
       base: { type: string, default: "" }

@@ -1465,7 +1465,8 @@ async fn a_filter_offers_the_values_of_the_rows_the_reader_sees() {
             "{who} is offered an internal value"
         );
     }
-    for f in ["city", "nothing", "created_at", "actor_id", ""] {
+    // first_name: a text the list searches and does not filter.
+    for f in ["first_name", "nothing", "created_at", "actor_id", ""] {
         let r = ask("manager", &format!("field={f}")).await.0;
         assert_eq!(r, one_code("list.not_filterable"), "{f}");
     }

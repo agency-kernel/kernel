@@ -252,6 +252,14 @@ occurrences.rating:
   path: /v1/occurrences/{id}/rating
   input:
     - { name: stars, type: int }
+# f-ai-assistant: the session assistant, for the people `video.assistant.ways` lists (anyone else: not found; the feature
+# off, not connected or over the month's limit: the AI refusals). The join answer says whom to offer it. The call posts
+# the conversation, oldest first, the last the person's; the server keeps nothing.
+occurrences.assistant:
+  method: POST
+  path: /v1/occurrences/{id}/assistant
+  input:
+    - { name: messages, type: list }
 # Row k-call-chat-files, part 1: the chat of a session's call, read and written by the people in the call during it,
 # read by staff in scope who may watch (anyone else, or the chat switched off: not found).
 occurrences.chat:

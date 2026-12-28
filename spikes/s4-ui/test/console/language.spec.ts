@@ -167,3 +167,17 @@ for (const [base, label] of [[LIVE, 'product'], [FIXTURES, 'fixtures']] as const
       expect(english.filter((x) => wordIn(x, text)), h).toEqual([]);
     }
   });
+
+// ADR 048: a reason goes to the audit log, which can never let a person go.
+test('every reason the audit log keeps asks to mention nobody, in both languages', () => {
+  // Read from the pages, so a new page's field is held too. A restore's reason is written by the page, not typed.
+  const dir = new URL('../../console/src/pages/', import.meta.url);
+  const pages = readdirSync(dir).filter((f) => f.endsWith('.tsx')).map((f) => readFileSync(new URL(f, dir), 'utf8')).join('\n');
+  const kept = [...new Set([...pages.matchAll(/'(\w+\.(?:\w+_)?reason)'/g)].map((m) => m[1]!))].filter((k) => k !== 'publish.restore_reason').sort();
+  expect(kept).toContain('team.end_reason');
+  expect(kept.length).toBeGreaterThanOrEqual(10);
+  for (const [l, words] of [['en', 'Do not mention anyone.'], ['fr', 'Ne nommez personne.']]) {
+    const said = bundle(l!);
+    expect(kept.filter((k) => !said[k]?.endsWith(words!)), `A REASON DOES NOT SAY TO NAME NOBODY (${l})`).toEqual([]);
+  }
+});

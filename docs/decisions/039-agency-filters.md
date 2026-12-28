@@ -50,8 +50,9 @@ a pack upgrade removes its field; and a second filter language beside the kernel
    linked record's blueprint, and a count or a lookup carries the marks of the fields it answers by. A hop carries
    those of its reference too: a field of the linked record tells which record it is. A secret or a kernel-owned field
    is not in the catalogue at all, nor is a field of `self_view` or `guardian_view` (some people read it on their own
-   rows only, and ADR 004 lets no list filter by it), nor, on a hop, an internal field: the hop's condition is the
-   linked record's `view`, which says nothing of `view_internal`, and a range would find a hidden date by halving. A
+   rows only; ADR 004 lets only a filter the pack declares match one, under the read's mask), nor, on a hop, an
+   internal field: the hop's condition is the linked record's `view`, which says nothing of `view_internal`, and a
+   range would find a hidden date by halving. A
    sensitive field (health, special needs) is listed as not allowed until the pack names it in `list.filter`; an
    agency cannot allow it. The mark is new: a blueprint lists such fields in `access.sensitive`, and none does today,
    so each pack fills that list before its catalogue is opened to an agency. An internal field of the list's own

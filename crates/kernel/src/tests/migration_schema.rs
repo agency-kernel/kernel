@@ -1181,6 +1181,43 @@ async fn a_period_code_used_twice_stops_the_migration_that_makes_it_unique() {
     clean.expect("one code at two agencies is no duplicate");
 }
 
+/// A default changed on a table an own-schema placement already has reaches that placement (9999 does not): a new site
+/// starts at the first prospection step there too.
+#[tokio::test]
+async fn the_first_prospection_step_is_the_default_of_an_older_placement() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let a = db.admin().await;
+    a.batch_execute(PROBE_SQL).await.unwrap();
+    a.batch_execute(
+        "ALTER TABLE t_probe.site_profiles ALTER COLUMN prospection_status DROP DEFAULT;",
+    )
+    .await
+    .unwrap();
+    let (_, sql) = MIGRATIONS
+        .iter()
+        .find(|(name, _)| name.ends_with("_site_prospection.sql"))
+        .unwrap();
+    let r = a.batch_execute(sql).await;
+    let row = a
+        .query_one(
+            "SELECT column_default::text FROM information_schema.columns
+             WHERE table_schema = 't_probe' AND table_name = 'site_profiles'
+               AND column_name = 'prospection_status'",
+            &[],
+        )
+        .await
+        .unwrap();
+    let found: Option<String> = row.get(0);
+    db.drop_all(&[]).await;
+    r.expect("the migration runs again");
+    assert!(
+        found.as_deref().is_some_and(|d| d.starts_with("'none'")),
+        "an older placement keeps no first step: {found:?}"
+    );
+}
+
 /// A function of the same name in a schema the caller's search_path puts first (the `"$user"` schema) never runs:
 /// 9999 calls `public.kernel_create_tenant_schema` and reads `public.tenants`, and the tenant context is
 /// `public.tenant_ctx`.

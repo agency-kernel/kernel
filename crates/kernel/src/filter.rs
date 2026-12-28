@@ -22,7 +22,7 @@ use crate::KernelError;
 use crate::access::{Residual, render};
 use crate::catalog::{SqlType, Table};
 use crate::db::Param;
-use crate::query::{Binder, like_pattern, visible_ids};
+use crate::query::{Binder, like_pattern, prefix_pattern, visible_ids};
 
 /// A filter as a client sends it or a saved view stores it. Values stay JSON until [`check`] types them.
 #[derive(Debug, Clone, PartialEq)]
@@ -51,6 +51,8 @@ pub enum TermOp {
     IsEmpty,
     IsNotEmpty,
     Contains(String),
+    /// A text field's value begins with this text, case ignored (a postcode's department, G-PCW-17).
+    StartsWith(String),
     Relative(Period),
     /// A multi-select (`multiple`) holding at least one of the values (each a declared option).
     ContainsAny(Vec<J>),
@@ -140,6 +142,7 @@ impl TermOp {
             TermOp::IsEmpty => "is_empty",
             TermOp::IsNotEmpty => "is_not_empty",
             TermOp::Contains(_) => "contains",
+            TermOp::StartsWith(_) => "starts_with",
             TermOp::Relative(_) => "relative",
             TermOp::ContainsAny(_) => "contains_any",
             TermOp::Exists(_) => "exists",
@@ -189,7 +192,7 @@ fn term(o: &Map<String, J>, at: &str) -> Result<Term, KernelError> {
     let field = text("field").ok_or_else(|| malformed(at))?.to_string();
     let op = text("op").ok_or_else(|| malformed(at))?;
     let keys: &[&str] = match op {
-        "eq" | "contains" => &["value"],
+        "eq" | "contains" | "starts_with" => &["value"],
         "in" | "not_in" | "contains_any" => &["values"],
         "range" => &["from", "to"],
         "is_empty" | "is_not_empty" => &[],
@@ -235,6 +238,12 @@ fn term(o: &Map<String, J>, at: &str) -> Result<Term, KernelError> {
         "is_empty" => TermOp::IsEmpty,
         "is_not_empty" => TermOp::IsNotEmpty,
         "contains" => TermOp::Contains(
+            text("value")
+                .filter(|s| !s.trim().is_empty())
+                .ok_or_else(|| bad_value(&field))?
+                .to_string(),
+        ),
+        "starts_with" => TermOp::StartsWith(
             text("value")
                 .filter(|s| !s.trim().is_empty())
                 .ok_or_else(|| bad_value(&field))?
@@ -324,7 +333,7 @@ pub fn to_json(f: &Filter) -> J {
             let mut o = json!({ "field": t.field, "op": t.op.name() });
             match &t.op {
                 TermOp::Eq(v) => o["value"] = v.clone(),
-                TermOp::Contains(s) => o["value"] = s.clone().into(),
+                TermOp::Contains(s) | TermOp::StartsWith(s) => o["value"] = s.clone().into(),
                 TermOp::In(vs) | TermOp::NotIn(vs) | TermOp::ContainsAny(vs) => {
                     o["values"] = vs.clone().into()
                 }
@@ -520,7 +529,8 @@ pub(crate) fn by_type(t: &Table, field: &str) -> (Vec<&'static str>, Drawn) {
         _ if multi => (&["contains_any"][..], Drawn::Choice),
         Kind::Closed(_) => (&["eq", "in", "not_in"][..], Drawn::Choice),
         Kind::Ref(_) => (&["eq", "in", "not_in"][..], Drawn::Ref),
-        Kind::Plain(SqlType::Text) => (&["eq", "in", "not_in"][..], Drawn::Text),
+        // A text is also matched by its start (a postcode's department).
+        Kind::Plain(SqlType::Text) => (&["eq", "in", "not_in", "starts_with"][..], Drawn::Text),
         Kind::Plain(SqlType::Uuid) => (&["eq", "in", "not_in"][..], Drawn::Nothing),
         Kind::Plain(SqlType::Int8 | SqlType::Numeric(_)) => (&["eq", "range"][..], Drawn::Number),
         Kind::Plain(SqlType::Date | SqlType::Timestamptz) => {
@@ -638,6 +648,7 @@ enum Test {
     Range(Option<Value>, Option<Value>),
     Empty(bool),
     Contains(String),
+    StartsWith(String),
     Relative(Period),
     /// A multi-select holding at least one of these declared options.
     ContainsAny(Vec<String>),
@@ -947,6 +958,10 @@ fn check_test(x: &Term, o: Operand, k: &Kind, lim: &FilterLimits) -> Result<Test
         TermOp::Contains(s) => {
             too_long(s)?;
             Test::Contains(s.clone())
+        }
+        TermOp::StartsWith(s) => {
+            too_long(s)?;
+            Test::StartsWith(s.clone())
         }
         TermOp::Relative(Period::Earlier(_, back)) if u32::from(*back) > lim.back => {
             return Err(bad_value(field));
@@ -1411,6 +1426,11 @@ pub(crate) struct Compiled<'a> {
     pub calendar: Option<Calendar>,
     /// The caller's `view_internal` on the filtered table, for terms on internal fields.
     pub internal_view: Residual,
+    /// The filtered table's `self_view` (owner decision V, ADR 004): its fields and where the caller reads them, the
+    /// same mask a read uses (`view_internal`, or the row's own person). A term on one of those fields matches where
+    /// that mask holds, and nowhere else. A `guardian_view` field keeps `view_internal` alone: a guardian reads the
+    /// rows it widens as a summary, where a filter on it is refused (`list.summary_only`).
+    pub self_view: Option<(&'a [&'static str], Residual)>,
     /// The caller's `view` on the child table of each `exists` term (G-PCW-18), by table name.
     pub related: BTreeMap<&'static str, Residual>,
 }
@@ -1496,8 +1516,16 @@ impl Compiled<'_> {
         if !l.internal {
             return Ok(cond);
         }
-        // Fail closed: a term on an internal field renders only with the caller's `view_internal`.
-        Ok(match &self.internal_view {
+        // Fail closed: a term on an internal field renders only with the caller's `view_internal`, widened on a
+        // self-viewed field to the rows where the caller reads it unmasked (their own): the term never
+        // answers from a value the reader would see as null.
+        let mut mask = self.internal_view.clone();
+        if let Some((fields, view)) = &self.self_view
+            && fields.contains(&l.operand.sql())
+        {
+            mask = crate::access::either(mask, view.clone());
+        }
+        Ok(match &mask {
             Residual::Always => cond,
             // The term stays (its values are bound and must keep their types), never true.
             Residual::Never => format!("({cond} AND false)"),
@@ -1553,6 +1581,7 @@ impl Compiled<'_> {
             targets: BTreeMap::new(),
             calendar: self.calendar,
             internal_view: Residual::Never,
+            self_view: None,
             related: BTreeMap::new(),
         }
         .render(b)?;
@@ -1638,6 +1667,9 @@ impl Compiled<'_> {
             Test::Empty(true) => format!("({col} IS NULL)"),
             Test::Empty(false) => format!("({col} IS NOT NULL)"),
             Test::Contains(s) => format!("({col} ILIKE {})", b.bind(Param::Text(like_pattern(s)))),
+            Test::StartsWith(s) => {
+                format!("({col} ILIKE {})", b.bind(Param::Text(prefix_pattern(s))))
+            }
             Test::ContainsAny(vs) if l.target.is_some() => {
                 // A list of references: one of its ids is among the values AND visible to the reader (fail closed:
                 // only with the target's residual), so an id the reader cannot see matches nothing.

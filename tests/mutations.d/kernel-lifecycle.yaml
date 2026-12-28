@@ -24,8 +24,8 @@ mutations:
   - id: module-wall-command
     rule: C73
     file: crates/kernel/src/lifecycle.rs
-    search: "        self.module_gate(&s.tx, ctx.tenant, t).await?;\n        let cmd = t.commands.get(name)"
-    replace: "        let cmd = t.commands.get(name)"
+    search: "        if !s.owed {\n"
+    replace: "        if s.owed {\n"
     run: cargo test -p kernel --all-features --lib tests::module_wall
     fails_with: "with the module off"
     needs: [db]

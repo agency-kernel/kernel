@@ -196,7 +196,8 @@ function CheckCard({ d, t, check }: { d: AccessMap; t: T; check: Check }) {
         </button>
       </div>
       {a?.state === 'loading' && <p className="muted" role="status">{t('state.loading')}</p>}
-      {a?.state === 'error' && <p className="error" role="alert">{failed(a, t)}</p>}
+      {/* the page is loaded: a refusal other than the role's or the sign-in's is about this check, never the page */}
+      {a?.state === 'error' && <p className="error" role="alert">{a.status === 403 || a.status === 401 ? failed(a, t) : t('roles.check.failed', { code: a.code ?? a.message })}</p>}
       {a?.state === 'ok' && (
         <p data-answer={a.data.decision === 'never' ? 'no' : 'yes'}>
           <b>{t(ANSWER[a.data.decision])}</b> <Sentence x={a.data} t={t} />

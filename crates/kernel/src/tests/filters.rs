@@ -73,6 +73,7 @@ fn sql_of(j: J, access: &Residual, target_view: &Residual) -> query::Built {
         targets,
         calendar: Some(calendar("Europe/Paris", Utc::now())),
         internal_view: Residual::Always,
+        self_view: None,
         related: Default::default(),
     };
     query::select_filtered(
@@ -399,6 +400,7 @@ fn reference_terms_are_bounded_by_the_target_view() {
         targets: BTreeMap::new(),
         calendar: None,
         internal_view: Residual::Always,
+        self_view: None,
         related: Default::default(),
     };
     let mut binder = query::Binder::new(TenantId(Uuid::nil()));
@@ -479,6 +481,7 @@ fn compiled_filters_pass_the_sql_lint_under_real_residuals() {
                 ]),
                 calendar: Some(calendar("America/New_York", Utc::now())),
                 internal_view: Residual::Always,
+                self_view: None,
                 related: Default::default(),
             };
             query::count_grouped(
@@ -567,6 +570,7 @@ fn an_exists_term_passes_the_sql_lint_and_keeps_its_tenant_bound() {
             targets: BTreeMap::new(),
             calendar: None,
             internal_view: Residual::Always,
+            self_view: None,
             related: BTreeMap::from([("availabilities", wv)]),
         };
         let built = query::select_filtered(

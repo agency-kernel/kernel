@@ -187,6 +187,24 @@ impl W {
             .await;
     }
 
+    /// A call room for `occurrence`, as the video adapter opens one.
+    async fn room(&self, occurrence: Uuid) {
+        let id = format!("{}_{}", self.tenant.0.simple(), occurrence.simple());
+        let r: kernel_api::Record = [
+            ("id", kernel_api::Value::Uuid(Uuid::now_v7())),
+            ("occurrence_id", kernel_api::Value::Uuid(occurrence)),
+            ("room_id", kernel_api::Value::Text(id.clone())),
+            ("join_url", kernel_api::Value::Text(format!("livekit:{id}"))),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v))
+        .collect();
+        let flow = RequestCtx::system(self.tenant, kernel_api::Cause::Flow);
+        kernel_api::Records::create(self.s.kernel.as_ref(), &flow, "occurrence_rooms", r)
+            .await
+            .expect("a room record");
+    }
+
     async fn calls(&self) -> i64 {
         let t = self.tenant.0;
         self.db
@@ -244,7 +262,23 @@ async fn a_tutor_of_the_session_asks_the_assistant_and_nobody_else_may() {
         "UPDATE occurrences SET substitute_id = '{substitute}' WHERE id = '{o}'"
     ))
     .await;
+    w.room(o).await;
     let path = format!("/v1/occurrences/{o}/assistant");
+    // What the join answer says of the assistant (the page offers it only then), in the call's window.
+    let offered = |who: Uuid| {
+        let (t, path, w) = (tok(who), format!("/v1/occurrences/{o}/join"), &w);
+        async move {
+            w.ok("/test/clock", json!({ "set": "2027-02-01T15:55:00Z" }))
+                .await;
+            let (st, _, j) = w.req(&path, &t, None).await;
+            w.ok("/test/clock", json!({ "set": "2027-02-01T10:00:00Z" }))
+                .await;
+            assert_eq!(st, StatusCode::OK, "{j}");
+            j["room"]["assistant"]
+                .as_bool()
+                .unwrap_or_else(|| panic!("NO ASSISTANT IN THE JOIN ANSWER: {j}"))
+        }
+    };
     let ask = |who: Uuid, b: J| {
         let (t, path, w) = (tok(who), path.clone(), &w);
         async move { w.post_as(&path, &t, None, b).await }
@@ -270,6 +304,10 @@ async fn a_tutor_of_the_session_asks_the_assistant_and_nobody_else_may() {
     );
     assert_eq!(w.calls().await, 0, "a refused question holds nothing");
 
+    assert!(
+        !offered(tutor).await,
+        "THE ASSISTANT OFFERED BEFORE THE AGENCY SWITCHED IT ON"
+    );
     // On, with the session's title and pupil listed for the context too: they are left out (below).
     // The agency's clock is Paris's: the session's time reaches the AI in it (owner, 27 Dec).
     w.set(json!({ "ai.features": ["session_assistant"], "tenant.time_zone": "Europe/Paris",
@@ -282,6 +320,11 @@ async fn a_tutor_of_the_session_asks_the_assistant_and_nobody_else_may() {
         "{j}"
     );
     assert_eq!(w.calls().await, 1, "the question is counted once");
+    assert!(
+        offered(tutor).await,
+        "THE ASSISTANT NOT OFFERED TO THE SESSION'S TUTOR"
+    );
+    assert!(!offered(child).await, "THE ASSISTANT OFFERED TO THE PUPIL");
 
     // The pupil, the parent and another tutor: the answer an unknown session gets. A stranger (no member of the
     // agency) is refused before any session is looked at, as on every route.

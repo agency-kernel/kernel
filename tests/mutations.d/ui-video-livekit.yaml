@@ -785,8 +785,8 @@ mutations:
   - id: kch-page-in-the-call
     rule: kch-2
     file: spikes/s4-ui/web/src/blocks/video-call/web.tsx
-    search: "hand: handApi(p, ctx), chat: chatApi(p, ctx), key,"
-    replace: "hand: handApi(p, ctx), key,"
+    search: "hand: handApi(p, ctx), chat: chatApi(p, ctx), assistant:"
+    replace: "hand: handApi(p, ctx), assistant:"
     dir: spikes/s4-ui
     run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call-chat -g \"reads the chat, sends\""
     fails_with: "NO CHAT IN THE CALL"

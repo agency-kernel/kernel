@@ -1048,7 +1048,10 @@ async fn explain_shows_the_groups_the_ambiguous_pair_the_gone_units_and_the_stri
         key.groups[2]["when"],
         json!({ "org_unit": [w.b.to_string()] })
     );
-    assert!(key.ambiguous.is_empty() && key.units_gone.is_empty());
+    assert!(
+        key.ambiguous.is_empty() && key.units_gone.is_empty(),
+        "A KEY WAS FLAGGED BEFORE ANY UNIT MOVED: {key:?}"
+    );
     // The pack's 5 is stricter than the agency's 6 and the platform's 8: by precedence the agency's would win.
     assert_eq!(late.safety, Some("lower"));
     assert_eq!(
@@ -1076,6 +1079,17 @@ async fn explain_shows_the_groups_the_ambiguous_pair_the_gone_units_and_the_stri
         key.units_gone,
         ["school_c"],
         "A GROUP OF A GONE UNIT WAS NOT FLAGGED"
+    );
+    // The settings read flags the same groups (3c pre-review).
+    let doc = w.k.settings(&w.admin).await.unwrap();
+    let item = doc.items.iter().find(|x| x.key == KEY).unwrap();
+    assert_eq!(
+        (&item.ambiguous, &item.units_gone),
+        (
+            &vec!["site_a".to_string(), "site_b".to_string()],
+            &vec!["school_c".to_string()]
+        ),
+        "THE SETTINGS READ DID NOT FLAG A GROUP OF A GONE UNIT"
     );
     // Another tenant sees none of these groups.
     let d = w.k.settings_explain(&w.other).await.unwrap();
@@ -1363,6 +1377,84 @@ async fn the_settings_document_shows_a_safety_keys_read_and_its_platform_bound()
     w.db.drop_db().await;
 }
 
+/// 3c pre-review: a safety read's trace lists each level once, in order (ADR 011, "Safety keys"): the agency's, the
+/// pack's, then the platform's or, when the platform sets none, the default (rev1 #262); never the platform twice.
+#[tokio::test]
+async fn a_safety_trace_lists_each_level_once_the_default_included() {
+    let Some(w) = world().await else { return };
+    w.publish(&w.admin, &[(LATE, Some(json!(4)))]).await;
+    let t = Targets {
+        mode: Some("in_person".into()),
+        org_unit: Some(w.a.to_string()),
+        absent: [Dimension::Programme].into(),
+        ..Targets::default()
+    };
+    let levels = |tr: crate::targets::Trace| tr.applied.iter().map(|a| a.level).collect::<Vec<_>>();
+    let late =
+        w.k.k_setting_traced(&w.admin, LATE, &t, None)
+            .await
+            .unwrap();
+    assert_eq!(
+        levels(late),
+        ["tenant", "pack", "platform"],
+        "A SAFETY TRACE TAKES THE DEFAULT UNDER A PLATFORM VALUE"
+    );
+    // A key with no pack and no platform value: the agency's and the default, the platform not listed again.
+    const JOIN: &str = "occurrence.join_window_minutes";
+    w.k.set_tenant_setting(&w.admin, JOIN, json!(20))
+        .await
+        .unwrap();
+    let join =
+        w.k.k_setting_traced(&w.admin, JOIN, &Targets::default(), None)
+            .await
+            .unwrap();
+    let join = levels(join);
+    assert!(
+        !join.contains(&"platform"),
+        "A SAFETY TRACE LISTS A LEVEL TWICE"
+    );
+    assert_eq!(
+        join,
+        ["tenant", "default"],
+        "A SAFETY TRACE MISSES THE DEFAULT"
+    );
+    w.db.drop_db().await;
+}
+
+/// rev1 #262: the read for a record and the read without one (a timer, a derived instant) take the same values: a
+/// platform value weaker than the default is the read, never the default. `higher` here: the join window's default
+/// is 10, the platform's 5.
+#[tokio::test]
+async fn a_record_read_and_a_timer_read_agree_on_a_platform_weaker_than_the_default() {
+    let Some(w) = world().await else { return };
+    const JOIN: &str = "occurrence.join_window_minutes";
+    let k = Arc::new(
+        w.db.kernel_on(Arc::new(FixedClock(0)), world_pack())
+            .with_platform_setting(JOIN, json!(5))
+            .unwrap(),
+    );
+    let tx = k.begin(w.admin.tenant, false).await.unwrap();
+    let timer = k.setting_in_str(&tx, w.admin.tenant, JOIN).await.unwrap();
+    let _ = tx.commit().await;
+    assert_eq!(timer, json!(5), "{timer}");
+    let traced = k
+        .k_setting_traced(&w.admin, JOIN, &Targets::default(), None)
+        .await
+        .unwrap();
+    assert_eq!(
+        (traced.value, traced.level),
+        (json!(5), "platform"),
+        "A RECORD READ AND A TIMER READ DISAGREE"
+    );
+    assert_eq!(
+        k.setting_for(&w.admin, ConfigKey(JOIN), &Targets::default())
+            .await,
+        Ok(json!(5)),
+        "A RECORD READ AND A TIMER READ DISAGREE"
+    );
+    w.db.drop_db().await;
+}
+
 /// rev1 #238: the read without a record counts the agency's own value and the pack's targeted values too, not only
 /// the groups': an agency stricter than every group and the platform plans the late alert at its own value, and so
 /// does a targeted pack value stricter than the rest.
@@ -1492,5 +1584,49 @@ async fn a_parent_reads_a_childs_setting_from_the_stored_record() {
             other => panic!("A MASKED FIELD WAS READ AS ABSENT: {other:?}"),
         }
     }
+    w.db.drop_db().await;
+}
+
+/// The platform value is one of the values a safety read takes, not only where the pack level starts: a pack value
+/// weaker than a platform made stricter later is held to the platform. On a read without a record (a timer), the
+/// strictest rule alone holds it: no ceiling caps the late alert key, and no trace lists the platform there.
+#[tokio::test]
+async fn a_pack_value_weaker_than_the_platform_is_held_to_it() {
+    let Some(w) = world().await else { return };
+    // The pack's 5 minutes; the platform made stricter, 2.
+    let k = Arc::new(
+        w.db.kernel_on(Arc::new(FixedClock(0)), world_pack())
+            .with_platform_setting(LATE, json!(2))
+            .unwrap(),
+    );
+    let start = chrono::DateTime::parse_from_rfc3339("2026-12-01T13:00:00Z")
+        .unwrap()
+        .to_utc();
+    let fields = Record::from([
+        ("site_id".to_string(), Value::Uuid(w.a)),
+        ("provider_id".to_string(), Value::Uuid(Uuid::new_v4())),
+        ("beneficiary_id".to_string(), Value::Uuid(Uuid::new_v4())),
+        ("title".to_string(), Value::Text("Maths".into())),
+        ("starts_at".to_string(), Value::Time(start)),
+        (
+            "ends_at".to_string(),
+            Value::Time(start + chrono::TimeDelta::hours(1)),
+        ),
+    ]);
+    let rec = k.create(&w.admin, "occurrences", fields).await.unwrap();
+    let Value::Uuid(id) = rec["id"] else {
+        panic!("{rec:?}")
+    };
+    let job =
+        w.db.jobs(w.admin.tenant)
+            .await
+            .into_iter()
+            .find(|j| j.record == Some(id) && j.flow == "occurrence.timer.provider_late")
+            .expect("the late alert is planned");
+    assert_eq!(
+        (job.next_at - start).num_minutes(),
+        2,
+        "A PACK VALUE WEAKER THAN THE PLATFORM WAS READ"
+    );
     w.db.drop_db().await;
 }

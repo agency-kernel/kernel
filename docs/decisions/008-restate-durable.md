@@ -64,6 +64,8 @@ Built (branch feat/automations-jobs, `docs/automations.md`, lessons auto-jobs-1 
   convenience: the deletion of a sensitive document in time. Neither key may name such a flow
   (`config.flow_always_runs`, at the platform and in a pack upgrade too), and its runs do not read them, so a value
   stored earlier stops nothing. Live versions that run commands only: a person may always refuse a message.
+  Such a flow also runs with its entity's module off, its commands included, and a schedule's firing reaches every
+  record its filter selects, with no `automations.fanout_max` cut (26 Dec 2026, k-event-guests).
 
 Narrower than the configuration audit above: only automations can be paused or shadowed; module timer jobs
 cannot (they are not flows), and reconcilers with dry-run + diff are not built.

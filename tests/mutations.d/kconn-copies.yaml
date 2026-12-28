@@ -1,0 +1,175 @@
+# Mutation checks of area `kconn-copies` (format and rules: tests/mutations.d/README.md): copies kept for a repeat go
+# when no repeat can need them (ADR 048 decision 3, `crates/kernel/src/copies.rs`).
+format: mutations/1
+mutations:
+
+  - id: copies-import-emptied
+    rule: ADR 048
+    file: crates/kernel/src/bulk/mod.rs
+    search: "        i.fields.clear();"
+    replace: "        i.inputs.clear();"
+    run: cargo test -p server --all-features --test bulk_create an_ended_import_keeps_nobody
+    fails_with: "AN ENDED IMPORT KEEPS ITS PEOPLE"
+    needs: [db]
+
+  - id: copies-import-told-apart
+    rule: ADR 048
+    file: crates/kernel/src/bulk/mod.rs
+    search: "Some(d) => *d == digest(*held_id, spec)?,"
+    replace: "Some(d) => !d.is_empty(),"
+    run: cargo test -p server --all-features --test bulk_create an_ended_import_keeps_nobody
+    fails_with: "ANOTHER FILE GOT THE ANSWER OF THE FIRST"
+    needs: [db]
+
+  - id: copies-import-ended-only
+    rule: ADR 048
+    file: crates/kernel/src/copies.rs
+    search: "AND kind = 'bulk' \\\n     AND state = ANY($2) AND"
+    replace: "AND kind = 'bulk' \\\n     AND cardinality($2::text[]) > 0 AND"
+    run: cargo test -p server --all-features --test bulk_create an_ended_import_keeps_nobody
+    fails_with: "AN IMPORT LOST ITS ROWS BEFORE IT RAN"
+    needs: [db]
+
+  - id: copies-key-window
+    rule: ADR 048
+    file: crates/kernel/src/copies.rs
+    search: "self.clock.now(tenant) - TimeDelta::minutes(window)"
+    replace: "self.clock.now(tenant) + TimeDelta::minutes(window)"
+    run: cargo test -p server --all-features --test commands t6_move_replay_key_answers
+    fails_with: "A KEY WENT BEFORE ITS WINDOW"
+    needs: [db]
+
+  - id: copies-key-purged
+    rule: ADR 048
+    file: crates/kernel/src/copies.rs
+    search: "let mut n = self.k_expired_replays(tenant).await?;"
+    replace: "let mut n = 0;"
+    run: cargo test -p server --all-features --test commands t6_move_replay_key_answers
+    fails_with: "A RECORD IS KEPT FOR A REPEAT THAT CANNOT COME"
+    needs: [db]
+
+  - id: copies-worker-round
+    rule: ADR 048
+    file: crates/server/src/worker.rs
+    search: "            copies.push((t, self.kernel.purge_copies(t).await));"
+    replace: "            copies.push((t, Ok(0)));"
+    run: cargo test -p server --all-features --test platform a_worker_round_purges_the_reports_past_their_retention
+    fails_with: "THE WORKER'S ROUND LETS THE COPIES GO"
+    needs: [db]
+
+  - id: copies-audit-no-email
+    rule: ADR 048
+    file: crates/kernel/src/platform/create.rs
+    search: "\"environment\": new.environment, \"settings\": keys,"
+    replace: "\"environment\": new.environment, \"admin_email\": new.admin_email.trim(), \"settings\": keys,"
+    run: cargo test -p kernel --all-features --lib the_invited_person_alone_becomes
+    fails_with: "THE AUDIT LOG HOLDS THE FIRST ADMINISTRATOR'S EMAIL"
+    needs: [db]
+
+  - id: copies-audit-emptied
+    rule: ADR 048
+    file: crates/kernel/migrations/0135_audit_names_nobody.sql
+    search: "SET to_value = to_value - 'admin_email'"
+    replace: "SET to_value = to_value"
+    run: cargo test -p kernel --all-features --lib the_audit_migration_takes_the_email_out
+    fails_with: "AN OLD AUDIT ROW STILL HOLDS AN EMAIL"
+    needs: [db]
+
+  - id: copies-dead-too
+    rule: ADR 048
+    file: crates/kernel/src/copies.rs
+    search: "[Settled::Done, Settled::Skipped, Settled::Dead]"
+    replace: "[Settled::Done, Settled::Skipped, Settled::Done]"
+    run: cargo test -p server --all-features --test bulk an_ended_bulk_change_keeps
+    fails_with: "A JOB THAT ENDED dead KEEPS WHAT WAS TYPED"
+    needs: [db]
+
+  - id: copies-skipped-too
+    rule: ADR 048
+    file: crates/kernel/src/copies.rs
+    search: "[Settled::Done, Settled::Skipped, Settled::Dead]"
+    replace: "[Settled::Done, Settled::Done, Settled::Dead]"
+    run: cargo test -p server --all-features --test bulk an_ended_bulk_change_keeps
+    fails_with: "A JOB THAT ENDED skipped KEEPS WHAT WAS TYPED"
+    needs: [db]
+
+  - id: copies-inputs-too
+    rule: ADR 048
+    file: crates/kernel/src/bulk/mod.rs
+    search: "        i.inputs.clear();"
+    replace: "        i.fields.clear();"
+    run: cargo test -p server --all-features --test bulk an_ended_bulk_change_keeps
+    fails_with: "A JOB THAT ENDED done KEEPS WHAT WAS TYPED"
+    needs: [db]
+
+  - id: copies-digest-record
+    rule: ADR 048
+    file: crates/kernel/src/bulk/mod.rs
+    search: "if spec.create { None } else { Some(i.id) }"
+    replace: "if spec.create { None } else { Some(i.id).filter(|_| false) }"
+    run: cargo test -p server --all-features --test bulk an_ended_bulk_change_keeps
+    fails_with: "ANOTHER RECORD GOT THE ANSWER"
+    needs: [db]
+
+  - id: copies-digest-inputs
+    rule: ADR 048
+    file: crates/kernel/src/bulk/mod.rs
+    search: "                &i.inputs,\n                &i.fields,"
+    replace: "                &i.fields,\n                &i.fields,"
+    run: cargo test -p server --all-features --test bulk an_ended_bulk_change_keeps
+    fails_with: "ANOTHER INPUT GOT THE ANSWER"
+    needs: [db]
+
+  - id: copies-round-bounded
+    rule: ADR 048
+    file: crates/kernel/src/copies.rs
+    search: "Param::Int8(most)"
+    replace: "Param::Int8(most.saturating_add(9))"
+    run: cargo test -p server --all-features --test bulk an_ended_bulk_change_keeps
+    fails_with: "A ROUND EMPTIES MORE THAN ITS SHARE"
+    needs: [db]
+
+  - id: copies-one-worker
+    rule: ADR 048
+    file: crates/kernel/src/copies.rs
+    search: "SELECT spec FROM jobs WHERE tenant_id = $1 AND id = $2 AND spec->'digest' IS NULL"
+    replace: "SELECT spec FROM jobs WHERE tenant_id = $1 AND id = $2"
+    run: cargo test -p kernel --all-features --lib a_job_is_emptied_once
+    fails_with: "A JOB IS EMPTIED TWICE"
+    needs: [db]
+
+  - id: copies-one-worker-at-a-time
+    rule: ADR 048
+    file: crates/kernel/src/copies.rs
+    search: "FOR UPDATE SKIP LOCKED"
+    replace: "FOR UPDATE"
+    run: cargo test -p kernel --all-features --lib a_job_is_emptied_once
+    fails_with: "A WORKER WAITS FOR THE JOB ANOTHER ONE HAS"
+    needs: [db]
+
+  - id: copies-digest-of-one-job
+    rule: ADR 048
+    file: crates/kernel/src/bulk/mod.rs
+    search: "serde_json::to_value((job, items))"
+    replace: "serde_json::to_value((Uuid::nil(), items, job.is_nil()))"
+    run: cargo test -p kernel --all-features --lib a_job_is_emptied_once
+    fails_with: "THE DIGEST TELLS THAT TWO JOBS HAD THE SAME FILE"
+    needs: [db]
+
+  - id: copies-unreadable-job
+    rule: ADR 048
+    file: crates/kernel/src/copies.rs
+    search: "Err(e) => failed = failed.or(Some(e)),"
+    replace: "Err(e) => {\n                    failed = failed.or(Some(e));\n                    break;\n                }"
+    run: cargo test -p kernel --all-features --lib an_unreadable_job_does_not_keep
+    fails_with: "AN UNREADABLE JOB KEEPS THE OTHERS"
+    needs: [db]
+
+  - id: copies-key-gone-meanwhile
+    rule: ADR 048
+    file: crates/kernel/src/replay.rs
+    search: 'KernelError::Contended("replay key purged meanwhile".into())'
+    replace: 'KernelError::Db("replay key vanished".into())'
+    run: cargo test -p server --all-features --test commands t6_an_expired_key
+    fails_with: "A KEY PURGED MEANWHILE FAILS THE COMMAND"
+    needs: [db]

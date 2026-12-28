@@ -42,6 +42,9 @@ pub enum KeyType {
     /// A set of message templates, at most `max` of them, each once. Each must be declared and not `required` when the
     /// value is set (`kernel::messaging::switch`).
     MessageSet,
+    /// An agency's own colours (`crate::theme::Palette`). What they name, and whether every text stays readable, is
+    /// checked when the value is set (`kernel::theme`).
+    Palette,
 }
 
 impl KeyType {
@@ -64,6 +67,7 @@ impl KeyType {
             KeyType::MessageTexts => "message_texts",
             KeyType::MessageChannels => "message_channels",
             KeyType::MessageSet => "message_set",
+            KeyType::Palette => "palette",
         }
     }
 }
@@ -317,6 +321,7 @@ impl KeyDecl {
             }),
             KeyType::MessageTexts => texts(v, 4),
             KeyType::MessageChannels => texts(v, 2),
+            KeyType::Palette => crate::theme::Palette::of(v).is_some(),
             KeyType::MessageSet => v.as_array().is_some_and(|a| {
                 let keys: std::collections::BTreeSet<&str> =
                     a.iter().filter_map(|x| x.as_str()).collect();

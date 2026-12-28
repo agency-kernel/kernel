@@ -70,6 +70,11 @@ pub struct SettingItem {
     /// A duration's unit (`seconds`, `minutes`, `hours`, `days`): the value counts in it (G-PCL-30); none for any
     /// other key.
     pub unit: Option<&'static str>,
+    /// Two of the agency's groups that can both apply and give the key different values in today's tree (a unit
+    /// moved since the publish), else empty (ADR 011).
+    pub ambiguous: Vec<String>,
+    /// The key's groups that name a unit the tree no longer has: they hold nowhere.
+    pub units_gone: Vec<String>,
 }
 
 /// Every tenant-settable key in registry order, and the version of the tenant's values.
@@ -241,6 +246,7 @@ impl Kernel {
             KeyType::MessageTexts => self.check_message_texts(v),
             KeyType::MessageSet => self.check_message_set(v),
             KeyType::MessageChannels => self.check_message_channels(v),
+            KeyType::Palette => self.check_palette(v),
             _ => Ok(()),
         };
         match deep {
@@ -483,6 +489,7 @@ impl Kernel {
                 Err(e) => return Err(e),
             };
         let mut items = vec![];
+        let report = self.group_report(&s.tx, ctx.tenant).await?;
         for d in keys {
             // What a read returns (rev5 #219): a safety key's strictest level, not the stored value.
             let (value, source, base) = self.tenant_wide_value(d, stored.get(&d.key))?;
@@ -506,6 +513,8 @@ impl Kernel {
                 },
                 can_edit,
                 unit: d.unit.map(|u| u.as_str()),
+                ambiguous: report.ambiguous.get(&d.key).cloned().unwrap_or_default(),
+                units_gone: report.units_gone_of(&d.key),
             });
         }
         let (_, version) = self.settings_version(&s.tx, ctx.tenant, false).await?;

@@ -93,6 +93,8 @@ test('the admin: connections from the real server, each kind and each key, and a
   const key = page.locator('li[data-key="ai.simulator_key"]');
   await expect(key.locator('.chip')).toHaveText('Not set');
   await key.getByLabel('Enter the key').fill('probe');
+  // with a reason: the server reads the body before it refuses, so a field it did not take would be said instead
+  await page.getByLabel('Why you make the next change (optional)').fill('Probe from the live suite');
   await key.getByRole('button', { name: 'Save the key' }).click();
   await expect(key.getByRole('alert')).toHaveText('Keys cannot be stored on this platform yet.');
   expect(log).toEqual(expect.arrayContaining(['GET /v1/settings/connections 200', 'GET /v1/settings/secrets 200']));

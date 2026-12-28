@@ -385,6 +385,7 @@ relations:
   children: { entity: occurrence, on: id, to: parent_id, many: true }
   parent: { entity: occurrence, on: parent_id }
   itself: { entity: occurrence, on: id }
+  guests: { entity: event_guest, on: id, to: occurrence_id, many: true }
   reports: { entity: report, on: id, to: occurrence_id, many: true }
   sections: { entity: report_section, on: id, to: occurrence_id, many: true }
   theme: { entity: ref_item, on: theme_id }
@@ -405,6 +406,8 @@ cascades:
   # keeps one slot, and the children are settled with it.
   - { relation: children, command: add_time, run: add_time }
   - { relation: children, fields: [starts_at, ends_at, classroom_id], in: [planned] }
+  # A moved event moves the day its guests are erased, whoever moves it.
+  - { relation: guests, fields: [ends_at], in: [on_file], run_as: guest_retention }
   - { relation: parent, rederive: true }
   # An answer that the session took place opens its report, as the clock does (`on_enter` of the derived status).
   - { relation: itself, rederive: true, on_set: [justified_at] }

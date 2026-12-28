@@ -41,6 +41,22 @@ state (no sign-in, settings, screen document, rows or crash reports), reads only
 refusal is the one same line. The guest's call is camera and microphone only, without the call's chat, board, hands,
 background or screen share, whatever the answer says. Guests stay off by default (`video.guests.enabled`).
 
+**Added 27 Dec 2026 (row k-person-history): a change keeps the values it moved.** A blueprint names the fields whose old
+and new value stay in the trail (`history: { fields, roles_key }`), written in the change's own transaction whoever makes
+it: an update, a command, a copy that follows its source. Only a field whose value moved is kept, and a creation keeps
+none: the record holds it. The pack leaves out free notes, so words taken back are gone. The reason typed for an exit is
+kept, on purpose: the history says why a status changed.
+- **Who reads them:** the roles the tenant lists under `roles_key`, each on the records that role reaches by itself. An
+  internal field also needs `view_internal` in a listed role. A reference is left out when the reader cannot see what it
+  named before or after, and an id that names no table is refused at load. An entry the field masks already hide from a
+  reader (ADR 004) stays hidden: on a person, an update shows only to a role with `view_internal` there; the others read
+  the steps of the sign-up. Whoever reads an entry without being listed sees it without its values.
+- **A name stored short** (`shorten`): once a write stores it short, its change leaves no value and those of the record's
+  earlier entries go, so the whole name stays nowhere.
+- **Not kept:** files (their digests are), the fields a tenant added (ADR 038: set or cleared, never the value).
+- **Erasure:** the values are personal data. Whatever empties a person's record empties `trail.changes` of its entries.
+- Rejected: a table of its own (a second record of the same change, which could disagree with the first).
+
 ## Alternatives considered
 
 - Model the first industry directly: fastest start, rewrite at the second industry.

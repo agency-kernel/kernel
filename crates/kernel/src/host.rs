@@ -142,6 +142,7 @@ impl Kernel {
                 .map(|b| (b.entity.clone(), b.table.clone()))
                 .collect(),
             ai_features: m.ai_features.clone(),
+            theme: m.theme.clone(),
             crm: m.crm.clone(),
             training: m.training.clone(),
         });

@@ -17,6 +17,7 @@ import { deviceResult, HEARD_LEVEL, levelOf, liveRoom, roomLink, START, step, wa
 import { callShell } from './shell.ts';
 import type { BoardApi, CallAnswer } from './board-view.tsx';
 import type { ChatApi } from './chat-view.tsx';
+import type { AssistantApi } from './assistant-view.tsx';
 import type { HandApi } from './controls.tsx';
 import { GuestLinks, guestsApi } from './guests-view.tsx';
 import './styles.css';
@@ -42,7 +43,7 @@ function CallPage({ node, ctx }: NodeProps) {
     wasMine.current = mine;
   }, [mine]);
   useEffect(() => {
-    if (s.phase === 'in_call' && room?.live) callShell.start({ room: room.live, renew: room.renew, board: boardApi(p, ctx), hand: handApi(p, ctx), chat: chatApi(p, ctx), key, home: window.location.hash, s: ctx.s });
+    if (s.phase === 'in_call' && room?.live) callShell.start({ room: room.live, renew: room.renew, board: boardApi(p, ctx), hand: handApi(p, ctx), chat: chatApi(p, ctx), assistant: room.live.assistant ? assistantApi(p, ctx) : undefined, key, home: window.location.hash, s: ctx.s });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [s.phase, room?.live?.token, key]);
   const link = room && room.link;
@@ -191,6 +192,17 @@ function chatApi(p: any, ctx: RenderCtx): ChatApi | undefined {
   const args = evalArgs(c.args, ctx.scope);
   const call = (id: string, body: Record<string, unknown>) => api.call!(id, decls[id], args, body) as Promise<CallAnswer>;
   return { read: () => call(c.read.call, {}), send: (body) => call(c.send.call, { body }) };
+}
+
+/** The session assistant's route (the block's `assistant` call, f-ai-assistant), or undefined: none, or a call the
+ * document does not carry. Whether this person is offered it is the join answer's (`room.assistant`). */
+function assistantApi(p: any, ctx: RenderCtx): AssistantApi | undefined {
+  const a = p.assistant;
+  const api = ctx.api as Partial<RecordsApi>;
+  const decl = a && ctx.doc.calls?.[a.call];
+  if (!decl || typeof api.call !== 'function') return undefined;
+  const args = evalArgs(a.args, ctx.scope);
+  return (messages) => api.call!(a.call, decl, args, { messages }) as Promise<CallAnswer>;
 }
 
 /** The session's rating route (the block's `rating` call, row k-call-rating), or undefined: no rating, or a call the

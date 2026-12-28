@@ -1575,3 +1575,94 @@ mutations:
     replace: "\"mode\": \"live\","
     run: cargo test -p server --all-features --lib config_modules
     fails_with: "THE PACK'S MODE"
+
+  - id: bop-theme-plain-colours-only
+    rule: ADR-012
+    file: crates/manifest/src/theme.rs
+    search: "if h.len() != 6 || !h.bytes().all(|b| b.is_ascii_hexdigit()) {"
+    replace: "if h.len() != 6 {"
+    run: cargo test -p manifest --all-features --lib theme::tests::only_plain_colours_of_the_palette_are_taken
+    fails_with: "TAKEN AS A COLOUR"
+
+  - id: bop-theme-known-names-only
+    rule: ADR-012
+    file: crates/manifest/src/theme.rs
+    search: "!known.contains(k.as_str())"
+    replace: "!CORE.tokens.contains_key(k.as_str())"
+    run: cargo test -p manifest --all-features --lib theme::tests::only_plain_colours_of_the_palette_are_taken
+    fails_with: "TAKEN AS A NAME"
+
+  - id: bop-theme-readable-in-every-scheme
+    rule: ADR-012
+    file: crates/manifest/src/theme.rs
+    search: "write(&mut raw, json(CORE.schemes.get(scheme)));"
+    replace: "// the core mapping left out"
+    run: cargo test -p manifest --all-features --lib theme::tests::the_server_and_the_ui_compiler_agree_on_what_is_readable
+    fails_with: "NOT THE COMPILER'S ANSWER: a pack, nothing set"
+
+  - id: bop-theme-readable-in-every-size
+    rule: ADR-012
+    file: crates/manifest/src/theme.rs
+    search: "if let Some(z) = size.and_then(|z| pack.sizes.get(z)) {"
+    replace: "if let Some(z) = size.and_then(|z| pack.sizes.get(z)).filter(|_| false) {"
+    run: cargo test -p manifest --all-features --lib theme::tests::the_server_and_the_ui_compiler_agree_on_what_is_readable
+    fails_with: "NOT THE COMPILER'S ANSWER: a size class that is unreadable"
+
+  - id: bop-theme-least-contrast-exact
+    rule: ADR-012
+    file: crates/manifest/src/theme.rs
+    search: "if ratio < CORE.min_contrast {"
+    replace: "if ratio < CORE.min_contrast - 0.1 {"
+    run: cargo test -p manifest --all-features --lib theme::tests::the_server_and_the_ui_compiler_agree_on_what_is_readable
+    fails_with: "NOT THE COMPILER'S ANSWER: just under the least contrast"
+
+  - id: bop-theme-clear-ground-shows-through
+    rule: ADR-012
+    file: crates/manifest/src/theme.rs
+    search: "Ink::Clear => under.clone(),"
+    replace: "Ink::Clear => vec![],"
+    run: cargo test -p manifest --all-features --lib theme::tests::the_server_and_the_ui_compiler_agree_on_what_is_readable
+    fails_with: "NOT THE COMPILER'S ANSWER: every ground clear"
+
+  - id: bop-theme-checked-when-set
+    rule: ADR-012
+    file: crates/kernel/src/settings.rs
+    search: "KeyType::Palette => self.check_palette(v),"
+    replace: "KeyType::Palette => Ok(()),"
+    run: cargo test -p server --all-features --test config_theme
+    fails_with: "TAKEN"
+    needs: [db]
+
+  - id: bop-theme-one-scheme-asked-too
+    rule: ADR-012
+    file: crates/manifest/src/theme.rs
+    search: ".chain(self.schemes.values())\n                .flatten()"
+    replace: ".chain(self.schemes.values().take(0))\n                .flatten()"
+    run: cargo test -p manifest --all-features --lib theme::tests::only_plain_colours_of_the_palette_are_taken
+    fails_with: "ONE SCHEME TAKES"
+
+  - id: bop-theme-checked-one-at-a-time
+    rule: ADR-012
+    file: crates/kernel/src/config.rs
+    search: "self.check_palette(&value)?;"
+    replace: "let _ = self.check_palette(&value);"
+    run: cargo test -p server --all-features --test config_theme
+    fails_with: "TAKEN ONE AT A TIME"
+    needs: [db]
+
+  - id: bop-theme-over-the-packs-look
+    rule: ADR-012
+    file: crates/kernel/src/host.rs
+    search: "theme: m.theme.clone(),"
+    replace: "theme: Default::default(),"
+    run: cargo test -p server --all-features --test config_theme
+    fails_with: "TAKEN: .*707070"
+    needs: [db]
+
+  - id: bop-theme-upgrade-asks
+    rule: ADR-012
+    file: crates/kernel/src/pack_upgrade.rs
+    search: "KeyType::Palette => crate::theme::palette_refusal(&m.theme, v),"
+    replace: "KeyType::Palette => None,"
+    run: cargo test -p kernel --all-features --lib tests::pack_upgrade::colours_too_faint_over_the_candidates_look_are_reported
+    fails_with: "AN UPGRADE HIDES"

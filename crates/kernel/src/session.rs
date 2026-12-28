@@ -51,6 +51,8 @@ pub(crate) struct Session {
     pub(crate) reader_lists: crate::readers::Lists,
     /// Automation chain depth of the writes in this session: 0 for requests, a job's depth + 1 inside a job run.
     pub(crate) depth: i64,
+    /// A run of an `always_runs` flow: its commands pass with the record's module off.
+    pub(crate) owed: bool,
     /// A read-write transaction (writes lock what they read; a read-only one, row flags of a list, may not).
     pub(crate) write: bool,
     /// Set while a write's cascades run: cascaded writes do not cascade again (`cascade.rs`).
@@ -133,6 +135,7 @@ impl Kernel {
                 engine,
                 reader_lists,
                 depth: 0,
+                owed: false,
                 write,
                 cascading: Default::default(),
                 cascade_of: Default::default(),
@@ -189,6 +192,20 @@ impl Kernel {
         listed: Option<&[String]>,
         action: &str,
     ) -> Result<Residual, KernelError> {
+        self.residual_held(s, ctx, t, listed, true, action)
+    }
+
+    /// [`Kernel::residual_as`], where `by_pack` says whether the listed roles read no further than the pack itself lets
+    /// them. `false`: as far as the agency lets them, for what follows the reading of the record itself (`history`).
+    pub(crate) fn residual_held(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        listed: Option<&[String]>,
+        by_pack: bool,
+        action: &str,
+    ) -> Result<Residual, KernelError> {
         let map = t.access.as_ref().ok_or(KernelError::Forbidden)?;
         if !s.within_support(action) || !s.within_look(t.name, action) {
             return Ok(Residual::Never);
@@ -221,9 +238,11 @@ impl Kernel {
         };
         let mut p = held.clone();
         p.roles.retain(|r| l.contains(r));
-        let pack = self.pack_read_scopes()?;
-        for (role, scopes) in &mut p.reads {
-            scopes.retain(|x| pack.get(role).is_some_and(|own| own.contains(x)));
+        if by_pack {
+            let pack = self.pack_read_scopes()?;
+            for (role, scopes) in &mut p.reads {
+                scopes.retain(|x| pack.get(role).is_some_and(|own| own.contains(x)));
+            }
         }
         if p == *held {
             return Ok(whole);

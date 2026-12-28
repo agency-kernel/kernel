@@ -263,7 +263,11 @@ read a record about that person (`access.readers` of a blueprint, one tenant set
     list, export); `view_self` is a fifth kernel action, granted by a pack's self policies only, so no other `view`
     grant lends a person their own fields; the other internal fields keep the plain mask, and history entries of writes
     that may set an internal field stay hidden from a reader without `view_internal`. The fields are read by no list
-    filter, sort or search (checked at load). A role's `units` (the org units of the caller's memberships in that role)
+    sort or search (checked at load). A list may filter on them (owner decision V, 26 Dec 2026, G-PCW-17): a term on
+    one matches only rows where the field reads unmasked to the caller, under this view's mask, so a filter never
+    answers from a value the reader sees as null. A filter field also groups and counts (`count?by=`, `?distinct=`):
+    those read under the same mask, so a masked place counts as empty, never by its value.
+    A role's `units` (the org units of the caller's memberships in that role)
     lets a self policy hold only while the membership does: read as `Role::"x".units.contains(resource.attr)` (that unit
     exactly), only under the head that binds the role.
   - *Self edit and "mine" (amendment, 1 Dec 2026, G6 second half and G86).* `access.self_update { by, fields }` names
@@ -294,6 +298,8 @@ read a record about that person (`access.readers` of a blueprint, one tenant set
   - *Guardian view (amendment, 22 Dec 2026, f-guardian-child).* `access.guardian_view { by, fields }` names a `User`
     attribute and some internal fields, held to the same load checks as `self_view`: their mask is `view_internal` OR
     (`view_guardian` AND `by` is one of the caller's children, `PrincipalInfo::all_children`), on every read path. A
+    list filter's term on a field of this view matches under `view_internal` (or `self_view`'s mask) only: a guardian
+    reads the rows this view widens as a summary, where such a filter is refused. A
     field in both views shows under either. For a reader who may read a row as a summary only (G41), these fields
     also show where the guardian mask does. `view_guardian` is an eighth kernel action, granted by a pack's guardian
     policies only, so the kernel's binding to the caller's own children holds whatever rows a policy grants it on.

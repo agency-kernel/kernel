@@ -23,6 +23,7 @@ groups:
   - { id: training, label: registry.group.training }
   - { id: workers, label: registry.group.workers }
   - { id: help, label: registry.group.help }
+  - { id: brand, label: registry.group.brand }
 keys:
   tenant.time_zone: { group: organisation, order: 10, risk: high, help: registry.help.tenant.time_zone, level: simple, sentence: registry.sentence.tenant.time_zone, effect: registry.effect.tenant.time_zone, words: registry.words.tenant.time_zone }
   tenant.show_both_times: { group: organisation, order: 15, risk: low, help: registry.help.tenant.show_both_times, level: advanced }
@@ -49,6 +50,7 @@ keys:
   people.create_pupil_roles: { group: organisation, order: 234, risk: high, help: registry.help.people.create_roles, level: advanced }
   people.create_family_roles: { group: organisation, order: 236, risk: high, help: registry.help.people.create_roles, level: advanced }
   people.create_staff_roles: { group: organisation, order: 238, risk: high, help: registry.help.people.create_roles, level: advanced }
+  people.history_roles: { group: organisation, order: 267, risk: high, help: registry.help.people.history_roles, level: advanced }
   people.read_scopes: { group: organisation, order: 239, risk: high, help: registry.help.people.read_scopes, level: advanced }
   access.read_scopes: { group: organisation, order: 240, risk: high, help: registry.help.access.read_scopes, level: advanced }
   access.hidden_types: { group: organisation, order: 241, risk: high, help: registry.help.access.hidden_types, level: advanced }
@@ -56,6 +58,7 @@ keys:
   person.engagement_past_start: { group: organisation, order: 124, risk: medium, help: registry.help.person.engagement_past_start, level: advanced }
   person.engagement_min_months: { group: organisation, order: 126, risk: medium, help: registry.help.person.engagement_min_months, level: advanced }
   person.postal_code_digits: { group: organisation, order: 128, risk: medium, help: registry.help.person.postal_code_digits, level: advanced }
+  site.prospection_moves: { group: organisation, order: 132, risk: medium, help: registry.help.site.prospection_moves, level: advanced }
   person.own_answers: { group: organisation, order: 129, risk: medium, help: registry.help.person.own_answers, level: advanced }
   site.department_table: { group: organisation, order: 131, risk: medium, help: registry.help.site.department_table, level: advanced }
   person.department_roles: { group: organisation, order: 130, risk: medium, help: registry.help.person.department_roles, level: advanced }
@@ -117,6 +120,10 @@ keys:
   series.group_kinds: { group: sessions, order: 80, risk: medium, help: registry.help.series.group_kinds, level: advanced }
   series.follow_engagement: { group: sessions, order: 84, risk: high, help: registry.help.series.follow_engagement, level: advanced }
   occurrence.within_commitment: { group: sessions, order: 85, risk: medium, help: registry.help.occurrence.within_commitment, level: advanced }
+  event_guest.enabled: { group: sessions, order: 86, risk: high, help: registry.help.event_guest.enabled, level: advanced }
+  event_guest.contacts: { group: sessions, order: 87, risk: high, help: registry.help.event_guest.contacts, level: advanced }
+  event_guest.keep_days: { group: sessions, order: 88, risk: high, help: registry.help.event_guest.keep_days, level: advanced }
+  event_guest.per_event_max: { group: sessions, order: 89, risk: low, help: registry.help.event_guest.per_event_max, level: advanced }
   engagement.pause_quiet: { group: sessions, order: 92, risk: medium, help: registry.help.engagement.pause_quiet, level: advanced }
   engagement.quiet_days: { group: sessions, order: 93, risk: medium, help: registry.help.engagement.quiet_days, level: advanced }
   occurrence.organiser_required_for: { group: sessions, order: 90, risk: medium, help: registry.help.occurrence.organiser_required_for, level: advanced }
@@ -402,3 +409,4 @@ keys:
   config.group_units_max: { group: organisation, order: 29, risk: low, help: registry.help.config.group_units_max, level: platform }
   config.groups_max: { group: organisation, order: 26, risk: low, help: registry.help.config.groups_max, level: advanced }
   config.group_values_max: { group: organisation, order: 27, risk: low, help: registry.help.config.group_values_max, level: advanced }
+  brand.palette: { group: brand, order: 10, risk: medium, help: registry.help.brand.palette, level: advanced }

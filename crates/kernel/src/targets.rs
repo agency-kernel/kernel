@@ -6,8 +6,7 @@ use manifest::targets::{self, AppliesWhen, DimensionSource, Entry};
 use manifest::{Safety, Scope};
 
 use crate::db::tx::TenantTx;
-use crate::session::Session;
-use crate::{Kernel, KernelError, messaging};
+use crate::{Kernel, KernelError, Session, messaging};
 
 impl Kernel {
     /// Declared default, then the platform value, then the pack level: its most specific value whose
@@ -17,6 +16,15 @@ impl Kernel {
         key: &str,
         t: &Targets,
     ) -> Result<serde_json::Value, KernelError> {
+        Ok(self.base_traced(key, t)?.0)
+    }
+
+    /// The base value and the level it came from: `pack` (a targeted or plain pack value), `platform` or `default`.
+    fn base_traced(
+        &self,
+        key: &str,
+        t: &Targets,
+    ) -> Result<(serde_json::Value, &'static str), KernelError> {
         let (cfg, d) = self.decl(key)?;
         let none = AppliesWhen::default();
         let mut entries: Vec<Entry<'_, serde_json::Value>> = cfg
@@ -38,12 +46,13 @@ impl Kernel {
         let pack = targets::resolve(&entries, t).map_err(|_| {
             KernelError::Invalid(Reason::new("config.ambiguous_target").with("key", key))
         })?;
-        let v = pack
-            .cloned()
-            .or_else(|| cfg.platform.get(key).cloned())
-            .unwrap_or_else(|| d.default.clone());
+        let (v, level) = match (pack, cfg.platform.get(key).cloned()) {
+            (Some(v), _) => (v.clone(), "pack"),
+            (None, Some(v)) => (v, "platform"),
+            (None, None) => (d.default.clone(), "default"),
+        };
         // A `ceiling` key: pack and targeted values can lower the platform value, never raise it (C47).
-        Ok(d.capped(v, &self.ceiling_of(key)?))
+        Ok((d.capped(v, &self.ceiling_of(key)?), level))
     }
 
     /// The value of a declared key for `targets`: the value of the tenant's groups that hold, else the tenant value
@@ -215,7 +224,25 @@ impl Kernel {
         key: ConfigKey,
         targets: &Targets,
     ) -> Result<serde_json::Value, KernelError> {
-        let (cfg, d) = self.decl(key.0)?;
+        Ok(self
+            .k_setting_traced(ctx, key.0, targets, None)
+            .await?
+            .value)
+    }
+
+    /// The read of [`Kernel::k_setting_for`] with where its value came from (ADR 011, "What a read shows"): the
+    /// explain answer for a record shows this trace, so it cannot differ from what a read returns.
+    ///
+    /// `on`: a read session to read in (the explain answer for a record reads every key and its report in one), else
+    /// the read opens its own.
+    pub(crate) async fn k_setting_traced(
+        &self,
+        ctx: &RequestCtx,
+        key: &str,
+        targets: &Targets,
+        on: Option<&Session>,
+    ) -> Result<Trace, KernelError> {
+        let (cfg, d) = self.decl(key)?;
         let lists = |x: Dimension| d.targets.iter().any(|t| t == x.as_str());
         let mut t = targets.clone();
         let tenant_scope = d.scopes.contains(&Scope::Tenant);
@@ -251,41 +278,105 @@ impl Kernel {
             {
                 return Err(KernelError::Invalid(
                     Reason::new("config.target_missing")
-                        .with("key", key.0)
+                        .with("key", key)
                         .with("dimension", dim.as_str()),
                 ));
             }
         }
-        let tenant_value = if lists(Dimension::Audience) {
-            let s = self.open(ctx, false).await?;
-            t.audience = s.principal.roles.iter().cloned().collect();
-            let r = if tenant_scope {
-                self.tenant_level(&s.tx, ctx.tenant, key.0, &t, groups, safety)
-                    .await
-            } else {
-                Ok(vec![])
+        let tenant_value = if on.is_some() || lists(Dimension::Audience) {
+            let own = match on {
+                Some(_) => None,
+                None => Some(self.open(ctx, false).await?),
             };
-            self.finish(s, r).await?
+            let r = match on.or(own.as_ref()) {
+                Some(s) => {
+                    if lists(Dimension::Audience) {
+                        t.audience = s.principal.roles.iter().cloned().collect();
+                    }
+                    if tenant_scope {
+                        self.tenant_level(&s.tx, ctx.tenant, key, &t, groups, safety)
+                            .await
+                    } else {
+                        Ok(vec![])
+                    }
+                }
+                None => Ok(vec![]),
+            };
+            match own {
+                Some(s) => self.finish(s, r).await?,
+                None => r?,
+            }
         } else if tenant_scope {
             let tx = self.begin(ctx.tenant, false).await?;
             let found = self
-                .tenant_level(&tx, ctx.tenant, key.0, &t, groups, safety)
+                .tenant_level(&tx, ctx.tenant, key, &t, groups, safety)
                 .await;
             let _ = tx.commit().await;
             found?
         } else {
             vec![]
         };
-        let platform = self.ceiling_of(key.0)?;
+        let platform = self.ceiling_of(key)?;
+        let (base, base_level) = self.base_traced(key, &t)?;
+        let at = |(group, value): (Option<String>, serde_json::Value)| Applied {
+            level: if group.is_some() { "group" } else { "tenant" },
+            group,
+            value,
+        };
         match (d.safety, tenant_value.first()) {
             // A safety key: the strictest of every value that applies, whatever the precedence. The platform value
-            // is one of them, so a stored value weaker than a platform value made stricter later is held to it.
+            // is one of them, so a stored value weaker than a platform value made stricter later is held to it. On
+            // a tie the most specific level is the one marked taken.
             (Some(s), _) => {
-                let base = self.base_setting_for(key.0, &t)?;
-                self.strictest(key.0, s, &tenant_value, base)
+                // Each level once, in order of specificity (ADR 011, "Safety keys"): every group that holds, the
+                // agency's, the pack's, then the platform's or, when the platform sets none, the default; the same
+                // values the read without a record takes (rev1 #262).
+                let mut applied: Vec<Applied> = tenant_value.into_iter().map(at).collect();
+                let platform_value = cfg.platform.get(key).cloned();
+                let default = platform_value.is_none().then(|| d.default.clone());
+                let below = [
+                    ("pack", (base_level == "pack").then(|| base.clone())),
+                    ("platform", platform_value),
+                    ("default", default),
+                ];
+                applied.extend(below.into_iter().filter_map(|(level, v)| {
+                    v.map(|value| Applied {
+                        level,
+                        group: None,
+                        value,
+                    })
+                }));
+                // The one rule (rev5 #219); the level taken is the most specific that holds the value (on a tie,
+                // the earlier entry), the platform when a ceiling capped it.
+                let values: Vec<serde_json::Value> =
+                    applied.iter().map(|a| a.value.clone()).collect();
+                let value = self.strictest(key, s, &values, base)?;
+                let (level, group) = applied
+                    .iter()
+                    .find(|a| a.value == value)
+                    .map_or(("platform", None), |a| (a.level, a.group.clone()));
+                Ok(Trace {
+                    value,
+                    level,
+                    group,
+                    applied,
+                })
             }
-            (None, Some(tv)) => Ok(d.capped(tv.clone(), &platform)),
-            (None, None) => self.base_setting_for(key.0, &t),
+            (None, Some(_)) => {
+                let first = at(tenant_value.into_iter().next().unwrap_or_default());
+                Ok(Trace {
+                    value: d.capped(first.value, &platform),
+                    level: first.level,
+                    group: first.group,
+                    applied: vec![],
+                })
+            }
+            (None, None) => Ok(Trace {
+                value: base,
+                level: base_level,
+                group: None,
+                applied: vec![],
+            }),
         }
     }
 
@@ -344,17 +435,45 @@ impl Kernel {
         t: &Targets,
         groups: bool,
         safety: bool,
-    ) -> Result<Vec<serde_json::Value>, KernelError> {
+    ) -> Result<Vec<(Option<String>, serde_json::Value)>, KernelError> {
         let mut out = vec![];
         if groups {
-            out = self.group_values(tx, tenant, key, t, safety).await?;
+            out = self
+                .group_values(tx, tenant, key, t, safety)
+                .await?
+                .into_iter()
+                .map(|(g, v)| (Some(g), v))
+                .collect();
             if !safety && !out.is_empty() {
                 return Ok(out);
             }
         }
-        out.extend(self.tenant_value(tx, tenant, key).await?.map(|(_, v)| v));
+        out.extend(
+            self.tenant_value(tx, tenant, key)
+                .await?
+                .map(|(_, v)| (None, v)),
+        );
         Ok(out)
     }
+}
+
+/// A read and where its value came from: `level` is `group` (with `group`), `tenant`, `pack`, `platform` or
+/// `default`. For a safety key, `applied` lists every value that applied, in order of specificity; `level` and
+/// `group` mark the one taken (the strictest).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Trace {
+    pub value: serde_json::Value,
+    pub level: &'static str,
+    pub group: Option<String>,
+    pub applied: Vec<Applied>,
+}
+
+/// One value that applied to a safety key's read.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Applied {
+    pub level: &'static str,
+    pub group: Option<String>,
+    pub value: serde_json::Value,
 }
 
 /// A record's targets, and the dimensions it holds a value of that the kernel cannot map to one.

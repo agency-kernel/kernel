@@ -77,7 +77,7 @@ export function CallDock({ shell = callShell, tenant }: { shell?: CallShell; ten
           </button>
         </div>
       )}
-      <LiveCall key={call.id} room={call.room} renew={call.renew} board={call.board} hand={call.hand} chat={call.chat} pictures={pictures} s={s} onLeft={() => shell.end()} />
+      <LiveCall key={call.id} room={call.room} renew={call.renew} board={call.board} hand={call.hand} chat={call.chat} assistant={call.assistant} pictures={pictures} s={s} onLeft={() => shell.end()} />
     </aside>
   );
 }

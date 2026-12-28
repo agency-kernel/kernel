@@ -6,7 +6,7 @@ mutations:
   - id: kresp-remember-read
     rule: kresp-list-remember-1
     file: spikes/s4-ui/web/src/records-blocks.tsx
-    search: "  const [kept] = useState(() => (memKey ? (ctx.memory?.read(memKey) ?? null) : null));"
+    search: "  const [kept] = useState(() => (at ? fromAddress(at) : memKey ? (ctx.memory?.read(memKey) ?? null) : null));"
     replace: "  const [kept] = useState<Record<string, string> | null>(() => null);"
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-remember'
@@ -15,8 +15,8 @@ mutations:
   - id: kresp-remember-page-on-arrival
     rule: kresp-list-remember-1
     file: spikes/s4-ui/web/src/records-blocks.tsx
-    search: "    if (arrived.current) setPage(0);"
-    replace: "    setPage(0);"
+    search: "  const shownControls = useRef(controls);"
+    replace: "  const shownControls = useRef('');"
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-remember'
     fails_with: "REMEMBER: THE PAGE IS KEPT AND READ AGAIN"
@@ -51,7 +51,7 @@ mutations:
   - id: kresp-remember-past-the-end
     rule: kresp-list-remember-1
     file: spikes/s4-ui/web/src/records-blocks.tsx
-    search: "    if (!loading && !res.error && known !== undefined && page > 0 && page * size >= known) setPage(Math.max(0, Math.ceil(known / size) - 1));"
+    search: "    if (!loading && !ctx.pageLoading && !res.error && known !== undefined && page > 0 && page * size >= known) setPage(Math.max(0, Math.ceil(known / size) - 1));"
     replace: "    void known;"
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-remember'

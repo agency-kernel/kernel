@@ -9,12 +9,13 @@
 //! caller's tenant transaction through the tenant-bound query builder, so RLS holds underneath.
 use std::collections::BTreeMap;
 
-use kernel_api::{Dir, ListQuery, PortResult, RequestCtx, Value};
+use kernel_api::{Dir, ListQuery, PortResult, RecordId, RequestCtx, Value};
 use manifest::{KeyDecl, Scope};
 use serde_json::{Value as J, json};
 
 use crate::access::Residual;
 use crate::settings::SettingSource;
+use crate::targets::Trace;
 use crate::{Kernel, KernelError, Session, db, org_scope, query};
 
 /// The kernel table of tenant config values.
@@ -67,6 +68,11 @@ pub struct ExplainItem {
     pub ambiguous: Vec<String>,
     /// The key's groups that name a unit the tree no longer has: they hold nowhere.
     pub units_gone: Vec<String>,
+    /// For the explain answer of one record only: the key's read for that record, `{value, level, group, applied}`
+    /// (`level: group, group: <id>` when a group gave it; for a safety key every value that applied, the taken one
+    /// marked), or `{refused: {code, params}}` when the read fails closed. None on the tenant-wide answer and for a
+    /// secret key.
+    pub in_record: Option<J>,
     pub can_edit: bool,
 }
 
@@ -93,10 +99,57 @@ fn targeted_json(t: &manifest::TargetedValue) -> J {
     json!({ "when": when, "value": t.value })
 }
 
+fn trace_json(t: &Trace) -> J {
+    let applied: Vec<J> = t
+        .applied
+        .iter()
+        .map(|a| json!({ "level": a.level, "group": a.group, "value": a.value }))
+        .collect();
+    json!({ "value": t.value, "level": t.level, "group": t.group, "applied": applied })
+}
+
 impl Kernel {
     /// `GET /v1/settings/explain`: the caller must be allowed to view the tenant's settings.
     pub async fn settings_explain(&self, ctx: &RequestCtx) -> PortResult<ExplainDoc> {
         Ok(self.k_settings_explain(ctx).await?)
+    }
+
+    /// `GET /v1/settings/explain?entity=&id=`: the answer above, and per key the read for that record, which the
+    /// caller must be able to read (else not found). The targets are the record's and the principal's, as for
+    /// [`kernel_api::Settings::setting_for_record`], never the request's (ADR 011).
+    pub async fn settings_explain_for_record(
+        &self,
+        ctx: &RequestCtx,
+        entity: &str,
+        id: RecordId,
+    ) -> PortResult<ExplainDoc> {
+        // One read session for the whole answer: the report (groups, `ambiguous`, `units_gone`), the record and every
+        // key's read see one state, never a publish or a unit move between two of them.
+        let s = self.open(ctx, false).await?;
+        let r = async {
+            if !self.settings_allowed(&s, ctx, "view")? {
+                return Err(KernelError::Forbidden);
+            }
+            let mut d = self.explain_doc(&s, ctx).await?;
+            let rec = self.s_stored_row(&s, ctx, entity, id).await?;
+            let rt = self.record_targets(entity, &rec)?;
+            for x in d.items.iter_mut().filter(|x| !x.secret) {
+                let read = match self.record_targets_of_key(&x.key, &rt) {
+                    Ok(t) => self.k_setting_traced(ctx, &x.key, &t, Some(&s)).await,
+                    Err(e) => Err(e),
+                };
+                x.in_record = Some(match read {
+                    Ok(tr) => trace_json(&tr),
+                    Err(KernelError::Invalid(r)) => {
+                        json!({ "refused": { "code": r.code, "params": r.params } })
+                    }
+                    Err(e) => return Err(e),
+                });
+            }
+            Ok(d)
+        }
+        .await;
+        Ok(self.finish(s, r).await?)
     }
 
     pub(crate) async fn k_settings_explain(
@@ -222,7 +275,7 @@ impl Kernel {
                     .filter(|t| t.key == d.key)
                     .map(targeted_json)
                     .collect(),
-                tenant,
+                tenant: stored.get(&d.key).cloned(),
                 ceiling,
                 min,
                 max,
@@ -239,13 +292,8 @@ impl Kernel {
                     manifest::Safety::Higher => "higher",
                 }),
                 ambiguous: report.ambiguous.get(&d.key).cloned().unwrap_or_default(),
-                units_gone: report
-                    .values_of(&d.key)
-                    .iter()
-                    .filter_map(|g| g["group"].as_str())
-                    .filter(|g| report.gone.contains(*g))
-                    .map(String::from)
-                    .collect(),
+                units_gone: report.units_gone_of(&d.key),
+                in_record: None,
             };
             items.push(if d.secret { hide_values(item) } else { item });
         }

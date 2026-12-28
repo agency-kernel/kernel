@@ -2108,7 +2108,7 @@ mutations:
   - id: booking-attendance-bookable
     rule: book-5
     file: crates/mod-occurrences/src/booking.rs
-    search: "if !self.texts(ctx, TYPES).await?.contains(&kind) {"
+    search: "if !texts(&self.settings, ctx, TYPES).await?.contains(&kind) {"
     replace: "if kind.is_empty() {"
     run: cargo test -p server --all-features --test booking taking_one_attendance_back_keeps_the_other_days
     fails_with: "a class opens the next step"
@@ -2689,6 +2689,249 @@ mutations:
     replace: "Ok((opt_date(row, STARTS)?, opt_date(row, STARTS)?.and_then(|d| Some(d + chrono::Months::new(u32::try_from(read::int(row, MONTHS).ok()?).ok()?)))))"
     run: cargo test -p server --all-features --test pair_extend sessions_are_planned_within_the_commitment
     fails_with: "a session past an agreed end is planned outside the commitment"
+    needs: [db]
+
+  # A guest is read by the staff of the event's site only.
+  - id: event-guest-site-scope
+    rule: guest-1
+    file: packs/tutoring/access/policies.d/event_guest.cedar
+    search: "when { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope };"
+    replace: "when { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test event_guests a_guest_is_read_by_the_sites_staff_only
+    fails_with: "a guest read by another site's staff"
+    needs: [db]
+
+  # The event's own tutor reads no guest.
+  - id: event-guest-not-the-tutor
+    rule: guest-1
+    file: packs/tutoring/access/policies.d/event_guest.cedar
+    search: "@id(\"manager-event-guests\")"
+    replace: "@id(\"tutor-event-guests\")\npermit (principal in Role::\"tutor\", action == Action::\"view\", resource is EventGuest)\nwhen { resource.tenant == principal.tenant };\n\n@id(\"manager-event-guests\")"
+    run: cargo test -p server --all-features --test event_guests a_guest_is_read_by_the_sites_staff_only
+    fails_with: "a guest read by (another site's staff|the event's tutor)"
+    needs: [db]
+
+  # Erasing empties the contacts too.
+  - id: event-guest-erase-empties
+    rule: guest-1
+    file: packs/tutoring/blueprints/event_guest.yaml
+    search: "      phone: \"null\"\n"
+    replace: "      phone: record.phone\n"
+    run: cargo test -p server --all-features --test event_guests a_guest_is_erased_once_the_agencys_time_is_over
+    fails_with: "phone kept"
+    needs: [db]
+
+  # Nobody is erased before the agency's own time is over.
+  - id: event-guest-own-days
+    rule: guest-3
+    file: packs/tutoring/automations.yaml
+    search: "record.keep_days * 24"
+    replace: "24"
+    run: cargo test -p server --all-features --test event_guests a_guest_is_erased_once_the_agencys_time_is_over
+    fails_with: "a day too early"
+    needs: [db]
+
+  # The day follows the event.
+  - id: event-guest-follows-event
+    rule: guest-3
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "  - { relation: guests, fields: [ends_at], in: [on_file], run_as: guest_retention }\n"
+    replace: "  - { relation: guests, fields: [ends_at], in: [erased], run_as: guest_retention }\n"
+    run: cargo test -p server --all-features --test event_guests a_moved_event_moves_the_day_its_guests_are_erased
+    fails_with: "kept past the event's new day"
+    needs: [db]
+
+  # No agency pauses or shadows the erasing.
+  - id: event-guest-always-on
+    rule: guest-2
+    file: packs/tutoring/automations.yaml
+    search: "    label: automation.guest_retention\n    always_runs: true\n"
+    replace: "    label: automation.guest_retention\n"
+    run: cargo test -p server --all-features --test event_guests no_agency_stops_the_erasing
+    fails_with: "an agency stops the erasing of guests"
+    needs: [db]
+
+  # A contact the agency does not ask for is refused, never saved.
+  - id: event-guest-contacts-asked
+    rule: guest-1
+    file: crates/mod-occurrences/src/event_guests.rs
+    search: "            if !asked.iter().any(|a| a == field) {"
+    replace: "            if asked.is_empty() && !asked.iter().any(|a| a == field) {"
+    run: cargo test -p server --all-features --test event_guests each_agency_asks_what_it_wants_and_only_that
+    fails_with: "agency a asks a phone"
+    needs: [db]
+
+  # Nobody puts off the day a guest is erased.
+  - id: event-guest-module-only
+    rule: guest-1
+    file: packs/tutoring/blueprints/event_guest.yaml
+    search: "  module_only: true\n  fields: [ends_at]"
+    replace: "  fields: [ends_at]"
+    run: cargo test -p server --all-features --test event_guests a_guest_is_read_by_the_sites_staff_only
+    fails_with: "a guest put off by hand"
+    needs: [db]
+
+  # A module turned off stops no erasing: the job runs, and so does its command.
+  - id: event-guest-module-off-planned
+    rule: guest-2
+    file: crates/kernel/src/automations/run.rs
+    search: "                _ if !on && !s.owed =>"
+    replace: "                _ if !on =>"
+    run: cargo test -p server --all-features --test event_guests turning_the_module_off_keeps_no_guest
+    fails_with: "KEPT WITH THE MODULE OFF"
+    needs: [db]
+
+  - id: event-guest-module-off-command
+    rule: guest-2
+    file: crates/kernel/src/lifecycle.rs
+    search: "        if !s.owed {\n"
+    replace: "        if !s.owed || true {\n"
+    run: cargo test -p server --all-features --test event_guests turning_the_module_off_keeps_no_guest
+    fails_with: "REFUSED WITH THE MODULE OFF"
+    needs: [db]
+
+  # Those with time left take nobody's turn, however many they are.
+  - id: event-guest-cap-page
+    rule: guest-5
+    file: crates/kernel/src/automations/run.rs
+    search: "            true => r.page,\n"
+    replace: "            true => r.fanout_max - job.event.count,\n"
+    run: cargo test -p server --all-features --test event_guests guests_with_time_left_keep_no_other_guest
+    fails_with: "ONE ERASED: A PAGE HELD TO THE CAP"
+    needs: [db]
+
+  - id: event-guest-cap-next
+    rule: guest-5
+    file: crates/kernel/src/automations/run.rs
+    search: " && !spec.always_runs)"
+    replace: ")"
+    run: cargo test -p server --all-features --test event_guests guests_with_time_left_keep_no_other_guest
+    fails_with: "THE CAP LEFT ONE WHOSE TIME IS OVER"
+    needs: [db]
+
+  - id: event-guest-counts-again
+    rule: guest-6
+    file: crates/mod-occurrences/src/event_guests.rs
+    search: "&& [\"event_guest.event_moved\", \"record.duplicate\"]"
+    replace: "&& [\"event_guest.event_moved\"]"
+    run: cargo test -p server --all-features --test event_guests guests_added_at_once_stay_within_the_number
+    fails_with: "NOT TOLD THE EVENT IS FULL"
+    needs: [db]
+
+  # Beaten to every number, a person is told to try again.
+  - id: event-guest-told-to-retry
+    rule: guest-6
+    file: crates/mod-occurrences/src/event_guests.rs
+    search: "if r.code == \"record.duplicate\" => {"
+    replace: "if r.code == \"no such code\" => {"
+    run: cargo test -p server --all-features --test event_guests whoever_is_beaten_to_every_number_is_told_to_try_again
+    fails_with: "TOLD OF A DUPLICATE"
+    needs: [db]
+
+  # The end is the event's own when it moves at the same moment.
+  - id: event-guest-end-of-the-event
+    rule: guest-3
+    file: packs/tutoring/blueprints/event_guest.yaml
+    search: "related.occurrence.ends_at == record.ends_at"
+    replace: "related.occurrence.id != ''"
+    run: cargo test -p server --all-features --test event_guests a_guest_added_while_the_event_moves_has_its_new_end
+    fails_with: "KEPT FROM THE OLD END"
+    needs: [db]
+
+  - id: event-guest-end-read-again
+    rule: guest-3
+    file: crates/mod-occurrences/src/event_guests.rs
+    search: "&& [\"event_guest.event_moved\", \"record.duplicate\"]"
+    replace: "&& [\"record.duplicate\"]"
+    run: cargo test -p server --all-features --test event_guests a_guest_added_while_the_event_moves_has_its_new_end
+    fails_with: "a guest is lost to the move"
+    needs: [db]
+
+  # Every contact goes.
+  - id: event-guest-erase-email
+    rule: guest-1
+    file: packs/tutoring/blueprints/event_guest.yaml
+    search: "      email: \"null\"\n"
+    replace: "      email: record.email\n"
+    run: cargo test -p server --all-features --test event_guests a_guest_is_erased_once_the_agencys_time_is_over
+    fails_with: "email kept"
+    needs: [db]
+
+  - id: event-guest-erase-guardian
+    rule: guest-1
+    file: packs/tutoring/blueprints/event_guest.yaml
+    search: "      guardian_name: \"null\"\n"
+    replace: "      guardian_name: record.guardian_name\n"
+    run: cargo test -p server --all-features --test event_guests a_guest_is_erased_once_the_agencys_time_is_over
+    fails_with: "guardian_name kept"
+    needs: [db]
+
+  # Nobody makes one past the agency's settings, at a lesson or for another school.
+  - id: event-guest-create-module-only
+    rule: guest-1
+    file: packs/tutoring/blueprints/event_guest.yaml
+    search: "create:\n  module_only: true\n"
+    replace: "create:\n  fields: [occurrence_id, site_id, first_name, last_name, phone, email, guardian_name, ends_at, keep_days, place_no]\n"
+    run: cargo test -p server --all-features --test event_guests a_guest_is_read_by_the_sites_staff_only
+    fails_with: "A GUEST MADE PAST THE AGENCY'S SETTINGS"
+    needs: [db]
+
+  - id: event-guest-own-school
+    rule: guest-1
+    file: packs/tutoring/blueprints/event_guest.yaml
+    search: "related.occurrence.site_id == record.site_id && "
+    replace: " "
+    run: cargo test -p server --all-features --test event_guests a_guest_is_at_a_field_event_and_its_own_school
+    fails_with: "ANOTHER SCHOOL'S EVENT"
+    needs: [db]
+
+  - id: event-guest-field-event
+    rule: guest-1
+    file: packs/tutoring/blueprints/event_guest.yaml
+    search: " && related.occurrence.kind == 'field_event'"
+    replace: " "
+    run: cargo test -p server --all-features --test event_guests a_guest_is_at_a_field_event_and_its_own_school
+    fails_with: "A GUEST AT A LESSON"
+    needs: [db]
+
+  # A school turns it off alone.
+  - id: event-guest-per-school
+    rule: guest-1
+    file: crates/mod-occurrences/src/event_guests.rs
+    search: "settings::bool_at(&self.settings, ctx, ENABLED, site).await?"
+    replace: "(self.settings.setting(ctx, ENABLED).await?.as_bool() == Some(true))"
+    run: cargo test -p server --all-features --test event_guests each_agency_asks_what_it_wants_and_only_that
+    fails_with: "OFF AT THIS SCHOOL ALONE"
+    needs: [db]
+
+  # Those erased came too.
+  - id: event-guest-erased-count
+    rule: guest-6
+    file: crates/mod-occurrences/src/event_guests.rs
+    search: "            .filter(\"occurrence_id\", Op::Eq, Value::Uuid(occurrence))\n"
+    replace: "            .filter(\"occurrence_id\", Op::Eq, Value::Uuid(occurrence))\n            .filter(\"status\", Op::Eq, Value::Text(\"on_file\".into()))\n"
+    run: cargo test -p server --all-features --test event_guests each_agency_asks_what_it_wants_and_only_that
+    fails_with: "AN ERASED GUEST CAME TOO"
+    needs: [db]
+
+  # Whoever moves the event, its tutor too.
+  - id: event-guest-moved-by-anyone
+    rule: guest-3
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "fields: [ends_at], in: [on_file], run_as: guest_retention }"
+    replace: "fields: [ends_at], in: [on_file] }"
+    run: cargo test -p server --all-features --test event_guests a_moved_event_moves_the_day_its_guests_are_erased
+    fails_with: "/move"
+    needs: [db]
+
+  # Managers add and erase.
+  - id: event-guest-manager
+    rule: guest-1
+    file: packs/tutoring/access/policies.d/event_guest.cedar
+    search: "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"create\", Action::\"edit\"], resource is EventGuest)"
+    replace: "permit (principal in Role::\"manager\", action == Action::\"view\", resource is EventGuest)"
+    run: cargo test -p server --all-features --test event_guests each_agency_asks_what_it_wants_and_only_that
+    fails_with: "A MANAGER ADDS A GUEST"
     needs: [db]
 
   - id: within-hidden-school-session

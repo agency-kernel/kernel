@@ -363,6 +363,8 @@ pub struct Table {
     pub coded: Vec<manifest::CodedDecl>,
     /// Contacts kept to one person each (blueprint `unique_contacts`, kernel `contacts`).
     pub unique_contacts: Option<UniqueContacts>,
+    /// Fields whose old and new value stay in the trail, and the key naming who reads them (blueprint `history`).
+    pub history: Option<manifest::HistoryDecl>,
     /// What makes an imported row a duplicate (blueprint `import`, kernel `bulk`).
     pub import: Option<manifest::ImportDecl>,
     /// Records whose record rules read this table through a relation: when a row here is written, their rules are
@@ -847,6 +849,7 @@ fn internal(
         shorten: vec![],
         coded: vec![],
         unique_contacts: None,
+        history: None,
         import: None,
         form: Default::default(),
         follows: vec![],
@@ -933,6 +936,8 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 col("to_state", Text, true),
                 // The command's declared inputs as given (a reason, a detail), null for plain writes.
                 col("inputs", Jsonb, true),
+                // The old and the new value of the fields a blueprint keeps (`history`): `{field: [old, new]}`.
+                col("changes", Jsonb, true),
                 Column {
                     default: Some("now()"),
                     ..col("at", Timestamptz, false)
@@ -2134,6 +2139,7 @@ impl Catalog {
                     .collect(),
                 // Links of no table name an empty one: the kernel then finds no such table and refuses.
                 import: b.import.clone(),
+                history: b.history.clone(),
                 unique_contacts: b.unique_contacts.as_ref().map(|u| UniqueContacts {
                     fields: u.fields.iter().map(|(f, k)| (intern(f), *k)).collect(),
                     proven: u

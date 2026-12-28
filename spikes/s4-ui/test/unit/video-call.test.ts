@@ -80,8 +80,8 @@ test('a LiveKit room is joined only from an answer, on a listed host, wss (ws to
   assert.equal(liveRoom(true, ans({ service: 'livekit', url: 'wss://lk.example.test', token: 't', screen_share: true }), LK)?.screenShare, true);
   for (const v of [false, 'true', 1, null])
     assert.equal(liveRoom(true, ans({ service: 'livekit', url: 'wss://lk.example.test', token: 't', screen_share: v }), LK)?.screenShare, false, 'SCREEN SHARE OFFERED WITHOUT THE ANIMATOR\'S ANSWER');
-  assert.deepEqual(liveRoom(true, ans({ service: 'livekit', url: 'wss://lk.example.test', token: 't' }), LK), { url: 'wss://lk.example.test', token: 't', screenShare: false, watcher: false, shown: false, attempts: 0, controls: [], backgrounds: [], hands: { hands: [], version: 0 }, rating: false });
-  assert.deepEqual(liveRoom(true, ans({ service: 'livekit', url: 'ws://127.0.0.1:7880', token: 't' }), LK), { url: 'ws://127.0.0.1:7880', token: 't', screenShare: false, watcher: false, shown: false, attempts: 0, controls: [], backgrounds: [], hands: { hands: [], version: 0 }, rating: false });
+  assert.deepEqual(liveRoom(true, ans({ service: 'livekit', url: 'wss://lk.example.test', token: 't' }), LK), { url: 'wss://lk.example.test', token: 't', screenShare: false, watcher: false, shown: false, attempts: 0, controls: [], backgrounds: [], hands: { hands: [], version: 0 }, rating: false, assistant: false });
+  assert.deepEqual(liveRoom(true, ans({ service: 'livekit', url: 'ws://127.0.0.1:7880', token: 't' }), LK), { url: 'ws://127.0.0.1:7880', token: 't', screenShare: false, watcher: false, shown: false, attempts: 0, controls: [], backgrounds: [], hands: { hands: [], version: 0 }, rating: false, assistant: false });
   // row k-call-reconnect: the attempts and the token's end, as the answer says, the attempts held to 0..10
   const rc = (reconnect: unknown, expires_at?: unknown) =>
     liveRoom(true, ans({ service: 'livekit', url: 'wss://lk.example.test', token: 't', reconnect, expires_at }), LK);
@@ -271,4 +271,13 @@ test('rating (row k-call-rating): asked only when the join answer says so, never
   const w = watchAnswer(true, ans({ ...room, watcher: true, rating: true }), LK);
   assert.ok(w && 'live' in w);
   assert.equal(w.live.rating, false, 'A WATCHER IS ASKED TO RATE');
+});
+
+test('assistant (f-ai-assistant): offered only when the join answer says so, never to a watcher', () => {
+  const LK = ['lk.example.test'];
+  const ans = (room: unknown) => ({ room, closes_at: '2026-12-22T10:00:00Z' });
+  const room = { service: 'livekit', url: 'wss://lk.example.test', token: 't' };
+  assert.equal(liveRoom(true, ans({ ...room, assistant: true }), LK)?.assistant, true, 'THE ASSISTANT NOT OFFERED WHEN THE JOIN ANSWER OFFERS IT');
+  for (const a of [undefined, false, 'yes', 1]) assert.equal(liveRoom(true, ans({ ...room, assistant: a }), LK)?.assistant, false, `THE ASSISTANT OFFERED ON assistant: ${a}`);
+  assert.equal(liveRoom(true, ans({ ...room, assistant: true, watcher: true }), LK)?.assistant, false, 'A WATCHER IS OFFERED THE ASSISTANT');
 });

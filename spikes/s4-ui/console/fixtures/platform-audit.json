@@ -45,7 +45,6 @@
       "to": {
         "name": "Example Tutoring South",
         "environment": "staging",
-        "admin_email": "first@example.test",
         "settings": []
       },
       "reason": "New contract",

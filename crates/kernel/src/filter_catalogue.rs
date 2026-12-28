@@ -626,9 +626,14 @@ mod tests {
             for f in &t.list.filter {
                 let e = named(&all, f);
                 let ops = filter::operators(t, f);
-                // A stored label or a computed column is no field a person chooses here.
+                // A stored label or a computed column is no field a person chooses here, nor is a field of a person
+                // view the pack filters by (ADR 004: it matches only under the read's mask; ADR 039 never offers it).
                 let Some(e) = e else {
-                    assert!(b.field(f).is_none(), "{}.{f}", b.entity);
+                    assert!(
+                        b.field(f).is_none() || marks(b, f).person,
+                        "{}.{f}",
+                        b.entity
+                    );
                     continue;
                 };
                 assert!(

@@ -58,6 +58,7 @@ fn item_json(s: &Shared, x: &ExplainItem, locale: Option<&str>) -> J {
         "safety": x.safety,
         "ambiguous": x.ambiguous,
         "units_gone": x.units_gone,
+        "in_record": x.in_record,
         "ceiling": x.ceiling,
         "min": x.min,
         "max": x.max,
@@ -89,6 +90,19 @@ async fn read(
     Query(p): Query<BTreeMap<String, String>>,
 ) -> Result<Json<J>, Problem> {
     let c = ctx(&s, &h, signed.as_deref()).await?;
-    let d = s.kernel.settings_explain(&c).await?;
+    // One record's context (ADR 011): the kernel takes the targets from that record, never from the query.
+    let d = match (p.get("entity"), p.get("id")) {
+        (None, None) => s.kernel.settings_explain(&c).await?,
+        (Some(entity), Some(id)) => {
+            let id = crate::records::bad_id(id)?;
+            s.kernel.settings_explain_for_record(&c, entity, id).await?
+        }
+        (entity, _) => {
+            let missing = if entity.is_some() { "id" } else { "entity" };
+            return Err(Problem(kernel_api::PortError::Invalid(
+                kernel_api::Reason::new("field.missing").with("field", missing),
+            )));
+        }
+    };
     Ok(Json(doc_json(&s, &d, p.get("locale").map(String::as_str))))
 }

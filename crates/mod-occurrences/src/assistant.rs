@@ -20,7 +20,7 @@ use manifest::FieldType;
 use crate::derived::Derivation;
 use crate::join::Joiner;
 
-const WAYS: ConfigKey = ConfigKey("video.assistant.ways");
+pub(crate) const WAYS: ConfigKey = ConfigKey("video.assistant.ways");
 const CONTEXT: ConfigKey = ConfigKey("video.assistant.context");
 const ZONE: ConfigKey = ConfigKey("tenant.time_zone");
 

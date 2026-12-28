@@ -127,6 +127,7 @@ filter.op.eq: is
 filter.op.in: is one of
 filter.op.not_in: is not one of
 filter.op.contains_any: "contains any of"
+filter.op.starts_with: begins with
 filter.op.range: between
 filter.op.relative: in span
 filter.op.is_empty: is empty
@@ -588,6 +589,24 @@ video.rating.not_now: "Not now"
 video.rating.closed: "This call can no longer be rated."
 video.rating.thanks: "Thank you."
 video.rating.failed: "Your answer could not be sent. Try again."
+video.assistant.title: "Session assistant"
+video.assistant.note: "Do not write a pupil's name: the assistant is told only some of the session's facts (such as its kind and times), never who the pupils are."
+video.assistant.suggested: "Suggested questions"
+video.assistant.ask.exercises: "Suggest adapted exercises"
+video.assistant.ask.key_points: "What are the key points?"
+video.assistant.ask.revisit: "Which points should be revisited?"
+video.assistant.ask.tips: "Give me teaching tips"
+video.assistant.label: "Your question"
+video.assistant.send: "Ask"
+video.assistant.person: "You:"
+video.assistant.assistant: "Assistant:"
+video.assistant.waiting: "The assistant is answering…"
+video.assistant.cut: "The answer was cut short. Ask for the rest if you need it."
+video.assistant.error: "The assistant could not answer. Try again later."
+video.assistant.ai.switched_off: "The session assistant is switched off for your organisation."
+video.assistant.ai.not_connected: "The session assistant is not connected for your organisation yet."
+video.assistant.ai.monthly_limit: "The session assistant has answered all it may this month."
+video.assistant.ai.question_too_long: "The question is too long. Shorten it, or leave and join the call again to start a new conversation."
 video.chat.title: "Chat"
 video.chat.none: "No message yet."
 video.chat.write: "Write a message"

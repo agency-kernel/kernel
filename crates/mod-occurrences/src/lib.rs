@@ -16,6 +16,7 @@ pub mod closed;
 mod commitment;
 pub mod derived;
 pub mod engagement;
+pub mod event_guests;
 pub mod groups;
 pub mod guests;
 pub mod holidays;
@@ -786,6 +787,16 @@ pub(crate) async fn of_series<R: Records, S: Settings>(
         .iter()
         .map(Occurrence::from_record)
         .collect()
+}
+
+/// A setting that lists texts.
+pub(crate) async fn texts<S: Settings>(
+    s: &S,
+    ctx: &RequestCtx,
+    key: ConfigKey,
+) -> PortResult<Vec<String>> {
+    serde_json::from_value(s.setting(ctx, key).await?)
+        .map_err(|_| PortError::Internal(format!("config {}: not a list of texts", key.0)))
 }
 
 #[cfg(test)]

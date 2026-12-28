@@ -38,10 +38,15 @@ const FEATURES: ConfigKey = ConfigKey("ai.features");
 /// the chat only where it is switched on. It sends and counts nothing; a question may still be refused (not connected,
 /// the month's limit).
 pub async fn offered(s: &Shared, c: &RequestCtx) -> Result<bool, Problem> {
+    listed(s, c, FEATURE).await
+}
+
+/// Whether the agency lists `feature` in `ai.features` (the help chat, the session assistant).
+pub(crate) async fn listed(s: &Shared, c: &RequestCtx, feature: &str) -> Result<bool, Problem> {
     let on = s.kernel.setting(c, FEATURES).await?;
     Ok(on
         .as_array()
-        .is_some_and(|a| a.iter().any(|f| f.as_str() == Some(FEATURE))))
+        .is_some_and(|a| a.iter().any(|f| f.as_str() == Some(feature))))
 }
 
 pub fn routes() -> Router<Shared> {

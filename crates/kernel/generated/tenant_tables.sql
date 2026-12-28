@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0134_ref_item_situations.sql
+-- Newest migration when written: 0138_trail_changes.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -277,6 +277,7 @@ CREATE TABLE IF NOT EXISTS trail (
   from_state text,
   to_state text,
   inputs jsonb,
+  changes jsonb,
   at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id, id)
 );
@@ -1862,7 +1863,10 @@ CREATE TABLE IF NOT EXISTS site_profiles (
   agreement_ends_on date,
   notes text,
   school_type text CHECK (school_type IN ('primary', 'lower_secondary', 'upper_secondary', 'vocational', 'other')),
-  prospection_status text CHECK (prospection_status IN ('none', 'contacted', 'meeting_planned', 'partner', 'declined')),
+  prospection_status text DEFAULT 'none' CHECK (prospection_status IN ('none', 'contacted', 'meeting_planned', 'partner', 'declined')),
+  prospection_started_at timestamptz,
+  partner_at timestamptz,
+  opening_delay_days int8,
   next_prospect_meeting date,
   target_volunteers int8 CHECK (target_volunteers BETWEEN 0 AND 1000),
   target_pupils int8 CHECK (target_pupils BETWEEN 0 AND 1000),
@@ -1994,6 +1998,32 @@ CREATE UNIQUE INDEX IF NOT EXISTS event_summaries_once ON event_summaries (tenan
 CREATE INDEX IF NOT EXISTS event_summaries_site ON event_summaries (tenant_id, site_id, created_at);
 CREATE INDEX IF NOT EXISTS event_summaries_provider ON event_summaries (tenant_id, provider_id, created_at);
 SELECT kernel_protect('event_summaries');
+
+CREATE TABLE IF NOT EXISTS event_guests (
+  tenant_id uuid NOT NULL,
+  id uuid NOT NULL,
+  occurrence_id uuid NOT NULL,
+  site_id uuid NOT NULL,
+  status text NOT NULL,
+  first_name text,
+  last_name text,
+  phone text,
+  email text,
+  guardian_name text,
+  ends_at timestamptz NOT NULL,
+  keep_days int8 NOT NULL CHECK (keep_days BETWEEN 1 AND 365),
+  place_no int8 NOT NULL CHECK (place_no >= 1),
+  erased_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  version int8 NOT NULL DEFAULT 1,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT event_guests_status_values CHECK (status IN ('on_file', 'erased')),
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE INDEX IF NOT EXISTS event_guests_event ON event_guests (tenant_id, occurrence_id, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS event_guests_place ON event_guests (tenant_id, occurrence_id, place_no);
+CREATE INDEX IF NOT EXISTS event_guests_due ON event_guests (tenant_id, status, ends_at);
+SELECT kernel_protect('event_guests');
 
 CREATE TABLE IF NOT EXISTS notification_settings (
   tenant_id uuid NOT NULL,
@@ -2556,6 +2586,14 @@ BEGIN
   EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS event_summaries_once ON %I.event_summaries (tenant_id, occurrence_id)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS event_summaries_site ON %I.event_summaries (tenant_id, site_id, created_at)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS event_summaries_provider ON %I.event_summaries (tenant_id, provider_id, created_at)', s);
+  IF to_regclass(format('%I.event_guests', s)) IS NULL THEN
+    EXECUTE format('CREATE TABLE %I.event_guests (LIKE public.event_guests INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
+    EXECUTE format('ALTER TABLE %I.event_guests ADD PRIMARY KEY (tenant_id, id)', s);
+    PERFORM kernel_protect(format('%I.event_guests', s)::regclass);
+  END IF;
+  EXECUTE format('CREATE INDEX IF NOT EXISTS event_guests_event ON %I.event_guests (tenant_id, occurrence_id, created_at)', s);
+  EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS event_guests_place ON %I.event_guests (tenant_id, occurrence_id, place_no)', s);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS event_guests_due ON %I.event_guests (tenant_id, status, ends_at)', s);
   IF to_regclass(format('%I.notification_settings', s)) IS NULL THEN
     EXECUTE format('CREATE TABLE %I.notification_settings (LIKE public.notification_settings INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
     EXECUTE format('ALTER TABLE %I.notification_settings ADD PRIMARY KEY (tenant_id, id)', s);
@@ -2565,7 +2603,7 @@ BEGIN
   -- CHECK constraints follow public (a later migration may have changed them).
   FOR r IN SELECT t.relname, c.conname, pg_get_constraintdef(c.oid) AS def
     FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace
-    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'ui_overlays', 'config_drafts', 'config_snapshots', 'files', 'popups', 'popup_marks', 'org_unit_config_values', 'config_groups', 'config_group_values', 'account_links', 'signup_codes', 'client_diagnostics', 'family_codes', 'family_code_tries', 'contact_points', 'deliveries', 'saved_views', 'user_prefs', 'tenant_field_values', 'jobs', 'command_replays', 'access_policies', 'tenant_secrets', 'inbound_messages', 'tenant_connections', 'ai_calls', 'crm_people', 'crm_runs', 'training_people', 'org_units', 'memberships', 'delegations', 'invitations', 'signups', 'periods', 'series', 'occurrences', 'occurrence_rooms', 'occurrence_boards', 'occurrence_watches', 'occurrence_guest_links', 'occurrence_guest_joins', 'call_ratings', 'call_messages', 'call_chat_reads', 'participations', 'reports', 'learners', 'individuals', 'special_needs', 'background_checks', 'cohorts', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores', 'session_feedback', 'ref_items', 'option_lists', 'option_values', 'tenant_fields', 'programmes', 'vsc_reports', 'assessments', 'volunteer_assessments', 'daily_reports', 'media_items', 'site_profiles', 'site_contacts', 'partners', 'legacy_refs', 'event_summaries', 'notification_settings']) LOOP
+    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'ui_overlays', 'config_drafts', 'config_snapshots', 'files', 'popups', 'popup_marks', 'org_unit_config_values', 'config_groups', 'config_group_values', 'account_links', 'signup_codes', 'client_diagnostics', 'family_codes', 'family_code_tries', 'contact_points', 'deliveries', 'saved_views', 'user_prefs', 'tenant_field_values', 'jobs', 'command_replays', 'access_policies', 'tenant_secrets', 'inbound_messages', 'tenant_connections', 'ai_calls', 'crm_people', 'crm_runs', 'training_people', 'org_units', 'memberships', 'delegations', 'invitations', 'signups', 'periods', 'series', 'occurrences', 'occurrence_rooms', 'occurrence_boards', 'occurrence_watches', 'occurrence_guest_links', 'occurrence_guest_joins', 'call_ratings', 'call_messages', 'call_chat_reads', 'participations', 'reports', 'learners', 'individuals', 'special_needs', 'background_checks', 'cohorts', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores', 'session_feedback', 'ref_items', 'option_lists', 'option_values', 'tenant_fields', 'programmes', 'vsc_reports', 'assessments', 'volunteer_assessments', 'daily_reports', 'media_items', 'site_profiles', 'site_contacts', 'partners', 'legacy_refs', 'event_summaries', 'event_guests', 'notification_settings']) LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_constraint c2 JOIN pg_class t2 ON t2.oid = c2.conrelid
       JOIN pg_namespace n2 ON n2.oid = t2.relnamespace WHERE n2.nspname = s AND t2.relname = r.relname
       AND c2.conname = r.conname AND pg_get_constraintdef(c2.oid) = r.def) THEN

@@ -397,6 +397,7 @@ impl TemplateDecl {
 pub(crate) struct Sources {
     pub targets: Option<TargetsFile>,
     pub ui: crate::ui::Ui,
+    pub theme: crate::theme::Theme,
 }
 
 impl Sources {
@@ -431,8 +432,9 @@ impl Sources {
                 }
                 ui.overlays = of.overlays;
             }
-            // The pack's design tokens (ADR 012 point 5): read and validated by the UI compiler, not the manifest.
-            ["ui", "theme.yaml"] => {}
+            // The pack's design tokens (ADR 012 point 5): validated by the UI compiler; read here for what an agency
+            // changes in them (`theme`).
+            ["ui", "theme.yaml"] => self.theme = yaml(path, text)?,
             ["ui", "pages", f] if f.ends_with(".yaml") => {
                 let pg: ui::Page = yaml(path, text)?;
                 if pg.format != "page/1" {

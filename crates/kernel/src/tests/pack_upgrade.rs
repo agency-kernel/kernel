@@ -523,3 +523,24 @@ fn a_groups_values_and_conditions_are_checked_against_the_candidate() {
         "A STORED GROUP'S VALUE THE CANDIDATE REFUSES WAS NOT REPORTED: {f:?}"
     );
 }
+
+#[test]
+fn colours_too_faint_over_the_candidates_look_are_reported() {
+    let cand = candidate(&[(
+        "packs/tutoring/ui/theme.yaml",
+        "  ref.color.neutral.50: \"#fdf2e4\"\n",
+        "  ref.color.neutral.50: \"#f6e6d0\"\n",
+    )]);
+    let run = |m: &Manifest, hex: &str| {
+        let own = json!({ "brand.palette": { "set": { "ref.color.neutral.600": hex } } });
+        dry_run(tutoring(), m, &changes(json!({ "values": own }))).expect("a run")
+    };
+    assert_eq!(codes(&run(tutoring(), "#6e6e6e")), vec![], "readable today");
+    let refused = run(&cand, "#6e6e6e");
+    assert_eq!(
+        codes(&refused),
+        vec![("refused", "upgrade.value_refused")],
+        "AN UPGRADE HIDES colours that turn unreadable"
+    );
+    assert_eq!(refused[0].reason.params["cause"], "theme.contrast_low");
+}

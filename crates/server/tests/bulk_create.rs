@@ -425,6 +425,53 @@ async fn who_imports_how_much_and_replay() {
     );
 }
 
+/// ADR 048 decision 3: a file of people is not kept once its job has ended. The status still reads, and the key still
+/// tells the same file from another.
+#[tokio::test]
+async fn an_ended_import_keeps_nobody() {
+    let Some(w) = world().await else { return };
+    let file = |last: &str| {
+        items(vec![
+            w.row("Ada", last, "middle"),
+            w.row("", "Quillfeather", "x"),
+        ])
+    };
+    let send = async |last: &str| {
+        w.call("POST", IMPORT, &w.manager, Some("k"), Some(file(last)))
+            .await
+    };
+    let (_, job) = send("Featherquill").await;
+    let kept = async |word: &str| w.db.holding(w.tenant, "jobs", word).await;
+    let k = &w.s.kernel;
+    // Before it runs, nothing is let go.
+    k.purge_copies(w.tenant).await.unwrap();
+    assert_eq!(
+        kept("Featherquill").await,
+        1,
+        "AN IMPORT LOST ITS ROWS BEFORE IT RAN"
+    );
+    w.run_jobs().await;
+    let path = format!("/v1/bulk/learner/jobs/{}", job["id"].as_str().unwrap());
+    let status = async || w.call("GET", &path, &w.manager, None, None).await;
+    let before = status().await;
+    assert_eq!(before.1["state"], "done", "{before:?}");
+    let other = w.db.jobs(w.tenant).await.len();
+    k.purge_copies(w.tenant).await.unwrap();
+    for name in ["Featherquill", "Quillfeather"] {
+        assert_eq!(kept(name).await, 0, "AN ENDED IMPORT KEEPS ITS PEOPLE");
+    }
+    assert_eq!(status().await, before);
+    assert_eq!(k.purge_copies(w.tenant).await.unwrap(), 0, "emptied twice");
+    let (st, again) = send("Featherquill").await;
+    assert_eq!((st, &again["id"]), (StatusCode::ACCEPTED, &job["id"]));
+    let (_, j) = send("Other").await;
+    assert_eq!(
+        j["code"], "command.replay_mismatch",
+        "ANOTHER FILE GOT THE ANSWER OF THE FIRST"
+    );
+    assert_eq!(w.db.jobs(w.tenant).await.len(), other);
+}
+
 /// Review of the memberships edge (D18 note): an import of memberships runs every row through the single write's
 /// membership checks, as the sender: reach, no self-grant, children only on a guardian role. A coordinator's file
 /// with one good row and four bad ones makes the good one only, each bad row with the single write's reason.

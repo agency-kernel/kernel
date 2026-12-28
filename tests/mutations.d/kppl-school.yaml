@@ -95,7 +95,7 @@ mutations:
   - id: kppl-coded-refuses
     rule: ADR-035
     file: crates/kernel/src/coded.rs
-    search: "held.is_some_and(|h| !h.eq_ignore_ascii_case(code)) =>"
+    search: "held.is_some_and(|h| !h.trim().eq_ignore_ascii_case(code)) =>"
     replace: "held.is_some_and(|h| h.is_empty() && !h.eq_ignore_ascii_case(code)) =>"
     run: cargo test -p server --all-features --test sites a_sites_department_is_read_from_its_postal_code
     fails_with: "ANOTHER CODE KEPT"
@@ -195,3 +195,36 @@ mutations:
     replace: "c.fields.contains(name) && c.set.contains_key(name)"
     run: cargo test -p manifest --all-features --lib a_coded_field_names_its_tables_and_its_setting
     fails_with: "NOT REFUSED: a command"
+
+  - id: kppl-coded-spaces
+    rule: ADR-035
+    file: crates/kernel/src/coded.rs
+    search: "!h.trim().eq_ignore_ascii_case(code)"
+    replace: "!h.eq_ignore_ascii_case(code)"
+    run: cargo test -p server --all-features --test sites an_older_site_takes_its_department_when_its_address_is_sent
+    fails_with: "SPACES AROUND THE CODE"
+    needs: [db]
+
+  - id: kppl-coded-target
+    rule: ADR-035
+    file: crates/manifest/src/model/coded.rs
+    search: "|| !d.targets.is_empty()"
+    replace: "|| false"
+    run: cargo test -p manifest a_coded_field_names_its_tables_and_its_setting
+    fails_with: "NOT REFUSED: a key per target"
+
+  - id: kppl-coded-follows-number
+    rule: ADR-046
+    file: crates/manifest/src/follows.rs
+    search: "c.from == f || c.when.contains_key(f)"
+    replace: "c.when.contains_key(f)"
+    run: cargo test -p manifest --all-features --lib each_refusal_of_a_follow_stands_alone
+    fails_with: "FOLLOW REFUSAL a code's number: accepted"
+
+  - id: kppl-coded-follows-condition
+    rule: ADR-046
+    file: crates/manifest/src/follows.rs
+    search: "c.from == f || c.when.contains_key(f)"
+    replace: "c.from == f"
+    run: cargo test -p manifest --all-features --lib each_refusal_of_a_follow_stands_alone
+    fails_with: "FOLLOW REFUSAL a code's condition: accepted"

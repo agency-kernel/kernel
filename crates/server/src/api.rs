@@ -12,7 +12,7 @@ use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use kernel::Kernel;
 use kernel_api::{
     Clock, ConfigKey, ListQuery, Op, PortError, Reason, Record, RecordId, Records, RequestCtx,
-    Uuid, Value, Write, settings,
+    Uuid, Value, Write, read, settings,
 };
 use mod_occurrences::periods::{NewPeriod, Period};
 use mod_occurrences::recurrence;
@@ -40,6 +40,7 @@ pub fn routes() -> Router<Shared> {
         .route("/v1/occurrences/{id}", get(occurrence))
         .route("/v1/occurrences/{id}/edit", post(edit_occurrence))
         .route("/v1/occurrences/{id}/participants", post(add_participant))
+        .route("/v1/occurrences/{id}/guests", post(add_guest))
         .route(
             "/v1/occurrences/{id}/participants/remove",
             post(remove_participant),
@@ -399,6 +400,9 @@ async fn join_occurrence(
         // A line lost mid-call is joined again by the page, at most this many times (row k-call-reconnect); it asks
         // this route again for a new token before `expires_at`.
         let attempts = kernel_api::settings::int(s.kernel.as_ref(), &c, RECONNECT_ATTEMPTS).await?;
+        // The session assistant (f-ai-assistant): for a way `video.assistant.ways` lists, once the agency lists it.
+        let assistant = l.assistant
+            && crate::help_chat::listed(&s, &c, crate::session_assistant::FEATURE).await?;
         // The call controls this person gets, the agency's background pictures and the hands raised now (row
         // k-call-controls): the page shows only these. Whether it asks, after hanging up, how the call went (row
         // k-call-rating).
@@ -407,7 +411,7 @@ async fn join_occurrence(
                 "service": "livekit", "url": g.url, "token": g.token, "screen_share": l.screen_share,
                 "expires_at": rfc(g.expires_at), "reconnect": { "attempts": attempts },
                 "controls": l.controls, "backgrounds": l.backgrounds, "hands": l.hands.list, "hands_version": l.hands.version,
-                "rating": l.rating,
+                "rating": l.rating, "assistant": assistant,
             },
             "closes_at": rfc(l.closes_at),
         })
@@ -657,6 +661,53 @@ fn participant_json(r: &Record) -> J {
     };
     json!({ "id": uuid("id"), "occurrence_id": uuid("occurrence_id"), "party_id": uuid("party_id"),
         "role": text("role"), "status": text("status") })
+}
+
+/// A pupil without an account at an event (`mod_occurrences::event_guests`): only the contacts the agency asks for.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GuestBody {
+    first_name: String,
+    last_name: String,
+    #[serde(default)]
+    phone: String,
+    #[serde(default)]
+    email: String,
+    #[serde(default)]
+    guardian_name: String,
+}
+
+/// Answers the guest's id and the event's, never the name back: the list shows it to whoever may read it.
+async fn add_guest(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Path(i): Path<String>,
+    Query(p): Query<BTreeMap<String, String>>,
+    Json(b): Json<GuestBody>,
+) -> Result<(StatusCode, Json<J>), Problem> {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let run = crate::modules::run_of(&p)?;
+    let i = id(&i)?;
+    let guest = mod_occurrences::event_guests::Guest {
+        first_name: b.first_name,
+        last_name: b.last_name,
+        contacts: vec![
+            ("phone", b.phone),
+            ("email", b.email),
+            ("guardian_name", b.guardian_name),
+        ],
+    };
+    let r = occurrences(&s)
+        .with_run(run)
+        .add_guest(&c, i, guest)
+        .await?;
+    let j = json!({ "id": read::uuid(&r, "id")?, "occurrence_id": i.0, "keep_days": read::int(&r, "keep_days")? });
+    let status = match run {
+        Run::Preview => StatusCode::OK,
+        Run::Commit => StatusCode::CREATED,
+    };
+    Ok((status, Json(crate::modules::previewed(run, j))))
 }
 
 /// Takes a person off one session (`mod_occurrences::participants`), never off the later ones of its series.
