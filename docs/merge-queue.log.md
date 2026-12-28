@@ -1184,3 +1184,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-28 13:31 | `approved/bo-seed-operators/77294acd7e9d` | 1 | landed | in a batch of 6; main is now 570dc62e7d23; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52297898344 |
 | 2026-12-28 13:31 | `approved/kvid/bulk-call-followups/dd93a6fc6d87` | 1 | landed | in a batch of 6; main is now 570dc62e7d23; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52297898344 |
 | 2026-12-28 13:31 | `approved/kmod/subject-help/a95bc55c92cf` | 1 | landed | in a batch of 6; main is now 570dc62e7d23; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52297898344 |
+| 2026-12-28 13:34 | `approved/kvid/vc-join-once/cc23d548eb5c` | 1 | conflict | kvid/vc-join-once does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52299478767 |
