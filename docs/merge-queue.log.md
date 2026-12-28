@@ -1176,3 +1176,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-28 12:20 | `approved/boui/console-e2e-theme/368e7cff2a93` | 1 | landed | in a batch of 3; main is now d168b359a5b4; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52288757241 |
 | 2026-12-28 12:20 | `approved/kvid/vc-background-load/d6e594fd581c` | 1 | landed | in a batch of 3; main is now d168b359a5b4; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52288757241 |
 | 2026-12-28 12:20 | `approved/kppl/school-assign/802dfcf6447b` | 1 | landed | in a batch of 3; main is now d168b359a5b4; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52288757241 |
+| 2026-12-28 12:54 | `approved/kmod/match-status/305f4259e54c` | 1 | landed | in a batch of 2; main is now 4b92e88bdc2f; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52291712664 |
