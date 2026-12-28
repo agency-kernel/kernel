@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { Args, BlockRef, Cel, essential, IconName, Label, map, NodeId, PerClass } from '../common.ts';
+import { FormTargets } from '../targets.ts';
 import { BindingRef, CommandRef, QueryRef, RouteRef } from '../refs.ts';
 
 /** What was typed and is not in the list may be added to it: `field` is the target's text field the words go in. The
@@ -16,6 +17,10 @@ export const FormField = z.union([
       help: Label.optional(),
       widget: z.string().optional(),
       show_if: Cel.optional(),
+      /** Who gets the field: roles the reader holds, or a platform (ADR 011). Presentation only: hiding a field
+       *  protects nothing, the server never reads this. Refused where a role that may send the form would lack a field
+       *  it needs. With the group's own `applies_when`, both must hold. */
+      applies_when: FormTargets.optional(),
       requires: z.object({ client: z.array(BlockRef) }).strict().optional(),
       fallback: z.object({ widget: z.string(), label: Label.optional() }).strict().optional(),
       /** The generic ref-picker: a reference field is chosen by searching its target entity through `query` (a
@@ -60,6 +65,8 @@ export const FormProps = z
         z
           .object({
             ...Group,
+            /** Who gets the group, as on a field: presentation only, it protects nothing. */
+            applies_when: FormTargets.optional(),
             fields: z.array(FormField).min(1),
           })
           .strict(),

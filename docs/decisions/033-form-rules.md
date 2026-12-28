@@ -128,6 +128,11 @@ So a hidden answer stays stored, a condition is written twice and drifts, and an
 13. **Groups, tabs and steps have no rule of their own.** One is shown while at least one field laid out in it is
     shown. To make a whole group conditional, name its fields in one rule: the server then enforces the same thing,
     which a condition on the group alone could not. A tab or page chosen by role or target stays ADR 011, 012 and 030.
+    One form may hold variants: `applies_when` on a group or a field (roles, platform; both must hold) says which
+    readers get it. A field laid out twice is asked once, for a person who holds the roles of both variants. A
+    reader sends no value for a field laid out for others only, a prefilled one included. The server never reads
+    `applies_when` and hiding a field this way protects nothing; for a tenant on the records API, the UI validator
+    refuses a form in which a role that may send it lacks a field it needs. What depends on the record stays a rule.
 
 ### What it replaces
 
