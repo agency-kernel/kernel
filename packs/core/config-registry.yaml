@@ -3609,6 +3609,27 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.background_check.honorability_months
+  # How long a validation holds, and how long before its end the tutor is reminded (always within it). Read when staff
+  # validate: a change touches no check already validated.
+  - key: background_check.valid_months
+    owner: kernel
+    type: int
+    default: 12
+    min: 3
+    max: 36
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.background_check.valid_months
+  - key: background_check.remind_days
+    owner: kernel
+    type: int
+    unit: days
+    default: 30
+    min: 1
+    max: 90
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.background_check.remind_days
   # Who reads a special-needs answer (blueprint `access.readers`, kernel `readers`), as `mode:role` entries, and the modes
   # whose lists show it. An empty list: nobody. Never wider than what a role reads of people.
   - key: health.readers

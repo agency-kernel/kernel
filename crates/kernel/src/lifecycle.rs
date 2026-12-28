@@ -582,7 +582,11 @@ impl Kernel {
             .env(s, ctx, t, &cur, srcs)
             .await?
             .with("inputs", command::inputs_cel(cmd, &inputs))
-            .with_instants(t, &offsets, &cur);
+            .with_instants(t, &offsets, &cur)
+            .with(
+                "settings",
+                self.settings_read(s, ctx, cmd.settings.iter()).await?,
+            );
         // Declared `requires` first (one refusal per empty field), then the guards.
         let mut given = cur.clone();
         given.extend(fields.iter().map(|(k, v)| (k.clone(), v.clone())));

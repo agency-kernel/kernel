@@ -263,6 +263,8 @@ registry.help.background_check.documents: "What a tutor may give. An empty list 
 registry.help.background_check.ask_document_file: "On, the tutor uploads the document while the check waits. It is deleted at the decision, and after 7 days without one. Off, no file is taken."
 registry.help.background_check.criminal_record_months: "Counted from its date on the day the tutor enters it."
 registry.help.background_check.honorability_months: "Counted from its date on the day the tutor enters it."
+registry.help.background_check.valid_months: "Counted from the day staff validate it. A change touches no check already validated."
+registry.help.background_check.remind_days: "In days. The tutor can send the next document from that day."
 registry.help.health.readers: "The roles that read these answers, each only for the people it already sees. Someone taught both ways is read by either list; someone whose mode is not set counts as remote. A role not listed for a person cannot change their mode to one it is listed for: keep at least one role in both lists."
 registry.help.health.list_badge: "The delivery modes whose people show their special needs on lists, to those who may read them. Someone taught both ways shows only if both are chosen."
 registry.help.person.surname_short_modes: "Pupils in these delivery modes have only the first letters of their surname stored. Never tutors, guardians or staff. It applies to surnames written from now on: turning it on does not shorten names already stored, and turning it off does not bring full names back. While it is on, a pupil needs a delivery mode."

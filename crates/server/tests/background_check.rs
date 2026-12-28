@@ -520,6 +520,7 @@ async fn a_tutor_who_moved_sends_the_check_to_their_new_site() {
         (StatusCode::OK, &json!("to_check"), &J::Null, &J::Null),
         "THE DECISION FOLLOWED: {j}"
     );
+    assert_eq!(j["in_force"], json!(false), "THE VALIDATION FOLLOWED: {j}");
     let (st, j) = w.get("coord_a", &id).await;
     assert_eq!(st, StatusCode::NOT_FOUND, "THE FIRST SITE READS IT: {j}");
     // A document sent before a move goes with the check, and is read by the new site's staff alone.
@@ -701,5 +702,164 @@ async fn no_setting_stops_the_clean_up() {
             jobs.run_once(w.tenant).await.unwrap();
         }
         assert_eq!(w.stored().await, (0, 0), "KEPT BY {key}");
+    }
+}
+
+/// A validation holds for the agency's period: a reminder before its end, the next document while it still holds, and
+/// nothing after it until staff validate again.
+#[tokio::test]
+async fn a_validation_holds_for_a_year_and_is_renewed() {
+    let Some(w) = world().await else { return };
+    let jobs = Automations::new(w.s.kernel.clone());
+    let pass = async |days: i64| {
+        w.s.test_clock
+            .advance(w.tenant, chrono::TimeDelta::days(days));
+        jobs.drain(w.tenant).await.unwrap();
+    };
+    let state = async |id: &str| {
+        let (_, j) = w.get("coord_a", id).await;
+        (
+            j["status"].as_str().unwrap().to_string(),
+            j["in_force"].as_bool().unwrap(),
+        )
+    };
+    let is = |s: &str, held: bool| (s.to_string(), held);
+    let reminders = async || {
+        let q =
+            "SELECT count(*) FROM deliveries x WHERE x::text LIKE '%background_check_renew_soon%'";
+        w.db.scalar(q).await
+    };
+    let id = w.entered("tutor").await;
+    assert_eq!(state(&id).await, is("to_check", false));
+    let (st, j) = w.cmd("coord_a", &id, "approve", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(state(&id).await, is("validated", true));
+
+    pass(334).await;
+    assert_eq!(reminders().await, 0, "REMINDED TOO EARLY");
+    let (st, j) = w.cmd("tutor", &id, "send_next", again(5)).await;
+    assert_eq!(
+        (st, &j["code"]),
+        (StatusCode::CONFLICT, &json!("background_check.still_valid")),
+        "RENEWED TOO EARLY: {j}"
+    );
+    pass(2).await;
+    assert_eq!(reminders().await, 1, "NOT REMINDED A MONTH BEFORE");
+    // The entry's date is judged by the agency's clock.
+    let next = json!({ "document": "honorability", "issued_on": W::day(-330), "sworn": true });
+    for who in ["coord_a", "manager", "tutor2", "parent"] {
+        let (st, j) = w.cmd(who, &id, "send_next", next.clone()).await;
+        assert!(st.is_client_error(), "{who} RENEWED IT: {st} {j}");
+    }
+    let (st, j) = w.cmd("tutor", &id, "send_next", next).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        state(&id).await,
+        is("to_check", true),
+        "THE LAST DECISION WAS LOST BY RENEWING"
+    );
+    pass(30).await;
+    assert_eq!(
+        state(&id).await,
+        is("to_check", false),
+        "A WAITING RENEWAL KEPT IT PAST ITS END"
+    );
+
+    let (st, j) = w.cmd("coord_a", &id, "approve", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    pass(364).await;
+    assert_eq!(state(&id).await, is("validated", true), "ENDED TOO EARLY");
+    pass(2).await;
+    assert_eq!(
+        state(&id).await,
+        is("run_out", false),
+        "HELD FOR MORE THAN A YEAR"
+    );
+    for command in ["lapse", "lapse_waiting"] {
+        let (st, j) = w.cmd("coord_a", &id, command, json!({})).await;
+        assert!(st.is_client_error(), "STAFF RAN {command}: {st} {j}");
+    }
+    let last = json!({ "document": "honorability", "issued_on": W::day(-700), "sworn": true });
+    let (st, j) = w.cmd("tutor", &id, "resubmit", last).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+}
+
+/// The end of a validation is not an agency's to put off, whether the tutor renewed or not; and a renewal sent after it
+/// brings nothing back.
+#[tokio::test]
+async fn no_setting_keeps_a_validation_past_its_end() {
+    let Some(w) = world().await else { return };
+    let jobs = Automations::new(w.s.kernel.clone());
+    let days = |n| w.s.test_clock.advance(w.tenant, chrono::TimeDelta::days(n));
+    let entry =
+        |at: i64| json!({ "document": "honorability", "issued_on": W::day(5 - at), "sworn": true });
+    let ok = async |who: &str, id: &str, name: &str, body: J| {
+        let (st, j) = w.cmd(who, id, name, body).await;
+        assert_eq!(st, StatusCode::OK, "{name}: {j}");
+    };
+    let held = async |id: &str| {
+        let (_, j) = w.get("coord_a", id).await;
+        j["in_force"] == json!(true)
+    };
+    let flows = json!(["background_check_lapses", "background_check_lapses_waiting"]);
+    let id = w.entered("tutor").await;
+    let mut at = 0;
+    for key in ["automations.paused", "automations.shadow"] {
+        w.db.exec(&format!(
+            "INSERT INTO config_values (tenant_id, id, key, value) VALUES ('{}', '{}', '{key}', '{flows}')",
+            w.tenant.0,
+            Uuid::now_v7()
+        ))
+        .await;
+        ok("coord_a", &id, "approve", json!({})).await;
+        days(336);
+        at += 336;
+        ok("tutor", &id, "send_next", entry(at)).await;
+        assert!(held(&id).await, "THE LAST DECISION WAS LOST BY RENEWING");
+        days(30);
+        at += 30;
+        jobs.drain(w.tenant).await.unwrap();
+        assert!(!held(&id).await, "A RENEWAL HELD PAST ITS END BY {key}");
+        ok("coord_a", &id, "approve", json!({})).await;
+        days(366);
+        at += 366;
+        jobs.drain(w.tenant).await.unwrap();
+        assert!(!held(&id).await, "HELD PAST ITS END BY {key}");
+        ok("tutor", &id, "resubmit", entry(at)).await;
+    }
+    ok("coord_a", &id, "approve", json!({})).await;
+    days(366);
+    ok("tutor", &id, "send_next", entry(at + 366)).await;
+    assert!(!held(&id).await, "A LATE RENEWAL BROUGHT IT BACK");
+}
+
+/// The agency's own period, read when staff validate; taking a decision back ends it at once.
+#[tokio::test]
+async fn the_agency_sets_how_long_a_validation_holds() {
+    let Some(w) = world().await else { return };
+    let id = w.entered("tutor").await;
+    w.setting("background_check.valid_months", json!(3)).await;
+    w.setting("background_check.remind_days", json!(10)).await;
+    let (st, j) = w.cmd("coord_a", &id, "approve", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let at = |f: &str| chrono::DateTime::parse_from_rfc3339(j[f].as_str().unwrap()).unwrap();
+    let hours = |f: &str| (at(f) - at("decided_at")).num_hours();
+    assert_eq!(
+        (hours("next_check_at"), hours("remind_at")),
+        (2190, 1950),
+        "THE AGENCY'S PERIOD IS NOT READ"
+    );
+    let turn_down = json!({ "reason": "other" });
+    for (command, inputs, who) in [
+        ("reopen", json!({}), "coord_a"),
+        ("turn_down", turn_down, "coord_a"),
+    ] {
+        let (st, j) = w.cmd(who, &id, command, inputs).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        assert_eq!(
+            (&j["in_force"], &j["next_check_at"], &j["remind_at"]),
+            (&json!(false), &J::Null, &J::Null),
+            "STILL IN FORCE AFTER {command}: {j}"
+        );
     }
 }

@@ -536,6 +536,9 @@ routes:
       background_check.turn_down: { inputs: { reason: unreadable } }
       background_check.reopen: {}
       background_check.drop_document_file: {}
+      background_check.send_next: { inputs: { document: criminal_record, issued_on: "2026-01-05", sworn: true } }
+      background_check.lapse: {}
+      background_check.lapse_waiting: {}
       volunteer_assessment.fill_in: {}
       volunteer_assessment.hand_in: {}
       volunteer_assessment.write_up: {}

@@ -667,7 +667,12 @@ fn command_rules(
         crate::cel::check_bool(&g.require, &env).map_err(|e| err(f, format!("{what}: {e}")))?;
         conflict_code(m, f, &what, &g.refused)?;
     }
-    let env = crate::cel::command_env(m, b, c);
+    let mut env = crate::cel::command_env(m, b, c);
+    if !c.settings.is_empty() {
+        let read =
+            tenant_settings(m, &c.settings).map_err(|e| err(f, format!("command {name}: {e}")))?;
+        env.insert("settings".into(), read);
+    }
     let lifecycle = b.lifecycle.as_ref().map(|l| l.field.as_str());
     for (field, expr) in &c.set {
         let what = format!("command {name}: set {field}");
@@ -5246,8 +5251,24 @@ fn rule_settings(m: &Manifest, b: &Blueprint, r: &RuleDecl) -> Result<crate::cel
     if !r.settings.is_empty() && r.on_set.is_empty() {
         return Err("reads settings, so it needs on_set".into());
     }
-    let mut out = BTreeMap::new();
     for (name, key) in &r.settings {
+        if b.rules
+            .iter()
+            .any(|o| o.settings.get(name).is_some_and(|k| k != key))
+        {
+            return Err(format!("settings.{name}: names two keys in this blueprint"));
+        }
+    }
+    tenant_settings(m, &r.settings)
+}
+
+/// What `settings.<name>` holds for `names`: declared keys a tenant may set, of a type an expression reads.
+fn tenant_settings(
+    m: &Manifest,
+    names: &BTreeMap<String, String>,
+) -> Result<crate::cel::Ty, String> {
+    let mut out = BTreeMap::new();
+    for (name, key) in names {
         let ty = m
             .key(key)
             .filter(|d| d.scopes.contains(&crate::Scope::Tenant))
@@ -5255,12 +5276,6 @@ fn rule_settings(m: &Manifest, b: &Blueprint, r: &RuleDecl) -> Result<crate::cel
             .ok_or(format!(
                 "settings.{name}: {key} is no int, bool, text or text_list key of a tenant"
             ))?;
-        if b.rules
-            .iter()
-            .any(|o| o.settings.get(name).is_some_and(|k| k != key))
-        {
-            return Err(format!("settings.{name}: names two keys in this blueprint"));
-        }
         out.insert(name.clone(), ty);
     }
     Ok(crate::cel::Ty::Object("settings".into(), out))

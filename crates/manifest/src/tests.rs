@@ -1509,6 +1509,7 @@ fn flow_steps_and_template_variants() {
             "automation.session_cancelled_volunteers/v1.tell",
             "automation.training_reminder/v1.tell_person",
             "automation.daily_report_ready/v1.tell",
+            "automation.background_check_renew_soon/v1.tell_person",
         ]
     );
     let t = m.template("message.occurrence.provider_late").unwrap();
@@ -2804,7 +2805,7 @@ fn the_guests_of_an_event_fit_one_read() {
 #[test]
 fn automations_resolve_in_the_pack() {
     let m = tutoring();
-    assert_eq!(m.live_automations().len(), 46);
+    assert_eq!(m.live_automations().len(), 49);
     assert_eq!(m.principal("planning").unwrap().role(), "system_planning");
     refused(
         AUTO,
@@ -2980,7 +2981,16 @@ fn fanout_filters_are_checked_at_load() {
 fn an_automation_that_always_runs_is_live_and_sends_nothing() {
     let m = tutoring();
     let always: Vec<&str> = m.always_running().collect();
-    assert_eq!(always, ["guest_retention", "background_check_file_expires"]);
+    assert_eq!(
+        always,
+        [
+            "guest_retention",
+            "background_check_file_expires",
+            "background_check_lapses",
+            "background_check_lapses_waiting"
+        ],
+        "A DUTY AN AGENCY CAN STOP"
+    );
     const WHY: &str = "always_runs is for a live version that runs commands only";
     let on = "    always_runs: true\n";
     refused(AUTO, on, &format!("{on}    mode: shadow\n"), WHY);
@@ -8266,6 +8276,33 @@ fn rule_settings_are_checked() {
             .expect_err(&format!("RULE SETTINGS: no refusal: {needle}"))
             .to_string();
         assert!(e.contains(needle), "RULE SETTINGS: {e} lacks {needle}");
+    }
+}
+
+/// A command's `set` reads the settings it declares, and only there: a guard's answer shows on the row before anyone
+/// runs the command, so it reads none.
+#[test]
+fn command_settings_are_checked() {
+    const CHECK: &str = "packs/tutoring/blueprints/background_check.yaml";
+    const MONTHS: &str = "valid_months: background_check.valid_months";
+    let guard = "require: \"record.remind_at != null";
+    for (from, to, needle) in [
+        (MONTHS, "valid_months: background_check.nosuch", "is no int"),
+        (
+            MONTHS,
+            "months: background_check.valid_months",
+            "has no field `valid_months`",
+        ),
+        (
+            guard,
+            "require: \"settings.remind_days > 0 && record.remind_at != null",
+            "settings",
+        ),
+    ] {
+        let e = tutoring_with(CHECK, from, to)
+            .expect_err(&format!("COMMAND SETTINGS: no refusal: {needle}"))
+            .to_string();
+        assert!(e.contains(needle), "COMMAND SETTINGS: {e} lacks {needle}");
     }
 }
 
