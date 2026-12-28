@@ -1132,3 +1132,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-28 00:33 | `approved/kvid/f-ai-session-assistant-page/0c7ae91ebfb9` | 1 | stale | kvid/f-ai-session-assistant-page moved to fe6588108bf8 after the approval of 0c7ae91ebfb9: a new approval is needed; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52194052206 |
 | 2026-12-28 01:03 | `approved/kgap/onboarding-step-many/1eb79a2789b8` | 1 | landed | main is now e1a62424e9df; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52194052206 |
 | 2026-12-28 01:27 | `approved/kmod/accept-mutation/96c8ee4a1ad2` | 1 | landed | main is now 3a696a598b42; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52194052206 |
+| 2026-12-28 01:54 | `approved/kconn/email-notes/44058a7a22f8` | 1 | landed | main is now 2e01f6675326; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52194052206 |
