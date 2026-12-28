@@ -383,6 +383,57 @@ async fn a_support_read_is_masked_whatever_the_tenant_publishes() {
     w.db.drop_db().await;
 }
 
+/// `t` publishes a filter that lets its sessions list look inside the programme's name, which the pack does not.
+pub(super) async fn enable_programme_name(db: &TestDb, t: TenantId) {
+    let live = serde_json::json!({ "format": "screen-overlays/1", "filters": [{ "page": "page.sessions", "node": "filters",
+        "items": [{ "id": "f_a", "field": "programme_label", "look": "text", "op": "contains" }] }] });
+    db.exec(&format!(
+        "INSERT INTO ui_overlays (tenant_id, id, draft, live, version)
+         VALUES ('{}', gen_random_uuid(), '{live}', '{live}', 1)",
+        t.0
+    ))
+    .await;
+}
+
+pub(super) fn by_programme_name() -> Browse {
+    let has = crate::filter::Term {
+        field: "programme_label".into(),
+        op: crate::filter::TermOp::Contains("math".into()),
+    };
+    Browse {
+        filter: Some(crate::filter::Filter::Term(has)),
+        ..Browse::default()
+    }
+}
+
+/// ADR 039 decision 5: a support read filters as the agency's list does, in the session of its grant.
+#[tokio::test]
+async fn a_support_read_takes_the_agencys_filters() {
+    let Some(w) = world().await else { return };
+    let g = w.ask(&w.ann, 30).await;
+    let list = async || {
+        let r =
+            w.k.support_list(
+                &w.ann,
+                w.t(),
+                g.id,
+                ROUTE,
+                "occurrences",
+                by_programme_name(),
+            )
+            .await;
+        r.map(|p| p.total).map_err(|e| e.reason().code)
+    };
+    assert_eq!(
+        list().await,
+        Err("filter.not_searchable".into()),
+        "a filter no agency published"
+    );
+    enable_programme_name(&w.db, w.t()).await;
+    assert_eq!(list().await, Ok(0), "SUPPORT REFUSED the agency's filter");
+    w.db.drop_db().await;
+}
+
 /// A tenant's client diagnostics, like its records, only under the operator's own live grant (owner decision O,
 /// 26 Dec): no other tenant's, newest hour first, a week back by the kernel's clock unless asked, from the start of the
 /// `since` hour (a report keeps only its hour), at most the limit with `more` past it, logged before they are read.

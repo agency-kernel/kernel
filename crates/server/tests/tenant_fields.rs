@@ -1932,3 +1932,173 @@ async fn a_publish_refuses_a_choice_of_another_list() {
     let wrong = wrong.join("; ");
     assert!(wrong.is_empty(), "A CHOICE OF ANOTHER LIST: {wrong}");
 }
+
+/// ADR 039 decision 5: a published filter lets that agency's list take its field, in every read of the list, until it is
+/// published without it.
+#[tokio::test]
+async fn a_published_filter_enables_its_field_for_that_agency_only() {
+    let Some(w) = world().await else { return };
+    let learner = async |who: &str, site: Uuid, name: &str| {
+        let email = format!("{}@example.test", name.to_lowercase());
+        let body = json!({ "site_id": site, "first_name": name, "last_name": "Byrd", "level": "high", "notes": email });
+        w.create(who, "learner", body).await
+    };
+    let ada = learner("other", w.other_site, "Ada").await;
+    learner("other", w.other_site, "Bea").await;
+    learner("manager", w.site, "Ada").await;
+    let term = |op: &str, v: &str| {
+        let t = json!({ "field": "notes", "op": op, "value": v }).to_string();
+        let t = t
+            .replace('{', "%7B")
+            .replace('}', "%7D")
+            .replace('"', "%22");
+        format!("filter={t}")
+    };
+    let reads = [
+        "/v1/records/learner?f.notes=ada@example.test".to_string(),
+        format!("/v1/records/learner?{}", term("contains", "ada@")),
+        format!(
+            "/v1/records/learner/count?{}",
+            term("eq", "ada@example.test")
+        ),
+        "/v1/records/learner/values?field=notes".to_string(),
+        "/v1/records/learner/export.csv?f.notes=ada@example.test".to_string(),
+    ];
+    let view = json!({ "name": "Ada", "definition": { "filter": { "field": "notes", "op": "contains", "value": "ada" } } });
+    let views = "/v1/views/learner";
+    let refused = async |who: &str, when: &str| {
+        for p in &reads {
+            let (st, j) = w.call("GET", p, who, None).await;
+            let code = match p.contains("contains") {
+                true => "filter.not_searchable",
+                false => "list.not_filterable",
+            };
+            let got = (st.as_u16(), &j["code"]);
+            assert_eq!(got, (422, &json!(code)), "{when}: {who} {p}: {j}");
+        }
+        let (st, _) = w.call("POST", views, who, Some(view.clone())).await;
+        assert_eq!(st.as_u16(), 422, "{when}: {who} saves a view");
+    };
+    let publish = async |items: J| {
+        let v = w.call("GET", "/v1/screen-overlays", "other", None).await.1;
+        let f = json!({ "page": "page.learners", "node": "filters", "items": items });
+        let doc = json!({ "format": "screen-overlays/1", "filters": [f] });
+        let body = json!({ "version": v["version"], "draft": doc });
+        let (st, j) = w
+            .call("PUT", "/v1/screen-overlays/draft", "other", Some(body))
+            .await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        let body = json!({ "version": j["version"], "reason": "filters" });
+        body
+    };
+    let live = async |body: J| {
+        let (st, j) = w
+            .call("POST", "/v1/screen-overlays/publish", "other", Some(body))
+            .await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+    };
+
+    let email = json!([{ "id": "f_mail", "field": "notes", "look": "text", "op": "contains" }]);
+    refused("coord", "another agency's filter").await;
+    let body = publish(email).await;
+    refused("other", "a draft enables nothing").await;
+    live(body).await;
+    let read = async |p: &str| {
+        let (st, j) = w.call("GET", p, "other", None).await;
+        assert_eq!(st, StatusCode::OK, "{p}: {j}");
+        j
+    };
+    for p in &reads[..2] {
+        let j = read(p).await;
+        let ids: Vec<_> = j["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| &r["id"])
+            .collect();
+        assert_eq!(ids, [&json!(ada)], "{p}");
+    }
+    assert_eq!(read(&reads[2]).await["total"], 1);
+    assert_eq!(read(&reads[3]).await["values"].as_array().unwrap().len(), 2);
+    let (st, j) = w.call("GET", &reads[4], "other", None).await;
+    assert_eq!(st, StatusCode::OK, "the export: {j}");
+    // Filtering only: a count by the field would list every value beside its number.
+    for by in ["by", "distinct"] {
+        let path = format!("/v1/records/learner/count?{by}=notes");
+        let (st, j) = w.call("GET", &path, "other", None).await;
+        let got = (st.as_u16(), &j["code"]);
+        let want = json!("list.not_filterable");
+        assert_eq!(got, (422, &want), "a filter opens grouping, {by}: {j}");
+    }
+    let found = read("/v1/records/learner?q=example.test").await;
+    assert_eq!(
+        found["items"],
+        json!([]),
+        "the free search keeps the pack's fields"
+    );
+    let (st, saved) = w.call("POST", views, "other", Some(view.clone())).await;
+    assert_eq!(st, StatusCode::CREATED, "{saved}");
+    let served = read(views).await;
+    let one = &served["items"][0];
+    assert_eq!(
+        (&one["degraded"], &one["definition"]["filter"]["field"]),
+        (&json!([]), &json!("notes")),
+        "A LIVE FILTER DROPPED from a saved view: {served}"
+    );
+    let path = format!("{views}/{}", saved["id"].as_str().unwrap());
+    let body = json!({ "definition": { "filter": { "field": "notes", "op": "eq", "value": "bea@example.test" } } });
+    let (st, j) = w.call("PATCH", &path, "other", Some(body)).await;
+    assert_eq!(st, StatusCode::OK, "A CHANGED VIEW REFUSED: {j}");
+    refused("coord", "another agency's filter").await;
+
+    let body = publish(json!([])).await;
+    live(body).await;
+    refused("other", "published without it").await;
+    let after = read(views).await;
+    let kept = &after["items"][0];
+    assert_eq!(
+        kept["degraded"][0]["code"], "view.filter_dropped",
+        "{after}"
+    );
+}
+
+/// A looked-up name may be looked inside once it is published, also where the pack filters by it already, and a figure
+/// keeps the pack's filters (ADR 039 decision 5).
+#[tokio::test]
+async fn a_published_text_filter_on_a_looked_up_name_is_taken_and_no_figure_opens() {
+    let Some(w) = world().await else { return };
+    let get = async |p: String| {
+        let (st, j) = w.call("GET", &p, "other", None).await;
+        (st.as_u16(), j["code"].as_str().unwrap_or("").to_string())
+    };
+    let inside = |f: &str| {
+        let t = format!("%7B%22field%22:%22{f}%22,%22op%22:%22contains%22,%22value%22:%22a%22%7D");
+        format!("/v1/records/occurrence?filter={t}")
+    };
+    let figure = "/v1/metrics/occurrence/hours_done?f.programme_label=x";
+    let names = ["programme_label", "legacy_id"];
+    for f in names {
+        let got = get(inside(f)).await;
+        assert_eq!(got, (422, "filter.not_searchable".into()), "{f}: no filter");
+    }
+    let one =
+        |f: &str| json!({ "id": format!("f_{f}"), "field": f, "look": "text", "op": "contains" });
+    let f = json!({ "page": "page.sessions", "node": "filters", "items": names.map(one) });
+    let v = w.call("GET", "/v1/screen-overlays", "other", None).await.1;
+    let doc = json!({ "format": "screen-overlays/1", "filters": [f] });
+    let body = json!({ "version": v["version"], "draft": doc });
+    let put = "/v1/screen-overlays/draft";
+    let (st, j) = w.call("PUT", put, "other", Some(body)).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let body = json!({ "version": j["version"], "reason": "filters" });
+    let post = "/v1/screen-overlays/publish";
+    let (st, j) = w.call("POST", post, "other", Some(body)).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    for f in names {
+        assert_eq!(get(inside(f)).await.0, 200, "PUBLISHED IN VAIN: {f}");
+    }
+    let plain = "/v1/records/occurrence?f.programme_label=x".to_string();
+    assert_eq!(get(plain).await.0, 200);
+    let got = get(figure.into()).await;
+    assert_eq!(got, (422, "list.not_filterable".into()), "A FIGURE OPENED");
+}

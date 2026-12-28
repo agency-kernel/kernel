@@ -649,7 +649,7 @@ pub(crate) struct ReadView {
 }
 
 /// The fields of a filter tree (the first segment of each term's field).
-fn filter_fields<'a>(f: &'a crate::filter::Filter, out: &mut Vec<&'a str>) {
+pub(crate) fn filter_fields<'a>(f: &'a crate::filter::Filter, out: &mut Vec<&'a str>) {
     match f {
         crate::filter::Filter::All(xs) | crate::filter::Filter::Any(xs) => {
             xs.iter().for_each(|x| filter_fields(x, out))

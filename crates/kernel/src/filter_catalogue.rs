@@ -249,7 +249,7 @@ fn entry(b: &Blueprint, t: &Table, field: &str, label: &str, group: Group) -> Op
 }
 
 /// The pack's part: everything but the agency's own fields. Nothing of an entity whose module is not `on`.
-fn declared(
+pub(crate) fn declared(
     cat: &crate::Catalog,
     m: &Manifest,
     b: &Blueprint,
@@ -696,6 +696,21 @@ mod tests {
         }
         let e = named(&all, "department").unwrap();
         assert_eq!(e.refused, None, "marked, and the pack filters by it");
+    }
+
+    /// ADR 039 decision 5: what a release no longer allows is not enabled from it on, whatever was published before.
+    #[test]
+    fn a_field_a_release_marks_sensitive_is_enabled_no_more() {
+        use crate::ui_overlays::Addable;
+        let file = "blueprints/learner.yaml";
+        let inside = "  internal: [email, birth_date, notes]";
+        let (c, m) = pack(file, inside, inside);
+        assert!(Addable::of(&m, &c).takes("learners", "notes"), "before");
+        let marked = format!("  sensitive: [notes]\n{inside}");
+        let (c, m) = pack(file, inside, &marked);
+        let after = Addable::of(&m, &c);
+        assert!(!after.takes("learners", "notes"), "SENSITIVE FIELD ENABLED");
+        assert!(after.takes("learners", "email"), "the others stay");
     }
 
     #[test]

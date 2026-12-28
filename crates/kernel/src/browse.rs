@@ -214,8 +214,25 @@ impl Kernel {
                 ));
             }
         }
+        // Where the pack's contract refuses, the list's with the agency's own filters; everything else, and a figure
+        // (ADR 039 decision 5), reads the pack's.
+        let find_min = self.limits.filter_values.find_min;
+        let refused = |t: &Table| {
+            let v = b.values.as_ref().map(|v| v.check(t, find_min));
+            v.is_some_and(|r| r.is_err())
+                || filter::check_all_own(t, &parts, &self.limits.filter).is_err()
+        };
+        let mut asked = vec![];
+        parts
+            .iter()
+            .for_each(|f| crate::masks::filter_fields(f, &mut asked));
+        asked.extend(b.values.iter().map(|v| v.field.as_str()));
+        let taken = match b.measure.is_none() && refused(t) {
+            true => self.as_filtered_for(on.as_ref(), ctx, t, &asked).await?,
+            false => std::borrow::Cow::Borrowed(t),
+        };
         if let Some(v) = &b.values {
-            v.check(t, self.limits.filter_values.find_min)?;
+            v.check(&taken, find_min)?;
         }
         for g in &b.group_by {
             // A text field, or a reference field (G-PCA2-9: a chart counts by school), whose category is its id.
@@ -241,7 +258,7 @@ impl Kernel {
             ));
         }
         // Checked before any read: a refused filter costs no transaction.
-        let plan = filter::check_all_own(t, &parts, &self.limits.filter)?;
+        let plan = filter::check_all_own(&taken, &parts, &self.limits.filter)?;
         let plan = match (
             plan,
             filter::check_search(t, &searched, &self.limits.filter)?,
