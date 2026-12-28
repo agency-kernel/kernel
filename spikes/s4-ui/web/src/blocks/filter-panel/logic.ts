@@ -30,6 +30,9 @@ export const presetKey = (p: Preset): string => (typeof p === 'string' ? p : `${
 const isKind = (k: string): k is FilterPanelKind => (FILTER_PANEL_KINDS as readonly string[]).includes(k);
 /** A text widget's operator: `eq` when configured, else `contains` (G-PCA-17). */
 export const textOp = (op: string | undefined): 'contains' | 'eq' => (op === 'eq' ? 'eq' : 'contains');
+/** G-PCW-49: a text widget's hint says what its operator does with the words: found anywhere, or the whole value. */
+export const textHint = (op: string | undefined): readonly [key: string, fallback: string] =>
+  textOp(op) === 'eq' ? ['filter.panel.text_exact', 'Equal to…'] : ['filter.panel.text', 'Contains…'];
 
 /** The shape a widget reads from a field: `ref` for a reference, `many` for a multi-select (G-PCL-23: matched by any
  * of its values), else the field's type. Terms are built from it, so the renderers pass it as the field's type. */

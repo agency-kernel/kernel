@@ -1,0 +1,244 @@
+# Mutation checks of what a rule of an agency may name, read and hide (lane K-FORM, ADR 033 decisions 14, 16 and 17; format and
+# rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # An entity that takes no rules of an agency gets some.
+  - id: kform-agency-not-open
+    rule: ADR-033-14
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "        if b.agency_rules != Some(AgencyRules::Open) {"
+    replace: "        if false && b.agency_rules != Some(AgencyRules::Open) {"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY RULE not open"
+  # The form of a public field tells what an internal one holds.
+  - id: kform-agency-internal
+    rule: ADR-033-17
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "    let a = b.access.as_ref().filter(|_| internal(b, f))?;"
+    replace: "    let a = b.access.as_ref().filter(|_| false && internal(b, f))?;"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY RULE an internal field, for all"
+  # The form tells everyone what an agency lets fewer people read.
+  - id: kform-agency-read-by
+    rule: ADR-033-17
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "            if of.as_ref().is_none_or(|of| !of.is_subset(&can)) {"
+    replace: "            if of.is_none() && can.is_empty() {"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY READS ITS OWN FOR AN INPUT"
+  # A form tells what an internal field of a linked record holds.
+  - id: kform-agency-linked
+    rule: ADR-033-17
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "                && internal(t, &f)\n            {"
+    replace: "                && false\n            {"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY READS A LINKED RECORD"
+  # The question of a command tells what an internal field holds.
+  - id: kform-agency-input-internal
+    rule: ADR-033-17
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "            inputs::masks(self.m, &self.b, src).map_err(|e| (Why::Reads, e))?;"
+    replace: "            inputs::masks(self.m, &self.b, src).ok();"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "READS FOR AN INPUT"
+  # An agency hides a field that a create or a command cannot do without.
+  - id: kform-agency-kept
+    rule: ADR-033-17
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "            if self.kept.contains(f) {"
+    replace: "            if false && self.kept.contains(f) {"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY BLOCKS (REQUIRES|A COMMAND)"
+  # An agency hides a field that a command asks for in some states.
+  - id: kform-agency-kept-command
+    rule: ADR-033-17
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "                .flat_map(|w| w.fields.iter().cloned()),"
+    replace: "                .flat_map(|w| w.fields.iter().cloned().take(0)),"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY BLOCKS A COMMAND"
+  # An agency hides or asks for a field that follows another record.
+  - id: kform-agency-follows
+    rule: ADR-033-17
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "        if follows && (r.visible.is_some() || r.required.is_some()) {"
+    replace: "        if false && follows {"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY FOLLOWS HIDDEN"
+  # A value one role may not see is erased by that role's write.
+  - id: kform-agency-role-erases
+    rule: ADR-033-16
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "        let of_role = hides.iter().find(|r| !r.applies_when.is_empty());"
+    replace: "        let of_role = hides.iter().find(|r| false && !r.applies_when.is_empty());"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY RULE erased by role"
+  # A field the pack asks of one role is emptied by another's write.
+  - id: kform-agency-pack-role-erases
+    rule: ADR-033-16
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "asked.iter().any(by_role)"
+    replace: "asked.iter().any(|x| false && by_role(x))"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY FATE PACK BY ROLE"
+  # A value the pack locks is erased when an agency hides it.
+  - id: kform-agency-lock-erases
+    rule: ADR-033-16
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "(self.b.locks.iter()).any(|l| "
+    replace: "(self.b.locks.iter()).any(|l| false && "
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY FATE LOCKED WHOLE"
+  # What a command or another record wrote is erased when an agency hides the question.
+  - id: kform-agency-written-erases
+    rule: ADR-033-16
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "        } else if self.written.contains(f) {"
+    replace: "        } else if false && self.written.contains(f) {"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY FATE FILL"
+  # A hidden answer of a command is said to be kept, and is stored nowhere.
+  - id: kform-agency-input-kept
+    rule: ADR-033-16
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "            if fate == WhenHidden::Keep {"
+    replace: "            if false && fate == WhenHidden::Keep {"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY INPUT KEPT"
+  # Two rules name as much and differ, and one of them wins by chance.
+  - id: kform-agency-tie
+    rule: ADR-033-14
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "        if told(&forms).is_none() {"
+    replace: "        if true || told(&forms).is_none() {"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY RULE a tie"
+  # The form of a field its person reads tells what only staff read.
+  - id: kform-agency-self-view
+    rule: ADR-033-17
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "    let shown = [(\"$self\", &a.self_view), (\"$guardian\", &a.guardian_view)];"
+    replace: "    let shown = [(\"$self\", &a.self_view), (\"$guardian\", &a.guardian_view)].into_iter().take(0);"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY RULE a field its person does not read"
+  # A guardian learns from the form what their child alone reads.
+  - id: kform-agency-guardian-view
+    rule: ADR-033-17
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "(\"$guardian\", &a.guardian_view)]"
+    replace: "(\"$self\", &a.guardian_view)]"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY RULE a field their guardian does not read"
+  # A place that goes tells what an internal field holds.
+  - id: kform-agency-place-tells
+    rule: ADR-033-18
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "        if r.fields.is_empty() {"
+    replace: "        if false && r.fields.is_empty() {"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY RULE a place, by an internal field"
+  # An input named like an internal field passes for that field.
+  - id: kform-agency-input-scope
+    rule: ADR-033-17
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "            let of = f.filter(|_| self.command.is_none());"
+    replace: "            let of = f;"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY INPUT NAMED AS A FIELD"
+  # A relation tells the internal field it goes through.
+  - id: kform-agency-own-relation
+    rule: ADR-033-17
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "        for r in reads(&self.b.relations, src) {"
+    replace: "        for r in reads(&BTreeMap::new(), src) {"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY RULE an internal field, through its relation"
+  # A rule erases the presence that only a webhook writes.
+  - id: kform-agency-presence
+    rule: ADR-033-17
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "        && (!past_edge(b, &f.name) && ("
+    replace: "        && (("
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY WRITES PRESENCE"
+  # A rule erases what a module wrote on its own.
+  - id: kform-agency-module-writes
+    rule: ADR-033-16
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "    out.extend(modules.flat_map(|w| &w.fields).flatten().cloned());"
+    replace: "    out.extend(modules.flat_map(|w| &w.fields).flatten().cloned().take(0));"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY FATE MODULE WRITES"
+  # A rule erases a code the kernel read from another field.
+  - id: kform-agency-coded
+    rule: ADR-033-16
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "    out.extend(b.coded.iter().map(|c| c.field.clone()));"
+    replace: "    out.extend(b.coded.iter().map(|c| c.field.clone()).take(0));"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY FATE CODED"
+  # A choice without any option takes whatever a condition says.
+  - id: kform-agency-no-option
+    rule: ADR-033-19
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "                options: match f.options.is_empty() && "
+    replace: "                options: match false && f.options.is_empty() && "
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY RULE an option of a choice without any"
+  # A rule takes the id of a pack rule on a command.
+  - id: kform-agency-command-id
+    rule: ADR-033-14
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "        self.b.form_rules.iter().chain(of_commands)"
+    replace: "        self.b.form_rules.iter().chain(of_commands.take(0))"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "AGENCY ID OF A COMMAND"
+  # An agency's `clear` replaces the pack's `keep`, and stored values are erased (asked by the review of part 1).
+  - id: kform-agency-join-fate
+    rule: ADR-033-16
+    file: crates/manifest/src/form_rules_agency.rs
+    search: "            _ => p.when_hidden,\n"
+    replace: "            _ => agency.when_hidden,\n"
+    run: cargo test -p manifest --lib agency_rules
+    fails_with: "JOIN FATE"
+  # A field only the kernel or a module writes is no question: an open entity lists its writes.
+  - id: kform-agency-unlisted
+    rule: ADR-033-17
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "if b.agency_rules.is_some() && !lists {"
+    replace: "if false && !lists {"
+    run: cargo test -p manifest --lib agency_rules::check
+    fails_with: "AGENCY OPEN UNLISTED"
+  # Of the listed ones, only they.
+  - id: kform-agency-mark
+    rule: ADR-033-17
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "list(u).is_some_and(|l| l.contains(&f.name));"
+    replace: "list(u).is_some();"
+    run: cargo test -p manifest --lib agency_rules::check
+    fails_with: "AGENCY WRITES (UNLISTED|status|phase)"
+  # What its own person alone changes is not erased by a save of staff, by a rule of the pack neither.
+  - id: kform-agency-own-person-fate
+    rule: ADR-033-17
+    file: crates/manifest/src/form_rules.rs
+    search: "if policy != WhenHidden::Keep && b.access.iter()"
+    replace: "if false && b.access.iter()"
+    run: cargo test -p manifest --lib agency_rules::check
+    fails_with: "AGENCY FATE OWN PERSON"
+  # Nor asked of them.
+  - id: kform-agency-own-person-asked
+    rule: ADR-033-17
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "if theirs && r.required.is_some() {"
+    replace: "if false && theirs {"
+    run: cargo test -p manifest --lib agency_rules::check
+    fails_with: "AGENCY ASKS OWN PERSON"
+  # Who reads only how to reach a person is told no more by the question.
+  - id: kform-agency-contact-view
+    rule: ADR-033-17
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "reach.then_some(\"$contact\")"
+    replace: "reach.then_some(\"$self\")"
+    run: cargo test -p manifest --lib agency_rules::check
+    fails_with: "AGENCY RULE a field who may only reach them"

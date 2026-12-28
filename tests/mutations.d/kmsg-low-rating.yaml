@@ -1,0 +1,93 @@
+# Mutation checks of lane K-MSG, the low rating of a session (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # What counts as low is the agency's.
+  - id: low-rating-own-setting
+    rule: lowr-1
+    file: packs/tutoring/automations.yaml
+    search: "record.rating_overall <= settings.low"
+    replace: "settings.low > 0 && record.rating_overall <= 2"
+    run: cargo test -p server --all-features --test report_messages a_low_rating_is_told_to_the_schools_coordinators_once
+    fails_with: "ITS OWN idea of low"
+    needs: [db]
+
+  # A report handed in again tells nobody twice.
+  - id: message-once-per-record
+    rule: lowr-2
+    file: crates/kernel/src/automations/run.rs
+    search: "reached.retain(|p| !told.contains(p));"
+    replace: "reached.retain(|p| !told.contains(p) || true);"
+    run: cargo test -p server --all-features --test report_messages a_low_rating_is_told_to_the_schools_coordinators_once
+    fails_with: "ONCE per report"
+    needs: [db]
+
+  - id: low-rating-not-to-its-author
+    rule: lowr-2
+    file: packs/tutoring/automations.yaml
+    search: "          except_actor: true\n          once: true\n          channel: in_app"
+    replace: "          once: true\n          channel: in_app"
+    run: cargo test -p server --all-features --test report_messages whoever_rated_the_session_is_not_told_of_it
+    fails_with: "NOT the author"
+    needs: [db]
+
+  # A run that judged a hidden field is hidden with it, and so are its messages.
+  - id: internal-run-hidden-from-history
+    rule: lowr-3
+    file: crates/kernel/src/history.rs
+    search: "!inputs_shown && flows.is_some_and"
+    replace: "false && flows.is_some_and"
+    run: cargo test -p server --all-features --test report_messages nobody_learns_of_a_low_rating_they_may_not_read
+    fails_with: "THE FAMILY reads that the rating was low"
+    needs: [db]
+
+  - id: internal-message-to-its-readers
+    rule: lowr-3
+    file: crates/kernel/src/messaging/recipient_sets.rs
+    search: "Ok(seen && (!internal ||"
+    replace: "Ok(seen && (internal || !internal ||"
+    run: cargo test -p server --all-features --test report_messages nobody_learns_of_a_low_rating_they_may_not_read
+    fails_with: "ONLY who may read the rating"
+    needs: [db]
+
+  - id: internal-automation-no-command
+    rule: lowr-3
+    file: crates/manifest/src/validate.rs
+    search: "if a.internal && a.actions.iter().any(command) {"
+    replace: "if false && a.actions.iter().any(command) {"
+    run: cargo test -p manifest --lib an_internal_condition_is_declared_and_runs_no_command
+    fails_with: "no refusal: internal, so it runs no command"
+
+  - id: condition-setting-declared
+    rule: lowr-1
+    file: crates/manifest/src/validate.rs
+    search: "if let Some(n) = read.iter().find(|n| !a.settings.contains_key(*n)) {"
+    replace: "if let Some(n) = read.iter().find(|n| false && !a.settings.contains_key(*n)) {"
+    run: cargo test -p manifest --lib an_internal_condition_is_declared_and_runs_no_command
+    fails_with: "no refusal: when reads settings.low, which is not declared"
+
+  # What reached nobody is not told.
+  - id: message-once-counts-who-got-it
+    rule: lowr-2
+    file: crates/kernel/src/messaging/once.rs
+    search: "(state NOT IN ('refused', 'dead')"
+    replace: "(state NOT IN ('dead')"
+    run: cargo test -p server --all-features --test report_messages a_low_rating_that_reached_nobody_is_told_at_the_next_hand_in
+    fails_with: "NOBODY was told before"
+    needs: [db]
+
+  - id: internal-message-leaves-the-lists
+    rule: lowr-4
+    file: crates/kernel/src/inbox.rs
+    search: "!tells || whole.contains(&(i.entity.clone(), i.record_id))"
+    replace: "tells || !tells || whole.contains(&(i.entity.clone(), i.record_id))"
+    run: cargo test -p server --all-features --test report_messages a_low_rating_leaves_the_lists_of_who_may_no_longer_read_it
+    fails_with: "THE INBOX tells a rating"
+    needs: [db]
+
+  - id: internal-automation-no-own-address
+    rule: lowr-3
+    file: crates/manifest/src/validate.rs
+    search: "if a.internal && a.actions.iter().any(own_address) {"
+    replace: "if false && a.actions.iter().any(own_address) {"
+    run: cargo test -p manifest --lib an_internal_condition_is_declared_and_runs_no_command
+    fails_with: "no refusal: an internal step with an address"

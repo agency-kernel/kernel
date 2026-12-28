@@ -315,6 +315,8 @@ impl Kernel {
             by_entity.entry(&i.entity).or_default().push(i.record_id);
         }
         let mut visible: BTreeSet<(String, Uuid)> = BTreeSet::new();
+        // Of those, the records whose internal fields the reader may see: a step of an `internal` automation tells one.
+        let mut whole: BTreeSet<(String, Uuid)> = BTreeSet::new();
         for (entity, ids) in by_entity {
             let Ok(t) = self.exposed(tables[entity]) else {
                 continue;
@@ -329,8 +331,14 @@ impl Kernel {
             {
                 visible.insert((entity.to_string(), row.get::<_, Uuid>(0)));
             }
+            let shown = self.internal_shown_of(s, ctx, t, &ids).await?;
+            whole.extend(shown.into_iter().map(|id| (entity.to_string(), id)));
         }
         items.retain(|i| visible.contains(&(i.entity.clone(), i.record_id)));
+        items.retain(|i| {
+            let tells = steps.get(&i.step).is_some_and(|s| s.internal);
+            !tells || whole.contains(&(i.entity.clone(), i.record_id))
+        });
         Ok(items)
     }
 

@@ -8,7 +8,7 @@ import { countText, interpolate, stateKey, type Row } from '@s4/runtime';
 import { useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { useT } from '../../../../native/src/registry.tsx';
 import { useTargetMeta } from './hooks.ts';
-import { activeCount, fieldOf, filterOf, optionsOf, presetKey, presetsOf, shown, splitMore, stateOf, wireType, yesNoKey, assign, type PanelField, type PanelState, type PanelValue, type Preset } from './logic.ts';
+import { textHint, activeCount, fieldOf, filterOf, optionsOf, presetKey, presetsOf, shown, splitMore, stateOf, wireType, yesNoKey, assign, type PanelField, type PanelState, type PanelValue, type Preset } from './logic.ts';
 
 function presetLabel(ctx: RenderCtx, p: Preset): string {
   if (typeof p === 'string') return ctx.s(`filter.span.${p}`, p);
@@ -49,13 +49,13 @@ function Group({ name, field, kind, children }: { name: string; field: string; k
 }
 
 /** G-PCA-17: typed text, sent on submit or when the input is left; a value cleared from outside shows at once. */
-function TextWidget({ name, field, value, set, style, ctx }: { name: string; field: string; value: string; set: (v: PanelValue) => void; style: any; ctx: RenderCtx }) {
+function TextWidget({ name, field, op, value, set, style, ctx }: { name: string; field: string; op?: string; value: string; set: (v: PanelValue) => void; style: any; ctx: RenderCtx }) {
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
   const apply = () => draft.trim() !== value.trim() && set({ value: draft.trim() });
   return (
     <Group name={name} field={field} kind="text">
-      <TextInput aria-label={name} placeholder={ctx.s('filter.panel.text', 'Contains…')} value={draft} onChangeText={setDraft} onSubmitEditing={apply} onBlur={apply} style={style} />
+      <TextInput aria-label={name} placeholder={ctx.s(...textHint(op))} value={draft} onChangeText={setDraft} onSubmitEditing={apply} onBlur={apply} style={style} />
     </Group>
   );
 }
@@ -134,7 +134,7 @@ function Widget({ f, v, set, ctx, meta }: { f: PanelField; v: PanelValue; set: (
       );
     }
     case 'text':
-      return <TextWidget name={name} field={f.field} value={v.value ?? ''} set={set} style={input} ctx={ctx} />;
+      return <TextWidget name={name} field={f.field} op={f.op} value={v.value ?? ''} set={set} style={input} ctx={ctx} />;
     default:
       return null;
   }

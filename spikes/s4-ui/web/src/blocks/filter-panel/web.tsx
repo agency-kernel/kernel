@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import { countText, interpolate, stateKey, type RecordsApi, type Row } from '@s4/runtime';
 import { useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { useTargetMeta } from './hooks.ts';
-import { activeCount, fieldOf, filterOf, optionsOf, presetKey, presetsOf, shown, splitMore, stateOf, wireType, yesNoKey, assign, type PanelField, type PanelState, type PanelValue, type Preset } from './logic.ts';
+import { textHint, activeCount, fieldOf, filterOf, optionsOf, presetKey, presetsOf, shown, splitMore, stateOf, wireType, yesNoKey, assign, type PanelField, type PanelState, type PanelValue, type Preset } from './logic.ts';
 import './styles.css';
 import { FilterSheet, useSheet } from '../filter-sheet/web.tsx';
 
@@ -36,7 +36,7 @@ function useOptions(f: PanelField, ctx: RenderCtx) {
  *  per search); a value cleared from outside (Clear, a saved view) shows at once. In a filter sheet (`live`) the input
  *  is the sheet's draft itself (one state, so no key is lost or put back), which sends nothing until the sheet closes:
  *  Escape then applies the typed words too. */
-function TextWidget({ name, field, value, set, id, ctx, live }: { name: string; field: string; value: string; set: (v: PanelValue) => void; id: string; ctx: RenderCtx; live?: boolean }) {
+function TextWidget({ name, field, op, value, set, id, ctx, live }: { name: string; field: string; op?: string; value: string; set: (v: PanelValue) => void; id: string; ctx: RenderCtx; live?: boolean }) {
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
   const apply = () => draft.trim() !== value.trim() && set({ value: draft.trim() });
@@ -44,13 +44,13 @@ function TextWidget({ name, field, value, set, id, ctx, live }: { name: string; 
     return (
       <div className="fp-field" data-field={field} data-kind="text">
         <label htmlFor={id}>{name}</label>
-        <input id={id} type="search" value={value} placeholder={ctx.s('filter.panel.text', 'Contains…')} onChange={(e) => set({ value: e.target.value })} />
+        <input id={id} type="search" value={value} placeholder={ctx.s(...textHint(op))} onChange={(e) => set({ value: e.target.value })} />
       </div>
     );
   return (
     <div className="fp-field" data-field={field} data-kind="text">
       <label htmlFor={id}>{name}</label>
-      <input id={id} type="search" value={draft} placeholder={ctx.s('filter.panel.text', 'Contains…')} onChange={(e) => setDraft(e.target.value)} onBlur={apply} onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), apply())} />
+      <input id={id} type="search" value={draft} placeholder={ctx.s(...textHint(op))} onChange={(e) => setDraft(e.target.value)} onBlur={apply} onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), apply())} />
     </div>
   );
 }
@@ -153,7 +153,7 @@ function Widget({ f, v, set, ctx, id, meta, live }: WidgetProps & { meta: any })
       );
     }
     case 'text':
-      return <TextWidget name={name} field={f.field} value={v.value ?? ''} set={set} id={id} ctx={ctx} live={live} />;
+      return <TextWidget name={name} field={f.field} op={f.op} value={v.value ?? ''} set={set} id={id} ctx={ctx} live={live} />;
     default:
       return null;
   }

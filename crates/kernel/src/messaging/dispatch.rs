@@ -167,6 +167,7 @@ pub(crate) fn static_sql() -> Vec<&'static str> {
         MONTH_COUNT,
         CODE_LEFT,
         SAME_MESSAGE,
+        super::once::TOLD,
     ];
     v.extend(OUTBOX.static_sql());
     v.extend(CHECKS.static_sql());
@@ -344,6 +345,9 @@ struct Prepared {
     mode: ChannelMode,
     /// The channel's connection as prepare saw it; reserve checks it again under the connections lock.
     gate: Option<crate::connections::Gate>,
+    /// The table of its record, and until when it is worth sending; reserve judges it again, after its waits.
+    table: String,
+    due: super::address::Due,
 }
 
 enum Reserve {
@@ -590,6 +594,7 @@ impl Dispatcher {
             fallback,
             table,
             viewers_only,
+            internal,
             address: by_address,
             due,
             reply_to,
@@ -624,12 +629,13 @@ impl Dispatcher {
             inbox: &r.inbox,
         };
         let of = (table.as_str(), c.uuid("record_id"));
-        let resolved = match by_address {
-            Some(field) => {
-                k.resolve_address(&tx, tenant, &request, of, (field, due))
-                    .await
-            }
-            None => k.resolve_recipient(&tx, tenant, &request).await,
+        let params = c.json("params");
+        let over = k.no_longer_due(&tx, tenant, of, due, &params);
+        let resolved = match (over.await, by_address) {
+            (Err(e), _) => Err(e),
+            (Ok(Some(reason)), _) => Ok(Err(reason)),
+            (Ok(None), Some(field)) => k.resolve_address(&tx, tenant, &request, of, field).await,
+            (Ok(None), None) => k.resolve_recipient(&tx, tenant, &request).await,
         };
         let Resolved {
             reached,
@@ -666,7 +672,7 @@ impl Dispatcher {
         // to their own access.
         if *viewers_only
             && !k
-                .may_view(tenant, reached, table, c.uuid("record_id"))
+                .may_view(tenant, reached, table, c.uuid("record_id"), *internal)
                 .await?
         {
             return Ok(Err(Hold::Refuse(
@@ -812,6 +818,8 @@ impl Dispatcher {
             route,
             mode,
             gate,
+            table: table.clone(),
+            due: due.clone(),
         }))
     }
 
@@ -921,6 +929,25 @@ impl Dispatcher {
             let leaves = p.route == Route::Adapter && p.mode != ChannelMode::Capture;
             if leaves && let Some(limit) = self.month_full(&tx, tenant, &p.msg.channel).await? {
                 let reason = monthly_limit(&p.msg.channel, limit);
+                let rel = Release {
+                    state: "refused",
+                    next_at: r.now,
+                    reason: Some(&reason),
+                    give_back: false,
+                };
+                let ours =
+                    Kernel::lease_release_in(&tx, &OUTBOX, tenant, c.id, self.owner, rel).await?;
+                return Ok(if ours {
+                    Reserve::Refused
+                } else {
+                    Reserve::Lost
+                });
+            }
+            // Its record may have changed while this waited for the locks above.
+            let of = (p.table.as_str(), c.uuid("record_id"));
+            let params = c.json("params");
+            let over = k.no_longer_due(&tx, tenant, of, &p.due, &params);
+            if let Some(reason) = over.await? {
                 let rel = Release {
                     state: "refused",
                     next_at: r.now,

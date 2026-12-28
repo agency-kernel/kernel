@@ -492,7 +492,7 @@ templates:
     variables:
       title: text
       starts_at: time
-      pupil_names: text
+      pupil_name: text
     variants:
       - { id: default, text: message.report.reminder_first }
   - key: message.report.reminder_second
@@ -500,14 +500,14 @@ templates:
     variables:
       title: text
       starts_at: time
-      pupil_names: text
+      pupil_name: text
     variants:
       - { id: default, text: message.report.reminder_second }
   - key: message.report.validated
     label: message_name.report.validated
     variables:
-      coordinator_name: text
-      subject: text
+      title: text
+      starts_at: time
     variants:
       - { id: default, text: message.report.validated }
   - key: message.report.low_rating

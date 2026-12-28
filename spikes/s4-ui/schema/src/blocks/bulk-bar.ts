@@ -7,9 +7,10 @@
 // picked (`selection_versions:<table>`), each item judged as that record's single update.
 // G-PCW-53: a `call` action posts a declared module route that takes the picked rows as `ids` (its path filled from
 // `args`, `values` and what it asks in the body), the route judging each as its single form; pruned with the route.
+// G-PCW-51: an action's `show_if` is read for each picked row; the rows it does not hold for are left out and listed.
 // Prototype against the planned F0-a layout: shared types are passed in until the split lands.
 import { z } from 'zod';
-import { essential } from '../common.ts';
+import { Cel, essential } from '../common.ts';
 
 /** Most rows one bulk action sends. */
 export const BULK_MAX_ITEMS = 200;
@@ -18,6 +19,9 @@ export const BULK_MAX_ASK = 4;
 export const selectionKey = (table: string) => `selection:${table}`;
 /** The version of each picked row, as the person saw it (a JSON object, id to version). */
 export const versionsKey = (table: string) => `selection_versions:${table}`;
+/** G-PCW-51: each picked row as the person saw it, with its name (a JSON object, id to `{ row, name }`), kept only
+ *  while an action of a bar on the table has a `show_if`. */
+export const rowsKey = (table: string) => `selection_rows:${table}`;
 /** A value an action sends on every item: fixed, or the day it runs in the agency's zone. */
 const Fixed = z.union([z.string().max(200), z.number(), z.boolean(), z.object({ today: z.literal(true) }).strict()]);
 
@@ -55,6 +59,10 @@ export function bulkBarProps(t: { Label: z.ZodTypeAny; NodeId: z.ZodTypeAny; Com
               label: t.Label.optional(),
               confirm: t.Label.optional(),
               danger: z.boolean().optional(),
+              /** G-PCW-51: read for each picked row (`row`, and the page scope), as a row action's: a row it does not hold
+               *  for is left out and listed as not concerned, the rest run; none passing disables the action. The server
+               *  still judges each item. */
+              show_if: Cel.optional(),
               /** Asked once before it runs (a command's inputs, an update's fields), sent on every item. */
               ask: essential(z.array(Ask).min(1).max(BULK_MAX_ASK).optional()),
               /** Sent on every item as they are. */

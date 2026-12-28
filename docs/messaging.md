@@ -112,6 +112,19 @@ A blueprint timer's step says `to`.
 (nobody acts) and with `fallback: guardian` (whom that reaches is known at send time only, and may be the actor: name
 `guardians_of`).
 
+`unless` leaves out whoever already did what the message asks, read when it is queued:
+
+```yaml
+unless:
+  - { entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, validated] } }
+  - { entity: report, by: occurrence_id, where: { status: [signed] } }   # no party: one such row, and nobody is told
+```
+
+Use it rather than the automation's `when` for what one person did: `when` decides whether the run happens, and a run is
+on the record's history, where everyone who sees the record could read who was late. A run that leaves everyone out looks
+like any other. `party` may be an internal field, `by` and the fields of `where` may not. Load also refuses a value the
+field cannot hold, a blueprint timer's step, and `fallback: guardian` (name `guardians_of`).
+
 Being named is not being allowed. When an automation's message is sent, whoever it reaches must be able to view its
 record under their own live access, a guardian under theirs and not the child's; else the row is `refused` with
 `messaging.recipient_not_allowed`. A person with no membership views nothing. Blueprint timers and the kernel's own
@@ -126,15 +139,29 @@ point: someone just invited has none. It is read when the message is sent and ne
 followed. It reaches the one person of a field, with no fallback, never on an inbox channel, and an opt-out still wins.
 That person need not view the record, for they have no access yet: whoever writes the record chooses the address, and the
 text shows them only fields that are not internal. The channel is `email`, and stays so when the agency sends the message
-on another one: no other provider gets the address. `while_in: [open]` names the states the record must still be in when
-the message is sent; in any other it is refused (`messaging.no_longer_due`), as for an invitation withdrawn overnight.
-`until: expires_at` names the record's own end: once it has passed the message is refused the same way.
+on another one: no other provider gets the address.
+
+Any step may say when its message is still worth sending, judged when it is sent: a message may wait for the morning, or
+for the hourly limit. `while_in: [open]` names the states its record must still be in, and `until: expires_at` one of the
+record's times, after which it is too late. A message that tells that very time is also too late when the record has
+another one by then (a session that moved has its own message and its own reminder). It is refused with
+`messaging.no_longer_due`: an invitation withdrawn overnight, a reminder of a cancelled meeting. An invitation still open
+whose own time ran out while it waited is refused with `messaging.ran_out`: its person was told nothing, so staff see it. It is
+judged when the message is prepared and again once its turn has come, just before it leaves.
+
+Two limits. A job runs the version of the automation it was planned with, so a meeting planned before its reminder said
+this keeps the old reminder. And a session moved, then moved back after its held reminder was refused, is not reminded
+again of the first time: that reminder's job has run.
 
 `reply_to` names one person (`{ field: provider_id }` or a `through`): replies go to their own contact point on the
 same channel and purpose. It is read when the message is sent and never stored; everyone reached learns it, so an
 internal field is refused at load. A person who opted out, or may no longer view the record, gets no replies and the
 message goes without. A step that declares `reply_to` shares that person's address with everyone it reaches: ask the
 owner before you ship one.
+
+`once: true` sends a step to each person once for its record, however often the automation runs on it (a report handed in
+again after it was sent back), across the versions the automation has had. One that was refused or given up reached
+nobody, so a later run writes again. Without it each run writes again.
 
 A staff copy is a second `notify` of the same automation: its own people, template and delivery. `link: { page:
 page.sessions, arg: id }` fills the template's one `link` variable with `<messaging.app_url>#/<page>?<arg>=<record>`,
@@ -227,7 +254,8 @@ condition, `variants` for the others. It gives the number of test recipients, ne
 there are others (or the scan stopped at `messaging.inbox_scan_max`). For whoever may view the agency's `Settings`,
 each row under their own view of its record. It names the recipient by id and gives the reason's code with the
 parameters `attempts`, `last`, `channel`, `purpose` and `template` only: never an address, the message's parameters or
-a provider's words. `messaging.already_reached` is not a failure. Not listed: a row whose step has left the manifest
+a provider's words. `messaging.already_reached` is not a failure, nor are `messaging.switched_off` and
+`messaging.no_longer_due` (`messaging.ran_out` is one). Not listed: a row whose step has left the manifest
 (no entity to check the view on), and a step refused before it queued anything (`messaging.too_many_recipients`,
 seen on its automation job).
 
@@ -396,7 +424,8 @@ this change keep their old unnamed indexes next to the new named ones (redundant
 ## Open points
 
 - Staging has no test API; a staging tenant reaches a sandbox adapter only for allow-listed recipients.
-- Contact points have no command yet (tests seed them through `testkit`); a quiet-hours hold has no expiry; the
+- Contact points have no command yet (tests seed them through `testkit`); a quiet-hours hold has no
+  expiry but the `until` of its step; the
   synthetic flag (GM9) is not built; provider delivery events (GM3 second half) are not built.
 - Rows in `unknown`/`checking` do not count towards the hourly limit (they may or may not have arrived).
 - Messages carry template keys, variants and params; the gate of a channel renders the text (`Channels::render`).

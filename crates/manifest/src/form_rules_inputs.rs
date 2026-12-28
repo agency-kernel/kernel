@@ -31,7 +31,7 @@ fn order(rules: &[FormRule]) -> Result<Vec<String>, String> {
 }
 
 /// A text literal compared with an input that has options is one of them, and an id is never compared with one.
-fn codes_only(c: &CommandDecl, e: &IdedExpr) -> Result<(), String> {
+pub(crate) fn codes_only(c: &CommandDecl, e: &IdedExpr) -> Result<(), String> {
     let Expr::Call(call) = &e.expr else {
         return Ok(());
     };
@@ -58,7 +58,7 @@ fn codes_only(c: &CommandDecl, e: &IdedExpr) -> Result<(), String> {
 }
 
 /// ADR 004: whoever sees the form is told what a condition reads, so it never reads an internal field.
-fn masks(m: &Manifest, b: &Blueprint, src: &str) -> Result<(), String> {
+pub(crate) fn masks(m: &Manifest, b: &Blueprint, src: &str) -> Result<(), String> {
     if let Some(f) = reads(&b.relations, src).iter().find(|f| internal(b, f)) {
         return Err(format!("reads internal field {f}"));
     }

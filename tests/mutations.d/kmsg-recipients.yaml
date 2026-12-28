@@ -220,8 +220,8 @@ mutations:
   - id: kmsg-load-by
     rule: kmsg-load-1
     file: crates/manifest/src/recipients.rs
-    search: "if of.field(&r.by).and_then(|f| f.single_ref()) != Some(b.entity.as_str()) {"
-    replace: "if false && of.field(&r.by).and_then(|f| f.single_ref()) != Some(b.entity.as_str()) {"
+    search: "if field != Some(b.entity.as_str()) && !of.relations.values().any(relation) {"
+    replace: "if false && field != Some(b.entity.as_str()) && !of.relations.values().any(relation) {"
     run: cargo test -p manifest --lib tests::message_recipients_resolve_in_the_pack
     fails_with: "no refusal: party_id of participation does not reference occurrence"
 

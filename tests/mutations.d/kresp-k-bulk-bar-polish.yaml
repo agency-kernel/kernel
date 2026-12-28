@@ -1,0 +1,220 @@
+# kresp/k-bulk-bar-polish (G-PCW-49, 51, 52): a bulk bar's actions keyed apart, its danger send filled on web and
+# native, its asked values' labels apart, the table's selection column its box wide; an action's show_if read for each
+# picked row, the rest left out and listed; a text filter's hint by its operator.
+format: mutations/1
+mutations:
+  # every action keyed by its kind: two updates share a key
+  - id: kresp-bbp-keys
+    rule: kresp-k-bulk-bar-polish-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/logic.ts
+    search: "    return n === 1 ? base : `${base}#${n}`;"
+    replace: "    return base;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-bar-polish.test.ts
+    fails_with: "G-PCW-52: ONE KEY PER ACTION"
+  # the bar does not use the keys: the second update is drawn under the first one's key
+  - id: kresp-bbp-keys-used
+    rule: kresp-k-bulk-bar-polish-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/hooks.ts
+    search: "keys[(node.props.actions ?? []).indexOf(a)] ??"
+    replace: "undefined ??"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off bulk-bar-polish -g "web 1440: G-PCW-52 two"'
+    fails_with: "G-PCW-52 web: ONE KEY PER ACTION"
+  # the danger confirmation is the brand's button again: danger text on the brand fill
+  - id: kresp-bbp-danger-web
+    rule: kresp-k-bulk-bar-polish-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/web.tsx
+    search: "className={asking.danger ? 'btn danger bulk-send-danger' : 'btn primary'}"
+    replace: "className={`btn primary${asking.danger ? ' danger' : ''}`}"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off bulk-bar-polish -g "web 1440: G-PCW-52 two"'
+    fails_with: "G-PCW-52 web: NO DANGER TEXT ON THE BRAND FILL"
+  # native draws a danger action as any other
+  - id: kresp-bbp-danger-native
+    rule: kresp-k-bulk-bar-polish-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/native.tsx
+    search: "b.run(a)), !!a.danger, false,"
+    replace: "b.run(a)), false, false,"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off bulk-bar-polish -g "native 375: G-PCW-52"'
+    fails_with: "G-PCW-52 native: THE DANGER ACTION IS IN THE DANGER TONE"
+  # the selection column takes a share of the table
+  - id: kresp-bbp-column
+    rule: kresp-k-bulk-bar-polish-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/styles.css
+    search: "table.tbl :is(th, td).col-select { width"
+    replace: "table.tbl :is(th, td).col-select-off { width"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off bulk-bar-polish -g "web 1440: G-PCW-52 an asked"'
+    fails_with: "G-PCW-52 web: THE SELECTION COLUMN IS ITS BOX WIDE"
+  # an asked value's label touches its input
+  - id: kresp-bbp-gap
+    rule: kresp-k-bulk-bar-polish-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/styles.css
+    search: ".bulk-bar .bulk-confirm label { display"
+    replace: ".bulk-bar .bulk-confirm label-off { display"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off bulk-bar-polish -g "web 1440: G-PCW-52 an asked"'
+    fails_with: "G-PCW-52 web: THE LABEL STANDS APART FROM ITS INPUT"
+  # an exact text widget says "Contains…"
+  - id: kresp-bbp-hint
+    rule: kresp-k-bulk-bar-polish-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "  textOp(op) === 'eq' ? ['filter.panel.text_exact'"
+    replace: "  false ? ['filter.panel.text_exact'"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-bar-polish.test.ts
+    fails_with: "G-PCW-49: AN EXACT MATCH SAYS EXACT"
+  # the web widget shows the hint of no operator
+  - id: kresp-bbp-hint-web
+    rule: kresp-k-bulk-bar-polish-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
+    search: "value={draft} placeholder={ctx.s(...textHint(op))}"
+    replace: "value={draft} placeholder={ctx.s(...textHint(undefined))}"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off filter-panel -g "web: G-PCW-49"'
+    fails_with: "G-PCW-49 web: THE EXACT HINT"
+  - id: kresp-bbp-hint-native
+    rule: kresp-k-bulk-bar-polish-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/native.tsx
+    search: "placeholder={ctx.s(...textHint(op))}"
+    replace: "placeholder={ctx.s(...textHint(undefined))}"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off filter-panel -g "native: G-PCW-49"'
+    fails_with: "G-PCW-49 native: THE EXACT HINT"
+  # the danger send loses its fill
+  - id: kresp-bbp-danger-fill
+    rule: kresp-k-bulk-bar-polish-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/styles.css
+    search: ".bulk-bar .btn.danger.bulk-send-danger {"
+    replace: ".bulk-bar .btn.danger.bulk-send-danger-off {"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off bulk-bar-polish -g "web 1440: G-PCW-52 two"'
+    fails_with: "G-PCW-52 web: THE DANGER SEND IS FILLED IN THE DANGER TONE"
+  # native sends a danger action from an unfilled button
+  - id: kresp-bbp-danger-fill-native
+    rule: kresp-k-bulk-bar-polish-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/native.tsx
+    search: "backgroundColor: th.c(danger && send ? 'status.danger' : 'surface.base')"
+    replace: "backgroundColor: th.c('surface.base')"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off bulk-bar-polish -g "native 375: G-PCW-52"'
+    fails_with: "G-PCW-52 native: THE DANGER SEND IS FILLED IN THE DANGER TONE"
+  # the bar sends every picked row, its rule aside
+  - id: kresp-bbp-skip
+    rule: kresp-k-bulk-bar-polish-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/hooks.ts
+    search: "    const items = actionItems(of.run, a,"
+    replace: "    const items = actionItems(ids, a,"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off bulk-bar-polish -g "web 1440: G-PCW-51 a row"'
+    fails_with: "G-PCW-51 web: ONLY THE ROWS IT HOLDS FOR ARE SENT"
+  # a picked row runs whether its rule holds or not
+  - id: kresp-bbp-skip-rule
+    rule: kresp-k-bulk-bar-polish-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/logic.ts
+    search: "    if (r && holds(a.show_if, r.row)) run.push(id);"
+    replace: "    if (r) run.push(id);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-bar-polish.test.ts
+    fails_with: "G-PCW-51: A ROW THE RULE DOES NOT HOLD FOR IS LEFT OUT"
+  # a row whose rule was never read is sent
+  - id: kresp-bbp-skip-unread
+    rule: kresp-k-bulk-bar-polish-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/logic.ts
+    search: "    if (r && holds(a.show_if, r.row)) run.push(id);"
+    replace: "    if (!r || holds(a.show_if, r.row)) run.push(id);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-bar-polish.test.ts
+    fails_with: "G-PCW-51: A ROW WITH NO SNAPSHOT IS LEFT OUT"
+  # an action no picked row passes is still offered
+  - id: kresp-bbp-none-web
+    rule: kresp-k-bulk-bar-polish-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/web.tsx
+    search: "              const none = b.concernedOf(a).run.length === 0;"
+    replace: "              const none = false;"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off bulk-bar-polish -g "web 1440: G-PCW-51 a row"'
+    fails_with: "G-PCW-51 web: NONE PASSING DISABLES IT"
+  # native offers an action no picked row passes
+  - id: kresp-bbp-none-native
+    rule: kresp-k-bulk-bar-polish-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/native.tsx
+    search: "false, b.concernedOf(a).run.length === 0))"
+    replace: "false, false))"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off bulk-bar-polish -g "native 375: G-PCW-51"'
+    fails_with: "G-PCW-51 native: NONE PASSING DISABLES IT"
+  # the rows left out are not named
+  - id: kresp-bbp-listed
+    rule: kresp-k-bulk-bar-polish-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/web.tsx
+    search: "          {(b.result?.left?.length ?? 0) > 0 && ("
+    replace: "          {false && ("
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off bulk-bar-polish -g "web 1440: G-PCW-51 a row"'
+    fails_with: "G-PCW-51 web: THE ROWS LEFT OUT ARE LISTED"
+  # no row is kept for a rule
+  - id: kresp-bbp-rules-kept
+    rule: kresp-k-bulk-bar-polish-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/logic.ts
+    search: ".some((a: any) => typeof a?.show_if === 'string')) hit = true;"
+    replace: ".some(() => false)) hit = true;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-bar-polish.test.ts
+    fails_with: "G-PCW-51: A RULE KEEPS THE ROWS"
+  # a broken rule compiles
+  - id: kresp-bbp-cel
+    rule: kresp-k-bulk-bar-polish-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "          cel(`${where}.${a.update ? 'update' : String(a.call ?? a.command)}`, a.show_if);"
+    replace: "          void a.show_if;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-bar-polish.test.ts
+    fails_with: "G-PCW-51: A BROKEN RULE IS REFUSED"
+  # pre-review 1: the sheet's input shows the hint of no operator
+  - id: kresp-bbp-hint-sheet
+    rule: kresp-k-bulk-bar-polish-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
+    search: "value={value} placeholder={ctx.s(...textHint(op))}"
+    replace: "value={value} placeholder={ctx.s(...textHint(undefined))}"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off filter-sheet -g "G-PCW-49"'
+    fails_with: "G-PCW-49 sheet: THE EXACT HINT"
+  # a picked row keeps the snapshot of its pick: a row that changed on the list is judged as it was (rev9 #389)
+  - id: kresp-bbp-reread
+    rule: kresp-k-bulk-bar-polish-2
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/hooks.ts
+    search: "if (rules && ids.length > 0 && fresh !== (ctx.state?.[rowsKey(table)] ?? null)) ctx.setState?.(rowsKey(table), fresh);"
+    replace: "if (rules && ids.length > 0 && fresh === null) ctx.setState?.(rowsKey(table), fresh);"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off bulk-bar-polish -g "1440: G-PCW-51 a picked row that changed"'
+    fails_with: "G-PCW-51: A PICKED ROW IS JUDGED AS IT IS SHOWN NOW"
+  # one row left out reads in the plural on the web
+  - id: kresp-bbp-left-one-web
+    rule: kresp-k-bulk-bar-polish-2
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/web.tsx
+    search: "{countText(ctx, 'bulk.left_out', b.result!.left!.length, '{n} not concerned, left out:')}"
+    replace: "{interpolate(ctx.s('bulk.left_out', '{n} not concerned, left out:'), { n: String(b.result!.left!.length) })}"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off bulk-bar-polish -g "web 1440: G-PCW-51 one row left out"'
+    fails_with: "G-PCW-51 web: ONE ROW LEFT OUT IN THE SINGULAR"
+  # one row left out reads in the plural on native
+  - id: kresp-bbp-left-one-native
+    rule: kresp-k-bulk-bar-polish-2
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/native.tsx
+    search: "{countText(ctx, 'bulk.left_out', b.result.left.length, '{n} not concerned, left out:')}"
+    replace: "{interpolate(ctx.s('bulk.left_out', '{n} not concerned, left out:'), { n: String(b.result.left.length) })}"
+    dir: spikes/s4-ui
+    run: 'npm run -s compile && npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off bulk-bar-polish -g "native 1440: G-PCW-51 one row left out"'
+    fails_with: "G-PCW-51 native: ONE ROW LEFT OUT IN THE SINGULAR"
+  # a call action is sent only the picked rows its show_if holds for (G-PCW-51 over G-PCW-53)
+  - id: kresp-bbp-call-rule
+    rule: kresp-k-bulk-bar-polish-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/hooks.ts
+    search: "    const r = await api.call(a.call, decl, evalArgs(a.args, ctx.scope), { ...values, ids: of.run });"
+    replace: "    const r = await api.call(a.call, decl, evalArgs(a.args, ctx.scope), { ...values, ids });"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off bulk-onboarding-step -g "web: a call action"'
+    fails_with: "BULK CALL RULE WEB: A ROW THE RULE LEAVES OUT IS SENT"

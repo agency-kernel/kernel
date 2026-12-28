@@ -18,6 +18,13 @@ use serde_json::{Value as J, json};
 use server::{AppState, DevAuth, Shared, app};
 use tower::ServiceExt;
 
+/// Every message that asks for a report again.
+const REMINDERS: [&str; 3] = [
+    "message.report.section_overdue",
+    "message.report.reminder_first",
+    "message.report.reminder_second",
+];
+
 struct W {
     db: TestDb,
     s: Shared,
@@ -548,7 +555,10 @@ async fn a_cancelled_session_opens_no_report_and_freezes_an_open_one() {
         matches!(&r, Err(PortError::Refused(x)) if x.code == "occurrence.archived"),
         "THE REPORT of an archived session: {r:?}"
     );
-    // Long after: no second report, and nobody is reminded of the one that was open.
+    // Long after: no second report, and nobody is reminded of the one that was open, not even somebody who wrote it
+    // beside the tutor (the deadline's reminder is theirs).
+    w.db.exec("UPDATE report_sections SET role = 'organiser'")
+        .await;
     w.at("2027-01-20T10:00:00Z").await;
     assert_eq!(w.state(early).await, "cancelled");
     assert_eq!(
@@ -570,10 +580,17 @@ async fn a_cancelled_session_opens_no_report_and_freezes_an_open_one() {
         "the other one is waited for: {j}"
     );
     let j = w.ok("GET", "/test/messages", None).await;
-    let of = |m: &&J| m["template"] == json!("message.report.section_overdue");
+    // The session that took place was a draft for a day, so its tutor was asked: only the others count.
+    let of = |m: &&J| {
+        REMINDERS.iter().any(|t| m["template"] == json!(t)) && m["record"] != json!(open[0].0)
+    };
     let late: Vec<&J> = j["items"].as_array().unwrap().iter().filter(of).collect();
     // One session is only cancelled, the other was archived after.
-    let put_away = |m: &J| m["record"] == json!(open[1].2);
+    let put_away = |m: &J| {
+        [open[1].0, open[1].2]
+            .iter()
+            .any(|r| m["record"] == json!(r))
+    };
     assert!(
         !late.iter().any(|m| put_away(m)),
         "REMINDED of an archived session: {j}"
@@ -1030,7 +1047,7 @@ async fn a_report_is_out_of_sight_until_someone_says_the_session_took_place() {
     w.at("2027-01-10T10:00:00Z").await;
     let reminded = async || {
         let j = w.ok("GET", "/test/messages", None).await;
-        let of = |m: &&J| m["template"] == json!("message.report.section_overdue");
+        let of = |m: &&J| REMINDERS.iter().any(|t| m["template"] == json!(t));
         j["items"].as_array().unwrap().iter().filter(of).count()
     };
     assert_eq!(reminded().await, 0, "NO REMINDER of a withheld report");
@@ -1040,6 +1057,23 @@ async fn a_report_is_out_of_sight_until_someone_says_the_session_took_place() {
     answer(s, "confirm_held", "2027-01-10T10:02:00Z").await;
     seen(section, score, true, "BACK").await;
     assert_eq!(asked().await, 1, "asked for once it is back");
+    let since = async || {
+        let j = w
+            .ok("GET", &format!("/v1/records/occurrence/{s}"), None)
+            .await;
+        j["report_asked_at"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string()
+    };
+    assert!(since().await.starts_with("2027-01-10T10:02"), "SINCE THEN");
+    // Out of sight and back once more: its reminders count anew.
+    answer(s, "absent_both", "2027-01-10T10:03:00Z").await;
+    answer(s, "confirm_held", "2027-01-10T11:00:00Z").await;
+    assert!(
+        since().await.starts_with("2027-01-10T11:00"),
+        "SINCE IT CAME BACK"
+    );
     let j = get(&tutor, "report_section", section).await.1;
     assert_eq!(j["summary"], json!("Halves"), "its answers are kept: {j}");
     assert_eq!(w.reports(s).await, 1);
@@ -1068,9 +1102,9 @@ async fn a_report_is_out_of_sight_until_someone_says_the_session_took_place() {
         assert_eq!(w.state(s).await, "provider_absent");
         seen(section, score, true, "THE AGENCY'S LIST").await;
     }
-    // Those two are waited for, so their tutor is reminded of them.
+    // Those two are waited for, so their tutor is reminded of each, twice.
     w.at("2027-01-20T10:00:00Z").await;
-    assert_eq!(reminded().await, 2, "a report in sight is reminded of");
+    assert_eq!(reminded().await, 4, "a report in sight is reminded of");
 }
 
 /// The same whatever the kind of session: each has its own way to end with nobody there.

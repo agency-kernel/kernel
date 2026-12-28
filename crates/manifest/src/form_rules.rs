@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::cel;
 use crate::model::{Blueprint, Field, FieldType, Manifest, RelationDecl, RelationRead, Scope};
 use crate::targets::{self, AppliesWhen, Audiences, Dimension, Entry, Targets};
+use crate::tenant_fields::PREFIX;
 
 /// What a write does with the value of a field its rule hides.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
@@ -144,10 +145,20 @@ pub fn resolve(
     Ok(out)
 }
 
-/// The fields of the record an expression reads: `record.<field>`, and the record's own side of each relation it
-/// reads (which record it finds follows those fields).
+/// The fields of the record an expression reads: `record.<field>` (an agency's as `x.<code>`), and the record's own
+/// side of each relation it reads (which record it finds follows those fields).
 pub fn reads(relations: &BTreeMap<String, RelationDecl>, src: &str) -> BTreeSet<String> {
     let mut out = cel::selected(src, "record");
+    if out.remove(PREFIX) {
+        let own = cel::selected_paths(src, "record").into_iter();
+        out.extend(
+            own.filter(|(f, _)| f == PREFIX)
+                .map(|(f, code)| match code {
+                    Some(code) => format!("{f}.{code}"),
+                    None => f,
+                }),
+        );
+    }
     for rel in cel::selected(src, "related") {
         if let Some(r) = relations.get(&rel) {
             out.insert(r.on.clone());
@@ -366,6 +377,9 @@ fn field_read<'a>(
     match &s.operand.expr {
         Expr::Ident(n) if n == "record" => Some((b, b.field(&s.field)?, false)),
         Expr::Select(rel) => match &rel.operand.expr {
+            Expr::Ident(n) if n == "record" && rel.field == PREFIX => {
+                Some((b, b.field(&format!("{PREFIX}.{}", s.field))?, false))
+            }
             Expr::Ident(n) if n == "related" => {
                 let t = m.blueprint(&b.relations.get(&rel.field)?.entity)?;
                 Some((t, t.field(&s.field)?, true))
@@ -397,6 +411,34 @@ pub(crate) fn literals(e: &IdedExpr) -> Vec<&str> {
     }
 }
 
+/// The declared values of a field: its states or its options.
+fn values<'a>(b: &'a Blueprint, f: &'a Field) -> Vec<&'a str> {
+    match &b.lifecycle {
+        Some(lc) if lc.field == f.name => lc.states.iter().map(|s| s.id.as_str()).collect(),
+        _ => f.rules.options.iter().map(String::as_str).collect(),
+    }
+}
+
+/// A literal `e` compares with a field that has values, and that is none of them.
+pub(crate) fn stray_value(m: &Manifest, b: &Blueprint, e: &IdedExpr) -> Option<String> {
+    let Expr::Call(c) = &e.expr else {
+        return None;
+    };
+    if let [l, r] = c.args.as_slice() {
+        for (read, other) in [(l, r), (r, l)] {
+            let Some((of, f, _)) = field_read(m, b, read) else {
+                continue;
+            };
+            let known = values(of, f);
+            let stray = literals(other).into_iter().find(|x| !known.contains(x));
+            if let Some(x) = stray.filter(|_| !known.is_empty()) {
+                return Some(format!("{x} is not a value of {}", f.name));
+            }
+        }
+    }
+    c.args.iter().find_map(|x| stray_value(m, b, x))
+}
+
 /// Decision 4: a condition compares an id or a stable code, never a label.
 fn codes_only(m: &Manifest, b: &Blueprint, l: &IdedExpr, r: &IdedExpr) -> Result<(), String> {
     for (read, other) in [(l, r), (r, l)] {
@@ -413,10 +455,7 @@ fn codes_only(m: &Manifest, b: &Blueprint, l: &IdedExpr, r: &IdedExpr) -> Result
                 "{name} holds an id: compare the target's code, not a literal"
             ));
         }
-        let states: Vec<&str> = match &of.lifecycle {
-            Some(lc) if lc.field == *name => lc.states.iter().map(|s| s.id.as_str()).collect(),
-            _ => f.rules.options.iter().map(String::as_str).collect(),
-        };
+        let states = values(of, f);
         if !states.is_empty() {
             if let Some(x) = lits.iter().find(|x| !states.contains(*x)) {
                 return Err(format!("{x} is not a value of {name}"));
@@ -562,7 +601,7 @@ pub(crate) fn check_expr(
 }
 
 /// Can `visible` hide this field? Not one the entity needs or fixes.
-fn hideable(b: &Blueprint, f: &Field, policy: WhenHidden) -> Result<(), String> {
+pub(crate) fn hideable(b: &Blueprint, f: &Field, policy: WhenHidden) -> Result<(), String> {
     let name = &f.name;
     if !f.nullable && f.default.is_none() {
         return Err(format!("{name} is always required, it cannot be hidden"));
@@ -577,6 +616,11 @@ fn hideable(b: &Blueprint, f: &Field, policy: WhenHidden) -> Result<(), String> 
         .is_some_and(|c| c.as_caller.contains(name));
     if subject || caller || b.fixes_variant(name) {
         return Err(format!("{name} is fixed at creation, it cannot be hidden"));
+    }
+    if policy != WhenHidden::Keep && b.access.iter().any(|a| a.own_only.contains(name)) {
+        return Err(format!(
+            "{name} is its own person's to change (access.own_only): hidden, it keeps its value"
+        ));
     }
     if policy == WhenHidden::Clear && !changes(b, name) {
         return Err(format!(

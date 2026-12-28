@@ -1,0 +1,9 @@
+# Findings: kmsg/held-reminders (row f-reminders-config, first part)
+
+Same columns as docs/lessons.md; folded there at merge.
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| held-1 | A reminder is judged when it is queued, and an email queued at night waits for the morning: a meeting cancelled, moved or already begun by then was still announced, with its old time | A message about something with a time says until when it is worth sending, and is judged again when it is sent | `a_reminder_held_overnight_goes_only_while_it_is_true`, `a_records_own_address`, `a_message_prepared_before_a_cancel_is_not_sent_after_it`, `a_message_ends_with_its_record_or_its_time`; mutations `held-reminder-not-once-cancelled`, `held-reminder-not-once-begun`, `held-reminder-not-its-old-time`, `held-reminder-judged-at-send`, `held-reminder-judged-after-the-wait`, `message-of-a-gone-record`, `message-without-an-end` | 008 | enforced |
+| held-2 | Each reminder rightly not sent would have been listed to staff as a failed message, pushing real failures off a capped list | The failed list holds what somebody should look at: a message no longer true is not one, but an invitation that ran out before it left is: nobody else tells its person | `staff_read_the_failures_of_records_they_see`; `an_invitation_taken_back_before_it_leaves_writes_to_nobody`; mutations `no-longer-due-is-no-failure`, `ran-out-invitation-is-a-failure`, `withdrawn-invitation-is-no-failure` | 008 | enforced |
+| held-3 | A meeting by video is `in_progress` from the moment its room opens, up to two hours before its start: a reminder that asked for `planned` was never sent where the join window was wider than its delay | What is still to come is told by its time, not by one state: a condition names every state the record may be in before it | `a_meeting_whose_room_opens_early_is_still_reminded_of`; mutation `reminder-once-the-room-is-open` | 018 | enforced |

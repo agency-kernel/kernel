@@ -174,6 +174,12 @@ impl Kernel {
             } else {
                 crate::masks::actions_setting_internal(t)
             };
+            // Nor that an automation judged an internal field: its run is there only when the field said so.
+            let told = |action: &str| {
+                let flows = self.config.as_ref().map(|c| &c.automations.internal);
+                let flow = action.split_once('@').map_or(action, |(f, _)| f);
+                !inputs_shown && flows.is_some_and(|f| f.contains(flow))
+            };
             // The page and `truncated` count the entries the reader sees: read more rows until the page fills.
             let cap = self.limits.list.max.saturating_mul(16).max(max + 1);
             let mut fetch = max.saturating_add(1);
@@ -195,6 +201,7 @@ impl Kernel {
                 let seen: Vec<HistoryEntry> = all
                     .into_iter()
                     .filter(|e| !hidden_at.contains(&e.at))
+                    .filter(|e| !told(&e.action))
                     .filter(|e| hidden.is_empty() || Some(e.at) != cut)
                     .collect();
                 if seen.len() > max as usize || !more || fetch >= cap {

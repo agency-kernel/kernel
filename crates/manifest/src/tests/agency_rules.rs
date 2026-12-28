@@ -7,6 +7,8 @@ use crate::Manifest;
 use crate::form_rules::{FieldForm, WhenHidden};
 use crate::form_rules_agency::{Why, join, parse};
 
+mod check;
+
 const PUPIL: &str = "record.kind == 'learner'";
 
 /// `more` over a rule on `field` of a person.

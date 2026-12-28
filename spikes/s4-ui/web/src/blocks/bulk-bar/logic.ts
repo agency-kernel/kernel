@@ -1,6 +1,6 @@
 // `bulk-bar@1` logic shared by both renderers and by the table's selection column (hookup in records-blocks.tsx from
 // 6 Dec): the selection as page state, the items one action sends, and the summary of a job's results.
-import { BULK_MAX_ITEMS, selectionKey, versionsKey } from '@s4/schema';
+import { rowsKey, BULK_MAX_ITEMS, selectionKey, versionsKey } from '@s4/schema';
 import type { BulkItem, BulkJob } from '@s4/runtime';
 import type { CallInput } from '@s4/schema';
 
@@ -108,6 +108,71 @@ export function callJob(ids: string[], call: string, body: unknown): BulkJob {
     .filter((r) => r?.outcome === 'ok' || r?.outcome === 'refused')
     .map((r) => ({ item: Number(r.item), id: String(r.id), outcome: r.outcome, ...(r.code ? { code: String(r.code), params: r.params ?? {} } : {}) }));
   return { id: '', entity: '', command: call, state: 'done', total: ids.length, processed: results.length, results };
+}
+
+/** G-PCW-52: one key per action of a bar, its React key and \`data-command\`: the command, or \`update\`; a second
+ *  action of the same command or call (other fixed values, another update) is \`<key>#2\`, and so on. The first keeps the
+ *  bare key, so a bar of distinct actions is keyed as before. */
+export function actionKeys(actions: readonly { command?: unknown; call?: unknown; update?: unknown }[]): string[] {
+  const seen = new Map<string, number>();
+  return actions.map((a) => {
+    const base = a.update ? 'update' : String(a.call ?? a.command);
+    const n = (seen.get(base) ?? 0) + 1;
+    seen.set(base, n);
+    return n === 1 ? base : `${base}#${n}`;
+  });
+}
+
+/** G-PCW-51: a picked row as the person saw it, and its name (the table's first cell, or its id). */
+export type PickedRow = { row: Record<string, unknown>; name: string };
+
+/** Whether an action of a bar on the page that targets `table` reads its rows (`show_if`): only then are they kept. */
+export function bulkRowRules(root: unknown, table: string): boolean {
+  let hit = false;
+  const visit = (n: any): void => {
+    if (!n || typeof n !== 'object' || hit) return;
+    if (Array.isArray(n)) return n.forEach(visit);
+    if (n.type === 'block' && n.block === 'bulk-bar@1' && n.props?.targets?.includes(table) && (n.props.actions ?? []).some((a: any) => typeof a?.show_if === 'string')) hit = true;
+    for (const v of Object.values(n)) if (v && typeof v === 'object') visit(v);
+  };
+  visit(root);
+  return hit;
+}
+
+export function rowsOf(state: Record<string, string> | undefined, table: string): Record<string, PickedRow> {
+  const raw = state?.[rowsKey(table)];
+  if (!raw) return {};
+  try {
+    const v = JSON.parse(raw);
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The picked rows' snapshots: a row seen on this page is taken as it is now, one picked on another page is kept. */
+export function rowsValue(ids: readonly string[], kept: Readonly<Record<string, PickedRow>>, seen: Readonly<Record<string, PickedRow>>): string | null {
+  const out = Object.fromEntries(ids.flatMap((id) => (seen[id] ? [[id, seen[id]]] : kept[id] ? [[id, kept[id]]] : [])));
+  return Object.keys(out).length ? JSON.stringify(out) : null;
+}
+
+/** G-PCW-51: the picked rows an action concerns (its `show_if` holds over the row) and those it leaves out, named.
+ *  A row with no snapshot is left out: an action is never sent to a row its rule was not read for. */
+export function concerned(
+  a: { show_if?: unknown },
+  ids: readonly string[],
+  rows: Readonly<Record<string, PickedRow>>,
+  holds: (expr: string, row: Record<string, unknown>) => boolean,
+): { run: string[]; left: { id: string; name: string }[] } {
+  if (typeof a.show_if !== 'string') return { run: [...ids], left: [] };
+  const run: string[] = [];
+  const left: { id: string; name: string }[] = [];
+  for (const id of ids) {
+    const r = rows[id];
+    if (r && holds(a.show_if, r.row)) run.push(id);
+    else left.push({ id, name: r?.name || id });
+  }
+  return { run, left };
 }
 
 /** G-PCW-57: the picked rows a list by row depends on, read through the table's own query (the reader's view) by id,

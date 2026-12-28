@@ -74,7 +74,7 @@ export function BulkBar({ node, ctx }: NodeProps) {
                   <AskInput a={x} ctx={ctx} value={answers[x.field]} shown={picked[x.field]} meta={b.meta} values={askedValues(b.fixed(asking), without(answers, [x.field]))} picked={rows} set={(v, l) => put(x.field, v, l)} />
                 </label>
               ))}
-              <button type="submit" className={`btn primary${asking.danger ? ' danger' : ''}`} disabled={!ready}>
+              <button type="submit" className={asking.danger ? 'btn danger bulk-send-danger' : 'btn primary'} disabled={!ready}>
                 {b.labelOf(asking)}
               </button>
               <button type="button" className="btn" onClick={close}>
@@ -82,11 +82,23 @@ export function BulkBar({ node, ctx }: NodeProps) {
               </button>
             </form>
           ) : (
-            actions.map((a) => (
-              <button key={b.keyOf(a)} type="button" className={`btn${a.danger ? ' danger' : ''}`} disabled={!!b.busy} data-command={b.keyOf(a)} onClick={() => (a.confirm || a.ask ? setAsking(a) : b.run(a))}>
-                {b.labelOf(a)}
-              </button>
-            ))
+            actions.map((a) => {
+              // G-PCW-51: an action no picked row passes is disabled, and says why
+              const none = b.concernedOf(a).run.length === 0;
+              const why = `bulk-none-${node.id}-${b.keyOf(a)}`;
+              return (
+                <span key={b.keyOf(a)} className="bulk-action">
+                  <button type="button" className={`btn${a.danger ? ' danger' : ''}`} disabled={!!b.busy || none} aria-describedby={none ? why : undefined} data-command={b.keyOf(a)} onClick={() => (a.confirm || a.ask ? setAsking(a) : b.run(a))}>
+                    {b.labelOf(a)}
+                  </button>
+                  {none && (
+                    <span id={why} className="bulk-none">
+                      {ctx.s('bulk.none_concerned', 'None of the picked rows')}
+                    </span>
+                  )}
+                </span>
+              );
+            })
           )}
         </>
       )}
@@ -97,6 +109,18 @@ export function BulkBar({ node, ctx }: NodeProps) {
             <progress max={b.result!.job!.total} value={b.result!.job!.total - s.pending} />
           ) : (
             <p>{interpolate(ctx.s('bulk.summary', '{ok} succeeded, {refused} refused'), { ok: String(s.ok), refused: String(s.refused.length) })}</p>
+          )}
+          {(b.result?.left?.length ?? 0) > 0 && (
+            <>
+              <p>{countText(ctx, 'bulk.left_out', b.result!.left!.length, '{n} not concerned, left out:')}</p>
+              <ul className="bulk-left">
+                {b.result!.left!.map((r) => (
+                  <li key={r.id} data-left={r.id}>
+                    {r.name}
+                  </li>
+                ))}
+              </ul>
+            </>
           )}
           {s.refused.length > 0 && (
             <ul>

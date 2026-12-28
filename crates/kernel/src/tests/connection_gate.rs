@@ -310,7 +310,7 @@ async fn moving_to_another_provider_settles_held_messages() {
 }
 
 /// Until the drain waits on the lock the test holds; one that ended without waiting is judged by what it did.
-async fn until_waiting(db: &TestDb, run: &JoinHandle<DispatchReport>) {
+pub(super) async fn until_waiting(db: &TestDb, run: &JoinHandle<DispatchReport>) {
     let ended = async {
         while !run.is_finished() {
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
