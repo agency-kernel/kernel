@@ -1,18 +1,21 @@
 //! The filters an agency chooses for a page (ADR 039): the `filters` member of its screen document and every check of a
 //! publish. It stores field ids and codes, never a label of the pack nor SQL. A filter, even locked, is presentation:
 //! it never decides what a reader may see.
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
 use kernel_api::targets::Dimension;
-use kernel_api::{Reason, RequestCtx};
+use kernel_api::{PortError, PortResult, Reason, RequestCtx};
 use manifest::Manifest;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as J, json};
+use uuid::Uuid;
 
 use super::doc::{OverlayDoc, OverlayLimits, format_refusal};
+use crate::access::Residual;
 use crate::filter::{self, Filter};
-use crate::filter_catalogue::{BLOCK, Group, Offer};
-use crate::{Kernel, KernelError, Session};
+use crate::filter_catalogue::{BLOCK, Cost, Group, Offer, Reads};
+use crate::{Kernel, KernelError, Session, query};
 
 /// The filters of one filter block, in the order shown. They replace the pack's for this agency.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,7 +112,10 @@ impl FilterItem {
         let mut o = match (self.op.as_str(), value) {
             ("in" | "not_in" | "contains_any", v) => json!({ "values": v }),
             ("eq" | "contains", v) => json!({ "value": v }),
-            (_, J::Object(o)) => J::Object(o.clone()),
+            // Its own field or operator would be stored unchecked, beside the filter's.
+            (_, J::Object(o)) if !o.contains_key("field") && !o.contains_key("op") => {
+                J::Object(o.clone())
+            }
             _ => return None,
         };
         o["field"] = self.field.as_str().into();
@@ -130,13 +136,18 @@ impl FilterItem {
         any.term(&json!(picked))
     }
 
-    /// The ids and codes it starts with.
-    fn starts(&self) -> Vec<&str> {
-        match &self.default {
+    /// The ids and codes it names: those it shows and those it starts with.
+    fn named(&self) -> BTreeSet<&str> {
+        let picked = match &self.values {
+            Choices::Pick(v) => v.as_slice(),
+            _ => &[],
+        };
+        let start = match &self.default {
             Some(J::Array(v)) => v.iter().filter_map(J::as_str).collect(),
             Some(J::String(v)) => vec![v.as_str()],
             _ => vec![],
-        }
+        };
+        picked.iter().map(String::as_str).chain(start).collect()
     }
 }
 
@@ -282,7 +293,8 @@ fn one(x: &FilterItem, path: &str, o: &Offer<'_>, lim: &filter::FilterLimits) ->
     match &x.values {
         Choices::Pick(v) if chooses(&x.look) => {
             out.extend(typed(x.holding(v)));
-            if v.iter().collect::<BTreeSet<_>>().len() < v.len() {
+            let blank = v.iter().any(|x| x.trim().is_empty());
+            if blank || v.iter().collect::<BTreeSet<_>>().len() < v.len() {
                 out.push(format_refusal(format!("{path}.values")));
             }
         }
@@ -293,8 +305,12 @@ fn one(x: &FilterItem, path: &str, o: &Offer<'_>, lim: &filter::FilterLimits) ->
     match &x.default {
         Some(d) => {
             out.extend(typed(x.term(d)));
+            let start = FilterItem {
+                values: Choices::All,
+                ..x.clone()
+            };
             if let Choices::Pick(v) = &x.values
-                && x.starts().iter().any(|s| !v.iter().any(|p| p == s))
+                && start.named().iter().any(|s| !v.iter().any(|p| p == s))
             {
                 out.push(format_refusal(format!("{path}.default")));
             }
@@ -306,7 +322,55 @@ fn one(x: &FilterItem, path: &str, o: &Offer<'_>, lim: &filter::FilterLimits) ->
     out
 }
 
+/// How long the filters of a draft take on the agency's own data, measured before its publish.
+#[derive(Debug, Default)]
+pub(super) struct Timed {
+    /// Published with a warning.
+    pub slow: Vec<String>,
+    refused: Vec<Reason>,
+}
+
 impl Kernel {
+    /// Times every field of `draft`'s filters that the list does not take yet, once, and tells it of each filter on it.
+    /// Outside the publish's transaction: a read the database stops ends the transaction it runs in.
+    pub(super) async fn time_filters(
+        &self,
+        ctx: &RequestCtx,
+        m: &Manifest,
+        draft: &OverlayDoc,
+    ) -> PortResult<Timed> {
+        let mut out = Timed::default();
+        let mut done = BTreeMap::new();
+        for (i, f) in draft.filters.iter().enumerate() {
+            let Some(b) = entity(m, f).ok().and_then(|e| m.blueprint(e)) else {
+                continue;
+            };
+            // Too many are refused as they are: no more than allowed are timed.
+            for (j, x) in f.items.iter().take(self.limits.overlay.filters).enumerate() {
+                let cost = match done.entry((&b.entity, &x.field)) {
+                    Entry::Occupied(e) => *e.get(),
+                    Entry::Vacant(e) => {
+                        *e.insert(match self.filter_cost(ctx, m, b, &x.field).await {
+                            Ok(cost) => cost,
+                            // One the catalogue does not offer is refused by the checks, with where it is.
+                            Err(PortError::Invalid(_)) => None,
+                            Err(e) => return Err(e),
+                        })
+                    }
+                };
+                let path = format!("filters.{i}.items.{j}");
+                match cost {
+                    Some(Cost::Slow) => out.slow.push(path),
+                    Some(Cost::Refused) => {
+                        out.refused.push(at("ui.overlay.filter_slow", &path, x));
+                    }
+                    Some(Cost::Fine) | None => {}
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// Every refusal of a publish of `doc`'s filters.
     pub(super) async fn check_filters(
         &self,
@@ -314,6 +378,7 @@ impl Kernel {
         ctx: &RequestCtx,
         m: &Manifest,
         doc: &OverlayDoc,
+        timed: &Timed,
     ) -> Result<Vec<Reason>, KernelError> {
         let mut offers = BTreeMap::new();
         for e in doc.filters.iter().filter_map(|f| entity(m, f).ok()) {
@@ -324,27 +389,75 @@ impl Kernel {
                 );
             }
         }
-        Ok(check(
-            doc,
-            m,
-            &offers,
-            self.limits.overlay,
-            &self.limits.filter,
-        ))
+        let mut out = check(doc, m, &offers, self.limits.overlay, &self.limits.filter);
+        for (i, f) in doc.filters.iter().enumerate() {
+            let offered = entity(m, f).ok().and_then(|e| offers.get(e));
+            for (j, x) in f.items.iter().enumerate() {
+                let o = offered.and_then(|all| all.iter().find(|o| o.entry.field == x.field));
+                if let Some(o) = o
+                    && !self.names_records(s, ctx, x, o).await?
+                {
+                    let path = format!("filters.{i}.items.{j}");
+                    out.push(at("ui.overlay.filter_value", &path, x));
+                }
+            }
+        }
+        out.extend(timed.refused.iter().cloned());
+        Ok(out)
+    }
+
+    /// Is each id `x` names a record the publisher sees and the field may hold (`ref_where`), or a value in use of the
+    /// agency's own list? An id of the wrong shape is the type check's to refuse.
+    async fn names_records(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        x: &FilterItem,
+        o: &Offer<'_>,
+    ) -> Result<bool, KernelError> {
+        let ids = |v: BTreeSet<&str>| -> Vec<Uuid> {
+            v.into_iter()
+                .filter_map(|i| Uuid::parse_str(i).ok())
+                .collect()
+        };
+        match &o.reads {
+            Reads::Own { list: Some(l), .. } => self.chosen_from(s, ctx, *l, &ids(x.named())).await,
+            Reads::Own { .. } => Ok(true),
+            Reads::Column { table, name } => {
+                let ids = ids(x.named());
+                let Some(to) = filter::target(table, name).filter(|_| !ids.is_empty()) else {
+                    return Ok(true);
+                };
+                let fixed = table.ref_where.get(name.as_str());
+                let fixed = fixed.or(table.ref_lists.get(name.as_str()).map(|l| &l.r#where));
+                let fixed = fixed.into_iter().flatten().map(|(c, v)| (*c, v.clone()));
+                let fixed: Vec<(&str, String)> = fixed.collect();
+                let to = self.internal(to)?;
+                let seen = match to.exposed {
+                    true => self.residual(s, ctx, to, "view")?,
+                    false => Residual::Always,
+                };
+                if seen == Residual::Never {
+                    return Ok(false);
+                }
+                let q = query::ids_matching_where(to, ctx.tenant, &ids, &seen, &fixed)?;
+                Ok(s.tx.query(&q).await?.len() == ids.len())
+            }
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use uuid::Uuid;
-
     use super::*;
-    use crate::filter_catalogue::Reads;
 
     #[test]
     fn a_filter_on_a_field_the_agency_added_is_checked_by_its_type() {
         let lim = crate::Limits::declared().filter;
-        let own = |ty: &str| Reads::Own { ty: ty.into() };
+        let own = |ty: &str| Reads::Own {
+            ty: ty.into(),
+            list: None,
+        };
         let try_it = |ty: &str, op: &str, value: J| {
             let x = json!({ "id": "f", "field": "x.a", "look": "list", "op": op });
             let x: FilterItem = serde_json::from_value(x).unwrap();

@@ -199,8 +199,15 @@ routes:
       - { name: email, type: text }
       - { name: guardian_name, type: text }
   # Who works with whom in an in-person group session (k-assign-auto): the proposed split of its pupils over its parts,
-  # one per provider, for whoever may change it.
+  # one per provider, for whoever may change it; and the split staff save, on the version they were shown.
   - { method: GET, path: "/v1/occurrences/{id}/assignment", action: edit, entity: occurrence, kind: detail }
+  - method: PUT
+    path: "/v1/occurrences/{id}/assignment"
+    action: edit
+    entity: occurrence
+    kind: write
+    preview: true
+    probe_body: { version: 1, parts: [] }
   - { method: GET, path: "/v1/occurrences/{id}/report", action: view, entity: report, id_of: occurrence, kind: detail }
   - { method: GET, path: "/v1/series", action: view, entity: series, kind: list }
   - method: POST

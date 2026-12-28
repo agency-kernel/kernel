@@ -3,6 +3,7 @@
 // so a label, a refusal or a format finds them as it finds any field.
 import type { EntityMeta, FieldMeta } from './records.ts';
 import { formWrite, type FormWriteProps } from './preview.ts';
+import { TABLE_MAX_COLUMNS, TABLE_OWN_FIELDS } from '@s4/schema';
 
 const MEMBER = 'x';
 const NAME = /^x\.([a-z][a-z0-9_]*)$/;
@@ -10,6 +11,8 @@ const NAME = /^x\.([a-z][a-z0-9_]*)$/;
 type Served = { name: string; type: string; label: string; required: boolean; rules?: FieldMeta['rules'] & { scale?: number }; options?: FieldMeta['options'] };
 
 const DECIMALS = 4;
+/** A day with its year: the page does not know what the field means. */
+const DAY = 'date-numeric';
 /** `meta` with the tenant's fields among its own. */
 export function withTenantFields(meta: EntityMeta & { own_fields?: Served[] }): EntityMeta {
   if (!meta?.own_fields?.length) return meta;
@@ -77,6 +80,41 @@ export function tenantDetail<P extends { sections?: any[]; own_fields?: Record<s
   if (!p.own_fields || !meta || !row) return { p, meta };
   const own = ownFields(meta, row);
   if (!own.length) return { p, meta };
-  const fields = own.map((f) => (f.type === 'date' ? { field: f.name, format: 'date' } : f.name));
+  const fields = own.map((f) => (f.type === 'date' ? { field: f.name, format: DAY } : f.name));
   return { p: { ...p, sections: [...(p.sections ?? []), { ...p.own_fields, fields }] }, meta };
+}
+
+type TableProps = { columns: any[]; own_fields?: { max?: number }; export?: { fields?: string[] } };
+/**
+ * A list that shows the tenant's fields (`own_fields`): the first of them as columns after its own, and in the file it
+ * exports. They hide first where the list does not fit (priority 9 on the web, `fitting` on native). The metadata names only fields the reader reads
+ * on some record; a row where they do not has no value.
+ */
+export function tenantTable<P extends TableProps>(p: P, meta: EntityMeta | null): P {
+  if (!p.own_fields || !meta) return p;
+  const room = Math.min(p.own_fields.max ?? TABLE_OWN_FIELDS, TABLE_MAX_COLUMNS - p.columns.length);
+  const own = ownFields(meta, undefined).slice(0, Math.max(0, room));
+  if (!own.length) return p;
+  const columns = own.map((f) => ({ field: f.name, priority: 9, tenant: true, ...(f.type === 'date' ? { format: DAY } : {}) }));
+  const file = p.export?.fields ? { export: { ...p.export, fields: [...p.export.fields, ...own.map((f) => f.name)] } } : {};
+  return { ...p, columns: [...p.columns, ...columns], ...file };
+}
+
+const isOwn = (c: any) => c?.tenant === true;
+/** The columns a card made from a list's columns shows: never the tenant's, which a card shows without their labels. */
+export function cardColumns<C>(cols: C[]): C[] {
+  const rest = cols.filter((c) => !isOwn(c));
+  return rest.length ? rest : cols;
+}
+
+/** The narrowest a column may be for the tenant's to stay beside the others. */
+const NARROWEST = 96;
+/** `cols` without the last of the tenant's that leave a column under `NARROWEST` in `width`; `others`: columns beside them. */
+export function fitting<C>(cols: C[], width: number, others: number): C[] {
+  const room = Math.max(1, Math.floor(width / NARROWEST) - others);
+  const over = Math.max(0, cols.length - room);
+  const own = cols.filter(isOwn);
+  const gone = new Set(own.slice(Math.max(0, own.length - over)));
+  const left = cols.filter((c) => !gone.has(c));
+  return left.length ? left : cols.slice(0, 1);
 }

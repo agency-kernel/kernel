@@ -10,7 +10,7 @@ const bar = (page: Page) => page.locator('.change-bar');
 const AGENCY_PAGES = ['home', 'settings', 'theme', 'modules', 'messages', 'connections'];
 
 test('one bar on every agency page: the same count of changes not live yet, and Review and publish', async ({ page }) => {
-  await seed(page, { 'occurrence.join_window_minutes': 20, 'theme:ref.color.primary.600': '#7a2a10' });
+  await seed(page, { 'occurrence.join_window_minutes': 20, 'brand.palette': { set: { 'ref.color.primary.600': '#7a2a10' } } });
   await open(page, FIXTURES, at('home'), 1280);
   for (const p of AGENCY_PAGES) {
     await page.evaluate((h) => (location.hash = h), at(p));

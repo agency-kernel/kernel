@@ -13,7 +13,7 @@ use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use kernel::SystemClock;
 use kernel::testkit::TestDb;
-use kernel_api::{ActorId, Clock, TenantId, Uuid};
+use kernel_api::{ActorId, Clock, RequestCtx, TenantId, Uuid};
 use serde_json::{Value as J, json};
 use server::{AppState, DevAuth, Shared, app};
 use tower::ServiceExt;
@@ -34,6 +34,7 @@ struct W {
     tenant: TenantId,
     site: Uuid,
     other_site: Uuid,
+    other_tenant: TenantId,
 }
 
 async fn world() -> Option<W> {
@@ -108,6 +109,7 @@ async fn world_of(man: &'static manifest::Manifest) -> Option<W> {
         tenant,
         site,
         other_site,
+        other_tenant,
     })
 }
 
@@ -1521,7 +1523,7 @@ async fn a_filter_offers_the_values_of_the_rows_the_reader_sees() {
 }
 
 /// ADR 039 decisions 2, 9: the filters an agency chooses are kept in its screen document; a publish checks each against
-/// the catalogue and its field's type, and names every refusal at once.
+/// the catalogue, the agency's records and their cost, and names every refusal at once.
 #[tokio::test]
 async fn a_publish_checks_every_filter_an_agency_chose() {
     let Some(w) = world().await else { return };
@@ -1547,6 +1549,7 @@ async fn a_publish_checks_every_filter_an_agency_chose() {
     let (st, j) = publish(good.clone()).await;
     assert_eq!(st, StatusCode::OK, "{j}");
     assert_eq!(j["live"]["filters"], good["filters"], "kept as it was sent");
+    assert_eq!(j["slow_filters"], json!([]));
 
     let item = |field: &str, look: &str, op: &str, more: J| {
         let mut x = json!({ "id": "f", "field": field, "look": look, "op": op });
@@ -1638,6 +1641,53 @@ async fn a_publish_checks_every_filter_an_agency_chose() {
             ),
             value,
         ),
+        // A start value names no other field or operator than its filter's.
+        (
+            item(
+                "birth_date",
+                "dates",
+                "range",
+                json!({ "default": { "from": "2020-01-01", "field": "email" } }),
+            ),
+            value,
+        ),
+        (
+            item(
+                "birth_date",
+                "dates",
+                "range",
+                json!({ "default": { "from": "2020-01-01", "op": "in" } }),
+            ),
+            value,
+        ),
+        (
+            item(
+                "first_name",
+                "list",
+                "in",
+                json!({ "values": { "pick": [" "] } }),
+            ),
+            form,
+        ),
+        // A site of another agency is refused as one that does not exist.
+        (
+            item(
+                "site_id",
+                "list",
+                "in",
+                json!({ "values": { "pick": [w.site] } }),
+            ),
+            "ui.overlay.filter_value",
+        ),
+        (
+            item(
+                "site_id",
+                "list",
+                "in",
+                json!({ "default": [Uuid::new_v4()] }),
+            ),
+            "ui.overlay.filter_value",
+        ),
     ] {
         let (st, j) = publish(doc(json!([x]))).await;
         let got = (st.as_u16(), j["code"].as_str().unwrap_or_default());
@@ -1695,6 +1745,112 @@ async fn a_publish_checks_every_filter_an_agency_chose() {
         live["live"]["filters"], good["filters"],
         "a refused publish changes nothing"
     );
+
+    // Filters the agency's own data makes too slow: one field, timed once and named at each.
+    let by = |id: &str, op: &str| item("email", "text", op, json!({ "id": id }));
+    let body = w
+        .draft(doc(json!([by("a", "contains"), by("b", "eq")])))
+        .await;
+    let held = w
+        ._db
+        .exec("BEGIN; LOCK TABLE learners IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(5); COMMIT");
+    let sent = async {
+        tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+        let path = "/v1/screen-overlays/publish";
+        w.call("POST", path, "other", Some(body)).await
+    };
+    let (_, (st, j)) = tokio::join!(held, sent);
+    let got = (st.as_u16(), &j["code"]);
+    assert_eq!(got, (422, &json!("ui.overlay.filter_slow")), "{j}");
+    assert_eq!(j["errors"].as_array().map(Vec::len), Some(2), "{j}");
+}
+
+/// A slow filter is published and named, and nothing is timed for a publish that is refused as it is asked.
+#[tokio::test]
+async fn a_slow_filter_is_published_with_a_warning() {
+    let mut man = manifest::tutoring().clone();
+    for (key, ms) in [("filters.slow_ms", 1), ("filters.refused_ms", 10000)] {
+        let d = man.registry.iter_mut().find(|d| d.key == key);
+        d.unwrap().default = json!(ms);
+    }
+    let Some(w) = world_of(Box::leak(Box::new(man))).await else {
+        return;
+    };
+    let by = |id: &str, op: &str| json!({ "id": id, "field": "email", "look": "text", "op": op });
+    let f = json!({ "page": "page.learners", "node": "filters", "items": [by("a", "contains"), by("b", "eq")] });
+    let good = json!({ "format": "screen-overlays/1", "filters": [f] });
+    let mut wrong = good.clone();
+    wrong["filters"][0]["items"][0]["op"] = json!("range");
+    let body = w.draft(good.clone()).await;
+    let freed = std::sync::atomic::AtomicBool::new(false);
+    let held = async {
+        w._db
+            .exec("BEGIN; LOCK TABLE learners IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(4); COMMIT")
+            .await;
+        freed.store(true, std::sync::atomic::Ordering::SeqCst);
+    };
+    let path = "/v1/screen-overlays/publish";
+    let sent = async {
+        tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+        let mut old = body.clone();
+        old["version"] = json!(body["version"].as_i64().unwrap() - 1);
+        let mut mute = body.clone();
+        mute["reason"] = json!(" ");
+        let refused = async |asked: J, code: &str| {
+            let (_, j) = w.call("POST", path, "other", Some(asked)).await;
+            assert_eq!(j["code"], code, "{j}");
+            let waited = freed.load(std::sync::atomic::Ordering::SeqCst);
+            assert!(!waited, "TIMED FOR NOTHING: {code}");
+        };
+        refused(old, "record.stale").await;
+        refused(mute, "field.missing").await;
+        refused(w.draft(wrong).await, "ui.overlay.filter_operator").await;
+        let body = w.draft(good).await;
+        w.call("POST", path, "other", Some(body)).await
+    };
+    let ((), (st, j)) = tokio::join!(held, sent);
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let both = json!(["filters.0.items.0", "filters.0.items.1"]);
+    assert_eq!(j["slow_filters"], both, "SLOW, AND NAMED AT EACH");
+}
+
+/// An agency's own policies may hide a record from the person who publishes: chosen in a filter, it answers as a record
+/// that does not exist.
+#[tokio::test]
+async fn a_publish_does_not_tell_a_record_hidden_from_the_publisher() {
+    let Some(w) = world().await else { return };
+    let v = json!({ "kind": "subject", "code": "old", "label": "Old" });
+    let hidden = w.create("other", "ref_item", v).await;
+    let publish = async |id: &str| {
+        let x = json!({ "id": "f", "field": "subject_ids", "look": "list", "op": "contains_any", "values": { "pick": [id] } });
+        let f = json!({ "page": "page.sessions", "node": "filters", "items": [x] });
+        w.publish(json!({ "format": "screen-overlays/1", "filters": [f] }))
+            .await
+    };
+    let (st, j) = publish(&hidden).await;
+    assert_eq!(st, StatusCode::OK, "seen, it is taken: {j}");
+    let base = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../packs/tutoring/access/policies.cedar"),
+    )
+    .unwrap();
+    let closed = format!(
+        "{base}\n@id(\"test-no-old-items\")\nforbid (principal, action == Action::\"view\", resource is RefItem) when {{ resource.status == \"archived\" }};\n"
+    );
+    let admin = RequestCtx::user(w.other_tenant, ActorId(w.id["other"]));
+    w.s.kernel
+        .publish_policies(&admin, &closed)
+        .await
+        .expect("the admin publishes");
+    w._db
+        .exec(&format!(
+            "UPDATE ref_items SET status = 'archived' WHERE id = '{hidden}'"
+        ))
+        .await;
+    let (st, told) = publish(&hidden).await;
+    let none = publish(&Uuid::new_v4().to_string()).await;
+    assert_eq!(none.1["code"], "ui.overlay.filter_value", "{}", none.1);
+    assert_eq!((st, &told), (none.0, &none.1), "A HIDDEN RECORD IS TOLD");
 }
 
 /// A field the pack marks sensitive is refused by a publish, with the reason.
@@ -1714,4 +1870,65 @@ async fn a_publish_refuses_a_sensitive_field() {
     let got = (&j["code"], &j["params"]["why"]);
     let want = (&json!("ui.overlay.filter_field"), &json!("sensitive"));
     assert_eq!(got, want, "A SENSITIVE FIELD: {j}");
+}
+
+/// A publish refuses a choice its field cannot hold: a value of another list, or none at all.
+#[tokio::test]
+async fn a_publish_refuses_a_choice_of_another_list() {
+    let Some(w) = world().await else { return };
+    let publish = async |page: &str, x: J| {
+        let f = json!({ "page": page, "node": "filters", "items": [x] });
+        w.publish(json!({ "format": "screen-overlays/1", "filters": [f] }))
+            .await
+    };
+    let mut lists = vec![];
+    for code in ["colour", "size"] {
+        let list = w
+            .create(
+                "other",
+                "option_list",
+                json!({ "code": code, "label": code }),
+            )
+            .await;
+        let v = json!({ "list_id": list, "code": "one", "label": "One" });
+        lists.push((list, w.create("other", "option_value", v).await));
+    }
+    let own = json!({ "entity": "learner", "code": "colour", "type": "choice", "label": "Colour", "list_id": lists[0].0 });
+    w.create("other", "tenant_field", own).await;
+    let mut items = vec![];
+    for kind in ["subject", "level"] {
+        let v = json!({ "kind": kind, "code": kind, "label": kind });
+        items.push(w.create("other", "ref_item", v).await);
+    }
+    let gone = Uuid::new_v4().to_string();
+    let mut wrong = vec![];
+    for (page, field, op, pick, good) in [
+        ("page.learners", "x.colour", "in", &lists[0].1, true),
+        ("page.learners", "x.colour", "in", &lists[1].1, false),
+        ("page.learners", "x.colour", "in", &gone, false),
+        (
+            "page.sessions",
+            "subject_ids",
+            "contains_any",
+            &items[0],
+            true,
+        ),
+        (
+            "page.sessions",
+            "subject_ids",
+            "contains_any",
+            &items[1],
+            false,
+        ),
+        ("page.reports", "feeling_id", "in", &lists[0].1, false),
+    ] {
+        let x = json!({ "id": "f", "field": field, "look": "list", "op": op, "values": { "pick": [pick] } });
+        let (st, j) = publish(page, x).await;
+        let taken = st == StatusCode::OK;
+        if taken != good || !(taken || j["code"] == "ui.overlay.filter_value") {
+            wrong.push(format!("{field} {pick}: {st} {j}"));
+        }
+    }
+    let wrong = wrong.join("; ");
+    assert!(wrong.is_empty(), "A CHOICE OF ANOTHER LIST: {wrong}");
 }

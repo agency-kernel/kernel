@@ -205,7 +205,9 @@ first (`frequent_pair`: sessions in `assignment.held_states`, absences left out)
 A session counts for its substitute when it had one, today's part too, and a group session itself counts for nobody:
 its parts say who worked with whom. A cancelled part's pupils are pupils of the group still, so they are proposed to
 another tutor or listed in `left`. A part whose report is signed or accepted keeps its pupils and gets no other.
-Whoever may change the group session and sees all of its parts may ask.
+`PUT` saves staff's own split, past that number too, in one unit of work on the version they were shown. The pupil a
+part was planned for stays in it, a part not named keeps its pupils, and a pupil taken out of a part and put in no
+other stays on the group session. Whoever may change the group session and sees all of its parts may ask and save.
 
 What step 1 does not do yet. The new fields on occurrences (`delivery_mode`, `engagement_id`, `classroom_id`,
 `service_type_id`) are columns and access attributes only: the session routes of `mod-occurrences` do not write

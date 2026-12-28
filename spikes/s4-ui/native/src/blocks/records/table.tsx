@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
 import { TextInput } from '../../text.tsx';
 import type { DocAction } from '@s4/schema';
-import {  activeFilters, tableFilter, tableFilterControl, blankValue, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, columnFor, columnValue, evalArgs, fieldOf, formatValue, goToPage, countText, interpolate, pageCount, pageItems, podiumOf, rankField, ranks, LAYOUT, stateKey, type EntityMeta, type Row, relabelMeta  } from '@s4/runtime';
+import {  activeFilters, tableFilter, tenantTable, cardColumns, fitting, tableFilterControl, blankValue, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, columnFor, columnValue, evalArgs, fieldOf, formatValue, goToPage, countText, interpolate, pageCount, pageItems, podiumOf, rankField, ranks, LAYOUT, stateKey, type EntityMeta, type Row, relabelMeta  } from '@s4/runtime';
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';
 import { BlockState, Btn, Card, ErrorState, Formatted, H, Link, RowAction, RowActions, shownFor, Txt, useMeta, useRecords, useT, WithIcon, type Records } from '../kit.tsx';
 import { cardOf, columnsFor, display, drawsCards, formatOptions, labelOf, nextSort, rangeText, sortState, zoneOf } from './logic.ts';
@@ -69,7 +69,7 @@ export function NativeRecordsTable({ node, ctx }: NodeProps) {
 
 /** The list as drawn from its data and controls (no fetching): what the unit tests render from catalogue cases. */
 export function RecordsListView({ node, ctx, meta, data, controls, width: fixedWidth }: { node: any; ctx: RenderCtx; meta: EntityMeta | null; data: Records; controls: ListControls; width?: number }) {
-  const p = node.props;
+  const p = useMemo(() => tenantTable(node.props, meta), [node.props, meta]);
   const th = useT();
   const [measured, setW] = useState<number | null>(null);
   const width = fixedWidth ?? measured;
@@ -133,7 +133,7 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
   else if (res.rows.length === 0) body = <BlockState kind="empty" ctx={ctx} text={p.empty?.label} icon={p.empty?.icon} title={p.empty?.title} />;
   else if (width === null) body = null;
   else if (cards) {
-    const card = cardOf(p, cols);
+    const card = cardOf(p, cardColumns(cols));
     body = (
       <View role="list" style={{ gap: th.space(2) }}>
         {res.rows.map((row, ri) => {
@@ -152,8 +152,10 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
         })}
       </View>
     );
-  } else
-    body = (
+  } else {
+    const shown = fitting(cols, width, (rankOf ? 1 : 0) + (acts.length > 0 ? 1 : 0));
+    const gone = cols.filter((c) => !shown.includes(c)).map((c) => labelOf(ctx.doc.strings, meta, c));
+    const table = (
       <View role="table" aria-label={p.title ?? node.id}>
         <View role="rowgroup">
           <View role="row" style={{ flexDirection: 'row', borderBottomWidth: 1, borderColor: th.c('surface.border') }}>
@@ -163,7 +165,7 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
                 <Txt style={{ fontWeight: '700' }}>{p.rank.label ?? ctx.s('table.rank', 'Rank')}</Txt>
               </View>
             )}
-            {cols.map((c) => {
+            {shown.map((c) => {
               const f = fieldOf(c);
               const sortable = typeof c === 'object' && c.sort;
               const dir = sortState(controls.sort, f);
@@ -195,7 +197,7 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
                   {rankMark(ri)}
                 </View>
               )}
-              {cols.map((c, i) => {
+              {shown.map((c, i) => {
                 const l = i === 0 ? link(row) : null;
                 return (
                   <View role="cell" key={fieldOf(c)} style={pad}>
@@ -213,6 +215,13 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
         </View>
       </View>
     );
+    body = (
+      <>
+        {gone.length > 0 && <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{interpolate(ctx.s('table.columns_hidden', 'Hidden at this width: {names}'), { names: gone.join(', ') })}</Txt>}
+        {table}
+      </>
+    );
+  }
   const create = p.create && (p.create.call || res.can[p.create.command] !== false) ? p.create : null;
   // G-PCC-PW5: a compact toolbar folds the filters behind one button that names how many are set
   const compact = p.toolbar === 'compact';

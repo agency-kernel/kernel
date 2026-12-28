@@ -86,6 +86,8 @@ fn doc_json(m: &Manifest, o: &ScreenOverlays) -> J {
         "live": o.live,
         "stale": o.live.stale(m),
         "draft_stale": o.draft.stale(m),
+        // Filters just published that are slow on the agency's own data: a warning, by their place in the document.
+        "slow_filters": o.slow,
         "languages": m.languages(),
         // The pack's roles and platforms: the preview's choices (`GET /v1/screen-overlays/{route}?roles=&platform=`).
         "roles": vocabulary(m, Dimension::Audience),

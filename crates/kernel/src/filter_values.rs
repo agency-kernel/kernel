@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use crate::access::Residual;
 use crate::catalog::{SqlType, Table};
-use crate::filter::Compiled;
+use crate::filter::{Compiled, target};
 use crate::query::{self, Count, LabelMask};
 use crate::{Kernel, KernelError, Session};
 
@@ -34,11 +34,6 @@ pub struct InUse {
 pub struct Values {
     pub items: Vec<InUse>,
     pub more: bool,
-}
-
-fn target<'a>(t: &'a Table, field: &str) -> Option<&'a String> {
-    let list = || t.ref_lists.get(field).map(|l| &l.target);
-    t.refs.get(field).or_else(list)
 }
 
 impl Asked {

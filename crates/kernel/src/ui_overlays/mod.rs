@@ -39,6 +39,7 @@ use crate::error::refused;
 use crate::platform::audit::{Change, Why};
 use crate::session::{CONTENDED_RETRIES, unit};
 use crate::{Kernel, KernelError, Session, db, query};
+use filters::Timed;
 
 /// The kernel table of the documents (one row per tenant).
 const TABLE: &str = "ui_overlays";
@@ -54,10 +55,21 @@ pub struct ScreenOverlays {
     pub draft: OverlayDoc,
     pub live: OverlayDoc,
     pub version: i64,
+    /// Filters just published that are slow on the agency's own data (`filters.<i>.items.<j>`): a warning.
+    pub slow: Vec<String>,
 }
 
 /// The stored row: its id (none before the first save) and documents.
 type Row = (Option<Uuid>, ScreenOverlays);
+
+fn stale(expected: i64, current: i64) -> KernelError {
+    KernelError::Refused(
+        refused("record.stale")
+            .with("entity", SCREENS_ENTITY)
+            .with("expected", expected)
+            .with("current", current),
+    )
+}
 
 fn decode_doc(v: Option<&Value>) -> Result<OverlayDoc, KernelError> {
     match v {
@@ -127,6 +139,7 @@ impl Kernel {
                 draft: decode_doc(r.get("draft"))?,
                 live: decode_doc(r.get("live"))?,
                 version: *version,
+                slow: vec![],
             },
         ))
     }
@@ -151,27 +164,23 @@ impl Kernel {
         Ok(self.finish(s, r).await?)
     }
 
-    /// Access, then the version, on the locked row: nothing about the documents is told to a caller who may not
-    /// edit them.
+    /// Access, then the version, on the row (locked for a write): nothing about the documents is told to a caller who
+    /// may not edit them.
     async fn overlay_write(
         &self,
         s: &Session,
         ctx: &RequestCtx,
         version: i64,
+        lock: bool,
     ) -> Result<Row, KernelError> {
         if !self.settings_allowed(s, ctx, "edit")? {
             return Err(KernelError::Forbidden);
         }
         // The overlay holds for every org unit: only a tenant-wide admin changes it (as for tenant settings).
         self.require_tenant_wide(s, ctx).await?;
-        let row = self.overlay_row(s, ctx, true).await?;
+        let row = self.overlay_row(s, ctx, lock).await?;
         if row.1.version != version {
-            return Err(KernelError::Refused(
-                refused("record.stale")
-                    .with("entity", SCREENS_ENTITY)
-                    .with("expected", version)
-                    .with("current", row.1.version),
-            ));
+            return Err(stale(version, row.1.version));
         }
         Ok(row)
     }
@@ -205,7 +214,7 @@ impl Kernel {
     ) -> PortResult<ScreenOverlays> {
         Ok(unit!(self, ctx, true, |s| {
             async {
-                let (id, mut cur) = self.overlay_write(s, ctx, version).await?;
+                let (id, mut cur) = self.overlay_write(s, ctx, version, true).await?;
                 cur.draft =
                     OverlayDoc::parse(draft, self.limits.overlay).map_err(KernelError::Invalid)?;
                 let set = Record::from([("draft".to_string(), doc_value(&cur.draft)?)]);
@@ -227,19 +236,27 @@ impl Kernel {
         version: i64,
         reason: &str,
     ) -> PortResult<ScreenOverlays> {
+        // Who may publish, which version, and every refusal that needs no timing, before anything is timed; asked again
+        // on the locked row, so what was timed is what is published.
+        let s = self.open(ctx, false).await?;
+        let r = async {
+            let (_, cur) = self.overlay_write(&s, ctx, version, false).await?;
+            if reason.trim().is_empty() {
+                return Err(KernelError::Invalid(
+                    Reason::new("field.missing").with("field", "reason"),
+                ));
+            }
+            self.checked(&s, ctx, m, &cur.draft, &Timed::default())
+                .await?;
+            Ok(cur.draft)
+        }
+        .await;
+        let draft = self.finish(s, r).await?;
+        let timed = self.time_filters(ctx, m, &draft).await?;
         Ok(unit!(self, ctx, true, |s| {
             async {
-                let (id, mut cur) = self.overlay_write(s, ctx, version).await?;
-                if reason.trim().is_empty() {
-                    return Err(KernelError::Invalid(
-                        Reason::new("field.missing").with("field", "reason"),
-                    ));
-                }
-                let mut bad = cur.draft.check(m, self.limits.overlay);
-                bad.extend(self.check_filters(s, ctx, m, &cur.draft).await?);
-                if let Some(r) = Reason::gather(bad) {
-                    return Err(KernelError::Invalid(r));
-                }
+                let (id, mut cur) = self.overlay_write(s, ctx, version, true).await?;
+                self.checked(s, ctx, m, &cur.draft, &timed).await?;
                 cur.live = cur.draft.clone();
                 let set = Record::from([("live".to_string(), doc_value(&cur.live)?)]);
                 let inputs =
@@ -259,10 +276,28 @@ impl Kernel {
                 )
                 .await?;
                 cur.version += 1;
+                cur.slow = timed.slow.clone();
                 Ok(cur)
             }
             .await
         })?)
+    }
+
+    /// Refuses a draft with everything wrong in it at once: the document against the pack, then its filters.
+    async fn checked(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        m: &Manifest,
+        draft: &OverlayDoc,
+        timed: &Timed,
+    ) -> Result<(), KernelError> {
+        let mut bad = draft.check(m, self.limits.overlay);
+        bad.extend(self.check_filters(s, ctx, m, draft, timed).await?);
+        match Reason::gather(bad) {
+            Some(r) => Err(KernelError::Invalid(r)),
+            None => Ok(()),
+        }
     }
 
     /// The page `route` serves to the caller (ADR 030 decision 4), built in this order: the pack's page for

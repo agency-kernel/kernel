@@ -3,24 +3,17 @@ import type { T } from '../i18n';
 import { DRAFT_ENDPOINT, type Draft } from '../draft';
 import { agencyHash } from '../routes';
 import type { Loaded } from '../source';
-import { compile, failingSchemes, readsValues, SCHEMES, swatch, SWATCHES, type Layer, type ThemeConfig } from '../theme-model';
+import { brandOf, compile, drawnPack, failingSchemes, paletteOf, PALETTE_KEY, SCHEMES, type Palette, type ThemeConfig } from '../theme-model';
 import { Preview } from './preview';
 import { Resourced, SupportName } from './state';
 
 type Edit = { connected: boolean; draft: Draft; set: (key: string, value: unknown) => void };
-/** Theme edits sit in the tenant's one draft beside settings, one entry per reference token. */
-export const THEME_DRAFT = 'theme:';
 
-/** The tenant overlay with the draft applied (`null` in the draft removes the tenant's value: the pack's shows). */
-export function draftOverlay(live: Layer, draft: Draft): Layer {
-  const set: Record<string, unknown> = { ...live.set };
-  for (const [k, v] of Object.entries(draft)) {
-    if (!k.startsWith(THEME_DRAFT)) continue;
-    const token = k.slice(THEME_DRAFT.length);
-    if (v === null) delete set[token];
-    else set[token] = v;
-  }
-  return { ...live, set };
+/** The agency's colours with the draft applied: the drafted `brand.palette`, `null` for the pack's own. */
+export function draftOverlay(live: Palette, draft: Draft): Palette {
+  if (!(PALETTE_KEY in draft)) return live;
+  const v = draft[PALETTE_KEY];
+  return v === null || v === undefined ? {} : (v as Palette);
 }
 
 /** A colour scheme's name in the console's language (an unknown one by its id). */
@@ -30,29 +23,58 @@ export function ThemePage({ v, t, tenant, locale, edit }: { v: Loaded<ThemeConfi
   return <Resourced v={v} t={t}>{(d) => <Theme d={d} t={t} tenant={tenant} locale={locale} edit={edit} />}</Resourced>;
 }
 
+// what a colour field shows while neither the agency nor the pack names a colour
+const NONE = '#000000';
+const own = (p: Palette) => Object.keys(p.set ?? {}).length + Object.keys(p.schemes ?? {}).length > 0;
+// the same colours, however each is written: the server always answers `schemes`, an empty one included
+const norm = (p: Palette) => JSON.stringify({ set: p.set ?? {}, schemes: p.schemes ?? {} });
+const same = (a: Palette, b: Palette) => norm(a) === norm(b);
+type Picked = { color: string; second: string | null; palette: Palette };
+
 function Theme({ d, t, tenant, locale, edit }: { d: ThemeConfig; t: T; tenant: string; locale: string; edit: Edit }) {
   const [scheme, setScheme] = useState(SCHEMES[0]);
+  // the pack drawn once in its own look; the agency's palette goes over that (bop)
+  const pack = useMemo(() => drawnPack(d.pack), [d.pack]);
   const overlay = useMemo(() => draftOverlay(d.overlay, edit.draft), [d.overlay, edit.draft]);
-  // every scheme, every edit: the shown scheme's pairs, and publish's own contrast check for the gate
-  const compiled = useMemo(() => compile(d.pack, overlay, scheme), [d.pack, overlay, scheme]);
-  const failing = useMemo(() => failingSchemes(d.pack, overlay), [d.pack, overlay]);
+  const compiled = useMemo(() => compile(pack, overlay, scheme), [pack, overlay, scheme]);
+  const failing = useMemo(() => failingSchemes(pack, overlay), [pack, overlay]);
+  const shown = brandOf(d.pack, overlay);
+  // the colours as they are, read again on each render (a draft that arrives late, or comes back from a refused save):
+  // a second colour of the agency's own is one that differs from its main colour
+  const read: Picked = { color: shown.color ?? NONE, second: own(overlay) && shown.second !== shown.color ? shown.second : null, palette: overlay };
+  // what was picked, kept apart from the shades mixed from it (which are moved until they read), while those shades are
+  // still the colours; and the draft as it was before a second colour was ticked
+  const [picked, setPicked] = useState<Picked | null>(null);
+  const [before, setBefore] = useState<{ picked: Picked | null; color: string; had: boolean; value: unknown } | null>(null);
+  const mine = picked && same(picked.palette, overlay) ? picked : read;
   const label = (s: string) => schemeLabel(t, s);
-  const themeEdits = Object.keys(edit.draft).filter((k) => k.startsWith(THEME_DRAFT)).length;
-  // a look that reads only the agency's `brand` would not draw a colour set here
-  const fixed = !readsValues(d.pack, overlay);
-  const disabled = !edit.connected || fixed;
-  const setRef = (ref: string, hex: string) => {
-    const live = d.overlay.set?.[ref];
-    const packValue = d.pack.set?.[ref];
-    if (hex === live || (live === undefined && hex === packValue)) edit.set(THEME_DRAFT + ref, undefined);
-    else edit.set(THEME_DRAFT + ref, hex);
+  const changed = PALETTE_KEY in edit.draft;
+  const choose = (color: string, second: string | null) => {
+    // over the agency's colours as they are: only the shades mixed here change
+    const p = paletteOf(color, second, d.colours, overlay);
+    setPicked({ color, second, palette: p });
+    edit.set(PALETTE_KEY, same(p, d.overlay) ? undefined : p);
+  };
+  const wantSecond = (on: boolean) => {
+    if (on) {
+      setBefore({ picked: mine === read ? null : mine, color: mine.color, had: changed, value: edit.draft[PALETTE_KEY] });
+      return choose(mine.color, shown.second ?? mine.color);
+    }
+    // unticked with the same main colour: the draft from before the tick, not a new mix
+    if (before && before.color === mine.color) {
+      setPicked(before.picked);
+      setBefore(null);
+      return edit.set(PALETTE_KEY, before.had ? before.value : undefined);
+    }
+    choose(mine.color, null);
   };
   const backToPack = () => {
-    for (const k of Object.keys(edit.draft)) if (k.startsWith(THEME_DRAFT)) edit.set(k, undefined);
-    for (const ref of Object.keys(d.overlay.set ?? {})) edit.set(THEME_DRAFT + ref, null);
+    setPicked(null);
+    setBefore(null);
+    edit.set(PALETTE_KEY, own(d.overlay) ? null : undefined);
   };
   const { css, checks } = compiled;
-  const shown = checks.slice(0, 6);
+  const listed = checks.slice(0, 6);
   return (
     <div className="theme">
       <div className="toolbar">
@@ -63,16 +85,16 @@ function Theme({ d, t, tenant, locale, edit }: { d: ThemeConfig; t: T; tenant: s
             </button>
           ))}
         </div>
-        <button type="button" className="btn quiet" onClick={backToPack} disabled={disabled}>
+        <button type="button" className="btn quiet" onClick={backToPack} disabled={!edit.connected || (!own(overlay) && !changed)}>
           {t('theme.back_to_pack')}
         </button>
         <a
-          className={`btn ${failing.length ? 'blocked' : themeEdits ? 'primary' : 'quiet'}`}
+          className={`btn ${failing.length ? 'blocked' : changed ? 'primary' : 'quiet'}`}
           href={failing.length ? undefined : agencyHash(tenant, 'publish')}
           aria-disabled={failing.length ? true : undefined}
           data-testid="theme-publish"
         >
-          {failing.length ? t('theme.fix_contrast') : themeEdits ? t('theme.review', { n: themeEdits }) : t('theme.no_changes')}
+          {failing.length ? t('theme.fix_contrast') : changed ? t('theme.review') : t('theme.no_changes')}
         </a>
       </div>
       {!edit.connected && (
@@ -80,30 +102,26 @@ function Theme({ d, t, tenant, locale, edit }: { d: ThemeConfig; t: T; tenant: s
           {t('settings.read_only', { endpoint: DRAFT_ENDPOINT })}
         </p>
       )}
-      {fixed && (
-        <p className="card note" role="note" data-state="look">
-          {t('theme.look_brand')}
-        </p>
-      )}
       <div className="theme-body">
         <section className="theme-side">
-          <div className="card swatches">
-            {SWATCHES.map((s) => {
-              const sw = swatch(d.pack, overlay, scheme, s.token);
-              const changed = `${THEME_DRAFT}${sw.ref}` in edit.draft;
-              return (
-                <div className="swatch" key={s.token} data-token={s.token}>
-                  <input type="color" aria-label={t(s.label)} value={sw.hex ?? '#000000'} disabled={disabled || !sw.ref.startsWith('ref.')} onChange={(e) => setRef(sw.ref, e.target.value)} />
-                  <div>
-                    <b>
-                      {t(s.label)} {changed && <span className="tag draft-tag">{t('settings.draft_badge')}</span>}
-                    </b>
-                    <SupportName name={`${sw.ref} · ${sw.hex ?? '—'}`} t={t} />
-                    {sw.readers > 1 && <span className="range">{t('theme.readers', { n: sw.readers })}</span>}
-                  </div>
-                </div>
-              );
-            })}
+          <div className="card colours" data-section="colours">
+            <h2>{t('theme.colours')}</h2>
+            <p className="muted">{t('theme.colours_note')}</p>
+            <label className="field">
+              {t('theme.main')}
+              <input type="color" value={mine.color} disabled={!edit.connected} onChange={(e) => choose(e.target.value, mine.second)} />
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={mine.second !== null} disabled={!edit.connected} onChange={(e) => wantSecond(e.target.checked)} />
+              {t('theme.second_wanted')}
+            </label>
+            {mine.second !== null && (
+              <label className="field">
+                {t('theme.second')}
+                <input type="color" value={mine.second} disabled={!edit.connected} onChange={(e) => choose(mine.color, e.target.value)} />
+              </label>
+            )}
+            {changed && <span className="tag draft-tag">{t('settings.draft_badge')}</span>}
           </div>
           <div className="card checks" aria-live="polite">
             <h2>{t('theme.contrast')}</h2>
@@ -117,7 +135,7 @@ function Theme({ d, t, tenant, locale, edit }: { d: ThemeConfig; t: T; tenant: s
             <details className="support" open={checks.some((c) => !c.ok)}>
               <summary>{t('details')}</summary>
               <ul>
-                {shown.map((c) => (
+                {listed.map((c) => (
                   <li key={`${c.fg}|${c.bg}`} data-ok={c.ok}>
                     <code className="key">
                       {c.fg} / {c.bg}

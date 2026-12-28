@@ -1,7 +1,8 @@
 // ADR 038 in the runtime: a tenant's fields are taken apart when they arrive and put together when they are sent.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { changedOwn, flattened, nested, savedOver, tenantDetail, tenantForm, withTenantFields, type EntityMeta } from '@s4/runtime';
+import { cardColumns, changedOwn, fitting, flattened, nested, savedOver, tenantDetail, tenantForm, tenantTable, withTenantFields, type EntityMeta } from '@s4/runtime';
+import { TableProps } from '@s4/schema';
 
 const own = { name: 'x.badge', code: 'badge', type: 'text', label: 'Badge', required: false, rules: {}, options: [] };
 const meta = withTenantFields({ entity: 'learner', label: 'Learner', fields: [], states: [], commands: {}, own_fields: [own] } as unknown as EntityMeta);
@@ -49,4 +50,38 @@ test('a retired choice is offered only where the record holds it', () => {
   const offered = (v: string) => tenantForm(form, m, { id: '1', 'x.colour': v, can }).meta!.fields[0].options.map((o) => o.value);
   assert.deepEqual(offered('red'), ['red'], 'RETIRED CHOICE OFFERED');
   assert.deepEqual(offered('old'), ['red', 'old']);
+});
+
+test('a list that asks for them shows the first ones after its own columns, and in its file', () => {
+  const many = Array.from({ length: 30 }, (_, i) => ({ ...own, name: `x.f${i}`, type: i ? 'text' : 'date' }));
+  const m = withTenantFields({ entity: 'learner', label: 'Learner', fields: [{ name: 'name' }], states: [], commands: {}, own_fields: many } as unknown as EntityMeta);
+  const list = { columns: ['name'], own_fields: {} };
+  const names = (p: any) => tenantTable(p, m).columns.map((c: any) => (typeof c === 'string' ? c : c.field));
+  assert.deepEqual(tenantTable({ ...list, own_fields: { max: 1 } }, m).columns, ['name', { field: 'x.f0', priority: 9, tenant: true, format: 'date-numeric' }]);
+  assert.deepEqual(names(list), ['name', 'x.f0', 'x.f1', 'x.f2', 'x.f3', 'x.f4', 'x.f5'], 'six unless it says');
+  assert.equal(names({ ...list, columns: Array.from({ length: 22 }, (_, i) => `c${i}`) }).length, 24, 'OWN COLUMNS PAST THE MOST A LIST HAS');
+  assert.equal(names({ ...list, columns: Array.from({ length: 24 }, (_, i) => `c${i}`) }).length, 24);
+  assert.deepEqual(tenantTable({ ...list, own_fields: { max: 1 }, export: { fields: ['name', 'kind'] } }, m).export!.fields, ['name', 'kind', 'x.f0']);
+  const plain = { columns: ['name'] };
+  assert.equal(tenantTable(plain, m), plain, 'a list that does not ask');
+  assert.equal(tenantTable(list, null), list, 'before the metadata is here');
+  assert.equal(tenantTable(list, { ...m, fields: [] }), list, 'none to read');
+});
+
+test('the schema takes one to twelve of them', () => {
+  const asks = (own_fields: unknown) => TableProps.safeParse({ query: 'q.a', columns: ['name'], own_fields }).success;
+  assert.ok(asks({}) && asks({ max: 1 }) && asks({ max: 12 }));
+  assert.ok(!asks({ max: 0 }) && !asks({ max: 13 }) && !asks({ label: 'x' }));
+});
+
+test('a card made from the columns leaves them out; a narrow native list drops them, the last first', () => {
+  const x = (n: string) => ({ field: `x.${n}`, tenant: true });
+  const [a, b] = [x('a'), x('b')];
+  const cols = ['name', { field: 'kind' }, a, b];
+  assert.deepEqual(cardColumns(cols), ['name', { field: 'kind' }], 'UNLABELLED ON A CARD');
+  assert.deepEqual(cardColumns([a, b]), [a, b], 'a view of these alone');
+  assert.deepEqual(fitting(cols, 480, 1), cols);
+  assert.deepEqual(fitting(cols, 479, 1), ['name', { field: 'kind' }, a], 'TOO NARROW AND KEPT');
+  assert.deepEqual(fitting(cols, 100, 1), ['name', { field: 'kind' }], 'only the tenant\'s give way');
+  assert.deepEqual(fitting([a, b], 50, 1), [a], 'never an empty list');
 });

@@ -45,7 +45,7 @@ for (const locale of ['en', 'fr'] as const) {
           'automations.paused': ['session_moved'],
           'modules.enabled': ['scheduling', 'roster', 'reporting'],
           'series.max_occurrences': 500,
-          'theme:ref.color.neutral.900': '#fff0e0',
+          'brand.palette': { set: { 'ref.color.neutral.900': '#fff0e0' } },
         })), `console.draft.${T1}`);
     await open(page, FIXTURES, `#/agency/${T1}/home`, 1280, `?locale=${locale}`);
     const found: Record<string, string[]> = {};

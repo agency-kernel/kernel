@@ -5,6 +5,7 @@
 //!   one before left: the provider's own pupil (a live pair), then the provider they had at least
 //!   `assignment.frequent_sessions` sessions with (most first), then the provider with the fewest pupils. No part gets
 //!   more than `assignment.pupils_max`; a pupil no rule places is named as left without a provider.
+//! - **What staff save** ([`save`]) is theirs, past that number too.
 //! - The pupil a part was planned for stays in it: that is the part's own field, not its roster. A part planned before
 //!   its pupils were known names its own provider there: nobody, here.
 //! - Someone whose part was cancelled is still a pupil of the group: proposed to another part, or named as left.
@@ -23,6 +24,8 @@ use crate::derived::PARTICIPATIONS;
 use crate::participants::{IN_PERSON, removed};
 use crate::popularity::Reader;
 use crate::{ENTITY, Occurrences, PAIR_FIELD, flow, seats};
+
+mod save;
 
 const RULES: ConfigKey = ConfigKey("assignment.rules");
 const FREQUENT: ConfigKey = ConfigKey("assignment.frequent_sessions");
@@ -169,8 +172,12 @@ struct Group {
     parts: Vec<Record>,
     /// Each part's pupils on its roster now, and the group session's own.
     rosters: BTreeMap<Uuid, BTreeSet<Uuid>>,
+    /// The participation of (session, pupil), taken off or not.
+    rows: BTreeMap<(Uuid, Uuid), Record>,
     /// Everyone of the group, those of an ended part included.
     pupils: Vec<Uuid>,
+    /// The most participations a read of the group takes (`assignment.read_max`).
+    most: usize,
 }
 
 /// The proposal for a group session.
@@ -301,7 +308,7 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
         }
         let mut rosters: BTreeMap<Uuid, BTreeSet<Uuid>> =
             ids.iter().map(|i| (*i, BTreeSet::new())).collect();
-        let mut pupils = BTreeSet::new();
+        let (mut rows, mut pupils) = (BTreeMap::new(), BTreeSet::new());
         let seated = seats::seated_roles(&self.blueprint);
         for row in reader.of(PARTICIPATIONS, "occurrence_id", &ids).await? {
             let at = (
@@ -312,9 +319,10 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
                 rosters.entry(at.0).or_default().insert(at.1);
                 pupils.insert(at.1);
             }
+            rows.insert(at, row);
         }
-        // A split of some of the group would lose the others.
-        if reader.truncated {
+        // A split of some of the group would lose the others; a hidden part past the read would pass for none.
+        if reader.truncated || every.truncated {
             return Err(refused("assignment.too_large"));
         }
         for s in all.iter().chain([&session]) {
@@ -326,7 +334,9 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
             session,
             parts,
             rosters,
+            rows,
             pupils: pupils.into_iter().collect(),
+            most: reader.max,
         })
     }
 

@@ -20,8 +20,9 @@ function shape(v: unknown, path = ''): Shape {
 }
 /** Objects keyed by data, not by field names: a version's overlay holds a value per setting key; a message
  *  template's variables and its variants are keyed by their names, and `sent_on` by the pack's channels (which a
- *  template is sent on is the pack's, not a field: the invitations go by email, the fixture's eight do not). */
-const MAPS = ['.items[].overlay', '.templates[].variables', '.templates[].variants', '.templates[].sent_on', '.labels.roles', '.labels.entities', '.labels.actions'];
+ *  template is sent on is the pack's, not a field: the invitations go by email, the fixture's eight do not); an agency's
+ *  colours by their token names. */
+const MAPS = ['.items[].overlay', '.templates[].variables', '.templates[].variants', '.templates[].sent_on', '.labels.roles', '.labels.entities', '.labels.actions', '.overlay.set', '.overlay.schemes'];
 const kinds = (x: Shape): string[] => (typeof x === 'string' ? x.split('|') : [Array.isArray(x) ? 'array' : 'object']);
 function merge(a: Shape, b: Shape): Shape {
   if (a === 'null') return b;
@@ -180,4 +181,12 @@ for (const [name, path] of [
 test('fixture config-modules has the shape of GET /v1/config/modules', async ({ request }) => {
   const diff = differ(shape(fixture('config-modules')), shape(await answer(request, '/v1/config/modules')));
   expect(diff, 'THE MODULES FIXTURE DIFFERS FROM THE ANSWER').toEqual([]);
+});
+
+test('fixture config-theme has the shape of GET /v1/config/theme, and the same pack and colours', async ({ request }) => {
+  const live = await answer(request, '/v1/config/theme');
+  const mine = fixture('config-theme');
+  expect(differ(shape(mine), shape(live)), 'THE THEME FIXTURE DIFFERS FROM THE ANSWER').toEqual([]);
+  // the agency's colours are the fixture's own; the pack and what may be set are the server's
+  expect([mine.pack, mine.colours]).toEqual([live.pack, live.colours]);
 });

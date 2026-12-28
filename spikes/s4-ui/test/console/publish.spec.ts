@@ -11,7 +11,7 @@ test('the draft as a diff: now → after for settings, theme, messages and modul
   await seed(page, {
     'occurrence.join_window_minutes': 20,
     'matching.proposals_max': null,
-    'theme:ref.color.primary.600': '#7a2a10',
+    'brand.palette': { set: { 'ref.color.primary.600': '#7a2a10' } },
     'messaging.texts': { 'message.occurrence.reminder': { default: { sms: { en: 'Hi! {title} starts at {starts_at}. Reply STOP to opt out.' } } }, 'message.occurrence.moved': { for_guardian: { sms: { en: "Your child's {title} now starts at {starts_at}" } }, default: { sms: { en: 'Moved: {title}' } } } },
     'automations.paused': ['session_moved'],
   });
@@ -20,7 +20,8 @@ test('the draft as a diff: now → after for settings, theme, messages and modul
   const row = (k: string) => page.locator(`tr[data-key="${k}"]`);
   await expect(row('occurrence.join_window_minutes').locator('td.val')).toHaveText(['15', '20']);
   await expect(row('matching.proposals_max').locator('td.val')).toHaveText(['3', 'Inherited value (4)']);
-  await expect(row('theme:ref.color.primary.600').locator('td.val')).toHaveText(['#9c3a1a', '#7a2a10']);
+  // the agency's colours read as its main and second colour, now and after
+  await expect(row('brand.palette').locator('td.val')).toHaveText(['Main #9c3a1a, second #9c3a1a', 'Main #7a2a10, second #2d6a5a']);
   // one row for every text, naming the one it changes
   await expect(row('messaging.texts').locator('td.val')).toHaveText(['2 of its own', '3 of its own']);
   await expect(row('messaging.texts')).toContainText('Session moved · SMS · EN');
@@ -50,8 +51,19 @@ test('publish needs a reason and passing checks; success banner, history, restor
   await expect(page.locator('[data-version="9"]')).toContainText('Live');
 });
 
+test('a pack of the modern look is drawn before the agency’s colours are checked over it (bop)', async ({ page }) => {
+  await page.route('**/assets/config-theme-*.js', async (route) => {
+    const r = await route.fetch();
+    await route.fulfill({ response: r, body: (await r.text()).replace('pack:{id:', 'pack:{look:`modern`,brand:{color:`#0f766e`},id:') });
+  });
+  await seed(page, { 'brand.palette': { set: { 'ref.color.neutral.900': '#eeeeee', 'ref.color.primary.600': '#ffff00' } } });
+  await open(page, FIXTURES, at('publish'), 1280);
+  // the check itself, not its not-yet-checked state while the theme loads
+  await expect(page.locator('[data-check="contrast"]'), 'THE AGENCY’S COLOURS ARE DROPPED IN A LOOK OF ITS OWN').toContainText(/Theme contrast too low in: .*Light/);
+});
+
 test('a failing check blocks publish: theme contrast', async ({ page }) => {
-  await seed(page, { 'theme:ref.color.neutral.900': '#fff0e0' });
+  await seed(page, { 'brand.palette': { set: { 'ref.color.neutral.900': '#fff0e0' } } });
   await open(page, FIXTURES, at('publish'), 1280);
   await expect(page.locator('[data-check="contrast"]')).toHaveAttribute('data-ok', 'false');
   // the schemes by their names, not their ids
@@ -90,7 +102,7 @@ test('a summer time keeps its own offset, and a drafted time zone is the one use
 test('a check whose data has not loaded does not pass: publish stays blocked', async ({ page }) => {
   // the theme cannot load (its chunk refused): a theme change in the draft must not read as checked
   await page.route('**/assets/config-theme-*.js', (r) => r.abort());
-  await seed(page, { 'theme:ref.color.primary.600': '#7a2a10' });
+  await seed(page, { 'brand.palette': { set: { 'ref.color.primary.600': '#7a2a10' } } });
   await open(page, FIXTURES, at('publish'), 1280);
   await page.getByRole('textbox', { name: /^Reason/ }).fill('New primary');
   const contrast = page.locator('[data-check="contrast"]');
@@ -221,7 +233,7 @@ test('a fixture that cannot load shows an error, not a page stuck loading', asyn
 
 test('no schedule while the tenant\'s time zone is unknown', async ({ page }) => {
   await refuse(page, 'settings-explain');
-  await seed(page, { 'theme:ref.color.primary.600': '#7a2a10' });
+  await seed(page, { 'brand.palette': { set: { 'ref.color.primary.600': '#7a2a10' } } });
   await open(page, FIXTURES, at('publish'), 1280);
   await later(page, 'New primary');
   await expect(page.getByRole('alert').filter({ hasText: 'time zone has not loaded' })).toBeVisible();

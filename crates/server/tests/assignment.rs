@@ -151,6 +151,15 @@ impl W {
             .await;
     }
 
+    /// Another value for a key `set` gave one.
+    async fn set_again(&self, key: &str, value: J) {
+        let tenant = self.tenant.0;
+        let sql =
+            format!("DELETE FROM config_values WHERE tenant_id = '{tenant}' AND key = '{key}'");
+        self.db.exec(&sql).await;
+        self.set(key, value).await;
+    }
+
     async fn session(&self, more: J) -> Uuid {
         let mut b = json!({ "site_id": self.site, "title": "Homework club", "delivery_mode": "in_person",
             "starts_at": "2027-01-06T16:00:00Z", "ends_at": "2027-01-06T17:00:00Z" });
@@ -226,6 +235,13 @@ impl W {
             .await;
     }
 
+    /// A room of the school with `seats` seats.
+    async fn room(&self, seats: i64) -> Uuid {
+        let b =
+            json!({ "site_id": self.site, "name": Uuid::new_v4().to_string(), "capacity": seats });
+        id(&self.ok("POST", "/v1/records/classroom", Some(b)).await["id"])
+    }
+
     /// Staff accepted the report of `session`: it changes no more.
     async fn accept_report(&self, session: Uuid, tutor: Uuid, pupil: Uuid) {
         self.db
@@ -244,6 +260,12 @@ impl W {
     async fn propose(&self, g: &Group) -> J {
         self.ok("GET", &format!("/v1/occurrences/{}/assignment", g.id), None)
             .await
+    }
+
+    async fn save(&self, tok: &str, g: &Group, query: &str, version: &J, parts: J) -> (u16, J) {
+        let path = format!("/v1/occurrences/{}/assignment{query}", g.id);
+        let b = json!({ "version": version, "parts": parts });
+        self.send("PUT", &path, tok, Some(b)).await
     }
 
     async fn done(self) {
@@ -277,6 +299,11 @@ fn now(j: &J, tutor: Uuid) -> Vec<Uuid> {
     let mut out = ids(&part(j, tutor)["now"]);
     out.sort();
     out
+}
+
+fn sorted(mut v: Vec<Uuid>) -> Vec<Uuid> {
+    v.sort();
+    v
 }
 
 fn code(r: &(u16, J)) -> (u16, &str) {
@@ -424,6 +451,44 @@ async fn the_pupils_of_a_cancelled_part_are_still_the_groups() {
     w.done().await;
 }
 
+/// Someone taken off a part or off the group is in nobody's proposal, and a past session they were taken off is not one
+/// they had with its tutor.
+#[tokio::test]
+async fn whoever_was_taken_off_is_not_shared_out() {
+    let Some(w) = world().await else { return };
+    let (a, b) = (w.tutor().await, w.tutor().await);
+    let p = w.pupils(5).await;
+    let g = w.group(&[(a, p[0]), (b, p[1])]).await;
+    let on_b = g.parts.iter().find(|x| x.1 == b).unwrap().0;
+    w.add(on_b, p[2]).await;
+    w.add(g.id, p[3]).await;
+    w.add(g.id, p[4]).await;
+    let past = w.past(b, p[1], 3, "done").await;
+    for o in &past {
+        w.attended(*o, b, p[4], "present").await;
+    }
+    w.set("assignment.rules", json!(["frequent_pair"])).await;
+    let j = w.propose(&g).await;
+    let frequent = vec![(p[4], "frequent_pair".to_string())];
+    assert_eq!(given(&j, b), frequent, "{j}");
+    assert_eq!(ids(&j["left"]), [p[2], p[3]], "{j}");
+
+    for (session, who) in [(on_b, p[2]), (g.id, p[3])] {
+        let path = format!("/v1/occurrences/{session}/participants/remove");
+        w.ok("POST", &path, Some(json!({ "party_id": who }))).await;
+    }
+    w.db.exec(&format!(
+        "UPDATE participations SET status = 'removed' WHERE occurrence_id = '{}' AND party_id = '{}'",
+        past[0], p[4]
+    ))
+    .await;
+    let j = w.propose(&g).await;
+    assert!(now(&j, b) == [p[1]], "ASSIGN TAKEN OFF: {j}");
+    assert_eq!(given(&j, b), vec![], "ASSIGN TAKEN OFF BEFORE: {j}");
+    assert_eq!(ids(&j["left"]), [p[4]], "ASSIGN TAKEN OFF: {j}");
+    w.done().await;
+}
+
 /// A part planned before its pupils were known names its own tutor in their place: nobody.
 #[tokio::test]
 async fn a_tutor_in_a_pupils_place_is_no_pupil() {
@@ -467,6 +532,32 @@ async fn a_group_too_large_to_read_is_not_split() {
         "ASSIGN TOO LARGE: {}",
         r.1
     );
+    w.done().await;
+}
+
+/// A part the caller does not see and the read did not reach is not taken for no part.
+#[tokio::test]
+async fn a_hidden_part_past_the_read_is_not_overlooked() {
+    let Some(w) = world_with(&[("assignment.read_max", json!(2))]).await else {
+        return;
+    };
+    let p = w.pupils(3).await;
+    let mut tutors = vec![];
+    for who in &p {
+        tutors.push((w.tutor().await, *who));
+    }
+    let g = w.group(&tutors).await;
+    let path = format!("/v1/occurrences/{}/assignment", g.id);
+    for (part, _, _) in &g.parts {
+        let site = |s: Uuid| format!("UPDATE occurrences SET site_id = '{s}' WHERE id = '{part}'");
+        w.db.exec(&site(w.other_site)).await;
+        let (st, j) = w.send("GET", &path, &w.local, None).await;
+        assert!(
+            matches!(st, 403 | 409),
+            "ASSIGN HIDDEN PAST THE READ: {st} {j}"
+        );
+        w.db.exec(&site(w.site)).await;
+    }
     w.done().await;
 }
 
@@ -545,5 +636,333 @@ async fn a_closed_part_keeps_its_pupils_in_the_proposal() {
         (409, "occurrence.report_validated"),
         "ASSIGN GROUP CLOSED"
     );
+    w.done().await;
+}
+
+/// Staff save another split: pupils move between parts, more than the proposal would give a tutor; a preview changes
+/// nothing; whoever saves on an old version is refused; somebody put in no part stays with the group.
+#[tokio::test]
+async fn staff_save_the_split_they_want() {
+    let Some(w) = world().await else { return };
+    let (a, b) = (w.tutor().await, w.tutor().await);
+    let p = w.pupils(5).await;
+    let g = w.group(&[(a, p[0]), (b, p[1])]).await;
+    let of = |t: Uuid| g.parts.iter().find(|x| x.1 == t).unwrap().0;
+    w.set("assignment.pupils_max", json!(1)).await;
+    w.add(g.id, p[2]).await;
+    w.add(of(a), p[3]).await;
+    w.add(of(b), p[4]).await;
+    let v = w.propose(&g).await["version"].clone();
+    let split = |on_a: &[Uuid], on_b: &[Uuid]| json!([{ "occurrence_id": of(a), "pupils": on_a }, { "occurrence_id": of(b), "pupils": on_b }]);
+    let all_a = split(&[p[2], p[3], p[4]], &[]);
+    let (st, j) = w
+        .save(&w.staff, &g, "?dry_run=true", &v, all_a.clone())
+        .await;
+    assert_eq!((st, &j["dry_run"]), (200, &json!(true)), "{j}");
+    let j = w.propose(&g).await;
+    assert_eq!(
+        (&j["version"], now(&j, a)),
+        (&v, sorted(vec![p[0], p[3]])),
+        "ASSIGN PREVIEW"
+    );
+    let (st, j) = w.save(&w.staff, &g, "", &v, all_a.clone()).await;
+    assert_eq!(st, 200, "{j}");
+    assert_eq!(
+        now(&j, a),
+        sorted(vec![p[0], p[2], p[3], p[4]]),
+        "ASSIGN SAVE"
+    );
+    assert_eq!(now(&j, b), [p[1]], "ASSIGN MOVED OFF");
+    // Someone else saved since: nothing is written.
+    let late = w.save(&w.staff, &g, "", &v, split(&[], &[p[3]])).await;
+    assert_eq!(code(&late), (409, "record.stale"), "ASSIGN STALE");
+    let v = j["version"].clone();
+    // Back where they were (the same rows are put back), and p3 in no part: still of the group.
+    let (st, j) = w.save(&w.staff, &g, "", &v, split(&[], &[p[4]])).await;
+    assert_eq!(st, 200, "{j}");
+    assert_eq!(
+        (now(&j, a), now(&j, b)),
+        (vec![p[0]], sorted(vec![p[1], p[4]]))
+    );
+    let v = j["version"].clone();
+    let (st, j) = w.save(&w.staff, &g, "", &v, split(&[p[3]], &[p[4]])).await;
+    assert_eq!(st, 200, "ASSIGN KEPT: {j}");
+    assert_eq!(now(&j, a), sorted(vec![p[0], p[3]]));
+    // A part not named keeps its pupils.
+    let v = j["version"].clone();
+    let only_b = json!([{ "occurrence_id": of(b), "pupils": [p[2], p[4]] }]);
+    let (st, j) = w.save(&w.staff, &g, "", &v, only_b).await;
+    assert_eq!((st, now(&j, a)), (200, sorted(vec![p[0], p[3]])), "{j}");
+
+    // Staff who deliver a part themselves are held to what the agency lets a tutor do on it.
+    w.db.bootstrap_member(w.tenant, ActorId(b), w.site, "coordinator", &[w.site])
+        .await;
+    let both = w.s.auth.issue(w.tenant, ActorId(b), 86400).unwrap();
+    let v = j["version"].clone();
+    let (st, r) = w.save(&both, &g, "", &v, split(&[p[3]], &[p[4]])).await;
+    assert_eq!(st, 403, "ASSIGN OWN PART: {r}");
+    // A part whose report staff accepted changes no more; the others still do.
+    w.accept_report(of(b), b, p[1]).await;
+    let closed = w.save(&w.staff, &g, "", &v, split(&[p[3]], &[])).await;
+    assert_eq!(
+        code(&closed),
+        (409, "occurrence.report_validated"),
+        "ASSIGN CLOSED"
+    );
+    let (st, j) = w
+        .save(&w.staff, &g, "", &v, split(&[], &[p[2], p[4]]))
+        .await;
+    assert_eq!(
+        (st, now(&j, a)),
+        (200, vec![p[0]]),
+        "ASSIGN OTHERS OPEN: {j}"
+    );
+    w.done().await;
+}
+
+/// What cannot be saved: a pupil twice, someone of another session, a part of another group, a session that is no
+/// group; and nobody saves but whoever may change the whole group.
+#[tokio::test]
+async fn a_split_is_refused_when_it_is_not_the_groups() {
+    let Some(w) = world().await else { return };
+    let (a, b, c) = (w.tutor().await, w.tutor().await, w.tutor().await);
+    let p = w.pupils(5).await;
+    let g = w.group(&[(a, p[0]), (b, p[1])]).await;
+    let of = |t: Uuid| g.parts.iter().find(|x| x.1 == t).unwrap().0;
+    w.add(g.id, p[2]).await;
+    let v = w.propose(&g).await["version"].clone();
+    let one = |part: Uuid, who: &[Uuid]| json!([{ "occurrence_id": part, "pupils": who }]);
+    let alone = w
+        .session(json!({ "provider_id": c, "beneficiary_id": p[3] }))
+        .await;
+    let both = json!([{ "occurrence_id": of(a), "pupils": [p[2]] }, { "occurrence_id": of(b), "pupils": [p[2]] }]);
+    let again = json!([{ "occurrence_id": of(a), "pupils": [] }, { "occurrence_id": of(a), "pupils": [p[2]] }]);
+    for (parts, why, wall) in [
+        (both, "assignment.twice", "ASSIGN TWICE"),
+        (one(of(a), &[p[1]]), "assignment.twice", "ASSIGN PLANNED"),
+        (
+            one(of(a), &[p[4]]),
+            "assignment.not_in_group",
+            "ASSIGN FOREIGN",
+        ),
+        (
+            one(alone, &[p[2]]),
+            "assignment.unknown_part",
+            "ASSIGN OTHER PART",
+        ),
+        (again, "assignment.unknown_part", "ASSIGN PART TWICE"),
+    ] {
+        let r = w.save(&w.staff, &g, "", &v, parts).await;
+        assert_eq!(code(&r), (422, why), "{wall}: {}", r.1);
+    }
+    let single = Group {
+        id: alone,
+        parts: vec![],
+    };
+    let r = w.save(&w.staff, &single, "", &json!(1), json!([])).await;
+    assert_eq!(code(&r), (409, "assignment.not_a_group"));
+    // Whoever may not ask may not save: someone who sees it all and may change none, and the lead, who sees one part.
+    let reader = Uuid::new_v4();
+    w.db.bootstrap_member(w.tenant, ActorId(reader), w.site, "manager", &[w.site])
+        .await;
+    for who in [reader, a] {
+        let tok = w.s.auth.issue(w.tenant, ActorId(who), 86400).unwrap();
+        let (st, j) = w.save(&tok, &g, "", &v, json!([])).await;
+        assert_eq!(st, 403, "ASSIGN SAVE RIGHT: {j}");
+    }
+    assert_eq!(
+        w.propose(&g).await["version"],
+        v,
+        "a refused save wrote something"
+    );
+    w.done().await;
+}
+
+/// Staff can place the pupils of a cancelled part; saving something else does not put them back on the group by itself.
+#[tokio::test]
+async fn the_pupils_of_a_cancelled_part_can_be_placed() {
+    let Some(w) = world().await else { return };
+    let (a, b) = (w.tutor().await, w.tutor().await);
+    let p = w.pupils(3).await;
+    let g = w.group(&[(a, p[0]), (b, p[1])]).await;
+    let of = |t: Uuid| g.parts.iter().find(|x| x.1 == t).unwrap().0;
+    w.add(of(b), p[2]).await;
+    let path = format!("/v1/commands/occurrences/{}/cancel", of(b));
+    let why = json!({ "inputs": { "reason": "provider_unavailable" } });
+    w.ok("POST", &path, Some(why)).await;
+    let j = w.propose(&g).await;
+    let (st, j) = w.save(&w.staff, &g, "", &j["version"], json!([])).await;
+    assert_eq!(st, 200, "{j}");
+    let on_group = format!(
+        "/v1/records/participation?f.occurrence_id={}&limit=10",
+        g.id
+    );
+    let rows = w.ok("GET", &on_group, None).await;
+    assert_eq!(rows["items"], json!([]), "a save added them by itself");
+    let both = json!([{ "occurrence_id": of(a), "pupils": [p[1], p[2]] }]);
+    let (st, j) = w.save(&w.staff, &g, "", &j["version"], both).await;
+    assert_eq!((st, now(&j, a)), (200, p.clone()), "{j}");
+    w.done().await;
+}
+
+/// The refusals of the participants routes hold for a saved split: a room too small, for a part and for the group
+/// itself, and somebody there in another role.
+#[tokio::test]
+async fn a_saved_split_is_held_to_the_rules_of_a_roster() {
+    let Some(w) = world().await else { return };
+    let (a, b) = (w.tutor().await, w.tutor().await);
+    let p = w.pupils(5).await;
+    let (hall, small) = (w.room(1).await, w.room(3).await);
+    let who =
+        json!({ "provider_id": a, "beneficiary_id": p[0], "kind": "joint", "classroom_id": hall });
+    let group = w.session(who).await;
+    let mut parts = vec![];
+    for (t, q) in [(a, p[0]), (b, p[1])] {
+        let part = json!({ "provider_id": t, "beneficiary_id": q, "parent_id": group, "classroom_id": small });
+        parts.push((w.session(part).await, t, q));
+    }
+    let g = Group { id: group, parts };
+    let (on_a, on_b) = (g.parts[0].0, g.parts[1].0);
+    w.add(on_b, p[2]).await;
+    w.add(g.id, p[3]).await;
+    w.set("occurrence.room_seats_policy", json!("refuse")).await;
+    let v = w.propose(&g).await["version"].clone();
+    let one = |part: Uuid, who: &[Uuid]| json!([{ "occurrence_id": part, "pupils": who }]);
+    for query in ["?dry_run=true", ""] {
+        // Both parts share a room of three, and three are in it.
+        let r = w.save(&w.staff, &g, query, &v, one(on_a, &[p[3]])).await;
+        assert_eq!(
+            code(&r),
+            (409, "occurrence.room_too_small"),
+            "ASSIGN SEATS: {}",
+            r.1
+        );
+        // Out of their part, p2 would be back in the hall, which has one seat.
+        let r = w.save(&w.staff, &g, query, &v, one(on_b, &[])).await;
+        assert_eq!(
+            code(&r),
+            (409, "occurrence.room_too_small"),
+            "ASSIGN GROUP SEATS: {}",
+            r.1
+        );
+    }
+    w.set_again("occurrence.room_seats_policy", json!("warn"))
+        .await;
+
+    let b4 = json!({ "party_id": p[3], "role": "organiser" });
+    let path = format!("/v1/occurrences/{on_a}/participants");
+    w.ok("POST", &path, Some(b4)).await;
+    let r = w.save(&w.staff, &g, "", &v, one(on_a, &[p[3]])).await;
+    assert_eq!(
+        code(&r),
+        (409, "record.duplicate"),
+        "ASSIGN OTHER ROLE: {}",
+        r.1
+    );
+    w.done().await;
+}
+
+/// Staff who lead a group session are held to what their agency lets its tutor do on it.
+#[tokio::test]
+async fn staff_who_lead_the_group_are_held_to_a_tutors_limits() {
+    let Some(w) = world().await else { return };
+    let (a, b) = (w.tutor().await, w.tutor().await);
+    let p = w.pupils(2).await;
+    let g = w.group(&[(a, a), (b, p[0])]).await;
+    let of = |t: Uuid| g.parts.iter().find(|x| x.1 == t).unwrap().0;
+    w.add(of(b), p[1]).await;
+    let j = w.propose(&g).await;
+    w.db.bootstrap_member(w.tenant, ActorId(a), w.site, "coordinator", &[w.site])
+        .await;
+    let lead = w.s.auth.issue(w.tenant, ActorId(a), 86400).unwrap();
+    let out = json!([{ "occurrence_id": of(b), "pupils": [] }]);
+    let (st, r) = w.save(&lead, &g, "", &j["version"], out.clone()).await;
+    assert_eq!(st, 403, "ASSIGN OWN GROUP: {r}");
+    let (st, r) = w.save(&w.staff, &g, "", &j["version"], out).await;
+    assert_eq!(st, 200, "{r}");
+    w.done().await;
+}
+
+/// Nor is a split saved for a group too large to read.
+#[tokio::test]
+async fn a_group_too_large_to_read_is_not_saved() {
+    let Some(w) = world_with(&[("assignment.read_max", json!(3))]).await else {
+        return;
+    };
+    let a = w.tutor().await;
+    let p = w.pupils(5).await;
+    let g = w.group(&[(a, p[0])]).await;
+    for who in &p[1..4] {
+        w.add(g.id, *who).await;
+    }
+    let v = w.propose(&g).await["version"].clone();
+    w.add(g.id, p[4]).await;
+    let r = w.save(&w.staff, &g, "", &v, json!([])).await;
+    assert_eq!(
+        code(&r),
+        (409, "assignment.too_large"),
+        "ASSIGN TOO LARGE: {}",
+        r.1
+    );
+    w.done().await;
+}
+
+/// One who leads a part adds people to it and takes people off it by two rights of their agency, each its own.
+#[tokio::test]
+async fn a_lead_adds_and_takes_off_by_two_rights() {
+    let Some(w) = world().await else { return };
+    let (a, b) = (w.tutor().await, w.tutor().await);
+    let p = w.pupils(4).await;
+    let g = w.group(&[(b, p[1]), (a, p[0])]).await;
+    let of = |t: Uuid| g.parts.iter().find(|x| x.1 == t).unwrap().0;
+    w.add(of(a), p[2]).await;
+    w.add(g.id, p[3]).await;
+    w.db.bootstrap_member(w.tenant, ActorId(a), w.site, "coordinator", &[w.site])
+        .await;
+    let lead = w.s.auth.issue(w.tenant, ActorId(a), 86400).unwrap();
+    let v = w.propose(&g).await["version"].clone();
+    let add = json!([{ "occurrence_id": of(a), "pupils": [p[2], p[3]] }]);
+    let off = json!([{ "occurrence_id": of(a), "pupils": [] }, { "occurrence_id": of(b), "pupils": [p[2]] }]);
+    for (adds, removes) in [(true, false), (false, true)] {
+        w.set_again("occurrence.provider_adds_people", json!(adds))
+            .await;
+        w.set_again("occurrence.provider_removes_people", json!(removes))
+            .await;
+        for (what, parts, may) in [("ADDS", &add, adds), ("TAKES OFF", &off, removes)] {
+            let (st, r) = w.save(&lead, &g, "?dry_run=true", &v, parts.clone()).await;
+            let want = if may { 200 } else { 403 };
+            assert_eq!(st, want, "ASSIGN LEAD {what} (adds {adds}): {r}");
+        }
+    }
+    w.done().await;
+}
+
+/// A save that would make the group too large to read is refused before anything is written, not answered as refused
+/// once it is.
+#[tokio::test]
+async fn a_save_that_makes_the_group_too_large_writes_nothing() {
+    let Some(w) = world_with(&[("assignment.read_max", json!(3))]).await else {
+        return;
+    };
+    let a = w.tutor().await;
+    let p = w.pupils(4).await;
+    let g = w.group(&[(a, p[0])]).await;
+    for who in &p[1..] {
+        w.add(g.id, *who).await;
+    }
+    let j = w.propose(&g).await;
+    let part = |who: &[Uuid]| json!([{ "occurrence_id": g.parts[0].0, "pupils": who }]);
+    for query in ["?dry_run=true", ""] {
+        let r = w
+            .save(&w.staff, &g, query, &j["version"], part(&p[1..2]))
+            .await;
+        assert_eq!(
+            code(&r),
+            (409, "assignment.too_large"),
+            "ASSIGN GROWS TOO LARGE: {}",
+            r.1
+        );
+    }
+    assert_eq!(w.propose(&g).await, j, "a refused save wrote something");
     w.done().await;
 }

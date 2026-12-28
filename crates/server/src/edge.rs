@@ -853,6 +853,7 @@ mod tests {
             ("POST", "/v1/bookings/{id}/cancel"),
             ("POST", "/v1/bookings/{id}"),
             ("POST", "/v1/occurrences/{id}/participants/remove"),
+            ("PUT", "/v1/occurrences/{id}/assignment"),
             ("POST", "/v1/pairs/extend"),
             ("POST", "/v1/people/{id}/engagement"),
             ("POST", "/v1/bookings/{id}/attendance"),

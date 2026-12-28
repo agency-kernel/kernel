@@ -1,0 +1,29 @@
+format: mutations/1
+# The columns of a tenant's own fields in a list (ADR 038).
+mutations:
+  - id: tenant-columns-room
+    rule: S66
+    file: spikes/s4-ui/runtime/src/own-fields.ts
+    search: "TABLE_MAX_COLUMNS - p.columns.length)"
+    replace: "TABLE_MAX_COLUMNS)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/own-fields.test.ts
+    fails_with: "OWN COLUMNS PAST THE MOST A LIST HAS"
+
+  - id: tenant-columns-card
+    rule: S66
+    file: spikes/s4-ui/runtime/src/own-fields.ts
+    search: "return rest.length ? rest : cols;"
+    replace: "return cols;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/own-fields.test.ts
+    fails_with: "UNLABELLED ON A CARD"
+
+  - id: tenant-columns-fitting
+    rule: S66
+    file: spikes/s4-ui/runtime/src/own-fields.ts
+    search: "Math.max(0, cols.length - room)"
+    replace: "0"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/own-fields.test.ts
+    fails_with: "TOO NARROW AND KEPT"

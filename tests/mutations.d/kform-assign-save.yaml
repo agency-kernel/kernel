@@ -1,0 +1,142 @@
+# Mutation checks of saving who works with whom in a group session (lane K-FORM, k-assign-auto; format and rules:
+# tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Two people saving at once: the second is told, and one pupil is never in two parts.
+  - id: kform-assign-stale
+    rule: K-ASSIGN-3
+    file: crates/mod-occurrences/src/assignment/save.rs
+    search: "let mut writes = vec![self.claim(&g, version)?];"
+    replace: "let mut writes = vec![self.claim(&g, version.max(read::int(&g.session, manifest::VERSION)?))?];"
+    run: cargo test -p server --all-features --test assignment staff_save_the_split
+    fails_with: "ASSIGN STALE"
+    needs: [db]
+  - id: kform-assign-twice
+    rule: K-ASSIGN-3
+    file: crates/mod-occurrences/src/assignment/save.rs
+    search: "if then.iter().any(|(x, w)| x != id && w.contains(pupil)) {"
+    replace: "if then.iter().any(|(x, w)| x != id && w.contains(pupil) && w.is_empty()) {"
+    run: cargo test -p server --all-features --test assignment a_split_is_refused
+    fails_with: "ASSIGN TWICE"
+    needs: [db]
+  # Only the group's own pupils are shared out.
+  - id: kform-assign-foreign
+    rule: K-ASSIGN-3
+    file: crates/mod-occurrences/src/assignment/save.rs
+    search: "if !g.pupils.contains(pupil) {"
+    replace: "if g.pupils.is_empty() {"
+    run: cargo test -p server --all-features --test assignment a_split_is_refused
+    fails_with: "ASSIGN FOREIGN"
+    needs: [db]
+  - id: kform-assign-preview
+    rule: K-ASSIGN-3
+    file: crates/mod-occurrences/src/assignment/save.rs
+    search: "Run::Preview => self.records.dry_run(ctx, writes).await?,"
+    replace: "Run::Preview => self.records.batch(ctx, writes).await?,"
+    run: cargo test -p server --all-features --test assignment staff_save_the_split
+    fails_with: "ASSIGN PREVIEW"
+    needs: [db]
+  # A pupil put in no part is not lost: they stay on the group session.
+  - id: kform-assign-kept
+    rule: K-ASSIGN-3
+    file: crates/mod-occurrences/src/assignment/save.rs
+    search: "let kept: Vec<Uuid> = freed.into_iter().filter(kept).collect();"
+    replace: "let kept: Vec<Uuid> = freed.into_iter().filter(kept).take(0).collect();"
+    run: cargo test -p server --all-features --test assignment staff_save_the_split
+    fails_with: "ASSIGN KEPT"
+    needs: [db]
+  # A tutor who is staff too is held to what their agency lets a tutor do on their own part.
+  - id: kform-assign-own-part
+    rule: K-ASSIGN-4
+    file: crates/mod-occurrences/src/assignment/save.rs
+    search: "self.check_right(ctx, o, role, right).await?;"
+    replace: "let _ = (role, right);"
+    run: cargo test -p server --all-features --test assignment staff_save_the_split
+    fails_with: "ASSIGN OWN PART"
+    needs: [db]
+  - id: kform-assign-closed
+    rule: K-ASSIGN-4
+    file: crates/mod-occurrences/src/assignment/save.rs
+    search: "                self.check_open(ctx, o).await?;"
+    replace: "                let _ = o;"
+    run: cargo test -p server --all-features --test assignment staff_save_the_split
+    fails_with: "ASSIGN CLOSED"
+    needs: [db]
+  # The rules of the participants routes hold here too.
+  - id: kform-assign-seats
+    rule: K-ASSIGN-4
+    file: crates/mod-occurrences/src/assignment/save.rs
+    search: 'self.check_seats(ctx, &g.parts, part, &then).await?;'
+    replace: 'let _ = part;'
+    run: cargo test -p server --all-features --test assignment a_saved_split_is_held
+    fails_with: "ASSIGN SEATS"
+    needs: [db]
+  - id: kform-assign-group-seats
+    rule: K-ASSIGN-4
+    file: crates/mod-occurrences/src/assignment/save.rs
+    search: 'let then = BTreeMap::from([(group.0, own)]);'
+    replace: 'let then = BTreeMap::from([(group.0, BTreeSet::new())]);'
+    run: cargo test -p server --all-features --test assignment a_saved_split_is_held
+    fails_with: "ASSIGN GROUP SEATS"
+    needs: [db]
+  - id: kform-assign-own-group
+    rule: K-ASSIGN-4
+    file: crates/mod-occurrences/src/assignment/save.rs
+    search: 'self.check_change(ctx, &g.session, &kept, &[]).await?;'
+    replace: 'let _ = &kept;'
+    run: cargo test -p server --all-features --test assignment staff_who_lead_the_group
+    fails_with: "ASSIGN OWN GROUP"
+    needs: [db]
+  - id: kform-assign-other-role
+    rule: K-ASSIGN-4
+    file: crates/mod-occurrences/src/assignment/save.rs
+    search: 'Some(row) if !removed(row)? => {'
+    replace: 'Some(row) if !removed(row)? && g.pupils.is_empty() => {'
+    run: cargo test -p server --all-features --test assignment a_saved_split_is_held
+    fails_with: "ASSIGN OTHER ROLE"
+    needs: [db]
+  # Someone taken off a part or off the group is shared out no more.
+  - id: kform-assign-taken-off
+    rule: K-ASSIGN-5
+    file: crates/mod-occurrences/src/assignment.rs
+    search: "if !removed(&row)? && seated"
+    replace: "if seated"
+    run: cargo test -p server --all-features --test assignment whoever_was_taken_off
+    fails_with: "ASSIGN TAKEN OFF: "
+    needs: [db]
+  # A past session someone was taken off is not one they had with its tutor.
+  - id: kform-assign-taken-off-before
+    rule: K-ASSIGN-5
+    file: crates/mod-occurrences/src/assignment.rs
+    search: "if absent || removed(&r)? {"
+    replace: "if absent {"
+    run: cargo test -p server --all-features --test assignment whoever_was_taken_off
+    fails_with: "ASSIGN TAKEN OFF BEFORE"
+    needs: [db]
+  # A part the caller does not see is not overlooked because the read stopped before it.
+  - id: kform-assign-hidden-past-read
+    rule: K-ASSIGN-5
+    file: crates/mod-occurrences/src/assignment.rs
+    search: "if reader.truncated || every.truncated {"
+    replace: "if reader.truncated {"
+    run: cargo test -p server --all-features --test assignment a_hidden_part_past
+    fails_with: "ASSIGN HIDDEN PAST THE READ"
+    needs: [db]
+  # Whoever leads a part adds by the right to take off, and the other way round.
+  - id: kform-assign-two-rights
+    rule: K-ASSIGN-5
+    file: crates/mod-occurrences/src/assignment/save.rs
+    search: '[(new, PROVIDER_ADDS), (off, PROVIDER_REMOVES)]'
+    replace: '[(new, PROVIDER_REMOVES), (off, PROVIDER_ADDS)]'
+    run: cargo test -p server --all-features --test assignment a_lead_adds_and_takes_off
+    fails_with: "ASSIGN LEAD ADDS "
+    needs: [db]
+  # A save that makes the group too large to read is stored, then answered as refused.
+  - id: kform-assign-grows
+    rule: K-ASSIGN-3
+    file: crates/mod-occurrences/src/assignment/save.rs
+    search: 'if g.rows.len() + added > g.most {'
+    replace: 'if g.rows.len() + added > g.most * 2 {'
+    run: cargo test -p server --all-features --test assignment a_save_that_makes
+    fails_with: "ASSIGN GROWS TOO LARGE"
+    needs: [db]

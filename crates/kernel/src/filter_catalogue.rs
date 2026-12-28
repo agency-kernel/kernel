@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use kernel_api::{PortResult, Reason, RequestCtx};
 use manifest::{Blueprint, CountDecl, Manifest};
 use serde::Serialize;
+use uuid::Uuid;
 
 use crate::catalog::Table;
 use crate::filter::{self, Drawn, FilterLimits};
@@ -79,8 +80,8 @@ pub struct Entry {
 pub(crate) enum Reads<'a> {
     /// A name of the entity's table, or of the one a reference leads to.
     Column { table: &'a Table, name: String },
-    /// A field the agency added: its declared type.
-    Own { ty: String },
+    /// A field the agency added: its declared type and the list its choices come from.
+    Own { ty: String, list: Option<Uuid> },
 }
 
 impl Reads<'_> {
@@ -88,7 +89,7 @@ impl Reads<'_> {
     pub(crate) fn check(&self, x: &filter::Term, lim: &FilterLimits) -> Result<(), KernelError> {
         match self {
             Reads::Column { table, name } => filter::check_values(table, name, x, lim),
-            Reads::Own { ty } => filter::check_own_values(ty, x, lim),
+            Reads::Own { ty, .. } => filter::check_own_values(ty, x, lim),
         }
     }
 }
@@ -490,7 +491,10 @@ impl Kernel {
             });
         }
         for d in self.tenant_defs_offered(s, ctx, t).await? {
-            let reads = Reads::Own { ty: d.ty.clone() };
+            let reads = Reads::Own {
+                ty: d.ty.clone(),
+                list: d.list,
+            };
             out.push(Offer {
                 entry: agency(d, locale),
                 reads,

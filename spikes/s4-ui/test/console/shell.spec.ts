@@ -66,9 +66,11 @@ test("product build: a token that is no operator's is refused, and no agency is 
 });
 
 test('French strings', async ({ page }) => {
-  // an agency's look page still waits for its endpoint, so it shows the not connected state
   await open(page, LIVE, '#/agency/00000000-0000-4000-8000-00000000a001/theme', 1280, '?locale=fr');
   await expect(page.getByRole('heading', { name: 'Thème et marque', level: 1 })).toBeVisible();
+  // the people of an agency still wait for their endpoint: that part shows the not connected state
+  await page.evaluate(() => (location.hash = '#/agency/00000000-0000-4000-8000-00000000a001/access'));
+  await page.getByRole('button', { name: 'Personnes' }).click();
   await expect(page.locator('[data-state="not-connected"] h2')).toHaveText('Non connecté');
   expect(await page.evaluate(() => document.documentElement.lang)).toBe('fr');
 });

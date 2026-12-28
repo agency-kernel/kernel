@@ -89,6 +89,8 @@ validation, masking, filtering and export that forgets a wall the first one has.
   matches nothing, `not_in` and `is_empty` included: an answer would tell a hidden value from none.
 - `/v1/meta` depends on the tenant and the caller for such entities: it is already served per caller.
 - Exports get the caller's readable fields, after the pack's columns, under their label.
+- A page asks for them with `own_fields`: a form in a group after its own, a record page in a section, a list as its
+  last columns, the first six unless it says. Which they are is the server's answer; a page names none of them.
 - Not yet: a tenant field that references a record, computed fields, promotion of a tenant field to a pack field.
 
 ## How it is enforced or revisited

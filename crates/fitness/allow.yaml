@@ -37,6 +37,7 @@ production_rust: &production_rust
     - { path: crates/kernel/src/testkit.rs, reason: "test kit, compiled only with the testkit feature (architecture test)" }
     - { path: crates/server/src/testapi.rs, reason: "test API, compiled only with the testkit feature (architecture test)" }
     - { path: crates/manifest/src/tests.rs, reason: "test code" }
+    - { path: crates/manifest/src/tests, reason: "test code" }
     - { path: crates/mod-occurrences/src/tests.rs, reason: "test code" }
     - { path: crates/mod-reports/src/tests.rs, reason: "test code" }
     - { path: crates/mod-onboarding/src/tests.rs, reason: "test code" }

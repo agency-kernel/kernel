@@ -36,9 +36,10 @@ registry's English texts. Labels and help follow `?locale=`. A `secret` key carr
 value at any level. `version` is the tenant's config version. The groups, orders and risks here are the registry's.
 | `config-theme.json` | `GET /v1/config/theme` | bo-config-drafts (theme in the tenant config) |
 
-`config-theme.json`: `pack` (the pack theme as `packs/<pack>/ui/theme.yaml` holds it: `set`, `schemes`, with its id
-and version) and `overlay` (the tenant's values, same shape). The page resolves both with the core token set through
-the compiler (`compileTheme`), so this file holds no compiled value.
+`config-theme.json`: the seeded server's answer (crates/server/src/config_theme.rs): `pack` (the pack's theme as
+`packs/<pack>/ui/theme.yaml` holds it: `set`, `schemes`, `sizes`), `colours` (the tokens an agency may set) and
+`overlay` (the setting `brand.palette`: the shades the page mixes from the main colour #9c3a1a). The page resolves
+them with the core token set through the compiler, so this file holds no compiled value.
 | `config-modules.json` | `GET /v1/config/modules` | bo-config-drafts |
 
 `config-modules.json`: the pack's modules (label, `needs`, what each provides; no description yet) and automations (the

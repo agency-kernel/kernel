@@ -18,6 +18,7 @@ pub mod expr;
 pub mod fanout;
 pub mod follows;
 pub mod form_rules;
+pub mod form_rules_agency;
 pub mod form_rules_inputs;
 pub mod i18n;
 pub mod matching;

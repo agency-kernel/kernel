@@ -1,0 +1,43 @@
+# Mutation checks of a phone's list (ds-paging-phone; spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kds-paging-phone.md.
+format: mutations/1
+mutations:
+  # The total no longer says that the list changed.
+  - id: kds-pp-total
+    rule: kds-pp-1
+    file: spikes/s4-ui/native/src/scroll/long-list.ts
+    search: " || res.total !== now.total);"
+    replace: ");"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/long-list.test.ts'
+    fails_with: "THE TOTAL SAYS THE LIST CHANGED"
+
+  # A new start that fails drops the rows held.
+  - id: kds-pp-held
+    rule: kds-pp-6
+    file: spikes/s4-ui/native/src/scroll/long-list.ts
+    search: "now.rows.length < held.rows.length ? held : now"
+    replace: "now"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/long-list.test.ts'
+    fails_with: "THE ROWS HELD STAY WHEN THE NEW START FAILS"
+
+  # A refused list keeps its rows.
+  - id: kds-pp-refused
+    rule: kds-pp-6
+    file: spikes/s4-ui/native/src/scroll/long-list.ts
+    search: "if (!passing(res.error)) return { ...NONE,"
+    replace: "if (!passing(res.error)) return { ...held,"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/long-list.test.ts'
+    fails_with: "A REFUSED LIST KEEPS NO ROW"
+
+  # A list another filter replaced goes on asking for its pages.
+  - id: kds-pp-left
+    rule: kds-pp-7
+    file: spikes/s4-ui/native/src/scroll/long-list.ts
+    search: "now.rows.length < want && !now.end && wanted()"
+    replace: "now.rows.length < want && !now.end"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/long-list.test.ts'
+    fails_with: "A LIST LEFT BEHIND IS NOT READ ON"
