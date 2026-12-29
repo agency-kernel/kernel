@@ -1258,3 +1258,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-29 07:13 | `approved/kmob/diagnostics-native-start/07d673697d7c` | 1 | landed | in a batch of 4; main is now 3fee423dc65c; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52463732258 |
 | 2026-12-29 07:13 | `approved/kgap/language-switch-warn/b919e1c98411` | 1 | landed | in a batch of 4; main is now 3fee423dc65c; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52463732258 |
 | 2026-12-29 07:13 | `approved/ksrc/repeat-values/19fbcfc8cad1` | 1 | landed | in a batch of 4; main is now 3fee423dc65c; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52463732258 |
+| 2026-12-29 07:14 | `approved/kform/follows-ui/1651edc30362` | 1 | conflict | kform/follows-ui does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52463732258 |
