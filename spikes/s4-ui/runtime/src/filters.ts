@@ -93,16 +93,15 @@ export function viewSort(param: string): ViewSort | null {
 /** Page state keys a control block shares with its target table. */
 export const stateKey = { filter: (t: string) => `filter:${t}`, columns: (t: string) => `columns:${t}`, sort: (t: string) => `sort:${t}`, preset: (t: string) => `preset:${t}`, timeframe: (t: string) => `timeframe:${t}` };
 
-/** Two wire filters (JSON text) that must both hold: a block's fixed `filter` arg and the one its controls add (filter
- * bar, saved view, calendar window). Neither replaces the other: `{"and":[fixed, added]}`, top-level ANDs flattened.
- * One empty: the other unchanged. Text that is not JSON is wrapped as is, so the server refuses it rather than the
- * page silently widening to the added filter alone. */
 /**
  * A wire filter with each term's `field` renamed by `fields` (G-PCL-33: a chart series of another entity than its
  * control's receives the control's filter under its own field names). Every term at any depth is renamed, values
- * never; a field the map does not name, a filter that is not JSON and an empty one are kept as they are.
+ * never; a field the map does not name, a filter that is not JSON and an empty one are kept as they are. A field
+ * mapped to null is left out (G-PCL-34: the series is not narrowed by it): its terms are dropped, an `and` keeps the
+ * others (one left: that one), and an `or` holding one is dropped whole, as it no longer narrows; nothing left: no
+ * filter (''). An `exists`' `where` names another entity's fields and is kept as it is.
  */
-export function renameFilterFields(filter: string, fields: Record<string, string> | undefined): string {
+export function renameFilterFields(filter: string, fields: Record<string, string | null> | undefined): string {
   if (!filter || !fields || !Object.keys(fields).length) return filter;
   let f: unknown;
   try {
@@ -110,14 +109,35 @@ export function renameFilterFields(filter: string, fields: Record<string, string
   } catch {
     return filter;
   }
+  const OUT = Symbol('left out');
   const walk = (n: unknown): unknown => {
     if (Array.isArray(n)) return n.map(walk);
     if (!n || typeof n !== 'object') return n;
-    return Object.fromEntries(Object.entries(n).map(([k, v]) => [k, k === 'field' && typeof v === 'string' && Object.hasOwn(fields, v) ? fields[v] : k === 'field' ? v : walk(v)]));
+    const o = n as Record<string, unknown>;
+    if (typeof o.field === 'string' && Object.hasOwn(fields, o.field) && fields[o.field] === null) return OUT;
+    if (Array.isArray(o.and)) {
+      const kept = o.and.map(walk).filter((x) => x !== OUT);
+      return kept.length === 0 ? OUT : kept.length === 1 ? kept[0] : { ...o, and: kept };
+    }
+    if (Array.isArray(o.or)) {
+      const each = o.or.map(walk);
+      return each.includes(OUT) ? OUT : { ...o, or: each };
+    }
+    if (o.not !== undefined) {
+      const inner = walk(o.not);
+      return inner === OUT ? OUT : { ...o, not: inner };
+    }
+    // an `exists`' `where` names the related entity's fields, not the chart's: kept as it is
+    return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, k === 'field' && typeof v === 'string' && Object.hasOwn(fields, v) ? fields[v] : k === 'field' || k === 'where' ? v : walk(v)]));
   };
-  return JSON.stringify(walk(f));
+  const out = walk(f);
+  return out === OUT ? '' : JSON.stringify(out);
 }
 
+/** Two wire filters (JSON text) that must both hold: a block's fixed `filter` arg and the one its controls add (filter
+ * bar, saved view, calendar window). Neither replaces the other: `{"and":[fixed, added]}`, top-level ANDs flattened.
+ * One empty: the other unchanged. Text that is not JSON is wrapped as is, so the server refuses it rather than the
+ * page silently widening to the added filter alone. */
 export function andFilters(fixed: string | undefined, added: string | undefined): string {
   if (!fixed) return added ?? '';
   if (!added) return fixed;

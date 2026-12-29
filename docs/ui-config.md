@@ -535,6 +535,12 @@ mapped field holds the same kind of value: the same type, the same reference tar
 (`ui.filter.series_field_mismatch`, `why`: type, ref or options). It refuses a control field a mapping series
 leaves out (`ui.filter.series_field_unmapped`) and a key no control of the chart sends (`ui.filter.series_field_unknown`).
 A series of another entity that maps nothing is still refused (`ui.filter.target_entity_mismatch`).
+A series may leave a control's field out by mapping it to null (G-PCL-34): `fields: { created_at: ~ }` for a series
+whose entity has no such date (memberships store no start), so the period does not narrow it. It is a choice the
+page writes, never a default: a field the series does not name is still refused. Publish checks nothing on the
+series' entity for that field, the series is sent the controls' filter without its terms (an `or` holding one is left
+out whole), and its legend says "(not narrowed by every filter)", to a screen reader too, under the legend of a
+one-series donut (ADR 051).
 
 ```yaml
 - { type: block, id: by_site, block: chart@1, props: { query: q.learners.kpis, by: site_id, counts: [

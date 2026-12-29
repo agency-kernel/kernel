@@ -443,6 +443,7 @@ calendar.show_day: Afficher {day}
 chart.empty: Rien à afficher pour l'instant.
 chart.error: Ce graphique n'a pas pu être chargé.
 chart.legend: Légende
+chart.series.unnarrowed: (pas restreint par tous les filtres)
 chart.title: Graphique
 chart.total: Total
 chooser.title: Créer

@@ -22,12 +22,13 @@ mutations:
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off chart.spec -g "web 1440: G-PCL-33"'
     fails_with: "G-PCL-33: SESSIONS FILTERED ON THEIR DELIVERY MODE"
-  # Only top-level terms are renamed: a term inside an `or` or a `not` keeps the control's field.
+  # Only top-level terms are renamed: a term inside an `or` keeps the control's field (since G-PCL-34 an `or` is walked
+  # in its own branch).
   - id: kresp-cps-nested
     rule: kresp-cps-1
     file: spikes/s4-ui/runtime/src/filters.ts
-    search: "k === 'field' ? v : walk(v)]));"
-    replace: "k === 'field' ? v : v]));"
+    search: "      const each = o.or.map(walk);"
+    replace: "      const each = o.or;"
     dir: spikes/s4-ui
     run: 'npx tsx --test test/unit/chart-control-series.test.ts'
     fails_with: "G-PCL-33: NESTED TERMS RENAMED, VALUES NOT"
@@ -89,8 +90,8 @@ mutations:
   - id: kresp-cps-period-map
     rule: kresp-cps-3
     file: spikes/s4-ui/compiler/src/validate.ts
-    search: "field: String(s?.fields?.[field] ?? field) }))\n"
-    replace: "field: String(field) }))\n"
+    search: "field: String(s?.fields?.[field] ?? field), out: s?.fields?.[field] === null }))\n"
+    replace: "field: String(field), out: s?.fields?.[field] === null }))\n"
     dir: spikes/s4-ui
     run: 'npx tsx --test test/unit/chart-control-series.test.ts'
     fails_with: "G-PCL-33: A PERIOD OVER LEARNERS AND SESSIONS VALIDATES"
@@ -143,8 +144,8 @@ mutations:
   - id: kresp-cps-period-own-query
     rule: kresp-cps-3
     file: spikes/s4-ui/compiler/src/validate.ts
-    search: "            ? ((tn.props.counts ?? []) as any[]).map((s) => ({ q: s?.query ?? tn.props.query, field: String(s?.fields?.[field] ?? field) }))"
-    replace: "            ? [{ q: tn.props.query, field }, ...((tn.props.counts ?? []) as any[]).map((s) => ({ q: s?.query ?? tn.props.query, field: String(s?.fields?.[field] ?? field) }))]"
+    search: "            ? ((tn.props.counts ?? []) as any[]).map((s) => ({ q: s?.query ?? tn.props.query, field: String(s?.fields?.[field] ?? field), out: s?.fields?.[field] === null }))"
+    replace: "            ? [{ q: tn.props.query, field }, ...((tn.props.counts ?? []) as any[]).map((s) => ({ q: s?.query ?? tn.props.query, field: String(s?.fields?.[field] ?? field), out: s?.fields?.[field] === null }))]"
     dir: spikes/s4-ui
     run: 'npx tsx --test test/unit/chart-control-series.test.ts'
     fails_with: "G-PCL-33: A PERIOD MAPPED ON EVERY SERIES NEEDS NOTHING MORE"

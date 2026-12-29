@@ -425,6 +425,7 @@ calendar.show_day: Show {day}
 chart.empty: Nothing to show yet.
 chart.error: This chart could not be loaded.
 chart.legend: Legend
+chart.series.unnarrowed: (not narrowed by every filter)
 chart.title: Chart
 chart.total: Total
 chooser.title: Create

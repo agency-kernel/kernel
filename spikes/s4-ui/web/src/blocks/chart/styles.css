@@ -12,6 +12,8 @@
 .chart-legend li { display: inline-flex; align-items: center; gap: var(--space-1); }
 /* phones: the legend under the plot, centred */
 .chart[data-compact] .chart-legend { order: 2; justify-content: center; }
+.chart-unnarrowed { color: var(--color-text-muted); }
+p.chart-unnarrowed { margin: 0; font-size: var(--font-size-small); }
 .chart-swatch { display: inline-block; width: 12px; height: 12px; border-radius: var(--radius-sm); flex: none; }
 
 .chart-bars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }

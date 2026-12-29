@@ -29,8 +29,10 @@ const ChartSeries = z
     by: Field.optional(),
     /** G-PCL-33: the field of this series' entity that each field a control sends filters (the control's field, named on
      *  the chart's entity, to this series' own). A series counting another entity than its controls' maps every
-     *  field they send; renamed in the filter this series is sent, values unchanged. */
-    fields: z.record(Field, Field).optional(),
+     *  field they send; renamed in the filter this series is sent, values unchanged. G-PCL-34: a field mapped to null
+     *  is left out, a decided choice: the series is not narrowed by it (its entity has no such field), and its legend
+     *  says so. */
+    fields: z.record(Field, Field.nullable()).optional(),
     /** A tone registry name; `category.<n>` by position when absent. */
     tone: ToneName.optional(),
     /** The series' colour at this opacity (0.1–1; G-PCA2-4): a lighter shade of a status tone, never a colour value. */

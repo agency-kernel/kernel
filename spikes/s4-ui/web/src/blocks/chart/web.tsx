@@ -54,7 +54,18 @@ function Tip({ ctx, c, chart }: { ctx: RenderCtx; c: Category; chart: Chart }) {
   );
 }
 
-function Legend({ ctx, items, on, toggle }: { ctx: RenderCtx; items: { label: string; color: string; value?: number }[]; on?: boolean[]; toggle?: (i: number) => void }) {
+/** G-PCL-34: beside a series that leaves a control's field out, what it is not narrowed by. */
+function Unnarrowed({ ctx, on }: { ctx: RenderCtx; on?: true }) {
+  // a space before it, so a screen reader says the series' name and this apart
+  return on ? (
+    <>
+      {' '}
+      <span className="chart-unnarrowed">{ctx.s('chart.series.unnarrowed', '(not narrowed by every filter)')}</span>
+    </>
+  ) : null;
+}
+
+function Legend({ ctx, items, on, toggle }: { ctx: RenderCtx; items: { label: string; color: string; value?: number; unnarrowed?: true }[]; on?: boolean[]; toggle?: (i: number) => void }) {
   // toggles (G-PCA2-4): each series a pressed button; a series off keeps its place, greyed, and can come back
   if (toggle)
     return (
@@ -64,6 +75,7 @@ function Legend({ ctx, items, on, toggle }: { ctx: RenderCtx; items: { label: st
             <button type="button" className="chart-toggle" aria-pressed={on?.[i] !== false} onClick={() => toggle(i)}>
               <i className="chart-swatch" style={{ background: x.color, opacity: on?.[i] === false ? 0.3 : undefined }} aria-hidden="true" />
               {x.label}
+              <Unnarrowed ctx={ctx} on={x.unnarrowed} />
             </button>
           </li>
         ))}
@@ -76,6 +88,7 @@ function Legend({ ctx, items, on, toggle }: { ctx: RenderCtx; items: { label: st
           <i className="chart-swatch" style={{ background: x.color }} aria-hidden="true" />
           {x.label}
           {x.value !== undefined ? ` ${num(ctx, x.value)}` : ''}
+          <Unnarrowed ctx={ctx} on={x.unnarrowed} />
         </li>
       ))}
     </ul>
@@ -200,6 +213,14 @@ export function ChartBlock({ node, ctx }: NodeProps) {
     if (chart.categories.length) subtitle = subtitleText(p.subtitle, chart.categories.length, ctx.locale);
     if (kind === 'donut' && !toggles) legend = chart.categories.length ? <Legend ctx={ctx} items={slicesOf(chart)} /> : null;
     else legend = <Legend ctx={ctx} items={data.chart.counts} on={on} toggle={toggles ? (i) => setOn((o) => data.chart.counts.map((_, j) => (j === i ? o[j] === false : o[j] !== false))) : undefined} />;
+    // a one-series donut's legend names its categories: the series' note goes under it (G-PCL-34)
+    if (kind === 'donut' && chart.counts.length === 1 && chart.counts[0].unnarrowed && legend)
+      legend = (
+        <>
+          {legend}
+          <p className="chart-unnarrowed">{ctx.s('chart.series.unnarrowed', '(not narrowed by every filter)')}</p>
+        </>
+      );
   }
   return (
     <section className="block chart" data-node={node.id} data-kind={p.kind ?? 'bar'} data-compact={ctx.sizeClass === 'compact' || undefined} aria-label={title ?? ctx.s('chart.title', 'Chart')} aria-busy={data.status === 'loading' || undefined}>
