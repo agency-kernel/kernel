@@ -303,8 +303,8 @@ mutations:
   - id: mq-select-singles
     rule: proc2-ff-1
     file: tools/merge-queue/queue.py
-    search: "    if len(valid) >= 2 and not a.singles and not red:\n"
-    replace: "    if len(valid) >= 2 and not red:\n"
+    search: "    if not a.singles:\n"
+    replace: "    if True:\n"
     run: python3 tools/merge-queue/selftest.py
     fails_with: "FAIL  select --singles makes no batch"
 
@@ -327,18 +327,50 @@ mutations:
   - id: mq-select-heals
     rule: proc2-ff-2
     file: tools/merge-queue/queue.py
-    search: "    if len(valid) >= 2 and not a.singles and not red:\n"
-    replace: "    if len(valid) >= 2 and not a.singles:\n"
+    search: "    red = [] if a.singles else last_red_batch(log_text(), valid)\n"
+    replace: "    red = []\n"
     run: python3 tools/merge-queue/selftest.py
-    fails_with: "FAIL  after a red batch, the next plain run is singles only"
+    fails_with: "FAIL  after a red batch: its first half lands"
 
   - id: mq-select-heal-after-triage
     rule: proc2-ff-2
     file: tools/merge-queue/queue.py
-    search: "    red = set() if drop else last_red_batch(log_text()) & set(valid)\n"
-    replace: "    red = last_red_batch(log_text()) & set(valid)\n"
+    search: "    red = [] if a.singles else last_red_batch(log_text(), valid)\n"
+    replace: "    red = [] if drop or a.singles else last_red_batch(log_text(), valid)\n"
     run: python3 tools/merge-queue/selftest.py
-    fails_with: "FAIL  select --exclude leaves the red tag out of the batch and the singles"
+    fails_with: "FAIL  select --exclude of an approval outside the red batch still halves it"
+
+  - id: mq-halves-red-one-out
+    rule: mq-halves-1
+    file: tools/merge-queue/queue.py
+    search: "    if any((t, \"red\") in since or (t not in waiting and (t, \"landed\") not in since) for t in batch):\n"
+    replace: "    if any((t, \"red\") in since for t in batch):\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  the red member sent back: the rest batch"
+
+  - id: mq-halves-red-again
+    rule: mq-halves-1
+    file: tools/merge-queue/queue.py
+    search: "    if any((t, \"red\") in since or (t not in waiting and (t, \"landed\") not in since) for t in batch):\n"
+    replace: "    if any(t not in waiting and (t, \"landed\") not in since for t in batch):\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  a red one found and approved again"
+
+  - id: mq-halves-landed-clears-none
+    rule: mq-halves-1
+    file: tools/merge-queue/queue.py
+    search: "(t not in waiting and (t, \"landed\") not in since)"
+    replace: "(t not in waiting)"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  the next run halves what is left"
+
+  - id: mq-triage-halves
+    rule: mq-halves-1
+    file: tools/merge-queue/triage.py
+    search: "            res[\"dispatch\"] = {}\n            res[\"why\"] = \"no member is red"
+    replace: "            res[\"dispatch\"] = {\"singles\": \"true\"}\n            res[\"why\"] = \"no member is red"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  no member red on its own: a plain re-dispatch"
 
   - id: mq-triage-head-sha
     rule: proc2-ff-2

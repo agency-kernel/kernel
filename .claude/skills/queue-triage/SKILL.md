@@ -5,9 +5,9 @@ description: Triage a failed merge-queue run - tell a branch fault from a CI fau
 
 # Triage a queue failure
 
-The queue (tools/merge-queue/README.md) already does the mechanical part. A batch that does not land keeps every
-tag, and the same run then tries each approval alone: green members land, a red one gets a `red` row and loses its
-tag. Triage decides what the failure means and who acts.
+The queue (tools/merge-queue/README.md) already does the mechanical part. A red batch keeps every
+tag and ends its run; the next runs take it by halves: a green half lands, a red one ends its run and is halved again,
+down to the one red branch, which gets a `red` row and loses its tag. Triage decides what the failure means and who acts.
 
 1. **Find the run and its rows.**
    - The run summary names each outcome; the log branch has one row per decision:
@@ -20,14 +20,15 @@ tag. Triage decides what the failure means and who acts.
      Post one NOTICE in `inbox/all.md` ("not your branch, change nothing"), give the fix to the lane that owns CI,
      and re-approve the affected heads once it lands.
    - Branch fault: the failure is in what the branch changes, or only appears merged with the current main.
-3. **A failed batch.** The member runs that follow it tell you which member is red; no bisecting by hand.
-   - If those runs were dropped (see "Dropped runs" in the README), dispatch `merge-queue.yml` once. Each remaining
-     tag then runs alone.
+3. **A failed batch.** The runs that follow it halve it down to the red member; no bisecting by hand.
+   - If no run follows (see "Dropped runs" in the README), dispatch `merge-queue.yml` once per step: a dispatch with no
+     input takes the first half, then the second, and stops at the red one.
    - A member that is green alone but red in the batch conflicts with another member. Send it back with the other
      member's name.
 4. **Send back** a red branch: post in the lane's inbox. Give the run URL, the failing test with its message, the
    main sha it was merged with, and "fix on a new push". Delete nothing: the queue already removed the red tag.
-5. **Land the rest.** Green members of a failed batch need nothing: their own entries land in the same run.
+5. **Land the rest.** Green members of a failed batch need nothing: they land with their half, or as one batch once the red
+   one is out.
    - `stale`: the branch moved after approval, so review the new head, then approve that head again.
    - `gave-up` and `main-moved`: the tag stays. Dispatch the queue when main is quiet.
 6. **Record** a new kind of failure as a lesson row in `docs/lessons.d/<branch-slug>.md`, with the check that would

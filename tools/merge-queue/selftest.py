@@ -1155,8 +1155,8 @@ def case_fail_fast(w: World) -> None:
     expect(done[0][1] == "landed" and not w.tag_exists(ta) and not w.tag_exists(tc),
            f"the re-dispatch lands the rest as one batch ({done})")
     p = triage.plan(log, {})
-    expect(p["red"] == [] and p["dispatch"] == {"singles": "true"} and not p["delete"],
-           f"no member red on its own: each runs alone, no tag deleted ({p})")
+    expect(p["red"] == [] and p["dispatch"] == {} and not p["delete"],
+           f"no member red on its own: a plain re-dispatch, which halves the batch, no tag deleted ({p})")
     p = triage.plan(log, {}, ci_fault=True)
     expect(p["dispatch"] is None and not p["delete"], f"a CI fault: hold, nothing dispatched or deleted ({p})")
     w.branch("feat/fd", {"fd.txt": "d\n"})
@@ -1172,24 +1172,59 @@ def case_fail_fast(w: World) -> None:
     p = triage.plan(w.log_text(), {})
     expect(p["outcome"] == "red" and p["dispatch"] == {} and not p["delete"],
            f"after a single red: re-dispatch, delete nothing (the queue did) ({p})")
-    # No triage at all: the next plain run (a tag push, the schedule) heals the queue on its own.
-    w.branch("feat/fg", {"fg.txt": "g\n"})
-    w.branch("feat/fh", {"fh.txt": "RED\n"})
-    w.branch("feat/fi", {"fi.txt": "i\n"})
-    tg, th, ti = w.approve("feat/fg"), w.approve("feat/fh"), w.approve("feat/fi")
+    # No triage at all: the next plain runs (a tag push, the schedule) heal the queue on their own, by halves.
+    names = [f"feat/h{k}" for k in "abcdefgh"]
+    for b in names:
+        w.branch(b, {b.replace("/", "-") + ".txt": "RED\n" if b == "feat/hf" else "ok\n"})
+    t = [w.approve(b) for b in names]
+    bad = t[5]
     done = fail_fast_run(w)
-    expect(len(done) == 1 and done[0][1] == "red", f"a second red batch ends its run ({done})")
+    expect(done == [(" ".join(t), "red")], f"eight approvals with one red branch: one red batch ends its run ({done})")
+    w.branch("feat/hi", {"hi.txt": "i\n"})
+    ti = w.approve("feat/hi")
     done = fail_fast_run(w)
-    expect([o for _, o in done] == ["landed", "red"] and not w.tag_exists(tg) and not w.tag_exists(th),
-           f"after a red batch, the next plain run is singles only: the green one lands, the red one loses its tag "
-           f"and ends the run ({done})")
+    expect(done == [(" ".join(t[:4]), "landed"), (" ".join(t[4:]), "red")],
+           f"after a red batch: its first half lands, then its second half is red and ends the run ({done})")
+    expect(all(w.tag_exists(x) for x in t[4:]), "a red half keeps every tag")
+    out, _ = w.queue(w.runner(), "select", "--exclude", ti)
+    expect(json.loads(out["tags"])[:2] == [" ".join(t[4:6]), " ".join(t[6:])],
+           f"select --exclude of an approval outside the red batch still halves it ({out['tags']})")
     done = fail_fast_run(w)
-    expect(done == [(ti, "landed")], f"the member still waiting from the red batch runs alone next ({done})")
-    w.branch("feat/fj", {"fj.txt": "j\n"})
-    w.branch("feat/fk", {"fk.txt": "k\n"})
-    tj, tk = w.approve("feat/fj"), w.approve("feat/fk")
+    expect(done == [(" ".join(t[4:6]), "red")], f"the red half is halved again ({done})")
+    done = fail_fast_run(w)
+    expect(done == [(t[4], "landed"), (bad, "red")], f"down to the one red branch, alone ({done})")
+    left = [x for x in t if w.tag_exists(x)]
+    expect(left == t[6:] and not w.tag_exists(bad), f"only the red branch loses its tag without landing ({left})")
+    done = fail_fast_run(w)
+    expect(done[0] == (" ".join([*t[6:], ti]), "landed"),
+           f"its red member out, the others and a newer approval batch again ({done})")
+    files = sh("git", "ls-tree", "--name-only", CFG["target"], cwd=w.origin).stdout.split()
+    expect([b for b in names if b.replace("/", "-") + ".txt" not in files] == ["feat/hf"],
+           "one red branch of eight: the seven others landed")
+    # A run stopped between the halves: what landed is not the red one, so the other half is still under suspicion.
+    for b, text in (("feat/ja", "ok"), ("feat/jb", "ok"), ("feat/jc", "RED"), ("feat/jd", "ok")):
+        w.branch(b, {b.replace("/", "-") + ".txt": text + "\n"})
+    t = [w.approve(b) for b in ("feat/ja", "feat/jb", "feat/jc", "feat/jd")]
+    fail_fast_run(w)
+    expect(w.run(" ".join(t[:2])) == ["landed"], "the first half lands and the run is stopped there")
+    w.branch("feat/je", {"je.txt": "e\n"})
+    te = w.approve("feat/je")
     out, _ = w.queue(w.runner(), "select")
-    expect(json.loads(out["tags"])[0] == f"{tj} {tk}", f"no tag of the red batch left: batches again ({out['tags']})")
+    expect(json.loads(out["tags"]) == [t[2], t[3], te],
+           f"the next run halves what is left of the red batch and mixes nothing into it ({out['tags']})")
+    # Its red member sent back by triage (no row in the log), or approved again after a fix: nothing left to look for.
+    drop_tags(w, t[2])
+    out, _ = w.queue(w.runner(), "select")
+    expect(json.loads(out["tags"])[0] == f"{t[3]} {te}", f"the red member sent back: the rest batch ({out['tags']})")
+    drop_tags(w, t[3], te)
+    w.branch("feat/ka", {"ka.txt": "RED\n"})
+    w.branch("feat/kb", {"kb.txt": "b\n"})
+    ta, tb = w.approve("feat/ka"), w.approve("feat/kb")
+    fail_fast_run(w)
+    expect(fail_fast_run(w) == [(ta, "red")] and w.approve("feat/ka") == ta, "a red pair: the red one is found alone")
+    out, _ = w.queue(w.runner(), "select")
+    expect(" " in json.loads(out["tags"])[0], f"a red one found and approved again: batches again ({out['tags']})")
+    drop_tags(w, ta, tb)
     import yaml
     doc = yaml.safe_load((ROOT / ".github/workflows/merge-queue.yml").read_text())
     on = doc.get("on", doc.get(True))
