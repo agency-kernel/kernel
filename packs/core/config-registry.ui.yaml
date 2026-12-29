@@ -445,3 +445,6 @@ keys:
   brand.palette: { group: brand, order: 10, risk: medium, help: registry.help.brand.palette, level: advanced }
   ui.look_cache_seconds: { group: brand, order: 20, risk: low, help: registry.help.ui.look_cache_seconds, level: platform }
   ui.look_wait_ms: { group: brand, order: 30, risk: low, help: registry.help.ui.look_wait_ms, level: platform }
+  brand.pictures: { group: brand, order: 5, risk: medium, help: registry.help.brand.pictures, level: advanced }
+  brand.picture_max_bytes: { group: brand, order: 40, risk: low, help: registry.help.brand.picture_max_bytes, level: platform }
+  brand.unused_picture_days: { group: brand, order: 50, risk: low, help: registry.help.brand.unused_picture_days, level: platform }

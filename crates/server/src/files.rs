@@ -67,32 +67,37 @@ async fn download(
     let file = s.kernel.get_file(&c, &at).await?;
     // The kernel's type name, read back as the declared kind (an unknown one is served as plain bytes).
     let kind = serde_json::from_value(serde_json::Value::String(file.meta.kind.clone()));
-    let mime = match kind {
-        Ok(FileKind::Pdf) => "application/pdf",
-        Ok(FileKind::Png) => "image/png",
-        Ok(FileKind::Jpeg) => "image/jpeg",
-        Ok(FileKind::Webp) => "image/webp",
-        Ok(FileKind::Csv) => "text/csv; charset=utf-8",
-        Ok(FileKind::Txt) => "text/plain; charset=utf-8",
-        Err(_) => "application/octet-stream",
-    };
-    let mut r = file.bytes.into_response();
-    let hs = r.headers_mut();
-    hs.insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
-    hs.insert(header::CONTENT_DISPOSITION, disposition(&file.meta.name));
-    hs.insert(
-        header::X_CONTENT_TYPE_OPTIONS,
-        HeaderValue::from_static("nosniff"),
-    );
-    hs.insert(
-        header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static(CSP),
-    );
-    hs.insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static("private, no-store"),
-    );
+    let mut r = shown(file.bytes, kind.map_or("application/octet-stream", mime));
+    r.headers_mut()
+        .insert(header::CONTENT_DISPOSITION, disposition(&file.meta.name));
     Ok(r)
+}
+
+pub(crate) fn mime(kind: FileKind) -> &'static str {
+    match kind {
+        FileKind::Pdf => "application/pdf",
+        FileKind::Png => "image/png",
+        FileKind::Jpeg => "image/jpeg",
+        FileKind::Webp => "image/webp",
+        FileKind::Csv => "text/csv; charset=utf-8",
+        FileKind::Txt => "text/plain; charset=utf-8",
+    }
+}
+
+/// A stored file for its reader alone: never sniffed, kept by nobody, and running nothing.
+pub(crate) fn shown(bytes: Vec<u8>, mime: &'static str) -> Response {
+    let mut r = bytes.into_response();
+    let hs = r.headers_mut();
+    let fixed = [
+        (header::CONTENT_TYPE, mime),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (header::CONTENT_SECURITY_POLICY, CSP),
+        (header::CACHE_CONTROL, "private, no-store"),
+    ];
+    for (name, value) in fixed {
+        hs.insert(name, HeaderValue::from_static(value));
+    }
+    r
 }
 
 async fn remove(

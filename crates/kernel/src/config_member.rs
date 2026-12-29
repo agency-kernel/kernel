@@ -13,7 +13,8 @@ use crate::{Kernel, KernelError};
 
 impl Kernel {
     /// Refuses a set of tenant changes (key → value, `None` to remove the tenant value) that leaves a `member_of`
-    /// key outside its list: `config.not_member` with the key, the list key and the value, all at once.
+    /// key outside its list: `config.not_member` with the key, the list key and the value, all at once. And one that
+    /// names a picture the tenant has not (`brand`): every writer of tenant values asks here.
     pub(crate) async fn member_check(
         &self,
         tx: &TenantTx,
@@ -23,6 +24,7 @@ impl Kernel {
         let Some(cfg) = self.config.as_ref() else {
             return Ok(());
         };
+        self.check_pictures(tx, tenant, changes).await?;
         let mut refusals = vec![];
         for d in &cfg.registry {
             let Some(list) = d.member_of.as_deref() else {

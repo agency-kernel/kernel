@@ -13,6 +13,7 @@ mod ai;
 mod app_role;
 pub mod assisted;
 pub mod automations;
+mod brand;
 mod browse;
 mod bulk;
 mod cascade;
@@ -104,6 +105,7 @@ use kernel_api::TenantId;
 
 pub use access::{AccessEngine, PrincipalInfo, Residual};
 pub use automations::{Automations, JobOutcome, JobUnit, RunReport};
+pub use brand::Picture;
 pub use browse::{Browse, Page, record_json};
 pub use bulk::CREATE as BULK_CREATE;
 pub use bulk::UPDATE as BULK_UPDATE;

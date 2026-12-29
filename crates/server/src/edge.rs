@@ -44,6 +44,8 @@ const TENANT_GUEST_PER_MINUTE: ConfigKey = ConfigKey("edge.tenant_guest_per_minu
 const BODY_MAX_BYTES: ConfigKey = ConfigKey("edge.body_max_bytes");
 /// The largest file one upload may hold (ADR 031): the body limit of the upload route.
 const FILES_MAX_BYTES: ConfigKey = ConfigKey("files.max_bytes");
+/// The largest logo or tab icon of an agency: the body limit of its upload route.
+const PICTURE_MAX_BYTES: ConfigKey = ConfigKey("brand.picture_max_bytes");
 const REFRESH_SECONDS: ConfigKey = ConfigKey("edge.limits_refresh_seconds");
 
 const SECONDS_PER_MINUTE: f64 = 60.0;
@@ -554,9 +556,15 @@ async fn admit(s: &Shared, req: Request) -> Result<Request, Refusal> {
     };
     // An upload takes the files limit instead (ADR 031 decision 3): the edge's stays for JSON bodies. A field's own
     // `max_mb` only lowers it, checked by the kernel.
-    let body_max = match &caller {
-        Some(c) if route == Some(crate::files::ROUTE) && req.method() == Method::PUT => {
-            let v = settings::int(&s.kernel, c, FILES_MAX_BYTES)
+    let own_limit = match route {
+        _ if req.method() != Method::PUT => None,
+        Some(crate::files::ROUTE) => Some(FILES_MAX_BYTES),
+        Some(crate::config_theme::PICTURES) => Some(PICTURE_MAX_BYTES),
+        _ => None,
+    };
+    let body_max = match (&caller, own_limit) {
+        (Some(c), Some(key)) => {
+            let v = settings::int(&s.kernel, c, key)
                 .await
                 .map_err(|e| Box::new(problem(e)))?;
             usize::try_from(v).unwrap_or(usize::MAX)

@@ -179,7 +179,7 @@ impl Builds {
 
 /// The web app's routes, with the browser sign-in settings (`crate::web_signin`), and the usager app's, with its own
 /// (`crate::web_signin::for_native`: through the web app when it is served); their theme files in each agency's own
-/// colours (`crate::look`).
+/// look (`crate::look`).
 pub fn routes(builds: &Builds, state: &crate::Shared) -> Router<crate::Shared> {
     let web = Some(crate::web_signin::WEB.clone());
     let native = crate::web_signin::for_native(
@@ -336,7 +336,7 @@ fn app_route(path: &str) -> bool {
         && !matches!(path.split('/').next(), Some("_expo" | "assets"))
 }
 
-fn not_found() -> Response {
+pub(crate) fn not_found() -> Response {
     Problem(PortError::Refused(Reason::new("route.not_found"))).into_response()
 }
 
@@ -396,7 +396,7 @@ fn content_type(name: &str) -> &'static str {
     }
 }
 
-fn file_response(bytes: Bytes, name: &str) -> Response {
+pub(crate) fn file_response(bytes: Bytes, name: &str) -> Response {
     let mut r = (StatusCode::OK, bytes).into_response();
     let h = r.headers_mut();
     let html = name.ends_with(".html");

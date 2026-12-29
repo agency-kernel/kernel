@@ -492,3 +492,6 @@ registry.help.filters.values_ms: "Au-delà de cette durée, la lecture des valeu
 registry.help.brand.palette: "Vos propres couleurs à la place des couleurs standard, pour tous les modes d'affichage ou pour un seul. Les couleurs qui rendraient un texte trop pâle sont refusées. Retirez une couleur pour reprendre la couleur standard."
 registry.help.ui.look_cache_seconds: "Combien de temps l'application garde les couleurs d'une agence avant de les relire. Un changement publié se voit au chargement de page suivant ce délai."
 registry.help.ui.look_wait_ms: "Combien de temps l'application attend les couleurs d'une agence à l'ouverture. Ensuite elle s'ouvre avec les dernières connues, ou l'apparence standard."
+registry.help.brand.pictures: "Votre logo pour chaque mode d'affichage, et la petite icône de l'onglet du navigateur. Importez d'abord une image (PNG, JPEG ou WebP). Retirez-en une pour reprendre l'image standard."
+registry.help.brand.picture_max_bytes: "La plus grande image qu'une agence peut importer comme logo ou icône."
+registry.help.brand.unused_picture_days: "Combien de temps une image importée que rien n'utilise est gardée. Une image qu'une version précédente utilise est toujours gardée."

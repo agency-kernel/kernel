@@ -207,7 +207,15 @@ and the `brand` it gives a look), so what is shown is what was checked. An agenc
 pack's look made unreadable, gets the files as built, and so does a build whose look comes from another pack than the
 server's (`theme/<name>/pack.json`), or is another look than its pack's (an agency's own `look`): the palette is checked
 over the server's pack only. When the database does not answer, the app opens after `ui.look_wait_ms` with the last
-colours known, or as built. The web app manifest and the brand's pictures stay the build's.
+colours known, or as built.
+
+**An agency's own logos and tab icon at run time** (setting `brand.pictures`, type `pictures`): `{ "logo": { "full": {
+"light": "<sha-256>", "dark": ... }, "mark": { ... }, "icon": { ... } }, "favicon": "<sha-256>" }`. A picture is uploaded
+first (`PUT /v1/config/theme/pictures`, the raw bytes; the answer gives its digest) and shown to those who see the
+settings (`GET /v1/config/theme/pictures/<sha-256>`), then named in the setting. A scheme without its own logo takes the
+light one. Once published, `brand.json` names it in place of the built one, and it is served with the app
+(`theme/<name>/logo/<sha-256>.<ext>`). Rules: ADR 031, decision 7. The brand's fonts and call backgrounds, and the
+installed app's icon (the web app manifest), stay the build's.
 
 ### 2.2 Size classes and responsive rules (owned by the core, not by agencies)
 

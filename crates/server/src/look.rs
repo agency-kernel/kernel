@@ -1,13 +1,16 @@
-//! The agency's own colours (`brand.palette`) in the app it opens: the theme files of a build (`theme/<name>/*.json`,
-//! `crate::ui`) are answered with every colour drawn from the pack's look and the agency's published palette, so a
-//! change shows with no new build, on the signed-out page too. Without a palette, or with one that has become
-//! unreadable over a newer pack's look, a file is answered as built; so is every file of a build whose look comes from
-//! another pack than this server's (`theme_pack`), where the palette was never checked.
+//! The agency's own look in the app it opens, with no new build and on the signed-out page too: the files of a build
+//! under `theme/<name>/` (`crate::ui`) are answered from what the agency published.
+//! - Its colours (`brand.palette`): the theme files get every colour drawn from the pack's look and the palette. Without
+//!   a palette, or with one that has become unreadable over a newer pack's look, a file is answered as built; so is
+//!   every theme file of a build whose look comes from another pack than this server's, where the palette was never
+//!   checked.
+//! - Its logos and tab icon (`brand.pictures`): `brand.json` names them in place of the built ones, each under its own
+//!   digest (`theme/<name>/logo/<sha-256>.<ext>`), and only those published are answered.
 //!
 //! These files are asked without a sign-in, so the database is never asked by a request itself: a task of its own reads
-//! an agency's palette, one at a time and at most once per `ui.look_cache_seconds`, whoever asks, leaves or comes back.
+//! an agency's look, one at a time and at most once per `ui.look_cache_seconds`, whoever asks, leaves or comes back.
 //! A request waits for it no longer than `ui.look_wait_ms`, then takes what was last read, or the file as built. A read
-//! that fails changes nothing.
+//! that fails changes nothing; an agency suspended or gone is answered as built.
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -15,29 +18,40 @@ use std::time::{Duration, Instant};
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{Request, State};
+use axum::http::Method;
 use axum::middleware::Next;
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use chrono::{DateTime, TimeDelta, Utc};
-use kernel_api::{Cause, ConfigKey, RequestCtx, Settings, TenantId, Uuid};
-use manifest::theme::{Palette, Theme};
+use kernel_api::{Cause, ConfigKey, PortError, PortResult, RequestCtx, Settings, TenantId, Uuid};
+use manifest::FileKind;
+use manifest::theme::{LOGOS, Palette, Pictures, Theme};
 use tokio::sync::watch;
 
 use crate::Shared;
-use crate::ui::{Mount, Snapshot, decode};
+use crate::ui::{Mount, Snapshot, decode, file_response, not_found};
 
 const PALETTE: ConfigKey = ConfigKey("brand.palette");
+const PICTURES: ConfigKey = ConfigKey("brand.pictures");
+const BRAND: &str = "brand.json";
 const CACHE_SECONDS: ConfigKey = ConfigKey("ui.look_cache_seconds");
 const WAIT_MS: ConfigKey = ConfigKey("ui.look_wait_ms");
 
 /// What an agency chose, and its files drawn so far: no more than the build holds.
 struct Chosen {
     palette: Palette,
+    /// Whether the palette is drawn: it is one, over the look it was checked on, and still readable there.
+    drawable: bool,
+    pictures: Pictures,
+    /// The published pictures by their file's name, `<sha-256>.<ext>`.
+    logos: HashMap<String, Bytes>,
     files: Mutex<HashMap<String, Bytes>>,
 }
 
 /// One agency of the build.
 struct Agency {
     tenant: TenantId,
+    /// Its build's look is this server's pack's.
+    ours: bool,
     asked: Mutex<Asked>,
     /// What was last read: none before the first answer, and for an agency with nothing to draw. Every end of a read
     /// is sent, a failed one too.
@@ -75,14 +89,13 @@ pub fn drawn(
         let look: serde_json::Value = serde_json::from_slice(&look).ok()?;
         let ours = look["pack"] == state.manifest.pack.as_str()
             && look["look"] == state.manifest.theme.look_name();
-        ours.then(|| {
-            let agency = Agency {
-                tenant: TenantId(tenant),
-                asked: Mutex::default(),
-                known: watch::Sender::new(None),
-            };
-            (name.to_string(), Arc::new(agency))
-        })
+        let agency = Agency {
+            tenant: TenantId(tenant),
+            ours,
+            asked: Mutex::default(),
+            known: watch::Sender::new(None),
+        };
+        Some((name.to_string(), Arc::new(agency)))
     });
     let look = Look {
         mount,
@@ -96,21 +109,31 @@ pub fn drawn(
 async fn answer(State(look): State<Look>, req: Request, next: Next) -> Response {
     let path = req.uri().path().strip_prefix(look.mount.prefix());
     let path = path.and_then(|p| p.strip_prefix('/')).and_then(decode);
-    let res = next.run(req).await;
-    let Some(path) = path.filter(|_| res.status().is_success()) else {
-        return res;
+    let read = matches!(*req.method(), Method::GET | Method::HEAD);
+    let Some(path) = path.filter(|_| read) else {
+        return next.run(req).await;
     };
-    let Some(body) = look.file(&path).await else {
-        return res;
-    };
-    // The length is not set yet: the router counts the body it sends.
-    (res.into_parts().0, body).into_response()
+    match look.file(&path).await {
+        Some(body) => file_response(body, &path),
+        // The usager app would answer its page for a path it does not know.
+        None if look.logo(&path).is_some() => not_found(),
+        None => next.run(req).await,
+    }
 }
 
 impl Look {
-    /// The theme file at `path` in its agency's colours; none: as built.
+    /// The agency and the file's name of a path to an uploaded picture.
+    fn logo<'p>(&self, path: &'p str) -> Option<(&Arc<Agency>, &'p str)> {
+        let (name, file) = path.strip_prefix("theme/")?.split_once("/logo/")?;
+        Some((self.agencies.get(name)?, file))
+    }
+
+    /// The file at `path` in its agency's own look; none: as built.
     async fn file(&self, path: &str) -> Option<Bytes> {
-        let name = path.strip_prefix("theme/")?.split('/').next()?;
+        if let Some((agency, file)) = self.logo(path) {
+            return self.chosen(agency).await?.logos.get(file).cloned();
+        }
+        let (name, file) = path.strip_prefix("theme/")?.split_once('/')?;
         let agency = self.agencies.get(name)?;
         let built = self.app.file(path)?;
         let chosen = self.chosen(agency).await?;
@@ -118,7 +141,13 @@ impl Look {
         if let Some(done) = kept(&chosen.files) {
             return Some(done);
         }
-        let done = coloured(&built, &chosen.palette, &self.state.manifest.theme)?;
+        let done = if file == BRAND {
+            chosen.branded(&built, name)?
+        } else if chosen.drawable {
+            coloured(&built, &chosen.palette, &self.state.manifest.theme)?
+        } else {
+            return None;
+        };
         let done = Bytes::from(done);
         locked(&chosen.files).insert(path.to_string(), done.clone());
         Some(done)
@@ -159,26 +188,95 @@ fn start(agency: Arc<Agency>, read: impl Future<Output = ()> + Send + 'static) {
     });
 }
 
-/// Reads the agency's published palette and keeps it. A failure keeps what was known.
+/// Reads what the agency published and keeps it. A failure keeps what was known; an agency that is no longer served
+/// has nothing of its own.
 async fn read(state: Shared, agency: Arc<Agency>) {
-    let c = RequestCtx::system(agency.tenant, Cause::Flow);
-    let got = state.kernel.setting(&c, PALETTE).await;
-    let palette = got.map(|v| Palette::of(&v).unwrap_or_default());
+    let known = agency.known.borrow().clone();
+    let got = match published(&state, &agency, known.as_deref()).await {
+        Err(PortError::Forbidden) => Ok(Some(None)),
+        got => got,
+    };
     agency.known.send_modify(|known| {
         // With the news: whoever finds no read under way finds what it brought.
         locked(&agency.asked).reading = None;
-        let Ok(own) = palette else { return };
-        if known.as_ref().is_some_and(|k| k.palette == own) {
-            return;
+        if let Ok(Some(own)) = got {
+            *known = own.map(Arc::new);
         }
-        let drawable = own != Palette::default() && own.check(&state.manifest.theme).is_ok();
-        *known = drawable.then(|| {
-            Arc::new(Chosen {
-                palette: own,
-                files: Mutex::default(),
-            })
-        });
     });
+}
+
+/// What the agency published (none: nothing of its own); none at all when it is what is `known`. The pictures' bytes
+/// are read only when others are named.
+async fn published(
+    state: &Shared,
+    agency: &Agency,
+    known: Option<&Chosen>,
+) -> PortResult<Option<Option<Chosen>>> {
+    let c = RequestCtx::system(agency.tenant, Cause::Flow);
+    let palette = Palette::of(&state.kernel.setting(&c, PALETTE).await?).unwrap_or_default();
+    let named = Pictures::of(&state.kernel.setting(&c, PICTURES).await?).unwrap_or_default();
+    if known.is_some_and(|k| k.palette == palette && k.pictures == named) {
+        return Ok(None);
+    }
+    let (pictures, logos) = match known {
+        Some(k) if k.pictures == named => (named, k.logos.clone()),
+        _ if named == Pictures::default() => (named, HashMap::new()),
+        _ => {
+            let (named, all) = state.kernel.published_pictures(agency.tenant).await?;
+            let logo = |p: kernel::Picture| Some((file_name(&p)?, Bytes::from(p.bytes)));
+            (named, all.into_iter().filter_map(logo).collect())
+        }
+    };
+    let own = palette != Palette::default() || pictures != Pictures::default();
+    Ok(Some(own.then(|| Chosen {
+        drawable: agency.ours
+            && palette != Palette::default()
+            && palette.check(&state.manifest.theme).is_ok(),
+        palette,
+        pictures,
+        logos,
+        files: Mutex::default(),
+    })))
+}
+
+/// The name a picture is served under.
+fn file_name(p: &kernel::Picture) -> Option<String> {
+    let ext = match p.kind {
+        FileKind::Png => "png",
+        FileKind::Jpeg => "jpg",
+        FileKind::Webp => "webp",
+        _ => return None,
+    };
+    Some(format!("{}.{ext}", p.sha256))
+}
+
+impl Chosen {
+    /// A built `brand.json` with the agency's own logos and tab icon, by scheme; the rest (fonts, call backgrounds)
+    /// and every place it chose nothing for stay as built.
+    fn branded(&self, built: &[u8], name: &str) -> Option<Vec<u8>> {
+        if self.pictures == Pictures::default() {
+            return None;
+        }
+        let url = |sha: &String| {
+            let file = self.logos.keys().find(|f| f.starts_with(sha.as_str()))?;
+            Some(serde_json::Value::from(format!("theme/{name}/logo/{file}")))
+        };
+        let mut brand: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_slice(built).ok()?;
+        for (scheme, look) in &mut brand {
+            for place in LOGOS {
+                if let Some(u) = self.pictures.logo(place, scheme).and_then(url) {
+                    look.get_mut("logo")?
+                        .as_object_mut()?
+                        .insert(place.into(), u);
+                }
+            }
+            if let Some(u) = self.pictures.favicon.as_ref().and_then(url) {
+                look.as_object_mut()?.insert("favicon".into(), u);
+            }
+        }
+        serde_json::to_vec(&brand).ok()
+    }
 }
 
 /// Nothing held under these locks can stop half way: a poisoned one holds a whole value.
@@ -209,6 +307,7 @@ mod tests {
     async fn a_read_that_panics_is_over() {
         let agency = Arc::new(Agency {
             tenant: TenantId(Uuid::nil()),
+            ours: true,
             asked: Mutex::new(Asked {
                 at: None,
                 reading: Some(Instant::now()),

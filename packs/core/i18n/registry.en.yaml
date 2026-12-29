@@ -492,3 +492,6 @@ registry.help.filters.values_ms: "When reading the values of a filter takes long
 registry.help.brand.palette: "Your own colours over the standard look, for every display mode or for one. Colours that would leave a text too faint to read are refused. Remove a colour to use the standard one again."
 registry.help.ui.look_cache_seconds: "How long the app keeps an agency's colours before it reads them again. A published change shows at the next page load after this time."
 registry.help.ui.look_wait_ms: "How long the app waits for an agency's colours when it opens. After that it opens with the last ones it had, or the standard look."
+registry.help.brand.pictures: "Your logo for each display mode, and the small icon of the browser tab. Upload a picture first (PNG, JPEG or WebP). Remove one to use the standard one again."
+registry.help.brand.picture_max_bytes: "The largest picture an agency may upload as a logo or icon."
+registry.help.brand.unused_picture_days: "How long an uploaded picture that nothing uses is kept. A picture that an earlier version uses is always kept."
