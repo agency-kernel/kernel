@@ -19,6 +19,7 @@ mod bulk;
 mod cascade;
 pub mod catalog;
 mod checks;
+mod clears;
 mod coded;
 mod command;
 mod config;

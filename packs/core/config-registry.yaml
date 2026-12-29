@@ -3525,6 +3525,15 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.person.situation_required_kinds
+  # What is asked of whoever is archived: the exit date, the reason (form rules of `individual`).
+  - key: person.exit_required
+    owner: kernel
+    type: text_list
+    default: []
+    allowed: [exited_on, exit_reason_id]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.person.exit_required
   # Whose name a record shows to the people it names (`shown_to`, ADR 004), only ever on a record they may open.
   # Days after a session or a pair ends that its tutor still reads the pupil's name on it: -1 no limit, 0 hidden at
   # the end. The session's participant list is not covered (`participation.party_label`).

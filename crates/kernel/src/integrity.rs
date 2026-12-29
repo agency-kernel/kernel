@@ -273,6 +273,8 @@ impl Kernel {
         // As on a create: what the tenant keeps short is cut before anything is written (kernel `shorten`).
         let fields = &*self.shortened(s, ctx, t, Some(cur), fields).await?;
         let fields = &*self.with_codes(s, ctx, t, Some(cur), fields).await?;
+        // What this change empties, whatever was sent for it (kernel `clears`).
+        let fields = &*self.with_clears(ctx, t, cur, fields);
         let view = self.residual(s, ctx, t, "view")?;
         // A guardian edit's reach is also the rows they read as a summary (their children's, `self_edit`): its fields
         // are never an access attribute's (checked at load), so it moves no record anywhere.

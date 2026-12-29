@@ -672,7 +672,10 @@ impl Kernel {
         .await?;
         let ev = automations::WriteEvent {
             created: false,
-            fields: crate::files::touched(t, &fields, &gone),
+            fields: crate::files::touched(t, &fields, &gone)
+                .into_iter()
+                .chain(crate::clears::emptied(t, &cur, &rec))
+                .collect(),
             to: cmd.to.clone().filter(|to| from.as_ref() != Some(to)),
             from,
             command: Some(name.to_string()),

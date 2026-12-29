@@ -2588,6 +2588,9 @@ fn blueprint(
         c.check(m, b)
             .map_err(|e| err(f, format!("coded {}: {e}", c.field)))?;
     }
+    for c in &b.clears {
+        c.check(m, b).map_err(|e| err(f, format!("clears: {e}")))?;
+    }
     if let Some(u) = &b.unique_contacts {
         u.check(m, b)
             .map_err(|e| err(f, format!("unique_contacts: {e}")))?;
@@ -4045,10 +4048,17 @@ fn is_unit(m: &Manifest, entity: &str) -> bool {
     })
 }
 
-/// ... and the fields a form rule may clear with them.
+/// ... and the fields a form rule or `clears` may empty with them.
 fn may_write(b: &Blueprint, writes: &BTreeSet<&str>) -> BTreeSet<String> {
     let rules = crate::form_rules::FormRules::of(b);
-    rules.may_write(&writes.iter().copied().collect())
+    let mut out = rules.may_write(&writes.iter().copied().collect());
+    // What `clears` empties with them. No condition reads a field its own list empties (`ClearsDecl::check`).
+    let emptied: Vec<String> = (b.clears.iter())
+        .flat_map(|c| c.emptied_by(|f| out.contains(f)))
+        .cloned()
+        .collect();
+    out.extend(emptied);
+    out
 }
 
 /// ADR 004 field masks: may command `c` of `b` set an internal field (its `set` or the caller's `fields`), or clear

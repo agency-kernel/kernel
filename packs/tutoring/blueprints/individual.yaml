@@ -229,6 +229,8 @@ relations:
 # department. A tutor who teaches both ways answers for either mode. An answer the situation hides is cleared by
 # the write that changes it. "Required" is met by the "Other" text too.
 form_rules:
+  # Whoever leaves gives the exit date when the agency asks it; the reason, which some do not see, is a rule (`exit_asked`).
+  - { id: exit_date, fields: [exited_on], settings: { exit_asked: person.exit_required }, required: "record.status == 'archived' && 'exited_on' in settings.exit_asked" }
   - { id: situation, fields: [situation_id], settings: { kinds: person.situation_required_kinds }, required: "record.kind in settings.kinds" }
   - { id: employer_shown, fields: [employer_id, employer_other], settings: { employed: person.situations_employed, other_work: person.situations_other_work }, visible: "record.kind != 'tutor' || record.modes == null || size(record.modes) == 0 || ('remote' in record.modes && ((size(settings.employed) == 0 && size(settings.other_work) == 0) || (record.situation_id != null && (related.situation.code in settings.employed || related.situation.code in settings.other_work)))) || ('in_person' in record.modes && (size(settings.employed) == 0 || (record.situation_id != null && related.situation.code in settings.employed)))" }
   # A question a rule hides is never required: `employer_shown` says which mode is asked.
@@ -270,6 +272,9 @@ rules:
   - { require: "record.engagement_custom_end_on == null || record.engagement_starts_on == null || (record.engagement_custom_end_on > record.engagement_starts_on && ((timestamp(string(record.engagement_custom_end_on) + 'T00:00:00Z').getFullYear() * 12 + timestamp(string(record.engagement_custom_end_on) + 'T00:00:00Z').getMonth()) * 100 + timestamp(string(record.engagement_custom_end_on) + 'T00:00:00Z').getDate()) - ((timestamp(string(record.engagement_starts_on) + 'T00:00:00Z').getFullYear() * 12 + timestamp(string(record.engagement_starts_on) + 'T00:00:00Z').getMonth()) * 100 + timestamp(string(record.engagement_starts_on) + 'T00:00:00Z').getDate()) >= settings.min_months * 100)", refused: individual.engagement_too_short, on_set: [engagement_custom_end_on, engagement_starts_on], settings: { min_months: person.engagement_min_months } }
   # A postal code of the agency's number of digits (0: any text, as countries differ).
   - { require: "settings.postal_digits == 0 || record.postal_code == null || (size(record.postal_code) == settings.postal_digits && !record.postal_code.startsWith('-') && !record.postal_code.startsWith('+') && int(record.postal_code) >= 0)", refused: individual.postal_code_invalid, on_set: [postal_code], settings: { postal_digits: person.postal_code_digits } }
+  # Whoever leaves gives a reason when the agency asks it: asked of archived people alone, so who does not see the
+  # reason still writes any other status.
+  - { when: "record.status == 'archived' && 'exit_reason_id' in settings.exit_asked", require: "record.exit_reason_id != null", refused: individual.exit_reason_missing, on_set: [status, exit_reason_id], settings: { exit_asked: person.exit_required } }
   # The exit reason whose code is `other` says more in the comment.
   - { require: "record.exit_reason_id == null || related.exit_item.code != 'other' || (record.exit_reason != null && size(record.exit_reason) > 0)", refused: individual.exit_comment_missing, on_set: [exit_reason_id, exit_reason] }
   # An employer is asked of tutors only: on another kind of person it is refused. A situation is anyone's (a pupil's
@@ -285,6 +290,9 @@ rules:
   - { require: "record.status != 'archived' || (related.children_pairs_active.size() == 0 && related.children_pairs_paused.size() == 0)", refused: individual.archive_open_pair, on_set: [status] }
   # A learner comes back from the archive only with a guardian who is not archived.
   - { require: "record.kind != 'learner' || before.status != 'archived' || record.status == 'archived' || related.guardian_people.exists(g, g.status != 'archived')", refused: individual.reactivate_without_guardian, on_set: [status] }
+# Whoever comes back has left no more: the exit date and reason go with the change of status (the history keeps them).
+clears:
+  - { when: "before.status == 'archived' && record.status != 'archived'", fields: [exited_on, exit_reason_id, exit_reason] }
 read_model:
   labels:
     - { name: site_label, of: site_id, label: field.individual.site_label }

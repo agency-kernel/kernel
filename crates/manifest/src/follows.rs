@@ -199,7 +199,9 @@ fn takes(b: &Blueprint, c: &Field) -> Result<(), String> {
     let made = create.is_some_and(|c| {
         c.copy.contains_key(f) || c.from_settings.contains_key(f) || has(&c.as_caller)
     });
-    let shortened = b.shorten.iter().any(|s| s.field == f) || b.coded.iter().any(|c| c.field == f);
+    let shortened = b.shorten.iter().any(|s| s.field == f)
+        || b.coded.iter().any(|c| c.field == f)
+        || b.clears.iter().any(|c| has(&c.fields));
     // The kernel writes a copy without reading the codes again: one read from it would stay the old one.
     let read = |c: &CodedDecl| c.from == f || c.when.contains_key(f);
     if let Some(c) = b.coded.iter().find(|c| read(c)) {
