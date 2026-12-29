@@ -1310,3 +1310,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-29 22:43 | `approved/kmod/onboarding-sign-entity/ccca933eadfd` | 1 | landed | main is now 7e535c8585bc; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52610986566 |
 | 2026-12-29 23:21 | `approved/bo-message-look-3/9f601c2ce5c5` | 1 | landed | main is now 841921b9f1a1; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52610986566 |
 | 2026-12-29 23:56 | `approved/kresp/k-filter-served-r2/1d41623d9409` | 1 | landed | in a batch of 6; main is now 498c9fa31d2b; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52621079504 |
+| 2026-12-29 23:56 | `approved/ksrc/level-school-type/8e660d074ce2` | 1 | landed | in a batch of 6; main is now 498c9fa31d2b; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52621079504 |
