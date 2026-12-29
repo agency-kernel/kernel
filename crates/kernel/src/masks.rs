@@ -10,7 +10,7 @@ use manifest::CommandDecl;
 use uuid::Uuid;
 
 use crate::access::Residual;
-use crate::catalog::Table;
+use crate::catalog::{RecordRule, Table};
 use crate::{Kernel, KernelError, Session, query};
 
 /// Every field of `t` the expression `src` reads, internal or not: as `record.<field>` or `before.<field>`, or as the
@@ -58,9 +58,15 @@ fn among<'a>(t: &Table, keys: impl Iterator<Item = &'a str>) -> BTreeSet<&'stati
         .collect()
 }
 
-/// `written`, and every field such a write may change with them: the copies of a choice it makes or clears (ADR 035)
-/// and what a form rule may clear (ADR 033), each of which may bring the other. Told from the names alone.
+/// `written`, and every field such a write may change with them: the copies of a choice it makes or clears (ADR 035),
+/// what a form rule may clear (ADR 033) and what the change empties (kernel `clears`), each of which may bring the
+/// other. Told from the names alone.
 fn may_change(t: &Table, written: &BTreeSet<&str>) -> BTreeSet<String> {
+    changes(t, written, true)
+}
+
+/// [`may_change`]; without `emptied`, what `clears` empties is left out.
+fn changes(t: &Table, written: &BTreeSet<&str>, emptied: bool) -> BTreeSet<String> {
     let mut out: BTreeSet<String> = written.iter().map(|w| w.to_string()).collect();
     loop {
         let before = out.len();
@@ -71,6 +77,12 @@ fn may_change(t: &Table, written: &BTreeSet<&str>) -> BTreeSet<String> {
         let named = out.iter().map(String::as_str).collect();
         let cleared = t.form.rules.may_write(&named);
         out.extend(cleared);
+        let gone: Vec<String> = (t.clears.iter())
+            .filter(|_| emptied)
+            .flat_map(|c| c.emptied_by(|f| out.contains(f)))
+            .cloned()
+            .collect();
+        out.extend(gone);
         if out.len() == before {
             return out;
         }
@@ -102,14 +114,27 @@ fn choice_touches(t: &Table, written: &BTreeSet<&str>) -> BTreeSet<&'static str>
 /// named and those the write may change with them (`may_change`), never on the stored values: the same answer whatever
 /// the row holds.
 fn row_checks(t: &Table, written: Option<&BTreeSet<&str>>) -> BTreeSet<&'static str> {
+    let kept = written.map(|w| changes(t, w, false));
     let written = written.map(|w| may_change(t, w));
-    let rules = t.record_rules.iter().filter(|r| match &written {
+    let asked = |r: &RecordRule, w: &Option<BTreeSet<String>>| match w {
         Some(w) if !r.on_set.is_empty() => r.on_set.iter().any(|f| w.contains(f.as_str())),
         _ => true,
-    });
+    };
+    // A rule only an emptied field brings in is asked of a row where that field is empty, as whoever wrote knows: it
+    // reads nothing hidden there. Its value before the write does. Every change that brings the rule in empties it.
+    let emptied = |r: &RecordRule, f: &str| {
+        !asked(r, &kept)
+            && !manifest::cel::selected(&r.require, "before").contains(f)
+            && (t.clears.iter())
+                .filter(|c| c.fields.iter().any(|x| r.on_set.contains(x)))
+                .all(|c| c.fields.iter().any(|x| x == f))
+    };
+    let rules = t.record_rules.iter().filter(|r| asked(r, &written));
     // A rule with a `when` is asked on the row as written (`check_record_rules`): which rows it reads is not known here.
     let rules = rules.filter(|r| r.when.is_none());
-    let mut out = record_reads(t, rules.map(|r| r.require.as_str()));
+    let mut out: BTreeSet<&'static str> = rules
+        .flat_map(|r| rule_reads(t, r).into_iter().filter(|f| !emptied(r, f)))
+        .collect();
     if let Some(c) = &t.conflicts {
         out.extend(among(
             t,
@@ -890,6 +915,50 @@ mod tests {
             "ASKED AGAIN FROM A HIDDEN FIELD"
         );
         assert!(!read("title").contains("kind"), "a write it does not read");
+    }
+
+    /// Coming back empties the exit reason and has its rule asked again, of an empty reason: whoever does not see the
+    /// reason still changes a status. A rule that reads what it was, or another hidden field, counts.
+    #[test]
+    fn a_rule_asked_of_an_emptied_field_reads_nothing_hidden() {
+        let cat = Catalog::from_manifest(manifest::tutoring());
+        let t = cat.table("individuals").unwrap();
+        let status = BTreeSet::from(["status"]);
+        let checks = |t: &Table| row_checks(t, Some(&status));
+        assert!(checks(t).is_empty(), "A STATUS READS THE EXIT REASON");
+        let with = |require: &str| {
+            let mut t = t.clone();
+            let r = t.record_rules.iter_mut();
+            let r = r
+                .filter(|r| r.refused == "individual.exit_comment_missing")
+                .last()
+                .unwrap();
+            r.require = require.into();
+            t
+        };
+        let was = with("before.exit_reason == null || record.exit_reason_id != null");
+        assert!(
+            checks(&was).contains("exit_reason"),
+            "WHAT IT WAS IS READ UNSEEN"
+        );
+        let other = with("record.exit_reason_id == null || record.notes != null");
+        assert!(
+            checks(&other).contains("notes"),
+            "ANOTHER FIELD READ UNSEEN"
+        );
+    }
+
+    /// What a change empties (`clears`) moves with the fields its condition reads: known from the names alone.
+    #[test]
+    fn a_change_moves_the_fields_it_empties() {
+        let cat = Catalog::from_manifest(manifest::tutoring());
+        let t = cat.table("individuals").unwrap();
+        let moved = |f: &str| may_change(t, &BTreeSet::from([f]));
+        assert!(moved("status").contains("exit_reason"), "EMPTIED UNSEEN");
+        assert!(
+            !moved("city").contains("exit_reason"),
+            "a write that empties nothing"
+        );
     }
 
     /// An `on_set` rule runs only on a write that changes one of its fields (`RecordRule::applies`), so it reads its

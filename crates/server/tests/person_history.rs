@@ -362,6 +362,121 @@ async fn an_internal_field_needs_a_listed_role_that_sees_it() {
     }
 }
 
+/// Whoever leaves gives what the agency asks (`person.exit_required`), nothing while it asks nothing; whoever comes
+/// back has left no more, whatever the form sent back, and the history keeps the date and the reason.
+#[tokio::test]
+async fn leaving_gives_what_is_asked_and_coming_back_empties_it() {
+    let Some(w) = world().await else { return };
+    let sent = async |id: &str, mut body: J| {
+        let path = format!("{PEOPLE}/{id}");
+        let (_, j) = w.call("GET", &path, &w.manager, None).await;
+        body["version"] = j["version"].clone();
+        w.call("PATCH", &path, &w.manager, Some(body)).await
+    };
+    let asks = async |fields: J| {
+        let k = &w.s.kernel;
+        k.set_tenant_setting(&w.admin, "person.exit_required", fields)
+            .await
+            .unwrap();
+    };
+    let missing = |(st, j): (StatusCode, J), field: &str, why: &str| {
+        assert_eq!(
+            (st, &j["code"], &j["params"]["field"]),
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                &json!("form.field_required"),
+                &json!(field)
+            ),
+            "{why}: {j}"
+        );
+    };
+    let reason = json!({ "kind": "exit_reason", "code": "moved", "label": "Moved away" });
+    let reason = w.made("/v1/records/ref_item", reason).await;
+    let free = w.person(w.near, "staff", json!({})).await;
+    w.change(&free, json!({ "status": "archived" })).await;
+
+    asks(json!(["exited_on", "exit_reason_id"])).await;
+    // Already gone: nothing is asked again of them.
+    w.change(&free, json!({ "city": "Lyon" })).await;
+    // Their status sent again asks for the date, as the form that shows it does; the reason only when it changes.
+    let again = json!({ "status": "archived", "city": "Paris" });
+    missing(sent(&free, again).await, "exited_on", "SENT AGAIN");
+    let again = json!({ "status": "archived", "city": "Paris", "exited_on": "2026-12-01" });
+    w.change(&free, again).await;
+    let id = w.person(w.near, "tutor", json!({})).await;
+    let gone = json!({ "status": "archived", "exit_reason_id": reason });
+    missing(sent(&id, gone).await, "exited_on", "LEFT WITHOUT A DATE");
+    let gone = json!({ "status": "archived", "exited_on": "2026-12-20" });
+    let (st, j) = sent(&id, gone).await;
+    assert_eq!(
+        (st, &j["code"]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!("individual.exit_reason_missing")
+        ),
+        "LEFT WITHOUT A REASON: {j}"
+    );
+    // Only leaving asks.
+    w.change(&id, json!({ "status": "suspended" })).await;
+    w.change(
+        &id,
+        json!({ "status": "archived", "exited_on": "2026-12-20", "exit_reason_id": reason, "exit_reason": "Far away" }),
+    )
+    .await;
+    // Corrected while they are gone: the answers stay, and none may be taken away.
+    let (st, j) = sent(&id, json!({ "exited_on": "2026-12-21" })).await;
+    assert_eq!(st, StatusCode::OK, "EMPTIED WHILE GONE: {j}");
+    missing(
+        sent(&id, json!({ "exited_on": null })).await,
+        "exited_on",
+        "THE DATE TAKEN AWAY",
+    );
+    let (_, j) = w
+        .call("GET", &format!("{PEOPLE}/{id}"), &w.manager, None)
+        .await;
+    assert_eq!(
+        (&j["exited_on"], &j["exit_reason"], &j["exit_reason_label"]),
+        (
+            &json!("2026-12-21"),
+            &json!("Far away"),
+            &json!("Moved away")
+        ),
+        "THE ANSWERS OF SOMEONE GONE"
+    );
+
+    // Back: a form sends the old date with the new status.
+    w.change(
+        &id,
+        json!({ "status": "active", "exited_on": "2026-12-21" }),
+    )
+    .await;
+    let (_, j) = w
+        .call("GET", &format!("{PEOPLE}/{id}"), &w.manager, None)
+        .await;
+    for f in ["exit_reason_id", "exit_reason", "exit_reason_label"] {
+        assert_eq!(j[f], J::Null, "BACK WITH A REASON: {f}");
+    }
+    assert_eq!(j["exited_on"], J::Null, "BACK WITH THE DATE SENT");
+    let kept = w.newest(&id, &w.manager).await;
+    for one in [
+        "exited_on: \"2026-12-21\" > null",
+        "exit_reason: \"Far away\" > null",
+        "status: \"archived\" > \"active\"",
+    ] {
+        assert!(
+            kept.iter().any(|k| k == one),
+            "THE HISTORY OF THE RETURN: {kept:?}"
+        );
+    }
+    // A planned exit is written ahead, and stays while they are here.
+    w.change(&id, json!({ "exited_on": "2027-06-30" })).await;
+    w.change(&id, json!({ "status": "suspended" })).await;
+    let (_, j) = w
+        .call("GET", &format!("{PEOPLE}/{id}"), &w.manager, None)
+        .await;
+    assert_eq!(j["exited_on"], "2027-06-30", "A PLANNED EXIT EMPTIED");
+}
+
 /// A reference is left out when the reader cannot see what it named before or after; the other fields stay.
 #[tokio::test]
 async fn a_name_out_of_reach_is_left_out() {

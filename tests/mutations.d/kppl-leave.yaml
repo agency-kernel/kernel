@@ -1,0 +1,177 @@
+format: mutations/1
+# Leaving the agency and coming back (k-person-status, part 1): what is asked, and what the return empties.
+mutations:
+  - id: kppl-leave-date
+    rule: ADR-004
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "record.status == 'archived' && 'exited_on' in settings.exit_asked"
+    replace: "record.status == 'suspended' && 'exited_on' in settings.exit_asked"
+    run: cargo test -p server --all-features --test person_history leaving_gives_what_is_asked
+    fails_with: "SENT AGAIN"
+    needs: [db]
+
+  - id: kppl-leave-reason
+    rule: ADR-004
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "record.status == 'archived' && 'exit_reason_id' in settings.exit_asked"
+    replace: "record.status == 'suspended' && 'exit_reason_id' in settings.exit_asked"
+    run: cargo test -p server --all-features --test person_history leaving_gives_what_is_asked
+    fails_with: "LEFT WITHOUT A REASON"
+    needs: [db]
+
+  - id: kppl-leave-back
+    rule: ADR-004
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "fields: [exited_on, exit_reason_id, exit_reason] }\nread_model"
+    replace: "fields: [exited_on, exit_reason] }\nread_model"
+    run: cargo test -p server --all-features --test person_history leaving_gives_what_is_asked
+    fails_with: "BACK WITH A REASON"
+    needs: [db]
+
+  - id: kppl-leave-back-only
+    rule: ADR-004
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "before.status == 'archived' && record.status != 'archived'"
+    replace: "before.status == 'archived' && record.status != 'suspended'"
+    run: cargo test -p server --all-features --test person_history leaving_gives_what_is_asked
+    fails_with: "EMPTIED WHILE GONE"
+    needs: [db]
+
+  - id: kppl-leave-sent
+    rule: ADR-004
+    file: crates/kernel/src/clears.rs
+    search: "            out.to_mut().extend(empty);"
+    replace: "            let sent: Vec<_> = empty.filter(|(f, _)| !fields.contains_key(f)).collect();\n            out.to_mut().extend(sent);"
+    run: cargo test -p server --all-features --test person_history leaving_gives_what_is_asked
+    fails_with: "BACK WITH THE DATE SENT"
+    needs: [db]
+
+  - id: kppl-leave-load-roots
+    rule: ADR-004
+    file: crates/manifest/src/model/clears.rs
+    search: "if !roots.contains(\"before\") ||"
+    replace: "if !roots.contains(\"record\") ||"
+    run: cargo test -p manifest --all-features --lib clears_are_checked
+    fails_with: "CLEARS: .*does not mention compares before and record|CLEARS: no refusal: compares before and record"
+
+  - id: kppl-leave-load-hidden
+    rule: ADR-004
+    file: crates/manifest/src/model/clears.rs
+    search: "|| crate::sources::internal(b, f) ||"
+    replace: "||"
+    run: cargo test -p manifest --all-features --lib clears_are_checked
+    fails_with: "CLEARS: .*reads notes, not a visible field"
+
+  - id: kppl-leave-load-attribute
+    rule: ADR-004
+    file: crates/manifest/src/model/clears.rs
+    search: " || attribute(f)"
+    replace: " || (attribute(f) && false)"
+    run: cargo test -p manifest --all-features --lib clears_are_checked
+    fails_with: "CLEARS: .*actor_id is a nullable field"
+
+  - id: kppl-leave-hidden-load
+    rule: ADR-004
+    file: crates/manifest/src/validate.rs
+    search: "    out.extend(emptied);\n    out\n"
+    replace: "    let _ = emptied;\n    out\n"
+    run: cargo test -p manifest --all-features --lib follows_are_checked_at_load
+    fails_with: "CLEARS: A HIDDEN WRITE UNSEEN"
+
+  - id: kppl-leave-hidden-kernel
+    rule: ADR-004
+    file: crates/kernel/src/masks.rs
+    search: "        out.extend(gone);"
+    replace: "        let _ = gone;"
+    run: cargo test -p kernel --all-features --lib a_change_moves_the_fields_it_empties
+    fails_with: "EMPTIED UNSEEN"
+
+  - id: kppl-leave-seen
+    rule: ADR-004
+    file: crates/kernel/src/masks.rs
+    search: ".filter(|f| !emptied(r, f))"
+    replace: ".filter(|f| !emptied(r, f) || true)"
+    run: cargo test -p kernel --all-features --lib a_rule_asked_of_an_emptied_field
+    fails_with: "A STATUS READS THE EXIT REASON"
+
+  - id: kppl-leave-was
+    rule: ADR-004
+    file: crates/kernel/src/masks.rs
+    search: "            && !manifest::cel::selected(&r.require, \"before\").contains(f)\n"
+    replace: "            && true\n"
+    run: cargo test -p kernel --all-features --lib a_rule_asked_of_an_emptied_field
+    fails_with: "WHAT IT WAS IS READ UNSEEN"
+
+  - id: kppl-leave-other
+    rule: ADR-004
+    file: crates/kernel/src/masks.rs
+    search: "                .all(|c| c.fields.iter().any(|x| x == f))\n"
+    replace: "                .all(|c| c.fields.iter().any(|x| x == f) || true)\n"
+    run: cargo test -p kernel --all-features --lib a_rule_asked_of_an_emptied_field
+    fails_with: "ANOTHER FIELD READ UNSEEN"
+
+  - id: kppl-leave-event-update
+    rule: ADR-004
+    file: crates/kernel/src/records.rs
+    search: "                .chain(crate::clears::emptied(t, &cur, &rec))\n"
+    replace: "\n"
+    run: cargo test -p kernel --all-features --lib a_field_a_change_empties_starts
+    fails_with: "EMPTIED BY AN UPDATE"
+    needs: [db]
+
+  - id: kppl-leave-event-command
+    rule: ADR-004
+    file: crates/kernel/src/lifecycle.rs
+    search: "                .chain(crate::clears::emptied(t, &cur, &rec))\n"
+    replace: "\n"
+    run: cargo test -p kernel --all-features --lib a_field_a_change_empties_starts
+    fails_with: "EMPTIED BY A COMMAND"
+    needs: [db]
+
+  - id: kppl-leave-followed
+    rule: ADR-046
+    file: crates/manifest/src/follows.rs
+    search: "        || b.clears.iter().any(|c| has(&c.fields));"
+    replace: "        ;"
+    run: cargo test -p manifest --all-features --lib follow
+    fails_with: "FOLLOW REFUSAL emptied: accepted"
+
+  - id: kppl-leave-read-chain
+    rule: ADR-004
+    file: crates/manifest/src/model/clears.rs
+    search: "if b.clears.iter().any(|c| by(&c.when)) {"
+    replace: "if b.clears.iter().any(|c| by(&c.when)) && false {"
+    run: cargo test -p manifest --all-features --lib clears_are_checked
+    fails_with: "CLEARS: no refusal: exited_on is read by another clears"
+
+  - id: kppl-leave-read-code
+    rule: ADR-004
+    file: crates/manifest/src/model/clears.rs
+    search: "c.field == f || c.from == f || c.when.contains_key(f);\n    if let Some(c)"
+    replace: "c.field == f || c.when.contains_key(f);\n    if let Some(c)"
+    run: cargo test -p manifest --all-features --lib clears_are_checked
+    fails_with: "CLEARS: no refusal: the code city"
+
+  - id: kppl-leave-read-short
+    rule: ADR-004
+    file: crates/manifest/src/model/clears.rs
+    search: "s.by == f || s.when.contains_key(f)"
+    replace: "s.when.contains_key(f)"
+    run: cargo test -p manifest --all-features --lib clears_are_checked
+    fails_with: "CLEARS: no refusal: the short text last_name"
+
+  - id: kppl-leave-read-form
+    rule: ADR-004
+    file: crates/manifest/src/model/clears.rs
+    search: "b.form_rules.iter().find(asks)"
+    replace: "b.form_rules.iter().find(asks).filter(|_| false)"
+    run: cargo test -p manifest --all-features --lib clears_are_checked
+    fails_with: "does not mention situation_id is read by the form rule"
+
+  - id: kppl-leave-read-list
+    rule: ADR-004
+    file: crates/manifest/src/model/clears.rs
+    search: "on.into_iter().any(|d| d.on == f)"
+    replace: "on.into_iter().any(|d| d.on == f && false)"
+    run: cargo test -p manifest --all-features --lib clears_are_checked
+    fails_with: "CLEARS: no refusal: the list of situation_id"

@@ -12844,14 +12844,23 @@ fn follows_are_checked_at_load() {
     // The source's write sets a visible copy and an internal one together: nothing may fire on the visible one.
     let mixed = load(&fields("city: city, old_code: old_code"), &[]).expect("a mixed entry");
     let mut b = mixed.blueprint("individual").unwrap().clone();
-    b.update.as_mut().unwrap().fields = Some(vec!["status".into()]);
+    b.update.as_mut().unwrap().fields = Some(vec!["hours_target".into()]);
     let writer = |n: &str| crate::validate::hidden_writer(&b, n);
     assert_eq!(
         writer("old_code").as_deref(),
         Some("follows home"),
         "FOLLOW LOAD MIXED"
     );
-    assert_eq!(writer("status"), None);
+    assert_eq!(writer("hours_target"), None);
+    // Coming back empties the exit reason, which some readers do not see: the status then moves in a hidden write.
+    b.update.as_mut().unwrap().fields = Some(vec!["status".into()]);
+    b.form_rules.clear();
+    let writer = |n: &str| crate::validate::hidden_writer(&b, n);
+    assert_eq!(
+        writer("status").as_deref(),
+        Some("an update"),
+        "CLEARS: A HIDDEN WRITE UNSEEN"
+    );
     // A state moves by itself.
     const PAIR: &str = "packs/tutoring/blueprints/engagement.yaml";
     let pair = |rest: &str| {
@@ -13061,6 +13070,9 @@ fn each_refusal_of_a_follow_stands_alone() {
                 field(b, "club_id").source = Some(y("{ fill: [{ to: billing_city, pick: name }] }"))
             },
         ),
+        ("emptied", "billing_city is already written", &|b| {
+            b.clears = vec![y("{ when: a, fields: [billing_city] }")]
+        }),
         (
             "handed on",
             "billing_city is already written, or handed on",
@@ -14168,4 +14180,128 @@ fn an_oldest_app_version_is_three_numbers_and_the_platforms_alone() {
         "[Platform]",
         "VERSION: A PACK OR AN AGENCY SETS ITS OWN OLDEST VERSION"
     );
+}
+
+/// What a change empties (`clears`) is said by comparing visible fields it does not itself empty, and is a field that
+/// may be empty, no file and no access attribute.
+#[test]
+fn clears_are_checked() {
+    const P: &str = "packs/tutoring/blueprints/individual.yaml";
+    const WHEN: &str = "before.status == 'archived' && record.status != 'archived'";
+    const FIELDS: &str = "fields: [exited_on, exit_reason_id, exit_reason] }\nread_model";
+    let to = |f: &str| format!("fields: [{f}] }}\nread_model");
+    let cases = [
+        (
+            WHEN,
+            "record.status != 'archived'".to_string(),
+            "compares before and record",
+        ),
+        (
+            WHEN,
+            "before.status == 'archived' && now > now".into(),
+            "compares before and record",
+        ),
+        (
+            WHEN,
+            "before == record".into(),
+            "uses record other than as record.<field>",
+        ),
+        (
+            WHEN,
+            "before.notes == 'x' && record.status != 'x'".into(),
+            "reads notes, not a visible field",
+        ),
+        (
+            WHEN,
+            "before.exited_on != null && record.status != 'x'".into(),
+            "reads exited_on, not a visible field",
+        ),
+        (WHEN, "before.status".into(), "clears: "),
+        (FIELDS, to(""), "fields: names none"),
+        (FIELDS, to("first_name"), "first_name is a nullable field"),
+        (
+            FIELDS,
+            to("nothing_there"),
+            "nothing_there is a nullable field",
+        ),
+        (
+            FIELDS,
+            to("training_certificate"),
+            "training_certificate is a nullable field, no file",
+        ),
+        (
+            FIELDS,
+            to("actor_id"),
+            "actor_id is a nullable field, no file and no access attribute",
+        ),
+        // Decided earlier in the same write, from the value it empties.
+        (
+            FIELDS,
+            "fields: [exited_on] }\n  - { when: \"before.exited_on != null && record.exited_on == null\", fields: [exit_reason] }\nread_model".into(),
+            "exited_on is read by another clears",
+        ),
+        (
+            FIELDS,
+            to("situation_id"),
+            "situation_id is read by the form rule",
+        ),
+    ];
+    for (from, new, why) in cases {
+        let e = tutoring_with(P, from, &new).expect_err(&format!("CLEARS: no refusal: {why}"));
+        assert!(
+            e.to_string().contains(why),
+            "CLEARS: {e} does not mention {why}"
+        );
+    }
+    // The other readers, one at a time on a field nothing else reads.
+    let m = tutoring();
+    let person = m.blueprint("individual").unwrap();
+    type Change = fn(&mut Blueprint);
+    let readers: [(&str, Change); 5] = [
+        ("the code city", |b| {
+            b.coded = vec![
+                serde_yaml_ng::from_str(
+                    "{ field: city, from: exit_reason, setting: a.b, tables: {}, refused: a.b }",
+                )
+                .unwrap(),
+            ];
+        }),
+        ("the code city", |b| {
+            b.coded = vec![serde_yaml_ng::from_str("{ field: city, from: address_line, when: { exit_reason: [x] }, setting: a.b, tables: {}, refused: a.b }").unwrap()];
+        }),
+        ("the short text last_name", |b| {
+            b.shorten[0].by = "exit_reason".into()
+        }),
+        ("the list of situation_id", |b| {
+            let f = b
+                .fields
+                .iter_mut()
+                .find(|f| f.name == "situation_id")
+                .unwrap();
+            f.source = Some(
+                serde_yaml_ng::from_str("{ depends: [{ on: exit_reason, match: parent_id }] }")
+                    .unwrap(),
+            );
+        }),
+        ("the list of exit_reason_id", |b| {
+            let f = b
+                .fields
+                .iter_mut()
+                .find(|f| f.name == "exit_reason_id")
+                .unwrap();
+            f.source =
+                Some(serde_yaml_ng::from_str("{ fill: [{ to: city, pick: label }] }").unwrap());
+        }),
+    ];
+    for (by, change) in readers {
+        let mut b = person.clone();
+        change(&mut b);
+        let e = b.clears[0]
+            .check(m, &b)
+            .expect_err(&format!("CLEARS: no refusal: {by}"));
+        assert!(
+            e.contains(&format!("is read by {by}, before")),
+            "CLEARS: {e} is not {by}"
+        );
+    }
 }

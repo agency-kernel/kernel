@@ -387,6 +387,8 @@ pub struct Table {
     pub shorten: Vec<Shorten>,
     /// Codes read from another field (blueprint `coded`), on every create and update.
     pub coded: Vec<manifest::CodedDecl>,
+    /// Fields an update empties when it makes a condition true (blueprint `clears`).
+    pub clears: Vec<manifest::ClearsDecl>,
     /// Contacts kept to one person each (blueprint `unique_contacts`, kernel `contacts`).
     pub unique_contacts: Option<UniqueContacts>,
     /// Fields whose old and new value stay in the trail, and the key naming who reads them (blueprint `history`).
@@ -917,6 +919,7 @@ fn internal(
         locks: vec![],
         shorten: vec![],
         coded: vec![],
+        clears: vec![],
         unique_contacts: None,
         history: None,
         import: None,
@@ -2241,6 +2244,7 @@ impl Catalog {
                 cascades: b.cascades.clone(),
                 locks: b.locks.clone(),
                 coded: b.coded.clone(),
+                clears: b.clears.clone(),
                 shorten: b
                     .shorten
                     .iter()

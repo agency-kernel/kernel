@@ -847,6 +847,39 @@ async fn a_code_read_by_the_kernel_starts_what_watches_it() {
     w.done().await;
 }
 
+/// k-person-status: a field a change empties (`clears`) is a change like any other: what watches it runs, whether a
+/// command or a plain update emptied it.
+#[tokio::test]
+async fn a_field_a_change_empties_starts_what_watches_it() {
+    // `hold`, run by the automation, gives the title that empties the class again, once.
+    let emptied = (
+        OCC,
+        "commands:\n",
+        "clears:\n  - { when: \"before.title != record.title\", fields: [class_name] }\ncommands:\n  hold:\n    label: command.occurrence.cancel\n    from: [planned]\n    to: planned\n    by: [flow]\n    set: { title: \"'Held'\" }\n",
+    );
+    let autos = format!("automations:\n{}", on_status_change("ping"))
+        .replace("fields: [status]", "fields: [class_name]");
+    let m = pack_with(&[emptied, HOLD_LISTED, (AUTO, "automations:\n", &autos)]);
+    let Some(w) = world_on(m).await else {
+        return;
+    };
+    let id = w.occurrence(at("2026-12-03T09:00:00Z")).await;
+    for (field, value, ran, why) in [
+        ("class_name", "5B", 2, "EMPTIED BY A COMMAND"),
+        ("class_name", "5C", 3, "A PLAIN CHANGE"),
+        ("title", "Maths", 4, "EMPTIED BY AN UPDATE"),
+    ] {
+        let set = Record::from([(field.to_string(), Value::Text(value.into()))]);
+        let set = w.versioned(id, set).await;
+        w.k.update(&w.admin_ctx(), "occurrences", RecordId(id), set)
+            .await
+            .unwrap();
+        drain(&Automations::new(w.k.clone()), w.tenant).await;
+        assert_eq!(w.jobs_of("ping").await.len(), ran, "{why}");
+    }
+    w.done().await;
+}
+
 /// Review F2: a condition that fails at run time (an unknown field) dead-letters the job with
 /// `automation.condition_error`; it is never a silent skip.
 #[tokio::test]

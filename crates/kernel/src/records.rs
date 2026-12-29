@@ -942,6 +942,7 @@ impl Kernel {
             fields: crate::files::touched(t, &fields, &port)
                 .into_iter()
                 .chain(crate::coded::recoded(t, &cur, &rec))
+                .chain(crate::clears::emptied(t, &cur, &rec))
                 .collect(),
             from: change.0,
             to: change.1,

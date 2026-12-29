@@ -1034,6 +1034,9 @@ pub struct Blueprint {
     /// The records that show in a person's own activity feed (`FeedDecl`).
     #[serde(default)]
     pub feed: Vec<FeedDecl>,
+    /// Fields an update empties when it makes a condition true (someone who comes back): see [`ClearsDecl`].
+    #[serde(default)]
+    pub clears: Vec<ClearsDecl>,
     /// Contacts kept to one person each, as the tenant's setting says (`UniqueContactsDecl`).
     #[serde(default)]
     pub unique_contacts: Option<UniqueContactsDecl>,
