@@ -5,7 +5,7 @@ import { bothTimes, activePreset, breaksAnywhere, cardBadgeFormat, cardBadgeIcon
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, secondLine, tileAccent, tileTone } from './formats.tsx';
 import { Icon } from './icons.tsx';
 import { DetailSection } from './sections.tsx';
-import { bindingResult, toHash, useBinding, type NodeProps, type Registry, type RenderCtx, useRepeatRows } from '@s4/runtime/host';
+import { bindingResult, toHash, useBinding, useHoldPopups, type NodeProps, type Registry, type RenderCtx, useRepeatRows } from '@s4/runtime/host';
 import { reportCrash, sectionCount, type Row } from '@s4/runtime';
 import { LinkFrom } from './link-from.tsx';
 import { PersonalGrid } from './dashboard.tsx';
@@ -443,6 +443,7 @@ const Form = (props: NodeProps) => (props.ctx.api.kind === 'records' ? <RecordsF
 const MockForm = ({ node, ctx }: NodeProps) => {
   const p = node.props;
   const [values, setValues] = useState<Record<string, any>>({});
+  useHoldPopups(Object.keys(values).length > 0); // ADR 036 and f-app-language: typed input lives in this page only
   const enabled = p.command ? ctx.api.decide('command', p.command) : true;
   const title = p.title ?? '';
   return (

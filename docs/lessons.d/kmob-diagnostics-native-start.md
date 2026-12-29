@@ -1,0 +1,7 @@
+# Lessons from kmob/diagnostics-native-start
+
+Same columns as [lessons.md](../lessons.md).
+
+| Id | Finding | Rule | Check | Status |
+|---|---|---|---|---|
+| kmob-35 | kmob-32 keeps what breaks before the first sink, but only once something listens: the phone app listened from an effect of NativeApp and of the router shell's Hosted, and the web app only after its clients file was read, so a crash while an app signed in, read its session or read its clients file was still lost (rev6 kmob #448 FYI). | Each app reports from before it reads anything: the web from its entry (never on a guest's page), the phone app from App.tsx and the router's boot step. Starting is shared (runtime `startedOnce`, used by both crashes.ts and crashes.web.ts): the shell's effect asks again without starting twice, and its end (a remount) leaves the entry's reporting on until the last one stops. | `test/e2e/diagnostics.spec.ts` (a crash while the clients file is held back, web and phone app); `native/test/diagnostics.spec.ts` (the same in the router app as the server serves it, `npm run test:native`); `test/unit/diagnostics.test.ts` (`startedOnce`: started once, kept through the shell's stop; the device handler); mutations kmob-diag-start-web, -native, -router, -once, -shared; kmob-diag-apps-web follows the moved line. The device boot step (boot.ts) has no test of its own: no test runs the app on a device. | Active |

@@ -229,4 +229,6 @@ export function holdPopups(): () => void {
     now.forEach((f) => f());
   };
 }
+/** Whether a form has unsaved input now (or a native sheet is open): what a page that loads again would lose. */
+export const inputHeld = (): boolean => holds > 0;
 export const popupsFree = (): Promise<void> => (holds === 0 ? Promise.resolve() : new Promise<void>((r) => waiting.push(r)).then(popupsFree));

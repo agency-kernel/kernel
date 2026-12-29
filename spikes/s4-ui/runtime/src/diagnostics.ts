@@ -101,6 +101,25 @@ export function reportCall(e: unknown, step: string) {
   send({ ...sink.app, kind: 'call', route: routeOf(sink.page()), call_code, call_step: step, message: textOf(e) }, `call ${step} ${call_code}`);
 }
 
+/** `start` once however many ask: the app's entry asks before it reads anything, its shell's effect again; the
+ *  function returned stops it once the last one that asked is done (a remount leaves the entry's on). */
+export function startedOnce(start: () => () => void): () => () => void {
+  let users = 0;
+  let stop: (() => void) | null = null;
+  return () => {
+    users++;
+    stop ??= start();
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      if (--users > 0) return;
+      stop?.();
+      stop = null;
+    };
+  };
+}
+
 /** Reports what a window (the web app, the phone app in a browser) does not catch; the returned function stops. */
 export function listenForCrashes(w: Pick<Window, 'addEventListener' | 'removeEventListener'>): () => void {
   const onError = (ev: Event) => reportCrash((ev as ErrorEvent).error ?? (ev as ErrorEvent).message);

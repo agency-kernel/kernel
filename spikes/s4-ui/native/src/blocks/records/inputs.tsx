@@ -8,7 +8,7 @@ import { Pressable, View } from 'react-native';
 import { Text, TextInput } from '../../text.tsx';
 import { SEGMENTED_WIDGET } from '@s4/schema';
 import { decimalInput, describedIds, fieldHelp, decimalInputText, decimalOf, decimalScale, interpolate, isZoneField, type EntityMeta, type FieldMeta, type Row } from '@s4/runtime';
-import type { RenderCtx } from '@s4/runtime/host';
+import { useTaken, withRoom, type RenderCtx } from '@s4/runtime/host';
 import { segmentedFits } from '../../../../web/src/blocks/segmented/logic.ts';
 import { clearable, filledBy, optionText, pickerArgs, sourceOf } from '../../../../web/src/blocks/picker/logic.ts';
 import { useAdded, useOnlyOption } from '../../../../web/src/blocks/picker/hooks.ts';
@@ -172,7 +172,7 @@ function WallTime({ th, err, a11y, value, zone, set }: { th: any; err?: string; 
  * picker (`send`) searches a directory query and sends the person's link field, never offering one without it.
  */
 /** `every`: a bulk action's picked rows (G-PCW-57): it offers what fits each of them, and adds nothing to the list. */
-export function RefPicker({ m, f, value, values = {}, every, filling = false, other = false, meta, label, shown, set, id, err, ctx }: { m: FieldMeta | undefined; f: any; value: any; values?: Record<string, any>; every?: readonly Record<string, unknown>[]; filling?: boolean; other?: boolean; meta?: EntityMeta | null; label: string; shown?: string; set: (v: any, label?: string, filled?: Record<string, unknown>, auto?: boolean) => void; id: string; err?: string; ctx: RenderCtx }) {
+export function RefPicker({ m, f, value, values = {}, every, filling = false, other = false, meta, label, shown, set, id, err, ctx, form }: { m: FieldMeta | undefined; f: any; value: any; values?: Record<string, any>; every?: readonly Record<string, unknown>[]; filling?: boolean; other?: boolean; meta?: EntityMeta | null; label: string; shown?: string; set: (v: any, label?: string, filled?: Record<string, unknown>, auto?: boolean) => void; id: string; err?: string; ctx: RenderCtx; form?: string }) {
   const th = useT();
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
@@ -184,12 +184,14 @@ export function RefPicker({ m, f, value, values = {}, every, filling = false, ot
     return () => clearTimeout(t);
   }, [q]);
   // A declared source (ADR 035): only what fits the form's values, once its parents are set.
-  const args = pickerArgs(sourceOf(m), values, target, dq, every);
+  // What the other rows of a repeat hold is not offered, nor chosen for the person when it is all that is left.
+  const taken = useTaken(ctx, form, f);
+  const args = withRoom(pickerArgs(sourceOf(m), values, target, dq, every), taken.length, ctx, f.picker.query, target?.paging);
   const read = useRecords({}, ctx, args ?? {}, open && args ? f.picker.query : undefined);
-  const rows = read.res.rows;
+  const rows = (read.res.rows).filter((r: any) => !taken.includes(String(r.id)));
   const show = (r: any) => optionText(sourceOf(m), target, r, ctx.locale);
   const hint = pickerHint(m, meta, values, q, ctx, every);
-  useOnlyOption({ m, query: f.picker.query, target, values, ctx, filling }, value, (r) => set(String(r.id), show(r), filledBy(sourceOf(m), target, r), true));
+  useOnlyOption({ m, query: f.picker.query, target, values, ctx, filling: filling && !f.picker.distinct_in_repeat }, value, (r) => set(String(r.id), show(r), filledBy(sourceOf(m), target, r), true));
   const added = useAdded({ m, query: f.picker.query, target, values, ctx, filling }, dq === q && !read.loading && !every ? f.picker.create : undefined, q, rows.map(show), (r, text) => (set(String(r.id), text, filledBy(sourceOf(m), target, r)), setOpen(false), setQ('')));
   const placeholder = f.picker.placeholder ?? (m?.label ? interpolate(ctx.s('picker.search', 'Search: {label}'), { label: m.label }) : ctx.s('picker.search_plain', 'Search…'));
   return (

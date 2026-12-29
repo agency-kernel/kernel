@@ -119,6 +119,8 @@ that compares a label, so a rename breaks it; typed code in the console; and an 
    a parent is empty; when a parent changes, the form clears a single choice and prunes a list to what still matches.
    In the form, the same choice made again fills nothing, and a choice the form made by itself leaves a field the
    person wrote in; their own new choice replaces it.
+   In one form per row of a repeat, a picker may leave out what the same field holds in the other rows
+   (`distinct_in_repeat`), saved or typed; the rule itself is a unique index of the pack.
 7. **"Other" is its own field.** `source: { other: <text field> }` offers "Other": the reference stays null and the text
    goes in that field. Never a fake id, never a word saved as one. Both set is refused (`field.other_with_choice`, 422)
    on a single reference; a form that requires the choice accepts either. Create-new in the picker is the target's

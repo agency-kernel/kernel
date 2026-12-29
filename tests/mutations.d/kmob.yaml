@@ -785,7 +785,7 @@ mutations:
   - id: kmob-diag-apps-web
     rule: kmob-19
     file: spikes/s4-ui/web/src/main.tsx
-    search: "    listenForCrashes(window);\n"
+    search: "if (!guest) listenForCrashes(window);\n"
     replace: "\n"
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off diagnostics -g "web:"'
@@ -2343,3 +2343,44 @@ mutations:
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call.spec.ts --grep "too old during a call"'
     fails_with: "DEPLOY UI: THE UPDATE IS ASKED DURING A CALL"
+  # k-client-diagnostics, the start (rev6 kmob #448 FYI): each app reports from before it reads anything.
+  - id: kmob-diag-start-web
+    rule: kmob-35
+    file: spikes/s4-ui/web/src/main.tsx
+    search: "if (!guest) listenForCrashes(window);\n"
+    replace: "\n"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off diagnostics.spec.ts --grep "web: a crash while the app reads"'
+    fails_with: "web: A CRASH WHILE THE APP STARTS IS LOST"
+  - id: kmob-diag-start-native
+    rule: kmob-35
+    file: spikes/s4-ui/native/App.tsx
+    search: "\ncatchCrashes();\n"
+    replace: "\n"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off diagnostics.spec.ts --grep "native: a crash while the app reads"'
+    fails_with: "native: A CRASH WHILE THE APP STARTS IS LOST"
+  - id: kmob-diag-start-once
+    rule: kmob-35
+    file: spikes/s4-ui/runtime/src/diagnostics.ts
+    search: "    stop ??= start();\n"
+    replace: "    stop = start();\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=30000 test/unit/diagnostics.test.ts
+    fails_with: "DIAGNOSTICS: A SECOND START STARTS REPORTING AGAIN"
+  - id: kmob-diag-start-shared
+    rule: kmob-35
+    file: spikes/s4-ui/runtime/src/diagnostics.ts
+    search: "      if (--users > 0) return;\n"
+    replace: "      --users;\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=30000 test/unit/diagnostics.test.ts
+    fails_with: "DIAGNOSTICS: THE SHELL'S STOP ENDS THE ENTRY'S REPORTING"
+  - id: kmob-diag-start-router
+    rule: kmob-35
+    file: spikes/s4-ui/native/src/shell/boot.web.ts
+    search: "\ncatchCrashes();\n"
+    replace: "\n"
+    dir: spikes/s4-ui
+    run: '(cd ../.. && cargo build -q -p server --features testkit --example seeded) && npm run -s build:native -- --tenant oakridge-tutoring && npx playwright test -c native/test/playwright.config.ts --trace off diagnostics.spec.ts'
+    fails_with: "ROUTER: A CRASH WHILE THE APP STARTS IS LOST"

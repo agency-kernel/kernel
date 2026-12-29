@@ -120,3 +120,39 @@ mutations:
     dir: spikes/s4-ui
     run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off app-language -g "phone app"'
     fails_with: "f-app-language: THE PHONE APP TAKES THE DEVICE LANGUAGE"
+  # The switch no longer asks over a form being filled: the page loads again and the typed input is lost.
+  - id: kgap-app-language-leave-form
+    rule: kgap-language-switch-warn
+    file: spikes/s4-ui/web/src/shell/language.ts
+    search: "  if (lang !== current && inputHeld() && !w.confirm(ask)) return;"
+    replace: "  if (lang !== current && false && !w.confirm(ask)) return;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/app-language.test.ts
+    fails_with: "A SWITCH LOST A FORM WITHOUT ASKING"
+  # The mock form (the fixture apps) no longer counts typed input: a switch would lose it without asking.
+  - id: kgap-app-language-mock-form-holds
+    rule: kgap-language-switch-warn
+    file: spikes/s4-ui/web/src/registry.tsx
+    search: "  useHoldPopups(Object.keys(values).length > 0); // ADR 036 and f-app-language: typed input lives in this page only"
+    replace: "  useHoldPopups(false);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off app-language -g "a switch over a form"'
+    fails_with: "A SWITCH OVER A FORM DID NOT ASK"
+  # Settling on load reloads the page over input typed before the languages answered.
+  - id: kgap-app-language-settle-held
+    rule: kgap-language-switch-warn
+    file: spikes/s4-ui/web/src/shell/language.ts
+    search: "  if (!canReload(w) || inputHeld()) return;"
+    replace: "  if (!canReload(w)) return;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/app-language.test.ts
+    fails_with: "SETTLING RELOADED OVER TYPED INPUT"
+  # The choice is kept on the device before the person answers: a choice taken back would return at the next load.
+  - id: kgap-app-language-kept-after-asking
+    rule: kgap-language-switch-warn
+    file: spikes/s4-ui/web/src/shell/language.ts
+    search: "  if (lang !== current && inputHeld() && !w.confirm(ask)) return;\n  deviceStore.set(LANGUAGE_KEY, lang);"
+    replace: "  deviceStore.set(LANGUAGE_KEY, lang);\n  if (lang !== current && inputHeld() && !w.confirm(ask)) return;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/app-language.test.ts
+    fails_with: "A CHOICE TAKEN BACK WAS KEPT"

@@ -1,7 +1,7 @@
 // f-app-language part 3, web: the agency's languages (`GET /v1/languages`) read once, the language settled among
 // them on load, and the person's choice from the user menu. The app's language is the address's `locale`
 // (readSelection), so settling or choosing one writes it there and loads the page again.
-import { chooseLanguage, LANGUAGE_KEY, type AppLanguages } from '@s4/runtime';
+import { chooseLanguage, inputHeld, LANGUAGE_KEY, type AppLanguages } from '@s4/runtime';
 import { deviceStore } from '../install.ts';
 
 /** Whether the page may load again in another language: where the browser refuses the tab's storage the sign-in
@@ -24,15 +24,18 @@ function show(w: Window, lang: string, current: string): void {
 }
 
 /** On load: the language the agency offers that the address, the device's kept choice, the browser and the
- *  agency's default give, in that order (`chooseLanguage`). */
+ *  agency's default give, in that order (`chooseLanguage`). Once a form holds typed input (the languages answered
+ *  late) the shown language stands: settling would load the page again over it, and nobody asked for that. */
 export function settleLanguage(w: Window, langs: AppLanguages, asked: string | undefined, current: string): void {
-  if (!canReload(w)) return;
+  if (!canReload(w) || inputHeld()) return;
   const kept = deviceStore.get(LANGUAGE_KEY) ?? undefined;
   show(w, chooseLanguage({ asked, kept, device: w.navigator.languages ?? [], langs, fallback: current }), current);
 }
 
-/** The person's choice: kept on the device, and the page shown in it. */
-export function chooseIn(w: Window, lang: string, current: string): void {
+/** The person's choice: kept on the device, and the page shown in it. The page loads again, so with a form being
+ *  filled (`inputHeld`) the person is asked first (`ask`); a choice they take back is neither kept nor shown. */
+export function chooseIn(w: Window, lang: string, current: string, ask: string): void {
+  if (lang !== current && inputHeld() && !w.confirm(ask)) return;
   deviceStore.set(LANGUAGE_KEY, lang);
   show(w, lang, current);
 }

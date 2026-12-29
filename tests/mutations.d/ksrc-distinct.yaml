@@ -1,0 +1,164 @@
+# A picker that leaves out what the other rows of a repeat hold (ADR 035): lane K-SRC.
+format: mutations/1
+mutations:
+  - id: distinct-many
+    rule: ADR-035
+    file: spikes/s4-ui/schema/src/blocks/form.ts
+    search: "(x.multiple || x.send || x.create)"
+    replace: "x.send"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/picker-distinct.test.ts
+    fails_with: "DISTINCT WITH multiple"
+
+  - id: distinct-people
+    rule: ADR-035
+    file: spikes/s4-ui/schema/src/blocks/form.ts
+    search: "(x.multiple || x.send || x.create)"
+    replace: "x.multiple"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/picker-distinct.test.ts
+    fails_with: "DISTINCT WITH send"
+
+  - id: distinct-outside
+    rule: ADR-035
+    file: spikes/s4-ui/compiler/src/form-repeat.ts
+    search: "...distinctFields(props.layout)]"
+    replace: "]"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/picker-distinct.test.ts
+    fails_with: "DISTINCT OUTSIDE"
+
+  - id: distinct-told
+    rule: ADR-035
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "  useToldValues(ctx, node.id, {"
+    replace: "  ((_: unknown) => {})({"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off picker-distinct -g \"web: a choice\""
+    fails_with: "DISTINCT SAVED web"
+
+  - id: distinct-told-native
+    rule: ADR-035
+    file: spikes/s4-ui/native/src/blocks/records/form.tsx
+    search: "  useToldValues(ctx, node.id, {"
+    replace: "  ((_: unknown) => {})({"
+    dir: spikes/s4-ui
+    run: "npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off picker-distinct -g \"native: a choice\""
+    fails_with: "DISTINCT SAVED native"
+
+  - id: distinct-open-list
+    rule: ADR-035
+    file: spikes/s4-ui/runtime/src/repeat-hook.ts
+    search: "useSyncExternalStore(place?.values.subscribe ?? nothing, read, read)"
+    replace: "useSyncExternalStore(nothing, read, read)"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off picker-distinct -g \"web: a choice\""
+    fails_with: "DISTINCT BACK web"
+
+  - id: distinct-late
+    rule: ADR-035
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: ".filter((r: any) => !taken.includes(String(r.id)))"
+    replace: " /* */"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off picker-distinct -g \"web: a row that is no longer\""
+    fails_with: "DISTINCT LATE web"
+
+  - id: distinct-late-native
+    rule: ADR-035
+    file: spikes/s4-ui/native/src/blocks/records/inputs.tsx
+    search: ".filter((r: any) => !taken.includes(String(r.id)))"
+    replace: " /* */"
+    dir: spikes/s4-ui
+    run: "npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off picker-distinct -g \"native: a row that is no longer\""
+    fails_with: "DISTINCT LATE native"
+
+  - id: distinct-auto
+    rule: ADR-035
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: " && !f.picker.distinct_in_repeat"
+    replace: " /* */"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off picker-distinct -g \"web: the only\""
+    fails_with: "DISTINCT AUTO web"
+
+  - id: distinct-auto-native
+    rule: ADR-035
+    file: spikes/s4-ui/native/src/blocks/records/inputs.tsx
+    search: " && !f.picker.distinct_in_repeat"
+    replace: " /* */"
+    dir: spikes/s4-ui
+    run: "npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off picker-distinct -g \"native: the only\""
+    fails_with: "DISTINCT AUTO native"
+
+  - id: distinct-create
+    rule: ADR-035
+    file: spikes/s4-ui/schema/src/blocks/form.ts
+    search: " || x.create)"
+    replace: ")"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/picker-distinct.test.ts
+    fails_with: "DISTINCT WITH create"
+
+  - id: distinct-rule-hidden
+    rule: ADR-035
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "hidden, states: rules.states, stored: src });"
+    replace: "hidden, states: {}, stored: src });"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off picker-distinct -g \"web: a hidden choice\""
+    fails_with: "DISTINCT HIDDEN rule web"
+
+  - id: distinct-edit-hidden
+    rule: ADR-035
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "mode: p.mode, meta, drawn"
+    replace: "mode: 'create', meta, drawn"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off picker-distinct -g \"web: a hidden choice\""
+    fails_with: "DISTINCT HIDDEN show_if web"
+
+  - id: distinct-rule-hidden-native
+    rule: ADR-035
+    file: spikes/s4-ui/native/src/blocks/records/form.tsx
+    search: "hidden, states: rules, stored });"
+    replace: "hidden, states: {}, stored });"
+    dir: spikes/s4-ui
+    run: "npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off picker-distinct -g \"native: a hidden choice\""
+    fails_with: "DISTINCT HIDDEN rule native"
+
+  - id: distinct-edit-hidden-native
+    rule: ADR-035
+    file: spikes/s4-ui/native/src/blocks/records/form.tsx
+    search: "mode: p.mode, meta, drawn"
+    replace: "mode: 'create', meta, drawn"
+    dir: spikes/s4-ui
+    run: "npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off picker-distinct -g \"native: a hidden choice\""
+    fails_with: "DISTINCT HIDDEN show_if native"
+
+  - id: distinct-left
+    rule: ADR-035
+    file: spikes/s4-ui/runtime/src/repeat-hook.ts
+    search: "  useEffect(() => () => place?.values.tell(form, place.key, null), [place?.values, place?.key, form]);"
+    replace: " /* */"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off picker-distinct -g \"web: a row that\""
+    fails_with: "DISTINCT LEFT web"
+
+  - id: distinct-room-web
+    rule: ADR-035
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "taken.length, ctx, f.picker.query"
+    replace: "0, ctx, f.picker.query"
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off picker-distinct -g \"web: a short page\""
+    fails_with: "DISTINCT ROOM web"
+
+  - id: distinct-room-native
+    rule: ADR-035
+    file: spikes/s4-ui/native/src/blocks/records/inputs.tsx
+    search: "taken.length, ctx, f.picker.query"
+    replace: "0, ctx, f.picker.query"
+    dir: spikes/s4-ui
+    run: "npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off picker-distinct -g \"native: a short page\""
+    fails_with: "DISTINCT ROOM native"
