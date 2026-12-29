@@ -5833,6 +5833,12 @@ async fn join_link_for_organisers_guardians_and_staff_on_meetings() {
     assert_eq!(st, StatusCode::OK, "no link without the right to read: {j}");
 
     at("2027-03-01T15:49:00Z").await;
+    // Only the organisers of a meeting come in before the others.
+    let (_, early) = join(tutorial, organiser).await;
+    assert!(
+        early["join_url"].is_null(),
+        "AN ORGANISER COMES IN EARLY TO A TUTORIAL: {early}"
+    );
     for (who, what) in [(organiser, "ORGANISER"), (parent, "GUARDIAN")] {
         assert_eq!(
             join(tutorial, who).await,

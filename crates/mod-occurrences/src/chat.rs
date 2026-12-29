@@ -34,7 +34,7 @@ use kernel_api::{
 
 use crate::derived::{Derivation, instant_at};
 use crate::flow;
-use crate::join::{CLOSES_AT, Joiner, OPENS_AT};
+use crate::join::{CLOSES_AT, Joiner, Seated};
 
 /// The call messages (blueprint `call_message`).
 pub const MESSAGES: &str = "call_messages";
@@ -106,7 +106,7 @@ impl<R: Records, S: Settings> Derivation<R, S> {
         }
         if let Ok(seat) = self.seated(ctx, occurrence, who).await
             && self.live(&seat.o)?
-            && self.in_window(ctx, &seat.o).await?
+            && self.in_window(ctx, &seat).await?
             && crate::room_link(&self.records, ctx, occurrence)
                 .await?
                 .is_some()
@@ -118,25 +118,17 @@ impl<R: Records, S: Settings> Derivation<R, S> {
         Ok(false)
     }
 
-    /// Whether now is inside the join window of the session `o`.
-    async fn in_window(&self, ctx: &RequestCtx, o: &Record) -> PortResult<bool> {
+    /// Whether now is inside the join window of `seat`'s session, as it opens for them.
+    async fn in_window(&self, ctx: &RequestCtx, seat: &Seated) -> PortResult<bool> {
         let now = self.clock.now(ctx.tenant);
-        let opens = instant_at(
-            self.manifest,
-            &self.settings,
-            ctx,
-            &self.blueprint,
-            OPENS_AT,
-            o,
-        )
-        .await?;
+        let opens = self.opens_for(ctx, seat).await?;
         let closes = instant_at(
             self.manifest,
             &self.settings,
             ctx,
             &self.blueprint,
             CLOSES_AT,
-            o,
+            &seat.o,
         )
         .await?;
         Ok(now >= opens && now <= closes)

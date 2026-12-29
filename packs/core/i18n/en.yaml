@@ -114,6 +114,7 @@ config.records.export_max_rows: "Most rows one CSV export writes (a longer resul
 config.occurrence.join_window_minutes: "Time before the start when an occurrence opens for joining"
 config.occurrence.overrun_grace_minutes: "Time after the end before an occurrence's outcome is settled"
 config.occurrence.justify_window_minutes: "Time after the end when the tutor may still justify an absence (remote tutoring)"
+config.occurrence.organiser_early_minutes: "Time before a meeting when its organisers may enter the room"
 config.occurrence.related_read_max: "Most related records read for one rule of an occurrence"
 config.occurrence.late_alert_minutes: "Time after the start before a late provider is reported"
 config.occurrence.pupil_late_minutes: "Time after the start before a missing pupil is reported"

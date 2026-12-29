@@ -845,6 +845,23 @@ fn who_else_joins_names_roles_and_options_of_the_record() {
         "  staff: { field: kind, values: [meeting], roles: [] }\n",
         "video.staff: values and roles may not be empty",
     );
+    let seats = "  seats: { field: kind, values: [meeting] }\n";
+    for (bad, why) in [
+        (
+            "{ field: kind, values: [party] }",
+            "video.seats.values: party is not an option of kind",
+        ),
+        (
+            "{ field: title, values: [meeting] }",
+            "video.seats.field: title is not a text field with options",
+        ),
+        (
+            "{ field: kind, values: [] }",
+            "video.seats: values may not be empty",
+        ),
+    ] {
+        refused(OCC, seats, &format!("  seats: {bad}\n"), why);
+    }
 }
 
 #[test]
@@ -1041,6 +1058,12 @@ fn guard_on_an_unknown_instant_is_refused() {
         GUARD,
         "{ require: \"instants.closes_at\", refused: occurrence.already_ended }",
         "not a boolean",
+    );
+    refused(
+        OCC,
+        GUARD,
+        "{ require: \"now < instants['closes_at']\", refused: occurrence.already_ended }",
+        "write `instants.<name>`, not an index",
     );
 }
 

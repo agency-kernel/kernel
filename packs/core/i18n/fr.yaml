@@ -114,6 +114,7 @@ config.records.export_max_rows: "Nombre maximal de lignes d'un export CSV (un r�
 config.occurrence.join_window_minutes: "Délai avant le début où une séance s'ouvre pour la rejoindre"
 config.occurrence.overrun_grace_minutes: "Délai après la fin avant que le résultat d'une séance soit arrêté"
 config.occurrence.justify_window_minutes: "Délai après la fin où le tuteur peut encore justifier une absence (tutorat à distance)"
+config.occurrence.organiser_early_minutes: "Délai avant une réunion où ses organisateurs entrent dans la salle"
 config.occurrence.related_read_max: "Nombre maximal d'enregistrements liés lus pour une règle d'une séance"
 config.occurrence.late_alert_minutes: "Délai après le début avant qu'un intervenant en retard soit signalé"
 config.occurrence.pupil_late_minutes: "Délai après le début avant qu'un élève absent soit signalé"

@@ -159,6 +159,47 @@ impl W {
         id(&self.ok(a, "POST", "/v1/occurrences", Some(b)).await["id"])
     }
 
+    /// A remote collective meeting for `audience`, `more` on top, with a room to join.
+    async fn remote(&self, a: &Agency, audience: &str, start: &str, mut more: J) -> Uuid {
+        more["delivery_mode"] = json!("remote");
+        let m = self.meeting(a, "collective", audience, start, more).await;
+        self.room(a, m).await;
+        m
+    }
+
+    async fn room(&self, a: &Agency, m: Uuid) {
+        use kernel_api::Value;
+        let link = "https://video.example.test/room";
+        let room = kernel_api::Record::from([
+            ("id".to_string(), Value::Uuid(Uuid::now_v7())),
+            ("occurrence_id".to_string(), Value::Uuid(m)),
+            ("room_id".to_string(), Value::Text("room".into())),
+            ("join_url".to_string(), Value::Text(link.into())),
+        ]);
+        let flow = kernel_api::RequestCtx::system(a.tenant, kernel_api::Cause::Flow);
+        kernel_api::Records::create(self.s.kernel.as_ref(), &flow, "occurrence_rooms", room)
+            .await
+            .expect("a room opened by a video adapter");
+    }
+
+    /// A guardian of new children of the school: them, their token and the children.
+    async fn parent_of(&self, a: &Agency, n: usize) -> (Uuid, String, Vec<Uuid>) {
+        let mut children = vec![];
+        for _ in 0..n {
+            children.push(self.member(a, "learner").await.0);
+        }
+        let (who, tok) = self.guardian(a, &children).await;
+        (who, tok, children)
+    }
+
+    async fn guardian(&self, a: &Agency, children: &[Uuid]) -> (Uuid, String) {
+        let who = Uuid::new_v4();
+        self.db
+            .add_guardian(a.tenant, ActorId(who), a.site, children)
+            .await;
+        (who, self.token(a, who))
+    }
+
     /// Someone new at the agency's school in `role`, and their token.
     async fn member(&self, a: &Agency, role: &str) -> (Uuid, String) {
         let who = Uuid::new_v4();
@@ -2150,5 +2191,284 @@ async fn a_co_parent_is_invited_where_they_hold_their_own_place() {
             "a co-parent invited otherwise than they book, {audience}: {j}"
         );
     }
+    w.done().await;
+}
+
+/// A meeting's call is joined with a place on it only, by its organisers first; and it was held when an organiser and
+/// someone with a place both connected.
+#[tokio::test]
+async fn a_meeting_is_joined_with_a_place() {
+    let Some(w) = world().await else { return };
+    for (a, early, before) in [(&w.a, None, "15:45:00"), (&w.b, Some(30), "15:30:00")] {
+        w.clock(a, "2027-01-04T10:00:00Z").await;
+        if let Some(n) = early {
+            w.set(a, "occurrence.organiser_early_minutes", json!(n))
+                .await;
+        }
+        let lead = w.people(a).await.0;
+        let plan = async |start: &str| {
+            let more = json!({ "beneficiary_id": null, "organisers": [lead] });
+            w.remote(a, "guardians", start, more).await
+        };
+        let (held, alone, empty) = (
+            plan("2027-01-08T16:00:00Z").await,
+            plan("2027-01-08T18:00:00Z").await,
+            plan("2027-01-08T20:00:00Z").await,
+        );
+        let join = async |tok: &str, m: Uuid| {
+            send(&w.s, "GET", &format!("/v1/occurrences/{m}/join"), tok, None).await
+        };
+        let (parent, booked) = w.member(a, "parent").await;
+        let (_, without) = w.member(a, "parent").await;
+        let (carer, for_child) = w.member(a, "parent").await;
+        let (child, _) = w.member(a, "learner").await;
+        w.db.exec(&format!(
+            "UPDATE memberships SET children = '[\"{child}\"]' WHERE tenant_id = '{}' AND actor_id = '{carer}'",
+            a.tenant.0
+        ))
+        .await;
+        for m in [held, alone, empty] {
+            assert_eq!(w.book(&booked, m).await.0, 200);
+        }
+        let r = w
+            .call(&for_child, Some(child), "POST", &held.to_string(), None)
+            .await;
+        assert_eq!(r.0, 200, "{}", r.1);
+        // Before the window its organisers are told an earlier opening, and go in while the others wait.
+        let organiser = w.token(a, lead);
+        let (st, j) = join(&organiser, held).await;
+        assert_eq!(
+            (st, &j["opens_at"]),
+            (200, &json!(format!("2027-01-08T{before}Z"))),
+            "{j}"
+        );
+        let (st, j) = join(&booked, held).await;
+        assert_eq!(
+            (st, &j["opens_at"]),
+            (200, &json!("2027-01-08T15:50:00Z")),
+            "{j}"
+        );
+        w.clock(a, "2027-01-08T15:46:00Z").await;
+        let (_, j) = join(&organiser, held).await;
+        assert!(
+            j["join_url"].is_string(),
+            "an organiser waits with the others: {j}"
+        );
+        let (_, j) = join(&booked, held).await;
+        assert!(
+            j["join_url"].is_null(),
+            "someone goes in with the organisers: {j}"
+        );
+        let chat = format!("/v1/occurrences/{held}/chat");
+        let read = async |tok: &str| send(&w.s, "GET", &chat, tok, None).await.0;
+        assert_eq!(
+            (read(&organiser).await, read(&booked).await),
+            (200, 404),
+            "the chat does not open with the call"
+        );
+        w.set(a, "video.rating.ways", json!(["beneficiary", "organiser"]))
+            .await;
+        let rating = format!("/v1/occurrences/{held}/rating");
+        let rate =
+            async |tok: &str| send(&w.s, "POST", &rating, tok, Some(json!({ "stars": 4 }))).await;
+        let (first, waits) = (rate(&organiser).await, rate(&booked).await);
+        assert!(
+            (200..300).contains(&first.0) && waits.0 == 404,
+            "THE RATING DOES NOT OPEN WITH THE CALL: {first:?} {waits:?}"
+        );
+        w.clock(a, "2027-01-08T15:55:00Z").await;
+        for tok in [&booked, &for_child] {
+            let (st, j) = join(tok, held).await;
+            assert!(
+                st == 200 && j["join_url"].is_string(),
+                "a place does not open the room: {j}"
+            );
+        }
+        assert_eq!(join(&without, held).await.0, 404, "joined without a place");
+        assert_eq!(
+            join(&for_child, alone).await.0,
+            404,
+            "joined without a place"
+        );
+        // Who connected says whether it was held.
+        let connect = async |who: Uuid, m: Uuid| {
+            let b = json!({ "occurrence_id": m, "party_id": who, "at": "2027-01-08T15:56:00Z" });
+            send(&w.s, "POST", "/test/webhooks/joined", &a.staff, Some(b)).await
+        };
+        for (who, m) in [(lead, held), (carer, held), (parent, alone)] {
+            let (st, j) = connect(who, m).await;
+            assert_eq!(st, 200, "who connected is not kept: {j}");
+        }
+        let (st, j) = connect(carer, empty).await;
+        assert_eq!(
+            (st, &j["code"]),
+            (409, &json!("presence.not_a_participant")),
+            "{j}"
+        );
+        w.clock(a, "2027-01-08T22:00:00Z").await;
+        for (m, want) in [(held, "done"), (alone, "missed"), (empty, "missed")] {
+            let j = w.ok(a, "GET", &format!("/v1/occurrences/{m}"), None).await;
+            assert_eq!(
+                j["status"],
+                json!(want),
+                "held or not, by who connected: {j}"
+            );
+        }
+        assert_eq!(join(&booked, held).await.0, 404, "joined once it is over");
+    }
+    w.done().await;
+}
+
+/// Whoever the call lets in is counted as having come, and nobody else: one rule for both. Its organisers find the chat
+/// open with the call; the call of someone's child in a tutorial is not theirs to have come to.
+#[tokio::test]
+async fn who_the_call_lets_in_is_who_came() {
+    let Some(w) = world().await else { return };
+    let a = &w.a;
+    w.clock(a, "2027-01-04T10:00:00Z").await;
+    w.set(a, "booking.several_cancel", json!(true)).await;
+    // An opening for the organisers set later than everybody's is not a later one.
+    w.set(a, "occurrence.organiser_early_minutes", json!(5))
+        .await;
+    let (organiser, organiser_tok, theirs) = w.parent_of(a, 1).await;
+    let (second, second_tok) = w.guardian(a, &[organiser]).await;
+    let mut all = vec![];
+    for day in 8..14 {
+        let more = json!({ "beneficiary_id": null, "organisers": [organiser] });
+        let at = format!("2027-01-{day:02}T16:00:00Z");
+        all.push(w.remote(a, "guardians", &at, more).await);
+    }
+    let [
+        co_parent,
+        one_of_two,
+        own_back,
+        taken_off,
+        nobody,
+        of_organiser,
+    ] = all[..]
+    else {
+        unreachable!()
+    };
+    let book = async |tok: &str, child: Option<Uuid>, m: Uuid, undo: bool| {
+        let path = format!("{m}{}", if undo { "/cancel" } else { "" });
+        let r = w.call(tok, child, "POST", &path, None).await;
+        assert_eq!(r.0, 200, "{}", r.1);
+    };
+    // Booked by one parent, joined by the other.
+    let (_, tok, kids) = w.parent_of(a, 1).await;
+    let (other, other_tok) = w.guardian(a, &kids).await;
+    book(&tok, Some(kids[0]), co_parent, false).await;
+    // For two children, one place given back.
+    let (two, two_tok, kids) = w.parent_of(a, 2).await;
+    book(&two_tok, Some(kids[0]), one_of_two, false).await;
+    book(&two_tok, Some(kids[1]), one_of_two, false).await;
+    book(&two_tok, Some(kids[0]), one_of_two, true).await;
+    // Their own given back, then one for their child.
+    let (own, own_tok, kids) = w.parent_of(a, 1).await;
+    book(&own_tok, None, own_back, false).await;
+    book(&own_tok, None, own_back, true).await;
+    book(&own_tok, Some(kids[0]), own_back, false).await;
+    // Held by its provider too, who is no organiser of it.
+    book(&own_tok, Some(kids[0]), of_organiser, false).await;
+    let provider = w.people(a).await.0;
+    w.db.exec(&format!(
+        "UPDATE occurrences SET provider_id = '{provider}' WHERE id = '{of_organiser}'"
+    ))
+    .await;
+    // Someone staff took off.
+    let (off, off_tok, _) = w.parent_of(a, 1).await;
+    book(&off_tok, None, taken_off, false).await;
+    let path = format!("/v1/occurrences/{taken_off}");
+    let b = json!({ "party_id": off });
+    w.ok(a, "POST", &format!("{path}/participants/remove"), Some(b))
+        .await;
+
+    let join = async |tok: &str, m: Uuid| {
+        send(&w.s, "GET", &format!("/v1/occurrences/{m}/join"), tok, None).await
+    };
+    let connect = async |who: Uuid, m: Uuid| {
+        let b = json!({ "occurrence_id": m, "party_id": who, "at": "2027-01-08T15:56:00Z" });
+        send(&w.s, "POST", "/test/webhooks/joined", &a.staff, Some(b)).await
+    };
+    let j = join(&organiser_tok, co_parent).await.1;
+    assert_eq!(
+        j["opens_at"],
+        json!("2027-01-08T15:50:00Z"),
+        "an organiser goes in after the others: {j}"
+    );
+    let none = (409, "presence.not_a_participant");
+    for (who, tok, m, what) in [
+        (off, &off_tok, taken_off, "someone staff took off"),
+        (second, &second_tok, of_organiser, "an organiser's guardian"),
+    ] {
+        assert_eq!(join(tok, m).await.0, 404, "{what} is let in");
+        assert_eq!(code(&connect(who, m).await), none, "{what} is counted");
+    }
+    for (day, who, tok, m) in [
+        (8, other, &other_tok, co_parent),
+        (9, two, &two_tok, one_of_two),
+        (10, own, &own_tok, own_back),
+        (11, off, &off_tok, taken_off),
+        (12, organiser, &organiser_tok, nobody),
+    ] {
+        w.clock(a, &format!("2027-01-{day:02}T15:55:00Z")).await;
+        assert_eq!(connect(organiser, m).await.0, 200);
+        if who == off {
+            continue;
+        }
+        let r = join(tok, m).await;
+        assert!(r.0 == 200 && r.1["join_url"].is_string(), "{}", r.1);
+        let r = connect(who, m).await;
+        assert_eq!(r.0, 200, "let in, and not counted: {}", r.1);
+    }
+    w.clock(a, "2027-01-13T15:55:00Z").await;
+    for who in [provider, own] {
+        let r = connect(who, of_organiser).await;
+        assert_eq!(r.0, 200, "{}", r.1);
+    }
+    // A guardian looks in on their child's tutorial: it is the child who has to come.
+    let (watching, _) = w.guardian(a, &theirs).await;
+    let host = w.people(a).await.0;
+    let b = json!({ "site_id": a.site, "provider_id": host, "beneficiary_id": w.people(a).await.1, "title": "Maths",
+        "starts_at": "2027-01-14T18:00:00Z", "ends_at": "2027-01-14T19:00:00Z", "delivery_mode": "remote" });
+    let tutorial = id(&w.ok(a, "POST", "/v1/occurrences", Some(b)).await["id"]);
+    w.db.exec(&format!(
+        "INSERT INTO participations (tenant_id, id, occurrence_id, site_id, party_id, role, provider_id) \
+         VALUES ('{}', '{}', '{tutorial}', '{}', '{}', 'beneficiary', '{host}')",
+        a.tenant.0,
+        Uuid::now_v7(),
+        a.site,
+        theirs[0]
+    ))
+    .await;
+    assert_eq!(
+        code(&connect(watching, tutorial).await),
+        none,
+        "a guardian came to a tutorial for their child"
+    );
+    // Someone added to a tutorial to animate it takes part in it.
+    let b = json!({ "party_id": organiser, "role": "organiser" });
+    let path = format!("/v1/occurrences/{tutorial}/participants");
+    w.ok(a, "POST", &path, Some(b)).await;
+    let r = connect(organiser, tutorial).await;
+    assert_eq!(
+        r.0, 200,
+        "AN ORGANISER OF A TUTORIAL IS NOT COUNTED: {}",
+        r.1
+    );
+    w.clock(a, "2027-01-13T17:30:00Z").await;
+    for (m, want) in [
+        (co_parent, "done"),
+        (one_of_two, "done"),
+        (own_back, "done"),
+        (taken_off, "missed"),
+        (nobody, "missed"),
+    ] {
+        let j = w.ok(a, "GET", &format!("/v1/occurrences/{m}"), None).await;
+        assert_eq!(j["status"], json!(want), "held or not, by who came: {j}");
+    }
+    let path = format!("/v1/occurrences/{of_organiser}");
+    let j = w.ok(a, "GET", &path, None).await;
+    assert_eq!(j["status"], "done", "HELD BY ITS PROVIDER: {j}");
     w.done().await;
 }

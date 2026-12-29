@@ -333,7 +333,8 @@ variants:
         on_enter:
           - { states: [in_progress, done], states_key: report.opens_in, listed: { key: report.opens_for, value: in_person_meeting }, effect: report.draft }
           - { states: [missed], states_key: report.withheld_in, effect: report.withhold }
-    # Remote meeting: under way once the join window opens, held if anyone joined; a report where the agency asks.
+    # Remote meeting: under way once the join window opens, held if anyone joined; a report where the agency asks. A
+    # collective one is held when someone who animates it and someone with a place both connected.
     - applies_when: { kind: meeting }
       transitions:
         - { from: planned, to: in_progress, by: [timer] }
@@ -346,7 +347,7 @@ variants:
         at: [opens_at, starts_at, ends_at]
         rules:
           - state: done
-            when: "now >= ends_at && participations.exists(p, p.joined)"
+            when: "now >= ends_at && participations.exists(p, p.joined) && (meeting_type != 'collective' || (participations.exists(p, p.joined && p.role in ['organiser', 'provider']) && participations.exists(p, p.joined && p.role == 'beneficiary')))"
           - state: missed
             when: "now >= ends_at"
           - state: in_progress
@@ -403,11 +404,14 @@ variants:
 # guards as `instants.<name>`.
 instants:
   - { name: opens_at, field: starts_at, before: true, offset_key: occurrence.join_window_minutes }
+  # The organisers of a meeting prepare its room before the others come in.
+  - { name: organiser_opens_at, field: starts_at, before: true, offset_key: occurrence.organiser_early_minutes }
   - { name: closes_at, field: ends_at, offset_key: occurrence.overrun_grace_minutes }
   # From when someone who has not joined a remote tutorial is missing.
   - { name: provider_due_at, field: starts_at, offset_key: occurrence.late_alert_minutes }
   - { name: pupil_due_at, field: starts_at, offset_key: occurrence.pupil_late_minutes }
   # Until when the provider of a remote tutorial may justify an absence (guards read it as `instants.justify_until`).
+  # A guard that names an instant without a value refuses everyone, staff too: a session always has its `ends_at`.
   - { name: justify_until, field: ends_at, offset_key: occurrence.justify_window_minutes }
 # Where a session stands within its state (`stage` above, which says in which states it counts), written with every
 # derivation and when its report changes. Its report is validated once every section of it is, the deleted ones left out;
@@ -743,8 +747,12 @@ video:
   # their own name; and staff on a meeting they see under their own view (their scope), with a short pass.
   guardians: [beneficiary]
   staff: { field: kind, values: [meeting], roles: [referent, remote_coordinator, coordinator, manager] }
+  # A meeting is joined by whoever has a place on it, or their guardian (k-collective-join).
+  seats: { field: kind, values: [meeting] }
 # Status computed from participations and the clock (domain model §8). Every variant of the pack declares its own;
-# this one is the fallback a new variant without `derived` runs. Rules are
+# this one is the fallback a new variant without `derived` runs. `participations` has no one who was taken off: the
+# forbid `removed-participations-hidden` (access/policies.d/session-roster.cedar) hides them from flows and timers, not
+# from staff, so a rule run as a staff role would count them. Rules are
 # tried in order; the first true one gives the state. Only records in `applies_in` move; a cancelled occurrence
 # never does. Variables: the record's fields and instants, `now`, `participations` (list of {role, joined}) and
 # `related` (the relations above).

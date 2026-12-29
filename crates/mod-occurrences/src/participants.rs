@@ -86,6 +86,8 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
         })?];
         for later in self.following(ctx, &o, following).await? {
             let o = self.records.get(ctx, ENTITY, later.id).await?;
+            // The sessions of a series share their provider, site and mode today; the limit holds where one does not.
+            self.check_right(ctx, &o, role, PROVIDER_ADDS).await?;
             writes.extend(self.seat(ctx, &o, party, role).await?);
         }
         self.write(ctx, writes).await
