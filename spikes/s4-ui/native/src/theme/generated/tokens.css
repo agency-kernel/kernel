@@ -96,6 +96,12 @@
   --figure-label-placement: after;
   --icons-set: default;
   --icons-placement: start;
+  --layout-controls: bar;
+  --color-page-header-background: #f5f6f8;
+  --color-page-header-border: #d0d5dd;
+  --size-page-header-edge: 1px;
+  --size-page-header-padding: 16px;
+  --shadow-page-header-shadow: 0px 1px 2px 0px rgba(16, 24, 40, 0.08);
   --color-nav-group-background: transparent;
   --color-nav-group-border: transparent;
   --color-nav-group-text: #475467;
@@ -111,7 +117,11 @@
   --font-weight-nav-item-weight: 400;
   --color-nav-item-current-background: #2457d6;
   --color-nav-item-current-text: #ffffff;
+  --color-nav-item-current-icon: #ffffff;
+  --color-nav-item-current-tab: #2457d6;
   --font-weight-nav-item-current-weight: 600;
+  --color-nav-tab-background: #f5f6f8;
+  --color-nav-tab-mark: transparent;
   --shadow-nav-sidebar-shadow: 0px 0px 0px 0px transparent;
   --color-tab-strip-border: #d0d5dd;
   --color-tab-border: transparent;
@@ -291,8 +301,12 @@
     --color-category-8: #f0abfc;
     --shadow-raised: 0px 1px 2px 0px rgba(0, 0, 0, 0.4);
     --shadow-overlay: 0px 8px 24px 0px rgba(0, 0, 0, 0.5);
+    --color-page-header-background: #161b26;
+    --color-page-header-border: #333741;
+    --shadow-page-header-shadow: 0px 1px 2px 0px rgba(0, 0, 0, 0.4);
     --color-nav-group-text: #cecfd2;
     --color-nav-group-expanded-text: #cecfd2;
+    --color-nav-tab-background: #161b26;
     --color-tab-strip-border: #333741;
     --color-tab-text: #cecfd2;
     --color-tab-active-text: #f5f5f6;

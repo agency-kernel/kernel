@@ -80,6 +80,17 @@ export function useMeta(ctx: RenderCtx, query: string | undefined, entity?: stri
   return useWordedMeta(m, ent);
 }
 
+/** Whether the metadata of a query's entity was asked for and answered, given or refused (nothing to ask: true). */
+export function useMetaAsked(ctx: RenderCtx, query: string | undefined): boolean {
+  const a: any = ctx.api;
+  const ent: string | undefined = a?.kind === 'records' && query ? a.queries?.[query]?.entity : undefined;
+  const [asked, setAsked] = useState(false);
+  useEffect(() => {
+    if (ent) void a.meta(ent).catch(() => null).then(() => setAsked(true));
+  }, [ent]);
+  return asked || !ent;
+}
+
 /**
  * The three states a data block shows instead of its content: loading (busy, a spinner), empty (the block's or the
  * document's empty text) and error (the refusal's reason as an alert). Each carries a test id for the parity run.

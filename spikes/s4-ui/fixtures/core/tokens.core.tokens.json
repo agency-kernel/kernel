@@ -262,6 +262,16 @@
       }
     }
   },
+  "layout": {
+    "controls": { "$type": "string", "$value": "bar", "$description": "Where the shell's own controls stand (search, bell, account, quick actions): in the bar over the page, or in the side menu, which leaves the title first on every page. On a phone they stay in the bar, with the title under them." }
+  },
+  "pageHeader": {
+    "background": { "$type": "color", "$value": "{color.surface.raised}" },
+    "border":     { "$type": "color", "$value": "{color.surface.border}" },
+    "edge":       { "$type": "dimension", "$value": "{border.width.thin}" },
+    "padding":    { "$type": "dimension", "$value": "{space.4}" },
+    "shadow":     { "$type": "shadow", "$value": "{shadow.raised}" }
+  },
   "nav": {
     "group": {
       "background": { "$type": "color", "$value": "{color.surface.clear}" },
@@ -285,8 +295,15 @@
       "current": {
         "background": { "$type": "color", "$value": "{color.brand.primary}" },
         "text":       { "$type": "color", "$value": "{color.brand.onPrimary}", "$extensions": { "org.s4.contrast": ["nav.item.current.background"]  } },
+        "icon":       { "$type": "color", "$value": "{nav.item.current.text}" },
+        "tab":        { "$type": "color", "$value": "{nav.item.current.background}" },
         "weight":     { "$type": "fontWeight", "$value": "{font.weight.strong}" }
       }
+    },
+    "tab": {
+      "$description": "A phone's bottom tabs: the bar, and a mark behind the icon of the page shown.",
+      "background": { "$type": "color", "$value": "{color.surface.raised}" },
+      "mark":       { "$type": "color", "$value": "{color.surface.clear}" }
     },
     "sidebar": {
       "shadow": { "$type": "shadow", "$value": "{shadow.none}" }

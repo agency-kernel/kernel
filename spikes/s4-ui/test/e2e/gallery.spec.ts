@@ -46,7 +46,9 @@ for (const [kind, base] of [['web', WEB], ['native', NATIVE]] as const)
           }),
         );
         expect(was.list, `the page is drawn: ${at}`).toContainEqual(expect.stringContaining('block '));
-        expect(now.list, `NOTHING IS LOST IN MODERN: ${kind} ${width} ${at}`).toEqual(was.list);
+        // the web shell's own controls stand elsewhere in Modern (ds-nav): the same controls, each as often, in any order
+        const inOrder = (l: string[]) => (kind === 'web' ? [...l].sort() : l);
+        expect(inOrder(now.list), `NOTHING IS LOST IN MODERN: ${kind} ${width} ${at}`).toEqual(inOrder(was.list));
         expect(now.wide, `no sideways scroll: ${at}`).toBeLessThanOrEqual(Math.max(0, was.wide));
       }
     });
@@ -209,7 +211,7 @@ test('native: a press, a running save, a filled pill and a popup take the look',
   expect([boxes.some((b) => b[0] === '18px'), boxes.some((b) => b[1] === '24px')], 'A NATIVE POPUP TAKES THE LOOK').toEqual([true, true]);
   await open(page, NATIVE, { look: 'modern' });
   const plain = page.getByTestId('state-fill');
-  for (const [what, l] of [['button', page.getByRole('button', { name: 'Danger' })], ['tab', page.getByRole('tab', { selected: false }).first()], ['choice', page.locator('[role="radiogroup"] [role="radio"][aria-checked="false"]').first()]] as const) {
+  for (const [what, l] of [['button', page.getByRole('button', { name: 'Danger' })], ['tab', page.getByRole('tab', { selected: false }).first()], ['choice', page.getByRole('main').locator('[role="radiogroup"] [role="radio"][aria-checked="false"]').first()]] as const) {
     await page.mouse.move(0, 0);
     await expect(plain).toHaveCount(0);
     await l.hover();
@@ -231,3 +233,78 @@ test('native: a press, a running save, a filled pill and a popup take the look',
   done();
   await expect(save).not.toHaveAttribute('aria-busy');
 });
+for (const [kind, base] of [['web', WEB]] as const)
+  for (const width of [1400, 1000, 390])
+    test(`${kind} ${width}: in Modern every page has its title in the same place`, async ({ page }) => {
+      const at: { x: number; y: number }[] = [];
+      for (const id of [PAGES[0], PAGES[1]] as const) {
+        await open(page, base, { look: 'modern', at: id, width });
+        const h = page.getByRole('heading', { level: 1 }).first();
+        const b = (await h.boundingBox())!;
+        at.push({ x: Math.round(b.x), y: Math.round(b.y) });
+      }
+      // the first opens with its own page-header, the second with the shell's title
+      expect(at[0], 'THE TITLE STAYS IN ITS PLACE').toEqual(at[1]);
+    });
+
+/** What the shell offers besides the menu: found by name, wherever a look puts it. */
+for (const [kind, base] of [['web', WEB]] as const)
+  test(`${kind}: in Modern the shell's controls stay in sight at the foot of the side menu, and a phone keeps its bar`, async ({ page }) => {
+    await open(page, base, { look: 'modern' });
+    const nav = page.getByRole('navigation', { name: 'Main' });
+    const last = kind === 'web' ? nav.getByRole('button', { name: 'My account' }).or(nav.locator('.user-menu button')).first() : nav.getByTestId('sign-out');
+    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+    for (const l of [nav.getByRole('button', { name: 'New learner' }), last]) await expect(l, 'THE CONTROLS STAY IN SIGHT').toBeInViewport({ ratio: 1 });
+    // a low window: the entries scroll, the controls stay
+    await page.setViewportSize({ width: 1400, height: 420 });
+    await expect(last, 'THE CONTROLS STAY IN SIGHT').toBeInViewport({ ratio: 1 });
+    const settings = nav.getByText('Settings', { exact: true });
+    await settings.scrollIntoViewIfNeeded();
+    await expect(settings, 'EVERY ENTRY CAN BE REACHED').toBeInViewport();
+    if (kind === 'web') {
+      await last.click();
+      await nav.getByText('Sign out').scrollIntoViewIfNeeded();
+      await expect(nav.getByText('Sign out'), 'the list opens upwards, inside the window').toBeInViewport({ ratio: 1 });
+    }
+    await open(page, base, { look: 'modern', width: 390 });
+    await expect(nav.locator('.user-menu, [data-testid="sign-out"]')).toHaveCount(0);
+    await expect(nav.getByText('More', { exact: true })).toBeVisible();
+  });
+
+/** Clickable: in the window (after a scroll) and with nothing over it. */
+const reach = (l: Locator, why: string) => l.click({ trial: true, timeout: 4000 }).catch((e) => { throw new Error(`${why}: ${String(e).slice(0, 600)}`); });
+/** Nothing is drawn over any part of it: looked at in a grid of points. */
+const uncovered = async (l: Locator, why: string) => {
+  await l.scrollIntoViewIfNeeded();
+  const over = await l.evaluate((e) => {
+    const b = e.getBoundingClientRect();
+    const seen: string[] = [];
+    for (let x = 1; x < 20; x++) for (let y = 1; y < 20; y++) {
+      const top = document.elementFromPoint(b.left + (b.width * x) / 20, b.top + (b.height * y) / 20);
+      if (top && !e.contains(top)) seen.push(`${top.tagName} ${top.getAttribute('class')}`);
+    }
+    return [...new Set(seen)];
+  });
+  expect(over, why).toEqual([]);
+};
+for (const [width, height] of [[1400, 900], [1400, 420], [700, 700], [700, 500], [700, 420]] as const)
+  test(`web ${width} by ${height}: in Modern nothing of the page covers the side menu's lists or the search, and every entry is within reach`, async ({ page }) => {
+    await open(page, WEB, { look: 'modern', at: 'page.figures', width });
+    await page.setViewportSize({ width, height });
+    const nav = page.getByRole('navigation', { name: 'Main' });
+    const over = await nav.evaluate((n) => [...n.querySelectorAll('.nav-controls *:not(.user-menu-name *), .row-actions *')].filter((e) => e.getBoundingClientRect().right > n.getBoundingClientRect().right + 1).map((e) => e.className));
+    expect(over, `THE CONTROLS STAY INSIDE THE MENU at ${width}`).toEqual([]);
+    expect(await nav.locator('.nav-entries').evaluate((e) => e.clientHeight), 'ROOM FOR THE ENTRIES').toBeGreaterThan(170); // four entries, the others scrolled to
+    for (const l of await nav.locator('.nav-entries a').all()) if (await l.isVisible()) await reach(l, 'EVERY ENTRY IS WITHIN REACH');
+    await expect(nav.locator('.user-menu > button'), 'the person is named').toHaveAccessibleName(/^Alexandra Konstantinopoulou-Vandenberghe, Regional coordinator/);
+    await nav.locator('.user-menu > button').click();
+    const list = nav.locator('.user-menu-list');
+    expect(await list.locator('[role^="menuitem"]').count(), 'more than a low window holds').toBeGreaterThan(8);
+    expect(await list.evaluate((e) => e.getBoundingClientRect().top + (getComputedStyle(e.closest('nav')!).position === 'static' ? scrollY : 0)), 'THE ACCOUNT LIST STARTS INSIDE THE WINDOW').toBeGreaterThanOrEqual(0);
+    await uncovered(list, 'THE ACCOUNT LIST IS OVER THE PAGE');
+    for (const l of await nav.locator('.user-menu-list').locator('button, a').all()) await reach(l, 'THE ACCOUNT LIST IS OVER THE PAGE');
+    await page.keyboard.press('Escape');
+    await nav.locator('.search-open').click();
+    await uncovered(page.locator('.search-dialog'), 'THE SEARCH IS OVER THE PAGE');
+    for (const l of await page.locator('.search-hit').all()) await reach(l, 'THE SEARCH IS OVER THE PAGE');
+  });

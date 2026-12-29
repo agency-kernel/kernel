@@ -32,6 +32,26 @@ mutations:
     run: 'node --import tsx --test test/unit/long-list.test.ts'
     fails_with: "A REFUSED LIST KEEPS NO ROW"
 
+  # Retry after a failed pull reads on instead of again.
+  - id: kds-pp-retry
+    rule: kds-pp-6
+    file: spikes/s4-ui/native/src/scroll/use-long-list.ts
+    search: "held.rows.length > 0 && !held.stale ? read("
+    replace: "held.rows.length > 0 ? read("
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off phone-list -g "a pull that fails"'
+    fails_with: "RETRY AFTER A FAILED PULL READS THE LIST AGAIN"
+
+  # A screen reader hears the rows read so far as the whole list.
+  - id: kds-pp-length
+    rule: kds-pp-8
+    file: spikes/s4-ui/native/src/scroll/NearRows.tsx
+    search: "aria-setsize={total}"
+    replace: "aria-setsize={rows.length}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off phone-list -g "a thousand rows"'
+    fails_with: "A SCREEN READER HEARS THE WHOLE LIST'S LENGTH"
+
   # A list another filter replaced goes on asking for its pages.
   - id: kds-pp-left
     rule: kds-pp-7
@@ -41,3 +61,53 @@ mutations:
     dir: spikes/s4-ui
     run: 'node --import tsx --test test/unit/long-list.test.ts'
     fails_with: "A LIST LEFT BEHIND IS NOT READ ON"
+
+  # A row says its place among the rows drawn, not in the list.
+  - id: kds-pp-place
+    rule: kds-pp-8
+    file: spikes/s4-ui/native/src/scroll/NearRows.tsx
+    search: "aria-posinset={a + i + 1}"
+    replace: "aria-posinset={i + 1}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off phone-list -g "a thousand rows"'
+    fails_with: "A ROW SAYS ITS PLACE IN THE WHOLE LIST"
+
+  # A list reads on by itself whatever stands under it.
+  - id: kds-pp-under
+    rule: kds-pp-9
+    file: spikes/s4-ui/native/src/blocks/records/table.tsx
+    search: "nearEnd={() => last && long"
+    replace: "nearEnd={() => long"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off phone-list -g "what stands under"'
+    fails_with: "A LIST WITH SOMETHING UNDER IT DOES NOT READ ON BY ITSELF"
+
+  # The place of a list goes by the whole address.
+  - id: kds-pp-key
+    rule: kds-pp-10
+    file: spikes/s4-ui/native/src/scroll/use-long-list.ts
+    search: "list, recordsRequest(p, ctx)?.args ?? ctx.scope.params]"
+    replace: "list, ctx.scope.params]"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off phone-list -g "Back twice"'
+    fails_with: "BACK PAST THE RECORD: THE SEARCH IS KEPT"
+
+  # The panel's filter is not given back to the page.
+  - id: kds-pp-panel
+    rule: kds-pp-11
+    file: spikes/s4-ui/native/src/blocks/records/table.tsx
+    search: "    if (pf) for (const t of targets) ctx.setState?.(stateKey.filter(t), pf);"
+    replace: "    // nothing"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off phone-list -g "a panel set"'
+    fails_with: "THE PANEL SHOWS THE FILTER THAT CAME BACK"
+
+  # A place measured before another filter was chosen reads the old list on, over the read of the new one.
+  - id: kds-pp-stale-more
+    rule: kds-pp-12
+    file: spikes/s4-ui/native/src/scroll/use-long-list.ts
+    search: "more: () => now.current === st && "
+    replace: "more: () => !busy && "
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off phone-list -g "a place measured before"'
+    fails_with: "THE LIST CHOSEN LAST IS SHOWN"

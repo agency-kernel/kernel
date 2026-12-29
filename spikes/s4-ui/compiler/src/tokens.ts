@@ -64,6 +64,8 @@ export const CHOICE_TOKENS: Readonly<Record<string, readonly string[]>> = {
   /** G-PCL-8: a menu group label's case; the system token it aliases. */
   'nav.group.transform': ['uppercase', 'none', 'capitalize', 'lowercase'],
   'font.overline.transform': ['uppercase', 'none', 'capitalize', 'lowercase'],
+  /** ds-nav: the shell's controls in the bar over the page, as before, or in the side menu. */
+  'layout.controls': ['bar', 'side'],
 };
 
 export type Tier = 'reference' | 'system' | 'component';

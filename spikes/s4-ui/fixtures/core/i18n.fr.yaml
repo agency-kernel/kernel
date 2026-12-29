@@ -528,6 +528,12 @@ table.prev: Précédent
 table.range: '{from}–{to} sur {total}'
 table.select_page: Sélectionner les lignes de cette page
 table.select_row: 'Sélectionner {name}'
+table.count: "{n} au total"
+table.end: "Fin de la liste, {n} affichés"
+table.end.one: "Fin de la liste, {n} affiché"
+table.more_failed: La suite n'a pas pu être lue.
+table.again_failed: La liste n'a pas pu être relue.
+table.show_more: Afficher la suite
 table.rows_per_page: Lignes par page
 table.showing: 'Affichage {from}–{to} sur {total}'
 table.go_to: Aller à la page

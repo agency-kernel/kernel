@@ -1,8 +1,9 @@
-# What the gallery's two pages read and run, on top of the tenant's own (test/gallery.ts). Fictional.
+# What the gallery's pages read and run, on top of the tenant's own (test/gallery.ts). Fictional.
 hosts: [media.example.org]
 commands: [availability.create, availability.archive, option_value.update]
 calls: [occurrences.edit, occurrences.join]
 queries:
+  q.gallery.me:     { entity: individual, kind: list, fields: [id, display_name], args: { limit: "1" } }
   q.gallery.media:  { entity: learner, kind: list, fields: [id, last_name, first_name, email, notes] }
   q.gallery.weekly: { entity: availability, kind: list, fields: [id, party_id, weekday, start_minute, end_minute], args: { limit: "100" } }
   q.gallery.order:  { entity: option_value, kind: list, fields: [id, label, sort_order] }

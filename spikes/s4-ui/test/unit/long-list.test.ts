@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Row } from '@s4/runtime';
-import { NONE, readOn, rowsBetween, rowStarts, type Page } from '../../native/src/scroll/long-list.ts';
+import { endsPage, NONE, readOn, rowsBetween, rowStarts, type Page } from '../../native/src/scroll/long-list.ts';
 
 const row = (id: string): Row => ({ id, can: {} });
 const rows = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i): Row => row(`r${from + i}`));
@@ -91,4 +91,26 @@ test('the rows near the screen: measured heights, the mean for the others, never
   assert.deepEqual(rowsBetween(starts, 150, 300), [1, 3]);
   assert.deepEqual(rowsBetween(starts, 9000, 9900), [3, 4], 'PAST THE END: ITS LAST ROW');
   assert.deepEqual(rowsBetween([0], 0, 100), [0, 0]);
+});
+
+test('what stands under a list: by the way its page is laid out', () => {
+  const b = (id: string) => ({ type: 'block', id });
+  const list = b('list');
+  const of = (type: string, children: object[], more: object = {}) => ({ type, id: type, children, ...more });
+  const drawer = (...children: object[]) => of('region', children, { drawer: { open_on: 'id' } });
+  const split = (primary: object[], secondary: object[], collapse?: string) => ({ type: 'split', id: 's', primary, secondary, collapse });
+  const tabs = (...all: object[][]) => ({ type: 'tabs', id: 't', tabs: all.map((children) => ({ children })) });
+  const last = (n: object) => endsPage(n, 'list');
+  assert.equal(last(of('stack', [b('tile'), list])), true);
+  assert.equal(last(of('stack', [list, b('tile')])), false, 'A TILE UNDER IT');
+  assert.equal(last(of('stack', [of('region', [list]), b('tile')])), false, 'UNDER THE PART IT IS IN');
+  assert.equal(last(of('stack', [list, drawer(b('detail'))])), true, 'A DRAWER IS NOT UNDER IT');
+  assert.equal(last(of('stack', [drawer(b('detail'), list), b('tile')])), true, 'IN A DRAWER: THE DRAWER IS THE PAGE');
+  assert.equal(last(of('stack', [drawer(list, b('note'))])), false);
+  assert.equal(last(tabs([list], [b('other')])), true, 'ANOTHER TAB IS NOT UNDER IT');
+  assert.equal(last(of('stack', [tabs([list], [b('other')]), b('tile')])), false);
+  assert.equal(last(split([list], [b('side')])), true, 'BESIDE IT IS NOT UNDER IT');
+  assert.equal(last(split([list], [b('side')], 'stack')), false, 'TWO PANES STACKED');
+  assert.equal(last({ type: 'repeat', id: 'r', template: list }), false);
+  assert.equal(last(of('stack', [b('tile')])), false);
 });

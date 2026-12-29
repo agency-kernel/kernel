@@ -71,3 +71,32 @@ export function rowsBetween(starts: readonly number[], from: number, to: number)
   const first = Math.min(after(from), Math.max(0, n - 1));
   return [first, Math.min(n, Math.max(first, after(to)) + 1)];
 }
+
+/** The parts of a layout node drawn one under the other; the tabs of a page, or panes side by side, are apart. A
+ *  repeated part has its next one under it. */
+const columns = (n: any): any[][] =>
+  n.type === 'tabs' ? n.tabs.map((t: any) => t.children) : n.type === 'split' ? (n.collapse === 'stack' ? [[...n.primary, ...n.secondary]] : [n.primary, n.secondary]) : n.type === 'repeat' ? [[n.template, n.template]] : [n.children ?? []];
+/** Whether `id` is the last thing of `n`; undefined when it is not in it. A drawer is a page of its own. */
+function lastIn(n: any, id: string): boolean | undefined {
+  if (n.type === 'block') return n.id === id || undefined;
+  for (const nodes of columns(n)) {
+    const drawn = nodes.filter((c) => !c.drawer);
+    for (const [i, c] of drawn.entries()) {
+      const last = lastIn(c, id);
+      if (last !== undefined) return last && i === drawn.length - 1;
+    }
+  }
+  return undefined;
+}
+/** Whether nothing stands under a list on its page, its tab or its drawer. Only then does it read on by itself: a list
+ *  that grows as its reader nears the end would push what stands under it away, for ever. */
+export function endsPage(root: unknown, id: string): boolean {
+  const pages: any[] = [root];
+  for (const p of pages) {
+    const last = p && lastIn(p, id);
+    if (last !== undefined) return !!last;
+    const visit = (n: any) => columns(n).flat().forEach((c) => (c.drawer ? pages.push(c) : c.type !== 'block' && visit(c)));
+    if (p) visit(p);
+  }
+  return false;
+}

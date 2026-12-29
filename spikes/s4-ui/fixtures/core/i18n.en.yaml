@@ -524,6 +524,12 @@ table.prev: Previous
 table.range: '{from}–{to} of {total}'
 table.select_page: Select the rows on this page
 table.select_row: 'Select {name}'
+table.count: "{n} in all"
+table.end: "End of the list, {n} shown"
+table.end.one: "End of the list, {n} shown"
+table.more_failed: The next rows could not be read.
+table.again_failed: The list could not be read again.
+table.show_more: Show more
 table.rows_per_page: Rows per page
 table.showing: 'Showing {from}–{to} of {total}'
 table.go_to: Go to page

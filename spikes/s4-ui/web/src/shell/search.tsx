@@ -3,6 +3,7 @@
 // only usable: arrows move through the hits, Enter opens one, Esc closes, Tab stays in the dialog, and focus goes back
 // to where it was when the dialog opened.
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { DocNavItem, DocSearchSource } from '@s4/schema';
 import type { EntityMeta } from '@s4/runtime';
 import { toHash } from '@s4/runtime/host';
@@ -138,7 +139,8 @@ export function Search({ items, sources, api, say, strings, trigger = true, icon
           <span aria-hidden="true">⌕</span> {s('shell.search.open')} <kbd aria-hidden="true">{mac ? '⌘K' : 'Ctrl K'}</kbd>
         </button>
       )}
-      {open && (
+      {/* over the whole page, wherever the shell stands its button: a sticky menu would rank it with the menu */}
+      {open && createPortal(
         <div className="search-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
           <div ref={dialog} className="search-dialog" role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} onKeyDown={onKey}>
             <div className="search-head">
@@ -186,7 +188,8 @@ export function Search({ items, sources, api, say, strings, trigger = true, icon
               {busy ? s('shell.search.busy') : flat.length === 0 ? s('shell.search.none') : ''}
             </p>
           </div>
-        </div>
+        </div>,
+        document.querySelector('.app') ?? document.body,
       )}
     </>
   );

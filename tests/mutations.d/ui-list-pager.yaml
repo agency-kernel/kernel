@@ -16,7 +16,7 @@ mutations:
   - id: ui-list-pager-native
     rule: uifix-lp-1
     file: spikes/s4-ui/native/src/blocks/records/table.tsx
-    search: "        {p.pager === 'numbered' && !error && total > 0 ? <NumberedPager ctx={ctx} page={controls.page} size={size} shown={res.rows.length} total={total} setPage={controls.setPage} /> : null}"
+    search: "        {!long && p.pager === 'numbered' && !error && total > 0 ? <NumberedPager ctx={ctx} page={controls.page} size={size} shown={res.rows.length} total={total} setPage={controls.setPage} /> : null}"
     replace: "        {null}"
     dir: spikes/s4-ui
     run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-pager -g "G-PCC-PW5 native"'

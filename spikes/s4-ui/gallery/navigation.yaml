@@ -1,0 +1,27 @@
+# The gallery's menu and bar with every control a shell can have: groups (one closed), a foot entry, a quick action, a
+# search, the bell, two modes, the light/dark switch, a person's menu and Sign out (test/gallery.ts adds the pages).
+groups:
+  - { id: more, label: Teaching, icon: users }
+  - { id: office, label: Office, collapsed: true }
+items:
+  - { id: sessions, label: Sessions, icon: calendar, route: page.sessions, group: more }
+  - { id: learners, label: Learners, icon: users, route: page.learners, group: more }
+  - { id: reports, label: Reports, icon: receipt, route: page.reports, group: office }
+  - { id: settings, label: Settings, icon: settings, route: page.settings, place: footer }
+quick_actions:
+  - { command: learner.create, label: New learner }
+search: { sources: [{ id: s_learners, label: Learners, query: q.learners.list, label_field: last_name, route: page.learners, arg: id }] }
+scheme_switch: true
+sign_out: {}
+mode_switch: { label: Mode, options: [{ label: Teaching, route: page.controls }, { label: Office, route: page.figures }] }
+bell: { query: q.inbox, route: page.messages, label: Inbox }
+# a long name and as many pages of one's own as a menu may have: both have to fit
+user_menu:
+  name_from: { query: q.gallery.me, field: display_name }
+  roles: { labels: { manager: Regional coordinator, coordinator: Coordinator, tutor: Tutor } }
+  items:
+    - { label: My profile, route: page.people, icon: user }
+    - { label: My figures, route: page.figures, icon: chart }
+    - { label: My planning, route: page.planning, icon: calendar }
+    - { label: My messages, route: page.messages, icon: mail }
+    - { label: My lists, route: page.filters, icon: search }

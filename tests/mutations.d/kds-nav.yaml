@@ -1,0 +1,73 @@
+# Mutation checks of the menu and the bar (ds-nav; spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kds-nav.md.
+format: mutations/1
+mutations:
+  # A page's own header keeps an edge the shell's title does not have.
+  - id: kds-nav-title-edge
+    rule: kds-nav-1
+    file: spikes/s4-ui/fixtures/core/tokens.resolver.json
+    search: "        \"pageHeader.edge\": \"{space.0}\",\n"
+    replace: "        \"pageHeader.edge\": \"{border.width.thin}\",\n"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off gallery -g "web 1400. in Modern every page"'
+    fails_with: "THE TITLE STAYS IN ITS PLACE"
+
+  # The side menu grows with the page.
+  - id: kds-nav-in-sight
+    rule: kds-nav-2
+    file: spikes/s4-ui/web/src/styles.css
+    search: "position: sticky; top: 0; z-index: 18; height: 100vh; height: 100dvh; gap"
+    replace: "gap"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off gallery -g "web. in Modern the shell"'
+    fails_with: "THE CONTROLS STAY IN SIGHT"
+
+  # The page's tiles are drawn over the menu's lists.
+  - id: kds-nav-over-page
+    rule: kds-nav-2
+    file: spikes/s4-ui/web/src/styles.css
+    search: "top: 0; z-index: 18; height: 100vh"
+    replace: "top: 0; z-index: auto; height: 100vh"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off gallery -g "web 700 by 700"'
+    fails_with: "THE ACCOUNT LIST IS OVER THE PAGE"
+
+  # A rail in a low window squeezes its entries.
+  - id: kds-nav-low-rail
+    rule: kds-nav-2
+    file: spikes/s4-ui/web/src/styles.css
+    search: "@media (max-height: 640px) {\n  .app[data-controls"
+    replace: "@media (max-height: 64px) {\n  .app[data-controls"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off gallery -g "web 700 by 420"'
+    fails_with: "ROOM FOR THE ENTRIES"
+
+  # The mode switch lies over the page beside a rail.
+  - id: kds-nav-rail-switch
+    rule: kds-nav-2
+    file: spikes/s4-ui/web/src/styles.css
+    search: ".nav-rail .mode-switch { flex-direction: column; width: 100%; }\n"
+    replace: ".nav-rail .mode-switch { width: max-content; flex-wrap: nowrap; }\n"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off gallery -g "web 700 by 700"'
+    fails_with: "THE CONTROLS STAY INSIDE THE MENU at 700"
+
+  # A long name makes the account button grow over the page.
+  - id: kds-nav-long-name
+    rule: kds-nav-4
+    file: spikes/s4-ui/web/src/styles.css
+    search: ".nav-controls > .user-menu { min-width: 0; max-width: 100%; }"
+    replace: ".nav-controls > .user-menu { }"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off gallery -g "web 1400 by 900"'
+    fails_with: "THE CONTROLS STAY INSIDE THE MENU at 1400"
+
+  # A long account list starts above a low window, where nothing scrolls to it.
+  - id: kds-nav-long-list
+    rule: kds-nav-4
+    file: spikes/s4-ui/web/src/styles.css
+    search: "max-height: calc(100vh - 96px); max-height: calc(100dvh - 96px); overflow-y: auto; }"
+    replace: "}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off gallery -g "web 1400 by 420"'
+    fails_with: "THE ACCOUNT LIST STARTS INSIDE THE WINDOW"
