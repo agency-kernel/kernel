@@ -33,6 +33,21 @@ const READ_SCOPES: [ConfigKey; 2] = [
 /// The kinds of record kept from a role: `role:id` entries (`Role::"<role>".hides`). It only takes away.
 const HIDDEN: ConfigKey = ConfigKey("access.hidden_types");
 
+/// Every scope an agency may give each role under `registry` (a pack's, before it is loaded).
+pub(crate) fn all_read_scopes_of(registry: &[manifest::KeyDecl]) -> BTreeMap<String, Vec<String>> {
+    let allowed = |k: &ConfigKey| {
+        registry
+            .iter()
+            .find(|d| d.key == k.0)
+            .map(|d| d.allowed.clone())
+    };
+    let all: Lists = READ_SCOPES
+        .iter()
+        .map(|k| (k.0.to_string(), allowed(k).unwrap_or_default()))
+        .collect();
+    read_scopes(&all)
+}
+
 /// The scopes each role has in `lists`.
 pub(crate) fn read_scopes(lists: &Lists) -> BTreeMap<String, Vec<String>> {
     let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();

@@ -642,6 +642,8 @@ CREATE TABLE IF NOT EXISTS access_policies (
   version int8 NOT NULL,
   source text NOT NULL,
   published_at timestamptz NOT NULL DEFAULT now(),
+  kind text NOT NULL DEFAULT 'replace',
+  grants jsonb,
   PRIMARY KEY (tenant_id, id)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS access_policies_version ON access_policies (tenant_id, version DESC);

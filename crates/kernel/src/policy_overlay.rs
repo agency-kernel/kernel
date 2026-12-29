@@ -1,0 +1,231 @@
+//! A tenant's policy overlay (ADR 004, k-policy-overlay): structured grants an agency's admin adds to the pack's set,
+//! never Cedar text. Each grant compiles to one Cedar policy under the `overlay-` prefix; the set a request uses is
+//! the pack's with them added, validated as a whole ([`AccessEngine::with_overlay`]) and probed for every role of the
+//! union ([`AccessEngine::check_publishable`]). That check runs at publish and in the pack upgrade dry run on the
+//! candidate, so a grant a new pack breaks is reported before the upgrade goes live; at run time the grants are
+//! compiled and validated on the union (no probes on the request path).
+use std::collections::BTreeMap;
+
+use kernel_api::Reason;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::KernelError;
+use crate::access::{AccessEngine, PrincipalInfo};
+use crate::catalog::Catalog;
+
+/// Actions the kernel grants by its own rules from the pack's policies only (ADR 004): never through an overlay.
+pub const KERNEL_ACTIONS: [&str; 6] = [
+    "view_internal",
+    "view_self",
+    "self_update",
+    "view_guardian",
+    "guardian_update",
+    "view_contact",
+];
+
+/// One grant of an overlay: `effect` for `role` doing `action` on `entity`, on the role's own units or the agency.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Grant {
+    pub effect: Effect,
+    pub role: String,
+    pub action: String,
+    pub entity: String,
+    pub reach: Reach,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Effect {
+    Permit,
+    Forbid,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reach {
+    /// Records in the role's own org units (`Role::"<role>".scope`), as the pack's unit permits say it.
+    Unit,
+    /// Every record of the agency.
+    All,
+}
+
+fn word(s: &str, first: fn(char) -> bool) -> bool {
+    s.chars().next().is_some_and(first) && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+fn grant_reason(code: &'static str, i: usize, g: &Grant) -> Reason {
+    Reason::new(code)
+        .with("grant", i.to_string())
+        .with("role", g.role.as_str())
+        .with("action", g.action.as_str())
+        .with("entity", g.entity.as_str())
+}
+
+/// The Cedar text of `grants` on `pack`'s roles and `catalog`'s entities. Refused, naming the grant: a kernel-granted
+/// action (`access.overlay_kernel_action`), a role the pack's policies do not name or a malformed name
+/// (`access.overlay_unknown_name`), a unit reach on an entity that sits in no org unit (`access.overlay_no_unit`).
+/// `people` are the roles people hold (`access.role_order`): no grant reaches a module's own role.
+pub fn compile(
+    grants: &[Grant],
+    pack: &AccessEngine,
+    catalog: &Catalog,
+    people: &[String],
+) -> Result<String, Reason> {
+    let mut roles = pack
+        .role_names()
+        .map_err(|e| Reason::new("access.policy_invalid").with("detail", e.to_string()))?;
+    roles.retain(|r| people.contains(r));
+    let mut out = String::new();
+    for (i, g) in grants.iter().enumerate() {
+        if KERNEL_ACTIONS.contains(&g.action.as_str()) {
+            return Err(grant_reason("access.overlay_kernel_action", i, g));
+        }
+        let names = roles.contains(&g.role)
+            && word(&g.action, |c| c.is_ascii_lowercase())
+            && word(&g.entity, |c| c.is_ascii_uppercase());
+        if !names {
+            return Err(grant_reason("access.overlay_unknown_name", i, g));
+        }
+        let mut when = "resource.tenant == principal.tenant".to_string();
+        if g.reach == Reach::Unit {
+            // Every attribute an org-unit closure answers, in the closures' order; one that is never NULL first (an
+            // optional one is guarded with `has`, as the pack writes it, or strict validation refuses the grant).
+            let units: Vec<(&str, bool)> = catalog
+                .tables()
+                .filter_map(|t| t.access.as_ref())
+                .filter(|a| a.entity_type == g.entity)
+                .flat_map(|a| {
+                    a.closures.iter().filter_map(|c| {
+                        a.attrs
+                            .iter()
+                            .find(|(_, at)| at.column == c.column && at.people.is_none())
+                            .map(|(n, at)| (*n, at.nullable))
+                    })
+                })
+                .collect();
+            let unit = units.iter().find(|u| !u.1).or(units.first());
+            let Some(&(attr, nullable)) = unit else {
+                return Err(grant_reason("access.overlay_no_unit", i, g));
+            };
+            if nullable {
+                when.push_str(&format!(" && resource has {attr}"));
+            }
+            when.push_str(&format!(
+                " && resource.{attr} in Role::\"{}\".scope",
+                g.role
+            ));
+        }
+        let effect = match g.effect {
+            Effect::Permit => "permit",
+            Effect::Forbid => "forbid",
+        };
+        out.push_str(&format!(
+            "@id(\"overlay-{i}\")\n{effect} (principal in Role::\"{}\", action == Action::\"{}\", resource is {})\n\
+             when {{ {when} }};\n",
+            g.role, g.action, g.entity
+        ));
+    }
+    Ok(out)
+}
+
+/// The pack's set with `grants` added, held to every check a published set has, on the union: strict validation,
+/// role attributes, internal reads (`access.policy_invalid`) and a translatable residual for every role the union
+/// names (`access.policy_untranslatable`). `reads` and `rights` are what the probes hold: every read scope an agency
+/// may give, every person right. The compiled text on success.
+pub fn check(
+    grants: &[Grant],
+    pack: &AccessEngine,
+    catalog: &Catalog,
+    people: &[String],
+    reads: &BTreeMap<String, Vec<String>>,
+    rights: &[String],
+    now: i64,
+) -> Result<String, Reason> {
+    let src = compile(grants, pack, catalog, people)?;
+    let eng = pack
+        .with_overlay(&src)
+        .map_err(|e| Reason::new("access.policy_invalid").with("detail", e.to_string()))?;
+    let mut probes = vec![PrincipalInfo::default()];
+    let roles = eng
+        .role_names()
+        .map_err(|e| Reason::new("access.policy_invalid").with("detail", e.to_string()))?;
+    for role in roles {
+        let mut p = PrincipalInfo::single(&role, vec![Uuid::new_v4()], vec![Uuid::new_v4()]);
+        p.groups.insert(role.clone(), vec![Uuid::new_v4()]);
+        p.areas.insert(role.clone(), vec!["area".into()]);
+        p.hides.insert(role.clone(), vec![Uuid::new_v4()]);
+        p.rights.insert(role.clone(), rights.to_vec());
+        p.reads = reads.clone();
+        probes.push(p);
+    }
+    eng.check_publishable(catalog, &probes, now)
+        .map_err(|e| Reason::new("access.policy_untranslatable").with("detail", e.to_string()))?;
+    Ok(src)
+}
+
+/// The grants of a stored `access_policies` row: `None` for a whole set (`replace`), the overlay's for `add`.
+pub(crate) fn stored(r: &kernel_api::Record) -> Result<Option<Vec<Grant>>, KernelError> {
+    if crate::text_of(r, "kind").as_deref() != Some("add") {
+        return Ok(None);
+    }
+    // An `add` row without its grants is broken, never "no grants": the pack's set alone would lose nothing the
+    // overlay forbids (ADR 004 (b): refused).
+    let Some(kernel_api::Value::Json(v)) = r.get("grants").cloned() else {
+        return Err(KernelError::Db(
+            "access_policies: an add row without grants".into(),
+        ));
+    };
+    serde_json::from_value(v)
+        .map(Some)
+        .map_err(|e| KernelError::Db(format!("access_policies grants: {e}")))
+}
+
+/// [`check`] on manifest `m` (a pack upgrade's candidate, or the pack it replaces), the probes holding every read scope
+/// its registry allows. On failure, the first grant whose addition fails, named, with the check's reason as `cause`.
+/// `platform` is the platform's value of `access.role_order`, if it sets one (it applies where the pack sets none).
+pub fn check_on(
+    m: &manifest::Manifest,
+    platform: Option<&[String]>,
+    grants: &[Grant],
+) -> Result<(), Reason> {
+    let pack = AccessEngine::from_manifest(m)
+        .map_err(|e| Reason::new("access.policy_invalid").with("detail", e.to_string()))?;
+    let catalog = Catalog::from_manifest(m);
+    let reads = crate::readers::all_read_scopes_of(&m.registry);
+    let rights = catalog.person_rights();
+    let default = m
+        .registry
+        .iter()
+        .find(|d| d.key == ROLE_ORDER)
+        .map(|d| &d.default);
+    let people = match (m.pack_config.get(ROLE_ORDER), platform) {
+        (None, Some(p)) => p.to_vec(),
+        (own, _) => roles_of(own.or(default)),
+    };
+    let run = |g: &[Grant]| check(g, &pack, &catalog, &people, &reads, &rights, 0).map(|_| ());
+    let Err(why) = run(grants) else {
+        return Ok(());
+    };
+    let i = (0..grants.len())
+        .find(|i| run(&grants[..=*i]).is_err())
+        .unwrap_or(0);
+    let mut r = Reason::new("upgrade.access_refused").with("cause", why.code.as_str());
+    if let Some(g) = grants.get(i) {
+        r = r
+            .with("grant", i.to_string())
+            .with("role", g.role.as_str())
+            .with("action", g.action.as_str())
+            .with("entity", g.entity.as_str());
+    }
+    Err(r)
+}
+
+const ROLE_ORDER: &str = crate::reach::ROLE_ORDER.0;
+
+/// The roles of an `access.role_order` value.
+pub(crate) fn roles_of(v: Option<&serde_json::Value>) -> Vec<String> {
+    let all = v.and_then(|v| v.as_array()).into_iter().flatten();
+    all.filter_map(|r| r.as_str().map(String::from)).collect()
+}

@@ -513,3 +513,193 @@ fn every_language_words_every_clause() {
         }
     }
 }
+
+/// k-policy-overlay (ADR 004): one structured grant.
+fn grant(
+    effect: &str,
+    role: &str,
+    action: &str,
+    entity: &str,
+    reach: &str,
+) -> kernel::policy_overlay::Grant {
+    serde_json::from_value(
+        json!({"effect": effect, "role": role, "action": action, "entity": entity, "reach": reach}),
+    )
+    .unwrap()
+}
+
+/// The code a refused publish answers with; `wall` names what was let through otherwise.
+fn refusal(r: Result<i64, kernel_api::PortError>, wall: &str) -> (String, J) {
+    match r {
+        Err(kernel_api::PortError::Refused(r)) => (r.code.to_string(), json!(r.params)),
+        other => panic!("{wall} PUBLISHED: {other:?}"),
+    }
+}
+
+/// An overlay adds to the pack's set: the tenant gains its grant and keeps every pack rule (so a pack fix reaches it,
+/// where a published whole set would have replaced them); a forbid narrows; another tenant is unchanged.
+#[tokio::test]
+async fn an_overlay_adds_to_the_pack_set_for_its_tenant_only() {
+    let Some(w) = world().await else { return };
+    let (t, other) = (w.tenant().await, w.tenant().await);
+    let decision = async |t: &T, role: &str, entity: &str, action: &str| {
+        let (st, d) = w.get(&check(role, entity, action), &t.admin).await;
+        match st {
+            200 => d["decision"].as_str().unwrap_or_default().to_string(),
+            _ => format!("status {st}: {d}"),
+        }
+    };
+    assert_ne!(decision(&t, "tutor", "Series", "view").await, "always");
+    let kept = decision(&t, "coordinator", "Occurrence", "view").await;
+    assert_ne!(kept, "never");
+    let all = [grant("permit", "tutor", "view", "Series", "all")];
+    w.s.kernel
+        .publish_overlay(&t.boss, &all)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        decision(&t, "coordinator", "Occurrence", "view").await,
+        kept,
+        "THE OVERLAY REPLACED THE PACK'S RULES"
+    );
+    assert_eq!(
+        decision(&t, "tutor", "Series", "view").await,
+        "always",
+        "THE OVERLAY'S GRANT DID NOT APPLY"
+    );
+    assert_ne!(
+        decision(&other, "tutor", "Series", "view").await,
+        "always",
+        "ANOTHER TENANT GOT THE GRANT"
+    );
+    let unit = [grant("permit", "tutor", "view", "Series", "unit")];
+    w.s.kernel
+        .publish_overlay(&t.boss, &unit)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let d = decision(&t, "tutor", "Series", "view").await;
+    assert!(
+        d != "always" && d != "never",
+        "A UNIT GRANT REACHED THE WHOLE AGENCY: {d}"
+    );
+    // A forbid narrows: the coordinator's answer changes (Cedar keeps it as a condition, so not `never`).
+    let whole = async || {
+        w.get(&check("coordinator", "Occurrence", "view"), &t.admin)
+            .await
+            .1
+    };
+    let before = whole().await;
+    let no = [grant("forbid", "coordinator", "view", "Occurrence", "all")];
+    w.s.kernel
+        .publish_overlay(&t.boss, &no)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_ne!(whole().await, before, "THE FORBID DID NOT NARROW");
+}
+
+/// A grant is refused by name, the place of the grant given: a kernel-granted action, a role people do not hold (a
+/// module's own role included), a name that is no word (it could carry Cedar), a unit reach on a type in no unit, a
+/// union the schema refuses. Who publishes: crates/kernel/src/tests/policy_overlay.rs.
+#[tokio::test]
+async fn an_overlay_grant_is_refused_by_name() {
+    let Some(w) = world().await else { return };
+    let t = w.tenant().await;
+    let k = &w.s.kernel;
+    for a in kernel::policy_overlay::KERNEL_ACTIONS {
+        let ok = grant("permit", "tutor", "view", "Series", "all");
+        let r = k
+            .publish_overlay(
+                &t.boss,
+                &[ok, grant("permit", "tutor", a, "Learner", "all")],
+            )
+            .await;
+        let (code, p) = refusal(r, "A KERNEL ACTION");
+        assert_eq!(code, "access.overlay_kernel_action", "{a}");
+        assert_eq!(p["grant"], "1", "{p}");
+    }
+    let injected =
+        "Series, action == Action::\"edit\", resource is Series) when { true }; permit (principal";
+    for (g, what) in [
+        (
+            grant("permit", "nobody", "view", "Series", "all"),
+            "AN UNKNOWN ROLE",
+        ),
+        (
+            grant("permit", "system_flow", "view", "Series", "all"),
+            "A MODULE'S ROLE",
+        ),
+        (
+            grant("permit", "tutor", "view", injected, "all"),
+            "CEDAR IN A NAME",
+        ),
+        (
+            grant("permit", "tutor", "view\")", "Series", "all"),
+            "CEDAR IN AN ACTION",
+        ),
+    ] {
+        let (code, _) = refusal(k.publish_overlay(&t.boss, &[g]).await, what);
+        assert_eq!(
+            code, "access.overlay_unknown_name",
+            "{what} REFUSED FOR ANOTHER REASON"
+        );
+    }
+    let (code, _) = refusal(
+        k.publish_overlay(
+            &t.boss,
+            &[grant("permit", "tutor", "view", "Settings", "unit")],
+        )
+        .await,
+        "A UNIT REACH ON A TYPE IN NO UNIT",
+    );
+    assert_eq!(code, "access.overlay_no_unit");
+    let (code, _) = refusal(
+        k.publish_overlay(&t.boss, &[grant("permit", "tutor", "fly", "Series", "all")])
+            .await,
+        "AN UNCHECKED UNION",
+    );
+    assert_eq!(
+        code, "access.policy_invalid",
+        "an action the schema does not have"
+    );
+}
+
+/// A union that no longer holds (here a stored grant this pack cannot compile) refuses the tenant's every request and
+/// stays stored; its admin publishes the repair all the same, and an overlay that forbids settings edits does not
+/// stop the next publish either (ADR 004 (b), (c)).
+#[tokio::test]
+async fn a_broken_overlay_refuses_its_tenant_and_its_admin_repairs_it() {
+    let Some(w) = world().await else { return };
+    let t = w.tenant().await;
+    let k = &w.s.kernel;
+    let lock = [grant("forbid", "coordinator", "edit", "Settings", "all")];
+    k.publish_overlay(&t.boss, &lock)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    k.publish_overlay(&t.boss, &[])
+        .await
+        .expect("A FORBID ON SETTINGS LOCKED THE REPAIR OUT");
+    let tenant = t.boss.tenant.0;
+    w.db.exec(&format!(
+        "INSERT INTO access_policies (tenant_id, id, version, source, kind, grants) VALUES ('{tenant}', '{}', 99, '', \
+         'add', '[{{\"effect\": \"permit\", \"role\": \"tutor\", \"action\": \"view\", \"entity\": \"Gone\", \"reach\": \"all\"}}]')",
+        Uuid::new_v4()
+    ))
+    .await;
+    let (st, b) = w.get(&check("tutor", "Series", "view"), &t.admin).await;
+    assert_eq!(st, 403, "A BROKEN UNION ANSWERED: {b}");
+    let (st, b) = w.get("/v1/settings", &t.admin).await;
+    assert_eq!(st, 403, "A BROKEN UNION ANSWERED: {b}");
+    let kept =
+        w.db.scalar(&format!(
+            "SELECT count(*) FROM access_policies WHERE tenant_id = '{tenant}' AND version = 99"
+        ))
+        .await;
+    assert_eq!(kept, 1, "THE OVERLAY WAS DROPPED");
+    let v = k
+        .publish_overlay(&t.boss, &[])
+        .await
+        .expect("THE REPAIR WAS REFUSED");
+    assert_eq!(v, 100);
+    let (st, b) = w.get(&check("tutor", "Series", "view"), &t.admin).await;
+    assert_eq!(st, 200, "{b}");
+}

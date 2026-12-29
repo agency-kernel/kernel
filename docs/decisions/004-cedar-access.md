@@ -113,7 +113,7 @@ staff set it on their tutor record. Bringing a pupil in at their own session (AD
 same access rules: the session's `occurrence.provider_adds_people` is not asked there, as it would open the add of
 anyone who exists to every tutor of the site; it still holds for that add.
 
-**Proposed 24 Dec 2026 (k-policy-overlay; not yet accepted, no code until it is):** a tenant's policies are an
+**Accepted 26 Dec 2026 by the owner (k-policy-overlay):** a tenant's policies are an
 **addition** to the pack's set, not a replacement.
 - *Why.* Today a tenant's latest `access_policies` row replaces the whole pack set (`Kernel::engine`,
   `with_policies(src)`). A tenant that wants one more permit must copy the pack set, and a later pack fix (a narrower
@@ -127,10 +127,13 @@ anyone who exists to every tutor of the site; it still holds for that add.
   structured grants, each `{effect: permit | forbid, role, action, entity, reach: unit | all, fields?}`, with `role`
   a pack role, `action` one of the pack's actions on `entity`, and `fields` a subset of the entity's fields for
   `view` and `edit`. The kernel compiles each grant to one Cedar policy (`reach: unit` adds the same unit condition
-  the pack's unit permits use) and stores the compiled text beside the grants, shown read-only. Cedar text itself
+  the pack's unit permits use); the text is compiled from the stored grants on the running pack and shown
+  read-only. The row's `source` stays empty, so a binary that predates `kind` reads an empty set and refuses that
+  tenant everything rather than apply the grants without the pack's forbids. Cedar text itself
   stays the pack's, written by its authors and reviewed with it. A grant naming a kernel-granted action
-  (`view_internal`, `view_self`, `self_update`, `view_guardian`, `view_contact`) is refused
-  (`access.overlay_kernel_action`): those come from the pack's own policies only, as said above.
+  (`view_internal`, `view_self`, `self_update`, `view_guardian`, `guardian_update`, `view_contact`) is refused
+  (`access.overlay_kernel_action`): those come from the pack's own policies only, as said above. The first code (`kernel::policy_overlay`)
+  takes grants without `fields`, on whole records; `fields` follows in a later branch.
 - *What an overlay may hold.* Permits and forbids. A forbid only narrows, so it needs no reach check of its own, but
   it passes the residual check too (a forbid Cedar cannot translate would make the role's lists unanswerable). A
   permit is held to every check a published set has today, on the union: no person named by id, strict schema
@@ -151,9 +154,14 @@ anyone who exists to every tutor of the site; it still holds for that add.
   dropped, or the pack permit that made a grant legal goes. Three rules:
   - (a) Before an upgrade goes live, every tenant's stored overlay is compiled and checked (`check_publishable`) on
     the new pack's set, beside ADR 029 item 6's dry run. One failing overlay stops the upgrade; the report names the
-    tenant and the grant. The pack's authors fix the pack, or that tenant's admin removes the grant first.
-  - (b) At run time a union that fails to compile or validate refuses that tenant's requests (`access.forbidden`,
-    logged with the reason) and never drops the overlay: dropping it would lose its forbids and widen access.
+    tenant and the grant. The pack's authors fix the pack, or that tenant's admin removes the grant first. When that
+    admin does not answer, the operator's way on is the first: the upgrade waits and the pack's authors change the
+    candidate so the grant stays valid (or ship the change under a later version); an operator never edits a
+    tenant's overlay, which would be an access change no admin of the agency made. (Code: the dry run's
+    `access_refused` finding per tenant; the gate over every tenant comes with the overlay's route.)
+  - (b) At run time a union that fails to compile or validate refuses that tenant's requests (`access.forbidden`)
+    and never drops the overlay: dropping it would lose its forbids and widen access. The kernel has no log of its
+    own: the reason is what the gate above and the overlay's publish check answer.
   - (c) The repair path stays open: by the rule above, publishing or restoring an overlay is checked on the pack's
     set alone, so the tenant's admin can remove the broken grant while every other request is refused.
 - *The existing rows.* A stored row today is a whole set, and some may leave pack permits out on purpose: read as an

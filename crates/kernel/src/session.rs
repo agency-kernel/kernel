@@ -121,10 +121,30 @@ impl Kernel {
         ctx: &RequestCtx,
         write: bool,
     ) -> Result<Session, KernelError> {
+        self.session_with(tx, ctx, write, false).await
+    }
+
+    /// A session on the pack's policy set, whatever the tenant published (ADR 004): what publishes the tenant's own
+    /// policies never asks the tenant's live set, so a broken union cannot lock its own repair out.
+    pub(crate) async fn open_on_pack(&self, ctx: &RequestCtx) -> Result<Session, KernelError> {
+        let tx = self.begin(ctx.tenant, true).await?;
+        self.session_with(tx, ctx, true, true).await
+    }
+
+    async fn session_with(
+        &self,
+        tx: TenantTx,
+        ctx: &RequestCtx,
+        write: bool,
+        pack: bool,
+    ) -> Result<Session, KernelError> {
         let who = async {
             let mut p = self.principal(&tx, ctx).await?;
             self.check_acting_for(&tx, ctx, &p).await?;
-            let e = self.engine(&tx, ctx.tenant).await?;
+            let e = match pack {
+                true => self.access.clone(),
+                false => self.engine(&tx, ctx.tenant).await?,
+            };
             let l = self.reader_lists(&tx, ctx.tenant).await?;
             p.reads = crate::readers::read_scopes(&l);
             p.hides = crate::readers::hidden(&l);

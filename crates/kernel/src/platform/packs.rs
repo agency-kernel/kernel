@@ -157,7 +157,7 @@ impl Kernel {
     }
 
     /// One tenant's stored changes, as an export would carry them (`tenant-changes/1`).
-    async fn stored_changes(
+    pub(crate) async fn stored_changes(
         &self,
         tx: &TenantTx,
         tenant: TenantId,
@@ -188,6 +188,13 @@ impl Kernel {
                 .iter()
                 .map(|(k, v)| (k.clone(), (!v.is_null()).then(|| v.clone())))
                 .collect();
+        }
+        if let Some(r) = self.live_policies(tx, tenant).await? {
+            out.access_grants = crate::policy_overlay::stored(&r)?;
+        }
+        if let Some(cfg) = &self.config {
+            let order = cfg.platform.get(crate::reach::ROLE_ORDER.0).cloned();
+            out.platform_role_order = order.map(|v| crate::policy_overlay::roles_of(Some(&v)));
         }
         if let Some(r) = self.rows(tx, tenant, OVERLAYS, "id").await?.first()
             && let Some(Value::Json(live)) = r.get("live")

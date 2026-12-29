@@ -1816,7 +1816,9 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 partial: None,
             }],
         ),
-        // Published Cedar policy sets per tenant (roles as tenant data, ADR 004). Highest version is live.
+        // Published Cedar policy sets per tenant (roles as tenant data, ADR 004). Highest version is live. `kind`:
+        // `replace`, a whole set (every row written before the overlay, ADR 004), or `add`, an overlay whose
+        // structured `grants` are compiled at run time and added to the pack's set (`source` stays empty).
         internal(
             "access_policies",
             "id",
@@ -1829,6 +1831,11 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                     default: Some("now()"),
                     ..col("published_at", Timestamptz, false)
                 },
+                Column {
+                    default: Some("'replace'"),
+                    ..col("kind", Text, false)
+                },
+                col("grants", Jsonb, true),
             ],
             vec!["tenant_id", "id"],
             vec![Index {

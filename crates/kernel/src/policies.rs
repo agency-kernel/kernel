@@ -7,6 +7,7 @@ use uuid::Uuid;
 use crate::access::{AccessEngine, PrincipalInfo, Residual};
 use crate::db::tx::TenantTx;
 use crate::error::refused;
+use crate::policy_overlay::{self, Grant};
 use crate::{Kernel, KernelError, db, query, text_of};
 
 impl Kernel {
@@ -19,21 +20,9 @@ impl Kernel {
         if self.directory.is_some() {
             return Ok(self.access.clone());
         }
-        let t = self.internal("access_policies")?;
-        let q = ListQuery::default().order("version", Dir::Desc).limit(1);
-        let rows = tx
-            .query(&query::select_list(
-                t,
-                tenant,
-                &q,
-                &Residual::Always,
-                self.limits.list,
-            )?)
-            .await?;
-        let Some(row) = rows.first() else {
+        let Some(r) = self.live_policies(tx, tenant).await? else {
             return Ok(self.access.clone());
         };
-        let r = db::decode(t, row)?;
         let version = match r.get("version") {
             Some(Value::Int(v)) => *v,
             _ => return Err(KernelError::Db("policy version".into())),
@@ -45,12 +34,20 @@ impl Kernel {
             return Ok(e.clone());
         }
         let src = text_of(&r, "source").unwrap_or_default();
-        // A stored set that no longer compiles denies everything for this tenant (fail closed).
-        let e = Arc::new(
-            self.access
+        // A stored set that no longer compiles denies everything for this tenant (fail closed). An overlay (`add`) is
+        // compiled again on this pack and added to its set; a union that fails keeps the overlay stored, never drops
+        // it (that would lose its forbids), and its repair is published on the pack's set alone (`open_on_pack`).
+        let e = match policy_overlay::stored(&r).map_err(|_| KernelError::Forbidden)? {
+            Some(g) => policy_overlay::compile(&g, &self.access, &self.catalog, &self.people()?)
+                .ok()
+                .and_then(|src| self.access.with_overlay(&src).ok())
+                .ok_or(KernelError::Forbidden)?,
+            None => self
+                .access
                 .with_policies(&src)
                 .map_err(|_| KernelError::Forbidden)?,
-        );
+        };
+        let e = Arc::new(e);
         if let Ok(mut c) = self.tenant_policies.write() {
             c.insert(tenant, (version, e.clone()));
         }
@@ -114,33 +111,96 @@ impl Kernel {
                     refused("access.policy_untranslatable").with("detail", e.to_string()),
                 )
             })?;
-            let t = self.internal("access_policies")?;
-            let q = ListQuery::default().order("version", Dir::Desc).limit(1);
-            let rows =
-                s.tx.query(&query::select_list(
-                    t,
-                    ctx.tenant,
-                    &q,
-                    &Residual::Always,
-                    self.limits.list,
-                )?)
-                .await?;
-            let version = match rows.first().map(|r| db::decode(t, r)).transpose()? {
-                Some(r) => match r.get("version") {
-                    Some(Value::Int(v)) => v + 1,
-                    _ => 1,
-                },
-                None => 1,
-            };
-            let rec = Record::from([
-                ("version".to_string(), Value::Int(version)),
-                ("source".to_string(), Value::Text(source.to_string())),
-            ]);
-            s.tx.query(&query::insert(t, ctx.tenant, &rec)?.0).await?;
-            Ok(version)
+            let rec = Record::from([("source".to_string(), Value::Text(source.to_string()))]);
+            self.write_version(&s.tx, ctx.tenant, rec).await
         }
         .await;
         self.finish(s, r).await
+    }
+
+    /// Publishes a tenant's overlay (ADR 004, k-policy-overlay): `grants` added to the pack's set, stored as an `add`
+    /// row (its `source` empty; the text is compiled from the grants on this pack), live for the next request. Held to every check of [`policy_overlay::check`]
+    /// on the union. The caller is a tenant-wide admin, judged on the pack's set alone: neither a union that no
+    /// longer compiles nor an overlay that forbids settings edits stops the publish that repairs it.
+    pub async fn publish_overlay(&self, ctx: &RequestCtx, grants: &[Grant]) -> PortResult<i64> {
+        let s = self.open_on_pack(ctx).await?;
+        let r = async {
+            self.require_admin(&s)?;
+            let wide = self.require_tenant_wide(&s, ctx).await;
+            wide?;
+            let now = self.clock.now(ctx.tenant).timestamp();
+            let rights = self.catalog.person_rights();
+            let reads = self.all_read_scopes()?;
+            let people = self.people()?;
+            let checked = policy_overlay::check(
+                grants,
+                &self.access,
+                &self.catalog,
+                &people,
+                &reads,
+                &rights,
+                now,
+            );
+            checked.map_err(KernelError::Refused)?;
+            let grants =
+                serde_json::to_value(grants).map_err(|e| KernelError::Db(e.to_string()))?;
+            let rec = Record::from([
+                // Never the compiled grants: a binary that predates `kind` reads `source` as a whole set, and an
+                // empty one refuses everything (fail closed) where the grants alone would drop the pack's forbids.
+                ("source".to_string(), Value::Text(String::new())),
+                ("kind".to_string(), Value::Text("add".into())),
+                ("grants".to_string(), Value::Json(grants)),
+            ]);
+            self.write_version(&s.tx, ctx.tenant, rec).await
+        }
+        .await;
+        Ok(self.finish(s, r).await?)
+    }
+
+    /// The roles people hold (`access.role_order`): the only roles an overlay grants to.
+    fn people(&self) -> Result<Vec<String>, KernelError> {
+        let order = self.base_setting(crate::reach::ROLE_ORDER.0)?;
+        Ok(policy_overlay::roles_of(Some(&order)))
+    }
+
+    /// The tenant's live `access_policies` row (its highest version), if it published one.
+    pub(crate) async fn live_policies(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+    ) -> Result<Option<Record>, KernelError> {
+        let t = self.internal("access_policies")?;
+        let q = ListQuery::default().order("version", Dir::Desc).limit(1);
+        let rows = tx
+            .query(&query::select_list(
+                t,
+                tenant,
+                &q,
+                &Residual::Always,
+                self.limits.list,
+            )?)
+            .await?;
+        rows.first().map(|r| db::decode(t, r)).transpose()
+    }
+
+    /// Writes `rec` as the tenant's next policy version.
+    async fn write_version(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        mut rec: Record,
+    ) -> Result<i64, KernelError> {
+        let t = self.internal("access_policies")?;
+        let version = match self.live_policies(tx, tenant).await? {
+            Some(r) => match r.get("version") {
+                Some(Value::Int(v)) => v + 1,
+                _ => 1,
+            },
+            None => 1,
+        };
+        rec.insert("version".to_string(), Value::Int(version));
+        tx.query(&query::insert(t, tenant, &rec)?.0).await?;
+        Ok(version)
     }
 }
 
@@ -153,6 +213,26 @@ fn entity_refs(source: &str) -> Result<Vec<(String, String)>, KernelError> {
         KernelError::Refused(refused("access.policy_invalid").with("detail", e.to_string()))
     };
     let set = cedar_policy::PolicySet::from_str(source).map_err(|e| invalid(&e))?;
+    set_refs(&set)
+}
+
+impl AccessEngine {
+    /// The roles this set's policies and templates name (`Role::"<id>"`, namespaced or not).
+    pub fn role_names(&self) -> Result<std::collections::BTreeSet<String>, KernelError> {
+        let refs = set_refs(&self.policies)?;
+        Ok(refs
+            .into_iter()
+            .filter(|(t, _)| of_type(t, "Role"))
+            .map(|(_, id)| id)
+            .collect())
+    }
+}
+
+/// [`entity_refs`] of a parsed set.
+fn set_refs(set: &cedar_policy::PolicySet) -> Result<Vec<(String, String)>, KernelError> {
+    let invalid = |e: &dyn std::fmt::Display| {
+        KernelError::Refused(refused("access.policy_invalid").with("detail", e.to_string()))
+    };
     let mut refs = vec![];
     for p in set.policies() {
         collect_refs(&p.to_json().map_err(|e| invalid(&e))?, &mut refs);

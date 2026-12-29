@@ -54,6 +54,12 @@ pub struct TenantChanges {
     /// The live screen overlay document (`screen-overlays/1`), if any.
     #[serde(default)]
     pub overlay: Option<OverlayDoc>,
+    /// The grants of the tenant's live policy overlay (ADR 004), if it has one.
+    #[serde(default)]
+    pub access_grants: Option<Vec<crate::policy_overlay::Grant>>,
+    /// The platform's value of `access.role_order`, if it sets one: the roles grants may name where a pack sets none.
+    #[serde(default)]
+    pub platform_role_order: Option<Vec<String>>,
 }
 
 /// One group as an export carries it: its label, its conditions and its values by key.
@@ -71,6 +77,7 @@ pub struct GroupExport {
 pub enum Kind {
     Refused,
     OverlayRefused,
+    AccessRefused,
     Stale,
     DefaultChanged,
 }
@@ -80,6 +87,7 @@ impl Kind {
         match self {
             Kind::Refused => "refused",
             Kind::OverlayRefused => "overlay_refused",
+            Kind::AccessRefused => "access_refused",
             Kind::Stale => "stale",
             Kind::DefaultChanged => "default_changed",
         }
@@ -347,6 +355,17 @@ pub fn dry_run(
                 reason: Reason::new("upgrade.targeted_changed").with("key", d.key.as_str()),
             });
         }
+    }
+    // A policy overlay the candidate refuses: reported before the upgrade goes live, naming the grant (ADR 004 (a)).
+    if let Some(g) = &t.access_grants
+        && crate::policy_overlay::check_on(current, t.platform_role_order.as_deref(), g).is_ok()
+        && let Err(reason) =
+            crate::policy_overlay::check_on(candidate, t.platform_role_order.as_deref(), g)
+    {
+        out.push(Finding {
+            kind: Kind::AccessRefused,
+            reason,
+        });
     }
     if let Some(doc) = &t.overlay {
         if doc.format != crate::ui_overlays::FORMAT {

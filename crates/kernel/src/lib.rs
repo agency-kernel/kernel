@@ -66,6 +66,7 @@ pub mod pack_upgrade;
 pub mod placement;
 pub mod platform;
 mod policies;
+pub mod policy_overlay;
 mod popups;
 mod popups_tenant;
 mod principal;
