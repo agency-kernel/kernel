@@ -1,0 +1,83 @@
+# What the forms of a repeat tell each other, and the room a picker asks for (ADR 035): lane K-SRC.
+format: mutations/1
+mutations:
+  - id: distinct-own
+    rule: ADR-035
+    file: spikes/s4-ui/runtime/src/repeat.ts
+    search: "r !== row && typeof v[field]"
+    replace: "typeof v[field]"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/repeat-values.test.ts
+    fails_with: "DISTINCT OWN: a row left out"
+
+  - id: distinct-gone
+    rule: ADR-035
+    file: spikes/s4-ui/runtime/src/repeat.ts
+    search: "      else rows.delete(row);"
+    replace: " /* */"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/repeat-values.test.ts
+    fails_with: "DISTINCT GONE"
+
+  - id: distinct-empty
+    rule: ADR-035
+    file: spikes/s4-ui/runtime/src/repeat.ts
+    search: " && v[field] !== ''"
+    replace: " "
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/repeat-values.test.ts
+    fails_with: "DISTINCT OTHERS: an empty"
+
+  - id: distinct-cleared
+    rule: ADR-035
+    file: spikes/s4-ui/runtime/src/repeat.ts
+    search: "stored?.[f] : null;"
+    replace: "stored?.[f] : drawn[f];"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/repeat-values.test.ts
+    fails_with: "DISTINCT CLEARED"
+
+  - id: distinct-kept
+    rule: ADR-035
+    file: spikes/s4-ui/runtime/src/repeat.ts
+    search: "=== 'keep' ? stored?.[f]"
+    replace: "=== 'keep' ? null"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/repeat-values.test.ts
+    fails_with: "DISTINCT KEPT"
+
+  - id: distinct-edit
+    rule: ADR-035
+    file: spikes/s4-ui/runtime/src/repeat.ts
+    search: "hidden.has(f) && mode === 'create'"
+    replace: "hidden.has(f)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/repeat-values.test.ts
+    fails_with: "DISTINCT EDIT"
+
+  - id: distinct-not-created
+    rule: ADR-035
+    file: spikes/s4-ui/runtime/src/repeat.ts
+    search: "hidden.has(f) && mode === 'create' ? null"
+    replace: "false ? null"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/repeat-values.test.ts
+    fails_with: "DISTINCT CREATE"
+
+  - id: distinct-room
+    rule: ADR-035
+    file: spikes/s4-ui/runtime/src/repeat-hook.ts
+    search: ".size + taken) }"
+    replace: ".size) }"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/repeat-values.test.ts
+    fails_with: "DISTINCT ROOM: the source"
+
+  - id: distinct-room-query
+    rule: ADR-035
+    file: spikes/s4-ui/runtime/src/repeat-hook.ts
+    search: "args.limit ?? (ctx.api as any).queries?.[query]?.args?.limit"
+    replace: "args.limit"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/repeat-values.test.ts
+    fails_with: "DISTINCT ROOM: the query"

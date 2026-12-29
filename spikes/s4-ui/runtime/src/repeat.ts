@@ -1,6 +1,9 @@
 // What a block inside a repeat reads of its row, and what a form there shows of its own write (ADR 033 decision 23).
 import { REPEAT_ITEM } from '@s4/schema';
 import type { QueryResult, Row } from './api.ts';
+import { fieldOf } from './core.ts';
+import type { FieldState } from './form-rules.ts';
+import type { EntityMeta } from './records.ts';
 
 /** The row a form stands for inside a repeat, or null. */
 export const repeatItem = (scope: Record<string, unknown>): Row | null => (scope[REPEAT_ITEM] as Row | undefined) ?? null;
@@ -47,4 +50,52 @@ export function drawnRows(held: HeldRows, visit: string, node: RepeatNode, now: 
     rows = held.forms[node.id] = [...kept, ...known.filter((r) => !drawn.has(r.id)).slice(0, Math.max(0, node.max - kept.length))];
   }
   return rows.map((row, i) => ({ key: row.id == null ? `#${i}` : String(row.id), row }));
+}
+
+/** What the forms of one repeat hold now, typed or read (`picker.distinct_in_repeat`): each form tells its own values,
+ *  by its node and its row; `others` answers what the same field holds in the other rows. */
+export type RepeatValues = {
+  tell(form: string, row: string, values: Record<string, unknown> | null): void;
+  others(form: string, row: string, field: string): string[];
+  subscribe(changed: () => void): () => void;
+};
+export function repeatValues(): RepeatValues {
+  const forms = new Map<string, Map<string, Record<string, unknown>>>();
+  const listeners = new Set<() => void>();
+  return {
+    tell(form, row, values) {
+      const rows = forms.get(form) ?? new Map<string, Record<string, unknown>>();
+      if (values) rows.set(row, values);
+      else rows.delete(row);
+      forms.set(form, rows);
+      listeners.forEach((changed) => changed());
+    },
+    others: (form, row, field) => [...new Set([...(forms.get(form) ?? [])].flatMap(([r, v]) => (r !== row && typeof v[field] === 'string' && v[field] !== '' ? [v[field] as string] : [])))].sort(),
+    subscribe(changed) {
+      listeners.add(changed);
+      return () => void listeners.delete(changed);
+    },
+  };
+}
+
+/** Where a row stands: its key, and what the forms of its repeat hold. Under a symbol, so no binding reads it. */
+const PLACE = Symbol('repeat.place');
+export type RepeatPlace = { key: string; values: RepeatValues };
+export const placed = (row: Row, place: RepeatPlace): Row => ({ ...row, [PLACE]: place }) as Row;
+export const placeOf = (scope: Record<string, unknown>): RepeatPlace | null => (repeatItem(scope) as { [PLACE]?: RepeatPlace } | null)?.[PLACE] ?? null;
+
+/** The fields of a form whose picker leaves out what the other rows hold. */
+export const distinctFields = (layout: unknown): string[] =>
+  ((layout as { fields?: any[] }[] | undefined) ?? []).flatMap((g) => (g.fields ?? []).filter((f) => f?.picker?.distinct_in_repeat).map(fieldOf));
+
+/** What a form's write would leave in its `distinct_in_repeat` fields: the values `drawn`, but for a field nobody sees.
+ *  One a form rule hides holds nothing, or what is `stored` with `when_hidden: keep`; one its own `show_if` hides is
+ *  not sent by a create, and kept by an edit. */
+export type HeldForm = { layout: unknown; mode?: string; meta: EntityMeta | null; drawn: Record<string, unknown>; hidden: ReadonlySet<string>; states: Record<string, FieldState>; stored?: Record<string, unknown> };
+export function heldValues({ layout, mode, meta, drawn, hidden, states, stored }: HeldForm): Record<string, unknown> {
+  const held = (f: string) => {
+    if (states[f]?.visible === false) return meta?.fields.find((m) => m.name === f)?.form?.when_hidden === 'keep' ? stored?.[f] : null;
+    return hidden.has(f) && mode === 'create' ? null : drawn[f];
+  };
+  return Object.fromEntries(distinctFields(layout).map((f) => [f, held(f) ?? null]));
 }
