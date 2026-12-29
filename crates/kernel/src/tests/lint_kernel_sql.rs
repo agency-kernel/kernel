@@ -278,6 +278,14 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                     from: c
                         .from_today
                         .map(|f| (f, chrono::Utc::now().date_naive(), chrono::Utc::now())),
+                    in_span: c.in_span.map(|(f, _)| {
+                        let day = (chrono::Utc::now().date_naive(), chrono::Utc::now());
+                        (
+                            f,
+                            (i % 2 == 0).then_some(query::Days { from: day, to: day }),
+                        )
+                    }),
+                    within: c.within,
                     view: r,
                     through: c.through.as_ref().map(|th| query::Through {
                         table: via.unwrap(),
@@ -1027,6 +1035,8 @@ fn a_distinct_count_under_never_reads_only_the_rows_own_people() {
             on: c.on,
             where_in: &c.where_in,
             from: None,
+            in_span: None,
+            within: None,
             view: Residual::Never,
             through: None,
             measure,

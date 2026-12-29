@@ -7,8 +7,8 @@ label: entity.membership
 # how a collaborator is added (a membership, then an invitation for the same person: kernel `identity` requires the
 # invitee to hold a membership inside the invitation's unit). Every membership a user writes is held to the writer's
 # reach (kernel `reach`: a role at or below one of theirs, in units they manage), so a member of staff grants only
-# the roles they may grant. Never changed through the edge (`update: module_only`): a role is withdrawn by an
-# administrator, not edited in place.
+# the roles they may grant. Never changed through the edge: a role is withdrawn by an
+# administrator, not edited in place. Its one exception is a goal, which gives no right.
 generic_api: true
 fields:
   - { name: id, type: uuid, label: field.common.id }
@@ -28,6 +28,9 @@ fields:
   # inside the granter's own, or to a granter of the whole agency.
   - { name: groups, type: json, ref: programme, rules: { multiple: true }, default: "[]", label: field.membership.groups }
   - { name: areas, type: json, schema: text_list, default: "[]", label: field.membership.areas }
+  # How many sites this person is asked to win in a school year (k-metrics-domain); without one, the agency's own goal
+  # (`metrics.goals`, `new_partners`) is what a page shows. Set by whoever may grant the membership, never by its holder.
+  - { name: annual_goal, type: int, nullable: true, label: field.membership.annual_goal, rules: { min: 0, max: 1000000 } }
   # When the role ends (k-access-end): set by the kernel's `end` only, never written on the edge. From then on the
   # membership gives no right and no address; the row stays, for the history.
   - { name: ends_at, type: timestamp, nullable: true, label: field.membership.ends_at }
@@ -35,13 +38,17 @@ indexes:
   - { name: memberships_actor, columns: [tenant_id, actor_id] }
 # What a grant sets (review S1): `children` only on a guardian role (kernel, `membership.children_role`).
 create:
-  fields: [actor_id, org_unit_id, role, scope, children, groups, areas]
+  fields: [actor_id, org_unit_id, role, scope, children, groups, areas, annual_goal]
 update:
-  module_only: true
+  edge_fields: [annual_goal]
 # Admin lists show who and where (G73): the person's name (the individual linked to the user id, `actor_id`) and the
 # unit's name, read at list time under the reader's own view of individuals and org units. A reader who may not see
 # the person's individual (another site's) or the unit reads null there, as they would reading those records.
 read_model:
+  counts:
+    # The sites of its units whose first partnership falls in the agency's school year: two people over the same unit
+    # both count its sites.
+    - { name: partners_this_year, entity: site_profile, by: org_unit_id, within: scope, in_span: { field: partner_at, span: this_school_year }, label: field.membership.partners_this_year }
   lookups:
     - { name: person_label, entity: individual, by: actor_id, on: actor_id, label: field.membership.person_label }
     - { name: org_unit_label, entity: org_unit, by: id, on: org_unit_id, label: field.membership.org_unit_label }
@@ -65,8 +72,8 @@ rules:
 list:
   # Found by the person's name, as the reader may see it (G-PCC-SEARCH-SOURCES): the shell's search names a member.
   search: [person_label]
-  filter: [actor_id, org_unit_id, role]
-  sort: [role, person_label, org_unit_label]
+  filter: [actor_id, org_unit_id, role, annual_goal, partners_this_year]
+  sort: [role, person_label, org_unit_label, annual_goal, partners_this_year]
   default_sort: role
 access:
   entity_type: Membership
@@ -80,4 +87,4 @@ access:
 erase:
   of:
     - by: [actor_id]
-  stays: [actor_id, org_unit_id, role, scope, children, groups, areas, ends_at]
+  stays: [actor_id, org_unit_id, role, scope, children, groups, areas, ends_at, annual_goal]

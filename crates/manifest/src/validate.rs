@@ -2826,7 +2826,9 @@ fn read_model(
         let target = m.blueprints.iter().find(|x| x.entity == c.entity);
         let ok = match &c.on {
             // Through a list (G24): `by` holds an item of the list, checked with `through` below.
-            _ if c.through.is_some() => target.is_some_and(|x| x.access.is_some()),
+            _ if c.through.is_some() || c.within.is_some() => {
+                target.is_some_and(|x| x.access.is_some())
+            }
             // By default `by` points at this record: a ref to this entity.
             None => target.is_some_and(|x| {
                 x.access.is_some()
@@ -2900,6 +2902,43 @@ fn read_model(
                         ),
                     ));
                 }
+            }
+        }
+        // `within`: a visible list of units of this record, and a unit of the counted entity.
+        if let Some(n) = &c.within {
+            let unit = |x: &Blueprint, f: &str, many: bool| {
+                x.field(f).is_some_and(|fd| {
+                    fd.ref_to.as_deref().is_some_and(|e| is_unit(m, e)) && fd.rules.multiple == many
+                }) && !internal(x, f)
+            };
+            let alone = c.on.is_none() && c.through.is_none() && c.distinct.is_none();
+            if !alone || !unit(b, n, true) || !target.is_some_and(|x| unit(x, &c.by, false)) {
+                return Err(err(
+                    f,
+                    format!(
+                        "count {}: within {n}: it must be a visible list of units of {}, {} a visible unit of {}, on a count without on, through or distinct",
+                        c.name, b.entity, c.by, c.entity
+                    ),
+                ));
+            }
+        }
+        // `in_span`: a date or an instant of the counted entity, as `from_today`, and a span the pack's calendar gives.
+        if let Some(s) = &c.in_span {
+            let field = target.is_some_and(|x| {
+                let ty = x.field(&s.field).map(|fd| fd.ty);
+                matches!(ty, Some(FieldType::Date | FieldType::Timestamp)) && !internal(x, &s.field)
+            });
+            let given = (m.blueprints.iter())
+                .filter_map(|x| x.calendar.as_ref())
+                .any(|x| x.spans.contains_key(&s.span));
+            if !field || !given {
+                return Err(err(
+                    f,
+                    format!(
+                        "count {}: in_span: {} must be a visible date or timestamp field of {} and {} a span of the pack's calendar",
+                        c.name, s.field, c.entity, s.span
+                    ),
+                ));
             }
         }
         // `from_today`: a date or an instant of the counted entity, never internal (the count would tell it).

@@ -194,6 +194,8 @@ fn counted_by<'a>(
         on,
         where_in,
         from_today,
+        in_span,
+        within,
         through,
         sum,
         distinct,
@@ -202,6 +204,8 @@ fn counted_by<'a>(
     let mut out: Vec<(&Blueprint, &str)> = vec![(far, by)];
     out.extend(where_in.keys().map(|f| (far, f.as_str())));
     out.extend(from_today.iter().map(|f| (far, f.as_str())));
+    out.extend(in_span.iter().map(|s| (far, s.field.as_str())));
+    out.extend(within.iter().map(|f| (b, f.as_str())));
     out.extend(on.iter().map(|f| (b, f.as_str())));
     if let Some(t) = through {
         let link = m.blueprint(&t.entity)?;
@@ -795,10 +799,18 @@ mod tests {
             ("expected_count", "occurrence", "Participation", "party_id"),
             ("expected_count", "occurrence", "Occurrence", "provider_id"),
             ("sessions_upcoming", "engagement", "Occurrence", "starts_at"),
+            (
+                "partners_this_year",
+                "membership",
+                "SiteProfile",
+                "partner_at",
+            ),
+            ("partners_this_year", "membership", "Membership", "scope"),
         ];
         for (count, of_entity, holder, field) in cases {
             let list = format!("blueprints/{of_entity}.yaml");
-            let held_by = format!("blueprints/{}.yaml", holder.to_lowercase());
+            let held_by = holder.replace("SiteProfile", "Site_profile").to_lowercase();
+            let held_by = format!("blueprints/{held_by}.yaml");
             let ty = format!("  entity_type: {holder}\n");
             let marked = format!("{ty}  sensitive: [{field}]\n");
             let refused = |edits: &[(&str, &str, &str)]| {

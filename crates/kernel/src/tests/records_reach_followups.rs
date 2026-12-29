@@ -359,8 +359,8 @@ fn membership_commands() -> &'static manifest::Manifest {
         ),
         (
             MEMBERSHIP,
-            "fields: [actor_id, org_unit_id, role, scope, children, groups, areas]",
-            "fields: [actor_id, org_unit_id, scope, children, groups, areas]",
+            "fields: [actor_id, org_unit_id, role, scope, children, groups, areas, annual_goal]",
+            "fields: [actor_id, org_unit_id, scope, children, groups, areas, annual_goal]",
         ),
         // The promotion keeps its children: tutors may list them in this pack (judged here by reach alone).
         (
