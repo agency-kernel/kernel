@@ -1299,3 +1299,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-29 20:19 | `approved/kgap/policy-overlay-store/b0ab895db1e5` | 1 | landed | in a batch of 7; main is now e4699fd8b6b4; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52595934590 |
 | 2026-12-29 20:19 | `approved/bos/filters-catalogue/d625caa4dea6` | 1 | conflict | bos/filters-catalogue does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52595934590 |
 | 2026-12-29 20:19 | `approved/kgap/policy-overlay-store/7b3cea12e6a4` | 1 | stale | branch kgap/policy-overlay-store no longer exists; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52595934590 |
+| 2026-12-29 20:21 | `approved/fix/console-name-scan/13924ce185ca` | 1 | stale | branch fix/console-name-scan no longer exists; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52595934590 |
