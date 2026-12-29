@@ -1233,3 +1233,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-28 23:46 | `approved/kresp/k-control-per-series/5a9b81040d52` | 1 | incomplete | not passed: ci=cancelled | https://github.com/agency-kernel/kernel/actions/runs/52395801072 |
 | 2026-12-29 00:14 | `approved/kresp/k-assign-board-r2/a3266c037757` | 1 | landed | main is now 8bb67ff35519; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52395801072 |
 | 2026-12-29 00:44 | `approved/kmob/deploy-refresh-2/1aa3900a7f10` | 1 | incomplete | not passed: ci=cancelled | https://github.com/agency-kernel/kernel/actions/runs/52395801072 |
+| 2026-12-29 01:13 | `approved/kses/collective-targets/c3e219f185e7` | 1 | landed | main is now dac52bf8cc27; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52395801072 |
