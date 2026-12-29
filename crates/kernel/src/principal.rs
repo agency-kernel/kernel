@@ -104,6 +104,7 @@ impl Kernel {
         self.check_looked_at()?;
         self.check_invitations()?;
         self.check_signups()?;
+        self.check_signup_open()?;
         self.directory = None;
         Ok(self)
     }

@@ -457,6 +457,9 @@ pub struct Table {
     pub clears: Vec<manifest::ClearsDecl>,
     /// Contacts kept to one person each (blueprint `unique_contacts`, kernel `contacts`).
     pub unique_contacts: Option<UniqueContacts>,
+    /// What a sign-up opened at once creates (blueprint `open`, kernel `identity::signup_open`), and the table of its
+    /// record.
+    pub open: Option<(manifest::SignupOpenDecl, &'static str)>,
     /// Fields whose old and new value stay in the trail, and the key naming who reads them (blueprint `history`).
     pub history: Option<manifest::HistoryDecl>,
     /// What makes an imported row a duplicate (blueprint `import`, kernel `bulk`).
@@ -1021,6 +1024,7 @@ fn internal(
         coded: vec![],
         clears: vec![],
         unique_contacts: None,
+        open: None,
         history: None,
         import: None,
         form: Default::default(),
@@ -2415,6 +2419,9 @@ impl Catalog {
                 // Links of no table name an empty one: the kernel then finds no such table and refuses.
                 import: b.import.clone(),
                 history: b.history.clone(),
+                open: (b.open.iter())
+                    .map(|o| (o.clone(), table_of(&o.entity).unwrap_or_default()))
+                    .next(),
                 unique_contacts: b.unique_contacts.as_ref().map(|u| UniqueContacts {
                     fields: u.fields.iter().map(|(f, k)| (intern(f), *k)).collect(),
                     proven: u

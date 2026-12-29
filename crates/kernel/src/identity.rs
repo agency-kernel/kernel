@@ -39,6 +39,7 @@ mod family;
 mod invite;
 mod shown;
 mod signup;
+mod signup_open;
 
 pub use codes::IssuedCode;
 pub(crate) use codes::{CODE_CHANNELS, CODE_TEMPLATE};

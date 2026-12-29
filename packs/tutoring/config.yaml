@@ -30,6 +30,8 @@ values:
   access.children_roles: [parent]
   # A parent adds their own child, who gets a learner membership (f-guardian-child).
   identity.child_role: learner
+  # The roles a sign-up opened at once may get (f-self-signup): a parent and a tutor, never staff.
+  identity.signup_roles: [parent, tutor]
   # Who adds people: managers, until an agency lists others (`people.create_*_roles`). A parent adds a pupil too
   # (f-guardian-child): the policies keep that to a learner already listed as their own child, at a site where they
   # are a parent (access/policies.d/individual.cedar `parent-adds-child`). A tutor, once listed, adds a pupil

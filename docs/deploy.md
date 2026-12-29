@@ -165,6 +165,21 @@ Everyone after them is invited in the console by one platform admin and confirme
 operator project whose verified email is the invited one. Two platform admins always remain; if both are lost, the
 database owner adds one as above.
 
+**Sign-up with a password or Google (f-self-signup, ADR 006).** A person who signs up creates their account at the
+identity provider; the platform takes only its token. Nothing of this is kernel code or a platform variable: it is the
+identity server's own configuration, set in its console or through its API (never patched, ADR 006).
+- Login policy of the organisation the platform's project belongs to: allow sign-in with a user name and password,
+  allow people to register themselves, and keep email verification on: a sign-up request is filed only for an email the
+  provider marks verified (`identity.signup_email_unverified` otherwise). Set the password complexity and lockout the
+  agency wants there.
+- Google: create an OAuth client of type web application in Google's console, with the identity server's callback URL
+  as its redirect; add a Google identity provider in the identity server with that client's id and secret (they stay in
+  the identity server, never in this repository or the platform's environment), allow account creation through it,
+  and show it on the login page.
+- Then each agency, in its settings: `identity.self_signup` on, `identity.terms_version` and `identity.terms_url`, and,
+  to let some requests in without a coordinator, the request types in `identity.signup_opens` (empty: every request
+  waits for an accept).
+
 **Suspending a tenant with its own database.** The tenant is closed in its own database first, then in the shared one the
 operators' list reads. If the run stops between the two, the tenant is closed but the list still says open: ask for the
 suspension again.

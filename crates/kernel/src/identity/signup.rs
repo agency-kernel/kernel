@@ -126,7 +126,7 @@ impl Kernel {
     }
 
     /// The command that accepts a request: the table's one module-only command, with an `actor_id` input.
-    fn accept_command<'t>(&self, t: &'t Table) -> Result<&'t str, KernelError> {
+    pub(super) fn accept_command<'t>(&self, t: &'t Table) -> Result<&'t str, KernelError> {
         let mut only = t.commands.iter().filter(|(_, c)| c.module_only);
         match (only.next(), only.next()) {
             (Some((n, c)), None) if c.inputs.iter().any(|i| i.name == "actor_id") => Ok(n),
@@ -181,8 +181,9 @@ impl Kernel {
         Ok((top, terms.to_string()))
     }
 
-    /// Files a sign-up request of a verified subject in `tenant`; returns its id. `verified_email` is the provider's
-    /// email, passed only when the provider marks it verified; `inputs` are the requester's own fields.
+    /// Files a sign-up request of a verified subject in `tenant`; returns its id and whether it opened at once (the
+    /// requester is in: `signup_open`). `verified_email` is the provider's email, passed only when the provider marks
+    /// it verified; `inputs` are the requester's own fields.
     pub async fn request_signup(
         &self,
         tenant: TenantId,
@@ -190,7 +191,7 @@ impl Kernel {
         subject: &str,
         verified_email: Option<&str>,
         inputs: Record,
-    ) -> Result<RecordId, KernelError> {
+    ) -> Result<(RecordId, bool), KernelError> {
         if issuer.trim().is_empty() || subject.trim().is_empty() {
             return Err(refusal("identity.unknown_account"));
         }
@@ -208,6 +209,7 @@ impl Kernel {
                 .collect(),
         )?;
         let existing = self.account_of(issuer, subject).await?;
+        let shared_db = self.shared_db(tenant).await?;
         let sys = RequestCtx::system(tenant, Cause::Webhook);
         let r = async {
             unit!(self, &sys, true, |s| {
@@ -239,10 +241,16 @@ impl Kernel {
                             Value::Time(self.clock.now(tenant)),
                         ),
                     ]);
-                    let rec = self.s_create(s, &sys, SIGNUP_TABLE, fields).await?;
-                    uuid_of(&rec, t.id_column)
-                        .map(RecordId)
-                        .ok_or_else(|| KernelError::Db("a request without id".into()))
+                    let rec = self.s_create(s, &sys, SIGNUP_TABLE, fields.clone()).await?;
+                    let id = uuid_of(&rec, t.id_column)
+                        .ok_or_else(|| KernelError::Db("a request without id".into()))?;
+                    // A type the agency opens at once lets the requester in now (`signup_open`).
+                    let opened = self
+                        .open_signup(
+                            s, &sys, t, id, &fields, issuer, subject, existing, shared_db,
+                        )
+                        .await?;
+                    Ok((RecordId(id), opened.is_some()))
                 }
                 .await
             })

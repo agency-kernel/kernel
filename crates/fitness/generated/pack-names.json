@@ -248,6 +248,7 @@
     "system_reminders",
     "system_school_days",
     "system_session_roster",
+    "system_signup_open",
     "system_timer",
     "system_webhook",
     "test_admin",

@@ -249,6 +249,41 @@ pupil has no account yet; the session's participation needs a user id. So a batc
   refuses it as `identity.same_person`; one they do not read is never told of (lesson ia-1).
   Whether a hidden match should refuse too is the owner's decision, not taken.
 
+## Amendment: a sign-up opened at once (28 Dec 2026, f-self-signup)
+
+- An agency may let a request of some types in without a coordinator's accept: config `identity.signup_opens` lists
+  the request types (values of the sign-up blueprint's `open.by` field, `account_type` in the tutoring pack); empty,
+  the default, keeps every request waiting. What an opened request creates is the pack's, in the sign-up blueprint's
+  `open` block: the requester's own record (`entity`, its `actor` field), how the request fills it (`fields`), its
+  fixed values (`set`, and per type `types.<t>.set`) and the membership role of each type.
+- In the request's own unit of work (`Kernel::request_signup`, kernel `identity::signup_open`) the kernel mints the
+  requester's user id, gives it a membership in the type's role at the request's unit (the agency's top unit; no scope,
+  no children), creates their record as the pack's declared opening principal (`open.run_as`, never the identity
+  callback, which other webhooks share) under the pack's policies and rules, links their sign-in and runs the pack's
+  accept command so the request reads as approved for that person. Any refusal, the record's rules included, leaves no
+  request, person, membership or link. For a tenant with its own database the shared account row is written first, on
+  its own connection (lesson id-5): a refusal leaves that row, which belongs to no tenant and is reused by the same
+  sign-in. `POST /v1/sign-up` answers `opened: true` when the requester is in; they sign in at once.
+- A requester the agency already has on file is not let in at once: when another person holds a contact the new
+  record would carry (the fields of its `unique_contacts`, whatever the agency keeps unique), the request waits for a
+  coordinator, who links it to that person, as without `signup_opens`. Never refused (nobody would hear of it) nor a
+  second person without the first's pairs and children. Asked under the contact's lock, after which the link is
+  checked again, so the second of two requests sent at once answers `identity.already_linked` (a tenant with its own
+  database keeps accounts outside the unit: there it waits too).
+- The membership is the kernel's own write, outside the record rules, so a type's role is checked at load and on every
+  open (`check_signup_open`, as the order and the admin roles keep a platform level): a role the pack lists in
+  `identity.signup_roles` (pack only; a staff role ranked below an admin role is still staff), of `access.role_order`
+  and ranked below every role of `admin.roles`. Only the sign-up table may carry `open`. The pack's policies are a
+  second wall: the opening principal creates only a pre-registered
+  guardian or tutor (`signup-opens-person`), reads only their memberships of those roles and the agency's units, and
+  edits a request only to approve it.
+- The tutoring pack opens a parent as a pre-registered guardian and a tutor as a pre-registered tutor whose track is
+  their mode, so their onboarding journey starts (ADR 032). The request now carries the requester's first and last
+  names; a request a coordinator accepts may go without them.
+- Password and Google sign-in stay the identity server's: its login and password policy and its identity providers are
+  configured through its console or API (amendment of 27 Nov 2026), never in the kernel. The steps are in
+  [the deploy notes](../deploy.md) (sign-up with a password or Google).
+
 ## How it is enforced or revisited
 
 Login flows covered by E2E on golden tenants. API-only use: licence gate check 5 (amendment of 27 Nov 2026).

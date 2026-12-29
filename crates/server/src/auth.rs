@@ -562,7 +562,7 @@ impl SignIn {
         kernel: &Kernel,
         h: &HeaderMap,
         body: &serde_json::Value,
-    ) -> Result<kernel_api::RecordId, PortError> {
+    ) -> Result<(kernel_api::RecordId, bool), PortError> {
         async {
             let (tenant, token, id) = self.admitted(h).await?;
             let fields = kernel.signup_fields(body)?;

@@ -412,6 +412,8 @@ keys:
   identity.redeem_limiter_keys_max: { group: identity, order: 80, risk: medium, help: registry.help.identity.redeem_limiter_keys_max, level: platform }
   identity.self_signup: { group: identity, order: 90, risk: high, help: registry.help.identity.self_signup, level: simple, sentence: registry.sentence.identity.self_signup, effect: registry.effect.identity.self_signup, words: registry.words.identity.self_signup }
   identity.terms_version: { group: identity, order: 95, risk: high, help: registry.help.identity.terms_version, level: advanced, words: registry.words.identity.terms_version }
+  identity.signup_opens: { group: identity, order: 93, risk: high, help: registry.help.identity.signup_opens, level: advanced }
+  identity.signup_roles: { group: identity, order: 94, risk: high, help: registry.help.identity.signup_roles, level: platform }
   identity.code_ttl_seconds: { group: identity, order: 96, risk: medium, help: registry.help.identity.code_ttl_seconds, level: advanced }
   identity.code_digits: { group: identity, order: 100, risk: medium, help: registry.help.identity.code_digits, level: advanced }
   identity.code_attempts_max: { group: identity, order: 97, risk: medium, help: registry.help.identity.code_attempts_max, level: advanced }
