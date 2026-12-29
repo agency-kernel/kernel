@@ -56,11 +56,12 @@ const PANEL = { type: 'block', id: 'panel', block: 'filter-panel@1', props: { ta
 
 type Reads = { counts: URL[]; names: URL[] };
 
-async function setUp(page: Page, nodes: any[], answer: (u: URL) => { status: number; body: unknown } | null = () => null): Promise<Reads> {
+async function setUp(page: Page, nodes: any[], answer: (u: URL) => { status: number; body: unknown } | null = () => null, alone = false): Promise<Reads> {
   const files: any = structuredClone(loadTenant(TENANT));
   files.tenant.queries['q.kv.sessions_count'] = { entity: 'occurrence', kind: 'count', fields: ['count'] };
   files.cedar.roles.manager.queries.push('q.kv.sessions_count');
-  files.pages['page.learners'].layout.children.unshift(...structuredClone(nodes));
+  const all = files.pages['page.learners'].layout.children;
+  all.splice(0, alone ? all.length : 0, ...structuredClone(nodes));
   const { bundle, errors } = buildBundle(core, files);
   expect(errors).toEqual([]);
   const client = core.clients.find((c) => c.id === 'web-1')!;
@@ -306,6 +307,44 @@ test('a donut and a line draw from the same counts', async ({ page }) => {
   await expect(l.locator('.chart-row')).toHaveCount(4);
   await l.locator('.chart-row').first().hover();
   await expect(l.getByRole('tooltip')).toContainText('Group B');
+});
+
+// G-PCL-35: at the foot of a page the tooltip made the page higher, the row moved from under the pointer, the tooltip
+// went, the page shrank, and so on, about once a second.
+for (const [what, more, height] of [['bars', {}, 360], ['columns', { orientation: 'vertical' }, 360], ['a line', { kind: 'line' }, 360]] as const)
+  test(`the last tooltip of ${what} at the foot of a page neither grows the page nor leaves the window`, async ({ page }) => {
+    await page.setViewportSize({ width: 1000, height });
+    await setUp(page, [{ ...STATUS_CHART, props: { ...STATUS_CHART.props, ...more } }], undefined, true);
+    await open(page);
+    const size = () => page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight, scrollY]);
+    await expect(rows(page, 'by_group')).toHaveCount(10);
+    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+    const was = await size();
+    for (const i of [9, 0]) {
+      const row = rows(page, 'by_group').nth(i);
+      const b = (await row.boundingBox())!;
+      const [top, end] = [Math.max(b.y, 0), Math.min(b.y + b.height, height)];
+      await page.mouse.move(b.x + b.width / 2, (top + end) / 2);
+      const tip = page.getByRole('tooltip');
+      await expect(tip).toHaveCount(1);
+      expect(await size(), `THE TOOLTIP DOES NOT GROW THE PAGE: ${what}`).toEqual(was);
+      const t = (await tip.boundingBox())!;
+      expect([t.x >= 0, t.y >= 0, t.x + t.width <= 1000, t.y + t.height <= height], `THE TOOLTIP STAYS IN THE WINDOW: ${what}, row ${i}`).toEqual([true, true, true, true]);
+    }
+  });
+
+test('a tooltip stands beside its row, and goes with it when the page scrolls', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 600 });
+  await setUp(page, [STATUS_CHART]);
+  await open(page);
+  const row = rows(page, 'by_group').first();
+  await row.focus();
+  const gap = async () => Math.round((await page.getByRole('tooltip').boundingBox())!.y - (await row.boundingBox())!.y - (await row.boundingBox())!.height);
+  const was = await gap();
+  expect(was, 'right under it').toBeGreaterThanOrEqual(0);
+  expect(was).toBeLessThan(12);
+  await page.evaluate(() => scrollBy(0, 40));
+  await expect.poll(gap, { message: 'THE TOOLTIP GOES WITH ITS ROW' }).toBe(was);
 });
 
 // G-PCA2-4: a subtitle counting the categories shown, a series at an opacity, the legend's series as toggles (a series
