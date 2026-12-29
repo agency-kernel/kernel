@@ -3,7 +3,7 @@
 // ({ entity, kind }), a command id `<entity>.<name>` maps to create / update / a blueprint command. Page-level
 // decisions (`decide`) still come from the compile-time answers; row flags (`can`) come from the API.
 import { fetchRetrying, type RetryOptions } from './retry.ts';
-import type { EntityForm, FieldForm } from './form-rules.ts';
+import type { EntityForm, FieldFollows, FieldForm } from './form-rules.ts';
 import { readsBlueprint, type LiveOverlay } from './overlay.ts';
 import type { AppLanguages } from './languages.ts';
 import { offersCreate } from './creates.ts';
@@ -49,6 +49,8 @@ export type FieldMeta = {
   shorten?: Shorten | null;
   /** Its form rules (ADR 033) for the reader's roles (`form-rules.ts`). */
   form?: FieldForm | null;
+  /** What it copies from another record (ADR 046, `form-rules.ts`). */
+  follows?: FieldFollows | null;
 };
 export type EntityMeta = {
   entity: string;

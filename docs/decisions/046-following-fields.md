@@ -110,7 +110,9 @@ see; and a chain of followers that never ends.
 10. **Served.** `/v1/meta` gives each such field `follows: { from, field, while, when, source }`, to who sees the field.
     The form shows the source's value and locks the field while the condition holds, and unlocks it as the person types.
     **Where the source is hidden from them**, the form shows the stored copy and says that it follows another record,
-    without naming it, and offers no way to turn `while` on.
+    without naming it. A yes/no field, answered or not, is locked where another answer would make the record start to
+    follow. Any other field `while` or `when` reads stays open, since most of its values start nothing: the preview
+    refuses the one that does (decision 7).
 
 ## Alternatives considered
 

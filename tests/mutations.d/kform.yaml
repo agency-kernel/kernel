@@ -384,7 +384,7 @@ mutations:
   - id: kform-ui-hidden-not-sent
     rule: ADR-033-12
     file: spikes/s4-ui/runtime/src/form-rules.ts
-    search: "sent: shown ? !locked.has(f.name) : f.form!.when_hidden === 'refuse',"
+    search: "sent: shown ? !locked.has(f.name) : f.form?.when_hidden === 'refuse',"
     replace: "sent: !locked.has(f.name),"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/form-rules.test.ts
@@ -393,7 +393,7 @@ mutations:
   - id: kform-ui-refuse-stays
     rule: ADR-033-5
     file: spikes/s4-ui/runtime/src/form-rules.ts
-    search: "visible: shown || (f.form!.when_hidden === 'refuse' && filled(given[f.name])),"
+    search: "visible: shown || (f.form?.when_hidden === 'refuse' && filled(given[f.name])),"
     replace: "visible: shown,"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/form-rules.test.ts

@@ -450,6 +450,9 @@ owner and the choice, and the server refuses the second. A field a rule hides gi
 `when_hidden: keep`; one hidden by `show_if` keeps it in an edit, as the write does. Not with `multiple`, `send` or
 `create`, and refused outside a repeat.
 
+A form that was drawn stays, also when the list no longer returns its row: nothing marks it as gone, and saving it shows
+the server's refusal.
+
 Field visibility, masking and read-only state come from the field-level policy in the API answer (ADR 004 + the
 "Field-level rules" row of the architecture page). The form only lays out the fields the server sent; a field the
 principal may not see is absent from both the schema and the data.

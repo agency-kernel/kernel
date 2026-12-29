@@ -6,7 +6,7 @@
 // win over a record arriving after them, a write answered after the user edited again does not overwrite the edit.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { createPreview, pickedName, fieldHelp, evalArgs, fieldOf, withDeviceZone, formValues, formFieldMeta, changedOwn, savedOver, tenantForm, formWrite, shutFields, savedAsIs, unanswered, writeFields, hiddenFields, sentFields, shortenHint, formKey, interpolate, refusalParams, visibleRefusals, writeBody, sentBody, drawnValues, shownFields, undrawn, type EntityMeta, type FieldState, type PreviewState, type RecordsApi, type WriteOutcome, createLocked, domId, repeatItem, savedText, type OnceWrite } from '@s4/runtime';
+import { createPreview, pickedName, fieldHelp, evalArgs, fieldOf, withDeviceZone, formValues, formFieldMeta, changedOwn, savedOver, tenantForm, formWrite, shutFields, savedAsIs, unanswered, writeFields, hiddenFields, sentFields, shortenHint, formKey, interpolate, refusalParams, visibleRefusals, writeBody, sentBody, drawnValues, shownFields, undrawn, type EntityMeta, type FieldState, type PreviewState, type RecordsApi, type WriteOutcome, createLocked, domId, repeatItem, savedText, type OnceWrite, followHint } from '@s4/runtime';
 import { useFormRules, useHoldPopups, useToldValues, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { keptOptions, keptSave, sameAsKept, type KeptForm } from '@s4/runtime';
 import { Btn, Card, ErrorState, H, Txt, useMeta, useRecords, useT } from '../kit.tsx';
@@ -290,7 +290,7 @@ export function FormView({ node, ctx, meta, values, labels, outcome, rules = {},
               const asked = otherAsked(meta, shown, drawn, labels, n);
               if (asked === false) return null;
               const m = base && (asked || rule?.required) ? { ...base, required: true, nullable: false } : base;
-              const hint = shortenHint(m, drawn, stored, undrawn(all, hidden, rules));
+              const hint = followHint(rule) ?? shortenHint(m, drawn, stored, undrawn(all, hidden, rules));
               const set = (v: any, label?: string, filled?: Record<string, unknown>, auto?: boolean) => (rule?.read_only ? undefined : change(n, v, label, filled, auto));
               const label = typeof f === 'object' && f.label ? f.label : (m?.label ?? labelOf(ctx.doc.strings, meta, f));
               return (
