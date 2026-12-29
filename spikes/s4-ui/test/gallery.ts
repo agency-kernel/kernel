@@ -27,7 +27,9 @@ export function galleryFiles(look: (typeof LOOKS)[number], color = '#b4441f'): a
   all.commands = f.tenant.commands;
   all.calls = f.tenant.calls;
   for (const id of PAGES) f.pages[id] = yaml(`${id.slice(5)}.yaml`);
-  f.navigation.items = [...PAGES.map((route, i) => ({ id: `g${i}`, label: f.pages[route].title, icon: ['settings', 'chart', 'search', 'calendar', 'video', 'users'][i], route })), ...f.navigation.items].slice(0, 7);
+  const { items, ...shell } = yaml('navigation.yaml');
+  const pages = PAGES.map((route, i) => ({ id: `g${i}`, label: f.pages[route].title, icon: ['settings', 'chart', 'search', 'calendar', 'video', 'users'][i], route }));
+  Object.assign(f.navigation, shell, { items: [...pages, ...items] });
   f.theme = look === 'classic' ? f.theme : { ...f.theme, look, brand: { color }, defaults: { scheme: 'light', density: 'comfortable' } };
   return f;
 }
@@ -57,6 +59,7 @@ export function galleryAnswer(method: string, href: string): { status: number; b
   const ok = (body: unknown) => ({ status: 200, body });
   if (method !== 'GET') return { status: 201, body: u.searchParams.has('dry_run') ? { dry_run: true, record: learners[1] } : { id: 'l-1', version: 2 } };
   if (kind === 'meta') return blueprints[entity] ? ok(meta(entity)) : { status: 404, body: {} };
+  if (kind === 'languages') return ok({ offered: ['en', 'fr'], default: 'en' });
   if (kind === 'views') return ok({ items: [{ id: 'view-1', name: 'My view', role: null, mine: true, definition: {}, degraded: [] }] });
   if (kind === 'history') return ok({ items: [{ id: 'h-1', at: day(9), action: 'occurrence.create', by_me: true, cause: null, from_state: null, to_state: 'scheduled', inputs: {} }] });
   if (kind === 'inbox') return ok({ items: [{ id: 'm-1', entity: 'occurrence', record_id: 'o-1', template: 'moved', params: {}, text: 'A session moved to 11:00.', sent_at: day(8), read_at: null, read: false }], unread: 1, total: 1 });
@@ -77,6 +80,8 @@ export function galleryAnswer(method: string, href: string): { status: number; b
       truncated: false,
     });
   if (kind !== 'records') return { status: 404, body: { code: 'record.not_found' } };
+  // who is signed in (the menu's name)
+  if (entity === PEOPLE_ENTITY && u.searchParams.get('limit') === '1') return ok({ items: [{ id: 'me', display_name: 'Alexandra Konstantinopoulou-Vandenberghe', version: 1 }], total: 1, can: {} });
   if (entity === PEOPLE_ENTITY && !id) return ok(fixtureAnswer(queryOfUrl(PEOPLE_ENTITY, u.searchParams)));
   const all = rows[entity] ?? [];
   if (id === 'count') return ok({ total: all.length, by: { status: { active: 18, archived: 5 }, mode: { remote: 11, in_person: 12 }, level: { primary: 6, middle: 6, high: 6, adult: 5 } } });

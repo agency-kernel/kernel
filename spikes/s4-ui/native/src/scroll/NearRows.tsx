@@ -17,9 +17,9 @@ const SETTLE_MS = 1500;
 /** The top of a view on the screen. */
 const topOf = (box: RefObject<View | null>, then: (top: number) => void) => box.current?.measureInWindow((_x, y) => then(y));
 
-type Props = { rows: Row[]; gap: number; heights: Map<string, number>; row: (row: Row, i: number) => ReactNode; nearEnd: () => void; left: Left | null; leave: (l: Left) => void };
+type Props = { rows: Row[]; /** How long the whole list is; -1 while nobody can say (ARIA's own word for it). */ total: number; gap: number; heights: Map<string, number>; row: (row: Row, i: number) => ReactNode; nearEnd: () => void; left: Left | null; leave: (l: Left) => void };
 
-export function NearRows({ rows, gap, heights, row, nearEnd, left, leave }: Props) {
+export function NearRows({ rows, total, gap, heights, row, nearEnd, left, leave }: Props) {
   const scroll = usePageScroll();
   const { height } = useWindowDimensions();
   const box = useRef<View>(null);
@@ -78,7 +78,7 @@ export function NearRows({ rows, gap, heights, row, nearEnd, left, leave }: Prop
     <View ref={box} role="list" collapsable={false}>
       {a > 0 ? <View style={{ height: starts[a] }} /> : null}
       {rows.slice(a, b).map((r, i) => (
-        <View key={String(r.id)} role="listitem" aria-setsize={rows.length} aria-posinset={a + i + 1} testID={`row-${r.id}`} onLayout={(e) => measured(String(r.id), e.nativeEvent.layout.height - gap)} style={{ paddingBottom: gap }}>
+        <View key={String(r.id)} role="listitem" aria-setsize={total} aria-posinset={a + i + 1} testID={`row-${r.id}`} onLayout={(e) => measured(String(r.id), e.nativeEvent.layout.height - gap)} style={{ paddingBottom: gap }}>
           {row(r, a + i)}
         </View>
       ))}

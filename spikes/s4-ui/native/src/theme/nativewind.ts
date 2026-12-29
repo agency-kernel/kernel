@@ -29,6 +29,8 @@ const NAMESPACES: readonly [prefix: string, namespace: string][] = [
   ['figure.', 'figure'],
   // how long a change takes (ds-foundations)
   ['motion.', 'motion'],
+  // where the shell's controls stand (ds-nav)
+  ['layout.', 'layout'],
 ];
 
 /** For a component token (a block part), the namespace by its value's kind: colours stay usable as `bg-*`/`text-*`. */

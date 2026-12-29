@@ -267,15 +267,51 @@ function App({ manifest }: { manifest: ClientManifest }) {
       : []),
     ...(doc.nav.sign_out ? [{ id: 'sign-out', label: doc.strings['shell.sign_out'] ?? 'shell.sign_out', icon: 'log-out', run: signOutNow }] : []),
   ];
+  // ds-nav: with the shell's controls in the side menu the title comes first on every page; a phone keeps its bar
+  const atSide = theme['layout.controls'] === 'side' && pattern !== 'bottom-tabs';
+  const bare = menu.length === 0 && !doc.nav.mode_switch && !doc.nav.search && !doc.nav.bell && !(doc.nav.quick_actions ?? []).length;
   const fold = doc.key.size_class === 'compact' && menu.length > 0;
   const folded = fold || (um !== undefined && menu.length > 0);
-  const nav = (
-    <nav aria-label={doc.strings['runtime.main_nav'] ?? 'Main'} className={`nav nav-${pattern}${iconOnly ? ' nav-icons-only' : ''}`}>
-      {logo && (
-        <div className="brand-logo">
-          <img src={logo} alt="" />
-        </div>
+  const qa = doc.nav.quick_actions;
+  const quickActions = pattern !== 'bottom-tabs' && qa.length > 0 && (
+    <div className="row-actions">
+      {qa.map((a, i) => (
+        <button key={i} type="button" className="btn primary" onClick={() => ctx.run(a)}>
+          {a.kind === 'command' ? a.label : ''}
+        </button>
+      ))}
+    </div>
+  );
+  const controls = (
+    <>
+      {doc.nav.mode_switch && <ModeSwitch node={{ id: 'shell-mode-switch', props: doc.nav.mode_switch }} ctx={ctx} />}
+      {doc.nav.scheme_switch && !folded && (
+        <button
+          type="button"
+          role="switch"
+          className="btn scheme-switch"
+          aria-checked={isDark(theme['mode.scheme'])}
+          onClick={flip}
+        >
+          {doc.strings['shell.scheme.dark'] ?? 'shell.scheme.dark'}
+        </button>
       )}
+      {doc.nav.search && <Search items={[...doc.nav.items, ...doc.nav.more]} sources={doc.nav.search.sources} api={ctx.api as any} say={(m, f, v) => fieldText(ctx, m, f, v)} strings={doc.strings} trigger={!fold} icon={um !== undefined} opener={searchOpener} />}
+      {doc.nav.bell && <Bell bell={doc.nav.bell} api={ctx.api as any} strings={doc.strings} tick={`${ctx.tick}:${doc.page}`} locale={ctx.locale} />}
+      {/* G105: sign out of this tab, then the identity provider's end-session page (or the start page); with a
+          declared user menu (G-PCC-PW10) it is in the menu at every size */}
+      {doc.nav.sign_out && !fold && (
+        !folded && (
+          <button type="button" className="btn sign-out" onClick={signOutNow}>
+            {doc.strings['shell.sign_out'] ?? 'shell.sign_out'}
+          </button>
+        )
+      )}
+      {folded && <UserMenu label={doc.strings['shell.user_menu'] ?? 'shell.user_menu'} items={menu} nameFrom={um?.name_from} role={um?.role} compact={doc.key.size_class === 'compact'} api={ctx.api as any} tick={`${ctx.tick}:${doc.page}`} />}
+    </>
+  );
+  const entries = (
+    <>
       <ul>
         {ungrouped.map((it) => (
           <li key={it.id}>
@@ -340,53 +376,33 @@ function App({ manifest }: { manifest: ClientManifest }) {
           ))}
         </ul>
       )}
+    </>
+  );
+  const nav = (
+    <nav aria-label={doc.strings['runtime.main_nav'] ?? 'Main'} className={`nav nav-${pattern}${iconOnly ? ' nav-icons-only' : ''}`}>
+      {logo && (
+        <div className="brand-logo">
+          <img src={logo} alt="" />
+        </div>
+      )}
+      {atSide && quickActions}
+      {atSide ? <div className="nav-entries">{entries}</div> : entries}
+      {atSide && <div className="nav-controls">{controls}</div>}
     </nav>
   );
-  const qa = doc.nav.quick_actions;
   // the tenant theme's icon set (`icons.set`) for every icon on the page
   return (
     <HelpOpener.Provider value={() => setHelpOpen(true)}>
     <IconSetProvider set={theme['icons.set']}>
-    <div className="app" data-state="ready" data-scheme={theme["mode.scheme"]} data-pattern={pattern} data-size={doc.key.size_class} data-page={doc.page} style={vars as any}>
+    <div className="app" data-state="ready" data-scheme={theme["mode.scheme"]} data-pattern={pattern} data-controls={theme['layout.controls']} data-size={doc.key.size_class} data-page={doc.page} style={vars as any}>
       {pattern !== 'bottom-tabs' && nav}
       <div className="body">
-        <header className="top">
+        <header className="top" hidden={!!openingHeader(doc.root) && (atSide || (theme['layout.controls'] === 'side' && bare))}>
           {/* G-PCC-PW6: a long title gives way (ellipsis) so the bar stays one row; the pointer shows it whole */}
           {/* G-PCC-PW9: a page that opens with its own page-header@1 shows the title there, once (that header is the h1) */}
           {openingHeader(doc.root) ? <span className="top-fill" /> : <h1 title={doc.title}>{doc.title}</h1>}
-          {doc.nav.mode_switch && <ModeSwitch node={{ id: 'shell-mode-switch', props: doc.nav.mode_switch }} ctx={ctx} />}
-          {doc.nav.scheme_switch && !folded && (
-            <button
-              type="button"
-              role="switch"
-              className="btn scheme-switch"
-              aria-checked={isDark(theme['mode.scheme'])}
-              onClick={flip}
-            >
-              {doc.strings['shell.scheme.dark'] ?? 'shell.scheme.dark'}
-            </button>
-          )}
-          {doc.nav.search && <Search items={[...doc.nav.items, ...doc.nav.more]} sources={doc.nav.search.sources} api={ctx.api as any} say={(m, f, v) => fieldText(ctx, m, f, v)} strings={doc.strings} trigger={!fold} icon={um !== undefined} opener={searchOpener} />}
-          {doc.nav.bell && <Bell bell={doc.nav.bell} api={ctx.api as any} strings={doc.strings} tick={`${ctx.tick}:${doc.page}`} locale={ctx.locale} />}
-          {/* G105: sign out of this tab, then the identity provider's end-session page (or the start page); with a
-              declared user menu (G-PCC-PW10) it is in the menu at every size */}
-          {doc.nav.sign_out && !fold && (
-            !folded && (
-              <button type="button" className="btn sign-out" onClick={signOutNow}>
-                {doc.strings['shell.sign_out'] ?? 'shell.sign_out'}
-              </button>
-            )
-          )}
-          {folded && <UserMenu label={doc.strings['shell.user_menu'] ?? 'shell.user_menu'} items={menu} nameFrom={um?.name_from} role={um?.role} compact={doc.key.size_class === 'compact'} api={ctx.api as any} tick={`${ctx.tick}:${doc.page}`} />}
-          {pattern !== 'bottom-tabs' && qa.length > 0 && (
-            <div className="row-actions">
-              {qa.map((a, i) => (
-                <button key={i} type="button" className="btn primary" onClick={() => ctx.run(a)}>
-                  {a.kind === 'command' ? a.label : ''}
-                </button>
-              ))}
-            </div>
-          )}
+          {!atSide && controls}
+          {!atSide && quickActions}
         </header>
         <Popups ctx={ctx} signOut={doc.nav.sign_out && signOutNow} />
         <UpdateSoon state={deploy} locale={sel.locale} />

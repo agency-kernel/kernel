@@ -66,6 +66,28 @@ a { color: var(--color-link); }
   padding: var(--nav-item-paddingY) var(--nav-item-paddingX); color: var(--color-text-default); text-decoration: none; border-radius: var(--nav-item-radius);
   background: none; border: 0; font: inherit; font-weight: var(--nav-item-weight); cursor: pointer;
 }
+/* ds-nav: the shell's controls in the side menu. The menu keeps the window's height: its entries scroll, the controls stay
+   at its foot; their lists open upwards, over the page and under its drawers. A rail in a low window has no room for
+   both: it goes with the page, whole. On a phone the title has its own line under the controls. */
+.top[hidden] { display: none; }
+.app[data-controls='side'] > :is(.nav-sidebar, .nav-rail) { position: sticky; top: 0; z-index: 18; height: 100vh; height: 100dvh; gap: var(--space-2); }
+@media (max-height: 640px) {
+  .app[data-controls='side'] > .nav-rail { position: static; height: auto; }
+  .nav-rail > .nav-entries { flex: none; overflow-y: visible; }
+}
+.nav-entries { flex: 1 1 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+.nav-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding-top: var(--space-2); }
+.nav > .row-actions > .btn { flex: 1 1 100%; }
+.nav-rail :is(.nav-controls, .row-actions) { flex-direction: column; }
+.nav-rail :is(.nav-controls, .row-actions) .btn { max-width: 100%; height: auto; padding-inline: var(--space-1); font-size: var(--font-size-caption); white-space: normal; overflow-wrap: anywhere; }
+.nav-rail .mode-switch { flex-direction: column; width: 100%; }
+.nav-rail .mode-option { justify-content: center; padding-inline: var(--space-1); font-size: var(--font-size-caption); overflow-wrap: anywhere; }
+.nav-rail :is(.search-open kbd, .user-menu-name) { display: none; }
+/* the account button gives way (its name in short) and never grows out of the menu; its list never starts above the window */
+.nav-controls > .user-menu { min-width: 0; max-width: 100%; }
+.nav-controls .user-menu-list { top: auto; bottom: calc(100% + var(--space-1)); inset-inline: 0 auto; max-height: calc(100vh - 96px); max-height: calc(100dvh - 96px); overflow-y: auto; }
+.app[data-controls='side'][data-pattern='bottom-tabs'] .top > h1 { order: 1; flex: 1 0 100%; white-space: normal; }
+.nav-link[aria-current='page'] .ico { color: var(--nav-item-current-icon); }
 .nav-link[aria-current='page'] { background: var(--nav-item-current-background); color: var(--nav-item-current-text); font-weight: var(--nav-item-current-weight); }
 .nav-sidebar { width: 232px; flex: 0 0 232px; padding: 16px 8px; background: var(--color-surface-raised); border-right: 1px solid var(--color-surface-border); box-shadow: var(--nav-sidebar-shadow); }
 .nav-rail { width: 88px; flex: 0 0 88px; padding: 16px 4px; background: var(--color-surface-raised); border-right: 1px solid var(--color-surface-border); box-shadow: var(--nav-sidebar-shadow); }
@@ -93,10 +115,12 @@ button.nav-group-label[aria-expanded='true'] { color: var(--nav-group-expanded-t
 .nav-rail button.nav-group-label { flex-direction: column; gap: 2px; text-align: center; }
 .nav-rail .nav-group-name { flex-direction: column; gap: 2px; max-width: 100%; }
 .nav-rail .nav-group-name > span { min-width: 0; max-width: 100%; overflow-wrap: anywhere; hyphens: auto; }
-.nav-bottom-tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 16; /* over the call dock (15), under drawers (20) */ background: var(--color-surface-raised); border-top: 1px solid var(--color-surface-border); }
+.nav-bottom-tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 16; /* over the call dock (15), under drawers (20) */ background: var(--nav-tab-background); border-top: 1px solid var(--color-surface-border); }
 .nav-bottom-tabs > ul { display: flex; }
 .nav-bottom-tabs > ul > li { flex: 1; min-width: 0; }
 .nav-bottom-tabs .nav-link { flex-direction: column; gap: 0; font-size: var(--font-size-caption); padding: var(--nav-item-paddingY) 2px; text-align: center; }
+.nav-bottom-tabs .nav-link[aria-current='page'] { background: var(--nav-item-current-tab); }
+.nav-bottom-tabs .nav-link[aria-current='page'] .ico { background: var(--nav-tab-mark); border-radius: var(--nav-item-radius); padding-inline: var(--space-3); }
 .nav-bottom-tabs .nav-link span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 /* G-PCL-2: a count on a nav item's icon, like the bell's; icon-only tabs centre the icon and never clip the count */
 .nav .ico { position: relative; }
@@ -382,7 +406,7 @@ fieldset.ff { border: 0; padding: 0; margin: 0; min-width: 0; }
 @container (max-width: 479px) { .cal-month .cal-cell { min-height: 56px; } }
 .cal-agenda-list { list-style: none; margin: 0; padding: 0; }
 .cal-agenda-list .cal-day ul { list-style: none; margin: 0 0 8px; padding: 0; }
-.page-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
+.page-header { background: var(--pageHeader-background); border-color: var(--pageHeader-border); border-width: var(--pageHeader-edge); padding: var(--pageHeader-padding); box-shadow: var(--pageHeader-shadow); display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
 .page-header :is(h1, h2) { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--font-size-title); }
 .page-header .meta { margin: var(--space-1) 0 0; }
 .cell-frame { display: inline-flex; flex-direction: column; }

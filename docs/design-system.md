@@ -20,6 +20,8 @@ its numbers to the new names by hand, with the same total.
 | `motion.*` | How long a change takes. Not read when the device asks for less motion | the web's buttons, links, rows and filter sheet |
 | `state.*` | What any control draws over itself under the pointer (`hover`), while pressed (`pressed`), and the ring while its action runs (`busy`) | buttons, tabs, menu entries and choices on web; buttons, tabs and segmented fields on native |
 | `choice.*`, `dialog.*`, `drawer.*`, `menu.*` | One of a few side by side; a question over the page; a side panel; a list under a control | those parts |
+| `layout.controls` | Where the shell's own controls stand (search, bell, modes, account, quick actions): `bar`, over the page, or `side`, in the side menu, so the title comes first on every page. A phone keeps its bar | the shell |
+| `pageHeader.*` | A page's own header: a card in classic, flat in Modern | `page-header@1` on web |
 | `sheet`, `sidebar`, `nav`, `tab`, `table`, `button`, `iconButton`, `tile`, `card`, `panel`, `field`, `pill`, `progress`, `heading`, `section` | One part of a block; each follows a role above unless a look sets it | that block |
 
 Web reads them as CSS variables (`--color-text-muted`); the console has the same variables on its page, and its own styles

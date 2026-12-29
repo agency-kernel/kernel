@@ -41,7 +41,7 @@ mutations:
   - id: kgap-ui-period-native-list
     rule: kgap-ui-period-1
     file: spikes/s4-ui/native/src/blocks/records/table.tsx
-    search: "  const filter = tableFilter(ctx.state, node.id);\n  const [page, setPage]"
+    search: "  const filter = tableFilter(pf ? { ...ctx.state, [filterKey]: pf } : ctx.state, node.id);\n  const [page, setPage]"
     replace: "  const filter = ctx.state?.[stateKey.filter(node.id)] ?? '';\n  const [page, setPage]"
     dir: spikes/s4-ui
     run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off timeframe.spec.ts -g "native: a records list"'

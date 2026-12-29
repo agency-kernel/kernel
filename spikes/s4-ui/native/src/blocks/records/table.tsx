@@ -2,16 +2,21 @@
 // controls (search, equality filters, sortable headers, a table/cards toggle, a create link, a pager), each row's
 // commands with the reason when one is not offered, and the loading, empty and error states. It draws as cards under
 // the cards threshold of its own width (phones), as a table above it: the web renderer's container rule, measured with
-// `onLayout`. Same props as the web block (schema/src/blocks/table.ts); CSV export is a download, which the phone app
+// `onLayout`. As cards it is a phone's list (ds-paging-phone): it reads on as the reader nears its end, draws the rows
+// near the screen, and is where they left it on the way back from a record (src/scroll); as a table it has the pager.
+// Same props as the web block (schema/src/blocks/table.ts); CSV export is a download, which the phone app
 // does not offer: the prop is accepted and draws nothing here.
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { Platform, Pressable, View } from 'react-native';
 import { TextInput } from '../../text.tsx';
 import type { DocAction } from '@s4/schema';
-import {  activeFilters, tableFilter, tenantTable, cardColumns, fitting, tableFilterControl, blankValue, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, columnFor, columnValue, evalArgs, fieldOf, formatValue, goToPage, countText, interpolate, pageCount, pageItems, podiumOf, rankField, ranks, LAYOUT, stateKey, type EntityMeta, type Row, relabelMeta  } from '@s4/runtime';
+import {  activeFilters, tableFilter, tenantTable, cardColumns, fitting, tableFilterControl, blankValue, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, columnFor, columnValue, evalArgs, fieldOf, formatValue, goToPage, countText, interpolate, pageCount, pageItems, podiumOf, rankField, ranks, filterTargets, pageSizes, LAYOUT, stateKey, type EntityMeta, type Row, relabelMeta  } from '@s4/runtime';
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';
-import { BlockState, Btn, Card, ErrorState, Formatted, H, Link, RowAction, RowActions, shownFor, Txt, useMeta, useRecords, useT, WithIcon, type Records } from '../kit.tsx';
-import { cardOf, columnsFor, display, drawsCards, formatOptions, labelOf, nextSort, rangeText, sortState, zoneOf } from './logic.ts';
+import { BlockState, Btn, Card, ErrorState, Formatted, H, Link, RowAction, RowActions, shownFor, Txt, useMeta, useMetaAsked, useRecords, useT, WithIcon, type Records } from '../kit.tsx';
+import { cardOf, columnsFor, display, drawsCards, formatOptions, labelOf, nextSort, rangeText, reasonText, sortState, zoneOf } from './logic.ts';
+import { endsPage } from '../../scroll/long-list.ts';
+import { NearRows } from '../../scroll/NearRows.tsx';
+import { placeOf, useLongList, type LongList, type Place } from '../../scroll/use-long-list.ts';
 import { selectionScope, useSelection } from '../../../../web/src/blocks/bulk-bar/hooks.ts';
 
 function useDebounced<T>(v: T, ms: number): T {
@@ -42,39 +47,61 @@ export function NativeRecordsTable({ node, ctx }: NodeProps) {
   // the entity's metadata, worded as this list words its values (G-PCA-21)
   const entityMeta = useMeta(ctx, p.query);
   const meta = useMemo(() => relabelMeta(entityMeta, p.option_labels), [entityMeta, p.option_labels]);
-  const [q, setQ] = useState('');
+  // where the reader left the list, on the way back from a record (kept while the app runs)
+  const [place] = useState(() => placeOf(p, ctx, node.id));
+  const [q, setQ] = useState(place.q);
   const dq = useDebounced(q, 300);
-  const [filters, setFilters] = useState<Record<string, string>>({});
-  const [ownSort, setOwnSort] = useState('');
+  const [filters, setFilters] = useState<Record<string, string>>(place.filters);
+  const [ownSort, setOwnSort] = useState(place.sort);
   const sort = ctx.state?.[stateKey.sort(node.id)] ?? ownSort;
   const setSort = (v: string) => (ctx.setState ? ctx.setState(stateKey.sort(node.id), v) : setOwnSort(v));
+  // the filter a panel or a bar set on the page goes back to the page with the list, to every list it targets
+  const filterKey = stateKey.filter(node.id);
+  const targets = useMemo(() => filterTargets(ctx.doc.root, node.id), [ctx.doc.root, node.id]);
+  const [pf, setPf] = useState(targets.length && ctx.state?.[filterKey] === undefined ? place.pf : '');
+  useEffect(() => {
+    if (pf) for (const t of targets) ctx.setState?.(stateKey.filter(t), pf);
+    if (place.sort && !ctx.state?.[stateKey.sort(node.id)]) ctx.setState?.(stateKey.sort(node.id), place.sort);
+    setOwnSort('');
+    setPf('');
+  }, []);
   // its preset, its controls and its timeframe's term, as on the web (rev8 #528)
-  const filter = tableFilter(ctx.state, node.id);
+  const filter = tableFilter(pf ? { ...ctx.state, [filterKey]: pf } : ctx.state, node.id);
   const [page, setPage] = useState(0);
-  const [view, setView] = useState<'table' | 'cards'>(p.default_view ?? 'table');
-  const size: number = p.page_size ?? 25;
+  const [view, setView] = useState<'table' | 'cards'>((place.view as 'table' | 'cards') || (p.default_view ?? 'table'));
+  const [width, setWidth] = useState<number | null>(null);
+  const cards = drawsCards(view, width, LAYOUT.cardsBelow);
+  const { size } = pageSizes(p.page_size, entityMeta?.paging, '');
   const extra = useMemo(() => {
-    const e: Record<string, string> = { offset: String(page * size), limit: String(size) };
+    const e: Record<string, string> = {};
     if (dq) e.q = dq;
     if (sort) e.sort = sort;
     if (filter) e.filter = filter;
     for (const [k, v] of Object.entries(filters)) if (v) e[`f.${k}`] = v;
     return e;
-  }, [dq, sort, page, size, filters, filter]);
+  }, [dq, sort, filters, filter]);
   useEffect(() => setPage(0), [dq, sort, filter, JSON.stringify(filters)]);
-  const data = useRecords(p, ctx, extra);
+  useEffect(() => void Object.assign(place, { q: dq, filters, sort, view: view === (p.default_view ?? 'table') ? '' : view, pf: targets.length ? (ctx.state?.[filterKey] ?? pf) : '' }), [dq, filters, sort, view, ctx.state?.[filterKey]]);
+  // not read before its width says how, nor (without a size of its own) before the metadata gives the agency's
+  const asked = useMetaAsked(ctx, p.query);
+  const ready = width !== null && asked;
+  // the mock door has no pages: its rows come whole, as before
+  const long = ctx.api.kind === 'records' && typeof p.source !== 'string';
+  const list = useLongList(p, ctx, ready && cards && long ? extra : null, size, entityMeta?.paging?.max ?? 200, place);
+  const table = useRecords(ready && !(cards && long) ? p : { ...p, query: undefined }, ctx, { ...extra, offset: String(page * size), limit: String(size) });
+  const data: Records = !ready ? { res: { rows: [], can: {} }, loading: true, error: null } : cards && long ? { res: { rows: list.rows, total: list.total, can: list.can }, loading: list.loading, error: list.rows.length ? null : list.error } : table;
   const controls: ListControls = { q, setQ, filters, setFilter: (f, v) => setFilters({ ...filters, [f]: v }), sort, setSort, page, setPage, view, setView };
-  return <RecordsListView node={node} ctx={ctx} meta={meta} data={data} controls={controls} />;
+  return <RecordsListView node={node} ctx={ctx} meta={meta} data={data} controls={controls} size={size} long={cards && long ? { list, place } : undefined} onWidth={setWidth} />;
 }
 
 /** The list as drawn from its data and controls (no fetching): what the unit tests render from catalogue cases. */
-export function RecordsListView({ node, ctx, meta, data, controls, width: fixedWidth }: { node: any; ctx: RenderCtx; meta: EntityMeta | null; data: Records; controls: ListControls; width?: number }) {
+export function RecordsListView({ node, ctx, meta, data, controls, width: fixedWidth, size: given, long, onWidth }: { node: any; ctx: RenderCtx; meta: EntityMeta | null; data: Records; controls: ListControls; width?: number; size?: number; long?: { list: LongList; place: Place }; onWidth?: (w: number) => void }) {
   const p = useMemo(() => tenantTable(node.props, meta), [node.props, meta]);
   const th = useT();
   const [measured, setW] = useState<number | null>(null);
   const width = fixedWidth ?? measured;
   const { res, loading, error } = data;
-  const size: number = p.page_size ?? 25;
+  const size: number = given ?? p.page_size ?? 25;
   const total = res.total ?? res.rows.length;
   const cols: any[] = columnsFor(p.columns, ctx.state?.[stateKey.columns(node.id)]);
   const acts: DocAction[] = p.row_actions ?? [];
@@ -125,7 +152,7 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
   };
   const pad = { paddingVertical: th.space(2), paddingHorizontal: th.space(2), flex: 1, minWidth: 0 };
   // G47: each row's position in a ranked list, from the list's offset, ties on the ranked field sharing one (as on the web)
-  const rankOf = p.rank ? ranks(res.rows as Record<string, unknown>[], rankField(p.rank, controls.sort || undefined), controls.page * (p.page_size ?? 25)) : null;
+  const rankOf = p.rank ? ranks(res.rows as Record<string, unknown>[], rankField(p.rank, controls.sort || undefined), long ? 0 : controls.page * size) : null;
   const rankText = (i: number) => (rankOf ? formatValue(rankOf[i], 'rank', ctx.locale) : '');
   const rankMark = (i: number) => (rankOf ? <Txt style={{ fontWeight: podiumOf(rankOf[i], p.rank.podium) ? '700' : '600' }}>{rankText(i)}</Txt> : null);
   let body: ReactNode;
@@ -135,13 +162,11 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
   else if (width === null) body = null;
   else if (cards) {
     const card = cardOf(p, cardColumns(cols));
-    body = (
-      <View role="list" style={{ gap: th.space(2) }}>
-        {res.rows.map((row, ri) => {
+    const one = (row: Row, ri: number) => {
           const l = link(row);
           const title = display(meta, card.title, columnValue(row, columnFor(card.title, p.columns)), cardFieldFormat(card.title, p.columns, meta), ctx.locale, opts(row));
           return (
-            <View role="listitem" key={String(row.id)} testID={`row-${row.id}`} style={{ backgroundColor: th.c('surface.base'), borderWidth: 1, borderColor: th.c('surface.border'), borderRadius: th.radius, padding: th.space(3), gap: th.space(1) }}>
+            <View style={{ backgroundColor: th.c('surface.base'), borderWidth: 1, borderColor: th.c('surface.border'), borderRadius: th.radius, padding: th.space(3), gap: th.space(1) }}>
               {sel.on && pick(row)}
               {rankMark(ri)}
               {l ? <Link ctx={ctx} to={l}>{title}</Link> : <Txt style={{ fontWeight: '600' }}>{title}</Txt>}
@@ -150,9 +175,12 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
               {actions(row)}
             </View>
           );
-        })}
-      </View>
-    );
+    };
+    // drawn from a unit test's data there is no list to read on: its rows whole
+    // something under the list stays in reach: "Show more" reads on then
+    const last = endsPage(ctx.doc.root, node.id);
+    const [heights, left] = long ? [long.place.heights, long.place.left] : [new Map<string, number>(), null];
+    body = <NearRows rows={res.rows} total={!long || long.list.end ? res.rows.length : (long.list.total ?? -1)} gap={th.space(2)} heights={heights} row={one} nearEnd={() => last && long?.list.more()} left={left} leave={(l) => long && (long.place.left = l)} />;
   } else {
     const shown = fitting(cols, width, (rankOf ? 1 : 0) + (acts.length > 0 ? 1 : 0));
     const gone = cols.filter((c) => !shown.includes(c)).map((c) => labelOf(ctx.doc.strings, meta, c));
@@ -230,7 +258,7 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
   const setCount = activeFilters(controls.filters);
   return (
     <Card>
-      <View testID={`node-${node.id}`} aria-busy={loading || undefined} onLayout={(e) => setW(e.nativeEvent.layout.width)} style={{ gap: th.space(2) }}>
+      <View testID={`node-${node.id}`} aria-busy={loading || undefined} onLayout={(e) => (setW(e.nativeEvent.layout.width), onWidth?.(e.nativeEvent.layout.width))} style={{ gap: th.space(2) }}>
         {p.title ? <H level={2}>{p.title}</H> : null}
         {p.search || (p.filters ?? []).length || p.view_toggle || create ? (
           <View role="toolbar" aria-label={p.title ?? node.id} style={{ gap: th.space(2) }}>
@@ -270,14 +298,22 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
             ) : null}
           </View>
         ) : null}
-        {!error && res.rows.length > 0 && p.pager !== 'numbered' ? (
+        {long && !error && res.rows.length > 0 && (res.total !== undefined || long.list.end) ? <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{countText(ctx, 'table.count', total, '{n} in all')}</Txt> : null}
+        {!long && !error && res.rows.length > 0 && p.pager !== 'numbered' ? (
           <Txt role={undefined} style={{ color: th.c('text.muted'), fontSize: th.small }}>
             {rangeText(ctx.s('table.range', '{from}–{to} of {total}'), controls.page, size, res.rows.length, total)}
           </Txt>
         ) : null}
         {body}
-        {p.pager === 'numbered' && !error && total > 0 ? <NumberedPager ctx={ctx} page={controls.page} size={size} shown={res.rows.length} total={total} setPage={controls.setPage} /> : null}
-        {p.pager !== 'numbered' && total > size ? (
+        {long && res.rows.length > 0 ? (
+          // a browser holds on to what is on the screen as the page grows: never to this line, or each page read would
+          // take the reader past its rows
+          <View style={Platform.OS === 'web' ? ({ overflowAnchor: 'none' } as object) : undefined}>
+            <ListEnd ctx={ctx} list={long.list} meta={meta} total={total} />
+          </View>
+        ) : null}
+        {!long && p.pager === 'numbered' && !error && total > 0 ? <NumberedPager ctx={ctx} page={controls.page} size={size} shown={res.rows.length} total={total} setPage={controls.setPage} /> : null}
+        {!long && p.pager !== 'numbered' && total > size ? (
           <View role="navigation" aria-label={ctx.s('table.pages', 'Pages')} style={{ flexDirection: 'row', gap: th.space(2) }}>
             <Btn label={ctx.s('table.prev', 'Previous')} disabled={controls.page === 0} onPress={() => controls.setPage(controls.page - 1)} />
             <Btn label={ctx.s('table.next', 'Next')} disabled={(controls.page + 1) * size >= total} onPress={() => controls.setPage(controls.page + 1)} />
@@ -286,6 +322,21 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
       </View>
     </Card>
   );
+}
+
+/** The end of a phone's list: the next page being read, a read that failed with a retry (the rows stay), or that every
+ *  row is there. The button reads on too, for who moves by screen reader or keyboard and never scrolls. */
+function ListEnd({ ctx, list, meta, total }: { ctx: RenderCtx; list: LongList; meta: EntityMeta | null; total: number }) {
+  const th = useT();
+  if (list.error)
+    return (
+      <View role="alert" testID="list-more-failed" style={{ gap: th.space(2), alignItems: 'flex-start' }}>
+        <Txt style={{ color: th.c('status.danger') }}>{`${list.stale ? ctx.s('table.again_failed', 'The list could not be read again.') : ctx.s('table.more_failed', 'The next rows could not be read.')} ${reasonText(ctx.s, meta, list.error.code, list.error.params as Record<string, string>)}`}</Txt>
+        <Btn label={ctx.s('state.retry', 'Retry')} onPress={list.retry} />
+      </View>
+    );
+  if (list.end) return <View role="status" testID="list-end" style={{ alignItems: 'center' }}><Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{countText(ctx, 'table.end', total, 'End of the list, {n} shown')}</Txt></View>;
+  return list.loading ? <BlockState kind="loading" ctx={ctx} /> : <Btn label={ctx.s('table.show_more', 'Show more')} onPress={list.more} />;
 }
 
 /** The numbered pager (G-PCC-PW5), as on the web: "Showing x–y of n", Previous, the page numbers with gaps (the
