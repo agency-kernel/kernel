@@ -376,6 +376,7 @@ shell.scheme.dark: Dark mode
 shell.sign_out: Sign out
 shell.user_menu: Account
 shell.language: Language
+shell.language.leave_form: "The form you are filling in will be lost. Change the language anyway?"
 shell.bell: Inbox
 shell.bell.unread: "{label}, {n} unread"
 shell.nav.badge: "{label}, {n}"

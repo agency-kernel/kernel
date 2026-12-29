@@ -44,6 +44,33 @@ test('f-app-language web: the user menu offers the languages and a choice is kep
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
+// part 5: the page loads again in the new language, so over a form being filled the person is asked first; taken
+// back, the page and its input stay as they were.
+test('f-app-language web: a switch over a form being filled asks first', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await withLanguages(page, ['en', 'fr']);
+  const CARER = { tenant: COORD.tenant, roles: 'carer', route: 'page.visit', args: 'id=v2' };
+  noErrors(await open(page, url(WEB, CARER, 'web-1'), false));
+  const box = page.locator('main').getByRole('textbox').first();
+  await box.fill('Ate well');
+  const asked: string[] = [];
+  page.once('dialog', (d) => (asked.push(d.message()), d.dismiss()));
+  await page.locator('header.top').getByRole('button', { name: 'Account' }).click();
+  await page.getByRole('menu', { name: 'Account' }).getByRole('menuitemradio', { name: 'Français' }).click();
+  await expect.poll(() => asked.length, 'f-app-language: A SWITCH OVER A FORM DID NOT ASK').toBe(1);
+  expect(asked[0]).toBe('The form you are filling in will be lost. Change the language anyway?');
+  await expect(page, 'f-app-language: A SWITCH TAKEN BACK WAS SHOWN').toHaveURL(/[?&]locale=en/);
+  await expect(box, 'f-app-language: THE INPUT WAS LOST').toHaveValue('Ate well');
+  expect(await page.evaluate(() => localStorage.getItem('s4.language')), 'f-app-language: A SWITCH TAKEN BACK WAS KEPT').toBeNull();
+  page.once('dialog', (d) => d.accept());
+  await page.locator('header.top').getByRole('button', { name: 'Account' }).click();
+  await page.getByRole('menu', { name: 'Account' }).getByRole('menuitemradio', { name: 'Français' }).click();
+  await expect(page, 'f-app-language: A SWITCH AGREED TO WAS NOT SHOWN').toHaveURL(/[?&]locale=fr/);
+  await page.locator('.app[data-state="ready"]').waitFor();
+  await page.waitForLoadState('networkidle');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
 test('f-app-language web: no languages offered, no language items', async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
   await withLanguages(page, []);

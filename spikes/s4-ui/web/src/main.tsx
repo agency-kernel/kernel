@@ -263,7 +263,7 @@ function App({ manifest }: { manifest: ClientManifest }) {
     ...(doc.nav.scheme_switch ? [{ id: 'scheme', label: doc.strings['shell.scheme.dark'] ?? 'shell.scheme.dark', icon: 'moon', checked: isDark(theme['mode.scheme']), run: flip }] : []),
     // f-app-language: with a user menu and two languages or more, each one by its own name, the shown one checked
     ...(um && langs && langs.offered.length > 1 && canReload(window)
-      ? langs.offered.map((l) => ({ id: `lang-${l}`, label: languageName(l), icon: 'chat', lang: l, radio: true, checked: l === sel.locale, run: () => chooseIn(window, l, sel.locale) }))
+      ? langs.offered.map((l) => ({ id: `lang-${l}`, label: languageName(l), icon: 'chat', lang: l, radio: true, checked: l === sel.locale, run: () => chooseIn(window, l, sel.locale, doc.strings['shell.language.leave_form'] ?? 'shell.language.leave_form') }))
       : []),
     ...(doc.nav.sign_out ? [{ id: 'sign-out', label: doc.strings['shell.sign_out'] ?? 'shell.sign_out', icon: 'log-out', run: signOutNow }] : []),
   ];

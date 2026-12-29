@@ -1,0 +1,8 @@
+# Lessons from kgap/language-switch-warn
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| lw-1 | On the web a language choice loads the page again, so a half-filled form was lost without a word (f-app-language part 5) | The switch asks first while a form holds unsaved input (`inputHeld`, the count ADR 036's popups already wait on); a choice taken back is neither kept on the device nor shown | `f-app-language: a switch over a form being filled asks first` (unit), `f-app-language web: a switch over a form being filled asks first` (e2e); mutations `kgap-app-language-leave-form`, `kgap-app-language-kept-after-asking`, `kgap-app-language-mock-form-holds` | 036 | enforced (tier 2) |
+| lw-2 | The mock form of the fixture apps never counted its typed input, so a switch there lost it without asking | Every web form counts its unsaved input with `useHoldPopups`, the mock one too (`popups.test.ts` lists every typing block) | the e2e above, `every block a person types in holds popups back`; mutation `kgap-app-language-mock-form-holds` | 036 | enforced (tier 2) |
+| lw-3 | A slow languages answer settled the language on load and loaded the page again over input typed meanwhile (pre-review) | Settling on load never loads the page again while a form holds typed input: the shown language stands | `f-app-language: settling never reloads over typed input`; mutation `kgap-app-language-settle-held` | 036 | enforced (tier 2) |
+| lw-4 | Not built here: the phone app on the records API rebuilds its API on a switch and drops a form's typed input without a question (`native/src/shell/use-language.ts`, found by the pre-review; on sample data the input is kept) | Ask there too, or keep the form across the rebuild | — | 036 | open |

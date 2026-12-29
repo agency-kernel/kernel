@@ -30,3 +30,54 @@ test('f-app-language: tags and names', () => {
   assert.equal(languageName('fr'), 'Français');
   assert.equal(languageName('en'), 'English');
 });
+
+// f-app-language part 5, web: a choice loads the page again, so with a form being filled the person is asked first,
+// and a choice they take back is neither kept nor shown.
+test('f-app-language: a switch over a form being filled asks first', async () => {
+  const { chooseIn } = await import('../../web/src/shell/language.ts');
+  const { holdPopups } = await import('@s4/runtime');
+  const asked: string[] = [];
+  const shown: string[] = [];
+  let answer = false;
+  // the device's store (`deviceStore` reads the page's localStorage)
+  const kept = new Map<string, string>();
+  (globalThis as any).window = { localStorage: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => kept.set(k, v) } };
+  const w = {
+    location: { href: 'https://app.example.test/?locale=en#/page.team', replace: (u: string) => shown.push(u) },
+    confirm: (t: string) => (asked.push(t), answer),
+  } as unknown as Window;
+  chooseIn(w, 'fr', 'en', 'lose it?');
+  assert.deepEqual([asked, shown.length], [[], 1], 'f-app-language: NOTHING BEING FILLED, NOTHING ASKED');
+  const release = holdPopups();
+  chooseIn(w, 'fr', 'en', 'lose it?');
+  assert.deepEqual([asked, shown.length], [['lose it?'], 1], 'f-app-language: A SWITCH LOST A FORM WITHOUT ASKING');
+  assert.equal(kept.get('s4.language'), 'fr', 'the first choice, over no form, is kept');
+  kept.clear();
+  chooseIn(w, 'fr', 'en', 'lose it?');
+  assert.equal(kept.size, 0, 'f-app-language: A CHOICE TAKEN BACK WAS KEPT');
+  chooseIn(w, 'en', 'en', 'lose it?');
+  assert.equal(asked.length, 2, 'f-app-language: THE SHOWN LANGUAGE ASKS NOTHING');
+  answer = true;
+  chooseIn(w, 'fr', 'en', 'lose it?');
+  assert.equal(shown.length, 2, 'f-app-language: A SWITCH THE PERSON AGREED TO WAS NOT SHOWN');
+  release();
+  delete (globalThis as any).window;
+});
+
+// pre-review: the languages may answer after the person began typing; settling then would load the page again over it.
+test('f-app-language: settling never reloads over typed input', async () => {
+  const { settleLanguage } = await import('../../web/src/shell/language.ts');
+  const { holdPopups } = await import('@s4/runtime');
+  const shown: string[] = [];
+  const w = {
+    location: { href: 'https://app.example.test/#/page.team', replace: (u: string) => shown.push(u) },
+    sessionStorage: { getItem: () => null },
+    navigator: { languages: ['fr-FR'] },
+  } as unknown as Window;
+  const release = holdPopups();
+  settleLanguage(w, langs, undefined, 'en');
+  assert.equal(shown.length, 0, 'f-app-language: SETTLING RELOADED OVER TYPED INPUT');
+  release();
+  settleLanguage(w, langs, undefined, 'en');
+  assert.equal(shown.length, 1, 'with nothing typed the language settles as before');
+});
