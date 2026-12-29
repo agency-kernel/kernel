@@ -121,3 +121,9 @@
 .public-example .phone { min-height: 420px; box-sizing: border-box; border: 10px solid var(--ink); border-radius: 36px; background: #fff; padding: 72px 22px 24px; display: flex; flex-direction: column; gap: 14px; }
 .public-example .phone-title { font-size: 22px; line-height: 1.25; }
 .public-example .phone-button { min-height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 10px; background: var(--accent); color: #fff; font-weight: 700; }
+/* A list's own filters (ADR 039): the catalogue picker. */
+.filter-add { display: flex; flex-direction: column; gap: var(--space-2); margin: var(--space-3) 0; }
+.filter-add p { margin: 0; }
+.filter-add .btn { align-self: flex-start; }
+.filter-add .lab { display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--font-size-small); font-weight: 600; }
+.filter-add select { height: 38px; max-width: 100%; padding: 0 var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--card); font: inherit; font-size: var(--font-size-small); }

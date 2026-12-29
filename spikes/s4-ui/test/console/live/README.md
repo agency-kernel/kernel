@@ -22,7 +22,9 @@ real answer: `settings-explain` setting by setting (same fields, same kinds, no 
 `config-versions` as served and as `versionsFrom` reads it, each overlay value of its setting's kind. What a fixture
 holds that the server does not send is listed with its reason (`FIXTURE_ONLY`), and a test fails once the server
 has it, so the list cannot go stale. The Screens and Terminology pages' fixtures (`src/screens/fixtures`, lane
-BO-S's) are held against `GET /v1/screen-overlays` and `/v1/screen-overlays/route.learners`, leaving out the data the
+BO-S's) are held against `GET /v1/screen-overlays`, `/v1/screen-overlays/route.learners` and
+`/v1/filter-catalogue/learner` (`filter-cost.learner` is no answer but a table of the cost answers, one per field,
+so it is held against none), leaving out the data the
 seeded agency has none of (a screen draft, translated labels and texts); a field one lacks is a known gap with its
 owner (`KNOWN_GAPS`), and the test fails once it is fixed. A value the server sends as null or as an empty list fits
 any kind, so it is not compared (four settings today). Fixtures of endpoints not on main (theme, modules, messages)
