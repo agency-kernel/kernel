@@ -67,6 +67,8 @@ fields:
   - { name: partner_at, type: timestamp, nullable: true, label: field.site_profile.partner_at }
   - { name: opening_delay_days, type: int, nullable: true, label: field.site_profile.opening_delay_days }
   - { name: next_prospect_meeting, type: date, nullable: true, label: field.site_profile.next_prospect_meeting }
+  # The member of staff who follows the site, as a person is followed (`managed_by` of individual). It opens nothing.
+  - { name: managed_by, type: uuid, nullable: true, label: field.site_profile.managed_by, ref: individual }
   # The year's targets for the site: volunteers, pupils, and volunteers on civic service.
   - { name: target_volunteers, type: int, nullable: true, label: field.site_profile.target_volunteers, rules: { min: 0, max: 1000 } }
   - { name: target_pupils, type: int, nullable: true, label: field.site_profile.target_pupils, rules: { min: 0, max: 1000 } }
@@ -139,10 +141,13 @@ indexes:
 form_rules:
   # A school of another type teaches none: what a write names is emptied, and a change of type clears them.
   - { id: specialties, fields: [specialty_ids], visible: "record.school_type == 'upper_secondary'" }
+relations:
+  manager: { entity: individual, on: managed_by }
 rules:
   # An https address with no user part: `https://site.example.test@elsewhere.example.test/` would open another host.
   - { require: "record.website == null || (record.website.startsWith('https://') && !record.website.contains('@'))", refused: site_profile.website, on_set: [website] }
   - { require: "record.agreement_signed_on == null || record.agreement_ends_on == null || record.agreement_signed_on <= record.agreement_ends_on", refused: site_profile.agreement_dates, on_set: [agreement_signed_on, agreement_ends_on] }
+  - { require: "record.managed_by == null || (related.manager.kind == 'staff' && related.manager.status == 'active')", refused: site_profile.manager_not_staff, on_set: [managed_by] }
   # From the step it is at to the one asked. A create, which takes the default, is no move.
   - { require: "before.prospection_status == record.prospection_status || (before.prospection_status == null ? 'none' : before.prospection_status) + ':' + record.prospection_status in settings.moves", refused: site_profile.prospection_move, on_set: [prospection_status], settings: { moves: site.prospection_moves } }
 # The department a French postal code is in: its first two digits; Corsica in two halves; three digits overseas.
@@ -170,10 +175,10 @@ coded:
           "986": "986", "987": "987", "988": "988",
         }
 create:
-  fields: [org_unit_id, category, code, registry_code, address_line1, address_line2, postal_code, city, department, region, country, phone, email, website, head_name, head_title, head_email, head_phone, opening_hours, access_notes, public_transport, accessible, parking, capacity, rooms_count, pupils_count, zone, priority_area, equipment, agreement_signed_on, agreement_ends_on, notes, school_type, next_prospect_meeting, target_volunteers, target_pupils, target_service_volunteers, backdating_days, renewal_next_year, homework_scheme, boarding, involvement_level, relationship_quality, relationship_id, priority_network_id, sector_id, specialty_ids, calendar_type, social_index, priority_neighbourhood]
+  fields: [org_unit_id, category, code, registry_code, address_line1, address_line2, postal_code, city, department, region, country, phone, email, website, head_name, head_title, head_email, head_phone, opening_hours, access_notes, public_transport, accessible, parking, capacity, rooms_count, pupils_count, zone, priority_area, equipment, agreement_signed_on, agreement_ends_on, notes, school_type, next_prospect_meeting, target_volunteers, target_pupils, target_service_volunteers, backdating_days, renewal_next_year, homework_scheme, boarding, involvement_level, relationship_quality, relationship_id, priority_network_id, sector_id, specialty_ids, calendar_type, social_index, priority_neighbourhood, managed_by]
 # The unit is fixed once created: a profile belongs to its unit for good.
 update:
-  fields: [category, code, registry_code, address_line1, address_line2, postal_code, city, department, region, country, phone, email, website, head_name, head_title, head_email, head_phone, opening_hours, access_notes, public_transport, accessible, parking, capacity, rooms_count, pupils_count, zone, priority_area, equipment, agreement_signed_on, agreement_ends_on, notes, school_type, next_prospect_meeting, target_volunteers, target_pupils, target_service_volunteers, backdating_days, renewal_next_year, homework_scheme, boarding, involvement_level, relationship_quality, relationship_id, priority_network_id, sector_id, specialty_ids, calendar_type, social_index, priority_neighbourhood]
+  fields: [category, code, registry_code, address_line1, address_line2, postal_code, city, department, region, country, phone, email, website, head_name, head_title, head_email, head_phone, opening_hours, access_notes, public_transport, accessible, parking, capacity, rooms_count, pupils_count, zone, priority_area, equipment, agreement_signed_on, agreement_ends_on, notes, school_type, next_prospect_meeting, target_volunteers, target_pupils, target_service_volunteers, backdating_days, renewal_next_year, homework_scheme, boarding, involvement_level, relationship_quality, relationship_id, priority_network_id, sector_id, specialty_ids, calendar_type, social_index, priority_neighbourhood, managed_by]
 # The unit's name, copied on each write of `org_unit_id` and rewritten when the unit is renamed (H8).
 read_model:
   labels:
@@ -183,6 +188,7 @@ read_model:
     - { name: priority_network_label, of: priority_network_id, label: field.site_profile.priority_network_label }
     - { name: priority_network_code, of: priority_network_id, field: code, type: text, label: field.site_profile.priority_network_code }
     - { name: sector_label, of: sector_id, label: field.site_profile.sector_label }
+    - { name: managed_by_label, of: managed_by, label: field.site_profile.managed_by_label }
     - { name: sector_code, of: sector_id, field: code, type: text, label: field.site_profile.sector_code }
   # Who is there now, beside the targets, and the meetings held or planned there, counted under the reader's own view.
   # The people are records, as the people list shows them with the same filters; an archived meeting is no longer counted.
@@ -196,8 +202,8 @@ read_model:
     - { name: specialty_labels, of: specialty_ids, label: field.site_profile.specialty_labels }
 list:
   search: [code, city, postal_code, head_name]
-  filter: [org_unit_id, status, category, city, postal_code, department, region, zone, priority_area, accessible, capacity, agreement_ends_on, school_type, prospection_status, partner_at, opening_delay_days, renewal_next_year, involvement_level, relationship_quality, relationship_id, priority_network_id, sector_id, specialty_ids, calendar_type, social_index, priority_neighbourhood]
-  sort: [org_unit_label, code, city, postal_code, department, capacity, pupils_count, agreement_ends_on, social_index, partner_at, opening_delay_days, learners_active, tutors_active, service_volunteers_active, meeting_count]
+  filter: [org_unit_id, status, category, city, postal_code, department, region, zone, priority_area, accessible, capacity, agreement_ends_on, school_type, prospection_status, partner_at, opening_delay_days, renewal_next_year, involvement_level, relationship_quality, relationship_id, priority_network_id, sector_id, specialty_ids, calendar_type, social_index, priority_neighbourhood, managed_by]
+  sort: [org_unit_label, managed_by_label, code, city, postal_code, department, capacity, pupils_count, agreement_ends_on, social_index, partner_at, opening_delay_days, learners_active, tutors_active, service_volunteers_active, meeting_count]
   default_sort: org_unit_label
 access:
   entity_type: SiteProfile
@@ -207,7 +213,9 @@ access:
 # No record here belongs to a person the platform knows (ADR 048): the head of a school is
 # corrected by whoever edits the school.
 erase:
-  stays: [org_unit_id, category, code, registry_code, address_line1, address_line2, postal_code, department, city, region,
+  of:
+    - by: [managed_by]
+  stays: [org_unit_id, managed_by, category, code, registry_code, address_line1, address_line2, postal_code, department, city, region,
           country, phone, email, website, head_name, head_title, head_email, head_phone, opening_hours, access_notes,
           public_transport, accessible, parking, capacity, rooms_count, pupils_count, zone, priority_area, equipment,
           agreement_signed_on, agreement_ends_on, notes, school_type, prospection_status, prospection_started_at,

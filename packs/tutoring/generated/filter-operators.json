@@ -1452,6 +1452,14 @@
       "is_empty",
       "is_not_empty"
     ],
+    "area": [
+      "eq",
+      "in",
+      "not_in",
+      "starts_with",
+      "is_empty",
+      "is_not_empty"
+    ],
     "parent_id": [
       "eq",
       "in",
@@ -1978,6 +1986,13 @@
     "opening_delay_days": [
       "eq",
       "range",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "managed_by": [
+      "eq",
+      "in",
+      "not_in",
       "is_empty",
       "is_not_empty"
     ],

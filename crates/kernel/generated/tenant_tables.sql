@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0152_programme_window_site.sql
+-- Newest migration when written: 0154_site_followed.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -1642,6 +1642,7 @@ CREATE TABLE IF NOT EXISTS ref_items (
   labels jsonb,
   description text,
   cycle text,
+  area text,
   parent_id uuid,
   link_id uuid,
   min_age int8 CHECK (min_age BETWEEN 0 AND 120),
@@ -1926,6 +1927,7 @@ CREATE TABLE IF NOT EXISTS site_profiles (
   partner_at timestamptz,
   opening_delay_days int8,
   next_prospect_meeting date,
+  managed_by uuid,
   target_volunteers int8 CHECK (target_volunteers BETWEEN 0 AND 1000),
   target_pupils int8 CHECK (target_pupils BETWEEN 0 AND 1000),
   target_service_volunteers int8 CHECK (target_service_volunteers BETWEEN 0 AND 1000),
@@ -1949,6 +1951,7 @@ CREATE TABLE IF NOT EXISTS site_profiles (
   priority_network_label text,
   priority_network_code text,
   sector_label text,
+  managed_by_label text,
   sector_code text,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),

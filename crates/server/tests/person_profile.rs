@@ -262,6 +262,68 @@ async fn an_added_item_is_offered_and_a_retired_one_is_not() {
     }
 }
 
+/// The establishment is one of the department given; without a department any is, and one that says no area always is.
+#[tokio::test]
+async fn an_establishment_is_of_the_department_given() {
+    let Some(w) = world().await else { return };
+    let m = w.manager.clone();
+    let mut schools = vec![];
+    for (code, area) in [
+        ("north", json!("75")),
+        ("south", json!("69")),
+        ("any", J::Null),
+    ] {
+        let b = json!({ "kind": "establishment", "code": code, "label": code, "area": area });
+        schools.push(w.add(&m, "ref_item", b).await);
+    }
+    let [north, south, any] = &schools[..] else {
+        panic!()
+    };
+    let q = "/v1/records/ref_item?f.kind=establishment&f.area=75";
+    let (_, j) = w.call("GET", q, &w.coordinator, None).await;
+    let found = j["items"].as_array().unwrap().iter();
+    let found: Vec<_> = found.map(|r| r["id"].as_str().unwrap()).collect();
+    assert_eq!(found, [north.as_str()], "FOUND BY ITS AREA: {j}");
+    let answers = |(st, j): (StatusCode, J)| (st, j["code"].clone(), j["params"]["field"].clone());
+    let field = json!("establishment_id");
+    let elsewhere = (
+        StatusCode::NOT_FOUND,
+        json!("field.ref_not_found"),
+        field.clone(),
+    );
+    for (school, department, taken) in [
+        (north, json!("75"), true),
+        (south, json!("75"), false),
+        (any, json!("75"), true),
+        (south, J::Null, true),
+    ] {
+        let b = json!({ "establishment_id": school, "establishment_department": department });
+        let got = answers(w.join(&m, "Pupil", b).await);
+        let want = if taken {
+            (StatusCode::CREATED, J::Null, J::Null)
+        } else {
+            elsewhere.clone()
+        };
+        assert_eq!(got, want, "A SCHOOL OF {department}");
+    }
+    let b = json!({ "establishment_id": north, "establishment_department": "75" });
+    let (_, j) = w.join(&m, "Moved", b).await;
+    let who = j["id"].as_str().unwrap();
+    let b = json!({ "establishment_department": "69" });
+    let got = answers(w.patch("individual", who, b).await);
+    let outdated = (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        json!("field.choice_outdated"),
+        field,
+    );
+    assert_eq!(got, outdated, "THE DEPARTMENT CHANGED ALONE");
+    let b = json!({ "establishment_department": "69", "establishment_id": south });
+    assert_eq!(
+        answers(w.patch("individual", who, b).await).0,
+        StatusCode::OK
+    );
+}
+
 /// A choice and its "Other" text exclude each other, on create and on a later edit of either.
 #[tokio::test]
 async fn a_choice_excludes_its_other_text() {

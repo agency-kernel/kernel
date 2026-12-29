@@ -2176,6 +2176,12 @@ async fn schools_are_picked_by_name_department_and_stage() {
             "A PROFILE HIDDEN FROM THE READER",
         ),
         (
+            "parent",
+            "f.site_prospection=partner",
+            vec![],
+            "A PROFILE HIDDEN FROM THE READER",
+        ),
+        (
             "coord",
             "f.site_department=75",
             vec![&north],
@@ -2817,4 +2823,224 @@ async fn specialties_go_by_school() {
     assert_eq!(kept, sorted(&[&north]), "KEPT by a school of another type");
     let (st, j) = set(json!({ "specialty_ids": [arts] })).await;
     assert_eq!((st, &j["specialty_ids"]), (StatusCode::OK, &J::Null), "{j}");
+}
+
+/// The agency names the roles it gives at a site only to staff whose active record says its department, at the seat as
+/// through the scope. A record the giver cannot see and no record answer alike; by default nobody is asked.
+#[tokio::test]
+async fn some_roles_go_to_staff_of_the_sites_department() {
+    let Some(w) = world().await else { return };
+    for (unit, code) in [(w.north, "75011"), (w.south, "NW1 6XE")] {
+        let body = json!({ "org_unit_id": unit.to_string(), "postal_code": code });
+        w.create("manager", "site_profile", body).await;
+    }
+    w.db.exec("UPDATE site_profiles SET prospection_status = 'partner'")
+        .await;
+    let record = async |actor: Uuid, kind: &str, status: &str, site: Uuid, department: &str| {
+        w.db.exec(&format!(
+            "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, status, actor_id, department) \
+             VALUES ('{}', '{}', '{site}', 'Ana', 'Martin', '{kind}', '{status}', '{actor}', {department})",
+            w.tenant.0,
+            Uuid::new_v4(),
+        ))
+        .await;
+        actor
+    };
+    let new = Uuid::new_v4;
+    let give = async |who: &str, to: Uuid, unit: Uuid, role: &str, scope: J| {
+        let rec: kernel_api::Record = [
+            ("actor_id", kernel_api::Value::Uuid(to)),
+            ("org_unit_id", kernel_api::Value::Uuid(unit)),
+            ("role", kernel_api::Value::Text(role.into())),
+            ("scope", kernel_api::Value::Json(scope)),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v))
+        .collect();
+        let made = w.s.kernel.create(&w.ctx(who), "memberships", rec).await;
+        made.map_or_else(|e| e.to_string(), |_| "ok".into())
+    };
+    let near_roles = async |roles: J| {
+        let (ctx, key) = (w.ctx("admin"), "site.near_roles");
+        let set = w.s.kernel.set_tenant_setting(&ctx, key, roles).await;
+        set.unwrap();
+    };
+    // North's coordinator reads nobody of the other site: a record there answers as none does, asked or not.
+    for (roles, asked) in [
+        (None, false),
+        (Some(json!(["coordinator"])), false),
+        (Some(json!(["referent"])), true),
+    ] {
+        if let Some(r) = roles {
+            near_roles(r).await;
+        }
+        let hidden = record(new(), "staff", "active", w.south, "'75'").await;
+        for (to, what) in [
+            (hidden, "A RECORD THE GIVER CANNOT SEE"),
+            (new(), "NO RECORD"),
+        ] {
+            let got = give("coord", to, w.north, "referent", json!([])).await;
+            let as_said = if asked {
+                got.contains("site_profile.other_department")
+            } else {
+                got == "ok"
+            };
+            assert!(as_said, "{what}, ASKED {asked}: {got}");
+        }
+        let shown = record(new(), "staff", "active", w.north, "'75'").await;
+        let got = give("coord", shown, w.north, "referent", json!([])).await;
+        assert_eq!(got, "ok", "A RECORD THE GIVER SEES, ASKED {asked}");
+    }
+    near_roles(json!(["coordinator"])).await;
+    let near = record(new(), "staff", "active", w.south, "'75'").await;
+    record(near, "staff", "archived", w.north, "'69'").await;
+    let far = record(new(), "staff", "active", w.south, "'69'").await;
+    let left = record(new(), "staff", "archived", w.south, "'75'").await;
+    let unsaid = record(new(), "staff", "active", w.south, "NULL").await;
+    let pupil = record(new(), "learner", "active", w.south, "'75'").await;
+    let (north, both) = (json!([w.north]), json!([w.south, w.north]));
+    for (to, unit, role, scope, open, wall) in [
+        (
+            near,
+            w.north,
+            "coordinator",
+            &north,
+            true,
+            "THEIR OWN DEPARTMENT",
+        ),
+        (
+            far,
+            w.north,
+            "coordinator",
+            &json!([]),
+            false,
+            "ANOTHER DEPARTMENT'S SEAT",
+        ),
+        (
+            far,
+            w.south,
+            "coordinator",
+            &both,
+            false,
+            "ANOTHER DEPARTMENT'S SCOPE",
+        ),
+        (
+            far,
+            w.south,
+            "coordinator",
+            &json!([w.south]),
+            true,
+            "A SITE WITHOUT ONE",
+        ),
+        (
+            far,
+            w.north,
+            "referent",
+            &json!([]),
+            true,
+            "A ROLE NOT NAMED",
+        ),
+        (
+            left,
+            w.north,
+            "coordinator",
+            &north,
+            false,
+            "A RECORD PUT AWAY",
+        ),
+        (
+            unsaid,
+            w.north,
+            "coordinator",
+            &north,
+            false,
+            "NO DEPARTMENT ON THEIR RECORD",
+        ),
+        (
+            pupil,
+            w.north,
+            "coordinator",
+            &north,
+            false,
+            "A RECORD THAT IS NOT STAFF'S",
+        ),
+    ] {
+        let got = give("manager", to, unit, role, scope.clone()).await;
+        let as_said = if open {
+            got == "ok"
+        } else {
+            got.contains("site_profile.other_department")
+        };
+        assert!(as_said, "{wall}: {got}");
+    }
+}
+
+/// A site is followed by a member of staff the writer can see; whoever reads the site and that person reads who, and lists by
+/// them; another reader gets no name.
+#[tokio::test]
+async fn a_site_is_followed_by_a_member_of_staff() {
+    let Some(w) = world().await else { return };
+    let person = async |kind: &str, status: &str, site: Uuid, last: &str| {
+        let id = Uuid::new_v4();
+        w.db.exec(&format!(
+            "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, status) \
+             VALUES ('{}', '{id}', '{site}', 'Ana', '{last}', '{kind}', '{status}')",
+            w.tenant.0
+        ))
+        .await;
+        id
+    };
+    let staff = person("staff", "active", w.north, "Martin").await;
+    let pupil = person("learner", "active", w.north, "Petit").await;
+    let left = person("staff", "archived", w.north, "Durand").await;
+    let body = json!({ "org_unit_id": w.north.to_string() });
+    let site = w.create("manager", "site_profile", body).await;
+    for (who, code, what) in [
+        (pupil, "site_profile.manager_not_staff", "A PUPIL"),
+        (left, "site_profile.manager_not_staff", "STAFF PUT AWAY"),
+        (Uuid::new_v4(), "field.ref_not_found", "NOBODY"),
+    ] {
+        let (_, j) = w
+            .patch(
+                "manager",
+                "site_profile",
+                &site,
+                json!({ "managed_by": who }),
+            )
+            .await;
+        assert_eq!(j["code"], code, "FOLLOWED BY {what}: {j}");
+    }
+    let (st, j) = w
+        .patch(
+            "manager",
+            "site_profile",
+            &site,
+            json!({ "managed_by": staff }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let path = format!("/v1/records/site_profile?f.managed_by={staff}&sort=managed_by_label");
+    let (_, j) = w.call("GET", &path, "coord", None).await;
+    let row = &j["items"][0];
+    assert_eq!(
+        (&row["id"], j["items"].as_array().map(Vec::len)),
+        (&json!(site), Some(1)),
+        "{j}"
+    );
+    assert!(
+        row["managed_by_label"]
+            .as_str()
+            .is_some_and(|l| l.contains("Martin")),
+        "WHO FOLLOWS IT: {row}"
+    );
+    // Followed by someone of another site, whom this coordinator does not read.
+    let afar = person("staff", "active", w.south, "Bernard").await;
+    let b = json!({ "managed_by": afar });
+    let (st, j) = w.patch("manager", "site_profile", &site, b).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (_, j) = w.get("coord", "site_profile", &site).await;
+    assert!(
+        !j.to_string().contains("Bernard"),
+        "A NAME THE READER MAY NOT SEE: {j}"
+    );
 }

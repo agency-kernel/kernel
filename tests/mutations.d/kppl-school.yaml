@@ -228,3 +228,12 @@ mutations:
     replace: "c.from == f"
     run: cargo test -p manifest --all-features --lib each_refusal_of_a_follow_stands_alone
     fails_with: "FOLLOW REFUSAL a code's condition: accepted"
+
+  - id: kppl-pick-establishment
+    rule: ADR-035
+    file: packs/tutoring/blueprints/individual.yaml
+    search: ", { on: establishment_department, match: area, or_empty: true, when_empty: any }]"
+    replace: "]"
+    run: cargo test -p server --all-features --test person_profile an_establishment_is_of_the_department_given
+    fails_with: "A SCHOOL OF .*75"
+    needs: [db]
