@@ -1095,6 +1095,9 @@ pub struct Blueprint {
     /// Contacts kept to one person each, as the tenant's setting says (`UniqueContactsDecl`).
     #[serde(default)]
     pub unique_contacts: Option<UniqueContactsDecl>,
+    /// A sign-up opened at once (f-self-signup): what the kernel creates for a request of an opened type.
+    #[serde(default)]
+    pub open: Option<SignupOpenDecl>,
     /// Fields whose old and new value stay in the record's history, and who reads them (`HistoryDecl`).
     #[serde(default)]
     pub history: Option<HistoryDecl>,

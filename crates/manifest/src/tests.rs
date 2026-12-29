@@ -9082,6 +9082,106 @@ fn unique_contacts_are_checked() {
     }
 }
 
+/// A sign-up opened at once (`open`, f-self-signup): the record's real create fields, each filled once and of its
+/// type, fixed values among its options, and types that are options of the request's `by` field, each with a role.
+#[test]
+fn a_signup_open_is_checked() {
+    const SIGNUP: &str = "packs/tutoring/blueprints/signup.yaml";
+    const PERSON: &str = "packs/tutoring/blueprints/individual.yaml";
+    let fields = "fields: { first_name: first_name, last_name: last_name, email: email, site_id: org_unit_id, modes: track }";
+    for (file, from, to, needle) in [
+        (
+            SIGNUP,
+            "  entity: individual\n  actor",
+            "  entity: nobody\n  actor",
+            "entity: no blueprint nobody",
+        ),
+        (
+            SIGNUP,
+            "  run_as: signup_open",
+            "  run_as: nobody",
+            "run_as: nobody is not a declared principal",
+        ),
+        (
+            SIGNUP,
+            "  actor: actor_id",
+            "  actor: first_name",
+            "actor: first_name is no uuid field",
+        ),
+        (
+            SIGNUP,
+            "  by: account_type",
+            "  by: name",
+            "by: name is not a text field with options",
+        ),
+        (
+            SIGNUP,
+            "    parent: { role: parent, set: { kind: guardian } }",
+            "    staff: { role: parent, set: { kind: guardian } }",
+            "types staff: not an option of account_type",
+        ),
+        (
+            SIGNUP,
+            "    parent: { role: parent, set",
+            "    parent: { role: \" \", set",
+            "types parent: a role",
+        ),
+        (
+            SIGNUP,
+            "set: { kind: guardian }",
+            "set: { kind: robot }",
+            "set kind: robot is not one of its text values",
+        ),
+        (
+            SIGNUP,
+            "set: { kind: guardian }",
+            "set: { status: active }",
+            "types parent: status is set twice",
+        ),
+        (
+            SIGNUP,
+            "set: { status: pre_registered }",
+            "set: { status: pre_registered, first_name: x }",
+            "first_name is set twice",
+        ),
+        (
+            SIGNUP,
+            fields,
+            "fields: { actor_id: org_unit_id }",
+            "actor_id is set twice",
+        ),
+        (
+            SIGNUP,
+            fields,
+            "fields: { nickname: name }",
+            "nickname is not a create field of individual",
+        ),
+        (
+            SIGNUP,
+            fields,
+            "fields: { first_name: nobody }",
+            "fields first_name: nobody is no field of the request",
+        ),
+        (
+            SIGNUP,
+            fields,
+            "fields: { birth_date: name }",
+            "fields birth_date: name is not of its type",
+        ),
+        (
+            PERSON,
+            "create:\n  fields: [site_id, first_name,",
+            "create:\n  fields: [site_id,",
+            "first_name is not a create field of individual",
+        ),
+    ] {
+        let e = tutoring_with(file, from, to)
+            .expect_err(&format!("SIGNUP OPEN: no refusal: {needle}"))
+            .to_string();
+        assert!(e.contains(needle), "SIGNUP OPEN: {e} lacks {needle}");
+    }
+}
+
 /// An import's settings (`import`): lists of fields a create takes, compared ones text or date, and a declared 409.
 #[test]
 fn an_import_is_checked() {

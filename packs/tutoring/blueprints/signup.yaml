@@ -17,6 +17,10 @@ fields:
   - { name: subject, type: text, label: field.signup.subject, rules: { max_len: 512 } }
   - { name: email, type: text, label: field.signup.email, rules: { format: email, max_len: 254 } }
   - { name: name, type: text, label: field.signup.name, rules: { max_len: 200 } }
+  # The requester's names, for the record an opened request creates (`open`); a request a coordinator accepts may go
+  # without them.
+  - { name: first_name, type: text, nullable: true, label: field.signup.first_name, rules: { max_len: 100 } }
+  - { name: last_name, type: text, nullable: true, label: field.signup.last_name, rules: { max_len: 100 } }
   - { name: message, type: text, nullable: true, label: field.signup.message, rules: { max_len: 2000 } }
   - { name: actor_id, type: uuid, nullable: true, label: field.signup.actor }
   # The account the person asks for (owner 21 Dec: a parent, or a tutor working remotely or in person).
@@ -49,7 +53,8 @@ commands:
     label: command.signup.approve
     from: [requested]
     to: approved
-    by: [user]
+    # The opening's principal runs it for a request opened at once (`open.run_as`).
+    by: [user, flow]
     module_only: true
     refused: identity.signup_not_pending
     # A tutor's request names how they work before anyone accepts it.
@@ -64,11 +69,25 @@ commands:
     from: [requested]
     to: declined
     by: [user]
+# A request of a type the agency opens at once (config `identity.signup_opens`, kernel `identity::signup_open`): the
+# kernel creates the requester's own person, pre-registered so their onboarding starts, gives them a membership in the
+# request's unit in the type's role and links their sign-in, all in the request's unit of work; the request is then
+# approved for that person. Any refusal leaves nothing, the request included.
+open:
+  run_as: signup_open
+  entity: individual
+  actor: actor_id
+  by: account_type
+  types:
+    parent: { role: parent, set: { kind: guardian } }
+    tutor: { role: tutor, set: { kind: tutor } }
+  fields: { first_name: first_name, last_name: last_name, email: email, site_id: org_unit_id, modes: track }
+  set: { status: pre_registered }
 create:
-  # Only the kernel's sign-up route creates one; the requester gives name, message, account type, track and the
-  # terms version; the kernel the rest.
+  # Only the kernel's sign-up route creates one; the requester gives their names, message, account type, track and
+  # the terms version; the kernel the rest.
   module_only: true
-  fields: [org_unit_id, issuer, subject, email, name, message, account_type, track, terms_version, terms_accepted_at]
+  fields: [org_unit_id, issuer, subject, email, name, first_name, last_name, message, account_type, track, terms_version, terms_accepted_at]
 update:
   fields: []
 # When a person is erased (ADR 048): what goes, and what stays with an id that names nobody.

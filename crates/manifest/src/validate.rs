@@ -2586,6 +2586,10 @@ fn blueprint(
         u.check(m, b)
             .map_err(|e| err(f, format!("unique_contacts: {e}")))?;
     }
+    if let Some(o) = &b.open {
+        o.check(m, b)
+            .map_err(|e| err(f, format!("let in at once: {e}")))?;
+    }
     if let Some(h) = &b.history {
         h.check(m, b).map_err(|e| err(f, format!("history: {e}")))?;
     }

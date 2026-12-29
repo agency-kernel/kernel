@@ -845,6 +845,8 @@ CREATE TABLE IF NOT EXISTS signups (
   subject text NOT NULL,
   email text NOT NULL,
   name text NOT NULL,
+  first_name text,
+  last_name text,
   message text,
   actor_id uuid,
   account_type text NOT NULL CHECK (account_type IN ('parent', 'tutor')),
