@@ -9264,8 +9264,8 @@ fn a_lookup_matches_and_shows_no_internal_field() {
             "a lookup on an internal field: {e}"
         ),
     }
-    // G130: `field` shows a field of the target in place of its display: a plain one, never json, never internal
-    // (a reader masked from it would read it through the lookup).
+    // G130: `field` shows a field of the target in place of its display: a plain one, never json. An internal one
+    // (G-PCW-8) is masked per row by the reader's `view_internal` of the target, and so shown only.
     const PARTICIPATION: &str = "packs/tutoring/blueprints/participation.yaml";
     refused_as(
         "a lookup showing a json field",
@@ -9281,13 +9281,51 @@ fn a_lookup_matches_and_shows_no_internal_field() {
         "field: no_such_field,",
         "lookup occurrence_starts_at: field occurrence.no_such_field is not a plain field",
     );
+    // An internal field is read under the reader's own view only, never as the kernel.
     refused_as(
-        "a lookup showing an internal field",
+        "a lookup showing an internal field read as the kernel",
+        MEMBERSHIP,
+        "field: email, label:",
+        "field: email, read: kernel, label:",
+        "lookup person_email: field individual.email is not a plain field (or it is internal)",
+    );
+    // The pack's membership searches and sorts on person_label: as an internal field it would tell what it holds.
+    refused_as(
+        "a lookup of an internal field searched",
         MEMBERSHIP,
         "entity: individual, by: actor_id,",
         "entity: individual, by: actor_id, field: email,",
-        "lookup person_label: field individual.email is not a plain field (or it is internal)",
+        "list.search: person_label shows an internal field, which is shown only",
     );
+    // The list's own line as the pack has it now (other branches extend it), replaced whole.
+    let src = tutoring_sources();
+    let text = (src.files.iter())
+        .find(|(p, _)| *p == MEMBERSHIP)
+        .map(|(_, t)| t.to_string())
+        .expect("the membership blueprint");
+    let line = |key: &str| {
+        let at = format!("  {key}: [");
+        (text.lines())
+            .find(|l| l.starts_with(&at))
+            .unwrap_or_else(|| panic!("membership has no list.{key}"))
+            .trim_start()
+            .to_string()
+    };
+    for (what, list) in [
+        ("sort", "sort: [role, person_email]"),
+        ("filter", "filter: [actor_id, person_email]"),
+    ] {
+        // The pack's own person_email (G-PCW-8), shown only.
+        match tutoring_with(MEMBERSHIP, &line(what), list) {
+            Ok(_) => panic!("a lookup of an internal field in list.{what}: loaded"),
+            Err(e) => assert!(
+                e.to_string().contains(&format!(
+                    "list.{what}: person_email shows an internal field"
+                )),
+                "a lookup of an internal field in list.{what}: {e}"
+            ),
+        }
+    }
     // G-PCB-15: a lookup read as the kernel shows the target's display to whoever reads the row: the display only,
     // and only a display the target shows to its least reader (every field in its `access.summary`).
     refused_as(

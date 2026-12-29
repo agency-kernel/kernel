@@ -2427,6 +2427,20 @@ fn blueprint(
                 let shown = c.field.as_ref();
                 shown.is_none_or(|n| of(n) == Some(FieldType::Text))
             });
+            // G-PCW-8: a lookup of an internal field is shown only. The kernel renders every term and sort on the masked
+            // value, so this is caution on top: no list searches, filters or sorts on a value most readers see as null.
+            let hidden = lookup.is_some_and(|c| {
+                let t = m.blueprint(&c.entity).and_then(|t| t.access.as_ref());
+                c.field
+                    .as_ref()
+                    .is_some_and(|n| t.is_some_and(|a| a.internal.contains(n)))
+            });
+            if hidden {
+                return Err(err(
+                    f,
+                    format!("list.{what}: {x} shows an internal field, which is shown only"),
+                ));
+            }
             let lookup = lookup.is_some();
             let ok = match column_type(b, x) {
                 Some(t) if what == "search" => (base || text) && t == FieldType::Text,
@@ -3077,17 +3091,6 @@ fn lookups(
             )));
         }
         shared(b, k, x).map_err(|why| bad(&why))?;
-        // `field`: shown in place of the display, so a plain field of the target that no reader has masked, or one its
-        // person shares.
-        if let Some(fl) = &k.field
-            && ((internal(x, fl) && k.shared_by.is_none())
-                || !x.field(fl).is_some_and(|fd| fd.ty != FieldType::Json))
-        {
-            return Err(bad(&format!(
-                "field {}.{fl} is not a plain field (or it is internal)",
-                k.entity
-            )));
-        }
         // `read: kernel` (G-PCB-15): the display only, and only a display the target shows to its least reader
         // (every placeholder in `access.summary`), so it never shows what a summary reader would not see. The same for
         // `shown_to`, whose readers are people the record names.
@@ -3101,6 +3104,18 @@ fn lookups(
             (_, []) => None,
             (_, _) => Some("shown_to"),
         };
+        // `field`: shown in place of the display, a plain field of the target. An internal one shows under the reader's
+        // own view alone (G-PCW-8: on the rows whose target they may `view_internal`, the kernel masks it there), never
+        // read as the kernel or by the people a row names, unless its person shares it.
+        if let Some(fl) = &k.field
+            && ((internal(x, fl) && k.shared_by.is_none()) && wide.is_some()
+                || !x.field(fl).is_some_and(|fd| fd.ty != FieldType::Json))
+        {
+            return Err(bad(&format!(
+                "field {}.{fl} is not a plain field (or it is internal)",
+                k.entity
+            )));
+        }
         for s in &k.shown_to {
             let (who, roles) = match (&s.field, &s.guardians_of) {
                 (Some(f), None) => (f, crate::recipients::declared_roles(m)),

@@ -606,6 +606,9 @@ pub(crate) struct Lookup<'a> {
     pub shared: Option<&'a crate::catalog::SharedCol>,
     /// List labels (G-PCA-6): `by` is a ref list of the listed row, read by `list_labels_expr`.
     pub list: bool,
+    /// An internal `field` (G-PCW-8): where the reader reads it on the looked-up row as staff (`view_internal`, or
+    /// `view_contact` for a contact field), which it shows under; `None` for a field that is not internal, or a display.
+    pub internal: Option<Residual>,
 }
 
 /// The listed rows whose `column` holds one of `ids`, at or before the instant of `from` and after that of `until` (a
@@ -724,6 +727,15 @@ pub(crate) fn lookup_expr(
                 _ if c.ty == SqlType::Text => format!("_lk.{}::text", col.name),
                 _ => format!("_lk.{}", col.name),
             }
+        }
+    };
+    // G-PCW-8: an internal field shows on the rows where staff read it on the record itself (`view_internal`, or
+    // `view_contact` for a contact field: `InternalViews::as_staff`); never the person's own view or a guardian's.
+    let display = match &c.internal {
+        None | Some(Residual::Always) => display,
+        Some(Residual::Never) => format!("NULL::{}", c.ty.sql()),
+        Some(Residual::Conditional(r)) => {
+            format!("CASE WHEN ({}) THEN {display} END", render(r, b)?)
         }
     };
     Ok(format!(
@@ -2667,6 +2679,7 @@ mod full_rows_tests {
             named: vec![],
             shared: None,
             list: false,
+            internal: None,
         };
         let sql = |masks: &[LabelMask]| {
             select_list_with(
@@ -2756,6 +2769,7 @@ mod internal_name_tests {
             named: vec![],
             shared: None,
             list: true,
+            internal: None,
         };
         let list = |masks: &[LabelMask]| {
             let mut b = Binder::new(TenantId(Uuid::nil()));
@@ -2983,6 +2997,7 @@ mod read_tests {
             named,
             shared: None,
             list: false,
+            internal: None,
         };
         let me = || Named {
             column: t.id_column,

@@ -948,6 +948,126 @@ async fn an_inviter_acting_for_someone_never_invites_a_network_admin() {
     );
 }
 
+/// G-PCW-8: a membership row shows its person's email, phone and status. Status reads under the reader's view of the
+/// person; email and phone are internal to individual and show only where the reader may `view_internal` that person.
+/// The manager reads all three for the tutor; so does a remote coordinator while the agency gives them the contacts of
+/// the people they read (`view_contact`), and without that the status alone; site B's coordinator reads all three by a condition on the row; site
+/// A's coordinator, who may not view the tutor's individual (site
+/// B), reads none.
+#[tokio::test]
+async fn a_membership_shows_its_person_s_contact_to_a_reader_of_their_contact_only() {
+    let Some(w) = world().await else { return };
+    w.db.bootstrap_member(
+        w.tenant,
+        ActorId(w.id["new1"]),
+        w.net,
+        "remote_coordinator",
+        &[w.net],
+    )
+    .await;
+    let person = |who: &str, first: &str, email: &str, status: &str| {
+        format!(
+            "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id, email, phone, \
+             status) VALUES ('{}', '{}', '{}', '{first}', 'B', 'staff', '{}', '{email}', '+33600000099', '{status}');",
+            w.tenant.0,
+            Uuid::new_v4(),
+            w.site_b,
+            w.id[who]
+        )
+    };
+    w.db.exec(
+        &[
+            person("tutor", "Tom", "tom@example.test", "suspended"),
+            // an active person: a suspended one has their access closed
+            person("coord_b", "Bea", "bea@example.test", "active"),
+        ]
+        .concat(),
+    )
+    .await;
+    let row = |who: &'static str, of: &'static str| {
+        let w = &w;
+        async move {
+            let (st, j) = w
+                .call("GET", "/v1/records/membership?limit=100", who, None)
+                .await;
+            assert_eq!(st, StatusCode::OK, "{who}: {j}");
+            let of = w.id[of].to_string();
+            let r = j["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["actor_id"] == json!(of))
+                .unwrap_or_else(|| panic!("{who} lists no membership of {of}: {j}"))
+                .clone();
+            (
+                r["person_email"].clone(),
+                r["person_phone"].clone(),
+                r["person_status"].clone(),
+            )
+        }
+    };
+    assert_eq!(
+        row("manager", "tutor").await,
+        (
+            json!("tom@example.test"),
+            json!("+33600000099"),
+            json!("suspended")
+        ),
+        "A READER OF THE CONTACT READS IT NOT"
+    );
+    // Site B's coordinator reads the contact of site B's people by a condition on each row (their scope): on their own
+    // membership, its person at site B.
+    assert_eq!(
+        row("coord_b", "coord_b").await,
+        (
+            json!("bea@example.test"),
+            json!("+33600000099"),
+            json!("active")
+        ),
+        "A SITE'S COORDINATOR READS NOT THE CONTACT OF ITS PERSON"
+    );
+    // A remote coordinator reads the contact of the people they read when the agency's read scopes give them
+    // `contacts` (the pack's default, `view_contact`), as on the person's own record.
+    assert_eq!(
+        row("new1", "tutor").await,
+        (
+            json!("tom@example.test"),
+            json!("+33600000099"),
+            json!("suspended")
+        ),
+        "A READER OF THE CONTACT BY THE AGENCY'S READ SCOPES READS IT NOT"
+    );
+    // An agency that keeps contacts to the site: the remote coordinator still reads the person, not their contact.
+    // set by a tenant-wide admin of the agency's settings: a coordinator of the network unit
+    w.db.bootstrap_member(
+        w.tenant,
+        ActorId(w.id["admin"]),
+        w.net,
+        "coordinator",
+        &[w.net],
+    )
+    .await;
+    let admin = kernel_api::RequestCtx::user(w.tenant, ActorId(w.id["admin"]));
+    (w.s.kernel)
+        .set_tenant_setting(
+            &admin,
+            "people.read_scopes",
+            json!(["coordinator:site", "remote_coordinator:agency"]),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        row("new1", "tutor").await,
+        (J::Null, J::Null, json!("suspended")),
+        "A READER OF THE PERSON BUT NOT OF THEIR CONTACT READS IT THROUGH A MEMBERSHIP"
+    );
+    assert_eq!(
+        row("coord_a", "tutor").await,
+        (J::Null, J::Null, J::Null),
+        "A READER WHO MAY NOT VIEW THE PERSON READS THEM THROUGH A MEMBERSHIP"
+    );
+}
+
 /// G73: admin lists show each membership's person (the individual linked to its user id) and unit by name, read at
 /// list time under the reader's own view of individuals and org units, so nobody reads a name they could not read on
 /// the record itself. The tutor's individual lives at site B: the manager reads its name, site A's coordinator (who

@@ -990,6 +990,15 @@ impl Kernel {
                 },
                 shared: k.shared.as_ref(),
                 list: k.list,
+                // As staff read the field on the person's own record: `view_internal`, or `view_contact` for a contact
+                // field (k-read-scopes); never the person's own view or a guardian's (G-PCW-8).
+                internal: match (k.internal, k.field) {
+                    (true, Some(f)) if module_on => {
+                        Some(self.internal_views(s, ctx, target)?.as_staff(target, f))
+                    }
+                    (true, _) => Some(Residual::Never),
+                    (false, _) => None,
+                },
             });
         }
         Ok(out)

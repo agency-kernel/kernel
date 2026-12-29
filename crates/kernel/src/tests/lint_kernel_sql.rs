@@ -202,6 +202,8 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                 );
             }
             for r in rs {
+                // An internal field is masked by the same kind of residual (G-PCW-8): lint that SQL too.
+                let internal = c.internal.then(|| r.clone());
                 let lookups = [query::Lookup {
                     name: c.name,
                     table: rel,
@@ -213,6 +215,7 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                     named: vec![],
                     shared: None,
                     list: c.list,
+                    internal,
                 }];
                 let lq = ListQuery::default().order(c.name, Dir::Asc);
                 let lim = crate::Limits::declared().list;

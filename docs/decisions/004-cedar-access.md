@@ -252,6 +252,17 @@ read a record about that person (`access.readers` of a blueprint, one tenant set
   - *Names of an internal reference.* The label of an internal reference, and the list labels of an internal ref list,
     must be in `access.internal` too, checked at load. They show only where the reader may `view_internal` the row and
     also sees the target; a read without masks shows none (k-report-option-labels).
+  - *A lookup of an internal field (G-PCW-8, 29 Dec 2026).* A lookup may show an internal field of its target (a
+    membership's person's email and phone). On each row it reads `CASE WHEN <the reader's staff view of the field on
+    the looked-up row> THEN field END`, inside the read that already holds the reader's `view` of the target: the
+    staff view is `view_internal`, or `view_contact` for a field of `contact_view` (k-read-scopes), as on the record
+    itself. Null where the reader may view the target but not read the field there, and where they may not view it.
+    Never wider than staff's read of the record: the target's `self_view` and `guardian_view` are not taken into a
+    lookup (a person reads their own contact on their record, not through others' rows), nor `read: kernel` or
+    `shown_to`, which show a display only (refused at load unless the person shares the field). Every read of the
+    lookup (the list, its sort, filter and search terms, probes) renders that same masked value; on top, a list may
+    not search, filter or sort on it (checked at load), so no declared list ever works on a value most readers see as
+    null.
   - *Not internal.* The lifecycle field, a variant field, a field of the display template and a field a computed
     column reads cannot be internal (each is shown or stored in answers no mask can reach), checked at load; nor a
     field an overlap rule reads (it answers from other rows' values), a message payload carries (the loader

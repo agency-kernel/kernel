@@ -640,6 +640,9 @@ pub struct LookupCol {
     pub shown_to: Vec<ShownCol>,
     /// Shown to `shown_to` alone, with the consent of the person it is about.
     pub shared: Option<SharedCol>,
+    /// `field` is internal to `table` (G-PCW-8: a membership's person's email), not shared: each row shows it only where
+    /// the reader reads it on that row of `table` as staff (`view_internal`, or `view_contact` for a contact field).
+    pub internal: bool,
 }
 
 /// A lookup's `shared_by`: its field shows while `by` of the looked-up row is true and `state` of the listed row is one
@@ -2839,6 +2842,12 @@ impl Catalog {
                                 .unwrap_or(SqlType::Text),
                             list: false,
                             kernel: c.read == manifest::LookupRead::Kernel,
+                            internal: c.shared_by.is_none()
+                                && c.field.as_ref().is_some_and(|f| {
+                                    m.blueprint(&c.entity)
+                                        .and_then(|t| t.access.as_ref())
+                                        .is_some_and(|a| a.internal.contains(f))
+                                }),
                             shown_to: (c.shown_to.iter())
                                 .filter_map(|s| {
                                     let guardian = s.guardians_of.is_some();
@@ -2888,6 +2897,7 @@ impl Catalog {
                             ty: SqlType::Jsonb,
                             list: true,
                             kernel: false,
+                            internal: false,
                             shown_to: vec![],
                             shared: None,
                         })
