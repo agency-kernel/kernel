@@ -11,6 +11,8 @@ pub struct HistoryDecl {
     /// The `text_list` key naming the roles that read them, each on the records that role itself reaches. A field the
     /// reader may not see on the record stays out of its history too.
     pub roles_key: String,
+    /// The field that names the record's person: the same roles read when that person used the agency's apps.
+    pub sign_ins: Option<String>,
 }
 
 impl HistoryDecl {
@@ -33,6 +35,15 @@ impl HistoryDecl {
             // An id that says of no table what it names could not be checked against what the reader sees.
             if f.ty == FieldType::Uuid && f.ref_to.is_none() {
                 return Err(format!("{name} is an id that names no table"));
+            }
+        }
+        if let Some(p) = &self.sign_ins {
+            // Shown to whoever reads the record: an internal one would tell a hidden link by its lines.
+            let hidden = b.access.iter().any(|a| a.internal.contains(p));
+            if hidden || b.field(p).is_none_or(|f| f.ty != FieldType::Uuid) {
+                return Err(format!(
+                    "sign_ins {p}: not an id everyone who reads the record sees"
+                ));
             }
         }
         match &b.access {

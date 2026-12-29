@@ -14,7 +14,8 @@
 //!
 //! The whole drain, release included, ends within the grace period from the signal.
 //!
-//! Once an hour a round also deletes each tenant's client diagnostics past its retention (kernel `diagnostics`).
+//! Once an hour a round also deletes each tenant's client diagnostics and sign-ins past its retention (kernel
+//! `diagnostics`, `sign_ins`).
 use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -207,9 +208,9 @@ impl Jobs {
 }
 
 impl Jobs {
-    /// Purges every tenant's diagnostics past its retention, and the copies no repeat can need, when the last purge is
-    /// `PURGE_EVERY` old, one tenant at a time (a failing tenant does not stop the others), and not once a stop is
-    /// requested.
+    /// Purges every tenant's diagnostics and sign-ins past their retention, and the copies no repeat can need, when the
+    /// last purge is `PURGE_EVERY` old, one tenant at a time (a failing tenant does not stop the others), and not once a
+    /// stop is requested.
     async fn purge(&self, now: Instant) -> Vec<String> {
         if !purge_due(*self.purged.lock().expect("purge clock"), now) {
             return vec![];
@@ -220,15 +221,17 @@ impl Jobs {
             Err(e) => return vec![format!("diagnostics: {}", PortError::from(e).reason())],
         };
         *self.purged.lock().expect("purge clock") = Some(now);
-        let (mut out, mut copies) = (vec![], vec![]);
+        let (mut out, mut sign_ins, mut copies) = (vec![], vec![], vec![]);
         for t in tenants {
             if self.stop.requested() {
                 break;
             }
             out.push((t, self.kernel.purge_diagnostics(t).await));
+            sign_ins.push((t, self.kernel.purge_sign_ins(t).await));
             copies.push((t, self.kernel.purge_copies(t).await));
         }
         let mut out = failures("diagnostics", out);
+        out.extend(failures("sign-ins", sign_ins));
         out.extend(failures("copies", copies));
         out
     }

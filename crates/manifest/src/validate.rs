@@ -174,6 +174,7 @@ pub const KERNEL_TABLES: &[&str] = &[
     "config_group_values",
     "contact_points",
     "client_diagnostics",
+    "sign_ins",
     "signup_codes",
     "family_codes",
     "family_code_tries",

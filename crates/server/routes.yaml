@@ -605,6 +605,8 @@ generic_api:
   - { method: POST, path: "/v1/records/{entity}/{id}/family-code", action: edit, entity: "{entity}" }
   # History of one record (its trail: action, actor, state change, inputs): the caller must see the record.
   - { method: GET, path: "/v1/history/{entity}/{id}", action: view, entity: "{entity}" }
+  # When the record's person used the agency's apps: for the roles of the entity's `history` (server `sign_ins`).
+  - { method: GET, path: "/v1/history/{entity}/{id}/sign-ins", action: view, entity: "{entity}" }
   # A file field's bytes (ADR 031): upload and delete are an edit of the record, download a view of it.
   - { method: PUT, path: "/v1/files/{entity}/{id}/{field}", action: edit, entity: "{entity}" }
   - { method: GET, path: "/v1/files/{entity}/{id}/{field}", action: view, entity: "{entity}" }

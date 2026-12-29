@@ -1342,6 +1342,37 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 partial: None,
             }],
         ),
+        // When a member used the agency's apps (k-person-history, `sign_ins` module): the time and the kind of device,
+        // no address and no page. Deleted after the tenant's `people.sign_in_days`; read from the person's record by
+        // the roles the tenant lists, never through the records API.
+        internal(
+            "sign_ins",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("actor_id", Uuid, false),
+                col("at", Timestamptz, false),
+                col("device", Text, false),
+                col("os", Text, false),
+                col("browser", Text, false),
+            ],
+            vec!["tenant_id", "id"],
+            vec![
+                Index {
+                    name: "sign_ins_actor",
+                    columns: vec!["tenant_id", "actor_id", "at"],
+                    unique: false,
+                    partial: None,
+                },
+                Index {
+                    name: "sign_ins_at",
+                    columns: vec!["tenant_id", "at"],
+                    unique: false,
+                    partial: None,
+                },
+            ],
+        ),
         // Family codes (f-family-code, kernel `identity::family`): a 6-digit code that links a guardian to the person
         // (`actor_id`) of a record guardians read. Only the code's hash is kept (the same for every row: codes are
         // found by it); `used_by` is the guardian membership that used it. Never exposed to the records API.

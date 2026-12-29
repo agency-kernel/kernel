@@ -137,6 +137,17 @@ impl W {
         l.sort();
         l
     }
+    /// Waits until `actor` has `n` lines: they are written beside the request that leaves them.
+    async fn lines(&self, actor: Uuid, n: i64) {
+        let count = format!("SELECT count(*) FROM sign_ins WHERE actor_id = '{actor}'");
+        for _ in 0..200 {
+            if self.db.scalar(&count).await == n {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("NO LINE: {} of {n}", self.db.scalar(&count).await);
+    }
     /// The person accepts the charter, after their information meeting.
     async fn stepped(&self, id: &str, tok: &str) {
         self.db
@@ -397,4 +408,262 @@ async fn a_name_out_of_reach_is_left_out() {
         "A LIST: {}",
         got.len()
     );
+}
+
+/// Someone who uses the app leaves a line with the time and the kind of device, not one for each request. The listed
+/// roles read it on the person; the person, another role and another agency do not.
+#[tokio::test]
+async fn a_sign_in_leaves_one_line_for_the_listed_roles() {
+    let Some(w) = world().await else { return };
+    let (actor, tutor) = w.seated(&[("tutor", w.near)]).await;
+    let id = w
+        .person(w.near, "tutor", json!({ "actor_id": actor }))
+        .await;
+    let path = format!("/v1/history/individual/{id}/sign-ins");
+    let (_, near) = w.seated(&[("coordinator", w.near)]).await;
+    let (_, far) = w.seated(&[("coordinator", w.far)]).await;
+    let (st, j) = w.call("GET", &path, &near, None).await;
+    assert_eq!((st, &j["items"]), (StatusCode::OK, &json!([])), "{j}");
+    for _ in 0..3 {
+        w.call("GET", PEOPLE, &tutor, None).await;
+    }
+    w.lines(actor, 1).await;
+    let (_, j) = w.call("GET", &path, &near, None).await;
+    let l = j["items"].as_array().unwrap();
+    assert_eq!(l.len(), 1, "ONE LINE: {j}");
+    let mut keys: Vec<&String> = l[0].as_object().unwrap().keys().collect();
+    keys.sort();
+    assert_eq!(keys, ["at", "browser", "device", "os"], "WHAT A LINE SAYS");
+    assert_eq!(j["truncated"], json!(false));
+    let (st, _) = w.call("GET", &path, &tutor, None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "SIGN-INS: the person reads them");
+    let (st, _) = w.call("GET", &path, &far, None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "SIGN-INS: another site");
+    w.listed(json!(["manager"])).await;
+    let (st, _) = w.call("GET", &path, &near, None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "SIGN-INS: a role left out");
+    let other = TenantId(Uuid::new_v4());
+    w.db.add_tenant(other, true).await;
+    w.db.add_org(other, &[(w.near, None)]).await;
+    let boss = ActorId(Uuid::new_v4());
+    (w.db)
+        .bootstrap_member(other, boss, w.near, "manager", &[w.near])
+        .await;
+    let boss = w.s.auth.issue(other, boss, 3600).unwrap();
+    let (st, _) = w.call("GET", &path, &boss, None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "SIGN-INS: another agency");
+    let session = "/v1/history/occurrence/00000000-0000-0000-0000-000000000000/sign-ins";
+    let (st, _) = w.call("GET", session, &w.manager, None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "a table without them");
+}
+
+/// The agency says whose sign-ins are kept, how far apart and how long; older ones are not shown even before they go.
+#[tokio::test]
+async fn sign_ins_are_kept_as_the_agency_says() {
+    let Some(w) = world().await else { return };
+    let t = w.admin.tenant;
+    let set = async |k: &'static str, v: J| {
+        let r = w.s.kernel.set_tenant_setting(&w.admin, k, v).await;
+        r.unwrap();
+    };
+    let note = async |who: Uuid| {
+        let c = RequestCtx::user(t, ActorId(who));
+        w.s.kernel.note_sign_in(&c, PHONE).await.unwrap()
+    };
+    let (parent, _) = w.seated(&[("parent", w.near)]).await;
+    let (tutor, _) = w.seated(&[("tutor", w.near)]).await;
+    assert!(!note(parent).await, "WHOSE: a parent's");
+    set("people.sign_in_roles", json!(["parent"])).await;
+    assert!(note(parent).await, "WHOSE: a parent's, once listed");
+    assert!(!note(tutor).await, "WHOSE: a role taken off the list");
+    set("people.sign_in_roles", json!(["tutor"])).await;
+    assert!(note(tutor).await);
+    assert!(!note(tutor).await, "HOW FAR APART: at once");
+    let back = async |spell: &str| {
+        w.db.exec(&format!(
+            "UPDATE sign_ins SET at = now() - interval '{spell}' WHERE actor_id = '{tutor}'"
+        ))
+        .await;
+    };
+    back("20 minutes").await;
+    assert!(!note(tutor).await, "HOW FAR APART: before the time");
+    set("people.sign_in_every_minutes", json!(15)).await;
+    assert!(note(tutor).await, "HOW FAR APART: after the time");
+    let id = w
+        .person(w.near, "tutor", json!({ "actor_id": tutor }))
+        .await;
+    let path = format!("/v1/history/individual/{id}/sign-ins");
+    let shown = async || {
+        let (st, j) = w.call("GET", &path, &w.manager, None).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        j["items"].as_array().unwrap().len()
+    };
+    assert_eq!(shown().await, 2);
+    back("10 days").await;
+    assert_eq!(
+        w.s.kernel.purge_sign_ins(t).await.unwrap(),
+        0,
+        "KEPT: too soon"
+    );
+    set("people.sign_in_days", json!(9)).await;
+    assert_eq!(shown().await, 0, "KEPT: older ones shown");
+    assert_eq!(
+        w.s.kernel.purge_sign_ins(t).await.unwrap(),
+        2,
+        "KEPT: the purge"
+    );
+    set("people.sign_in_days", json!(0)).await;
+    assert!(!note(tutor).await, "KEPT: a line with none to keep");
+}
+
+/// A page holds the newest, and says when there are more.
+#[tokio::test]
+async fn a_page_of_sign_ins_says_there_are_more() {
+    let Some(w) = world().await else { return };
+    let (actor, _) = w.seated(&[("tutor", w.near)]).await;
+    let id = w
+        .person(w.near, "tutor", json!({ "actor_id": actor }))
+        .await;
+    w.db.exec(&format!(
+        "INSERT INTO sign_ins (tenant_id, id, actor_id, at, device, os, browser) \
+         SELECT '{}', gen_random_uuid(), '{actor}', now() - n * interval '1 day', 'phone', 'os' || n, 'app' \
+         FROM generate_series(1, 3) n",
+        w.admin.tenant.0
+    ))
+    .await;
+    let c = w.admin;
+    let l =
+        w.s.kernel
+            .sign_ins(
+                &c,
+                "individuals",
+                kernel_api::RecordId(id.parse().unwrap()),
+                2,
+            )
+            .await
+            .unwrap();
+    let days: Vec<&str> = l.items.iter().map(|x| x.os.as_str()).collect();
+    assert_eq!(
+        (days, l.truncated),
+        (vec!["os1", "os2"], true),
+        "THE NEWEST"
+    );
+}
+
+const PHONE: kernel::sign_ins::Used = kernel::sign_ins::Used {
+    device: "phone",
+    os: "ios",
+    browser: "safari",
+};
+
+/// Requests sent together leave one line, whichever server they reach.
+#[tokio::test]
+async fn sign_ins_together_leave_one_line() {
+    let Some(w) = world().await else { return };
+    let (actor, _) = w.seated(&[("tutor", w.near)]).await;
+    let c = RequestCtx::user(w.admin.tenant, ActorId(actor));
+    // Each insert waits a moment, so that they overlap.
+    w.db.exec(
+        "CREATE FUNCTION test_wait() RETURNS trigger LANGUAGE plpgsql AS \
+         $$ BEGIN PERFORM pg_sleep(0.2); RETURN NEW; END $$; \
+         CREATE TRIGGER test_wait BEFORE INSERT ON sign_ins FOR EACH ROW EXECUTE FUNCTION test_wait()",
+    )
+    .await;
+    let k = &w.s.kernel;
+    let (a, b, d, e) = tokio::join!(
+        k.note_sign_in(&c, PHONE),
+        k.note_sign_in(&c, PHONE),
+        k.note_sign_in(&c, PHONE),
+        k.note_sign_in(&c, PHONE)
+    );
+    let left = [a, b, d, e].into_iter().filter(|r| *r.as_ref().unwrap());
+    assert_eq!(left.count(), 1, "TOGETHER");
+}
+
+/// A database that is slow to write a line keeps no request waiting, and one that refuses it leaves the line to the
+/// person's next request.
+#[tokio::test]
+async fn a_line_that_cannot_be_written_troubles_no_request() {
+    let Some(w) = world().await else { return };
+    let (actor, tutor) = w.seated(&[("tutor", w.near)]).await;
+    let on_insert = |does: &str| {
+        format!(
+            "CREATE OR REPLACE FUNCTION test_insert() RETURNS trigger LANGUAGE plpgsql AS \
+             $$ BEGIN {does}; RETURN NEW; END $$; \
+             DROP TRIGGER IF EXISTS test_insert ON sign_ins; \
+             CREATE TRIGGER test_insert BEFORE INSERT ON sign_ins FOR EACH ROW EXECUTE FUNCTION test_insert()"
+        )
+    };
+    w.db.exec(&on_insert("RAISE EXCEPTION 'no room'")).await;
+    let (st, _) = w.call("GET", PEOPLE, &tutor, None).await;
+    assert_eq!(st, StatusCode::OK, "REFUSED");
+    // The refusal is known a moment later; a request after it asks again.
+    w.db.exec(&on_insert("PERFORM pg_sleep(3)")).await;
+    let mut waited = std::time::Duration::ZERO;
+    for _ in 0..10 {
+        let at = std::time::Instant::now();
+        w.call("GET", PEOPLE, &tutor, None).await;
+        waited = waited.max(at.elapsed());
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(waited.as_millis() < 2500, "SLOW: {waited:?}");
+    w.lines(actor, 1).await;
+}
+
+/// A site reads when someone used the apps while they belong there: once they moved, their old record there tells
+/// nothing.
+#[tokio::test]
+async fn a_site_someone_left_reads_no_sign_in() {
+    let Some(w) = world().await else { return };
+    let (actor, _) = w.seated(&[("tutor", w.near)]).await;
+    let record = json!({ "actor_id": actor });
+    let old = w.person(w.near, "tutor", record.clone()).await;
+    let c = RequestCtx::user(w.admin.tenant, ActorId(actor));
+    assert!(w.s.kernel.note_sign_in(&c, PHONE).await.unwrap());
+    let (_, near) = w.seated(&[("coordinator", w.near)]).await;
+    let (_, far) = w.seated(&[("coordinator", w.far)]).await;
+    let shown = async |id: &str, tok: &str| {
+        let path = format!("/v1/history/individual/{id}/sign-ins");
+        let (st, j) = w.call("GET", &path, tok, None).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        j["items"].as_array().unwrap().len()
+    };
+    assert_eq!(shown(&old, &near).await, 1);
+    w.db.exec(&format!(
+        "UPDATE memberships SET org_unit_id = '{0}', scope = '[\"{0}\"]' WHERE actor_id = '{actor}'",
+        w.far
+    ))
+    .await;
+    let new = w.person(w.far, "tutor", record).await;
+    assert_eq!(shown(&new, &far).await, 1);
+    assert_eq!(shown(&old, &near).await, 0, "A SITE THEY LEFT");
+    // Their record stays when their access ends; what they used is the site's to read only until then.
+    w.db.exec(&format!(
+        "UPDATE memberships SET ends_at = now() - interval '1 minute' WHERE actor_id = '{actor}'"
+    ))
+    .await;
+    assert_eq!(shown(&new, &far).await, 0, "A MEMBERSHIP THAT ENDED");
+}
+
+/// Someone who moved from a site to the whole network still belongs to it: whoever reads their record reads their lines.
+#[tokio::test]
+async fn a_role_above_the_site_belongs_to_it() {
+    let Some(w) = world().await else { return };
+    let (actor, _) = w.seated(&[("tutor", w.near)]).await;
+    let id = w
+        .person(w.near, "tutor", json!({ "actor_id": actor }))
+        .await;
+    let c = RequestCtx::user(w.admin.tenant, ActorId(actor));
+    assert!(w.s.kernel.note_sign_in(&c, PHONE).await.unwrap());
+    w.db.exec(&format!(
+        "UPDATE memberships SET (org_unit_id, scope) = \
+         (SELECT org_unit_id, scope FROM memberships WHERE actor_id = '{}') WHERE actor_id = '{actor}'",
+        w.admin.actor.0
+    ))
+    .await;
+    let path = format!("/v1/history/individual/{id}/sign-ins");
+    let (st, j) = w.call("GET", &path, &w.manager, None).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let lines = j["items"].as_array().unwrap().len();
+    assert_eq!(lines, 1, "A ROLE ABOVE THE SITE");
 }

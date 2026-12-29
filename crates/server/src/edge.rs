@@ -379,6 +379,8 @@ pub struct EdgeLimiter {
     refusals: crate::auth::Windows,
     /// Refused guest joins per client address (`crate::guests`).
     guest_refusals: crate::auth::Windows,
+    /// When each member's request last asked for a line of their sign-ins (`crate::sign_ins`).
+    pub(crate) sign_ins: crate::sign_ins::Asked,
 }
 
 fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -575,6 +577,7 @@ async fn admit(s: &Shared, req: Request) -> Result<Request, Refusal> {
         s.edge
             .take(c.tenant, c.actor, class, l, Instant::now())
             .map_err(|(over, wait)| Box::new(rate_limited(class, over, wait)))?;
+        crate::sign_ins::note(s, c, req.headers());
     }
     // A body without a declared length (or longer than declared) is read up to the limit and no further.
     let (mut parts, body) = req.into_parts();

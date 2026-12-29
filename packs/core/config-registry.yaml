@@ -3839,6 +3839,37 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.people.history_roles
+  # When people use the apps (kernel `sign_ins`): whose days are noted, how often at most, and how long a line is kept (0:
+  # none). Read by `people.history_roles`.
+  - key: people.sign_in_roles
+    owner: kernel
+    type: text_list
+    default: [learner, tutor, referent, remote_coordinator, coordinator, manager]
+    allowed: [learner, parent, tutor, referent, remote_coordinator, coordinator, manager]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.people.sign_in_roles
+  - key: people.sign_in_every_minutes
+    owner: kernel
+    type: int
+    unit: minutes
+    default: 30
+    min: 5
+    max: 1440
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.people.sign_in_every_minutes
+  - key: people.sign_in_days
+    owner: kernel
+    type: int
+    unit: days
+    default: 365
+    min: 0
+    max: 730
+    ceiling: true
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.people.sign_in_days
   # Which pairs a role reads of those its policies open (kernel `readers`, k-pair-lifecycle), as `role:scope` entries: with
   # none, a coordinator reads the pairs they are the referent of, not every pair of their sites.
   - key: access.read_scopes

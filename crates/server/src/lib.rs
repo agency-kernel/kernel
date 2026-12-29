@@ -60,6 +60,7 @@ pub mod settings_connections;
 pub mod settings_drafts;
 pub mod settings_explain;
 pub mod settings_secrets;
+pub mod sign_ins;
 pub mod signin;
 pub mod signup;
 #[cfg(feature = "testkit")]
@@ -505,6 +506,7 @@ fn routes(state: Shared, builds: ui::Builds) -> axum::Router<Shared> {
         .merge(popularity::routes())
         .merge(assignment::routes())
         .merge(history::routes())
+        .merge(sign_ins::routes())
         .merge(files::routes())
         .merge(inbound::routes())
         .merge(content::routes())

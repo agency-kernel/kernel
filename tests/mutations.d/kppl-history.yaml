@@ -149,3 +149,110 @@ mutations:
     replace: "if false && f.ref_to.is_none()"
     run: cargo test -p manifest --all-features --lib a_history_names_real_fields
     fails_with: "HISTORY: no refusal: actor_id is an id"
+
+  - id: kppl-sign-ins-listed
+    rule: S64
+    file: crates/kernel/src/sign_ins.rs
+    search: "            let Some(_) = self.history_roles(&s, ctx, t, id.0).await? else {"
+    replace: "            let Some(_) = self.history_roles(&s, ctx, t, id.0).await?.or(Some(vec![])) else {"
+    run: cargo test -p server --all-features --test person_history a_sign_in_leaves
+    fails_with: "SIGN-INS: the person reads them"
+    needs: [db]
+
+  - id: kppl-sign-ins-record
+    rule: S64
+    file: crates/kernel/src/sign_ins.rs
+    search: "if !s.tx.query(&recent).await?.is_empty() {"
+    replace: "if false && !s.tx.query(&recent).await?.is_empty() {"
+    run: cargo test -p server --all-features --test person_history sign_ins_are_kept
+    fails_with: "HOW FAR APART: at once"
+    needs: [db]
+
+  - id: kppl-sign-ins-whose
+    rule: S64
+    file: crates/kernel/src/sign_ins.rs
+    search: "let kept = s.principal.roles.iter().any(listed);"
+    replace: "let kept = s.principal.roles.iter().any(listed) || true;"
+    run: cargo test -p server --all-features --test person_history sign_ins_are_kept
+    fails_with: "WHOSE: a parent's"
+    needs: [db]
+
+  - id: kppl-sign-ins-shown
+    rule: S64
+    file: crates/kernel/src/sign_ins.rs
+    search: "Param::Time(self.clock.now(ctx.tenant) - TimeDelta::days(days)),"
+    replace: "Param::Time(self.clock.now(ctx.tenant) - TimeDelta::days(days + 900)),"
+    run: cargo test -p server --all-features --test person_history sign_ins_are_kept
+    fails_with: "KEPT: older ones shown"
+    needs: [db]
+
+  - id: kppl-sign-ins-together
+    rule: S64
+    file: crates/kernel/src/sign_ins.rs
+    search: "SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text || $2::uuid::text || '/sign_ins', 0))"
+    replace: "SELECT hashtextextended($1::uuid::text || $2::uuid::text || '/sign_ins', 0)"
+    run: cargo test -p server --all-features --test person_history sign_ins_together
+    fails_with: "TOGETHER"
+    needs: [db]
+
+  - id: kppl-sign-ins-left
+    rule: S64
+    file: crates/kernel/src/sign_ins.rs
+    search: "if s.tx.query(&belongs).await?.is_empty() {"
+    replace: "if s.tx.query(&belongs).await?.is_empty() && false {"
+    run: cargo test -p server --all-features --test person_history a_site_someone_left
+    fails_with: "A SITE THEY LEFT"
+    needs: [db]
+
+  - id: kppl-sign-ins-ended
+    rule: S64
+    file: crates/kernel/src/sign_ins.rs
+    search: "    crate::principal::live!(\"m\", \"$4\"),"
+    replace: "    \"$4::timestamptz IS NOT NULL\","
+    run: cargo test -p server --all-features --test person_history a_site_someone_left
+    fails_with: "A MEMBERSHIP THAT ENDED"
+    needs: [db]
+
+  - id: kppl-sign-ins-above
+    rule: S64
+    file: crates/kernel/src/sign_ins.rs
+    search: "((c.descendant = $3 AND c.ancestor = m.org_unit_id) OR (c.ancestor = $3"
+    replace: "((c.ancestor = $3"
+    run: cargo test -p server --all-features --test person_history a_role_above_the_site
+    fails_with: "A ROLE ABOVE THE SITE"
+    needs: [db]
+
+  - id: kppl-sign-ins-refused
+    rule: S64
+    file: crates/server/src/sign_ins.rs
+    search: "        Some(Ok(_) | Err(PortError::Forbidden)) => None,"
+    replace: "        Some(Ok(_)) => None,"
+    run: cargo test -p server --all-features --lib a_refused_line_is_not
+    fails_with: "A REFUSAL ASKS AGAIN"
+
+  - id: kppl-sign-ins-erased
+    rule: ADR-048
+    file: crates/kernel/src/erase.rs
+    search: '    ("sign_ins", delete_by!("sign_ins", "actor_id")),'
+    replace: '    ("sign_ins", delete_by!("sign_ins", "id")),'
+    run: cargo test -p kernel --all-features --lib an_erase_leaves_no_word
+    fails_with: '"sign_ins:[a-z]+:gone'
+    needs: [db]
+
+  - id: kppl-sign-ins-beside
+    rule: S64
+    file: crates/server/src/sign_ins.rs
+    search: "        s.edge.sign_ins.forget(who);"
+    replace: "        let _ = who;"
+    run: cargo test -p server --all-features --test person_history a_line_that_cannot
+    fails_with: "NO LINE: 0 of 1"
+    needs: [db]
+
+  - id: kppl-sign-ins-purged
+    rule: S64
+    file: crates/server/src/worker.rs
+    search: "            sign_ins.push((t, self.kernel.purge_sign_ins(t).await));"
+    replace: "            sign_ins.push((t, Ok(0)));"
+    run: cargo test -p server --all-features --test platform a_worker_round_purges_the_sign_ins
+    fails_with: "SIGN-INS: THE WORKER'S ROUND PURGES"
+    needs: [db]

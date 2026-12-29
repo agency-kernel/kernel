@@ -8743,35 +8743,44 @@ fn readers_are_checked() {
 #[test]
 fn a_history_names_real_fields_and_a_list_of_roles() {
     const PERSON: &str = "packs/tutoring/blueprints/individual.yaml";
-    const HEAD: &str = "  roles_key: people.history_roles\n  fields: [site_id, ";
+    const HEAD: &str =
+        "  roles_key: people.history_roles\n  sign_ins: actor_id\n  fields: [site_id, ";
     for (to, needle) in [
         (
-            "  roles_key: people.history_roles\n  fields: [nickname, site_id, ",
+            "  roles_key: people.history_roles\n  sign_ins: actor_id\n  fields: [nickname, site_id, ",
             "unknown field nickname",
         ),
         (
-            "  roles_key: people.history_roles\n  fields: [site_id, site_id, ",
+            "  roles_key: people.history_roles\n  sign_ins: actor_id\n  fields: [site_id, site_id, ",
             "site_id twice",
         ),
         (
-            "  roles_key: people.history_roles\n  fields: [id, site_id, ",
+            "  roles_key: people.history_roles\n  sign_ins: actor_id\n  fields: [id, site_id, ",
             "id has no value to keep",
         ),
         (
-            "  roles_key: people.history_roles\n  fields: [training_certificate, site_id, ",
+            "  roles_key: people.history_roles\n  sign_ins: actor_id\n  fields: [training_certificate, site_id, ",
             "training_certificate has no value to keep",
         ),
         (
-            "  roles_key: people.history_roles\n  fields: [actor_id, site_id, ",
+            "  roles_key: people.history_roles\n  sign_ins: actor_id\n  fields: [actor_id, site_id, ",
             "actor_id is an id that names no table",
         ),
         (
-            "  roles_key: training.remind_days\n  fields: [site_id, ",
+            "  roles_key: training.remind_days\n  sign_ins: actor_id\n  fields: [site_id, ",
             "not a text_list key",
         ),
         (
-            "  roles_key: people.history_rolez\n  fields: [site_id, ",
+            "  roles_key: people.history_rolez\n  sign_ins: actor_id\n  fields: [site_id, ",
             "not a text_list key",
+        ),
+        (
+            "  roles_key: people.history_roles\n  sign_ins: last_name\n  fields: [site_id, ",
+            "sign_ins last_name: not an id",
+        ),
+        (
+            "  roles_key: people.history_roles\n  sign_ins: exit_reason_id\n  fields: [site_id, ",
+            "sign_ins exit_reason_id: not an id",
         ),
     ] {
         let e = tutoring_with(PERSON, HEAD, to)
