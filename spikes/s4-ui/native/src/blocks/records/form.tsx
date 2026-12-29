@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { createPreview, pickedName, fieldHelp, evalArgs, fieldOf, withDeviceZone, formValues, formFieldMeta, changedOwn, savedOver, tenantForm, formWrite, shutFields, savedAsIs, unanswered, writeFields, hiddenFields, sentFields, shortenHint, formKey, interpolate, refusalParams, visibleRefusals, writeBody, sentBody, drawnValues, shownFields, undrawn, type EntityMeta, type FieldState, type PreviewState, type RecordsApi, type WriteOutcome, createLocked, domId, repeatItem, savedText, type OnceWrite } from '@s4/runtime';
-import { useFormRules, useHoldPopups, type NodeProps, type RenderCtx } from '@s4/runtime/host';
+import { useFormRules, useHoldPopups, useToldValues, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { keptOptions, keptSave, sameAsKept, type KeptForm } from '@s4/runtime';
 import { Btn, Card, ErrorState, H, Txt, useMeta, useRecords, useT } from '../kit.tsx';
 import { useDrawerFoot } from '../../registry.tsx';
@@ -244,6 +244,8 @@ export function FormView({ node, ctx, meta, values, labels, outcome, rules = {},
   // A field whose `show_if` does not hold over the form's values is not drawn; a refusal at it shows above the form.
   const drawn = drawnValues(values, rules);
   const hidden = hiddenFields(p.layout, drawn);
+  // the other forms of its repeat leave out what this one would leave in its record
+  useToldValues(ctx, node.id, { layout: p.layout, mode: p.mode, meta, drawn, hidden, states: rules, stored });
   const text = (code: string, params: Record<string, string>) => interpolate(ctx.s(`reason.${code}`, meta?.messages?.[`reason.${code}`] ?? code), refusalParams(meta, p.command, params));
   const errors: Record<string, string> = {};
   const formErrors: string[] = [];
@@ -297,7 +299,7 @@ export function FormView({ node, ctx, meta, values, labels, outcome, rules = {},
                   {/* read-only by a form rule: nothing inside takes a touch, and a change is dropped */}
                   <View aria-disabled={rule?.read_only || locked || undefined} pointerEvents={rule?.read_only || locked ? 'none' : 'auto'} testID={rule?.read_only ? `ff-read-only-${n}` : undefined}>
                     {typeof f === 'object' && f.picker ? (
-                      <RefPicker m={m} f={f} id={id} ctx={ctx} value={drawn[n]} values={drawn} meta={meta} other={all.includes(otherOf(m) ?? '')} filling={!rule?.read_only && !otherAsked(meta, shown, drawn, labels, otherOf(m) ?? '') && (p.mode === 'create' || (sourceOf(m)?.depends.some((d) => d.on !== undefined && touched.has(d.on)) ?? false))} label={label} shown={pickedName(n, labels, values, m?.label_column, !!rule?.read_only, stored) || (otherOf(m) && values[otherOf(m)!] ? ctx.s('picker.other', 'Other') : undefined)} err={errors[n]} set={(v, l, filled, auto) => set(v, l ?? '', filled, auto)} />
+                      <RefPicker m={m} f={f} id={id} form={node.id} ctx={ctx} value={drawn[n]} values={drawn} meta={meta} other={all.includes(otherOf(m) ?? '')} filling={!rule?.read_only && !otherAsked(meta, shown, drawn, labels, otherOf(m) ?? '') && (p.mode === 'create' || (sourceOf(m)?.depends.some((d) => d.on !== undefined && touched.has(d.on)) ?? false))} label={label} shown={pickedName(n, labels, values, m?.label_column, !!rule?.read_only, stored) || (otherOf(m) && values[otherOf(m)!] ? ctx.s('picker.other', 'Other') : undefined)} err={errors[n]} set={(v, l, filled, auto) => set(v, l ?? '', filled, auto)} />
                     ) : sourceOf(m)?.connector ? (
                       <LookupInput m={m!} n={n} id={id} ctx={ctx} label={label} value={drawn[n]} err={errors[n]} set={(v, filled) => set(v, undefined, filled)} />
                     ) : (

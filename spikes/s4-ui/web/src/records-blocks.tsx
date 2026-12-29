@@ -7,8 +7,8 @@ import { actionOffered, tableFilterControl, activeFilters, breaksAnywhere, cardB
 import { cardColumns, tenantTable } from '@s4/runtime';
 import { captionText } from '@s4/runtime';
 import { NumberedPager } from './pager.tsx';
+import { bindingArgs, bindingQuery, drawerWording, toHash, useBinding, useFormRules, useHoldPopups, useTaken, useToldValues, useWordedMeta, withRoom, WordedBy, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { keptOptions, keptSave, sameAsKept, type KeptForm } from '@s4/runtime';
-import { bindingArgs, bindingQuery, drawerWording, toHash, useBinding, useFormRules, useHoldPopups, useWordedMeta, WordedBy, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, secondLine, tileAccent, tileTone } from './formats.tsx';
 import { addressKey, filterTargets, markTyped, plainNames, isZoneField, pageAtSize, pageSizes, withDeviceZone, decimalScale, decimalText, previousFilter, relabelMeta, rememberKey, shortenHint, toneCssVar, toneOf, trend } from '@s4/runtime';
 import { trendText } from './blocks/timeframe/logic.ts';
@@ -882,19 +882,21 @@ export const RecordsDetail = ({ node, ctx }: NodeProps) => {
  *  their link field (`actor_id`), never the directory's own id; a person without one is never offered.
  *  A field with a declared source (ADR 035) offers only what fits the form's `values`, and waits for its parents. */
 /** `every`: a bulk action's picked rows (G-PCW-57): it offers what fits each of them, and adds nothing to the list. */
-export function RefPicker({ m, f, value, values = {}, every, filling = false, other = false, meta, label, set, id, err, ctx }: { values?: Record<string, any>; every?: readonly Record<string, unknown>[]; filling?: boolean; other?: boolean; meta?: EntityMeta | null; m: FieldMeta | undefined; f: any; value: any; label?: string; set: (v: any, label?: string, filled?: Record<string, unknown>, auto?: boolean) => void; id: string; err?: string; ctx: RenderCtx }) {
+export function RefPicker({ m, f, value, values = {}, every, filling = false, other = false, meta, label, set, id, err, ctx, form }: { values?: Record<string, any>; every?: readonly Record<string, unknown>[]; filling?: boolean; other?: boolean; meta?: EntityMeta | null; m: FieldMeta | undefined; f: any; value: any; label?: string; set: (v: any, label?: string, filled?: Record<string, unknown>, auto?: boolean) => void; id: string; err?: string; ctx: RenderCtx; form?: string }) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const send: string | undefined = f.picker.send;
   const target = useMeta(ctx, send ? undefined : f.picker.query);
   const dq = useDebounced(q, 300);
-  const args = pickerArgs(sourceOf(m), values, target, dq, every);
+  // What the other rows of a repeat hold is not offered, nor chosen for the person when it is all that is left.
+  const taken = useTaken(ctx, form, f);
+  const args = withRoom(pickerArgs(sourceOf(m), values, target, dq, every), taken.length, ctx, f.picker.query, target?.paging);
   const read = useBinding({}, ctx, args ?? {}, open && args && !f.picker.multiple ? f.picker.query : undefined);
   // While a source's list loads, the rows held are the old parent's: none is offered.
-  const rows = sourceOf(m) && read.loading ? [] : read.res.rows;
+  const rows = (sourceOf(m) && read.loading ? [] : read.res.rows).filter((r: any) => !taken.includes(String(r.id)));
   const show = (r: any) => optionText(sourceOf(m), target, r, ctx.locale);
   const hint = pickerHint(m, meta, values, q, ctx, every);
-  useOnlyOption({ m, query: f.picker.query, target, values, ctx, filling: filling && !f.picker.multiple }, value, (r) => set(String(r.id), show(r), filledBy(sourceOf(m), target, r), true));
+  useOnlyOption({ m, query: f.picker.query, target, values, ctx, filling: filling && !f.picker.multiple && !f.picker.distinct_in_repeat }, value, (r) => set(String(r.id), show(r), filledBy(sourceOf(m), target, r), true));
   const added = useAdded({ m, query: f.picker.query, target, values, ctx, filling }, dq === q && !read.loading && !every ? f.picker.create : undefined, q, rows.map(show), (r, text) => (set(String(r.id), text, filledBy(sourceOf(m), target, r)), setOpen(false), setQ('')));
   const list = `${id}-options`;
   // Several references in one field (G79): a list of ids, chosen as chips.
@@ -1198,6 +1200,8 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
   const drawn = drawnValues(values, rules.states);
   // A field whose `show_if` does not hold over the form's values is not drawn, and a create does not send it.
   const hidden = hiddenFields(p.layout, drawn);
+  // the other forms of its repeat leave out what this one would leave in its record
+  useToldValues(ctx, node.id, { layout: p.layout, mode: p.mode, meta, drawn, hidden, states: rules.states, stored: src });
   /** What the form draws for the values typed: its rules' states and the values. */
   const drawnFor = (typed: Record<string, any>) => {
     const states = rules.of({ ...yesNo(typed), ...fixed });
@@ -1372,6 +1376,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
                         m={m}
                         f={f}
                         id={id}
+                        form={node.id}
                         ctx={ctx}
                         value={drawn[n]}
                         values={drawn}

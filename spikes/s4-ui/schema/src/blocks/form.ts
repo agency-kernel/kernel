@@ -28,8 +28,12 @@ export const FormField = z.union([
        *  display. Required for every `ref` field of a records form; checked against the blueprints. Essential: a
        *  field whose picker the principal may not search is not sent (never a ref field with no way to choose).
        *  A people picker (G16): on a uuid person field with no ref, `query` is a directory query and `send` the
-       *  person's link field the form sends (`actor_id`), which the query returns and never leaves empty. */
-      picker: essential(z.object({ query: QueryRef, placeholder: Label.optional(), send: z.string().regex(/^[a-z][a-z0-9_]*$/).optional(), multiple: z.boolean().optional(), create: PickerCreate.optional() }).strict().optional()),
+       *  person's link field the form sends (`actor_id`), which the query returns and never leaves empty.
+       *  `distinct_in_repeat` (one form per row of a repeat, e.g. a first and a second choice): leaves out what the
+       *  same field holds in the other rows, saved or typed. It only offers less: the pack's unique index refuses a
+       *  record chosen twice. One reference of a records list: not with `multiple` or `send`, nor with `create`,
+       *  which would offer a choice of another row as a new entry. */
+      picker: essential(z.object({ query: QueryRef, placeholder: Label.optional(), send: z.string().regex(/^[a-z][a-z0-9_]*$/).optional(), multiple: z.boolean().optional(), create: PickerCreate.optional(), distinct_in_repeat: z.literal(true).optional() }).strict().refine((x) => !(x.distinct_in_repeat && (x.multiple || x.send || x.create)), { message: 'distinct_in_repeat is for one reference of a records list, with nothing added to it' }).optional()),
       /** form@2 (G66): the field is required while another field of the form holds `equals` (a detail when the
        *  reason is "other"). A display hint only: the form marks it required, and the server refuses the write
        *  (an input's `required_when`), so the form is never the only check. `field` is laid out in the same form. */

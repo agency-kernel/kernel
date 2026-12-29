@@ -442,6 +442,14 @@ are until the page changes, whatever the list answers after a save; `max` counts
       layout: [{ fields: [level, notes] }]
 ```
 
+Ranked choices (a first, a second, a third of one list): `picker: { query: …, distinct_in_repeat: true }` on the
+reference field. Each row's picker leaves out what the same field holds in the other rows, saved or only typed, and
+never chooses the only option left by itself. It reads as many more entries as it leaves out, up to the server's
+largest page. It only offers less: two people may still choose at once, so the pack declares a unique index on the
+owner and the choice, and the server refuses the second. A field a rule hides gives its choice back, unless
+`when_hidden: keep`; one hidden by `show_if` keeps it in an edit, as the write does. Not with `multiple`, `send` or
+`create`, and refused outside a repeat.
+
 Field visibility, masking and read-only state come from the field-level policy in the API answer (ADR 004 + the
 "Field-level rules" row of the architecture page). The form only lays out the fields the server sent; a field the
 principal may not see is absent from both the schema and the data.
