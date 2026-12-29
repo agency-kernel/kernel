@@ -117,6 +117,12 @@ still passing, so the batch of two was tested again one branch at a time. In the
 12:12. Fourteen shards take 14 of the account's 20 runner slots while they run: the queue runs one merge run at a
 time (`merge-queue.yml`, `max-parallel: 1`) and the nightly's mutations take 4 at most, so 18 is the most both use.
 
+Why 20 minutes (28 Dec): with 14, merge run 52395801072 cut shard 12 at its 15-minute limit after 158 of its 182
+tests, none failed, and its batch of two was tested again one branch at a time; merge-run shards took 12 to 14
+minutes. Fourteen shards are the last step by count (with the nightly's 4 they take 18 of the 20 runner slots), so
+the limit of `test-shard` goes from 15 to 20 minutes until the slow tests are dealt out by measured time. The
+earlier rule "add shards, keep the limit" stops here; a shard past 17 minutes means that time-based split is due.
+
 A pull request's run is unchanged: `cargo test --workspace` with default features and no database.
 
 Measured in a local run (4 vCPUs, the size of a GitHub-hosted runner for a public repository, kernel c3e40ec, warm
