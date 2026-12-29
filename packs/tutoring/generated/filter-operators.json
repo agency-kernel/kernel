@@ -1450,6 +1450,14 @@
       "is_empty",
       "is_not_empty"
     ],
+    "area": [
+      "eq",
+      "in",
+      "not_in",
+      "starts_with",
+      "is_empty",
+      "is_not_empty"
+    ],
     "parent_id": [
       "eq",
       "in",

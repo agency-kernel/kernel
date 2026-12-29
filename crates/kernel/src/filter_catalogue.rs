@@ -864,10 +864,12 @@ mod tests {
         // Nor may the choices of two fields depend on it.
         let by_situation = "depends: [{ on: situation_id, match: situation_ids, or_empty: true, when_empty: any }], ";
         let free = (people, by_situation, "");
+        let first = "{ on: situation_id, match: situation_ids, or_empty: true, when_empty: any }, { on: establishment_department";
+        let by_area = (people, first, "{ on: establishment_department");
         let (c, m) = edited(&[
             unfiltered,
             (people, &rules, ""),
-            free,
+            by_area,
             free,
             (
                 people,

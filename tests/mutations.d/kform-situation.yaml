@@ -129,8 +129,8 @@ mutations:
   - id: kform-situation-choices-establishment
     rule: ADR-035-3
     file: packs/tutoring/blueprints/individual.yaml
-    search: "ref_where: { kind: establishment }, source: { live: [active], depends: [{ on: situation_id, match: situation_ids, or_empty: true, when_empty: any }]"
-    replace: "ref_where: { kind: establishment }, source: { live: [active]"
+    search: "{ on: situation_id, match: situation_ids, or_empty: true, when_empty: any }, { on: establishment_department"
+    replace: "{ on: establishment_department"
     run: cargo test -p server --all-features --test situation_rules a_level_and
     fails_with: "CHOICE establishment_id: accepted"
     needs: [db]

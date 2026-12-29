@@ -1627,6 +1627,7 @@ CREATE TABLE IF NOT EXISTS ref_items (
   labels jsonb,
   description text,
   cycle text,
+  area text,
   parent_id uuid,
   link_id uuid,
   min_age int8 CHECK (min_age BETWEEN 0 AND 120),

@@ -2176,6 +2176,12 @@ async fn schools_are_picked_by_name_department_and_stage() {
             "A PROFILE HIDDEN FROM THE READER",
         ),
         (
+            "parent",
+            "f.site_prospection=partner",
+            vec![],
+            "A PROFILE HIDDEN FROM THE READER",
+        ),
+        (
             "coord",
             "f.site_department=75",
             vec![&north],
