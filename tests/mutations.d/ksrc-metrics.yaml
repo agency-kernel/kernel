@@ -398,3 +398,19 @@ mutations:
     replace: "people.is_none_or(|_| true)"
     run: cargo test -p kernel --all-features --lib a_figure_is_read_where
     fails_with: "PEOPLE NEVER READ"
+  - id: average-of-how-many
+    rule: C99
+    file: crates/kernel/src/metrics.rs
+    search: 'Average => format!("round(avg({x})::numeric, {p})::text, NULL::int8, count({x})"),'
+    replace: 'Average => format!("round(avg({x})::numeric, {p})::text, NULL::int8, count(*)"),'
+    run: cargo test -p server --all-features --test sites prospection_goes_by_the_agencys_steps
+    fails_with: "OF HOW MANY SITES"
+    needs: [db]
+  - id: median-of-how-many
+    rule: C99
+    file: crates/kernel/src/metrics.rs
+    search: 'WITHIN GROUP (ORDER BY ({x})::float8))::numeric, {p})::text, NULL::int8, count({x})'
+    replace: 'WITHIN GROUP (ORDER BY ({x})::float8))::numeric, {p})::text, NULL::int8, count(*)'
+    run: cargo test -p server --all-features --test metrics a_measure_reads_a_field_through
+    fails_with: "OF HOW MANY .middle"
+    needs: [db]

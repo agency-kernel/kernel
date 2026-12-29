@@ -60,7 +60,7 @@ enum Step {
 
 /// One figure. `value` is an integer for a count or a sum of whole numbers, else an exact decimal; null when there is
 /// nothing to average or to divide by. A share keeps both its counts, a ratio both its sums (none past an integer's
-/// reach: its value stays exact).
+/// reach: its value stays exact); an average or a median says in `whole` how many records it is taken over.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Figure {
     pub value: Value,
@@ -169,7 +169,7 @@ impl Measure {
                 Average | Median | Share | Ratio => Value::Null,
             },
             part: share,
-            whole: share,
+            whole: share.or(matches!(self.kind, Average | Median).then_some(0)),
         }
     }
 
@@ -221,9 +221,9 @@ impl Measure {
                 format!("coalesce(sum({x}), 0)::text, {NO_SHARE}")
             }
             Sum => format!("round(coalesce(sum({x}), 0)::numeric, {p})::text, {NO_SHARE}"),
-            Average => format!("round(avg({x})::numeric, {p})::text, {NO_SHARE}"),
+            Average => format!("round(avg({x})::numeric, {p})::text, NULL::int8, count({x})"),
             Median => format!(
-                "round((percentile_cont(0.5) WITHIN GROUP (ORDER BY ({x})::float8))::numeric, {p})::text, {NO_SHARE}"
+                "round((percentile_cont(0.5) WITHIN GROUP (ORDER BY ({x})::float8))::numeric, {p})::text, NULL::int8, count({x})"
             ),
             Share => {
                 let of = part

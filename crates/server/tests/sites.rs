@@ -1963,6 +1963,23 @@ async fn prospection_goes_by_the_agencys_steps() {
         (&J::Null, &J::Null),
         "WON AT ONCE: {j}"
     );
+    // The figure averages the days of the sites that have some, and says how many they are (k-metrics-domain).
+    let path = "/v1/metrics/site_profile/days_to_open";
+    let (st, j) = w.call("GET", path, "manager", None).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let days = j["value"].as_str().and_then(|v| v.parse::<f64>().ok());
+    assert_eq!(days, Some(1500.0), "THE AVERAGE DELAY: {j}");
+    assert_eq!(j["whole"], json!(1), "OF HOW MANY SITES: {j}");
+    // A route value not set yet reads nothing.
+    let (st, j) = w
+        .call("GET", &format!("{path}?f.org_unit_id="), "manager", None)
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        (&j["value"], &j["whole"]),
+        (&J::Null, &json!(0)),
+        "OF NO SITE: {j}"
+    );
     // The agency's own steps: a partner may be lost, and back again without a new date.
     let moves = json!([
         "partner:declined",
