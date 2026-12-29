@@ -242,6 +242,9 @@ for its rules too, except where one of these says otherwise. "Pack rule" below i
       agency `visible`.
     - `keep` under an agency rule refuses only a value the caller sent. What a command sets, a copy or an automation
       writes is stored: an agency hides a question, it does not stop the pack's own commands.
+    - The questions of an agency are a person's. A write by an automation, a timer or a webhook, and what a cascade
+      writes on its way, go by the pack's rules alone, on fields and on a command's inputs: nothing of the agency's
+      refuses, asks or clears there. What such a write leaves under a hidden question stays until a person's own write.
     - It is one for every role: where the pack hides the field for some roles only, its word holds for the others.
     - An input has nothing stored: its default is `clear`, `keep` is refused, and a rule by role may clear it, as in
       the pack's rules.
@@ -263,7 +266,12 @@ for its rules too, except where one of these says otherwise. "Pack rule" below i
     nothing, refuses nothing, clears nothing, and its field does not count as touched (decision 8). A self edit thus never
     clears a field outside it, which decision 10 refuses of a pack rule at load. So no pack command
     starts to answer `field.hidden`, and nobody learns of an agency's field from a refusal (ADR 038 decisions 4 to 6). A
-    field that an update lists and a create does not is thus asked at the first update that touches the rule.
+    field that an update lists and a create does not is thus asked at the first update that touches the rule. A refused
+    create is judged again on the row it made, by what its writer reads there; what the pack alone refuses stands.
+
+    A guardian's edit of their child (`guardian_update`) is bound like the person's own. They read most of that record as
+    null (ADR 004, a summary), so a rule whose condition reads one of those fields, or a related record, does nothing
+    for them: a refusal would tell what it holds. On a child they add, what they gave themself does count.
 18. **A section, a tab, a screen.**
     - One that lays out questions of a form: the console writes a rule on those fields, with `place`. The server
       enforces it like any other, and the section goes when its last field does (decision 13). At publish, a field
@@ -318,7 +326,8 @@ for its rules too, except where one of these says otherwise. "Pack rule" below i
 
     **One rule set per write.** A write reads the set once, in its transaction, and uses it for the masks, the inputs,
     the form rules and the record rules: a publish in between never mixes two sets. A form opened before a publish
-    gets the ordinary form refusal.
+    gets the ordinary form refusal. Several writes of one unit of work go by the set, and by the agency's fields, as the
+    first of them read them: one that archives a field frees the writes of the next.
 21. **For the console: one check to call.** `POST /v1/settings/form-rules/check` takes a set of rules, or none for the
     draft, and optionally an entity, a role and sample answers. It answers the refusals and warnings above, each
     condition both as a tree (`{ any: [...] }`, `{ all: [...] }`, `{ not: ... }`, `{ read, op, value }`) and as its CEL

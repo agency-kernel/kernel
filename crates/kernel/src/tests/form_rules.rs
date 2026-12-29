@@ -8,11 +8,11 @@ use super::commands::{OCC, World, inputs, world};
 use super::fixtures::*;
 use crate::{Kernel, PrincipalInfo};
 
-const PERSON: &str = "packs/tutoring/blueprints/individual.yaml";
+pub(super) const PERSON: &str = "packs/tutoring/blueprints/individual.yaml";
 const CONFIG: &str = "packs/tutoring/config.yaml";
-const T: &str = "individuals";
+pub(super) const T: &str = "individuals";
 
-const RULES: &str = "form_rules:
+pub(super) const RULES: &str = "form_rules:
   - { id: support, fields: [support_kind], visible: \"record.kind == 'learner'\" }
   - { id: target, fields: [hours_target], visible: \"record.support_kind == 'individual'\" }
   - { id: place_kept, fields: [department], visible: \"record.kind != 'staff'\", when_hidden: keep, read_only: \"record.status == 'suspended'\" }
@@ -26,7 +26,7 @@ relations:
 
 /// The pack with `edits`, for an agency whose coordinators and tutors create people (`create.by_role`): the
 /// writers of these tests, inside what the policies give them.
-fn pack_with(edits: &[(&str, &str, &str)]) -> &'static manifest::Manifest {
+pub(super) fn pack_with(edits: &[(&str, &str, &str)]) -> &'static manifest::Manifest {
     const LISTED: [(&str, &str, &str); 4] = [
         (
             CONFIG,
@@ -52,10 +52,10 @@ fn pack_with(edits: &[(&str, &str, &str)]) -> &'static manifest::Manifest {
     super::commands::pack_with(&[&LISTED, edits].concat())
 }
 
-fn text(s: &str) -> Value {
+pub(super) fn text(s: &str) -> Value {
     Value::Text(s.into())
 }
-fn rec(p: &[(&str, Value)]) -> Record {
+pub(super) fn rec(p: &[(&str, Value)]) -> Record {
     p.iter().map(|(k, v)| (k.to_string(), v.clone())).collect()
 }
 fn day(s: &str) -> Value {
@@ -63,7 +63,7 @@ fn day(s: &str) -> Value {
 }
 
 /// `(status, "code field, ...")` of a refusal; `(0, "")` for a write that passes.
-fn answer(r: &Result<Record, PortError>) -> (u16, String) {
+pub(super) fn answer(r: &Result<Record, PortError>) -> (u16, String) {
     let list = |r: &Reason| {
         r.clone()
             .each()
@@ -106,14 +106,14 @@ fn the_shared_cases_hold_on_the_server() {
     assert!(wrong.is_empty(), "FORM CASES: {wrong:?}");
 }
 
-struct People {
-    w: World,
-    k: Kernel,
-    manager: RequestCtx,
+pub(super) struct People {
+    pub(super) w: World,
+    pub(super) k: Kernel,
+    pub(super) manager: RequestCtx,
 }
 
 impl People {
-    async fn new() -> Option<People> {
+    pub(super) async fn new() -> Option<People> {
         let w = world().await?;
         let m = Uuid::new_v4();
         let net = vec![w.t.org.net];
@@ -129,7 +129,7 @@ impl People {
             w,
         })
     }
-    fn person(&self, more: &[(&str, Value)]) -> Record {
+    pub(super) fn person(&self, more: &[(&str, Value)]) -> Record {
         let mut r = rec(&[
             ("site_id", Value::Uuid(self.w.t.org.sites[0][0])),
             ("first_name", text("Ada")),
@@ -140,16 +140,16 @@ impl People {
         r.extend(rec(more));
         r
     }
-    async fn create(&self, more: &[(&str, Value)]) -> Result<Record, PortError> {
+    pub(super) async fn create(&self, more: &[(&str, Value)]) -> Result<Record, PortError> {
         self.k.create(&self.manager, T, self.person(more)).await
     }
-    async fn made(&self, more: &[(&str, Value)]) -> RecordId {
+    pub(super) async fn made(&self, more: &[(&str, Value)]) -> RecordId {
         match &self.create(more).await.expect("created")["id"] {
             Value::Uuid(id) => RecordId(*id),
             v => panic!("id {v:?}"),
         }
     }
-    async fn update_as(
+    pub(super) async fn update_as(
         &self,
         c: &RequestCtx,
         id: RecordId,
@@ -158,10 +158,14 @@ impl People {
         let v = version_of(&self.w.admin, T, id.0).await;
         self.k.update(c, T, id, at_version(rec(set), v)).await
     }
-    async fn update(&self, id: RecordId, set: &[(&str, Value)]) -> Result<Record, PortError> {
+    pub(super) async fn update(
+        &self,
+        id: RecordId,
+        set: &[(&str, Value)],
+    ) -> Result<Record, PortError> {
         self.update_as(&self.w.coord, id, set).await
     }
-    async fn stored(&self, id: RecordId, col: &str) -> Option<String> {
+    pub(super) async fn stored(&self, id: RecordId, col: &str) -> Option<String> {
         self.w
             .admin
             .query_one(
@@ -172,7 +176,7 @@ impl People {
             .unwrap()
             .get(0)
     }
-    async fn put(&self, id: RecordId, set: &str) {
+    pub(super) async fn put(&self, id: RecordId, set: &str) {
         self.w
             .admin
             .execute(

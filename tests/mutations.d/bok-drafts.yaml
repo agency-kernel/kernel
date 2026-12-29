@@ -16,8 +16,8 @@ mutations:
   - id: bok-drafts-save-stale
     rule: GT13
     file: crates/kernel/src/config_versions/mod.rs
-    search: "                self.change_refusals(&draft.changes)?;\n                self.lock_version(s, ctx, draft.base_version).await?;"
-    replace: "                self.change_refusals(&draft.changes)?;\n                self.settings_version(&s.tx, ctx.tenant, true).await?;"
+    search: "                self.change_refusals(s, ctx, &draft.changes).await?;\n                self.lock_version(s, ctx, draft.base_version).await?;"
+    replace: "                self.change_refusals(s, ctx, &draft.changes).await?;\n                self.settings_version(&s.tx, ctx.tenant, true).await?;"
     run: cargo test -p server --all-features --test settings_drafts a_stale_draft_is_refused_at_save_and_at_publish
     fails_with: "STALE DRAFT SAVED"
     needs: [db]
@@ -57,7 +57,7 @@ mutations:
   - id: bok-drafts-publish-recheck
     rule: C47
     file: crates/kernel/src/config_versions/mod.rs
-    search: "                // Checked again: bounds and ceilings are today's, not the save's.\n                self.change_refusals(&draft.changes)?;"
+    search: "                // Checked again: bounds and ceilings are today's, not the save's.\n                self.change_refusals(s, ctx, &draft.changes).await?;"
     replace: "                // Checked again: bounds and ceilings are today's, not the save's."
     run: cargo test -p server --all-features --test settings_drafts publish_and_restore_check_todays_ceiling
     fails_with: "DRAFT PUBLISHED ABOVE TODAY'S CEILING"
@@ -67,7 +67,7 @@ mutations:
   - id: bok-drafts-restore-recheck
     rule: C47
     file: crates/kernel/src/config_versions/mod.rs
-    search: "                self.change_refusals(&changes)?;"
+    search: "                self.change_refusals(s, ctx, &changes).await?;"
     replace: "                let _ = &changes;"
     run: cargo test -p server --all-features --test settings_drafts publish_and_restore_check_todays_ceiling
     fails_with: "VERSION RESTORED ABOVE TODAY'S CEILING"

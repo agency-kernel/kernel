@@ -1,0 +1,202 @@
+# Mutation checks of an agency's form rules on the fields it added itself (lane K-FORM, ADR 033, ADR 038; format and
+# rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # A condition compares the code of a choice, never its id.
+  - id: kform-agency-own-code
+    rule: ADR-033-17
+    file: crates/kernel/src/agency_fields.rs
+    search: "(\"choice\", x) => Value::Text(code(x)),"
+    replace: "(\"choice\", _) => Value::Text(String::new()),"
+    run: cargo test -p kernel --lib tests::agency_fields::an_agencys_own_field_follows_its_rules
+    fails_with: "OWN CODE"
+    needs: [db]
+  # What a question that goes clears is gone from the record.
+  - id: kform-agency-own-clear
+    rule: ADR-033-16
+    file: crates/kernel/src/agency_fields.rs
+    search: "if cleared.is_empty() {"
+    replace: "if cleared.len() < 99 {"
+    run: cargo test -p kernel --lib tests::agency_fields::an_agencys_own_field_follows_its_rules
+    fails_with: "OWN NOT CLEARED"
+    needs: [db]
+  # A rule reads what the record holds, not only what is sent.
+  - id: kform-agency-own-stored
+    rule: ADR-033-17
+    file: crates/kernel/src/agency_fields.rs
+    search: "before = own.row(defs, &stored.1);"
+    replace: "before = own.row(defs, &Map::new());"
+    run: cargo test -p kernel --lib tests::agency_fields::an_agencys_own_field_follows_its_rules
+    fails_with: "OWN CODE|OWN KEPT"
+    needs: [db]
+  # The trail says that a rule cleared a value.
+  - id: kform-agency-own-told
+    rule: ADR-038-5
+    file: crates/kernel/src/agency_fields.rs
+    search: "x.clear(f, filled(&before, f));"
+    replace: "x.clear(f, false);"
+    run: cargo test -p kernel --lib tests::agency_fields::an_agencys_own_field_follows_its_rules
+    fails_with: "OWN CLEARED UNTOLD"
+    needs: [db]
+  # What its definition requires is not asked of someone it is hidden from.
+  - id: kform-agency-own-hidden-asked
+    rule: ADR-033-15
+    file: crates/kernel/src/agency_fields.rs
+    search: "x.hidden = codes(&ruled.hidden).into_iter().collect();"
+    replace: "x.hidden = BTreeSet::new();"
+    run: cargo test -p kernel --lib tests::agency_fields::a_required_field_of_the_agency_is_not_asked_while_hidden
+    fails_with: "OWN HIDDEN IS ASKED"
+    needs: [db]
+  # A value sent under a hidden question is not written at a create.
+  - id: kform-agency-own-create-clear
+    rule: ADR-033-16
+    file: crates/kernel/src/agency_fields.rs
+    search: "codes(&cleared).into_iter()"
+    replace: "codes(&cleared[..0]).into_iter()"
+    run: cargo test -p kernel --lib tests::agency_fields::a_required_field_of_the_agency_is_not_asked_while_hidden
+    fails_with: "OWN CREATE KEEPS"
+    needs: [db]
+  # A lock waits for the value of a field its definition asks for.
+  - id: kform-agency-own-lock
+    rule: ADR-033-15
+    file: crates/kernel/src/agency_rules.rs
+    search: "own.asked(t.name)"
+    replace: "BTreeSet::new()"
+    run: cargo test -p kernel --lib tests::agency_fields::a_required_field_of_the_agency_is_not_asked_while_hidden
+    fails_with: "OWN ASKED AND LOCKED"
+    needs: [db]
+  # Who does not read the field is not bound by its rule, nor told of it.
+  - id: kform-agency-own-reader
+    rule: ADR-033-17
+    file: crates/kernel/src/agency_rules.rs
+    search: "fields.retain(|f| !is_own(f) || read.contains(*f));"
+    replace: "fields.retain(|f| !is_own(f) || !read.contains(\"?\"));"
+    run: cargo test -p kernel --lib tests::agency_fields::an_agencys_own_field_binds_who_reads_it
+    fails_with: "OWN (CREATE|CHANGE) TOLD"
+    needs: [db]
+  # A form tells of the field to who may read it alone.
+  - id: kform-agency-own-form
+    rule: ADR-038-4
+    file: crates/kernel/src/form_rules.rs
+    search: "fields.retain(|f, _| !is_own(f) || read.contains(f));"
+    replace: "fields.retain(|f, _| !is_own(f) || !read.contains(\"?\"));"
+    run: cargo test -p kernel --lib tests::agency_fields::an_agencys_own_field_binds_who_reads_it
+    fails_with: "OWN FORM TOLD"
+    needs: [db]
+  # A self edit sends no such field, so it is asked for none.
+  - id: kform-agency-own-self-edit
+    rule: ADR-033-17
+    file: crates/kernel/src/agency_rules.rs
+    search: "Sends::Update(_) if is_own(f) => own.is_none(),"
+    replace: "Sends::Update(_) if is_own(f) => true,"
+    run: cargo test -p kernel --lib tests::agency_fields::an_agencys_own_field_is_not_asked_of_a_self_edit
+    fails_with: "OWN ASKED OF A SELF EDIT"
+    needs: [db]
+  # The rules are joined again once a definition or an option changes.
+  - id: kform-agency-own-stale
+    rule: ADR-033-20
+    file: crates/kernel/src/agency_rules.rs
+    search: "*of == set && rules.own == own;"
+    replace: "*of == set;"
+    run: cargo test -p kernel --lib tests::agency_fields::a_rule_lives_as_long_as_the_field_it_names
+    fails_with: "OWN STALE JOIN"
+    needs: [db]
+  # The settings page knows the fields the agency has.
+  - id: kform-agency-own-document
+    rule: ADR-033-19
+    file: crates/kernel/src/settings.rs
+    search: "let own = self.own_fields_of(s, ctx, &change.values).await?;"
+    replace: "let own = OwnFields::default();"
+    run: cargo test -p kernel --lib tests::agency_fields::a_rule_lives_as_long_as_the_field_it_names
+    fails_with: "OWN DOCUMENT SAVE"
+    needs: [db]
+  # A stored value past bounds set since is still read as what it is.
+  - id: kform-agency-own-past-bounds
+    rule: ADR-038-1
+    file: crates/kernel/src/agency_fields.rs
+    search: "let j = d.checked(j).unwrap_or_else(|_| j.clone());"
+    replace: "let Ok(j) = d.checked(j) else { return Value::Json(j.clone()); };"
+    run: cargo test -p kernel --lib tests::agency_fields::a_stored_value_past_its_bounds_is_still_a_number
+    fails_with: "OWN STORED PAST ITS BOUNDS"
+    needs: [db]
+  # A required field that is hidden may be sent empty.
+  - id: kform-agency-own-hidden-empty
+    rule: ADR-038-6
+    file: crates/kernel/src/agency_fields.rs
+    search: "x.emptied.retain(|f| !ruled.hidden.contains(f));"
+    replace: "let _ = &x.emptied;"
+    run: cargo test -p kernel --lib tests::agency_fields::a_required_field_of_the_agency_is_not_asked_while_hidden
+    fails_with: "OWN HIDDEN EMPTY IS REFUSED"
+    needs: [db]
+  # A required field that is shown may not.
+  - id: kform-agency-own-shown-empty
+    rule: ADR-038-6
+    file: crates/kernel/src/records.rs
+    search: "invalid_all(beside.as_ref().map_or(vec![], Checked::unanswered))?;"
+    replace: "let _ = beside.as_ref().map_or(vec![], Checked::unanswered);"
+    run: cargo test -p kernel --lib tests::agency_fields::a_required_field_of_the_agency_is_not_asked_while_hidden
+    fails_with: "OWN SHOWN EMPTY PASSES"
+    needs: [db]
+  # A draft, a publish and a restore know the fields the agency has.
+  - id: kform-agency-own-draft
+    rule: ADR-033-19
+    file: crates/kernel/src/config_versions/mod.rs
+    search: "let own = self.own_fields_of(s, ctx, changes).await?;"
+    replace: "let own = crate::agency_fields::OwnFields::default();"
+    run: cargo test -p kernel --lib tests::agency_fields::a_rule_lives_as_long_as_the_field_it_names
+    fails_with: "OWN DRAFT SAVE"
+    needs: [db]
+  # A rule reads what the record holds on a command too.
+  - id: kform-agency-own-command
+    rule: ADR-033-17
+    file: crates/kernel/src/lifecycle.rs
+    search: "self.rule_write(s, ctx, (t, &rules), Some(&cur), &caller, &mut fields, own)\n            .await?\n"
+    replace: "{ let _ = own; self.fill_and_rule(s, ctx, (t, &rules), Some(&cur), &caller, &mut fields).await?.refused }\n"
+    run: cargo test -p kernel --lib tests::agency_fields::a_command_reads_an_agencys_own_field
+    fails_with: "OWN COMMAND 2"
+    needs: [db]
+  # A condition on a field that some readers of the ruled one do not read is saved.
+  - id: kform-agency-own-readers
+    rule: ADR-033-17
+    file: crates/kernel/src/agency_fields.rs
+    search: "read_by: d.read_by.iter().cloned().collect(),"
+    replace: "read_by: Default::default(),"
+    run: cargo test -p kernel --lib tests::agency_fields::the_check_knows_the_agencys_own_fields
+    fails_with: "OWN READERS UNKNOWN: saved"
+    needs: [db]
+  # The options of one list only are known.
+  - id: kform-agency-own-lists
+    rule: ADR-033-17
+    file: crates/kernel/src/agency_fields.rs
+    search: "let lists: Vec<Uuid> = lists.into_iter().collect();"
+    replace: "let lists: Vec<Uuid> = lists.into_iter().take(1).collect();"
+    run: cargo test -p kernel --lib tests::agency_fields::the_check_knows_the_agencys_own_fields
+    fails_with: "OWN LISTS"
+    needs: [db]
+  # A field the write leaves out is judged as if it sent it empty.
+  - id: kform-agency-own-not-sent
+    rule: ADR-033-16
+    file: crates/kernel/src/agency_fields.rs
+    search: "sent.retain(|f, _| x.as_ref().is_some_and(|x| x.sent.contains(f)));"
+    replace: "let _ = x.as_ref().map(|x| &x.sent);"
+    run: cargo test -p kernel --lib tests::agency_fields::an_agencys_own_field_not_sent_is_left_alone
+    fails_with: "OWN NOT SENT IS JUDGED"
+    needs: [db]
+  # A create stores an answer under a hidden question.
+  - id: kform-agency-own-create-hidden
+    rule: ADR-033-16
+    file: crates/kernel/src/agency_fields.rs
+    search: "given.extend(theirs.map(|(f, v)| (f.clone(), v.clone())));"
+    replace: "drop(theirs);"
+    run: cargo test -p kernel --lib tests::agency_fields::an_agencys_own_field_hidden_and_kept_is_refused_at_a_create
+    fails_with: "OWN CREATE HIDDEN"
+    needs: [db]
+  # The trail says that a value was set which was never written.
+  - id: kform-agency-own-trail
+    rule: ADR-038-5
+    file: crates/kernel/src/tenant_fields.rs
+    search: "        self.told.remove(field);\n"
+    replace: "        let _ = &self.told;\n"
+    run: cargo test -p kernel --lib tests::agency_fields::an_agencys_own_field_follows_its_rules
+    fails_with: "OWN TRAIL OF NOTHING"
+    needs: [db]

@@ -2098,6 +2098,25 @@ pub(crate) fn select_tenant_values(
     Ok(b.finish(format!("SELECT {cols} FROM {} {w}", t.name)))
 }
 
+/// Every row of `t` whose `column` is one of `ids`.
+pub(crate) fn select_where_in(
+    t: &Table,
+    tenant: TenantId,
+    column: &str,
+    ids: &[Uuid],
+) -> Result<Built, KernelError> {
+    let mut b = Binder::new(tenant);
+    let one = b.bind(Param::UuidArray(ids.to_vec()));
+    let w = where_clause(
+        t,
+        &mut b,
+        vec![format!("{column} = ANY({one})")],
+        &Residual::Always,
+    )?;
+    let cols = projection(t, &[], &mut b)?;
+    Ok(b.finish(format!("SELECT {cols} FROM {} {w}", t.name)))
+}
+
 /// The value a row of `outer` has in a field its tenant added, typed `ty` (a stored value has its definition's type,
 /// which never changes); null without one.
 pub(crate) fn tenant_value_expr(

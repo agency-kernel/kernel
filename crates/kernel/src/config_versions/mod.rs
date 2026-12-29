@@ -157,15 +157,21 @@ impl Kernel {
     }
 
     /// Every refusal of a set of changes, at once (the settings document's checks).
-    fn change_refusals(&self, changes: &BTreeMap<String, Option<J>>) -> Result<(), KernelError> {
+    async fn change_refusals(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        changes: &BTreeMap<String, Option<J>>,
+    ) -> Result<(), KernelError> {
         let mut refusals = vec![];
+        let own = self.own_fields_of(s, ctx, changes).await?;
         // Groups and their values: `group_refusals`, which reads what is stored.
         for (k, v) in changes
             .iter()
             .filter(|(k, _)| matches!(entry(k), Entry::Key(_)))
         {
             match v {
-                Some(v) => refusals.extend(self.tenant_value_refusal(k, v)?),
+                Some(v) => refusals.extend(self.tenant_value_refusal_with(k, v, &own)?),
                 None => {
                     let tenant_key = self
                         .decl(k)
@@ -376,7 +382,7 @@ impl Kernel {
                         "record.nothing_to_change",
                     )));
                 }
-                self.change_refusals(&draft.changes)?;
+                self.change_refusals(s, ctx, &draft.changes).await?;
                 self.lock_version(s, ctx, draft.base_version).await?;
                 self.member_check(&s.tx, ctx.tenant, &draft.changes).await?;
                 self.group_refusals(&s.tx, ctx.tenant, &draft.changes)
@@ -441,7 +447,7 @@ impl Kernel {
                     .ok_or_else(|| KernelError::Refused(refused("config.no_draft")))?;
                 self.lock_version(s, ctx, draft.base_version).await?;
                 // Checked again: bounds and ceilings are today's, not the save's.
-                self.change_refusals(&draft.changes)?;
+                self.change_refusals(s, ctx, &draft.changes).await?;
                 // And the groups: the tree and the limits are today's too.
                 self.group_refusals(&s.tx, ctx.tenant, &draft.changes)
                     .await?;
@@ -584,7 +590,7 @@ impl Kernel {
                     changes.insert(k.clone(), None);
                 }
                 // Today's bounds and ceilings: an old value above a since-lowered ceiling is refused.
-                self.change_refusals(&changes)?;
+                self.change_refusals(s, ctx, &changes).await?;
                 // An old version's groups against today's tree, vocabulary and limits.
                 self.group_refusals(&s.tx, ctx.tenant, &changes).await?;
                 // A restore is a tenant write too: its default must be one of its list (rev8 #291).

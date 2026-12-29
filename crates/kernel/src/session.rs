@@ -73,6 +73,8 @@ pub(crate) struct Session {
     /// A look at what another member sees (kernel `assisted`): the tables it shows. Every other table and every action but
     /// reading is `Never`.
     pub(crate) look: Option<std::collections::BTreeSet<String>>,
+    /// The agency's form rules, read once: one write never mixes two sets (ADR 033 decision 20).
+    pub(crate) agency_rules: tokio::sync::OnceCell<crate::agency_rules::Rules>,
 }
 
 impl Session {
@@ -167,6 +169,7 @@ impl Kernel {
                 handed: Default::default(),
                 support: false,
                 look: None,
+                agency_rules: Default::default(),
             }),
             Err(e) => {
                 let _ = tx.rollback().await;

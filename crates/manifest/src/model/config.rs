@@ -48,6 +48,8 @@ pub enum KeyType {
     /// An agency's own logos and tab icon, by the digest of an uploaded picture (`crate::theme::Pictures`). That each
     /// was uploaded is checked when the value is set (`kernel::brand`).
     Pictures,
+    /// The form rules an agency writes (ADR 033 decision 14): read and checked whole by `form_rules_agency`.
+    FormRuleSet,
 }
 
 impl KeyType {
@@ -72,6 +74,7 @@ impl KeyType {
             KeyType::MessageSet => "message_set",
             KeyType::Palette => "palette",
             KeyType::Pictures => "pictures",
+            KeyType::FormRuleSet => "form_rule_set",
         }
     }
 }
@@ -341,6 +344,8 @@ impl KeyDecl {
                         .max
                         .is_some_and(|m| i64::try_from(a.len()).is_ok_and(|n| n <= m))
             }),
+            // Its refusals name the rule and the field: the kernel's own check of the value gives them.
+            KeyType::FormRuleSet => v.is_array(),
             KeyType::ModuleSet | KeyType::FlowSet => v.as_array().is_some_and(|a| {
                 a.iter().all(|x| x.is_string())
                     && a.iter()

@@ -1,9 +1,11 @@
 //! What a choice writes beside its id (ADR 035, decision 5): copies of the chosen record, taken once, when it is
 //! chosen. A later change of that record leaves them alone.
 use kernel_api::{Reason, Record, RequestCtx, Value};
+use manifest::form_rules::FormRules;
 use manifest::{Blueprint, DISPLAY, FillDecl, SourceDecl};
 
 use crate::catalog::Table;
+use crate::form_rules::Ruled;
 use crate::records::invalid_all;
 use crate::refs::label_of;
 use crate::{Kernel, KernelError, Session, db, query};
@@ -66,11 +68,11 @@ impl Kernel {
         &self,
         s: &Session,
         ctx: &RequestCtx,
-        t: &Table,
+        (t, rules): (&Table, &FormRules),
         before: Option<&Record>,
         given: &Record,
         fields: &mut Record,
-    ) -> Result<Option<KernelError>, KernelError> {
+    ) -> Result<Ruled, KernelError> {
         loop {
             let mut w = fields.clone();
             let filled = self.fill(s, ctx, t, before, &w).await?;
@@ -79,7 +81,9 @@ impl Kernel {
             let taken = self.follow(s, ctx, t, before, given, &w).await?;
             w.extend(taken.fields);
             let asked = w.clone();
-            let form = self.form_rules(s, ctx, t, before, given, &mut w).await?;
+            let mut form = self
+                .form_rules(s, ctx, (t, rules), before, given, &mut w)
+                .await?;
             // A rule that empties what decides who follows: the copies are taken again without it.
             let mut undone = crate::follows::decided_by(t);
             undone.retain(|f| w.get(f) != asked.get(f));
@@ -99,7 +103,8 @@ impl Kernel {
             if hidden.is_empty() {
                 invalid_all(bad)?;
                 *fields = w;
-                return Ok(also_refused(form, taken.refused));
+                form.refused = also_refused(form.refused, taken.refused);
+                return Ok(form);
             }
             fields.extend(hidden.iter().map(|f| (f.to_string(), Value::Null)));
         }

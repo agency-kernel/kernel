@@ -1,7 +1,7 @@
 //! Form rules on a command's inputs (ADR 033 decisions 1, 5 and 10): when an input is asked and when it must be given,
 //! declared under the command (`commands.<c>.form_rules`) with the same rules as a field. An input is a question of
 //! one moment: nothing is stored under it, so a hidden one is dropped or refused, never kept, and it has no read-only.
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use cel_parser::ast::{Expr, IdedExpr};
 use kernel_api::ConfigKey;
@@ -9,18 +9,20 @@ use kernel_api::ConfigKey;
 use crate::cel;
 use crate::form_rules::{
     FieldForm, FormRule, PROPERTIES, WhenHidden, check_expr, covered, env, hidden_policy, internal,
-    literals, order_by, reads, resolve, settings_ty, slot,
+    literals, order_by, reads, resolve_joined, settings_ty, slot, waiting,
 };
 use crate::model::{Blueprint, CommandDecl, FieldType, Manifest};
 use crate::targets::{self, Audiences, Dimension};
 
-/// The inputs with a rule, for a caller holding `roles`, each after every input its `visible` reads.
+/// The inputs with a rule, for a caller holding `roles`, each after every input its `visible` reads. `agency`: the
+/// agency's rules on this command, as `form_rules_agency::Joined` holds them.
 pub fn resolve_inputs(
     c: &CommandDecl,
+    agency: &[FormRule],
     roles: &BTreeSet<String>,
 ) -> Result<Vec<(String, FieldForm)>, String> {
-    let mut forms: BTreeMap<String, FieldForm> = resolve(&c.form_rules, roles)?;
-    Ok(order(&c.form_rules)?
+    let mut forms = resolve_joined(&c.form_rules, agency, &BTreeSet::new(), roles)?;
+    Ok(order(&waiting(&c.form_rules, agency))?
         .into_iter()
         .filter_map(|i| forms.remove(&i).map(|f| (i, f)))
         .collect())

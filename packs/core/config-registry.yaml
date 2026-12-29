@@ -2714,6 +2714,14 @@ keys:
     min: 8
     max: 512
     label: config.forms.rule_alternatives_max
+  # The conditions an agency puts on the questions of its forms (ADR 033 decisions 14 to 22).
+  - key: forms.agency_rules
+    owner: kernel
+    type: form_rule_set
+    default: []
+    scopes: [tenant]
+    consumers: [kernel]
+    label: config.forms.agency_rules
   - key: forms.followers_max
     owner: kernel
     type: int

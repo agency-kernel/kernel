@@ -59,7 +59,8 @@ validation, masking, filtering and export that forgets a wall the first one has.
    person makes it (as ADR 033 decision 6) and that person can read the field on the record being created; an update
    is refused only when it sends the field empty. Every other create goes through and leaves the field without a value:
    one by a timer, an automation or an import, and one by a person who cannot read it, who is told nothing. An old
-   record without a value stays valid until someone edits that field.
+   record without a value stays valid until someone edits that field. A form rule of the agency that hides the field
+   (ADR 033 decision 15) goes first: what a person is not shown is not asked of them.
 7. **Removing archives.** `archive` takes the field out of forms, lists, `/v1/meta` and filters; the values stay, and
    `reactivate` brings both back. There is no delete. A data-subject erasure clears `vals` with the record. Before it
    archives, a console reads where the field is used (`/v1/usage`, k-value-usage); a saved view that names it

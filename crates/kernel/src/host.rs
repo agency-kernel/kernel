@@ -146,6 +146,7 @@ impl Kernel {
             crm: m.crm.clone(),
             training: m.training.clone(),
             addable: crate::ui_overlays::Addable::of(m, &self.catalog),
+            agency_rules: crate::agency_rules::Source::of(m),
         });
         // As a limit that is no number: a pack the kernel cannot run stops the host.
         self.check_popups(m)

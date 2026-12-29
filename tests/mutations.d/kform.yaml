@@ -105,8 +105,8 @@ mutations:
   - id: kform-keep-change
     rule: ADR-033-5
     file: crates/kernel/src/form_rules.rs
-    search: "                    if differs(row.get(f), base.get(f)) {"
-    replace: "                    if false {"
+    search: "let refused = differs(row.get(f), base.get(f))\n                        && (given"
+    replace: "let refused = false && (given"
     run: cargo test -p kernel --lib --all-features form_rules::a_hidden_field_is_kept
     fails_with: "FORM KEEP CHANGE"
     needs: [db]
@@ -186,8 +186,8 @@ mutations:
   - id: kform-command
     rule: ADR-033-8
     file: crates/kernel/src/lifecycle.rs
-    search: "        self.fill_and_rule(s, ctx, t, Some(&cur), &caller, &mut fields)\n            .await?\n            .map_or(Ok(()), Err)?;"
-    replace: "        let _ = caller;"
+    search: "        self.rule_write(s, ctx, (t, &rules), Some(&cur), &caller, &mut fields, own)\n            .await?\n            .map_or(Ok(()), Err)?;"
+    replace: "        let _ = (&caller, own, rules);"
     run: cargo test -p kernel --lib --all-features form_rules::a_command_and_a_timer
     fails_with: "FORM COMMAND:"
     needs: [db]
@@ -339,8 +339,8 @@ mutations:
   - id: kform-port-value
     rule: ADR-033-5
     file: crates/kernel/src/records.rs
-    search: "        self.fill_and_rule(s, ctx, t, Some(&cur), &given, &mut fields_all)"
-    replace: "        self.fill_and_rule(s, ctx, t, Some(&cur), &given, &mut fields)"
+    search: "            &given,\n            &mut fields_all,\n            own,"
+    replace: "            &given,\n            &mut fields,\n            own,"
     run: cargo test -p kernel --lib --all-features form_rules::a_condition_reads_the_file_a_port_writes
     fails_with: "FORM PORT VALUE"
     needs: [db]
@@ -348,8 +348,8 @@ mutations:
   - id: kform-meta-role
     rule: ADR-033-12
     file: crates/kernel/src/form_rules.rs
-    search: "s.principal.roles.iter().cloned().collect();\n            let mut fields"
-    replace: "s.principal.roles.iter().take(0).cloned().collect();\n            let mut fields"
+    search: "s.principal.roles.iter().cloned().collect();\n            let agency"
+    replace: "s.principal.roles.iter().take(0).cloned().collect();\n            let agency"
     run: cargo test -p server --all-features --test form_rules
     fails_with: "FORM META ROLE"
     needs: [db]
