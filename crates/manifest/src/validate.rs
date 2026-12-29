@@ -2476,10 +2476,16 @@ fn blueprint(
         for (name, at) in &a.attrs {
             // A label copying another record's text is a column of its own, kept in step in the same transaction: a
             // policy may follow the state of a parent. Never a display, nor a field its reader may not see.
-            let copied = at.kind == Some(crate::model::AttrKind::String)
-                && b.read_model.labels.iter().any(|l| {
-                    l.name == at.field && l.field.is_some() && l.column_type() == FieldType::Text
-                });
+            // A list (k-programme-window-site): a copied multi-select, as a parent's audience its children follow.
+            let copied = b.read_model.labels.iter().any(|l| {
+                l.name == at.field
+                    && l.field.is_some()
+                    && match at.kind {
+                        Some(AttrKind::String) => l.column_type() == FieldType::Text,
+                        Some(AttrKind::List) => l.column_type() == FieldType::Json,
+                        _ => false,
+                    }
+            });
             if !ident(name) || !(has(&at.field) || copied) {
                 return Err(err(
                     f,
@@ -2505,9 +2511,8 @@ fn blueprint(
             }
             // A list of a closed set only: a policy names its values, so a free or a reference list has none to name.
             if at.kind == Some(AttrKind::List)
-                && !b.field(&at.field).is_some_and(|x| {
-                    x.ty == FieldType::Json && x.rules.multiple && !x.rules.options.is_empty()
-                })
+                && !b.field(&at.field).is_some_and(closed_multi)
+                && !copied
             {
                 return Err(err(
                     f,
@@ -2637,6 +2642,11 @@ pub fn base_type(b: &Blueprint, name: &str) -> Option<FieldType> {
     b.field(name).map(|f| f.ty)
 }
 
+/// A multi-select of a closed set: a json field with `rules.multiple` and `options`.
+fn closed_multi(x: &crate::model::Field) -> bool {
+    x.ty == FieldType::Json && x.rules.multiple && !x.rules.options.is_empty()
+}
+
 /// Display templates, reference labels, computed columns, counts and lookups (H8: every copy is declared).
 fn read_model(
     m: &Manifest,
@@ -2718,10 +2728,13 @@ fn read_model(
             // A copied field (G61): one the target's readers see whole (never internal: the label is masked by the
             // target's view, not its `view_internal`), of the declared type.
             (Some(t), Some(tf)) => {
-                // A decimal's copy would need its scale on the label's column (x-decimal-field, part B).
-                let fd = t
-                    .field(tf)
-                    .filter(|fd| !matches!(fd.ty, FieldType::Json | FieldType::Decimal));
+                // A decimal's copy would need its scale on the label's column (x-decimal-field, part B). A json field
+                // only as a multi-select of a closed set (k-programme-window-site): a policy may name its values.
+                let fd = t.field(tf).filter(|fd| match fd.ty {
+                    FieldType::Decimal => false,
+                    FieldType::Json => closed_multi(fd),
+                    _ => true,
+                });
                 if fd.is_none() || internal(t, tf) {
                     return Err(err(
                         f,

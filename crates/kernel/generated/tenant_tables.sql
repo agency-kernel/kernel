@@ -1430,7 +1430,7 @@ SELECT kernel_protect('engagements');
 CREATE TABLE IF NOT EXISTS availabilities (
   tenant_id uuid NOT NULL,
   id uuid NOT NULL,
-  site_id uuid NOT NULL,
+  site_id uuid,
   party_id uuid,
   programme_id uuid,
   kind text NOT NULL DEFAULT 'available' CHECK (kind IN ('available', 'unavailable')),
@@ -1444,6 +1444,7 @@ CREATE TABLE IF NOT EXISTS availabilities (
   status text NOT NULL,
   site_label text,
   programme_label text,
+  programme_roles jsonb,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT availabilities_status_values CHECK (status IN ('active', 'archived')),

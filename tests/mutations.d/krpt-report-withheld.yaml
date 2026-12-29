@@ -65,8 +65,8 @@ mutations:
   - id: access-attr-copied-text
     rule: rpr-12
     file: crates/manifest/src/validate.rs
-    search: "l.name == at.field && l.field.is_some() && l.column_type() == FieldType::Text"
-    replace: "l.name == at.field && l.column_type() == FieldType::Text"
+    search: "                    && l.field.is_some()\n                    && match at.kind {"
+    replace: "                    && match at.kind {"
     run: cargo test -p manifest --lib an_access_attribute_reads_a_copied_text_only
     fails_with: "no refusal: access attr session_report: unknown field occurrence_title"
 

@@ -146,6 +146,16 @@ pub struct AccessMap {
     pub pairs: Option<Pairs>,
 }
 
+impl AccessMap {
+    /// The attributes that place a record in the org tree: those read from a column a closure answers.
+    pub fn unit_attrs(&self) -> impl Iterator<Item = &'static str> + '_ {
+        self.attrs
+            .iter()
+            .filter(|(_, at)| self.closures.iter().any(|c| c.column == at.column))
+            .map(|(name, _)| *name)
+    }
+}
+
 /// Columns of a blueprint's live pairs: rows whose `by` column is the caller and whose `state` column is one of
 /// `states` give their `to` column to the caller's `role`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1963,6 +1973,15 @@ impl Catalog {
     /// Tables in migration order.
     pub fn tables(&self) -> impl Iterator<Item = &Table> {
         self.order.iter().map(|n| &self.tables[n])
+    }
+    /// The entity types that sit in the org tree (an access map with a closure table), each with the attributes that
+    /// place its records in a unit (`AccessMap::unit_attrs`): what kernel `reach` judges a role's policies over.
+    pub fn unit_attrs_by_type(&self) -> BTreeMap<&'static str, BTreeSet<&'static str>> {
+        self.tables()
+            .filter_map(|t| t.access.as_ref())
+            .filter(|a| !a.closures.is_empty())
+            .map(|a| (a.entity_type, a.unit_attrs().collect()))
+            .collect()
     }
     /// Every right of `access.person_rights` the blueprints declare, by its field (k-tutor-creates-pupil).
     pub fn person_rights(&self) -> Vec<String> {

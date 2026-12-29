@@ -237,13 +237,8 @@ impl Kernel {
         tenant: TenantId,
     ) -> Result<BTreeSet<String>, KernelError> {
         let eng = self.engine(tx, tenant).await?;
-        let located: BTreeSet<&str> = self
-            .catalog
-            .tables()
-            .filter_map(|t| t.access.as_ref())
-            .filter(|a| !a.closures.is_empty())
-            .map(|a| a.entity_type)
-            .collect();
+        let units = self.catalog.unit_attrs_by_type();
+        let located: BTreeSet<&str> = units.keys().copied().collect();
         let ranked: Vec<String> = self
             .base_setting(ROLE_ORDER.0)?
             .as_array()
@@ -251,7 +246,7 @@ impl Kernel {
             .flatten()
             .filter_map(|r| r.as_str().map(String::from))
             .collect();
-        crate::access::unit_unlimited_roles(&eng.policies, &located, &ranked)
+        crate::access::unit_unlimited_roles(&eng.policies, &located, &units, &ranked)
     }
 
     /// Whether the org units `units` all sit under the units `scope` (closure self links included). No answer

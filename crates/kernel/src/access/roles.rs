@@ -17,7 +17,7 @@
 //!   anywhere in the tenant. Reach (kernel `reach`) lets only a tenant-wide granter hand it out. The analysis is
 //!   conservative: a condition it cannot show bounded counts as unbounded, and a permit whose head binds no role
 //!   charges the roles its body tests (see the function), so a role is granted by fewer people, never by more.
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use cedar_policy::PolicySet;
 use serde_json::Value;
@@ -166,11 +166,19 @@ pub(crate) fn check_role_attrs(set: &PolicySet) -> Result<(), KernelError> {
 /// Whether `e` (a boolean condition) only holds for records bound to the caller (as `role`, when the head binds
 /// one): a resource attribute inside the role's scope, one of the role's children or units named by a resource
 /// attribute, or a resource attribute equal to the principal. Unknown shapes count as unbounded.
-fn bounded(e: &Expr, role: Option<&str>) -> bool {
+///
+/// `unplaced` is the one attribute that places every located record the permit can match in a unit, when there is
+/// one: a record without it is in no unit, so `!(resource has <it>)` reaches none and is a bound.
+fn bounded(e: &Expr, role: Option<&str>, unplaced: Option<&str>) -> bool {
     match e {
-        Expr::Binary("&&", l, r) => bounded(l, role) || bounded(r, role),
-        Expr::Binary("||", l, r) => bounded(l, role) && bounded(r, role),
-        Expr::If(_, t, f) => bounded(t, role) && bounded(f, role),
+        Expr::Binary("&&", l, r) => bounded(l, role, unplaced) || bounded(r, role, unplaced),
+        Expr::Binary("||", l, r) => bounded(l, role, unplaced) && bounded(r, role, unplaced),
+        Expr::If(_, t, f) => bounded(t, role, unplaced) && bounded(f, role, unplaced),
+        // A record in no unit (`!(resource has site)`). The one operand form over `has` can only be `!` (`neg` and
+        // `isEmpty` of a bool do not validate).
+        Expr::Unary(x) if matches!(&**x, Expr::Has(l, a) if l.is_var("resource") && Some(*a) == unplaced) => {
+            true
+        }
         _ => bound_leaf(e, role),
     }
 }
@@ -277,6 +285,28 @@ fn reads_caller_beyond_baseline(e: &Expr) -> bool {
     }
 }
 
+/// The one attribute that places a record of each located type in `types` in a unit: every such type has it as its
+/// only unit attribute (`units`, by entity type). None when a type has several (a record lacking one of them may
+/// still be placed by another, review round 2), none, or a different one.
+fn sole_unit_attr<'a>(
+    types: &BTreeSet<&str>,
+    located: &BTreeSet<&str>,
+    units: &BTreeMap<&str, BTreeSet<&'a str>>,
+) -> Option<&'a str> {
+    let mut one = None;
+    for t in types.iter().filter(|t| located.contains(*t)) {
+        let attrs = units.get(t)?;
+        let [a] = attrs.iter().collect::<Vec<_>>()[..] else {
+            return None;
+        };
+        if one.is_some_and(|o| o != *a) {
+            return None;
+        }
+        one = Some(*a);
+    }
+    one
+}
+
 /// The entity types a policy's resource head can match: `Some(types)` for `is T`, `None` for every type (`All`,
 /// `in`, or a shape this module does not recognise).
 fn resource_types(p: &Value) -> Option<BTreeSet<&str>> {
@@ -290,7 +320,9 @@ fn resource_types(p: &Value) -> Option<BTreeSet<&str>> {
 
 /// The roles whose permits reach records of a `located` entity type (one with an org-unit attribute) without a
 /// bound to the role's scope, children or the principal (see the module). `ranked` are the roles anyone may hand
-/// out (`access.role_order`). A head or condition of unknown shape is an error (fail closed).
+/// out (`access.role_order`); `units` the attributes that place a located record in a unit
+/// ([`crate::catalog::AccessMap::unit_attrs`]): a permit only for a record without one reaches no unit. A head or
+/// condition of unknown shape is an error (fail closed).
 ///
 /// A permit whose head binds a role charges that role. A permit whose head binds none (`principal`, or
 /// `principal is User`) charges the roles its body requires; if the body tests roles any other way, every ranked
@@ -305,6 +337,7 @@ fn resource_types(p: &Value) -> Option<BTreeSet<&str>> {
 pub(crate) fn unit_unlimited_roles(
     set: &PolicySet,
     located: &BTreeSet<&str>,
+    units: &BTreeMap<&str, BTreeSet<&str>>,
     ranked: &[String],
 ) -> Result<BTreeSet<String>, KernelError> {
     let policies = policies_json(set)?;
@@ -337,9 +370,12 @@ pub(crate) fn unit_unlimited_roles(
         if !reaches_located {
             continue;
         }
+        let unplaced = types
+            .as_ref()
+            .and_then(|t| sole_unit_attr(t, located, units));
         let bounded_by_a_when = conditions
             .iter()
-            .any(|(when, b)| *when && bounded(b, *head));
+            .any(|(when, b)| *when && bounded(b, *head, unplaced));
         if bounded_by_a_when {
             continue;
         }
@@ -464,7 +500,7 @@ mod tests {
             permit (principal, action, resource is Occurrence);
             forbid (principal in Role::"banned", action, resource is Occurrence);
         "#;
-        let got = unit_unlimited_roles(&set(src), &located, &[]).unwrap();
+        let got = unit_unlimited_roles(&set(src), &located, &BTreeMap::new(), &[]).unwrap();
         assert_eq!(
             got,
             ["manager", "mixed", "reader", "remote"]
@@ -476,7 +512,16 @@ mod tests {
 
     fn unlimited(src: &str) -> BTreeSet<String> {
         let ranked = ["learner", "tutor", "coordinator"].map(String::from);
-        unit_unlimited_roles(&set(src), &BTreeSet::from(["Occurrence"]), &ranked).unwrap()
+        unit_unlimited_roles(
+            &set(src),
+            &BTreeSet::from(["Occurrence", "OrgUnitRecord"]),
+            &BTreeMap::from([
+                ("Occurrence", BTreeSet::from(["site"])),
+                ("OrgUnitRecord", BTreeSet::from(["parent", "unit"])),
+            ]),
+            &ranked,
+        )
+        .unwrap()
     }
 
     fn names(roles: &[&str]) -> BTreeSet<String> {
@@ -560,11 +605,37 @@ mod tests {
             (r#"OrgUnit::"a" in Role::"tutor".scope"#, false),
             (r#"Role::"tutor".children.contains(principal)"#, false),
             (r#"resource.provider == resource.beneficiary"#, false),
+            // k-programme-window-site: a record in no unit is no unit's (the unit attribute only, and as a bound
+            // the whole body must keep: not one side of an `||`, nor the attribute's presence).
+            (r#"!(resource has site)"#, true),
+            (r#"resource.mode == "remote" && !(resource has site)"#, true),
+            (r#"!(resource has provider)"#, false),
+            (
+                r#"!(resource has site) || resource.mode == "remote""#,
+                false,
+            ),
+            (r#"resource has site"#, false),
         ] {
             let got = unlimited(&format!(
                 r#"permit (principal in Role::"tutor", action, resource is Occurrence) when {{ {body} }};"#
             ));
             assert_eq!(got.is_empty(), bound, "bound: {body}");
+        }
+        // A type with two unit attributes (the root unit's record has no parent, yet its unit): lacking one of them
+        // places a record in no unit only if nothing else can (review round 2).
+        for (body, bound) in [
+            (r#"!(resource has parent)"#, false),
+            (r#"!(resource has unit)"#, false),
+            (r#"!(resource has site)"#, false),
+        ] {
+            let got = unlimited(&format!(
+                r#"permit (principal in Role::"tutor", action, resource is OrgUnitRecord) when {{ {body} }};"#
+            ));
+            assert_eq!(
+                got.is_empty(),
+                bound,
+                "bound on two unit attributes: {body}"
+            );
         }
     }
 
@@ -576,7 +647,9 @@ mod tests {
         let all = names(&["coordinator", "learner", "tutor"]);
         let ranked = ["learner", "tutor", "coordinator"].map(String::from);
         let located = BTreeSet::from(["Classroom", "Period", "Occurrence"]);
-        let of = |src: &str| unit_unlimited_roles(&set(src), &located, &ranked).unwrap();
+        let of = |src: &str| {
+            unit_unlimited_roles(&set(src), &located, &BTreeMap::new(), &ranked).unwrap()
+        };
         let baseline = r#"permit (principal, action == Action::"view", resource is Classroom) when { resource.tenant == principal.tenant };"#;
         assert_eq!(of(baseline), names(&[]), "the baseline alone");
         for forbid in [
@@ -903,7 +976,8 @@ mod tests {
                  when {{ {{\"{k}\": principal in Role::\"tutor\"}}[\"{k}\"] }};\n"
             );
             let e = engine.with_policies(&src).expect("the repro validates");
-            let got = unit_unlimited_roles(&e.policies, &located, &ranked).unwrap();
+            let got =
+                unit_unlimited_roles(&e.policies, &located, &BTreeMap::new(), &ranked).unwrap();
             assert!(
                 got.contains("tutor"),
                 "the record exploit with {k} charges tutor: {got:?}"

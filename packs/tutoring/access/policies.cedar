@@ -225,13 +225,25 @@ when { resource.tenant == principal.tenant && resource has site && resource.site
 
 @id("coordinator-availability")
 permit (principal in Role::"coordinator", action == Action::"view", resource is Availability)
-when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope };
+when { resource.tenant == principal.tenant && resource has site && resource.site in Role::"coordinator".scope };
+
+// A programme's window for the whole agency (no site, k-programme-window-site): read by the coordinators who read the
+// programme (none listed, or `coordinator` among its `roles`, copied in `programme_roles`), as
+// `coordinator-sees-listed-programmes`. Kept by the managers only (`manager-availability`).
+@id("coordinator-reads-agency-programme-windows")
+permit (principal in Role::"coordinator", action == Action::"view", resource is Availability)
+when {
+  resource.tenant == principal.tenant && !(resource has site) && resource has programme &&
+  (!(resource has programme_roles) ||
+   (resource has programme_roles &&
+    (resource.programme_roles.isEmpty() || resource.programme_roles.contains("coordinator"))))
+};
 
 // A programme's windows say when the programme runs: the manager's to set (owner decision, 4 Dec). Coordinators
 // read them in their scope and keep the people's windows only.
 @id("coordinator-keeps-people-availability")
 permit (principal in Role::"coordinator", action in [Action::"edit", Action::"create"], resource is Availability)
-when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope && !(resource has programme) };
+when { resource.tenant == principal.tenant && resource has site && resource.site in Role::"coordinator".scope && !(resource has programme) };
 
 // Staff who plan pairs see who holds a staff role (eligibility rules of pairs read them). A remote coordinator
 // never reads a family's membership (its children list); a manager does (`manager-sees-family-memberships`).
@@ -272,9 +284,15 @@ when { resource.tenant == principal.tenant && resource.mode == "remote" };
 permit (principal in Role::"remote_coordinator", action == Action::"view", resource is OrgUnitRecord)
 when { resource.tenant == principal.tenant };
 
+// An agency-wide programme window (no site) only when they read the programme, as coordinators.
 @id("remote-coordinator-availability")
 permit (principal in Role::"remote_coordinator", action == Action::"view", resource is Availability)
-when { resource.tenant == principal.tenant };
+when {
+  resource.tenant == principal.tenant &&
+  (resource has site || !(resource has programme_roles) ||
+   (resource has programme_roles &&
+    (resource.programme_roles.isEmpty() || resource.programme_roles.contains("remote_coordinator"))))
+};
 
 // A referent follows the pairs they are named on.
 @id("referent-engagements")

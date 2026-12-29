@@ -1073,6 +1073,7 @@ reason.site_profile.not_open: "On n'affecte pas ce rôle à ce site au stade act
 reason.site_profile.agreement_dates: "La convention ne peut pas finir avant d'être signée"
 reason.option_value.label_taken: "Cette liste a déjà une valeur avec ce libellé"
 reason.availability.owner_missing: "Une plage appartient à une personne ou à un programme : indiquez-en un"
+reason.availability.site_missing: "La plage d'une personne se planifie sur un site : indiquez-en un"
 reason.availability.hours_invalid: "La plage doit se terminer après son début, le même jour"
 reason.availability.dates_invalid: "Le dernier jour ne peut pas précéder le premier"
 # ---- périodes et vacances (back-office, lane KD2) ----
