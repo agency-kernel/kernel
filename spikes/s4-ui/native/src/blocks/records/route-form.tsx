@@ -214,7 +214,7 @@ export function RouteFormView({ node, ctx, decl, values, set, submit, saving, pr
             ) : null}
           </View>
         ) : null}
-        <Btn label={ctx.s('form.submit', 'Save')} primary disabled={saving} onPress={submit} />
+        <Btn label={ctx.s('form.submit', 'Save')} primary busy={saving} disabled={saving} onPress={submit} />
       </View>
     </Card>
   );

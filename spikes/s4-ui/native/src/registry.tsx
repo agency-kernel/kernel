@@ -2,7 +2,7 @@
 // Roles and names are set explicitly so the accessibility tree matches the web renderer's.
 import { Component, createContext, useContext, useState, type ComponentType, type ReactNode } from 'react';
 import { PageScrollView } from './scroll/PageScroll.tsx';
-import { KeyboardAvoidingView, Linking, Platform, Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Linking, Platform, Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
 import { Icon } from './theme/Icon.tsx';
 import { familyFor, Text, TextInput, type Theme, ThemeCtx } from './text.tsx';
 import type { DocAction, DocNode } from '@s4/schema';
@@ -26,7 +26,8 @@ import { NativeChooser } from '../../web/src/blocks/chooser/native.tsx';
 import { MINUTES_WIDGET, REPEAT_ITEM, SEGMENTED_WIDGET } from '@s4/schema';
 import { segmentedFits } from '../../web/src/blocks/segmented/logic.ts';
 import { NativeSegmented } from '../../web/src/blocks/segmented/native.tsx';
-import { buttonShape } from './button-shape.ts';
+import { buttonShape, pillBox, stateFill } from './button-shape.ts';
+import { color } from './theme/portable.ts';
 import { headingType } from './heading-type.ts';
 import { tabShape } from './tab-shape.ts';
 import { drawerFrame, SHEET } from './drawer-sheet.ts';
@@ -99,19 +100,28 @@ export function Link({ to, children, ctx }: { to: { route: string; args: Record<
   );
 }
 
-export function Btn({ label, name, onPress, disabled, primary, danger, pressed, expanded, role, tone }: { label: string; /** The accessible name, when the label alone does not say which one. */ name?: string; onPress?: () => void; disabled?: boolean; primary?: boolean; danger?: boolean; pressed?: boolean; expanded?: boolean; role?: 'button' | 'radio' | 'tab'; tone?: string }) {
+/** What the theme draws over a control under a pointer or a finger; the first child of a Pressable's own. */
+export function StateFill({ at, disabled, radius }: { at: { pressed?: boolean; hovered?: boolean }; disabled?: boolean; radius?: number }) {
+  const fill = stateFill(useT().t, { ...at, disabled });
+  return fill ? <View testID="state-fill" pointerEvents="none" style={{ position: 'absolute', inset: 0, borderRadius: radius, backgroundColor: color(fill, { strict: false }) }} /> : null;
+}
+
+export function Btn({ label, name, onPress, disabled, primary, danger, pressed, expanded, role, tone, busy }: { label: string; /** The accessible name, when the label alone does not say which one. */ name?: string; onPress?: () => void; disabled?: boolean; primary?: boolean; danger?: boolean; pressed?: boolean; expanded?: boolean; role?: 'button' | 'radio' | 'tab'; tone?: string; /** Its action is running. */ busy?: boolean }) {
   const th = useT();
   // a button that opens a fold says expanded, not pressed (as the web's aria-expanded): drawn on while open
   const on = primary || pressed || expanded;
   const shape = buttonShape(th.t, on ? 'primary' : 'default');
   // an action's tone (native draws no icons yet, so an icon action stays a text button): its colour on the border and label
   const toned = tone && !on ? toneValue(toneOf(tone), th.t) : undefined;
+  const ink = primary ? th.t['button.primary.text'] : on ? th.t['choice.picked.text'] : (toned ?? (danger ? th.c('status.danger') : th.t['button.text']));
+  const ring = busy ? px(th.t['state.busy'], 0) : 0;
   return (
     <Pressable
       role={role ?? 'button'}
       aria-label={name}
       disabled={disabled}
       aria-disabled={disabled || undefined}
+      aria-busy={busy || undefined}
       aria-pressed={(role === undefined || role === 'button') && expanded === undefined ? pressed : undefined}
       aria-expanded={expanded}
       aria-checked={role === 'radio' ? !!pressed : undefined}
@@ -122,14 +132,21 @@ export function Btn({ label, name, onPress, disabled, primary, danger, pressed, 
         minWidth: 44,
         ...shape.box,
         borderWidth: 1,
-        borderColor: on ? 'transparent' : (toned ?? th.c('surface.border')),
-        backgroundColor: primary ? th.t['button.primary.background'] : on ? th.c('brand.primary') : th.c('surface.base'),
+        borderColor: on ? 'transparent' : (toned ?? th.t['button.border']),
+        backgroundColor: primary ? th.t['button.primary.background'] : on ? th.t['choice.picked.background'] : th.t['button.background'],
         justifyContent: 'center',
         alignItems: 'center',
         opacity: disabled ? 0.45 : 1,
+        flexDirection: 'row',
       }}
     >
-      <Text style={{ color: primary ? th.t['button.primary.text'] : on ? th.c('brand.onPrimary') : (toned ?? (danger ? th.c('status.danger') : th.c('text.default'))), fontSize: th.font, fontFamily: th.family, ...shape.label }}>{label}</Text>
+      {(at) => (
+        <>
+          <StateFill at={at} disabled={disabled} radius={shape.box.borderRadius} />
+          {ring > 0 ? <ActivityIndicator size={ring} color={ink} style={{ marginEnd: th.space(2) }} /> : null}
+          <Text style={{ color: ink, fontSize: th.font, fontFamily: th.family, flexShrink: 1, ...shape.label }}>{label}</Text>
+        </>
+      )}
     </Pressable>
   );
 }
@@ -211,7 +228,12 @@ function TabsView({ id, tabs, scroll, chosen, choose }: { id: string; tabs: { id
             onPress={() => setActive(i)}
             style={{ minHeight: th.control, justifyContent: 'center', ...tabShape(th.t, i === cur).box }}
           >
-            <Text style={{ fontSize: th.font, fontFamily: th.family, ...tabShape(th.t, i === cur).label }}>{t.label}</Text>
+            {(at) => (
+              <>
+                <StateFill at={at} />
+                <Text style={{ fontSize: th.font, fontFamily: th.family, ...tabShape(th.t, i === cur).label }}>{t.label}</Text>
+              </>
+            )}
           </Pressable>
         ))}
       </View>
@@ -425,7 +447,9 @@ export function Pill({ v, ctx, tones, format = 'pill' }: { v: unknown; ctx: Rend
   const th = useT();
   const o = fmtOpts(ctx, tones);
   // the tone is the pill's; the text may take another format (a card badge in its column's format, G-UX-5)
-  return <Txt style={{ fontSize: th.small, color: toneValue(pillTone(v, o), th.t) }}>{formatValue(v, format, ctx.locale, o)}</Txt>;
+  const word = <Txt style={{ fontSize: th.small, color: toneValue(pillTone(v, o), th.t) }}>{formatValue(v, format, ctx.locale, o)}</Txt>;
+  const box = pillBox(th.t, pillTone(v, o));
+  return box ? <View style={box}>{word}</View> : word;
 }
 
 // ---------------- blocks

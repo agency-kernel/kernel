@@ -9,6 +9,7 @@ import { actionOffered, celBool, evalArgs, formatHref, formatOf, formatValue, ic
 import type { ReasonCode } from '@s4/schema';
 import { bindingArgs, useWordedMeta, type RenderCtx } from '@s4/runtime/host';
 import { Btn, Icon, Link, Txt, useT, WithIcon } from '../registry.tsx';
+import { pillBox } from '../button-shape.ts';
 import { formatOptions, reasonText, unavailableText } from './records/logic.ts';
 
 export { ActionBtn, Btn, Card, H, Icon, Link, RowActions, scopeArgs, TileIcon, Txt, useT, WithIcon } from '../registry.tsx';
@@ -141,7 +142,9 @@ export function Formatted({ v, format, ctx, tones, icons, zone, text }: { v: unk
           <Txt style={{ fontSize: th.small, fontWeight: '600', color }}>{shown}</Txt>
         </View>
       );
-    return <Txt style={{ fontSize: th.small, fontWeight: '600', color }}>{shown}</Txt>;
+    const word = <Txt style={{ fontSize: th.small, fontWeight: '600', color }}>{shown}</Txt>;
+    const box = pillBox(th.t, pillTone(v, o));
+    return box ? <View style={box}>{word}</View> : word;
   }
   if (f.render === 'mailto' || f.render === 'tel') {
     const href = formatHref(format, v);

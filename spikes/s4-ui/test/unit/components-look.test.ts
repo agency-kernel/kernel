@@ -1,10 +1,11 @@
 // The parts of a control (ds-components): the classic look draws each as before, Modern gives each its own fill, and a
 // label stays readable (WCAG AA) on every fill a state or a tone puts behind it, in every scheme, whatever the
-// agency's colour.
+// agency's colour. The native shapes read the same values.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { compileTheme, contrast, listTenants, loadTenant } from '@s4/compiler';
+import { buttonShape, choiceShape, dialogShape, pillBox, stateFill } from '../../native/src/button-shape.ts';
 import { core } from './helpers.ts';
 
 const SCHEMES = Object.keys(core.resolver.modifiers.scheme);
@@ -28,6 +29,10 @@ test('the classic look draws every part as before', () => {
     for (const scheme of SCHEMES) {
       const t = compileTheme(core.tokens, core.resolver, f.theme, scheme, 'comfortable', f.packTheme);
       for (const [part, was] of Object.entries(WAS)) assert.equal(t[part], t[was], `THE CLASSIC LOOK KEEPS ITS PARTS: ${name} ${scheme} ${part}`);
+      assert.equal(stateFill(t, { hovered: true }), undefined);
+      assert.equal(stateFill(t, { pressed: true }), undefined);
+      assert.equal(pillBox(t, 'success'), null, 'a native pill stays coloured text');
+      assert.equal(dialogShape(t).borderRadius >= 12, true);
     }
   }
 });
@@ -63,4 +68,24 @@ test('the classic look: an agency that colours its main button alone keeps its b
   for (const f of ['web/src/styles.css', 'web/src/shell/search.css'])
     for (const line of readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8').split('\n'))
       if (/^\.(radios|seg|pager|search-hit)\b.*\[aria-(checked|pressed|current|selected)=/.test(line)) assert.doesNotMatch(line, /--button-primary/, `THE CHOSEN KEEPS THE BRAND COLOUR: ${line}`);
+});
+
+test('native: a pill is filled as soon as the theme fills one tone', () => {
+  const t = compileTheme(core.tokens, core.resolver, { set: { 'pill.warning': '#fff4d6' } }, 'light', 'comfortable');
+  assert.equal(pillBox(t, 'warning')?.backgroundColor, '#fff4d6', 'ONE FILLED TONE IS ENOUGH');
+});
+
+test('native: the shapes follow the look', () => {
+  const t = modern('#0f766e');
+  assert.equal(stateFill(t, { pressed: true, hovered: true }), t['state.pressed'], 'A FINGER SHOWS ON NATIVE');
+  assert.equal(stateFill(t, { hovered: true }), t['state.hover']);
+  assert.equal(stateFill(t, { pressed: true, disabled: true }), undefined, 'AN UNUSABLE CONTROL DOES NOT ANSWER ON NATIVE');
+  assert.equal(stateFill(t, {}), undefined);
+  assert.equal(choiceShape(t, true).box.backgroundColor, t['choice.current.background']);
+  assert.equal(choiceShape(t, false).box.backgroundColor, 'transparent');
+  assert.deepEqual([choiceShape(t, false).track.padding, choiceShape(t, false).box.borderRadius], [3, 7]);
+  assert.equal(pillBox(t, 'success')!.backgroundColor, t['color.status.successSoft'], 'A NATIVE PILL IS FILLED IN ITS TONE');
+  assert.equal(pillBox(t, 'neutral')!.backgroundColor, t['pill.background']);
+  assert.deepEqual(dialogShape(t), { borderRadius: 18, padding: 24 });
+  assert.equal(buttonShape(t, 'primary').box.borderRadius, 10);
 });

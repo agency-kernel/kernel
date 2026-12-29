@@ -1,9 +1,55 @@
-// The gallery (ds-components) in the browser: the same page files in the classic look and in Modern, and the states of
-// their controls: under the pointer, pressed, running, refused, unusable, chosen; a dialog, a drawer, a menu.
+// The gallery (ds-components) in the browser, web and the native renderer: the same page files in the classic look
+// and in Modern. A look may move and restyle; it hides nothing: every control a person can use in one is in the
+// other. Then the states: under the pointer, pressed, running, refused, unusable, chosen; a dialog, a drawer, a menu.
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { LOOKS } from '../gallery';
+import { LOOKS, PAGES } from '../gallery';
 import { css, open } from './gallery-page';
-import { WEB } from './util';
+import { NATIVE, WEB } from './util';
+
+/** Every control and heading a person can reach, by role and name, in the order of the page. */
+const inventory = (page: Page) =>
+  page.evaluate(() => {
+    const seen = (e: Element) => (e as HTMLElement).checkVisibility({ visibilityProperty: true });
+    const name = (e: Element) => (e.getAttribute('aria-label') ?? (e as HTMLInputElement).labels?.[0]?.textContent ?? e.textContent ?? '').replace(/\s+/g, ' ').trim();
+    const role = (e: Element) => e.getAttribute('role') ?? (e.tagName === 'INPUT' ? `input ${(e as HTMLInputElement).type}` : e.tagName.toLowerCase());
+    return [...document.querySelectorAll('a[href], button, input, select, textarea, summary, h1, h2, h3, th, [role="heading"], [role="button"], [role="link"], [role="radio"], [role="tab"], [role="checkbox"], [role="columnheader"], [data-node], [data-testid^="node-"]')]
+      .filter(seen)
+      .map((e) => (e.hasAttribute('data-node') || /^node-/.test(e.getAttribute('data-testid') ?? '') ? `block ${e.getAttribute('data-node') ?? e.getAttribute('data-testid')}` : `${role(e)}: ${name(e)}`));
+  });
+
+/** The inventory once every read is answered and drawn: the same four times in a row, with no loading state left. */
+async function settled(page: Page): Promise<string[]> {
+  let last: string[] = [];
+  for (let same = 0, turn = 0; same < 4 && turn < 80; turn++) {
+    const next = await inventory(page);
+    const busy = await page.locator('[data-state="loading"], [role="progressbar"]:not([aria-valuenow])').count();
+    same = !busy && next.length > 0 && JSON.stringify(next) === JSON.stringify(last) ? same + 1 : 0;
+    last = next;
+    await new Promise((ok) => setTimeout(ok, 300));
+  }
+  return last;
+}
+
+for (const [kind, base] of [['web', WEB], ['native', NATIVE]] as const)
+  for (const width of [1400, 390])
+    test(`${kind} ${width}: Modern shows every control the classic look shows, on every page`, async ({ browser }) => {
+      test.setTimeout(240_000);
+      for (const at of PAGES) {
+        const [was, now] = await Promise.all(
+          LOOKS.map(async (look) => {
+            const page = await (await browser.newContext({ serviceWorkers: 'block' })).newPage();
+            expect(await open(page, base, { look, at, width })).toEqual([]);
+            const list = await settled(page);
+            const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+            await page.context().close();
+            return { list, wide };
+          }),
+        );
+        expect(was.list, `the page is drawn: ${at}`).toContainEqual(expect.stringContaining('block '));
+        expect(now.list, `NOTHING IS LOST IN MODERN: ${kind} ${width} ${at}`).toEqual(was.list);
+        expect(now.wide, `no sideways scroll: ${at}`).toBeLessThanOrEqual(Math.max(0, was.wide));
+      }
+    });
 
 test('web: a control answers the pointer in Modern, and draws as before in the classic look', async ({ page }) => {
   await open(page, WEB, { look: 'modern' });
@@ -151,5 +197,37 @@ test('web: two saves on their way: the ring ends with the last', async ({ page }
   await page.waitForTimeout(400);
   await expect(save, 'THE RING WAITS FOR THE LAST SAVE').toHaveAttribute('aria-busy', 'true');
   gates[1]();
+  await expect(save).not.toHaveAttribute('aria-busy');
+});
+
+test('native: a press, a running save, a filled pill and a popup take the look', async ({ page }) => {
+  const popup = { id: 'p', revision: 1, as: 'dialog', blocking: false, title: 'News', text: 'Read this', params: {}, actions: [], snooze: false };
+  await open(page, NATIVE, { look: 'modern', popup });
+  const dialog = page.getByRole('dialog').or(page.getByRole('alertdialog')).first();
+  await expect(dialog).toBeVisible();
+  const boxes = await dialog.evaluate((e) => [e, ...e.querySelectorAll('*')].map((x) => [getComputedStyle(x).borderTopLeftRadius, getComputedStyle(x).paddingTop]));
+  expect([boxes.some((b) => b[0] === '18px'), boxes.some((b) => b[1] === '24px')], 'A NATIVE POPUP TAKES THE LOOK').toEqual([true, true]);
+  await open(page, NATIVE, { look: 'modern' });
+  const plain = page.getByTestId('state-fill');
+  for (const [what, l] of [['button', page.getByRole('button', { name: 'Danger' })], ['tab', page.getByRole('tab', { selected: false }).first()], ['choice', page.locator('[role="radiogroup"] [role="radio"][aria-checked="false"]').first()]] as const) {
+    await page.mouse.move(0, 0);
+    await expect(plain).toHaveCount(0);
+    await l.hover();
+    await expect(plain.first(), `A NATIVE CONTROL ANSWERS: ${what}`).toBeAttached();
+  }
+  const active = page.getByText('Active', { exact: true });
+  await expect(active.first()).toBeAttached();
+  const fills = await active.evaluateAll((all) => all.map((e) => getComputedStyle(e.parentElement!).borderTopLeftRadius));
+  expect(new Set(fills), 'EVERY NATIVE PILL IS FILLED').toEqual(new Set(['7px']));
+  let done = () => {};
+  const gate = new Promise<void>((ok) => (done = ok));
+  await page.route('**/v1/records/learner*', async (route) => (route.request().method() === 'POST' && !route.request().url().includes('dry_run') ? (await gate, route.fallback()) : route.fallback()));
+  await page.getByRole('textbox', { name: 'Last name' }).first().fill('Benali');
+  await page.getByRole('textbox', { name: 'First name' }).first().fill('Amina');
+  const save = page.getByTestId('node-form').getByRole('button').last();
+  await save.click();
+  await expect(save, 'A RUNNING SAVE SAYS SO ON NATIVE').toHaveAttribute('aria-busy', 'true');
+  await expect(save.getByRole('progressbar')).toBeVisible();
+  done();
   await expect(save).not.toHaveAttribute('aria-busy');
 });

@@ -45,7 +45,7 @@ test('icon and tone are names: the action schemas take them on command and call 
 });
 
 test('native: a toned row action has its tone colour on the border and the label; an untoned one keeps the defaults', () => {
-  const theme = { 'color.status.danger': 'rgb(180, 0, 0)', 'color.surface.border': 'rgb(200, 200, 200)', 'color.text.default': 'rgb(20, 20, 20)' };
+  const theme = { 'color.status.danger': 'rgb(180, 0, 0)', 'color.surface.border': 'rgb(200, 200, 200)', 'color.text.default': 'rgb(20, 20, 20)', 'button.border': 'rgb(200, 200, 200)' };
   const row = { id: 'r1', can: { 'e.archive': true } };
   const draw = (a: any) => html(h(ThemeCtx.Provider, { value: theme }, h(RowAction, { a, ctx: recordsCtx(), row })));
   const toned = draw({ kind: 'command', command: 'e.archive', label: 'Archive', icon: 'trash', tone: 'danger' });
