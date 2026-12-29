@@ -1,0 +1,49 @@
+# Mutation checks of area `kmod-onboarding-sign-entity` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Who reads a signature of the commitments: a guardian and a tutor their own, each coordinator role its sites
+  # (ADR 050, lessons kmod-onboarding-sign-entity-1).
+  - id: signature-guardian-reads-all
+    rule: kmod-onboarding-sign-entity-1
+    file: packs/tutoring/access/policies.d/commitment_signature.cedar
+    search: "permit (principal in Role::\"parent\", action in [Action::\"view\", Action::\"create\"], resource is CommitmentSignature)\nwhen { resource.tenant == principal.tenant && resource.person == principal };"
+    replace: "permit (principal in Role::\"parent\", action in [Action::\"view\", Action::\"create\"], resource is CommitmentSignature)\nwhen { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test commitment_signature_access
+    fails_with: "OWN GUARDIAN: a guardian reads"
+    needs: [db]
+
+  - id: signature-tutor-reads-all
+    rule: kmod-onboarding-sign-entity-1
+    file: packs/tutoring/access/policies.d/commitment_signature.cedar
+    search: "permit (principal in Role::\"tutor\", action in [Action::\"view\", Action::\"create\"], resource is CommitmentSignature)\nwhen { resource.tenant == principal.tenant && resource.person == principal };"
+    replace: "permit (principal in Role::\"tutor\", action in [Action::\"view\", Action::\"create\"], resource is CommitmentSignature)\nwhen { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test commitment_signature_access
+    fails_with: "OWN TUTOR: a tutor reads"
+    needs: [db]
+
+  - id: signature-coordinator-any-site
+    rule: kmod-onboarding-sign-entity-1
+    file: packs/tutoring/access/policies.d/commitment_signature.cedar
+    search: "when { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope };"
+    replace: "when { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test commitment_signature_access
+    fails_with: "SITE COORDINATOR: coord_"
+    needs: [db]
+
+  - id: signature-remote-any-site
+    rule: kmod-onboarding-sign-entity-1
+    file: packs/tutoring/access/policies.d/commitment_signature.cedar
+    search: "when { resource.tenant == principal.tenant && resource.site in Role::\"remote_coordinator\".scope };"
+    replace: "when { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test commitment_signature_access
+    fails_with: "SITE REMOTE COORDINATOR: remote_"
+    needs: [db]
+
+  - id: signature-timer-reads
+    rule: kmod-onboarding-sign-entity-1
+    file: packs/tutoring/access/policies.d/commitment_signature.cedar
+    search: "forbid (principal in Role::\"system_timer\", action, resource is CommitmentSignature);"
+    replace: "forbid (principal in Role::\"system_timer\", action, resource is CommitmentSignature)\nwhen { false };"
+    run: cargo test -p server --all-features --test commitment_signature_access
+    fails_with: "NO SYSTEM READER: the timer reads"
+    needs: [db]

@@ -2289,5 +2289,28 @@
     "id": [
       "in"
     ]
+  },
+  "commitment_signature": {
+    "id": [
+      "in"
+    ],
+    "individual_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "site_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "commitments_version": [
+      "eq",
+      "range"
+    ],
+    "signed_on": [
+      "range",
+      "relative"
+    ]
   }
 }

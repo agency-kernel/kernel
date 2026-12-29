@@ -1,0 +1,48 @@
+# A person's signature of the commitments (ADR 050, f-onboarding-docs-contract): one row each time they sign, with the
+# version of the commitments they signed, their initials and, in person, the place and whether they give image rights.
+# The onboarding module writes it as the person, with the step's date, in one unit of work (`sign` steps in
+# onboarding.yaml). Nothing changes a row: no update field, no command, no lifecycle (checked at load). Signing again
+# after a renewal adds a row, and the earlier ones stay.
+format: blueprint/1
+entity: commitment_signature
+table: commitment_signatures
+label: entity.commitment_signature
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  # The person's record, and who signed: their user.
+  - { name: individual_id, type: uuid, label: field.commitment_signature.individual, ref: individual }
+  - { name: person_id, type: uuid, label: field.commitment_signature.person }
+  # The person's site, copied from their record: whose staff read it.
+  - { name: site_id, type: uuid, label: field.common.site }
+  - { name: commitments_version, type: int, label: field.commitment_signature.commitments_version, rules: { min: 1 } }
+  - { name: initials, type: text, label: field.commitment_signature.initials, rules: { max_len: 4 } }
+  - { name: place, type: text, nullable: true, label: field.commitment_signature.place, rules: { max_len: 120 } }
+  - { name: image_rights, type: bool, nullable: true, label: field.commitment_signature.image_rights }
+  - { name: signed_on, type: date, label: field.commitment_signature.signed_on }
+indexes:
+  - { name: commitment_signatures_person, columns: [tenant_id, individual_id, signed_on] }
+relations:
+  individual: { entity: individual, on: individual_id, read: kernel }
+create:
+  module_only: true
+  copy: { site_id: individual.site_id }
+update:
+  module_only: true
+  fields: []
+list:
+  filter: [individual_id, site_id, commitments_version, signed_on]
+  sort: [signed_on]
+  default_sort: signed_on
+access:
+  entity_type: CommitmentSignature
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    person: { field: person_id, ref: User }
+    site: { field: site_id, ref: OrgUnit, closure: org_closure }
+# When a person is erased (ADR 048): their initials and the place go; the row stays to say a version was signed, by an
+# id that names nobody.
+erase:
+  of:
+    - by: [individual_id, person_id]
+      clear: [initials, place]
+  stays: [individual_id, person_id, site_id, commitments_version, image_rights, signed_on]
