@@ -7,14 +7,17 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReasonCode } from '@s4/schema';
 import { evalArgs, type RecordsApi, type Row } from '@s4/runtime';
 import type { RenderCtx } from '@s4/runtime/host';
-import { differs, move, namesOf, placementOf, saveBody, targetsOf, type Board, type Placement } from './logic.ts';
+import { differs, move, namesOf, placementOf, readNames, saveBody, shownIds, targetsOf, type Board, type Placement } from './logic.ts';
 
 const UNREADABLE: ReasonCode = { code: 'internal.error', params: {} };
 
 /** Which step failed: a save refused or cut, a proposal that could not be made, a read that failed with a board shown. */
-export type Problem = { step: 'save' | 'offer' | 'read'; error: ReasonCode };
+/** A failed step. `unsure`: a save whose connection was cut, which may have reached the server. */
+export type Problem = { step: 'save' | 'unsure' | 'offer' | 'read'; error: ReasonCode };
 
 /** A call's answer, a cut connection read as a failure of its own (api.call throws then). */
+/** A save answered so may have reached the server: no answer (a cut connection), or a gateway's in its place. */
+const unsureOf = (status: number) => status === 0 || (status >= 502 && status <= 504);
 const settled = <T,>(p: Promise<T>) => p.catch(() => ({ ok: false as const, status: 0, errors: [UNREADABLE] }));
 
 export type BoardView =
@@ -31,6 +34,8 @@ export type BoardView =
       /** Saved, but the board could not be read again: nothing moves or saves until it is. */
       unread: boolean;
       problem: Problem | null;
+      /** Some names could not be read: those read "Unnamed". */
+      namesFailed: boolean;
       /** The card last moved, whose control takes the focus back. */
       moved: string | null;
       column: (owner: string | null) => string;
@@ -46,22 +51,23 @@ export type BoardView =
       save: (() => void) | null;
     };
 
-/** The rows of one names list, read once per its args (the page's tick reads them again after a command). */
-function useNames(spec: { query: string; args?: Record<string, string> }, ctx: RenderCtx): Row[] {
+type Names = { rows: Row[]; arrived: boolean; failed: boolean };
+/** The rows of one names list for the ids the board shows, read once per its args and those ids (the page's tick
+ *  reads them again after a command); a list longer than one page is named beyond it. The rows read so far stay
+ *  while ids are added (a proposal); `arrived` once the read for these ids has ended. */
+function useNames(spec: { query: string; args?: Record<string, string>; key?: string }, ids: readonly string[], ctx: RenderCtx): Names {
   const args = evalArgs(spec.args, ctx.scope);
-  const key = JSON.stringify([spec.query, args, ctx.tick]);
-  const [rows, setRows] = useState<{ key: string; rows: Row[] } | null>(null);
+  const key = JSON.stringify([spec.query, args, ids, ctx.tick]);
+  const [names, setNames] = useState<{ key: string; rows: Row[]; failed: boolean } | null>(null);
   useEffect(() => {
     let on = true;
-    (ctx.api as RecordsApi)
-      .query(spec.query, args)
-      .then((r) => on && setRows({ key, rows: r.rows ?? [] }))
-      .catch(() => on && setRows({ key, rows: [] }));
+    if (!ids.length) return void setNames({ key, rows: [], failed: false });
+    void readNames((a) => (ctx.api as RecordsApi).query(spec.query, a), args, ids, spec.key).then((r) => on && setNames({ key, ...r }));
     return () => {
       on = false;
     };
   }, [key]);
-  return rows?.rows ?? [];
+  return { rows: names?.rows ?? [], arrived: names?.key === key, failed: names?.key === key && names.failed };
 }
 
 /** One record's board: what was read, the person's work, and the save on its way. */
@@ -112,15 +118,18 @@ export function useBoard(p: any, ctx: RenderCtx): BoardView {
     tick.current = ctx.tick;
     if (id && held?.id === id && (!held.read || held.unread)) void ask(id, 'stored');
   }, [ctx.tick]);
-  const columnNames = useNames(p.columns, ctx);
-  const cardNames = useNames(p.cards, ctx);
-  const owners = useMemo(() => namesOf(columnNames, p.columns.label, p.columns.key), [columnNames]);
-  const people = useMemo(() => namesOf(cardNames, p.cards.label, p.cards.key), [cardNames]);
+  const shown = useMemo(() => shownIds(held && held.id === id ? held.read : null), [held?.id, held?.read, id]);
+  const columnNames = useNames(p.columns, shown.owners, ctx);
+  const cardNames = useNames(p.cards, shown.cards, ctx);
+  const owners = useMemo(() => namesOf(columnNames.rows, p.columns.label, p.columns.key), [columnNames.rows]);
+  const people = useMemo(() => namesOf(cardNames.rows, p.cards.label, p.cards.key), [cardNames.rows]);
   const h = held && held.id === id ? held : null;
   if (!id || !h || (!h.read && !h.error)) return { state: 'loading' };
   if (!h.read) return { state: 'error', error: h.error ?? UNREADABLE };
   const board = h.work ?? h.read.stored;
   const unnamed = ctx.s('board.unnamed', 'Unnamed');
+  // a name on its way is not "Unnamed": that is said once the read for it has ended
+  const naming = ctx.s('board.naming', '…');
   // saved but not read again: what is shown is stored, on a version not known yet
   const locked = h.saving || h.asking || h.unread;
   return {
@@ -133,8 +142,9 @@ export function useBoard(p: any, ctx: RenderCtx): BoardView {
     unread: h.unread,
     problem: h.problem,
     moved: h.moved,
-    column: (owner) => (owner && owners.get(owner)) || unnamed,
-    card: (c) => people.get(c) ?? unnamed,
+    column: (owner) => (owner && owners.get(owner)) || (owner && !columnNames.arrived ? naming : unnamed),
+    card: (c) => people.get(c) ?? (cardNames.arrived ? unnamed : naming),
+    namesFailed: columnNames.failed || cardNames.failed,
     // the server's reason, in the agency's words; a code it has no text for is not shown
     because: (why) => (why ? ctx.s(`board.because.${why}`, '') || null : null),
     // a proposal on its way replaces the work: no move is made meanwhile, nor during a save
@@ -162,7 +172,7 @@ export function useBoard(p: any, ctx: RenderCtx): BoardView {
           change(of, (x) => ({ ...x, saving: true, saved: false, problem: null }));
           void settled(api.call(p.save.call, saveDecl, JSON.parse(of), saveBody(board)))
             .then(async (r) => {
-              if (!r.ok) return change(of, (x) => ({ ...x, saving: false, problem: { step: 'save', error: r.errors[0] ?? UNREADABLE } }));
+              if (!r.ok) return change(of, (x) => ({ ...x, saving: false, problem: { step: unsureOf(r.status) ? 'unsure' : 'save', error: r.errors[0] ?? UNREADABLE } }));
               // accepted: it is saved, whatever the read after it gives; nothing moves until the stored board (and its
               // new version) is read
               change(of, (x) => ({ ...x, saving: false, saved: true, unread: true, moved: null }));
@@ -174,6 +184,7 @@ export function useBoard(p: any, ctx: RenderCtx): BoardView {
 
 const STEP: Record<Problem['step'], [string, string]> = {
   save: ['board.not_saved', 'The board was not saved.'],
+  unsure: ['board.not_sure_saved', 'It is not certain that the board was saved: read it again to see.'],
   offer: ['board.not_proposed', 'Nothing could be suggested.'],
   read: ['board.not_read', 'The board could not be read again.'],
 };

@@ -363,6 +363,21 @@ export function validateBundle(b: Bundle): ReasonCode[] {
     walk(page.layout, (n) => {
       if (n.type === 'block') blocksById.set(n.id, n);
     });
+    // A board names what it shows by reading those ids (`in` on the list's key, by parts, page by page): its names
+    // lists are list queries (a directory takes no filter, and would name only its first rows), and a key other than
+    // the id is one the list filters with `in`
+    for (const [id, n] of blocksById)
+      if (String(n.block).startsWith('board@'))
+        for (const side of ['columns', 'cards'] as const) {
+          const sp = n.props?.[side];
+          const q = sp ? queries[sp.query] : undefined;
+          if (!q) continue;
+          const key = String(sp.key ?? 'id');
+          const ec = core.records?.[q.entity];
+          const p = { node: `${pid}.${id}`, names: side, query: String(sp.query) };
+          if ((q.kind ?? 'list') !== 'list') out.push({ code: 'ui.board.names_not_a_list', params: { ...p, kind: String(q.kind) } });
+          else if (key !== 'id' && !(ec?.list.filter.includes(key) && (ec.operators[key] ?? []).includes('in'))) out.push({ code: 'ui.board.names_key_not_filterable', params: { ...p, key } });
+        }
     // k-dashboard-personal: a personal grid names its own block tiles only, roles the tenant declares, and leaves a
     // tile out of a role's standard (it starts hidden) only when the person may show it again (`hideable`)
     walk(page.layout, (n) => {

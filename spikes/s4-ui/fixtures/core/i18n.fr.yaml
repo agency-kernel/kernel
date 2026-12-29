@@ -773,6 +773,7 @@ board.save: Enregistrer
 board.saved: Enregistré
 board.unsaved: Modifications non enregistrées
 board.not_saved: "Le tableau n'a pas été enregistré."
+board.not_sure_saved: "Il n'est pas sûr que le tableau ait été enregistré : relisez-le pour le voir."
 board.not_proposed: "Aucune suggestion n'a pu être faite."
 board.not_read: "Le tableau n'a pas pu être relu."
 board.saved_unread: Enregistré. Relisez le tableau pour continuer.
@@ -784,6 +785,8 @@ board.put_in: Placer dans
 board.put_who_in: "{name} : placer dans {column}"
 board.put_who: "{name} : placer dans"
 board.unnamed: Sans nom
+board.naming: "…"
+board.names_unread: "Certains noms n'ont pas pu être lus."
 board.because.planned_for: Prévu avec ce tuteur
 board.because.usual_pair: Son tuteur habituel
 board.because.frequent_pair: Ont déjà travaillé ensemble

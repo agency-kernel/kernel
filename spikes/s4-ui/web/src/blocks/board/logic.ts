@@ -2,7 +2,7 @@
 // "not placed" column, `LEFT`). The server answers two boards at once: what is stored now, and what it proposes, each
 // card with why. Here they are read, moved and turned back into what is saved. A frozen column keeps its cards, and a
 // fixed card (the one a column was planned for) stays in its column: the server puts it back there.
-import type { Row } from '@s4/runtime';
+import { andFilters, type Row } from '@s4/runtime';
 
 /** The column of the cards placed in no other. */
 export const LEFT = '';
@@ -132,4 +132,57 @@ export function namesOf(rows: readonly Row[], label: string | readonly string[],
     if (typeof id === 'string' && name) m.set(id, name);
   }
   return m;
+}
+
+/** Who a board shows: the owners of its columns and its cards, in what is stored and in what is proposed. */
+export function shownIds(p: Placement | null): { owners: string[]; cards: string[] } {
+  const owners = new Set<string>();
+  const cards = new Set<string>();
+  for (const b of p ? [p.stored, p.offer] : []) {
+    for (const c of b.columns) {
+      if (c.owner) owners.add(c.owner);
+      for (const x of c.cards) cards.add(x.id);
+    }
+    for (const x of b.left) cards.add(x.id);
+  }
+  return { owners: [...owners].sort(), cards: [...cards].sort() };
+}
+
+/** The rows of a names list for the ids a board shows, and only those (rev7 #429, 6): by parts of `size`, each read
+ *  page by page until it ends, under the list's own filter, so a list longer than one page is named beyond it. A
+ *  server that takes fewer values a filter says how many (`filter.too_many_values`, `max`): the parts shrink to it.
+ *  Any other failure keeps what was read, and says so (`failed`): the others read "Unnamed". */
+export async function readNames(
+  query: (args: Record<string, string>) => Promise<{ rows?: readonly Row[] | null; error?: { code: string; params?: Record<string, string> } }>,
+  args: Record<string, string>,
+  ids: readonly string[],
+  key = 'id',
+  size = 50,
+): Promise<{ rows: Row[]; failed: boolean }> {
+  const out: Row[] = [];
+  let failed = false;
+  try {
+    for (let i = 0; i < ids.length; ) {
+      const part = ids.slice(i, i + size);
+      const filter = andFilters(args.filter, JSON.stringify({ field: key, op: 'in', values: part }));
+      let smaller = false;
+      for (let offset = 0; offset < part.length; ) {
+        const r = await query({ ...args, filter, limit: String(part.length), offset: String(offset) });
+        if (r.error) {
+          const max = Number(r.error.params?.max);
+          if (r.error.code === 'filter.too_many_values' && Number.isInteger(max) && max >= 1 && max < part.length) [size, smaller] = [max, true];
+          else failed = true;
+          break;
+        }
+        const rows = r.rows ?? [];
+        if (!rows.length) break;
+        out.push(...rows);
+        offset += rows.length;
+      }
+      if (!smaller) i += part.length;
+    }
+  } catch {
+    failed = true;
+  }
+  return { rows: out, failed };
 }
