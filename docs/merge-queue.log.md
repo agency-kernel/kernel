@@ -1263,3 +1263,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-29 08:26 | `approved/boui/bo-publish-screens/8b93738bd70e` | 1 | landed | main is now 4166e6170ca0; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52469164660 |
 | 2026-12-29 08:54 | `approved/kppl/person-leaving/2adbc828912d` | 1 | landed | main is now b4335e16a8fc; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52469164660 |
 | 2026-12-29 09:28 | `approved/kses/collective-join/f7fd73df9f22` | 1 | landed | main is now 64709466e7a6; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52469164660 |
+| 2026-12-29 09:59 | `approved/kresp/k-board-follow/7b56d1f06ec8` | 1 | landed | main is now c5a0783307dd; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52469164660 |
