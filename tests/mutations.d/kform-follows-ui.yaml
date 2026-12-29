@@ -1,0 +1,200 @@
+format: mutations/1
+# What a form does with a field that follows another record (ADR 046 decision 10).
+mutations:
+  - id: kform-follow-ui-source
+    rule: ADR-046-10
+    file: spikes/s4-ui/runtime/src/form-rules.ts
+    search: "    if (source) return is(w.source, source) ?"
+    replace: "    if (source) return !source ?"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-rules.test.ts
+    fails_with: "FOLLOW UI: the field does not show its source"
+
+  - id: kform-follow-ui-mask
+    rule: ADR-046-10
+    file: spikes/s4-ui/runtime/src/form-rules.ts
+    search: "source[w.field] ?? (same ? stored[f] : null)"
+    replace: "source[w.field]"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-rules.test.ts
+    fails_with: "FOLLOW UI MASK"
+
+  - id: kform-follow-ui-kind
+    rule: ADR-046-10
+    file: spikes/s4-ui/runtime/src/form-rules.ts
+    search: "return is(w.source, source) ? {"
+    replace: "return w.source ? {"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-rules.test.ts
+    fails_with: "FOLLOW UI OPEN: locked, who is followed"
+
+  - id: kform-follow-ui-when
+    rule: ADR-046-10
+    file: spikes/s4-ui/runtime/src/form-rules.ts
+    search: "=> is(w.when, rec) && followHolds"
+    replace: "=> followHolds"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-rules.test.ts
+    fails_with: "FOLLOW UI OPEN: locked, who follows"
+
+  - id: kform-follow-ui-hidden
+    rule: ADR-046-10
+    file: spikes/s4-ui/runtime/src/form-rules.ts
+    search: "return same ? { value: stored[f], follows: 'linked' } : undefined;"
+    replace: "return undefined;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-rules.test.ts
+    fails_with: "FOLLOW UI HIDDEN"
+
+  - id: kform-follow-ui-start
+    rule: ADR-046-10
+    file: spikes/s4-ui/runtime/src/form-rules.ts
+    search: "return toggles.has(f) && starts(f, rec) ? { value: stored[f] } : undefined;"
+    replace: "return undefined;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-rules.test.ts
+    fails_with: "FOLLOW UI START"
+
+  - id: kform-follow-ui-error
+    rule: ADR-046-10
+    file: spikes/s4-ui/runtime/src/form-rules.ts
+    search: "evaluate(expr, { record } as any) === true;\n  } catch {\n    return false;"
+    replace: "evaluate(expr, { record } as any) === true;\n  } catch {\n    return true;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-rules.test.ts
+    fails_with: "FOLLOW UI ERROR"
+
+  - id: kform-follow-ui-link
+    rule: ADR-046-10
+    file: spikes/s4-ui/runtime/src/form-rules.ts
+    search: "link(w, rec) === link(w, stored) && active"
+    replace: "active"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-rules.test.ts
+    fails_with: "FOLLOW UI LINK: the copy"
+
+  - id: kform-follow-ui-link-starts
+    rule: ADR-046-10
+    file: spikes/s4-ui/runtime/src/form-rules.ts
+    search: "link(w, stored) && active(w, stored);"
+    replace: "link(w, stored);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-rules.test.ts
+    fails_with: "FOLLOW UI LINK STARTS"
+
+  - id: kform-follow-ui-toggle-seen
+    rule: ADR-046-10
+    file: spikes/s4-ui/runtime/src/form-rules.ts
+    search: "ctx.related?.[w.from] === null &&"
+    replace: "!!w.from &&"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-rules.test.ts
+    fails_with: "FOLLOW UI TOGGLE: locked, the source is seen"
+
+  - id: kform-follow-ui-toggle-stop
+    rule: ADR-046-10
+    file: spikes/s4-ui/runtime/src/form-rules.ts
+    search: "!active(w, { ...rec, [f]: stored[f] }) && [true"
+    replace: "[true"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-rules.test.ts
+    fails_with: "FOLLOW UI TOGGLE: locked, it follows, and may stop"
+
+  - id: kform-follow-ui-toggle-idle
+    rule: ADR-046-10
+    file: spikes/s4-ui/runtime/src/form-rules.ts
+    search: " && [true, false].some((v) => active(w, { ...rec, [f]: v })));"
+    replace: ");"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-rules.test.ts
+    fails_with: "FOLLOW UI TOGGLE"
+
+  - id: kform-follow-ui-toggle-unsaid
+    rule: ADR-046-10
+    file: spikes/s4-ui/runtime/src/form-rules.ts
+    search: "[true, false].some((v) => active"
+    replace: "[stored[f] !== true].some((v) => active"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-rules.test.ts
+    fails_with: "FOLLOW UI UNSAID"
+
+  - id: kform-follow-ui-decimal
+    rule: ADR-046-10
+    file: spikes/s4-ui/runtime/src/form-rules.ts
+    search: "scale !== null ? v.toFixed(scale) : v"
+    replace: "scale !== null ? v : v"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-rules.test.ts
+    fails_with: "FOLLOW UI DECIMAL: a bare number"
+
+  - id: kform-follow-ui-toggle-new
+    rule: ADR-046-10
+    file: spikes/s4-ui/runtime/src/form-rules.ts
+    search: "new Set(ctx.create ? [] : meta.fields"
+    replace: "new Set(meta.fields"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-rules.test.ts
+    fails_with: "FOLLOW UI TOGGLE: locked, a new record"
+
+  - id: kform-follow-ui-own
+    rule: ADR-046-10
+    file: spikes/s4-ui/runtime/src/form-rules.ts
+    search: "follows: 'own' };"
+    replace: "follows: 'linked' };"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-rules.test.ts
+    fails_with: "FOLLOW UI OWN HINT"
+
+  - id: kform-follow-ui-hint
+    rule: ADR-046-10
+    file: spikes/s4-ui/runtime/src/form-rules.ts
+    search: "if (!s?.follows) return null;"
+    replace: "if (!s?.read_only) return null;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-rules.test.ts
+    fails_with: "FOLLOW UI HINT"
+
+  - id: kform-follow-ui-chain
+    rule: ADR-046-10
+    file: spikes/s4-ui/runtime/src/form-rules.ts
+    search: "(locks(f.name, now) ?? { value: kept[f.name] }).value"
+    replace: "kept[f.name]"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-rules.test.ts
+    fails_with: "FOLLOW UI CHAIN"
+
+  - id: kform-follow-ui-time
+    rule: ADR-046-10
+    file: spikes/s4-ui/runtime/src/form-rules.ts
+    search: "v instanceof Date ? v.toISOString() : typeof v"
+    replace: "typeof v"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-rules.test.ts
+    fails_with: "FOLLOW UI TIME"
+
+  - id: kform-follow-ui-input
+    rule: ADR-046-10
+    file: spikes/s4-ui/runtime/src/form-rules.ts
+    search: ".filter(([f]) => !(f in none))"
+    replace: ".filter(() => true)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-rules.test.ts
+    fails_with: "FOLLOW UI INPUT"
+
+  - id: kform-follow-ui-says-web
+    rule: ADR-046-10
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "followHint(rule) ?? "
+    replace: "null ?? "
+    dir: spikes/s4-ui
+    run: "npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-rules -g \"form rules web: a field that follows\""
+    fails_with: "FOLLOW E2E web: nothing says"
+
+  - id: kform-follow-ui-says-native
+    rule: ADR-046-10
+    file: spikes/s4-ui/native/src/blocks/records/form.tsx
+    search: "followHint(rule) ?? "
+    replace: "null ?? "
+    dir: spikes/s4-ui
+    run: "npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-rules -g \"form rules native: a field that follows\""
+    fails_with: "FOLLOW E2E native: nothing says"

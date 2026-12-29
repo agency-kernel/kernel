@@ -31,7 +31,7 @@ const INPUTS = [
   { name: 'detail', type: 'text', label: 'Detail', required: false, options: [], form: { visible: "inputs.reason == 'other'", required: "record.title == 'Algebra'", when_hidden: 'clear' } },
 ];
 
-async function open(page: Page, base: string, managerKind: string, at = `page.person_new?boss=${MANAGER}`, role = 'manager') {
+async function open(page: Page, base: string, managerKind: string, at = `page.person_new?boss=${MANAGER}`, role = 'manager', follows: Record<string, object> = {}) {
   const files: any = structuredClone(loadTenant(TENANT));
   files.pages['page.person_new'] = structuredClone(PAGE);
   const { bundle, errors } = buildBundle(core, files);
@@ -61,7 +61,7 @@ async function open(page: Page, base: string, managerKind: string, at = `page.pe
       if (!blueprints[entity]) return json(route, 404, {});
       const m: any = meta(entity);
       if (entity === 'individual') {
-        m.fields = m.fields.map((f: any) => ({ ...f, form: RULES[f.name] ?? null }));
+        m.fields = m.fields.map((f: any) => ({ ...f, form: RULES[f.name] ?? null, follows: follows[f.name] ?? null }));
         m.form = { relations: [{ name: 'manager', entity: 'individual', on: 'managed_by', to: 'id', where: {}, also: {} }], defaults: {}, time_zone: 'Europe/Paris' };
       }
       if (entity === 'occurrence') m.commands.cancel.inputs = INPUTS;
@@ -69,7 +69,7 @@ async function open(page: Page, base: string, managerKind: string, at = `page.pe
     }
     if (kind === 'views') return json(route, 200, { items: [] });
     if (kind === 'records' && id === SESSION.id && req.method() === 'GET') return json(route, 200, SESSION);
-    if (kind === 'records' && id === MANAGER) return json(route, 200, { id: MANAGER, kind: managerKind });
+    if (kind === 'records' && id === MANAGER) return json(route, 200, { id: MANAGER, kind: managerKind, city: 'Birch' });
     if (kind === 'records' && req.method() === 'POST') {
       const body = req.postDataJSON();
       const dry = u.searchParams.get('dry_run') === 'true';
@@ -143,5 +143,22 @@ for (const [name, base] of [['web', WEB], ['native', NATIVE]] as const) {
     await form.getByRole('button').last().click();
     await expect.poll(() => posts.filter((x) => !x.dry).length).toBe(1);
     expect(posts.find((x) => !x.dry)!.body.inputs).toEqual({ reason: 'site_closed' });
+  });
+
+  test(`form rules ${name}: a field that follows another record shows its value, locked, and is not sent (ADR 046)`, async ({ page }) => {
+    const posts = await open(page, base, 'staff', undefined, undefined, { city: { from: 'manager', field: 'city', while: "record.first_name == 'Twin'", when: {}, source: { kind: 'staff' } } });
+    const box = (label: RegExp) => page.getByRole('textbox', { name: label });
+    await box(/^last name/i).fill('Example');
+    await box(/^city/i).fill('Typed');
+    await box(/^first name/i).fill('Twin');
+    await expect(box(/^city/i), `FOLLOW E2E ${name}: the field does not show its source`).toHaveValue('Birch');
+    await expect(box(/^city/i)).toBeDisabled();
+    await expect(page.getByText('The same as on the linked record', { exact: false }), `FOLLOW E2E ${name}: nothing says why it is locked`).toBeVisible();
+    await page.getByRole('button', { name: /save|create|add/i }).last().click();
+    await expect.poll(() => posts.filter((x) => !x.dry).length).toBe(1);
+    expect('city' in posts.find((x) => !x.dry)!.body, `FOLLOW E2E ${name}: the copy was sent`).toBe(false);
+    await box(/^first name/i).fill('Ada');
+    await expect(box(/^city/i), `FOLLOW E2E ${name}: the person's own again`).toHaveValue('Typed');
+    await expect(box(/^city/i)).toBeEnabled();
   });
 }

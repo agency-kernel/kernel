@@ -10,7 +10,7 @@ import { NumberedPager } from './pager.tsx';
 import { bindingArgs, bindingQuery, drawerWording, toHash, useBinding, useFormRules, useHoldPopups, useTaken, useToldValues, useWordedMeta, withRoom, WordedBy, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { keptOptions, keptSave, sameAsKept, type KeptForm } from '@s4/runtime';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, secondLine, tileAccent, tileTone } from './formats.tsx';
-import { addressKey, filterTargets, markTyped, plainNames, isZoneField, pageAtSize, pageSizes, withDeviceZone, decimalScale, decimalText, previousFilter, relabelMeta, rememberKey, shortenHint, toneCssVar, toneOf, trend } from '@s4/runtime';
+import { addressKey, filterTargets, markTyped, plainNames, isZoneField, pageAtSize, pageSizes, withDeviceZone, decimalScale, decimalText, previousFilter, relabelMeta, rememberKey, shortenHint, toneCssVar, toneOf, trend, followHint } from '@s4/runtime';
 import { trendText } from './blocks/timeframe/logic.ts';
 import { targetNode } from './blocks/filter-panel/logic.ts';
 import { Icon } from './icons.tsx';
@@ -1361,7 +1361,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
               if (asked === false) return null;
               // form@2 `required_if` (G66): marked required while the other field holds its value (the server checks).
               const m = base && (asked || rule?.required || requiredIf(f, drawn)) ? { ...base, required: true, nullable: false } : base;
-              const hint = shortenHint(m, drawn, p.record ? (src ?? {}) : undefined, undrawn(all, hidden, rules.states));
+              const hint = followHint(rule) ?? shortenHint(m, drawn, p.record ? (src ?? {}) : undefined, undrawn(all, hidden, rules.states));
               return (
                 <div className="ff" key={n} style={fieldSpan(typeof f === 'object' ? f.span : undefined, g.columns ?? 1) ? { gridColumn: `span ${fieldSpan(f.span, g.columns ?? 1)}` } : undefined}>
                   <label htmlFor={id} id={`${id}-label`} className="ff-label">
