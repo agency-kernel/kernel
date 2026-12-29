@@ -941,3 +941,35 @@ mutations:
     dir: spikes/s4-ui/console
     run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off limits -g "ticked again"'
     fails_with: "limits: a box ticked again keeps its place"
+  - id: bos-filters-seed-shown
+    rule: ADR-039-1
+    file: spikes/s4-ui/console/src/screens/filters-model.ts
+    search: "for (const f of [...shown.map((s) => s.name), add.field])"
+    replace: "for (const f of [add.field])"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-add -g "copies the pack filters"'
+    fails_with: "filters-add: the pack filters are copied first"
+  - id: bos-filters-seed-removed
+    rule: ADR-039-1
+    file: spikes/s4-ui/console/src/screens/filters-model.ts
+    search: ".filter((f) => !entry?.hide_fields?.includes(f.name));"
+    replace: ";"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-add -g "taken off the list is not copied"'
+    fails_with: "filters-add: a removed pack filter stays out"
+  - id: bos-filters-refused-shown
+    rule: ADR-039-4
+    file: spikes/s4-ui/console/src/screens/filters-own.tsx
+    search: "disabled={!!x.refused || looksOf(x).length === 0}"
+    replace: "disabled={looksOf(x).length === 0}"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-add -g "may not take with why"'
+    fails_with: "filters-add: a sensitive field cannot be chosen"
+  - id: bos-filters-back-to-pack
+    rule: ADR-039-1
+    file: spikes/s4-ui/console/src/screens/filters.tsx
+    search: "const back = () => void p.save((d) => setItems(d, s.page, bar.id, null));"
+    replace: "const back = () => void p.save((d) => d);"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-add -g "going back to the pack"'
+    fails_with: "filters-add: back to the pack removes the entry"

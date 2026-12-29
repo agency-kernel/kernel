@@ -1,0 +1,204 @@
+{
+  "entity": "learner",
+  "filters": [
+    {
+      "field": "level",
+      "label": "Level",
+      "group": "own",
+      "through": null,
+      "looks": [
+        "chips",
+        "list"
+      ],
+      "operators": [
+        "eq",
+        "in",
+        "not_in"
+      ],
+      "internal": false,
+      "declared": true,
+      "used_on": [
+        "page.learners"
+      ],
+      "refused": null
+    },
+    {
+      "field": "status",
+      "label": "Status",
+      "group": "own",
+      "through": null,
+      "looks": [
+        "chips",
+        "list"
+      ],
+      "operators": [
+        "eq",
+        "in",
+        "not_in"
+      ],
+      "internal": false,
+      "declared": true,
+      "used_on": [
+        "page.learners"
+      ],
+      "refused": null
+    },
+    {
+      "field": "mode",
+      "label": "Mode",
+      "group": "own",
+      "through": null,
+      "looks": [
+        "chips",
+        "list"
+      ],
+      "operators": [
+        "eq",
+        "in",
+        "not_in"
+      ],
+      "internal": false,
+      "declared": true,
+      "used_on": [],
+      "refused": null
+    },
+    {
+      "field": "group_id",
+      "label": "Group",
+      "group": "own",
+      "through": null,
+      "looks": [
+        "list",
+        "search"
+      ],
+      "operators": [
+        "eq",
+        "in",
+        "not_in",
+        "is_empty",
+        "is_not_empty"
+      ],
+      "internal": false,
+      "declared": true,
+      "used_on": [],
+      "refused": null
+    },
+    {
+      "field": "birth_date",
+      "label": "Birth date",
+      "group": "own",
+      "through": null,
+      "looks": [
+        "dates",
+        "date_shortcuts"
+      ],
+      "operators": [
+        "range",
+        "relative",
+        "is_empty",
+        "is_not_empty"
+      ],
+      "internal": false,
+      "declared": true,
+      "used_on": [],
+      "refused": null
+    },
+    {
+      "field": "email",
+      "label": "Email",
+      "group": "own",
+      "through": null,
+      "looks": [
+        "text",
+        "list",
+        "search"
+      ],
+      "operators": [
+        "eq",
+        "in",
+        "not_in",
+        "starts_with",
+        "contains",
+        "is_empty",
+        "is_not_empty"
+      ],
+      "internal": false,
+      "declared": false,
+      "used_on": [],
+      "refused": null
+    },
+    {
+      "field": "notes",
+      "label": "Notes",
+      "group": "own",
+      "through": null,
+      "looks": [
+        "text",
+        "list",
+        "search"
+      ],
+      "operators": [
+        "eq",
+        "in",
+        "not_in",
+        "starts_with",
+        "is_empty",
+        "is_not_empty"
+      ],
+      "internal": true,
+      "declared": false,
+      "used_on": [],
+      "refused": null
+    },
+    {
+      "field": "site_id.region",
+      "label": "Region",
+      "group": "linked",
+      "through": "Site",
+      "looks": [
+        "text",
+        "list",
+        "search"
+      ],
+      "operators": [
+        "eq",
+        "in",
+        "not_in",
+        "starts_with"
+      ],
+      "internal": false,
+      "declared": false,
+      "used_on": [],
+      "refused": null
+    },
+    {
+      "field": "person_id",
+      "label": "Person",
+      "group": "own",
+      "through": null,
+      "looks": [],
+      "operators": [],
+      "internal": false,
+      "declared": false,
+      "used_on": [],
+      "refused": "type"
+    },
+    {
+      "field": "health_notes",
+      "label": "Health notes",
+      "group": "own",
+      "through": null,
+      "looks": [
+        "text"
+      ],
+      "operators": [
+        "eq",
+        "contains"
+      ],
+      "internal": false,
+      "declared": false,
+      "used_on": [],
+      "refused": "sensitive"
+    }
+  ]
+}

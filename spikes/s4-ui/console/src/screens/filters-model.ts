@@ -1,0 +1,91 @@
+// The filters an agency chose (ADR 039): the `filters` member of the screen document, and the server's catalogue of
+// every filter a list may take (`GET /v1/filter-catalogue/{entity}`, crates/server/src/filter_catalogue.rs). One entry
+// per filter block of a page; its `items`, in order, replace the pack's filters there. No entry: the pack's.
+import { entryOf, partialOrder, type Doc, type ElementField } from './model';
+
+export type FilterItem = {
+  id: string;
+  field: string;
+  look: string;
+  op: string;
+};
+export type FilterBlock = { page: string; node: string; items: FilterItem[] };
+
+/** An entry of the catalogue: names only, never a record's value. `refused`: why it cannot be chosen. */
+export type Offer = {
+  field: string;
+  label: string;
+  group: 'own' | 'linked' | 'count' | 'lookup' | 'agency';
+  through: string | null;
+  looks: string[];
+  operators: string[];
+  internal: boolean;
+  refused: 'sensitive' | 'type' | null;
+};
+export type Catalogue = { entity: string; filters: Offer[] };
+
+/** The operators a look can send (kernel ui_overlays/filters.rs `sends`): a publish refuses any other pair. */
+const CHOOSE = ['eq', 'in', 'not_in', 'contains_any'];
+const SENDS: Record<string, string[]> = { chips: CHOOSE, list: CHOOSE, search: CHOOSE, text: ['contains', 'eq'], range: ['range'], dates: ['range'], date_shortcuts: ['relative'], yes_no: ['eq'] };
+// Of those, the one a person expects first: several choices, then one.
+const PREFER = ['in', 'contains_any', 'contains', 'range', 'relative', 'eq', 'not_in'];
+
+/** The operators `look` may send on the entry `o`, the expected one first. */
+export const opsFor = (o: Offer, look: string): string[] =>
+  PREFER.filter((op) => o.operators.includes(op) && (SENDS[look] ?? []).includes(op));
+
+/** The looks of `o` that can send one of its operators. */
+export const looksOf = (o: Offer): string[] => o.looks.filter((l) => opsFor(o, l).length > 0);
+
+/**
+ * A new filter on `o`, with its first look and operator. Its id is made once and never reused (ADR 039): the field and
+ * the time it was made, new in `taken` too, so a filter removed and added again is another filter.
+ */
+export function newItem(o: Offer, taken: readonly string[], now = Date.now()): FilterItem | null {
+  const look = looksOf(o)[0];
+  if (!look || o.refused) return null;
+  const base = `f_${o.field.replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')}`.slice(0, 30);
+  let id = '';
+  for (let n = now; !id || taken.includes(id); n += 1) id = `${base}_${n.toString(36).slice(-6)}`;
+  return { id, field: o.field, look, op: opsFor(o, look)[0] };
+}
+
+/** The block's entry in the draft, when the agency chose its filters. */
+export const blockOf = (d: Doc, page: string, node: string): FilterBlock | undefined =>
+  d.filters?.find((b) => b.page === page && b.node === node);
+
+/** The draft with the block's items set; `null` takes the entry away, so the block shows the pack's filters again. */
+export function setItems(d: Doc, page: string, node: string, items: FilterItem[] | null): Doc {
+  const others = (d.filters ?? []).filter((b) => !(b.page === page && b.node === node));
+  const filters = items ? [...others, { page, node, items }] : others;
+  const { filters: _, ...rest } = d;
+  return filters.length ? { ...rest, filters } : rest;
+}
+
+/** The block's first items: the pack's filters as they show now (`shown`, in their order), each on its catalogue entry,
+ * then `add`. A pack filter the catalogue does not offer cannot be copied. */
+function seed(shown: readonly ElementField[], offers: readonly Offer[], add: Offer): FilterItem[] {
+  const items: FilterItem[] = [];
+  for (const f of [...shown.map((s) => s.name), add.field]) {
+    const o = offers.find((x) => x.field === f);
+    const x = o && !items.some((i) => i.field === f) ? newItem(o, items.map((i) => i.id)) : null;
+    if (x) items.push(x);
+  }
+  return items;
+}
+
+/**
+ * The draft `d` with a filter on `x` added to the block (`fields`: the pack's filters there), planned on the newest
+ * draft: to the block's own filters when it has them (once per field), else the pack's as they show in `d` copied
+ * first, so a pack filter taken off or a filter added meanwhile is kept as it is.
+ */
+export function addTo(d: Doc, page: string, node: string, fields: readonly ElementField[], offers: readonly Offer[], x: Offer): Doc {
+  const now = blockOf(d, page, node);
+  if (now) {
+    const i = newItem(x, now.items.map((y) => y.id));
+    return i && !now.items.some((y) => y.field === x.field) ? setItems(d, page, node, [...now.items, i]) : d;
+  }
+  const entry = entryOf(d, page, node);
+  const shown = partialOrder(fields, entry?.field_order, (f) => f.name).filter((f) => !entry?.hide_fields?.includes(f.name));
+  return setItems(d, page, node, seed(shown, offers, x));
+}

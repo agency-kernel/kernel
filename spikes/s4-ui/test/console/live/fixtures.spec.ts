@@ -199,6 +199,7 @@ const KNOWN_GAPS: Record<string, Record<string, string>> = {};
 for (const [name, path] of [
   ['screen-overlays', '/v1/screen-overlays'],
   ['screen-route.learners', '/v1/screen-overlays/route.learners'],
+  ['filter-catalogue.learner', '/v1/filter-catalogue/learner'],
 ] as const)
   test(`fixture ${name} has the shape of ${path}`, async ({ request }) => {
     const diff = differ(shape(screenFixture(name)), shape(await answer(request, path)));

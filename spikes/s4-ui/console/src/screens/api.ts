@@ -1,4 +1,5 @@
 import { FIXTURES } from '../source';
+import type { Catalogue } from './filters-model';
 import { emptyDoc, type Doc, type Overlays, type Screen } from './model';
 
 /**
@@ -64,6 +65,14 @@ export async function saveDraft(token: string, tenant: string, o: Overlays, draf
     return { state: 'ok', data: { ...o, draft, version: o.version + 1 } };
   }
   return call<Overlays>(token, tenant, 'PUT', `${OVERLAYS}/draft`, { version: o.version, draft });
+}
+
+/** Every filter the entity's list may take, and those it may not with why (ADR 039); for the settings' editors. */
+export const CATALOGUE = '/v1/filter-catalogue';
+export async function loadCatalogue(token: string, tenant: string, entity: string, locale: string): Promise<Got<Catalogue>> {
+  if (FIXTURES) return fixture<Catalogue>(`filter-catalogue.${entity}`);
+  if (!LIVE) return { state: 'not-connected' };
+  return call<Catalogue>(token, tenant, 'GET', `${CATALOGUE}/${encodeURIComponent(entity)}?${new URLSearchParams({ locale })}`);
 }
 
 export const blank = emptyDoc;

@@ -1,6 +1,7 @@
 // The Screens page's data (ADR 030): the shapes of `GET /v1/screen-overlays` and `GET /v1/screen-overlays/{route}`,
 // and the pure edits of a `screen-overlays/1` draft. The server applies the overlay to what users see; the console
 // only mirrors it on its preview (`narrowPreview`, the same drop-and-permute rule), so an unsaved change shows at once.
+import type { FilterBlock } from './filters-model';
 
 /** Who an entry is for (ADR 030, k-screen-targeting): a dimension to a value (`role`, `mode`, `programme`,
  *  `platform`, `kind`), or `audience` to a list. Absent or `{}`: everyone, the general entry. An empty audience list
@@ -22,6 +23,8 @@ export type Doc = {
   menu?: { order?: string[]; hidden?: string[] };
   /** The glossary (ADR 030 decision 10): the tenant's words for the pack's declared terms. */
   terms?: Record<string, TermEntry>;
+  /** The filters the agency chose per filter block (ADR 039, filters-model.ts). */
+  filters?: FilterBlock[];
 };
 export type Surface = 'back_office' | 'app' | 'onboarding' | 'messages';
 export const SURFACES: readonly Surface[] = ['back_office', 'app', 'onboarding', 'messages'];
@@ -106,7 +109,7 @@ export const targetOf = (e: NodeEntry): string =>
 export const general = (e: NodeEntry) => targetOf(e) === '';
 const keyOf = (e: NodeEntry) => `${e.page}\u0000${e.node}\u0000${targetOf(e)}`;
 
-/** How many changes the draft holds against live: one per text, one per node entry, one for the menu. */
+/** How many changes the draft holds against live: one per text, node entry, term and filter block, one for the menu. */
 export function changeCount(draft: Doc, live: Doc): number {
   let n = 0;
   for (const lang of new Set([...Object.keys(draft.labels), ...Object.keys(live.labels)]))
@@ -116,6 +119,9 @@ export function changeCount(draft: Doc, live: Doc): number {
   const after = new Map((draft.nodes ?? []).map((e) => [keyOf(e), JSON.stringify(e)]));
   for (const k of new Set([...before.keys(), ...after.keys()])) if (before.get(k) !== after.get(k)) n += 1;
   if (JSON.stringify(draft.menu ?? {}) !== JSON.stringify(live.menu ?? {})) n += 1;
+  const blocks = (d: Doc) => new Map((d.filters ?? []).map((b) => [`${b.page}\u0000${b.node}`, JSON.stringify(b.items)]));
+  const [was, now] = [blocks(live), blocks(draft)];
+  for (const k of new Set([...was.keys(), ...now.keys()])) if (was.get(k) !== now.get(k)) n += 1;
   for (const id of new Set([...Object.keys(draft.terms ?? {}), ...Object.keys(live.terms ?? {})]))
     if (JSON.stringify(draft.terms?.[id] ?? null) !== JSON.stringify(live.terms?.[id] ?? null)) n += 1;
   return n;

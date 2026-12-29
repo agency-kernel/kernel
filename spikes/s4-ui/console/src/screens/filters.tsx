@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { agencyHash } from '../routes';
-import { loadOverlays, loadScreen, OVERLAYS, type Got } from './api';
+import { CATALOGUE, loadCatalogue, loadOverlays, loadScreen, OVERLAYS, type Got } from './api';
+import { addTo, blockOf, setItems, type Catalogue, type Offer } from './filters-model';
+import { Adder, OwnBar } from './filters-own';
 import { useDraftSave } from './draft';
 import { screenStrings, type ST } from './i18n';
 import { changeCount, entryOf, move, partialOrder, setEntry, setHidden, setLabel, type Doc, type Element, type ElementField, type Overlays, type Screen } from './model';
@@ -15,9 +17,9 @@ export function filtersOf(e: Element, out: Element[] = []): Element[] {
 }
 
 /** The Filters tab of Look & words (board L1): a list's filters as people see them, the chosen one's settings beside
- * them. Through the screen overlays (ADR 030) a filter is renamed per language, moved or taken off the list, saved to
- * the draft that Changes & publish makes live. Per device, start value, who gets it and adding one wait for the filter
- * catalogue. */
+ * them. Through the screen overlays (ADR 030) a pack filter is renamed per language, moved or taken off the list.
+ * Adding one from the server's catalogue (ADR 039) gives the list its own filters, the pack's copied in first, saved to
+ * the draft that Changes & publish makes live. */
 export function FiltersPage({ token, tenant, locale }: { token: string; tenant: string; locale: string }) {
   const t = useMemo(() => screenStrings(locale), [locale]);
   const [o, setO] = useState<Got<Overlays>>({ state: 'loading' });
@@ -53,6 +55,17 @@ function Editor({ o, setO, token, tenant, locale, t }: { o: Overlays; setO: (o: 
       on = false;
     };
   }, [token, route, locale]);
+  const entity = screen.state === 'ok' ? screen.data.entity : '';
+  const [cat, setCat] = useState<Got<Catalogue>>({ state: 'loading' });
+  useEffect(() => {
+    if (!entity) return;
+    let on = true;
+    setCat({ state: 'loading' });
+    loadCatalogue(token, tenant, entity, locale).then((x) => on && setCat(x));
+    return () => {
+      on = false;
+    };
+  }, [token, tenant, entity, locale]);
   // As on the Forms tab: each change planned on the newest answer; a stale one re-read and said; message cleared per round.
   const { save, error } = useDraftSave(token, tenant, o, setO, t);
   const n = changeCount(o.draft, o.live);
@@ -82,14 +95,37 @@ function Editor({ o, setO, token, tenant, locale, t }: { o: Overlays; setO: (o: 
       ) : filtersOf(screen.data.elements).length === 0 ? (
         <p className="card note" data-testid="no-filters">{t('filters.none')}</p>
       ) : (
-        filtersOf(screen.data.elements).map((f) => <Bar key={`${route}.${f.id}`} bar={f} s={screen.data} o={o} name={name} locale={locale} t={t} save={save} />)
+        filtersOf(screen.data.elements).map((f) => (
+          <Bar key={`${route}.${f.id}`} bar={f} s={screen.data} o={o} cat={cat} token={token} tenant={tenant} name={name} locale={locale} t={t} save={save} />
+        ))
       )}
       {error && <p className="error" role="alert">{error}</p>}
     </div>
   );
 }
 
-function Bar({ bar, s, o, name, locale, t, save }: { bar: Element; s: Screen; o: Overlays; name: string; locale: string; t: ST; save: (plan: (d: Doc) => Doc) => Promise<boolean> }) {
+type BarProps = { bar: Element; s: Screen; o: Overlays; cat: Got<Catalogue>; token: string; tenant: string; name: string; locale: string; t: ST; save: (plan: (d: Doc) => Doc) => Promise<boolean> };
+function Bar(p: BarProps) {
+  const { bar, s, o, cat, t } = p;
+  const own = blockOf(o.draft, s.page, bar.id);
+  const offers = cat.state === 'ok' ? cat.data.filters : [];
+  const add = (x: Offer) => void p.save((d) => addTo(d, s.page, bar.id, bar.fields, offers, x));
+  const adder = (taken: string[]) =>
+    cat.state === 'ok' ? (
+      <Adder offers={offers} taken={taken} t={t} add={add} />
+    ) : cat.state === 'error' ? (
+      <div className="muted small" role="status" data-testid="no-catalogue">
+        {t('filters.no_catalogue')}
+        <SupportDetails names={[`GET ${CATALOGUE}/${s.entity}`, cat.message]} />
+      </div>
+    ) : null;
+  const back = () => void p.save((d) => setItems(d, s.page, bar.id, null));
+  if (own) return <OwnBar items={own.items} offers={offers} name={p.name} t={t} back={back} adder={adder(own.items.map((x) => x.field))} />;
+  return <PackBar {...p} adder={(shown) => adder(shown.map((f) => f.name))} />;
+}
+
+/** A list showing the pack's filters: renamed, moved or taken off through the node entry (ADR 030). */
+function PackBar({ bar, s, o, name, locale, t, save, adder }: BarProps & { adder: (shown: ElementField[]) => ReactNode }) {
   const entry = entryOf(o.draft, s.page, bar.id);
   const names = bar.fields.map((f) => f.name);
   const all = partialOrder(bar.fields, entry?.field_order, (f) => f.name);
@@ -122,7 +158,7 @@ function Bar({ bar, s, o, name, locale, t, save }: { bar: Element; s: Screen; o:
             </div>
           )}
         </div>
-        <p className="muted small">{t('filters.add_later')}</p>
+        {adder(shown)}
       </section>
       {cur && (
         <Settings
