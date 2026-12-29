@@ -223,6 +223,82 @@ async fn a_genuine_message_is_handled_once() {
     assert_eq!(w.effects(a.tenant).await, (1, 1));
 }
 
+/// A parent whose child has a place on a meeting is let in by it, and counted as there: by the provider's own message,
+/// which one principal handles in one transaction. A place given back lets nobody in and counts nobody.
+#[tokio::test]
+async fn a_parent_let_in_by_a_childs_place_is_present() {
+    let Some(w) = world().await else { return };
+    let a = w.agency("secret-of-a", json!({})).await;
+    let (t, parent, child) = (a.tenant.0, a.admin.actor.0, Uuid::new_v4());
+    let (session, tutor) = (a.session, a.tutor);
+    w.db.exec(&format!(
+        "UPDATE occurrences SET kind = 'meeting', beneficiary_id = NULL WHERE id = '{session}';
+         UPDATE memberships SET children = '[\"{child}\"]' WHERE tenant_id = '{t}' AND actor_id = '{parent}';
+         INSERT INTO participations (tenant_id, id, occurrence_id, site_id, party_id, role, provider_id, status)
+         SELECT tenant_id, '{}', id, site_id, '{child}', 'beneficiary', '{tutor}', 'removed'
+         FROM occurrences WHERE id = '{session}'",
+        Uuid::now_v7()
+    ))
+    .await;
+    let body = json!({ "id": "m-1", "kind": "participant.joined",
+        "data": { "occurrence_id": session, "party_id": parent, "at": now() } })
+    .to_string();
+    let r = w.send(&a, now(), body.as_bytes()).await;
+    assert_ne!(
+        r.0, 403,
+        "INBOUND: THE PLACE IS READ AS SOMEONE ELSE: {}",
+        r.1
+    );
+    assert_eq!(
+        (r.0, &r.1["code"]),
+        (409, &json!("presence.not_a_participant")),
+        "INBOUND: A PLACE GIVEN BACK COUNTS: {}",
+        r.1
+    );
+    w.db.exec(&format!(
+        "UPDATE participations SET status = 'active' WHERE occurrence_id = '{session}'"
+    ))
+    .await;
+    let r = w.send(&a, now(), body.as_bytes()).await;
+    assert_eq!(
+        r,
+        (200, json!({ "status": "handled" })),
+        "INBOUND: A PARENT LET IN BY A PLACE IS REFUSED"
+    );
+    assert_eq!(w.effects(a.tenant).await, (1, 1));
+}
+
+/// A server that has one database connection still handles a message: its work asks for no second one while it holds
+/// the first, which would wait for ever.
+#[tokio::test]
+async fn a_message_is_handled_on_one_connection() {
+    let Some(w) = world().await else { return };
+    let a = w.agency("secret-of-a", json!({})).await;
+    let key = base64::engine::general_purpose::STANDARD.encode([7u8; 32]);
+    let kernel =
+        w.db.kernel_of(w.s.clock.clone(), w.s.manifest, 1)
+            .with_secrets(Keyring::parse(&format!("k1:{key}")).unwrap());
+    let one = W {
+        db: w.db,
+        s: Arc::new(AppState {
+            kernel: Arc::new(kernel),
+            channels: w.s.channels.clone(),
+            clock: w.s.clock.clone(),
+            manifest: w.s.manifest,
+            occurrence_blueprint: w.s.occurrence_blueprint.clone(),
+            auth: DevAuth::generate().into(),
+            edge: Default::default(),
+            test_clock: w.s.test_clock.clone(),
+        }),
+    };
+    let body = joined("m-1", &a);
+    let r = tokio::time::timeout(Duration::from_secs(20), one.send(&a, now(), &body)).await;
+    assert_eq!(
+        r.expect("INBOUND: A MESSAGE WAITS FOR A SECOND CONNECTION"),
+        (200, json!({ "status": "handled" }))
+    );
+}
+
 #[tokio::test]
 async fn a_message_that_is_not_genuine_changes_nothing_and_gets_one_answer() {
     let Some(w) = world().await else { return };

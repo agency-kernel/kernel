@@ -12,6 +12,8 @@
 //!   read their own participations); the session is then read as the flow principal, the participation being the
 //!   proof of their link to it;
 //! - a guardian of a holder of a `video.guardians` role (the kernel's legal authority: a membership's `children`);
+//! - whoever has a place on a record `video.seats` selects: an active participation of theirs, or of someone they have
+//!   legal authority for (k-collective-join); nobody else its slot is offered to;
 //! - staff on a record `video.staff` selects: a holder of one of its roles who sees the session under their own view
 //!   (their scope; a session the agency's list lets their role read beyond it, `people.read_scopes`, is a record to
 //!   read, not a call to join). Their pass is short (the edge's `video.staff_pass_minutes`).
@@ -22,8 +24,9 @@
 //! page, for a test tenant only). The link is read as the flow principal only once every check held.
 use std::collections::BTreeSet;
 
+use chrono::{DateTime, Utc};
 use kernel_api::{
-    Cause, ConfigKey, ListQuery, Op, PortError, PortResult, RecordId, Records, RequestCtx,
+    Cause, ConfigKey, ListQuery, Op, PortError, PortResult, Record, RecordId, Records, RequestCtx,
     Settings, Uuid, Value, read,
 };
 
@@ -34,6 +37,8 @@ use crate::{ENTITY, ORGANISER, flow};
 /// The opening and closing instants of the join window (the blueprint's declared instants).
 pub const OPENS_AT: &str = "opens_at";
 pub const CLOSES_AT: &str = "closes_at";
+/// When it opens for the organisers of a record `video.seats` selects, where the blueprint declares it and it is earlier.
+pub const ORGANISER_OPENS_AT: &str = "organiser_opens_at";
 
 /// Who the signed-in person is, as the edge reads it from the kernel (their own memberships): the roles they hold and
 /// the people they have legal authority for.
@@ -95,13 +100,16 @@ pub enum JoinAnswer {
 }
 
 /// How the person signed in is in one session's call, as the module doc's join rules find them: the session as read,
-/// their participation roles in it, and whether they are one of its organisers, a guardian of its pupil, or staff
-/// on it. Someone who is none of these gets `NotFound` from [`Derivation::seated`].
+/// their participation roles in it, the role of the place they or someone they have legal authority for hold on it,
+/// and whether they are one of its organisers, a guardian of its pupil, or staff on it. Someone who is none of these gets `NotFound` from [`Derivation::seated`].
 pub(crate) struct Seated {
     pub o: kernel_api::Record,
     pub roles: Vec<String>,
     pub organiser: bool,
     pub guardian: bool,
+    pub place: Option<String>,
+    /// The record is one `video.seats` selects.
+    pub by_place: bool,
     pub staff: bool,
 }
 
@@ -115,10 +123,18 @@ impl Seated {
         if self.guardian {
             ways.push(AS_GUARDIAN);
         }
+        if let Some(role) = self.place.as_deref().filter(|r| !ways.contains(r)) {
+            ways.push(role);
+        }
         if self.staff {
             ways.push(AS_STAFF);
         }
         ways
+    }
+
+    /// Whether they are in it as staff only: a short pass.
+    pub fn staff_only(&self) -> bool {
+        self.roles.is_empty() && !self.organiser && !self.guardian && self.place.is_none()
     }
 
     /// Whether `listed` (a list of ways) names one of this person's.
@@ -151,9 +167,15 @@ impl<R: Records, S: Settings> Derivation<R, S> {
             .filter("status", Op::Eq, Value::Text(ACTIVE.into()))
             .limit(1);
         let organiser = !self.records.list(&own, PARTICIPATIONS, q).await?.is_empty();
+        let people = std::iter::once(&ctx.actor.0).chain(&who.children);
+        let people: Vec<Uuid> = people.copied().collect();
+        let place = match self.place(&flow(ctx), occurrence, &people).await? {
+            Some(p) => Some(read::text(&p, "role")?),
+            None => None,
+        };
         let (o, seen) = match self.records.get(&own, ENTITY, occurrence).await {
             Ok(o) => (o, true),
-            Err(PortError::NotFound) if organiser => (
+            Err(PortError::NotFound) if organiser || place.is_some() => (
                 self.records.get(&flow(ctx), ENTITY, occurrence).await?,
                 false,
             ),
@@ -177,13 +199,15 @@ impl<R: Records, S: Settings> Derivation<R, S> {
                 })
             })
         });
+        let by_place = self.by_place(&o);
+        let place = place.filter(|_| by_place);
         let staff = seen
             && who.in_scope
             && video.and_then(|v| v.staff.as_ref()).is_some_and(|st| {
                 matches!(o.get(&st.field), Some(Value::Text(x)) if st.values.contains(x))
                     && st.roles.iter().any(|r| who.roles.contains(r))
             });
-        if roles.is_empty() && !organiser && !guardian && !staff {
+        if roles.is_empty() && !organiser && !guardian && place.is_none() && !staff {
             return Err(PortError::NotFound);
         }
         Ok(Seated {
@@ -191,6 +215,8 @@ impl<R: Records, S: Settings> Derivation<R, S> {
             roles,
             organiser,
             guardian,
+            place,
+            by_place,
             staff,
         })
     }
@@ -216,24 +242,16 @@ impl<R: Records, S: Settings> Derivation<R, S> {
         who: &Joiner,
     ) -> PortResult<JoinAnswer> {
         let seat = self.seated(ctx, occurrence, who).await?;
-        let (o, roles, organiser, guardian) = (&seat.o, &seat.roles, seat.organiser, seat.guardian);
+        let (o, roles) = (&seat.o, &seat.roles);
         let video = self.blueprint.video.as_ref();
         let screen_share = video.is_some_and(|v| roles.iter().any(|r| v.screen_share.contains(r)));
-        let staff_pass = roles.is_empty() && !organiser && !guardian;
+        let staff_pass = seat.staff_only();
         // a session that is not live (cancelled, archived) has no room
         if !self.live(o)? {
             return Err(PortError::NotFound);
         }
         let now = self.clock.now(ctx.tenant);
-        let opens = instant_at(
-            self.manifest,
-            &self.settings,
-            ctx,
-            &self.blueprint,
-            OPENS_AT,
-            o,
-        )
-        .await?;
+        let opens = self.opens_for(ctx, &seat).await?;
         let closes = instant_at(
             self.manifest,
             &self.settings,
@@ -291,6 +309,57 @@ impl<R: Records, S: Settings> Derivation<R, S> {
             assistant,
         }))
     }
+
+    /// Whether whoever has a place on `o` is in its call (`video.seats`).
+    pub(crate) fn by_place(&self, o: &Record) -> bool {
+        self.blueprint
+            .video
+            .as_ref()
+            .and_then(|v| v.seats.as_ref())
+            .is_some_and(
+                |on| matches!(o.get(&on.field), Some(Value::Text(x)) if on.values.contains(x)),
+            )
+    }
+
+    /// The place one of `people` has on `occurrence`, the first of them who has one: the one rule of who a place lets
+    /// into the call and whose presence is kept. Read as `ctx`: the flow principal's for a person (a guardian does not
+    /// read the participations of a meeting), the webhook's own inside its message, whose unit serves nobody else.
+    pub(crate) async fn place(
+        &self,
+        ctx: &RequestCtx,
+        occurrence: RecordId,
+        people: &[Uuid],
+    ) -> PortResult<Option<Record>> {
+        let roles = crate::seats::seated_roles(&self.blueprint);
+        for party in people {
+            let q = ListQuery::default()
+                .filter("occurrence_id", Op::Eq, Value::Uuid(occurrence.0))
+                .filter("party_id", Op::Eq, Value::Uuid(*party))
+                .filter("status", Op::Eq, Value::Text(ACTIVE.into()));
+            for p in self.records.list(ctx, PARTICIPATIONS, q).await? {
+                if roles.contains(&read::text(&p, "role")?) {
+                    return Ok(Some(p));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// When the call of `seat`'s session opens for them: its organisers go in before the others where the blueprint
+    /// says so, never after.
+    pub(crate) async fn opens_for(
+        &self,
+        ctx: &RequestCtx,
+        seat: &Seated,
+    ) -> PortResult<DateTime<Utc>> {
+        let (m, s, bp) = (self.manifest, &self.settings, &self.blueprint);
+        let opens = instant_at(m, s, ctx, bp, OPENS_AT, &seat.o).await?;
+        let early = bp.instants.iter().any(|i| i.name == ORGANISER_OPENS_AT);
+        if seat.organiser && seat.by_place && early {
+            return Ok(opens.min(instant_at(m, s, ctx, bp, ORGANISER_OPENS_AT, &seat.o).await?));
+        }
+        Ok(opens)
+    }
 }
 
 /// Whether a control's setting (a list of the ways a person joins) lists one of `ways`.
@@ -318,6 +387,40 @@ mod tests {
         assert!(
             !super::granted(&json!([]), &["provider"]),
             "A CONTROL NOBODY IS GIVEN IS GIVEN"
+        );
+    }
+    /// The controls and the rating go by the ways a person is in the call: whoever has a place is in it as its role
+    /// says, named once where they hold the role already.
+    #[test]
+    fn a_place_is_a_way_into_the_call() {
+        let seat = |roles: &[&str], place: Option<&str>| super::Seated {
+            o: kernel_api::Record::new(),
+            roles: roles.iter().map(|r| r.to_string()).collect(),
+            organiser: false,
+            guardian: false,
+            place: place.map(str::to_string),
+            by_place: true,
+            staff: false,
+        };
+        let listed = json!(["beneficiary"]);
+        assert!(
+            seat(&[], Some("beneficiary")).granted(&listed),
+            "a place gives no call control"
+        );
+        assert!(!seat(&[], None).granted(&listed), "nobody is let in");
+        assert_eq!(
+            seat(&["beneficiary"], Some("beneficiary")).ways(),
+            ["beneficiary"]
+        );
+        // Staff who have one are in the call as anybody else, for as long.
+        let staff = |place| super::Seated {
+            staff: true,
+            ..seat(&[], place)
+        };
+        assert!(staff(None).staff_only());
+        assert!(
+            !staff(Some("beneficiary")).staff_only(),
+            "staff with a place get a short pass"
         );
     }
 }

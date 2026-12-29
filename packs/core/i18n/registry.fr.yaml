@@ -219,6 +219,7 @@ registry.help.metrics.goals: "Pour chaque chiffre de la plateforme : l'objectif,
 registry.help.metrics.own: "Chiffres que l'organisation ajoute à ceux de la plateforme : ce qui est compté, sur quels enregistrements, et son nom, pas plus long que ne peut l'être un libellé d'écran. Chacun voit un chiffre sur les enregistrements qu'il peut voir."
 registry.help.modules.enabled: "Désactiver un module masque ses pages et refuse ses actions ; ses données restent et reviennent quand il est réactivé."
 registry.help.occurrence.join_window_minutes: "Combien de temps avant le début on peut rejoindre une séance."
+registry.help.occurrence.organiser_early_minutes: "Combien de minutes avant le début les organisateurs d'une réunion peuvent entrer dans la salle. Jamais plus tard que les autres."
 registry.help.occurrence.late_alert_minutes: "Délai après le début au-delà duquel un intervenant absent est signalé en retard. Une valeur plus basse signale plus tôt et plus souvent."
 registry.help.occurrence.pupil_late_minutes: "Nombre de minutes après le début d'une séance à distance au-delà duquel un élève qui n'a pas rejoint est signalé : à l'élève et sa famille, au tuteur et à l'équipe."
 registry.help.occurrence.missing_alerts: "Les personnes signalées quand elles n'ont pas rejoint une séance à distance. Le tuteur couvre aussi le message qui dit que le tuteur d'une séance sur place est en retard. Retirez-en une : personne n'est prévenu, et aucun bandeau ne s'affiche."

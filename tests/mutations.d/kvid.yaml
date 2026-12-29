@@ -69,8 +69,8 @@ mutations:
   - id: kvjw-staff-pass-staff-only
     rule: kvjw-2
     file: crates/mod-occurrences/src/join.rs
-    search: "let staff_pass = roles.is_empty() && !organiser && !guardian;"
-    replace: "let staff_pass = roles.is_empty() && !organiser;"
+    search: "&& !self.guardian && self.place.is_none()"
+    replace: "&& self.place.is_none()"
     run: cargo test -p server --all-features --test video_livekit
     fails_with: "A GUARDIAN GETS A STAFF PASS"
     needs: [db]
@@ -564,7 +564,7 @@ mutations:
   - id: kch-only-inside-the-window
     rule: kch-1
     file: crates/mod-occurrences/src/chat.rs
-    search: "            && self.in_window(ctx, &seat.o).await?\n"
+    search: "            && self.in_window(ctx, &seat).await?\n"
     replace: "            && true\n"
     run: cargo test -p server --all-features --test video_chat the_chat_of_a_call_is_read_by_the_people_in_it_and_staff_in_scope_only
     fails_with: "WRITTEN BEFORE THE CALL"

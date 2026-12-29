@@ -122,14 +122,14 @@ pub fn command_env(m: &Manifest, b: &Blueprint, c: &CommandDecl) -> Env {
     e
 }
 
+/// The variable that holds a blueprint's declared instants in a guard.
+const INSTANTS: &str = "instants";
+
 /// Variables of a command's guards: also `instants`, the blueprint's declared instants (timestamps) by name.
 pub fn guard_env(m: &Manifest, b: &Blueprint, c: &CommandDecl) -> Env {
     let mut e = command_env(m, b, c);
     let own = b.instants.iter().map(|i| (i.name.clone(), Ty::Timestamp));
-    e.insert(
-        "instants".into(),
-        Ty::Object("instants".into(), own.collect()),
-    );
+    e.insert(INSTANTS.into(), Ty::Object(INSTANTS.into(), own.collect()));
     e
 }
 
@@ -817,6 +817,10 @@ fn call(c: &cel_parser::ast::CallExpr, env: &Env) -> Result<Ty, String> {
         "_[_]" => match two() {
             Some((Ty::List(t), Ty::Int | Ty::Uint | Ty::Dyn)) => Ok((**t).clone()),
             Some((Ty::Map(t), _)) => Ok((**t).clone()),
+            // The kernel resolves the instants an expression names: an index names none.
+            Some((Ty::Object(n, _), _)) if n == INSTANTS => {
+                Err(format!("write `{INSTANTS}.<name>`, not an index"))
+            }
             Some((Ty::Dyn | Ty::Object(..), _)) => Ok(Ty::Dyn),
             _ => bad("indexes something that is not a list or a map"),
         },

@@ -70,6 +70,17 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [mod-occurrences]
     label: config.occurrence.join_window_minutes
+  # Organisers of a meeting prepare its room earlier; never later than the others.
+  - key: occurrence.organiser_early_minutes
+    owner: mod-occurrences
+    type: int
+    unit: minutes
+    default: 15
+    min: 0
+    max: 120
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.occurrence.organiser_early_minutes
   - key: occurrence.overrun_grace_minutes
     owner: mod-occurrences
     type: int

@@ -8,6 +8,7 @@
 //!
 //! The answer is `{"status": "handled" | "repeated" | "ignored"}`. A message a business rule refuses answers that
 //! refusal and leaves no trace, so the provider may send it again.
+use std::collections::BTreeSet;
 use std::time::Instant;
 
 use adapter_inbound::{Denied, Entry, InboundRequest, check_size, refused, simulator::Simulator};
@@ -18,7 +19,7 @@ use axum::routing::post;
 use axum::{Json, Router};
 use kernel_api::inbound::{InboundHandler, InboundMessage};
 use kernel_api::{
-    Cause, ConfigKey, DateTime, PortError, PortResult, Reason, Record, RecordId, Records,
+    ActorId, Cause, ConfigKey, DateTime, PortError, PortResult, Reason, Record, RecordId, Records,
     RequestCtx, Settings, TenantId, Utc, Uuid, Value,
 };
 use mod_occurrences::derived::Derivation;
@@ -77,9 +78,17 @@ async fn receive(
             return Err(Problem(refused()));
         }
     };
+    // Read before the message's transaction, which holds the one connection its work may use.
+    let children = if message.kind == JOINED {
+        let j: Joined = data(&message)?;
+        children(&s, ctx.tenant, j.party_id).await?
+    } else {
+        BTreeSet::new()
+    };
+    let handler = Handler { s: &s, children };
     let done = s
         .kernel
-        .receive_inbound(&ctx, &provider, &message, &Handler(&s))
+        .receive_inbound(&ctx, &provider, &message, &handler)
         .await?;
     Ok(Json(json!({ "status": done.as_str() })))
 }
@@ -129,7 +138,11 @@ fn limited(wait: u64) -> PortError {
 }
 
 /// What the platform does with each kind of message: module code over the message's own transaction.
-struct Handler<'a>(&'a AppState);
+struct Handler<'a> {
+    s: &'a AppState,
+    /// Of whoever joined a call.
+    children: BTreeSet<Uuid>,
+}
 
 #[derive(Deserialize)]
 struct Joined {
@@ -159,7 +172,7 @@ impl Handler<'_> {
         message: &InboundMessage,
     ) -> PortResult<()> {
         let t: Trained = data(message)?;
-        let s = self.0;
+        let s = self.s;
         let people = &s.manifest.training;
         let id = RecordId(s.kernel.trained_person(ctx, t.person).await?);
         let person = unit.get(ctx, &people.table, id).await?;
@@ -185,9 +198,27 @@ impl Handler<'_> {
     }
 }
 
+/// Those `party`, who connected, has legal authority for, as the kernel read them when they asked for the link; nobody
+/// for someone it does not know, or whose access ended since.
+pub(crate) async fn children(
+    s: &AppState,
+    tenant: TenantId,
+    party: Uuid,
+) -> PortResult<BTreeSet<Uuid>> {
+    match s
+        .kernel
+        .signer(&RequestCtx::user(tenant, ActorId(party)))
+        .await
+    {
+        Ok(who) => Ok(who.children),
+        Err(e @ (PortError::Unavailable(_) | PortError::Internal(_))) => Err(e),
+        Err(_) => Ok(BTreeSet::new()),
+    }
+}
+
 impl InboundHandler for Handler<'_> {
     fn handles(&self, kind: &str) -> bool {
-        kind == JOINED || (kind == TRAINED && !self.0.manifest.training.entity.is_empty())
+        kind == JOINED || (kind == TRAINED && !self.s.manifest.training.entity.is_empty())
     }
 
     async fn run<U: Records + Settings>(
@@ -200,9 +231,15 @@ impl InboundHandler for Handler<'_> {
             return self.trained(unit, ctx, message).await;
         }
         let j: Joined = data(message)?;
-        let s = self.0;
+        let s = self.s;
         Derivation::new(unit, unit, s.clock.clone(), s.manifest)?
-            .joined(ctx, RecordId(j.occurrence_id), j.party_id, j.at)
+            .joined(
+                ctx,
+                RecordId(j.occurrence_id),
+                j.party_id,
+                &self.children,
+                j.at,
+            )
             .await
     }
 }

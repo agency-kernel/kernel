@@ -245,8 +245,9 @@ pub struct JoinedBody {
 async fn joined(State(s): State<Shared>, h: HeaderMap, Json(b): Json<JoinedBody>) -> Res {
     let c = test_ctx(&s, &h).await?;
     let w = RequestCtx::system(c.tenant, Cause::Webhook);
+    let children = crate::inbound::children(&s, c.tenant, b.party_id).await?;
     s.derivation()?
-        .joined(&w, RecordId(b.occurrence_id), b.party_id, b.at)
+        .joined(&w, RecordId(b.occurrence_id), b.party_id, &children, b.at)
         .await?;
     Ok(Json(json!({})))
 }

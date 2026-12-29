@@ -1826,7 +1826,9 @@ async fn an_overtaken_derivation_recomputes() {
         .await
         .unwrap();
     let joined_at = start + TimeDelta::minutes(2);
-    let r = derive(1).joined(&hook, id, tutor, joined_at).await;
+    let r = derive(1)
+        .joined(&hook, id, tutor, &Default::default(), joined_at)
+        .await;
     assert_eq!(
         r,
         Ok(()),

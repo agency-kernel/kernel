@@ -17,7 +17,7 @@ use kernel_api::{
 
 use crate::derived::{Derivation, instant_at};
 use crate::flow;
-use crate::join::{CLOSES_AT, Joiner, OPENS_AT, Seated};
+use crate::join::{CLOSES_AT, Joiner, Seated};
 
 /// The call ratings (blueprint `call_rating`).
 pub const RATINGS: &str = "call_ratings";
@@ -69,15 +69,7 @@ impl<R: Records, S: Settings> Derivation<R, S> {
             return Err(PortError::NotFound);
         }
         let now = self.clock.now(ctx.tenant);
-        let opens = instant_at(
-            self.manifest,
-            &self.settings,
-            ctx,
-            &self.blueprint,
-            OPENS_AT,
-            &seat.o,
-        )
-        .await?;
+        let opens = self.opens_for(ctx, &seat).await?;
         let closes = instant_at(
             self.manifest,
             &self.settings,

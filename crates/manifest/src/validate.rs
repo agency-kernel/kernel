@@ -2256,32 +2256,38 @@ fn blueprint(
                 ));
             }
         }
-        if let Some(st) = &v.staff {
+        // A field with options, and values among them.
+        let selects = |of: &str, field: &str, values: &[String]| {
             let options = b
                 .fields
                 .iter()
-                .find(|fd| fd.name == st.field && fd.ty == FieldType::Text)
+                .find(|fd| fd.name == field && fd.ty == FieldType::Text)
                 .map(|fd| fd.rules.options.clone())
                 .unwrap_or_default();
             if options.is_empty() {
                 return Err(err(
                     f,
-                    format!(
-                        "video.staff.field: {} is not a text field with options",
-                        st.field
-                    ),
+                    format!("video.{of}.field: {field} is not a text field with options"),
                 ));
             }
+            match values.iter().find(|x| !options.contains(x)) {
+                Some(x) => Err(err(
+                    f,
+                    format!("video.{of}.values: {x} is not an option of {field}"),
+                )),
+                None => Ok(()),
+            }
+        };
+        if let Some(st) = &v.seats {
+            if st.values.is_empty() {
+                return Err(err(f, "video.seats: values may not be empty"));
+            }
+            selects("seats", &st.field, &st.values)?;
+        }
+        if let Some(st) = &v.staff {
+            selects("staff", &st.field, &st.values)?;
             if st.values.is_empty() || st.roles.is_empty() {
                 return Err(err(f, "video.staff: values and roles may not be empty"));
-            }
-            for x in &st.values {
-                if !options.contains(x) {
-                    return Err(err(
-                        f,
-                        format!("video.staff.values: {x} is not an option of {}", st.field),
-                    ));
-                }
             }
             for r in &st.roles {
                 if !ident(r) {

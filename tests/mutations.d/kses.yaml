@@ -1665,8 +1665,8 @@ mutations:
   - id: roster-right-to-add
     rule: rost-1
     file: crates/mod-occurrences/src/participants.rs
-    search: "        self.check_right(ctx, &o, role, PROVIDER_ADDS).await?;\n"
-    replace: "        let _ = PROVIDER_ADDS;\n"
+    search: "self.check_right(ctx, &o, role, PROVIDER_ADDS).await?;\n        self.check_open("
+    replace: "self.check_open("
     run: cargo test -p server --all-features --test session_roster a_tutor_changes_a_roster_only_with_each_right
     fails_with: "a tutor adds people with the right off"
     needs: [db]
@@ -3600,6 +3600,193 @@ mutations:
     replace: "pub const WHAT: [&str; 5] = [\n    \"kind\",\n    \"meeting_type\",\n    \"audience\",\n"
     run: cargo test -p server --all-features --test booking a_meeting_is_for_the_people_it_is_meant_for
     fails_with: "field.unknown|a meeting of the series for anyone"
+    needs: [db]
+
+  - id: instant-index-refused
+    rule: absj-8
+    file: crates/manifest/src/cel.rs
+    search: "if n == INSTANTS =>"
+    replace: "if n.is_empty() =>"
+    run: cargo test -p manifest --all-features --lib guard_on_an_unknown_instant_is_refused
+    fails_with: "no refusal: write `instants.<name>`, not an index"
+
+  - id: cjoin-needs-a-place
+    rule: cjoin-1
+    file: crates/mod-occurrences/src/join.rs
+    search: "            None => None,\n        };\n"
+    replace: "            None => Some('x'.into()),\n        };\n"
+    run: cargo test -p server --all-features --test booking a_meeting_is_joined_with_a_place
+    fails_with: "joined without a place"
+    needs: [db]
+
+  - id: cjoin-place-is-a-way-in
+    rule: cjoin-4
+    file: crates/mod-occurrences/src/join.rs
+    search: "            ways.push(role);\n"
+    replace: "            let _ = role;\n"
+    run: cargo test -p mod-occurrences --all-features --lib join::tests::a_place_is_a_way_into_the_call
+    fails_with: "a place gives no call control"
+
+  - id: cjoin-guardian-of-a-place
+    rule: cjoin-1
+    file: crates/mod-occurrences/src/join.rs
+    search: ".chain(&who.children)"
+    replace: ".chain(who.children.iter().take(0))"
+    run: cargo test -p server --all-features --test booking a_meeting_is_joined_with_a_place
+    fails_with: "a place does not open the room"
+    needs: [db]
+
+  - id: cjoin-organisers-first
+    rule: cjoin-1
+    file: crates/mod-occurrences/src/join.rs
+    search: "if seat.organiser && seat.by_place && early {"
+    replace: "if seat.by_place && early {"
+    run: cargo test -p server --all-features --test booking a_meeting_is_joined_with_a_place
+    fails_with: "someone goes in with the organisers|2027-01-08T15:50:00Z"
+    needs: [db]
+
+  - id: cjoin-early-on-meetings-only
+    rule: cjoin-1
+    file: crates/mod-occurrences/src/join.rs
+    search: "if seat.organiser && seat.by_place && early {"
+    replace: "if seat.organiser && early {"
+    run: cargo test -p server --all-features --test planning_server join_link_for_organisers_guardians_and_staff_on_meetings
+    fails_with: "AN ORGANISER COMES IN EARLY TO A TUTORIAL"
+    needs: [db]
+
+  - id: cjoin-presence-kept
+    rule: cjoin-2
+    file: crates/mod-occurrences/src/derived.rs
+    search: "row = self.place(ctx, occurrence, &theirs).await?;"
+    replace: "let _ = &theirs;"
+    run: cargo test -p server --all-features --test booking who_the_call_lets_in_is_who_came
+    fails_with: "let in, and not counted"
+    needs: [db]
+
+  # The children of whoever joined are read inside the message's transaction, on a connection of their own.
+  - id: cjoin-children-before
+    rule: cjoin-6
+    file: crates/server/src/inbound.rs
+    search: "                &self.children,"
+    replace: "                &children(s, ctx.tenant, j.party_id).await?,"
+    run: cargo test -p server --all-features --test inbound a_message_is_handled_on_one_connection
+    fails_with: "INBOUND: A MESSAGE WAITS FOR A SECOND CONNECTION"
+    needs: [db]
+
+  - id: cjoin-held-with-a-place
+    rule: cjoin-2
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: " && participations.exists(p, p.joined && p.role == 'beneficiary')"
+    replace: " && true"
+    run: cargo test -p server --all-features --test booking who_the_call_lets_in_is_who_came
+    fails_with: "held or not, by who came"
+    needs: [db]
+
+  - id: cjoin-place-by-its-role
+    rule: cjoin-1
+    file: crates/mod-occurrences/src/join.rs
+    search: "if roles.contains(&read::text(&p, \"role\")?) {"
+    replace: "if roles.contains(&read::text(&p, \"role\")?) || !roles.is_empty() {"
+    run: cargo test -p server --all-features --test booking who_the_call_lets_in_is_who_came
+    fails_with: "an organiser's guardian is let in"
+    needs: [db]
+
+  - id: cjoin-never-after-the-others
+    rule: cjoin-1
+    file: crates/mod-occurrences/src/join.rs
+    search: "opens.min("
+    replace: "opens.max("
+    run: cargo test -p server --all-features --test booking who_the_call_lets_in_is_who_came
+    fails_with: "an organiser goes in after the others"
+    needs: [db]
+
+  - id: cjoin-chat-opens-too
+    rule: cjoin-5
+    file: crates/mod-occurrences/src/chat.rs
+    search: "let opens = self.opens_for(ctx, seat).await?;"
+    replace: "let opens = instant_at(\n            self.manifest,\n            &self.settings,\n            ctx,\n            &self.blueprint,\n            crate::join::OPENS_AT,\n            &seat.o,\n        )\n        .await?;"
+    run: cargo test -p server --all-features --test booking a_meeting_is_joined_with_a_place
+    fails_with: "the chat does not open with the call"
+    needs: [db]
+
+  - id: cjoin-removed-not-counted
+    rule: cjoin-2
+    file: crates/mod-occurrences/src/derived.rs
+    search: "&& crate::participants::removed(p)?"
+    replace: "&& !crate::participants::removed(p)?"
+    run: cargo test -p server --all-features --test booking who_the_call_lets_in_is_who_came
+    fails_with: "someone staff took off is counted"
+    needs: [db]
+
+  - id: cjoin-tutorial-pupil-comes
+    rule: cjoin-2
+    file: crates/mod-occurrences/src/derived.rs
+    search: "if row.is_none() && self.by_place(&o) {"
+    replace: "if row.is_none() {"
+    run: cargo test -p server --all-features --test booking who_the_call_lets_in_is_who_came
+    fails_with: "a guardian came to a tutorial"
+    needs: [db]
+
+  - id: cjoin-staff-with-a-place
+    rule: cjoin-4
+    file: crates/mod-occurrences/src/join.rs
+    search: "!self.guardian && self.place.is_none()"
+    replace: "!self.guardian"
+    run: cargo test -p mod-occurrences --all-features --lib join::tests::a_place_is_a_way_into_the_call
+    fails_with: "staff with a place get a short pass"
+
+  - id: cjoin-held-with-an-organiser
+    rule: cjoin-2
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "participations.exists(p, p.joined && p.role in ['organiser', 'provider'])"
+    replace: "participations.exists(p, p.joined)"
+    run: cargo test -p server --all-features --test booking a_meeting_is_joined_with_a_place
+    fails_with: "held or not, by who connected"
+    needs: [db]
+
+  - id: cjoin-place-in-its-unit
+    rule: cjoin-7
+    file: crates/mod-occurrences/src/derived.rs
+    search: "row = self.place(ctx, occurrence, &theirs)"
+    replace: "row = self.place(&crate::flow(ctx), occurrence, &theirs)"
+    run: cargo test -p server --all-features --test inbound a_parent_let_in_by_a_childs_place_is_present
+    fails_with: "INBOUND: THE PLACE IS READ AS SOMEONE ELSE"
+    needs: [db]
+
+  - id: cjoin-children-handed-over
+    rule: cjoin-7
+    file: crates/server/src/inbound.rs
+    search: "Handler { s: &s, children }"
+    replace: "Handler { s: &s, children: children.into_iter().take(0).collect() }"
+    run: cargo test -p server --all-features --test inbound a_parent_let_in_by_a_childs_place_is_present
+    fails_with: "INBOUND: A PARENT LET IN BY A PLACE IS REFUSED"
+    needs: [db]
+
+  - id: cjoin-place-given-back
+    rule: cjoin-7
+    file: crates/mod-occurrences/src/join.rs
+    search: "Value::Uuid(*party))\n                .filter(\"status\", Op::Eq, Value::Text(ACTIVE.into()));"
+    replace: "Value::Uuid(*party));"
+    run: cargo test -p server --all-features --test inbound a_parent_let_in_by_a_childs_place_is_present
+    fails_with: "INBOUND: A PLACE GIVEN BACK COUNTS"
+    needs: [db]
+
+  - id: cjoin-rating-opens-too
+    rule: cjoin-5
+    file: crates/mod-occurrences/src/rating.rs
+    search: "let opens = self.opens_for(ctx, &seat).await?;"
+    replace: "let opens = instant_at(\n            self.manifest,\n            &self.settings,\n            ctx,\n            &self.blueprint,\n            crate::join::OPENS_AT,\n            &seat.o,\n        )\n        .await?;"
+    run: cargo test -p server --all-features --test booking a_meeting_is_joined_with_a_place
+    fails_with: "THE RATING DOES NOT OPEN WITH THE CALL"
+    needs: [db]
+
+  - id: cjoin-held-by-its-provider
+    rule: cjoin-2
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "p.role in ['organiser', 'provider'])"
+    replace: "p.role in ['organiser'])"
+    run: cargo test -p server --all-features --test booking who_the_call_lets_in_is_who_came
+    fails_with: "HELD BY ITS PROVIDER"
     needs: [db]
 
   # A guest is read by the staff of the event's site only.

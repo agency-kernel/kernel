@@ -6,7 +6,7 @@
 //! The timer jobs are durable (docs/automations.md): the kernel plans one per declared instant in the transaction
 //! of the write that sets it, and its job runner calls [`OccurrenceTimers`] inside the job's own transaction, so a
 //! restart loses none and a completed one never runs twice.
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use cel_interpreter::{Context, Program, Value as Cel};
@@ -204,7 +204,7 @@ impl<R: Records, S: Settings> Derivation<R, S> {
         &self,
         ctx: &RequestCtx,
         r: &Record,
-        names: &std::collections::BTreeSet<String>,
+        names: &BTreeSet<String>,
     ) -> PortResult<Cel> {
         let max = settings::int(&self.settings, ctx, RELATED_READ_MAX).await?;
         let max = u32::try_from(max).unwrap_or(u32::MAX);
@@ -655,17 +655,19 @@ impl<R: Records, S: Settings> Derivation<R, S> {
 
     /// A participant joined (provider webhook, normalised). The role comes from the blueprint's `participants`.
     /// The first join counts; later ones keep it. A concurrent write to the participation is read again
-    /// (`RECOMPUTE_ATTEMPTS`), like `derive`.
+    /// (`RECOMPUTE_ATTEMPTS`), like `derive`. `children`: those the person has legal authority for, as the edge reads
+    /// them from the kernel, whose place let them in.
     pub async fn joined(
         &self,
         ctx: &RequestCtx,
         occurrence: RecordId,
         party: Uuid,
+        children: &BTreeSet<Uuid>,
         at: DateTime<Utc>,
     ) -> PortResult<()> {
         let mut attempt = 1;
         loop {
-            match self.joined_once(ctx, occurrence, party, at).await {
+            match self.joined_once(ctx, occurrence, party, children, at).await {
                 Err(e) if e.is_recomputable() && attempt < RECOMPUTE_ATTEMPTS => attempt += 1,
                 other => return other,
             }
@@ -677,6 +679,7 @@ impl<R: Records, S: Settings> Derivation<R, S> {
         ctx: &RequestCtx,
         occurrence: RecordId,
         party: Uuid,
+        children: &BTreeSet<Uuid>,
         at: DateTime<Utc>,
     ) -> PortResult<()> {
         let o = self.records.get(ctx, ENTITY, occurrence).await?;
@@ -685,13 +688,29 @@ impl<R: Records, S: Settings> Derivation<R, S> {
             .participants
             .iter()
             .find(|(_, fields)| fields.iter().any(|f| o.get(f) == Some(&Value::Uuid(party))))
-            .map(|(role, _)| role.clone())
-            .ok_or_else(|| PortError::refused("presence.not_a_participant"))?;
+            .map(|(role, _)| role.clone());
         let q = ListQuery::default()
             .filter("occurrence_id", Op::Eq, Value::Uuid(occurrence.0))
             .filter("party_id", Op::Eq, Value::Uuid(party))
             .limit(1);
-        match self.records.list(ctx, PARTICIPATIONS, q).await?.first() {
+        let mut row = self.records.list(ctx, PARTICIPATIONS, q).await?.pop();
+        // Someone the session does not name takes part by a participation: an organiser, or whoever a place lets into
+        // the call ([`Self::place`]), theirs or a child's.
+        if role.is_none() {
+            if let Some(p) = &row
+                && crate::participants::removed(p)?
+            {
+                row = None;
+            }
+            if row.is_none() && self.by_place(&o) {
+                let theirs: Vec<Uuid> = children.iter().copied().collect();
+                row = self.place(ctx, occurrence, &theirs).await?;
+            }
+            if row.is_none() {
+                return Err(PortError::refused("presence.not_a_participant"));
+            }
+        }
+        match &row {
             Some(p) if read::opt_time(p, "joined_at")?.is_some() => Ok(()),
             Some(p) => {
                 let set = Record::from([
@@ -707,6 +726,7 @@ impl<R: Records, S: Settings> Derivation<R, S> {
                     .map(|_| ())
             }
             None => {
+                let role = role.unwrap_or_default();
                 let r = Record::from([
                     ("occurrence_id".to_string(), Value::Uuid(occurrence.0)),
                     (

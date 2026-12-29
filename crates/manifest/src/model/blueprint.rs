@@ -962,6 +962,18 @@ pub struct VideoDecl {
     /// Staff who may join without being a participant, on the records it selects.
     #[serde(default)]
     pub staff: Option<StaffJoin>,
+    /// The records whose call is joined by whoever has a place on it: a `beneficiary` participation of their own, or of
+    /// someone they have legal authority for (k-collective-join).
+    #[serde(default)]
+    pub seats: Option<SeatJoin>,
+}
+
+/// The records whose `field` (a text field with options) holds one of `values`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SeatJoin {
+    pub field: String,
+    pub values: Vec<String>,
 }
 
 /// Staff joining a call they take no part in (row k-video-join-who): a holder of one of `roles`, on a record whose

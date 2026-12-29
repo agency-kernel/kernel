@@ -219,6 +219,7 @@ registry.help.metrics.goals: "For each figure of the platform: the goal, from wh
 registry.help.metrics.own: "Figures the organisation adds to those of the platform: what is counted, over which records, and its name, no longer than a screen label may be. Each person sees a figure over the records they may see."
 registry.help.modules.enabled: "Switching a module off hides its pages and refuses its actions; its data stays and comes back when it is switched on again."
 registry.help.occurrence.join_window_minutes: "How early people can join a session before it starts."
+registry.help.occurrence.organiser_early_minutes: "How many minutes before a meeting starts its organisers can enter its room. Never later than the other people."
 registry.help.occurrence.late_alert_minutes: "How long after the start a provider who has not joined is reported late. Lower values report sooner and more often."
 registry.help.occurrence.pupil_late_minutes: "How many minutes after the start of a remote session a pupil who has not joined is reported: to the pupil and their family, the tutor and staff."
 registry.help.occurrence.missing_alerts: "The people reported when they have not joined a remote session. The tutor also covers the message that says the tutor of a session on site is late. Take one out and nobody is told, and no banner shows."
