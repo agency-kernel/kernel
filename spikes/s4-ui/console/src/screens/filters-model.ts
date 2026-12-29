@@ -8,6 +8,14 @@ export type FilterItem = {
   field: string;
   look: string;
   op: string;
+  values?: 'all' | 'in_use' | { pick: string[] };
+  place?: 'shown' | 'more';
+  labels?: Record<string, string>;
+  devices?: string[];
+  roles?: string[];
+  default?: unknown;
+  locked?: boolean;
+  parent?: string;
 };
 export type FilterBlock = { page: string; node: string; items: FilterItem[] };
 
@@ -20,16 +28,24 @@ export type Offer = {
   looks: string[];
   operators: string[];
   internal: boolean;
-  /** The pack filters by it already: nothing to time. */
   declared: boolean;
+  used_on: string[];
   refused: 'sensitive' | 'type' | null;
 };
 export type Catalogue = { entity: string; filters: Offer[] };
 export type Cost = 'fine' | 'slow' | 'refused' | null;
 
 /** The operators a look can send (kernel ui_overlays/filters.rs `sends`): a publish refuses any other pair. */
-const CHOOSE = ['eq', 'in', 'not_in', 'contains_any'];
-const SENDS: Record<string, string[]> = { chips: CHOOSE, list: CHOOSE, search: CHOOSE, text: ['contains', 'eq'], range: ['range'], dates: ['range'], date_shortcuts: ['relative'], yes_no: ['eq'] };
+const SENDS: Record<string, string[]> = {
+  chips: ['eq', 'in', 'not_in', 'contains_any'],
+  list: ['eq', 'in', 'not_in', 'contains_any'],
+  search: ['eq', 'in', 'not_in', 'contains_any'],
+  text: ['contains', 'eq'],
+  range: ['range'],
+  dates: ['range'],
+  date_shortcuts: ['relative'],
+  yes_no: ['eq'],
+};
 // Of those, the one a person expects first: several choices, then one.
 const PREFER = ['in', 'contains_any', 'contains', 'range', 'relative', 'eq', 'not_in'];
 
@@ -37,8 +53,16 @@ const PREFER = ['in', 'contains_any', 'contains', 'range', 'relative', 'eq', 'no
 export const opsFor = (o: Offer, look: string): string[] =>
   PREFER.filter((op) => o.operators.includes(op) && (SENDS[look] ?? []).includes(op));
 
-/** The looks of `o` that can send one of its operators. */
-export const looksOf = (o: Offer): string[] => o.looks.filter((l) => opsFor(o, l).length > 0);
+/** A look that offers values to choose: shown with all its values unless some are picked. */
+const chooses = (look: string) => (SENDS[look] ?? []).includes('contains_any');
+
+/**
+ * The looks of `o` that can send one of its operators and that a publish takes with no values picked: a text of a
+ * linked record, a lookup or the agency's own has no list of values but the picked ones (kernel ui_overlays/filters.rs
+ * `one`), and picking them is not on this page yet, so such a text is typed in.
+ */
+export const looksOf = (o: Offer): string[] =>
+  o.looks.filter((l) => opsFor(o, l).length > 0 && !(chooses(l) && o.group !== 'own' && o.looks.includes('text')));
 
 /**
  * A new filter on `o`, with its first look and operator. Its id is made once and never reused (ADR 039): the field and
@@ -65,8 +89,24 @@ export function setItems(d: Doc, page: string, node: string, items: FilterItem[]
   return filters.length ? { ...rest, filters } : rest;
 }
 
-/** The block's first items: the pack's filters as they show now (`shown`, in their order), each on its catalogue entry,
- * then `add`. A pack filter the catalogue does not offer cannot be copied: it is in `left`, for the page to say. */
+/** The item `id` changed by `change`, the empty settings left out, as the server writes them. */
+export function setItem(items: FilterItem[], id: string, change: (x: FilterItem) => FilterItem): FilterItem[] {
+  return items.map((x) => {
+    if (x.id !== id) return x;
+    const y = change({ ...x });
+    // each value once: a box pressed again before the save's answer would repeat it, which a publish refuses
+    for (const k of ['devices', 'roles'] as const) if (y[k]) y[k] = [...new Set(y[k])];
+    for (const k of ['devices', 'roles'] as const) if (!y[k]?.length) delete y[k];
+    if (y.labels && Object.keys(y.labels).length === 0) delete y.labels;
+    if (y.place === 'shown') delete y.place;
+    return y;
+  });
+}
+
+/**
+ * The block's first items: the pack's filters as they show now (`shown`, in their order), each on its catalogue entry,
+ * then `add`. A pack filter the catalogue does not offer cannot be copied: it is in `left`, for the page to say.
+ */
 function seed(shown: readonly ElementField[], offers: readonly Offer[], add: Offer): { items: FilterItem[]; left: string[] } {
   const items: FilterItem[] = [];
   const left: string[] = [];
