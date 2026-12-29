@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
 import { buildBundle, compileScreen, loadTenant } from '@s4/compiler';
-import { core } from './helpers.ts';
-import { differs, LEFT, move, namesOf, placementOf, saveBody, targetsOf } from '../../web/src/blocks/board/logic.ts';
+import { bundleFor, core } from './helpers.ts';
+import { differs, LEFT, move, namesOf, placementOf, readNames, saveBody, shownIds, targetsOf } from '../../web/src/blocks/board/logic.ts';
 
 // Stored: Tom's part has Eve (planned for it) and Ana; Una's has Cy and Ben; Ivo's report is signed (frozen) with Di.
 // Proposed: Ben goes to Tom (fewest pupils); Fay is placed nowhere.
@@ -109,4 +109,84 @@ test('moves not saved, or a save on its way, hold popups back on web and native 
     const src = readFileSync(new URL(`../../web/src/blocks/board/${f}.tsx`, import.meta.url), 'utf8');
     assert.match(src, /useHoldPopups\(view\.state === 'ready' && \(view\.changed \|\| view\.saving\)\)/, `BOARD: MOVES NOT SAVED HOLD POPUPS (${f})`);
   }
+});
+
+// rev7 #429, 6 (and the k-board-follow pre-review): the names of what a board shows, past a list's first page
+type Args = Record<string, string>;
+/** A names list as the server serves it: `rows` filtered by the `in` of `filter`, at most `page` rows a read, and at
+ *  most `cap` values in a filter. */
+const served = (rows: any[], page: number, cap = 50, asked: Args[] = []) => async (a: Args) => {
+  asked.push(a);
+  const f = JSON.parse(a.filter);
+  const terms: any[] = f.and ?? [f];
+  const term = terms.find((t) => t.op === 'in');
+  if (term.values.length > cap) return { rows: [], error: { code: 'filter.too_many_values', params: { field: term.field, max: String(cap) } } };
+  const hit = rows.filter((r) => term.values.includes((r as any)[term.field]));
+  const offset = Number(a.offset);
+  return { rows: hit.slice(offset, offset + Math.min(Number(a.limit), page)) };
+};
+const people = Array.from({ length: 120 }, (_, i) => ({ id: `p${i}`, code: `c${i}`, can: {} }));
+
+test('names: every id shown is read, by parts of 50, each page by page', async () => {
+  const asked: Args[] = [];
+  const ids = people.map((p) => p.id);
+  const r = await readNames(served(people, 7, 50, asked), {}, ids);
+  assert.deepEqual(r.rows.map((x) => x.id).sort(), [...ids].sort(), 'BOARD NAMES: EVERY PART IS READ TO ITS END');
+  assert.equal(r.failed, false);
+  const parts = new Set(asked.map((a) => a.filter));
+  assert.equal(parts.size, 3, 'BOARD NAMES: PARTS OF 50, 50 AND 20');
+});
+
+test("names: under the list's own filter, by the list's key", async () => {
+  const asked: Args[] = [];
+  const own = JSON.stringify({ field: 'status', op: 'eq', value: 'active' });
+  const r = await readNames(served(people, 50, 50, asked), { filter: own }, ['c3', 'c4'], 'code');
+  assert.deepEqual(JSON.parse(asked[0].filter), { and: [JSON.parse(own), { field: 'code', op: 'in', values: ['c3', 'c4'] }] }, "BOARD NAMES: THE LIST'S FILTER HOLDS, AND THE KEY IS READ");
+  assert.deepEqual(r.rows.map((x) => x.code), ['c3', 'c4']);
+});
+
+test('names: a server taking fewer values a filter is read by parts of its size', async () => {
+  const ids = people.slice(0, 30).map((p) => p.id);
+  const r = await readNames(served(people, 50, 8), {}, ids);
+  assert.deepEqual(r.rows.map((x) => x.id).sort(), [...ids].sort(), 'BOARD NAMES: A LOWER CAP SHRINKS THE PARTS');
+  assert.equal(r.failed, false);
+});
+
+test('names: a read refused, or cut, keeps what was read and says it failed', async () => {
+  let n = 0;
+  const query = async (a: Args) => (n++ ? { rows: [], error: { code: 'internal.error' } } : served(people, 50)(a));
+  const r = await readNames(query, {}, people.map((p) => p.id));
+  assert.equal(r.rows.length, 50);
+  assert.equal(r.failed, true, 'BOARD NAMES: A REFUSED READ IS SAID');
+  const cut = await readNames(async () => Promise.reject(new Error('cut')), {}, ['p1']);
+  assert.deepEqual(cut, { rows: [], failed: true }, 'BOARD NAMES: A CUT READ IS SAID');
+});
+
+test('names: who a board shows, in what is stored and in what is proposed', () => {
+  const p = placementOf(ANSWER)!;
+  const extra = structuredClone(p);
+  extra.offer.left = [...extra.offer.left, { id: 'new', why: null }];
+  assert.ok(shownIds(extra).cards.includes('new'), 'BOARD NAMES: A CARD ONLY THE PROPOSAL HOLDS IS NAMED');
+  assert.ok(shownIds(p).owners.length > 0);
+  assert.deepEqual(shownIds(null), { owners: [], cards: [] });
+});
+
+test('names: publish refuses a names list a board cannot read by ids', () => {
+  const node: any = parse(readFileSync(new URL('../../web/src/blocks/board/examples.yaml', import.meta.url), 'utf8')).cases[0].node;
+  const errs = (f: (files: any, n: any) => void) => {
+    return bundleFor('oakridge-tutoring', (files: any) => {
+      const n = structuredClone(node);
+      f(files, n);
+      files.pages['page.split'] = { format: 'ui/1', id: 'page.split', route: '/split', title: 'Split', layout: { type: 'stack', id: 'root', children: [n] } };
+    }).errors.map((e: any) => `${e.code}:${e.params.names ?? ''}`);
+  };
+  assert.deepEqual(errs(() => {}).filter((c) => c.startsWith('ui.board')), []);
+  const dir = errs((files, n) => {
+    files.tenant.queries['q.kresp.people'] = { entity: 'learner', kind: 'directory', fields: ['id'] };
+    for (const r of Object.values<any>(files.cedar.roles)) if (r.queries?.includes('q.learners.list')) r.queries.push('q.kresp.people');
+    n.props.cards = { ...n.props.cards, query: 'q.kresp.people' };
+  });
+  assert.ok(dir.includes('ui.board.names_not_a_list:cards'), `BOARD NAMES: A DIRECTORY IS REFUSED: ${dir}`);
+  const key = errs((_f, n) => (n.props.columns = { ...n.props.columns, key: 'email' }));
+  assert.ok(key.includes('ui.board.names_key_not_filterable:columns'), `BOARD NAMES: A KEY THE LIST CANNOT FILTER WITH IN IS REFUSED: ${key}`);
 });

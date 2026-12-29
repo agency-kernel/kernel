@@ -767,6 +767,7 @@ board.save: Save
 board.saved: Saved
 board.unsaved: Changes not saved
 board.not_saved: The board was not saved.
+board.not_sure_saved: "It is not certain that the board was saved: read it again to see."
 board.not_proposed: Nothing could be suggested.
 board.not_read: The board could not be read again.
 board.saved_unread: Saved. Read the board again to go on.
@@ -778,6 +779,8 @@ board.put_in: Put in
 board.put_who_in: "{name}: put in {column}"
 board.put_who: "{name}: put in"
 board.unnamed: Unnamed
+board.naming: "…"
+board.names_unread: "Some names could not be read."
 board.because.planned_for: Planned with this tutor
 board.because.usual_pair: Their own tutor
 board.because.frequent_pair: Worked together before

@@ -35,6 +35,7 @@ function Columns({ p, ctx, view }: { p: any; ctx: RenderCtx; view: Ready }) {
   const [over, setOver] = useState<string | null>(null);
   const dragged = useRef<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
+  const proposeBtn = useRef<HTMLButtonElement>(null);
   // a card moved is now in another list: its choice takes the focus back, so the keys go on from where they were
   useEffect(() => {
     if (view.moved) root.current?.querySelector<HTMLSelectElement>(`[data-card="${CSS.escape(view.moved)}"] select`)?.focus();
@@ -89,9 +90,10 @@ function Columns({ p, ctx, view }: { p: any; ctx: RenderCtx; view: Ready }) {
           </section>
         ))}
       </div>
+      {view.namesFailed && <p className="meta">{ctx.s('board.names_unread', 'Some names could not be read.')}</p>}
       {board.truncated && <p className="meta">{ctx.s('board.truncated', 'These suggestions may rest on an incomplete history.')}</p>}
       <div className="board-actions">
-        <button type="button" className="btn" disabled={view.saving} onClick={view.propose}>
+        <button ref={proposeBtn} type="button" className="btn" disabled={view.saving} onClick={view.propose}>
           {p.propose?.label ?? ctx.s('board.propose', 'Propose')}
         </button>
         {view.save && (
@@ -99,14 +101,23 @@ function Columns({ p, ctx, view }: { p: any; ctx: RenderCtx; view: Ready }) {
             {p.save?.label ?? ctx.s('board.save', 'Save')}
           </button>
         )}
-        {(view.unread || view.problem) && (
-          <button type="button" className="btn" disabled={view.saving || view.asking} onClick={view.reread}>
+        {view.problem && (
+          <button
+            type="button"
+            className="btn"
+            disabled={view.saving || view.asking}
+            onClick={() => {
+              // the button goes once the board is read again: the focus stays in the board's actions
+              proposeBtn.current?.focus();
+              view.reread();
+            }}
+          >
             {ctx.s('board.read_again', 'Read again')}
           </button>
         )}
       </div>
       <p role="status" className="meta">
-        {view.saved && view.unread ? ctx.s('board.saved_unread', 'Saved. Read the board again to go on.') : view.saved ? ctx.s('board.saved', 'Saved') : view.changed ? ctx.s('board.unsaved', 'Changes not saved') : ''}
+        {view.problem?.step === 'unsure' ? '' : view.saved && view.unread && view.problem ? ctx.s('board.saved_unread', 'Saved. Read the board again to go on.') : view.saved ? ctx.s('board.saved', 'Saved') : view.changed ? ctx.s('board.unsaved', 'Changes not saved') : ''}
       </p>
       {view.problem && <p role="alert">{problemText(ctx.s, view.problem, (k, d, params) => reasonText(ctx.s, null, k, params, d))}</p>}
     </>

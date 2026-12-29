@@ -60,7 +60,7 @@ mutations:
   - id: kresp-board-refused-save
     rule: kresp-k-assign-board-1
     file: spikes/s4-ui/web/src/blocks/board/hooks.ts
-    search: "              if (!r.ok) return change(of, (x) => ({ ...x, saving: false, problem: { step: 'save', error: r.errors[0] ?? UNREADABLE } }));"
+    search: "              if (!r.ok) return change(of, (x) => ({ ...x, saving: false, problem: { step: unsureOf(r.status) ? 'unsure' : 'save', error: r.errors[0] ?? UNREADABLE } }));"
     replace: "              if (!r.ok) return void ask(of, 'stored');"
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off board.spec -g "refuses"'
@@ -236,3 +236,201 @@ mutations:
     dir: spikes/s4-ui
     run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 board.spec -g "native-1.4 375: a signed part"'
     fails_with: "BOARD NATIVE-1.4: A SIGNED PART SAYS ITS CARDS STAY"
+  # rev7 #429, 6: a names list longer than one page leaves the board's people past it "Unnamed".
+  - id: kresp-board-names-pages
+    rule: kresp-k-assign-board-3
+    file: spikes/s4-ui/web/src/blocks/board/logic.ts
+    search: "        offset += rows.length;"
+    replace: "        break;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 board.spec -g "names past"'
+    fails_with: "IS NAMED PAST THE FIRST PAGE"
+  # ...the board reads the names of the ids it shows, not the list's first rows.
+  - id: kresp-board-names-shown
+    rule: kresp-k-assign-board-3
+    file: spikes/s4-ui/web/src/blocks/board/logic.ts
+    search: "      const filter = andFilters(args.filter, JSON.stringify({ field: key, op: 'in', values: part }));"
+    replace: "      const filter = args.filter ?? '';"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 board.spec -g "names past"'
+    fails_with: "BOARD: NOBODY READS UNNAMED"
+  # rev6 #438 NIT: a cut save may have reached the server; "not saved" is then wrong.
+  - id: kresp-board-unsure-save
+    rule: kresp-k-assign-board-3
+    file: spikes/s4-ui/web/src/blocks/board/hooks.ts
+    search: "const unsureOf = (status: number) => status === 0 || (status >= 502 && status <= 504);"
+    replace: "const unsureOf = (status: number) => status === -1;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 board.spec -g "cut connection"'
+    fails_with: "BOARD: A CUT SAVE IS SAID NOT CERTAIN"
+  # rev6 #438 NIT: "read the board again" is said only once the read after a save has failed, not after every save.
+  - id: kresp-board-saved-unread-failed
+    rule: kresp-k-assign-board-3
+    file: spikes/s4-ui/web/src/blocks/board/web.tsx
+    search: "        {view.problem?.step === 'unsure' ? '' : view.saved && view.unread && view.problem ? ctx.s('board.saved_unread'"
+    replace: "        {view.problem?.step === 'unsure' ? '' : view.saved && view.unread ? ctx.s('board.saved_unread'"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 board.spec -g "a normal save"'
+    fails_with: "BOARD: NO READ AGAIN WHILE THE READ AFTER A SAVE IS ON ITS WAY"
+  # rev6 #438 NIT: the page's Retry reads a saved board that could not be read again.
+  - id: kresp-board-tick-unread
+    rule: kresp-k-assign-board-3
+    file: spikes/s4-ui/web/src/blocks/board/hooks.ts
+    search: "    if (id && held?.id === id && (!held.read || held.unread)) void ask(id, 'stored');"
+    replace: "    if (id && held?.id === id && !held.read) void ask(id, 'stored');"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 board.spec -g "page.s Retry"'
+    fails_with: "BOARD: THE PAGE'S RETRY READS AN UNREAD BOARD"
+  # rev6 #438 SHOULD: the native wiring of the messages, one by one.
+  - id: kresp-board-native-save-waits
+    rule: kresp-k-assign-board-3
+    file: spikes/s4-ui/web/src/blocks/board/native.tsx
+    search: "disabled={!view.changed || view.saving || view.asking || view.unread} onPress={view.save}"
+    replace: "disabled={!view.changed || view.saving || view.unread} onPress={view.save}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 board.spec -g "native 375: a failed step"'
+    fails_with: "BOARD NATIVE: NO SAVE WHILE A SUGGESTION IS ON ITS WAY"
+  - id: kresp-board-native-saved-unread
+    rule: kresp-k-assign-board-3
+    file: spikes/s4-ui/web/src/blocks/board/native.tsx
+    search: "view.saved && view.unread && view.problem ? ctx.s('board.saved_unread', 'Saved. Read the board again to go on.') : view.saved ? ctx.s('board.saved', 'Saved') : view.changed ? ctx.s('board.unsaved', 'Changes not saved') : ''}</Txt>"
+    replace: "view.saved ? ctx.s('board.saved', 'Saved') : view.changed ? ctx.s('board.unsaved', 'Changes not saved') : ''}</Txt>"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 board.spec -g "native 375: a failed step"'
+    fails_with: "BOARD NATIVE: A SAVED BOARD NOT READ IS SAID"
+  - id: kresp-board-native-alert
+    rule: kresp-k-assign-board-3
+    file: spikes/s4-ui/web/src/blocks/board/native.tsx
+    search: "      {view.problem ? (\n        <View role=\"alert\">"
+    replace: "      {null ? (\n        <View role=\"alert\">"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 board.spec -g "native 375: a failed step"'
+    fails_with: "BOARD NATIVE: A FAILED STEP IS SAID"
+  - id: kresp-board-native-read-again
+    rule: kresp-k-assign-board-3
+    file: spikes/s4-ui/web/src/blocks/board/native.tsx
+    search: "        {view.problem ? <Btn label={ctx.s('board.read_again', 'Read again')}"
+    replace: "        {null ? <Btn label={ctx.s('board.read_again', 'Read again')}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 board.spec -g "native 375: a failed step"'
+    fails_with: "BOARD NATIVE: READ AGAIN READS THE BOARD"
+  # pre-review k-board-follow 1: a cut save is never said unsaved in the status line.
+  - id: kresp-board-unsure-status
+    rule: kresp-k-assign-board-3
+    file: spikes/s4-ui/web/src/blocks/board/web.tsx
+    search: "        {view.problem?.step === 'unsure' ? '' : view.saved && view.unread && view.problem ? ctx.s('board.saved_unread'"
+    replace: "        {view.saved && view.unread && view.problem ? ctx.s('board.saved_unread'"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 board.spec -g "cut connection"'
+    fails_with: "BOARD: A CUT SAVE IS NEVER SAID UNSAVED"
+  - id: kresp-board-native-unsure-status
+    rule: kresp-k-assign-board-3
+    file: spikes/s4-ui/web/src/blocks/board/native.tsx
+    search: "{view.problem?.step === 'unsure' ? '' : view.saved && view.unread && view.problem ? ctx.s('board.saved_unread'"
+    replace: "{view.saved && view.unread && view.problem ? ctx.s('board.saved_unread'"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 board.spec -g "native 375: a cut save"'
+    fails_with: "BOARD NATIVE: A CUT SAVE IS NEVER SAID UNSAVED"
+  # pre-review 6: a gateway's answer to a save is not certain either.
+  - id: kresp-board-unsure-gateway
+    rule: kresp-k-assign-board-3
+    file: spikes/s4-ui/web/src/blocks/board/hooks.ts
+    search: "const unsureOf = (status: number) => status === 0 || (status >= 502 && status <= 504);"
+    replace: "const unsureOf = (status: number) => status === 0;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 board.spec -g "gateway"'
+    fails_with: "BOARD: A GATEWAY TIMEOUT IS NOT CERTAIN"
+  # pre-review 2: a names list the board cannot read by ids is refused at publish.
+  - id: kresp-board-names-list-kind
+    rule: kresp-k-assign-board-3
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "          if ((q.kind ?? 'list') !== 'list') out.push({ code: 'ui.board.names_not_a_list'"
+    replace: "          if (false) out.push({ code: 'ui.board.names_not_a_list'"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/board.test.ts'
+    fails_with: "BOARD NAMES: A DIRECTORY IS REFUSED"
+  - id: kresp-board-names-key
+    rule: kresp-k-assign-board-3
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "          else if (key !== 'id' && !(ec?.list.filter.includes(key) && (ec.operators[key] ?? []).includes('in')))"
+    replace: "          else if (false)"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/board.test.ts'
+    fails_with: "BOARD NAMES: A KEY THE LIST CANNOT FILTER WITH IN IS REFUSED"
+  # pre-review 3: a name on its way reads as on its way, not "Unnamed".
+  - id: kresp-board-naming
+    rule: kresp-k-assign-board-3
+    file: spikes/s4-ui/web/src/blocks/board/hooks.ts
+    search: "    card: (c) => people.get(c) ?? (cardNames.arrived ? unnamed : naming),"
+    replace: "    card: (c) => people.get(c) ?? unnamed,"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 board.spec -g "on its way is not"'
+    fails_with: "BOARD: A NAME ON ITS WAY IS NOT UNNAMED"
+  # pre-review 4: names that could not be read are said; a lower cap shrinks the parts.
+  - id: kresp-board-names-failed
+    rule: kresp-k-assign-board-3
+    file: spikes/s4-ui/web/src/blocks/board/web.tsx
+    search: "      {view.namesFailed && <p className=\"meta\">"
+    replace: "      {false && <p className=\"meta\">"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 board.spec -g "could not be read are said"'
+    fails_with: "BOARD: NAMES NOT READ ARE SAID"
+  - id: kresp-board-names-cap
+    rule: kresp-k-assign-board-3
+    file: spikes/s4-ui/web/src/blocks/board/logic.ts
+    search: "max < part.length) [size, smaller] = [max, true];"
+    replace: "max < part.length) failed = true;"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/board.test.ts'
+    fails_with: "BOARD NAMES: A LOWER CAP SHRINKS THE PARTS"
+  - id: kresp-board-names-refused-said
+    rule: kresp-k-assign-board-3
+    file: spikes/s4-ui/web/src/blocks/board/logic.ts
+    search: "          else failed = true;"
+    replace: "          else void 0;"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/board.test.ts'
+    fails_with: "BOARD NAMES: A REFUSED READ IS SAID"
+  # pre-review 5: what the names read sends, and what it reads.
+  - id: kresp-board-names-every-part
+    rule: kresp-k-assign-board-3
+    file: spikes/s4-ui/web/src/blocks/board/logic.ts
+    search: "      if (!smaller) i += part.length;"
+    replace: "      if (!smaller) i = ids.length;"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/board.test.ts'
+    fails_with: "BOARD NAMES: EVERY PART IS READ TO ITS END"
+  - id: kresp-board-names-own-filter
+    rule: kresp-k-assign-board-3
+    file: spikes/s4-ui/web/src/blocks/board/logic.ts
+    search: "      const filter = andFilters(args.filter, JSON.stringify({ field: key, op: 'in', values: part }));"
+    replace: "      const filter = JSON.stringify({ field: 'id', op: 'in', values: part });"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/board.test.ts'
+    fails_with: "BOARD NAMES: THE LIST'S FILTER HOLDS, AND THE KEY IS READ"
+  - id: kresp-board-names-offer
+    rule: kresp-k-assign-board-3
+    file: spikes/s4-ui/web/src/blocks/board/logic.ts
+    search: "  for (const b of p ? [p.stored, p.offer] : []) {"
+    replace: "  for (const b of p ? [p.stored] : []) {"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/board.test.ts'
+    fails_with: "BOARD NAMES: A CARD ONLY THE PROPOSAL HOLDS IS NAMED"
+  # pre-review 7: the focus stays in the board after "Read again".
+  - id: kresp-board-read-again-focus
+    rule: kresp-k-assign-board-3
+    file: spikes/s4-ui/web/src/blocks/board/web.tsx
+    search: "              proposeBtn.current?.focus();"
+    replace: "              void proposeBtn;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 board.spec -g "accepted whose read"'
+    fails_with: "BOARD: THE FOCUS STAYS IN THE BOARD AFTER READ AGAIN"
+  # ...and on native, "read the board again" waits for the failure too.
+  - id: kresp-board-native-normal-save
+    rule: kresp-k-assign-board-3
+    file: spikes/s4-ui/web/src/blocks/board/native.tsx
+    search: "{view.problem?.step === 'unsure' ? '' : view.saved && view.unread && view.problem ? ctx.s('board.saved_unread'"
+    replace: "{view.problem?.step === 'unsure' ? '' : view.saved && view.unread ? ctx.s('board.saved_unread'"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 board.spec -g "native 375: a normal save"'
+    fails_with: "BOARD NATIVE: NO READ AGAIN AFTER A NORMAL SAVE"

@@ -80,14 +80,15 @@ function Columns({ p, ctx, view }: { p: any; ctx: RenderCtx; view: Ready }) {
           })}
         </View>
       ))}
+      {view.namesFailed ? <Txt style={small}>{ctx.s('board.names_unread', 'Some names could not be read.')}</Txt> : null}
       {board.truncated ? <Txt style={small}>{ctx.s('board.truncated', 'These suggestions may rest on an incomplete history.')}</Txt> : null}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: th.space(2) }}>
         <Btn label={p.propose?.label ?? ctx.s('board.propose', 'Propose')} disabled={view.saving} onPress={view.propose} />
         {view.save ? <Btn primary label={p.save?.label ?? ctx.s('board.save', 'Save')} disabled={!view.changed || view.saving || view.asking || view.unread} onPress={view.save} /> : null}
-        {view.unread || view.problem ? <Btn label={ctx.s('board.read_again', 'Read again')} disabled={view.saving || view.asking} onPress={view.reread} /> : null}
+        {view.problem ? <Btn label={ctx.s('board.read_again', 'Read again')} disabled={view.saving || view.asking} onPress={view.reread} /> : null}
       </View>
       <View role="status">
-        <Txt style={small}>{view.saved && view.unread ? ctx.s('board.saved_unread', 'Saved. Read the board again to go on.') : view.saved ? ctx.s('board.saved', 'Saved') : view.changed ? ctx.s('board.unsaved', 'Changes not saved') : ''}</Txt>
+        <Txt style={small}>{view.problem?.step === 'unsure' ? '' : view.saved && view.unread && view.problem ? ctx.s('board.saved_unread', 'Saved. Read the board again to go on.') : view.saved ? ctx.s('board.saved', 'Saved') : view.changed ? ctx.s('board.unsaved', 'Changes not saved') : ''}</Txt>
       </View>
       {view.problem ? (
         <View role="alert">
