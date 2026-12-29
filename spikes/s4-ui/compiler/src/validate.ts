@@ -423,7 +423,7 @@ export function validateBundle(b: Bundle): ReasonCode[] {
       }
       const entities = new Set<string>();
       /** G-PCL-33: series that map the control's fields to their own entity's, each checked on that entity */
-      const mapped: { target: string; count: number; entity: string; fields: Record<string, string> }[] = [];
+      const mapped: { target: string; count: number; entity: string; fields: Record<string, string | null> }[] = [];
       for (const t of props.targets ?? []) {
         const tn = blocksById.get(t);
         const q = tn && typeof tn.props?.query === 'string' ? queries[tn.props.query] : undefined;
@@ -561,6 +561,8 @@ export function validateBundle(b: Bundle): ReasonCode[] {
             out.push({ code: 'ui.filter.series_field_unmapped', params: { ...p, field: name } });
             continue;
           }
+          // G-PCL-34: left out, the series is not sent this field: nothing to check on its entity
+          if (own === null) continue;
           if (!sc) continue;
           const ops: string[] = sc.fields[own] || sc.read.includes(own) ? (sc.operators[own] ?? []) : [];
           if (!ops.length) {
@@ -597,10 +599,10 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         // a chart: its query and every series' (G-PCL-33: `counts`), each on its own date field when the series maps
         // the period's field to one of its entity
         // (the chart's own query is a count, as a target's; its date is checked only where a series reads it)
-        const reads: { q: string; field: string }[] = !tn
+        const reads: { q: string; field: string; out?: boolean }[] = !tn
           ? []
           : block.startsWith('chart@')
-            ? ((tn.props.counts ?? []) as any[]).map((s) => ({ q: s?.query ?? tn.props.query, field: String(s?.fields?.[field] ?? field) }))
+            ? ((tn.props.counts ?? []) as any[]).map((s) => ({ q: s?.query ?? tn.props.query, field: String(s?.fields?.[field] ?? field), out: s?.fields?.[field] === null }))
             : [{ q: tn.props?.query, field }];
         const qs = block.startsWith('chart@') ? [tn.props.query, ...reads.map((r) => r.q)] : reads.map((r) => r.q);
         const ok = (block.startsWith('tile@') && FIGURE_KINDS.has(kind(qs[0]))) || (block.startsWith('chart@') && qs.every((q) => kind(q) === 'count')) || (block.startsWith('table@') && kind(qs[0]) === 'list');
@@ -614,6 +616,8 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         if (block.startsWith('chart@')) sentTo(String(t), [field]);
         const seen = new Set<string>();
         for (const r of reads) {
+          // G-PCL-34: a series that leaves the period out reads no date
+          if (r.out) continue;
           const e = String(queries[r.q].entity);
           if (seen.has(`${e}.${r.field}`)) continue;
           seen.add(`${e}.${r.field}`);

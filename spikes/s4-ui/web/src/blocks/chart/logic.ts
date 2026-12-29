@@ -6,7 +6,7 @@ export const DEFAULT_TOP = 10;
 export const MAX_TOP = 50;
 export const MAX_SERIES = 8;
 
-export type SeriesProp = { label: string; query?: string; args?: Record<string, string>; by?: string; fields?: Record<string, string>; tone?: string; opacity?: number };
+export type SeriesProp = { label: string; query?: string; args?: Record<string, string>; by?: string; fields?: Record<string, string | null>; tone?: string; opacity?: number };
 export type Plural = string | { one: string; other: string };
 export type ChartProp = {
   query: string;
@@ -27,7 +27,7 @@ export type ChartProp = {
 
 /** One series as read: its query, the args sent (the chart's, the series', the field to group by, the controls'
  *  filter), the field its counts come back under, its label and tone. */
-export type SeriesRead = { query: string; args: Record<string, string>; by: string; label: string; tone: ToneName; opacity?: number };
+export type SeriesRead = { query: string; args: Record<string, string>; by: string; label: string; tone: ToneName; opacity?: number; unnarrowed?: true };
 
 /** The reads of a chart's series (at most MAX_SERIES). `evalArgs` turns arg expressions into values; `filter` is the
  *  wire filter a control set for this chart (ANDed with any fixed one, never replacing it), sent to each series under
@@ -44,12 +44,14 @@ export function seriesReads(p: ChartProp, evalArgs: (a: Record<string, string> |
     const read: SeriesRead = { query: s.query ?? p.query, args, by, label: s.label, tone: toneOf(s.tone ?? `category.${(i % 8) + 1}`) };
     const o = typeof s.opacity === 'number' && Number.isFinite(s.opacity) ? Math.min(1, Math.max(0.1, s.opacity)) : undefined;
     if (o !== undefined && o < 1) read.opacity = o;
+    // G-PCL-34: a series that leaves a control's field out (mapped to null) is not narrowed by it, which its legend says
+    if (Object.values(s.fields ?? {}).some((x) => x === null)) read.unnarrowed = true;
     return read;
   });
 }
 
 export type Category = { key: string; label: string; values: number[]; total: number };
-export type Chart = { categories: Category[]; max: number; counts: { label: string; tone: ToneName; color: string; opacity?: number; total: number }[] };
+export type Chart = { categories: Category[]; max: number; counts: { label: string; tone: ToneName; color: string; opacity?: number; total: number; unnarrowed?: true }[] };
 
 /** Categories from the grouped counts of each series (`counts[i]`: value -> count of series i): every value any
  *  series has, its per-series counts (0 where a series has none) and total; the `top` largest totals, ties by name
@@ -70,7 +72,7 @@ export function chartOf(reads: SeriesRead[], counts: Record<string, number>[], o
   all.sort((a, b) => b.total - a.total || coll.compare(a.label, b.label) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   const top = Math.min(Math.max(1, Math.floor(opts.top ?? DEFAULT_TOP)), MAX_TOP);
   const categories = all.filter((c) => c.total > 0).slice(0, top);
-  const counted = reads.map((r, i) => ({ label: r.label, tone: r.tone, color: seriesColor(r), ...(r.opacity !== undefined ? { opacity: r.opacity } : {}), total: categories.reduce((a, c) => a + c.values[i], 0) }));
+  const counted = reads.map((r, i) => ({ label: r.label, tone: r.tone, color: seriesColor(r), ...(r.opacity !== undefined ? { opacity: r.opacity } : {}), ...(r.unnarrowed ? { unnarrowed: true as const } : {}), total: categories.reduce((a, c) => a + c.values[i], 0) }));
   return { categories, max: categories.reduce((m, c) => Math.max(m, c.total), 0), counts: counted };
 }
 
@@ -105,8 +107,9 @@ export function pct(v: number, max: number): string {
 }
 
 /** Donut slices: one per series (its total) when there are several series, else one per category. */
-export function slicesOf(c: Chart): { label: string; value: number; color: string; tone: ToneName }[] {
-  if (c.counts.length > 1) return c.counts.map((s) => ({ label: s.label, value: s.total, color: s.color, tone: s.tone }));
+export function slicesOf(c: Chart): { label: string; value: number; color: string; tone: ToneName; unnarrowed?: true }[] {
+  // a series' slice keeps its mark (G-PCL-34): its legend entry says it is not narrowed by every filter
+  if (c.counts.length > 1) return c.counts.map((s) => ({ label: s.label, value: s.total, color: s.color, tone: s.tone, ...(s.unnarrowed ? { unnarrowed: true as const } : {}) }));
   const s = c.counts[0];
   return c.categories.map((x, i) => {
     const tone = c.categories.length > 1 ? toneOf(`category.${(i % 8) + 1}`) : s.tone;

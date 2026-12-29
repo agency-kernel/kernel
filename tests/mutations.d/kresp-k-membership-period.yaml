@@ -1,0 +1,122 @@
+# Mutation checks of k-membership-period (lane K-RESP, G-PCL-34; spikes/s4-ui; format and rules:
+# tests/mutations.d/README.md): a chart series may leave a control's field out by mapping it to null. Rules:
+# docs/lessons.d/kresp-k-membership-period.md. Browser checks run through test/e2e/serial.mjs (fixed ports).
+format: mutations/1
+mutations:
+  # A term on a field left out is not sent.
+  - id: kresp-mp-drop
+    rule: kresp-k-membership-period-1
+    file: spikes/s4-ui/runtime/src/filters.ts
+    search: "    if (typeof o.field === 'string' && Object.hasOwn(fields, o.field) && fields[o.field] === null) return OUT;"
+    replace: "    void 0;"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/chart-series-unnarrowed.test.ts'
+    fails_with: "G-PCL-34: A LEFT OUT TERM IS DROPPED FROM AND"
+  # An or holding a left out term no longer narrows: dropped whole, never narrowed to its other terms.
+  - id: kresp-mp-or
+    rule: kresp-k-membership-period-1
+    file: spikes/s4-ui/runtime/src/filters.ts
+    search: "      return each.includes(OUT) ? OUT : { ...o, or: each };"
+    replace: "      return { ...o, or: each.filter((x) => x !== OUT) };"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/chart-series-unnarrowed.test.ts'
+    fails_with: "G-PCL-34: AN OR WITH A LEFT OUT TERM IS DROPPED WHOLE"
+  # Nothing left: no filter at all.
+  - id: kresp-mp-lone
+    rule: kresp-k-membership-period-1
+    file: spikes/s4-ui/runtime/src/filters.ts
+    search: "  return out === OUT ? '' : JSON.stringify(out);"
+    replace: "  return JSON.stringify(out === OUT ? {} : out);"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/chart-series-unnarrowed.test.ts'
+    fails_with: "G-PCL-34: A LONE LEFT OUT TERM SENDS NO FILTER"
+  # A series leaving a field out is marked for its legend.
+  - id: kresp-mp-mark
+    rule: kresp-k-membership-period-1
+    file: spikes/s4-ui/web/src/blocks/chart/logic.ts
+    search: "    if (Object.values(s.fields ?? {}).some((x) => x === null)) read.unnarrowed = true;"
+    replace: "    void 0;"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/chart-series-unnarrowed.test.ts'
+    fails_with: "G-PCL-34: A SERIES LEAVING A FIELD OUT IS MARKED"
+  # The chart keeps the mark.
+  - id: kresp-mp-chart-mark
+    rule: kresp-k-membership-period-1
+    file: spikes/s4-ui/web/src/blocks/chart/logic.ts
+    search: "...(r.unnarrowed ? { unnarrowed: true as const } : {}), total:"
+    replace: "total:"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/chart-series-unnarrowed.test.ts'
+    fails_with: "G-PCL-34: THE CHART KEEPS THE MARK FOR ITS LEGEND"
+  # Publish checks nothing on the series' entity for a field left out.
+  - id: kresp-mp-unmapped-skip
+    rule: kresp-k-membership-period-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "          if (own === null) continue;"
+    replace: "          void 0;"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/chart-series-unnarrowed.test.ts'
+    fails_with: "G-PCL-34: A SERIES MAY LEAVE A PANEL FIELD OUT"
+  # A period checks no date on a series that leaves it out.
+  - id: kresp-mp-period-skip
+    rule: kresp-k-membership-period-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "          if (r.out) continue;"
+    replace: "          void 0;"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/chart-series-unnarrowed.test.ts'
+    fails_with: "G-PCL-34: A SERIES MAY LEAVE THE PERIOD OUT"
+  # The schema takes a null map.
+  - id: kresp-mp-schema
+    rule: kresp-k-membership-period-1
+    file: spikes/s4-ui/schema/src/blocks/chart.ts
+    search: "    fields: z.record(Field, Field.nullable()).optional(),"
+    replace: "    fields: z.record(Field, Field).optional(),"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/chart-series-unnarrowed.test.ts'
+    fails_with: "G-PCL-34: THE SCHEMA TAKES A NULL MAP"
+  # The legend says it, read by a screen reader.
+  - id: kresp-mp-legend
+    rule: kresp-k-membership-period-1
+    file: spikes/s4-ui/web/src/blocks/chart/web.tsx
+    search: "          {x.value !== undefined ? ` ${num(ctx, x.value)}` : ''}\n          <Unnarrowed ctx={ctx} on={x.unnarrowed} />"
+    replace: "          {x.value !== undefined ? ` ${num(ctx, x.value)}` : ''}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 chart -g "G-PCL-34"'
+    fails_with: "G-PCL-34: THE LEGEND SAYS A SERIES IS NOT NARROWED"
+  # In the browser, a series leaving the period out is sent no date.
+  - id: kresp-mp-e2e-drop
+    rule: kresp-k-membership-period-1
+    file: spikes/s4-ui/runtime/src/filters.ts
+    search: "    if (typeof o.field === 'string' && Object.hasOwn(fields, o.field) && fields[o.field] === null) return OUT;"
+    replace: "    if (typeof o.field === 'string' && Object.hasOwn(fields, o.field) && fields[o.field] === null) return { ...o, field: o.field };"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 chart -g "G-PCL-34"'
+    fails_with: "G-PCL-34: A SERIES LEAVING THE PERIOD OUT IS SENT NO DATE"
+  # A donut's slice keeps its series' mark (review).
+  - id: kresp-mp-slice
+    rule: kresp-k-membership-period-1
+    file: spikes/s4-ui/web/src/blocks/chart/logic.ts
+    search: "tone: s.tone, ...(s.unnarrowed ? { unnarrowed: true as const } : {}) }));"
+    replace: "tone: s.tone }));"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/chart-series-unnarrowed.test.ts'
+    fails_with: "G-PCL-34: A DONUT SLICE KEEPS THE MARK"
+  # An exists' condition on a related entity is kept as it is (review).
+  - id: kresp-mp-where
+    rule: kresp-k-membership-period-1
+    file: spikes/s4-ui/runtime/src/filters.ts
+    search: "k === 'field' || k === 'where' ? v : walk(v)"
+    replace: "k === 'field' ? v : walk(v)"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/chart-series-unnarrowed.test.ts'
+    fails_with: "G-PCL-34: AN EXISTS WHERE IS NOT EMPTIED"
+  # A one-series donut says it under its legend (review).
+  - id: kresp-mp-donut-one
+    rule: kresp-k-membership-period-1
+    file: spikes/s4-ui/web/src/blocks/chart/web.tsx
+    search: "    if (kind === 'donut' && chart.counts.length === 1 && chart.counts[0].unnarrowed && legend)"
+    replace: "    if (false)"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 chart -g "one-series donut"'
+    fails_with: "G-PCL-34: A ONE-SERIES DONUT SAYS IT"

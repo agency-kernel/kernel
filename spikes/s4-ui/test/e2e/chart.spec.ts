@@ -270,6 +270,57 @@ for (const width of [375, 768, 1440])
     expect(errors).toEqual([]);
   });
 
+// G-PCL-34: the sessions series leaves the period out (`created_at: null`): it is sent the mode only, and its legend
+// says it is not narrowed by every filter, to a screen reader too
+const UNNARROWED_CHART = {
+  ...MIX_CHART,
+  props: { ...MIX_CHART.props, counts: [MIX_CHART.props.counts[0], { ...MIX_CHART.props.counts[1], fields: { mode: 'delivery_mode', created_at: null } }] },
+};
+
+for (const width of [375, 768, 1440])
+  test(`web ${width}: G-PCL-34 a series that leaves the period out is sent no date, and its legend says so`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const reads = await setUp(page, [MIX_PERIOD, UNNARROWED_CHART]);
+    const errors = await open(page);
+    await expect(rows(page, 'mix')).not.toHaveCount(0);
+    const legend = page.getByRole('list', { name: 'Legend' });
+    await expect(legend.getByRole('listitem').nth(1), 'G-PCL-34: THE LEGEND SAYS A SERIES IS NOT NARROWED').toHaveText(/^Sessions \(not narrowed by every filter\)$/);
+    await expect(legend.getByRole('listitem').nth(0)).not.toContainText('not narrowed');
+    const n = reads.counts.length;
+    await page.getByRole('radiogroup', { name: 'Period' }).getByRole('radio', { name: 'This year' }).click();
+    await expect.poll(() => reads.counts.length).toBeGreaterThanOrEqual(n + 2);
+    const after = reads.counts.slice(n);
+    const sessions = after.filter((u) => u.pathname.includes('/occurrence/'));
+    const learners = after.filter((u) => !u.pathname.includes('/occurrence/'));
+    expect(sessions.length).toBeGreaterThan(0);
+    for (const u of sessions) expect(terms(u).filter((t) => t.op === 'relative'), 'G-PCL-34: A SERIES LEAVING THE PERIOD OUT IS SENT NO DATE').toEqual([]);
+    for (const u of learners) expect(terms(u).map((t) => t.field), 'G-PCL-34: THE OTHER SERIES KEEPS THE PERIOD').toContain('created_at');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 'no sideways scroll').toBeLessThanOrEqual(0);
+    expect(errors).toEqual([]);
+  });
+
+// review: every kind of chart, with and without toggles, says it beside the series; a one-series donut, whose legend
+// names categories, says it under the legend
+for (const kind of ['bar', 'stacked_bar', 'line', 'donut'] as const)
+  for (const toggles of [false, true])
+    test(`web 1440: G-PCL-34 a ${kind} chart${toggles ? ' with toggles' : ''} says a series is not narrowed`, async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await setUp(page, [MIX_PERIOD, { ...UNNARROWED_CHART, props: { ...UNNARROWED_CHART.props, kind, toggles } }]);
+      const errors = await open(page);
+      const chart = page.locator('[data-node="mix"]');
+      await expect(chart.getByRole('list', { name: 'Legend' }).getByRole('listitem').nth(1), `G-PCL-34: A ${kind.toUpperCase()} CHART SAYS IT`).toHaveText(/^Sessions( [0-9]+)? \(not narrowed by every filter\)$/);
+      expect(errors).toEqual([]);
+    });
+
+test('web 1440: G-PCL-34 a one-series donut that leaves the period out says so under its legend', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const one = { ...UNNARROWED_CHART, props: { ...UNNARROWED_CHART.props, kind: 'donut', counts: [UNNARROWED_CHART.props.counts[1]] } };
+  await setUp(page, [MIX_PERIOD, one]);
+  const errors = await open(page);
+  await expect(page.locator('[data-node="mix"]'), 'G-PCL-34: A ONE-SERIES DONUT SAYS IT').toContainText('(not narrowed by every filter)');
+  expect(errors).toEqual([]);
+});
+
 test('a refused count makes the chart an error; nothing counted says so', async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 900 });
   await setUp(page, [STATUS_CHART, MIX_CHART], (u) =>
