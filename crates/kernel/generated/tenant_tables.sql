@@ -1230,6 +1230,7 @@ CREATE TABLE IF NOT EXISTS individuals (
   site_id uuid NOT NULL,
   first_name text NOT NULL,
   last_name text NOT NULL,
+  picture jsonb,
   kind text NOT NULL CHECK (kind IN ('tutor', 'learner', 'guardian', 'staff')),
   status text NOT NULL DEFAULT 'active' CHECK (status IN ('pre_registered', 'active', 'suspended', 'archived')),
   created_at timestamptz NOT NULL DEFAULT now(),

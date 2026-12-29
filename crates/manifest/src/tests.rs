@@ -8799,7 +8799,7 @@ fn command_settings_are_checked() {
 #[test]
 fn a_self_update_names_a_person_and_their_own_plain_fields() {
     const IND: &str = "packs/tutoring/blueprints/individual.yaml";
-    const SU: &str = "self_update:\n    by: actor\n    fields: [first_name, last_name, phone, time_zone, share_phone, share_email, situation_id, sector_id, employer_id, employer_other, establishment_id, establishment_other, curriculum_id, establishment_department, address_line, postal_code, city, birth_date]\n    module_fields: [rules_accepted_on]\n    until: { set: record_validated_on, fields: [situation_id, sector_id, employer_id, employer_other, establishment_id, establishment_other, curriculum_id, establishment_department, address_line, postal_code, city, birth_date], open: person.own_answers }\n  # Sharing a contact is the person's own choice: staff who edit the rest of the record do not make it for them.\n  own_only: [share_phone, share_email]";
+    const SU: &str = "self_update:\n    by: actor\n    fields: [first_name, last_name, picture, phone, time_zone, share_phone, share_email, situation_id, sector_id, employer_id, employer_other, establishment_id, establishment_other, curriculum_id, establishment_department, address_line, postal_code, city, birth_date]\n    module_fields: [rules_accepted_on]\n    until: { set: record_validated_on, fields: [situation_id, sector_id, employer_id, employer_other, establishment_id, establishment_other, curriculum_id, establishment_department, address_line, postal_code, city, birth_date], open: person.own_answers }\n  # Sharing a contact is the person's own choice: staff who edit the rest of the record do not make it for them. So is\n  # their picture (k-person-picture): staff neither upload one for them nor replace or remove it.\n  own_only: [share_phone, share_email, picture]";
     tutoring_with(IND, SU, SU).expect("the pack's self update loads");
     let cases = [
         (
@@ -9500,7 +9500,7 @@ fn a_lookup_matches_and_shows_no_internal_field() {
     refused_as(
         "a choice its person may not make",
         PERSON,
-        "fields: [first_name, last_name, phone, time_zone, share_phone, share_email,",
+        "fields: [first_name, last_name, picture, phone, time_zone, share_phone, share_email,",
         "fields: [first_name, last_name, phone, share_email,",
         "access.own_only share_phone: a self_update field no create and no command sets",
     );
@@ -11069,7 +11069,7 @@ fn a_lookup_filters_and_a_field_lookup_needs_no_display() {
 #[test]
 fn a_summary_reads_summary_columns_only() {
     const IND: &str = "packs/tutoring/blueprints/individual.yaml";
-    const DECL: &str = "  summary: [first_name, last_name, display_name, kind, site_id, site_label, level_id, status]";
+    const DECL: &str = "  summary: [first_name, last_name, display_name, picture, kind, site_id, site_label, level_id, status]";
     refused(
         IND,
         DECL,
@@ -12262,8 +12262,8 @@ fn form_rules_follow_what_the_blueprint_says() {
         (
             PERSON,
             &programme,
-            "support_kind, programme_id, time_zone]\n# The onboarding step dates",
-            "support_kind, time_zone]\n# The onboarding step dates",
+            "support_kind, programme_id, time_zone, picture]\n# The onboarding step dates",
+            "support_kind, time_zone, picture]\n# The onboarding step dates",
             "programme_id never changes after creation",
         ),
         (
@@ -12642,13 +12642,13 @@ fn every_role_on_a_session_has_its_words() {
 #[test]
 fn a_self_update_module_field_is_a_module_only_commands_alone() {
     const IND: &str = "packs/tutoring/blueprints/individual.yaml";
-    const SU: &str = "self_update:\n    by: actor\n    fields: [first_name, last_name, phone, time_zone, share_phone, share_email, situation_id, sector_id, employer_id, employer_other, establishment_id, establishment_other, curriculum_id, establishment_department, address_line, postal_code, city, birth_date]\n    module_fields: [rules_accepted_on]\n    until: { set: record_validated_on, fields: [situation_id, sector_id, employer_id, employer_other, establishment_id, establishment_other, curriculum_id, establishment_department, address_line, postal_code, city, birth_date], open: person.own_answers }";
+    const SU: &str = "self_update:\n    by: actor\n    fields: [first_name, last_name, picture, phone, time_zone, share_phone, share_email, situation_id, sector_id, employer_id, employer_other, establishment_id, establishment_other, curriculum_id, establishment_department, address_line, postal_code, city, birth_date]\n    module_fields: [rules_accepted_on]\n    until: { set: record_validated_on, fields: [situation_id, sector_id, employer_id, employer_other, establishment_id, establishment_other, curriculum_id, establishment_department, address_line, postal_code, city, birth_date], open: person.own_answers }";
     const CMD: &str = "    fields: [info_meeting_on, rules_accepted_on, record_validated_on, contract_signed_on, certificate_on]";
     const CREATE: &str = "  fields: [site_id, first_name, last_name, kind, actor_id, status,";
     const UPDATE: &str = "  fields: [site_id, first_name, last_name, kind, status, actor_id,";
     let su = |m: &str| {
         format!(
-            "self_update: {{ by: actor, fields: [first_name, last_name, phone, time_zone, share_phone, share_email], module_fields: [{m}] }}"
+            "self_update: {{ by: actor, fields: [first_name, last_name, picture, phone, time_zone, share_phone, share_email], module_fields: [{m}] }}"
         )
     };
     let cmd = |x: &str| CMD.replace("certificate_on]", &format!("certificate_on, {x}]"));

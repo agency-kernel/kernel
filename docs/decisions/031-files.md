@@ -40,7 +40,9 @@ none is used without the owner's yes.
    (the reader's risk, as for any downloaded CSV).
 5. **Read follows the record.** Upload, replace and delete are an update of the field: the caller needs `edit` on
    the record and the field in its update fields. Download is a read of the field: `view` on the record, and
-   `view_internal` when the field is internal. A hidden, unknown or forbidden record or file gives the same answer
+   `view_internal` when the field is internal. A file field is a field like any other here: where a blueprint lets a
+   person write their own field without `edit` (`access.self_update`, `own_only`) or read a record as a summary
+   (`access.summary`), its file follows, as a person's own picture does (k-person-picture). A hidden, unknown or forbidden record or file gives the same answer
    (404). There is no public or signed URL: every download is an authenticated request, answered with
    `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff` and a sandboxing `Content-Security-Policy`.
    The route is `/v1/files/{entity}/{id}/{field}`: PUT takes the raw bytes (the name in `?name=`), GET answers them,
