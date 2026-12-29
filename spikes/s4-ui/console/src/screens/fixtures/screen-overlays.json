@@ -27,6 +27,9 @@
   },
   "stale": [],
   "draft_stale": [],
+  "unseen_filters": [],
+  "draft_unseen_filters": [],
+  "slow_filters": [],
   "languages": [
     "en",
     "fr"
