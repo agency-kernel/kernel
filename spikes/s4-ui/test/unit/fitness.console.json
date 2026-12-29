@@ -1,0 +1,27 @@
+{
+  "about": "The console's own exceptions to fitness.test.ts (rules H1/H6), apart from fitness.allow.json so that console and renderer branches keep separate lists. words: a word the console uses for something of the platform or the page, allowed in every console source; only names of a status, command or relationship may be listed, never a role or an entity (the test refuses them). The cost: code that treats a pack's record by one of these words is not caught in the console, so keep the list short. allow: counted exceptions of one file, as in fitness.allow.json. An unused word or entry fails, unless `pending` names the open pull request that brings its code.",
+  "words": [
+    { "what": "draft", "reason": "unpublished settings, screens and popups: the `draft` routes and wire members of /v1/settings, /v1/screen-overlays and /v1/popups (ADR 030, 036)" },
+    { "what": "paused", "reason": "an automation paused by the setting `automations.paused`: its key, wire member and shown state" },
+    { "what": "suspended", "reason": "an agency suspended by the platform operator (ADR 029, wire member)" },
+    { "what": "provider", "reason": "the outside service a tenant connects (ADR 037, wire member)" },
+    { "what": "open", "reason": "a menu or panel that is open: a prop or CSS class" },
+    { "what": "close", "reason": "a panel's close callback, and the popup action `close` (ADR 036)" },
+    { "what": "move", "reason": "the up and down buttons of a row: a prop or CSS class" },
+    { "what": "invite", "reason": "the operator team's invite form" }
+  ],
+  "allow": [
+    { "rule": "H1", "file": "console/src/pages/platform-home.tsx", "what": "active", "reason": "the platform's count of agencies in use (a hole of a console label), not a record state" },
+    { "rule": "H1", "file": "console/src/pages/support-diagnostics.tsx", "what": "ended", "reason": "a callback prop of the diagnostics panel, not a command or record state" },
+    { "rule": "H1", "file": "console/src/pages/tenants.tsx", "what": "done", "reason": "a prop: the agency just added, not a record state" },
+    { "rule": "H1", "file": "console/src/pages/tenants.tsx", "what": "invitation", "max": 2, "reason": "the wire member of the operator's add-agency answer (ADR 006: the first administrator's invitation)" },
+    { "rule": "H1", "file": "console/src/screens/elements.tsx", "what": "parent", "reason": "a prop: the element that holds this one in the page tree, not the role" },
+    { "rule": "H1", "file": "console/src/screens/filters-model.ts", "what": "parent", "pending": "#1067", "reason": "the wire member of a filter that names the filter it follows, not the role" },
+    { "rule": "H1", "file": "console/src/screens/lists-api.ts", "what": "active", "reason": "module binding: the pack's shared lists, named once here (debt H4: no pack declares which entity holds its shared lists yet)" },
+    { "rule": "H1", "file": "console/src/screens/lists-api.ts", "what": "archive", "reason": "module binding: the pack's shared lists, named once here (debt H4: no pack declares which entity holds its shared lists yet)" },
+    { "rule": "H1", "file": "console/src/screens/lists-api.ts", "what": "archived", "reason": "module binding: the pack's shared lists, named once here (debt H4: no pack declares which entity holds its shared lists yet)" },
+    { "rule": "H1", "file": "console/src/screens/lists-api.ts", "what": "option_list", "reason": "module binding: the pack's shared lists, named once here (debt H4: no pack declares which entity holds its shared lists yet)", "max": 3 },
+    { "rule": "H1", "file": "console/src/screens/lists-api.ts", "what": "option_value", "reason": "module binding: the pack's shared lists, named once here (debt H4: no pack declares which entity holds its shared lists yet)", "max": 2 },
+    { "rule": "H1", "file": "console/src/screens/lists-api.ts", "what": "reactivate", "reason": "module binding: the pack's shared lists, named once here (debt H4: no pack declares which entity holds its shared lists yet)" }
+  ]
+}
