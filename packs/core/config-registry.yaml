@@ -3851,6 +3851,19 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.background_check.remind_days
+  # f-files: how long a tutor's document is kept while nobody decides on it, from its upload. A week at most (kept no
+  # longer than needed, ADR 031 decision 7): an agency may only shorten it.
+  - key: background_check.document_keep_days
+    owner: kernel
+    type: int
+    unit: days
+    default: 7
+    min: 1
+    max: 7
+    ceiling: true
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.background_check.document_keep_days
   - key: background_check.sessions
     owner: kernel
     type: text

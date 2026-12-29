@@ -52,7 +52,11 @@ none is used without the owner's yes.
    (who, when, digest; never the bytes).
 7. **Kept no longer than needed** (k-background-check). A command may empty a file field (`clears_files`): the metadata
    and the bytes go in its unit of work, after its checks. A field may name a timestamp the kernel stamps at each upload
-   and empties with the file (`file.stamp`), so an automation deletes it after a time. The trail keeps the digests of
+   and empties with the file (`file.stamp`), so an automation deletes it after a time. That time may be a setting
+   (f-files, 29 Dec 2026): a `relative_time` offset `after` a key counts in the key's unit, minutes or calendar days,
+   and the key is a `ceiling`: its `max` is the longest the pack keeps the file, and an agency's value, or one stored
+   earlier, is read no longer than the platform's (`background_check.document_keep_days`, 1 to 7). A change replans
+   the files already waiting; a job planned under an automation's earlier version keeps that version's fixed delay. The trail keeps the digests of
    what was uploaded, never its name or its bytes; backups keep the bytes until they expire.
 8. **Written once** (27 Dec, f-onboarding-docs-contract). A field may be declared `file.once` (a signed copy): it
    takes its first upload and no other. A second upload by anyone who may edit the record, and every delete, are

@@ -217,6 +217,7 @@ config.background_check.criminal_record_months: "Ancienneté maximale de l'extra
 config.background_check.honorability_months: "Ancienneté maximale de l'attestation d'honorabilité (mois)"
 config.background_check.valid_months: "Durée de validité d'une vérification d'antécédents (mois)"
 config.background_check.remind_days: "Rappel au tuteur avant la fin de la vérification"
+config.background_check.document_keep_days: "Durée pendant laquelle le document d'un tuteur attend une décision"
 config.background_check.sessions: "Une séance exige une vérification d'antécédents valable"
 config.background_check.dossier: "Le dossier d'un tuteur se valide après sa vérification d'antécédents"
 config.health.readers: "Qui lit les réponses sur les besoins particuliers, selon la façon de suivre"

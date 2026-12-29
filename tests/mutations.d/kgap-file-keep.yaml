@@ -1,0 +1,38 @@
+format: mutations/1
+# f-files: how long a waiting file is kept is a setting in days, which an agency may only shorten.
+mutations:
+  # A setting in days read as minutes: the document goes within the hour.
+  - id: kgap-file-keep-days
+    rule: kgap-file-keep-1
+    file: crates/kernel/src/automations/replan.rs
+    search: "                days: Some(n),"
+    replace: "                minutes: Some(n),"
+    run: cargo test -p server --all-features --test background_check an_agency_keeps_a_waiting_document_shorter
+    fails_with: "THE DOCUMENT WENT BEFORE ITS DAYS"
+    needs: [db]
+  # The pack's week lengthened: an agency keeps the document longer.
+  - id: kgap-file-keep-max
+    rule: kgap-file-keep-2
+    file: packs/core/config-registry.yaml
+    search: "    unit: days\n    default: 7\n    min: 1\n    max: 7\n    ceiling: true\n"
+    replace: "    unit: days\n    default: 7\n    min: 1\n    max: 30\n    ceiling: true\n"
+    run: cargo test -p server --all-features --test background_check an_agency_keeps_a_waiting_document_shorter
+    fails_with: "A DOCUMENT IS KEPT OUTSIDE ITS WEEK"
+    needs: [db]
+  # An offset key's unit unchecked: a count, or seconds, read as minutes.
+  - id: kgap-file-keep-unit-checked
+    rule: kgap-file-keep-1
+    file: crates/manifest/src/validate.rs
+    search: "                    if !m.key(k).is_some_and(counted) {"
+    replace: "                    if false && !m.key(k).is_some_and(counted) {"
+    run: cargo test -p manifest a_delay_setting_and_its_fixed_values_are_checked_at_load
+    fails_with: "a wrong delay loads: offset: \\{ after: occurrence.cancel_alert_count \\}"
+  # The period no ceiling: an agency above the platform's value, or a value stored above the week, is read as it is.
+  - id: kgap-file-keep-ceiling
+    rule: kgap-file-keep-2
+    file: packs/core/config-registry.yaml
+    search: "    max: 7\n    ceiling: true\n    scopes: [platform, pack, tenant]\n    consumers: [kernel]\n    label: config.background_check.document_keep_days"
+    replace: "    max: 7\n    scopes: [platform, pack, tenant]\n    consumers: [kernel]\n    label: config.background_check.document_keep_days"
+    run: cargo test -p server --all-features --test background_check no_agency_keeps_a_document_past_the_platform_s_period
+    fails_with: "AN AGENCY KEEPS A DOCUMENT PAST THE PLATFORM'S PERIOD"
+    needs: [db]

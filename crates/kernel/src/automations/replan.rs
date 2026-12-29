@@ -5,7 +5,7 @@
 //! planned, pinned to the same version. Schedules need nothing here: their firings are keyed by local date and
 //! time, so a firing already done today is not planned again in the new zone.
 use kernel_api::{Dir, ListQuery, Op, Reason, RequestCtx, Value};
-use manifest::{AutomationDecl, Offset, Trigger};
+use manifest::{AutomationDecl, DurationUnit, Offset, Trigger};
 use uuid::Uuid;
 
 use super::{
@@ -36,7 +36,8 @@ pub(crate) const LIVE: &str = "SELECT id FROM jobs WHERE tenant_id = $1 AND job_
      AND state <> $3 AND state <> $4";
 
 impl Kernel {
-    /// `offset` in minutes when a setting of the agency gives it, else as it is.
+    /// `offset` as a setting of the agency gives it, in the key's unit (f-files): minutes, or days as calendar days in
+    /// the agency's zone (a `days` offset); else as it is.
     pub(crate) async fn offset_in(
         &self,
         tx: &crate::db::tx::TenantTx,
@@ -50,9 +51,17 @@ impl Kernel {
         let n = v
             .as_i64()
             .ok_or_else(|| KernelError::Config(format!("{key} is not an int")))?;
-        Ok(Offset {
-            minutes: Some(if offset.before.is_some() { -n } else { n }),
-            ..Default::default()
+        let n = if offset.before.is_some() { -n } else { n };
+        // The load refuses any other unit than these two.
+        Ok(match self.decl(key)?.1.unit {
+            Some(DurationUnit::Days) => Offset {
+                days: Some(n),
+                ..Default::default()
+            },
+            _ => Offset {
+                minutes: Some(n),
+                ..Default::default()
+            },
         })
     }
 

@@ -1204,6 +1204,17 @@ fn automations(
                             format!("{what}: offset {k} is no int key with a min of 0 or more"),
                         ));
                     }
+                    // f-files: the offset counts in the key's unit (G-PCL-30), so a period in days stays calendar days.
+                    // A key with no unit says nothing of what it counts; seconds are finer than a timer.
+                    let counted = |d: &KeyDecl| {
+                        matches!(d.unit, Some(DurationUnit::Minutes | DurationUnit::Days))
+                    };
+                    if !m.key(k).is_some_and(counted) {
+                        return Err(err(
+                            f,
+                            format!("{what}: offset {k} counts in neither minutes nor days"),
+                        ));
+                    }
                 }
             }
             Trigger::Schedule {
