@@ -217,6 +217,12 @@ light one. Once published, `brand.json` names it in place of the built one, and 
 (`theme/<name>/logo/<sha-256>.<ext>`). Rules: ADR 031, decision 7. The brand's fonts and call backgrounds, and the
 installed app's icon (the web app manifest), stay the build's.
 
+**The same look in emails** (`crates/server/src/message_look.rs`): once an agency has published a palette, a `full` logo or
+its own line, its emails show its main colour as a line at the top, its light `full` logo (PNG or JPEG, sent inside the
+message; its name when it has none, or a WebP, which not every mailbox shows) and `brand.message_footer` below the text,
+in the text part too. The words stay those of `messaging.texts`. An agency that published none of these sends the text
+alone, and one whose look cannot be read within `messaging.look_wait_ms` leaves without it.
+
 ### 2.2 Size classes and responsive rules (owned by the core, not by agencies)
 
 ```yaml

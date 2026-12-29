@@ -14,10 +14,12 @@ use std::future::Future;
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use adapter_channels::email::{Address, Email, Failure, KIND, Line, Reply, SENDER, Service};
+use adapter_channels::email::{
+    Address, Email, Failure, KIND, Line, Reply, SENDER, Service, logo_id,
+};
 use kernel_api::ConfigKey;
 use kernel_api::connections::{ProviderDecl, SettingDecl, SettingType, SettingValue, host};
-use lettre::message::{Mailbox, MultiPart};
+use lettre::message::{Attachment, Mailbox, MultiPart, SinglePart};
 use lettre::transport::smtp::Error;
 use lettre::transport::smtp::authentication::{Credentials, Mechanism};
 use lettre::transport::smtp::client::{AsyncSmtpConnection, TlsParameters};
@@ -184,10 +186,7 @@ impl Smtp {
             Some(a) => message.reply_to(a),
             None => message,
         };
-        let message = message.multipart(MultiPart::alternative_plain_html(
-            mail.text.clone(),
-            mail.html.clone(),
-        ));
+        let message = message.multipart(parts(mail)?);
         let message = message.map_err(|_| Failure::MessageRefused)?.formatted();
         let me = ClientId::Domain(from.email.domain().to_string());
         let mut c = in_time(self.before, Failure::NotReached, async {
@@ -213,6 +212,22 @@ impl Smtp {
         let _ = timeout(GOODBYE, c.quit()).await;
         Ok(id)
     }
+}
+
+/// The text, and the HTML with the logo it shows.
+fn parts(mail: &Email) -> Result<MultiPart, Failure> {
+    let (text, html) = (mail.text.clone(), mail.html.clone());
+    let Some(logo) = &mail.logo else {
+        return Ok(MultiPart::alternative_plain_html(text, html));
+    };
+    let mime = logo.mime.parse().map_err(|_| Failure::MessageRefused)?;
+    let picture = Attachment::new_inline(logo_id(&mail.from)).body(logo.bytes.clone(), mime);
+    let shown = MultiPart::related()
+        .singlepart(SinglePart::html(html))
+        .singlepart(picture);
+    Ok(MultiPart::alternative()
+        .singlepart(SinglePart::plain(text))
+        .multipart(shown))
 }
 
 fn mailbox(name: Option<&str>, a: &Address) -> Result<Mailbox, Failure> {

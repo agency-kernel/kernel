@@ -2271,3 +2271,129 @@ mutations:
     run: cargo test -p kernel --all-features --lib a_refused_tenant_leaves_nothing_behind
     fails_with: "brand.picture_unknown"
     needs: [db]
+
+  - id: bop-mail-footer-no-markup
+    rule: ADR-012
+    file: crates/adapter-channels/src/email/look.rs
+    search: "                    shown(f)\n"
+    replace: "                    f\n"
+    run: cargo test -p adapter-channels --lib an_email_has_the_agencys_look
+    fails_with: "NOT ITS OWN LINE, or as markup"
+
+  - id: bop-mail-name-no-markup
+    rule: ADR-012
+    file: crates/adapter-channels/src/email/look.rs
+    search: "            let name = shown(name);\n"
+    replace: "            let name = name.to_string();\n"
+    run: cargo test -p adapter-channels --lib an_email_has_the_agencys_look
+    fails_with: "NO LOGO SHOWN"
+
+  - id: bop-mail-a-colour-only
+    rule: ADR-012
+    file: crates/adapter-channels/src/email/look.rs
+    search: ".filter(|c| is_colour(c))"
+    replace: ".filter(|c| !c.is_empty())"
+    run: cargo test -p adapter-channels --lib an_email_has_the_agencys_look
+    fails_with: "A COLOUR BECAME MARKUP"
+
+  - id: bop-mail-no-webp
+    rule: ADR-012
+    file: crates/server/src/message_look.rs
+    search: "FileKind::Png | FileKind::Jpeg => crate"
+    replace: "FileKind::Png | FileKind::Jpeg | FileKind::Webp => crate"
+    run: cargo test -p server --all-features --test sms each_agencys_emails_have_its_own_look
+    fails_with: "A WEBP some mailboxes"
+    needs: [db]
+
+  - id: bop-mail-its-own-colour
+    rule: ADR-012
+    file: crates/server/src/message_look.rs
+    search: "own.colours(pack, \"light\", None)"
+    replace: "Palette::default().colours(pack, \"light\", None)"
+    run: cargo test -p server --all-features --test sms each_agencys_emails_have_its_own_look
+    fails_with: "NOT THE AGENCY'S COLOUR"
+    needs: [db]
+
+  - id: bop-mail-logo-inside
+    rule: ADR-012
+    file: crates/adapter-email-smtp/src/lib.rs
+    search: "    let Some(logo) = &mail.logo else {"
+    replace: "    let Some(logo) = mail.logo.as_ref().filter(|_| false) else {"
+    run: cargo test -p adapter-email-smtp --lib one_message_over_tls
+    fails_with: "THE LOGO IS NOT IN THE MESSAGE"
+
+  - id: bop-mail-never-late
+    rule: ADR-012
+    file: crates/server/src/message_look.rs
+    search: "tokio::time::timeout(wait, whole)"
+    replace: "tokio::time::timeout(wait * 100, whole)"
+    run: cargo test -p server --all-features --test sms an_email_takes_what_every_mailbox_shows_and_leaves_in_time
+    fails_with: "A MESSAGE WAITS for a logo"
+    needs: [db]
+
+  - id: bop-mail-readable-only
+    rule: ADR-012
+    file: crates/server/src/message_look.rs
+    search: "own == Palette::default() || own.check(pack).is_err()"
+    replace: "own == Palette::default()"
+    run: cargo test -p server --all-features --test sms an_email_takes_what_every_mailbox_shows_and_leaves_in_time
+    fails_with: "AN UNREADABLE PALETTE in an email"
+    needs: [db]
+
+  - id: bop-mail-the-light-logo
+    rule: ADR-012
+    file: crates/server/src/message_look.rs
+    search: "\"full\", \"light\");"
+    replace: "\"full\", \"dark\");"
+    run: cargo test -p server --all-features --test sms an_email_takes_what_every_mailbox_shows_and_leaves_in_time
+    fails_with: "NOT THE LIGHT LOGO"
+    needs: [db]
+
+  - id: bop-mail-name-for-a-webp
+    rule: ADR-012
+    file: crates/server/src/message_look.rs
+    search: "_ => return (None, true),"
+    replace: "_ => return (None, false),"
+    run: cargo test -p server --all-features --test sms an_email_takes_what_every_mailbox_shows_and_leaves_in_time
+    fails_with: "NO NAME for a WebP"
+    needs: [db]
+
+  - id: bop-mail-inline
+    rule: ADR-012
+    file: crates/adapter-email-smtp/src/lib.rs
+    search: "Attachment::new_inline(logo_id(&mail.from))"
+    replace: "Attachment::new_inline_with_name(logo_id(&mail.from), \"logo\".into())"
+    run: cargo test -p adapter-email-smtp --lib one_message_over_tls
+    fails_with: "THE LOGO IS AN ATTACHMENT"
+
+  - id: bop-mail-its-own-bytes
+    rule: ADR-012
+    file: crates/adapter-email-smtp/src/lib.rs
+    search: ".body(logo.bytes.clone(), mime)"
+    replace: ".body(vec![0u8], mime)"
+    run: cargo test -p adapter-email-smtp --lib one_message_over_tls
+    fails_with: "ANOTHER PICTURE"
+
+  - id: bop-mail-long-line
+    rule: ADR-012
+    file: crates/manifest/src/validate.rs
+    search: "\"]{0,198}[^\\\\s\","
+    replace: "\"]{0,1980}[^\\\\s\","
+    run: cargo test -p manifest --lib a_long_line_is_one_line
+    fails_with: "TAKEN: TOO LONG"
+
+  - id: bop-mail-text-beside-a-logo
+    rule: ADR-012
+    file: crates/adapter-email-smtp/src/lib.rs
+    search: "SinglePart::plain(text)"
+    replace: "SinglePart::plain(text.repeat(0))"
+    run: cargo test -p adapter-email-smtp --lib one_message_over_tls
+    fails_with: "NO TEXT PART beside a logo"
+
+  - id: bop-mail-logo-by-sendgrid
+    rule: ADR-012
+    file: crates/adapter-email-sendgrid/src/lib.rs
+    search: "if let Some(logo) = &mail.logo {"
+    replace: "if let Some(logo) = mail.logo.as_ref().filter(|_| false) {"
+    run: cargo test -p adapter-email-sendgrid --test sendgrid the_logo_is_part_of_the_message
+    fails_with: "A BROKEN PICTURE"

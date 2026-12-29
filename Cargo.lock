@@ -93,6 +93,7 @@ version = "0.1.0"
 dependencies = [
  "adapter-channels",
  "axum",
+ "base64 0.22.1",
  "kernel-api",
  "serde",
  "serde_json",

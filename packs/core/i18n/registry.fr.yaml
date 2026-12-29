@@ -505,3 +505,5 @@ registry.help.ui.look_wait_ms: "Combien de temps l'application attend les couleu
 registry.help.brand.pictures: "Votre logo pour chaque mode d'affichage, et la petite icône de l'onglet du navigateur. Importez d'abord une image (PNG, JPEG ou WebP). Retirez-en une pour reprendre l'image standard."
 registry.help.brand.picture_max_bytes: "La plus grande image qu'une agence peut importer comme logo ou icône."
 registry.help.brand.unused_picture_days: "Combien de temps une image importée que rien n'utilise est gardée. Une image qu'une version précédente utilise est toujours gardée."
+registry.help.brand.message_footer: "Une ligne au bas de chaque e-mail de l'agence, par exemple son nom légal et son adresse postale. Vide : aucune."
+registry.help.messaging.look_wait_ms: "Combien de temps un e-mail attend le logo, la couleur et la ligne de l'agence avant de partir sans eux."

@@ -4109,3 +4109,23 @@ keys:
     scopes: [platform]
     consumers: [kernel]
     label: config.brand.unused_picture_days
+  # The agency's own line under each email (its postal address, its legal name); none when empty.
+  - key: brand.message_footer
+    owner: server
+    type: text
+    default: ""
+    format: long_line
+    scopes: [pack, tenant]
+    consumers: [server]
+    label: config.brand.message_footer
+  # How long an email waits for the agency's look (its logo, colour and line) before it leaves without one. Far under
+  # `messaging.lease_seconds`: another dispatcher would take the message meanwhile.
+  - key: messaging.look_wait_ms
+    owner: server
+    type: int
+    default: 2000
+    min: 100
+    max: 10000
+    scopes: [platform]
+    consumers: [server]
+    label: config.messaging.look_wait_ms

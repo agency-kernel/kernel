@@ -56,6 +56,7 @@ fn mail() -> Email {
         text: "À 17:00\n<b>{{ contact.phone }}".into(),
         html: "<!doctype html>".into(),
         template: Some("4126643121".into()),
+        logo: None,
     }
 }
 

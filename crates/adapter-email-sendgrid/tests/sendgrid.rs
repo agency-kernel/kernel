@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use adapter_channels::email::{Address, Email, Failure, Line, SENDER, Service};
+use adapter_channels::email::{Address, Email, Failure, Line, Logo, SENDER, Service};
 use adapter_email_sendgrid::{DECLARATION, EU, SendGrid};
 use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::{Router, extract::State, response::IntoResponse};
@@ -57,6 +57,7 @@ fn mail(reply_to: Option<&str>) -> Email {
         text: "À 17:00 \"},{\"to\":\n<b>".into(),
         html: "<p>À 17:00 &lt;b&gt;</p>".into(),
         template: None,
+        logo: None,
     }
 }
 
@@ -112,7 +113,29 @@ async fn one_request_to_one_person_that_follows_nobody() {
         { "type": "text/html", "value": answered.html },
     ]);
     assert_eq!(body["content"], content);
+    assert_eq!(body.get("attachments"), None, "A FILE NOBODY ADDED");
     assert_eq!(calls.len(), 1);
+}
+
+/// The logo travels in the message, under the name its HTML shows it by.
+#[tokio::test]
+async fn the_logo_is_part_of_the_message() {
+    let (f, s) = fake(202, ID, "").await;
+    let mut m = mail(None);
+    m.logo = Some(Logo {
+        mime: "image/png",
+        bytes: b"\x89PNG\r\n".to_vec(),
+    });
+    send_with(&s, true, "SG.key", &m).await.unwrap();
+    let body: J = serde_json::from_str(&f.calls.lock().unwrap()[0].2).unwrap();
+    let logo = json!([{
+        "content": "iVBORw0K",
+        "type": "image/png",
+        "filename": "image.png",
+        "disposition": "inline",
+        "content_id": "logo@agency.example.test",
+    }]);
+    assert_eq!(body["attachments"], logo, "A BROKEN PICTURE for the logo");
 }
 
 #[tokio::test]

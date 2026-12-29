@@ -37,6 +37,7 @@ pub mod look;
 pub mod lookup;
 pub mod matching;
 pub mod memberships;
+pub mod message_look;
 mod modules;
 pub mod offline;
 pub mod oidc;
@@ -175,11 +176,25 @@ impl AppState {
             self.manifest,
         )
     }
+    /// The email channel: the pack's texts in each agency's own look.
+    pub fn email(&self) -> adapter_channels::email::EmailGate<Arc<Kernel>> {
+        use adapter_channels::email;
+        let looks = message_look::AgencyLooks {
+            kernel: self.kernel.clone(),
+            manifest: self.manifest,
+        };
+        email::EmailGate::new(
+            self.kernel.clone(),
+            Box::new(PackTexts(self.manifest)),
+            Box::new(looks),
+            vec![Box::new(email::simulator::shared())],
+        )
+    }
     /// The outbox dispatcher: SMS, email and push over the tenant's connections, capture for every other channel until
     /// its adapter is registered here with `with_adapter`. The tenant's environment decides whether an adapter is
     /// reached.
     pub fn dispatcher(&self) -> Result<Dispatcher, PortError> {
-        use adapter_channels::{email, sms};
+        use adapter_channels::sms;
         install_checks(&self.kernel);
         let capture: Arc<dyn kernel_api::Channels> = self.channels.clone();
         let texts = || Box::new(PackTexts(self.manifest));
@@ -187,11 +202,6 @@ impl AppState {
             self.kernel.clone(),
             texts(),
             vec![Box::new(sms::simulator::shared())],
-        );
-        let email = email::EmailGate::new(
-            self.kernel.clone(),
-            texts(),
-            vec![Box::new(email::simulator::shared())],
         );
         let push = adapter_channels::push::Gate::new(
             self.kernel.clone(),
@@ -202,7 +212,7 @@ impl AppState {
         );
         Ok(Dispatcher::new(self.kernel.clone(), capture)?
             .with_adapter("sms", Arc::new(sms))
-            .with_adapter("email", Arc::new(email))
+            .with_adapter("email", Arc::new(self.email()))
             .with_adapter("push", Arc::new(push)))
     }
     /// Sends what is due in every tenant's outbox. Returns the failures per tenant.
