@@ -10802,6 +10802,72 @@ fn a_count_within_units_or_a_span_reads_only_what_it_may() {
     }
 }
 
+/// k-metrics-domain: a count of the people whose windows meet reads declared, visible fields only.
+#[test]
+fn a_count_of_windows_that_meet_reads_only_what_it_may() {
+    const INDIVIDUAL: &str = "packs/tutoring/blueprints/individual.yaml";
+    let (least, meets) = ("at_least: status", "count tutors_free: meets availability");
+    for (from, to, wanted) in [
+        ("{ remaining: 1 }", "{ status: 1 }", least),
+        ("same: [weekday]", "same: [start_minute]", meets),
+        ("same: [weekday]", "same: []", meets),
+        ("holds: [start_minute,", "holds: [weekday,", meets),
+        ("days: [valid_from,", "days: [weekday,", meets),
+        (
+            "where: { kind: [available], status: [active] }\n        same",
+            "where: { kind: [sometimes] }\n        same",
+            meets,
+        ),
+        (
+            "at_least: { remaining: 1 }\n",
+            "at_least: { remaining: 1 }\n      distinct: { of: id, with: [actor_id] }\n",
+            meets,
+        ),
+        (
+            "      meets:\n        entity: availability\n        by: party_id",
+            "      meets:\n        entity: availability\n        by: kind",
+            meets,
+        ),
+        (
+            "at_least: { remaining: 1 }",
+            "at_least: { remaining: 1 }\n      sum: { of: remaining }",
+            meets,
+        ),
+        (
+            "by: actor_id, where: { status: [active] } }",
+            "by: kind, where: { status: [active] } }",
+            meets,
+        ),
+        (
+            "by: actor_id, where: { status: [active] } }",
+            "by: actor_id, where: { status: [gone] } }",
+            meets,
+        ),
+        (
+            "by: actor_id, where: { status: [active] } }",
+            "by: actor_id, where: {} }",
+            meets,
+        ),
+    ] {
+        match tutoring_with(INDIVIDUAL, from, to) {
+            Ok(_) => panic!("{to}: loaded"),
+            Err(e) => assert!(e.to_string().contains(wanted), "{to}: {e}"),
+        }
+    }
+    // An internal field of the windows: the count would tell it.
+    let ty = "  entity_type: Availability\n";
+    for field in ["party_id", "kind", "weekday", "end_minute", "valid_until"] {
+        let path = "packs/tutoring/blueprints/availability.yaml";
+        match tutoring_with(path, ty, &format!("{ty}  internal: [{field}]\n")) {
+            Ok(_) => panic!("INTERNAL {field} OF A WINDOW: loaded"),
+            Err(e) => assert!(
+                e.to_string().contains("meets availability"),
+                "INTERNAL {field} OF A WINDOW: {e}"
+            ),
+        }
+    }
+}
+
 /// G-PCB-19: a distinct count reads a visible uuid of the counted rows and visible uuids of the record, on a plain count.
 #[test]
 fn a_distinct_count_reads_visible_uuids_only() {

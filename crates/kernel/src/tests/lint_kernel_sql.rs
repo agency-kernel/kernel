@@ -286,6 +286,26 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                         )
                     }),
                     within: c.within,
+                    at_least: &c.at_least,
+                    meets: c.meets.as_ref().map(|of| {
+                        let seen = |name| {
+                            let (table, p) = (
+                                cat.table(name).unwrap(),
+                                &principals()[i % principals().len()],
+                            );
+                            let map = table.access.as_ref().unwrap();
+                            let view = eng.residual(map, tenant, actor, p, "view", NOW).unwrap();
+                            (table, view)
+                        };
+                        let (table, view) = seen(of.table);
+                        query::Meets {
+                            table,
+                            of,
+                            view,
+                            person: of.person.as_ref().map(|p| seen(p.table)),
+                            today: chrono::Utc::now().date_naive(),
+                        }
+                    }),
                     view: r,
                     through: c.through.as_ref().map(|th| query::Through {
                         table: via.unwrap(),
@@ -1037,6 +1057,8 @@ fn a_distinct_count_under_never_reads_only_the_rows_own_people() {
             from: None,
             in_span: None,
             within: None,
+            at_least: &[],
+            meets: None,
             view: Residual::Never,
             through: None,
             measure,

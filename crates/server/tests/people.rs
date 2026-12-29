@@ -4735,3 +4735,265 @@ async fn a_masked_place_never_answers_a_filter() {
         "SELF PLACE FILTER: AN INTERNAL FIELD OUTSIDE THE SELF VIEW FINDS ONE'S OWN ROW"
     );
 }
+
+/// k-metrics-domain: the tutors with a place left who are free at one of a pupil's times. A place, a tutor's window or
+/// a pupil's window the reader may not see counts nothing: not in the number, the filter, the order or the figure.
+#[tokio::test]
+async fn a_pupil_counts_the_tutors_free_at_their_times() {
+    let Some(w) = world().await else { return };
+    let (a, b, t) = (w.site_a, w.site_b, w.tenant.0);
+    const FROM: &str = "2020-01-01";
+    // Whose window, where, its weekday and minutes, its kind, its first and last day.
+    type Window<'a> = (Uuid, &'a str, [i32; 2], &'a str, &'a str, &'a str);
+    let window = async |who: Uuid, (site, day, at, kind, from, until): Window| {
+        w.db.exec(&format!(
+            "INSERT INTO availabilities (tenant_id, id, site_id, party_id, kind, weekday, start_minute, end_minute,
+             valid_from, valid_until, status) VALUES ('{t}', gen_random_uuid(), '{site}', '{who}', '{kind}', '{day}',
+             {}, {}, '{from}', nullif('{until}', '')::date, 'active')",
+            at[0], at[1]
+        ))
+        .await;
+    };
+    // The pupil's name, what it shows, its window; its tutor's places left, where, and window; who the manager and the
+    // coordinator of site A count. Each pupil has an hour of its own, with a gap before the next.
+    let hour = |n: i32| [60 * n, 60 * n + 50];
+    let on = |site: Uuid, n: i32| (site, "mon", hour(n), "available", FROM, "");
+    type Case<'a> = (
+        &'a str,
+        &'a str,
+        Window<'a>,
+        i32,
+        Uuid,
+        Window<'a>,
+        [i64; 2],
+    );
+    let today = chrono::Utc::now().date_naive().to_string();
+    let rows: [Case; 17] = [
+        (
+            "Abel",
+            "A PUPIL'S WINDOW THEY DO NOT SEE",
+            on(b, 1),
+            1,
+            a,
+            on(a, 1),
+            [1, 0],
+        ),
+        (
+            "Bell",
+            "A PLACE THEY DO NOT SEE",
+            on(a, 2),
+            1,
+            b,
+            on(a, 2),
+            [1, 0],
+        ),
+        (
+            "Cole",
+            "A TUTOR'S WINDOW THEY DO NOT SEE",
+            on(a, 3),
+            1,
+            a,
+            on(b, 3),
+            [1, 0],
+        ),
+        (
+            "Dean",
+            "A TUTOR WITH TWO WINDOWS IS ONE",
+            on(a, 4),
+            1,
+            a,
+            on(a, 4),
+            [1, 1],
+        ),
+        ("Eden", "NO PLACE LEFT", on(a, 5), 0, a, on(a, 5), [0, 0]),
+        (
+            "Finn",
+            "FREE FOR A PART OF IT",
+            on(a, 6),
+            1,
+            a,
+            (a, "mon", [360, 400], "available", FROM, ""),
+            [0, 0],
+        ),
+        (
+            "Gale",
+            "FREE ON ANOTHER DAY",
+            on(a, 7),
+            1,
+            a,
+            (a, "tue", hour(7), "available", FROM, ""),
+            [0, 0],
+        ),
+        (
+            "Hale",
+            "NOT AVAILABLE THEN",
+            on(a, 8),
+            1,
+            a,
+            (a, "mon", hour(8), "unavailable", FROM, ""),
+            [0, 0],
+        ),
+        (
+            "Ives",
+            "A WINDOW THAT HAS ENDED",
+            (a, "mon", hour(9), "available", FROM, "2021-01-01"),
+            1,
+            a,
+            (a, "mon", hour(9), "available", FROM, "2021-01-01"),
+            [0, 0],
+        ),
+        (
+            "Jett",
+            "THE TUTOR'S ENDS BEFORE THE PUPIL'S STARTS",
+            (a, "mon", hour(10), "available", "2099-01-01", ""),
+            1,
+            a,
+            (a, "mon", hour(10), "available", FROM, "2098-01-01"),
+            [0, 0],
+        ),
+        (
+            "Kent",
+            "THE PUPIL'S ENDS BEFORE THE TUTOR'S STARTS",
+            (a, "mon", hour(11), "available", FROM, "2098-01-01"),
+            1,
+            a,
+            (a, "mon", hour(11), "available", "2099-01-01", ""),
+            [0, 0],
+        ),
+        (
+            "Lane",
+            "A TUTOR WHO HAS LEFT",
+            on(a, 13),
+            1,
+            a,
+            on(a, 13),
+            [0, 0],
+        ),
+        (
+            "Mara",
+            "A SUSPENDED TUTOR",
+            on(a, 14),
+            1,
+            a,
+            on(a, 14),
+            [0, 0],
+        ),
+        (
+            "Nash",
+            "A TUTOR WHOSE RECORD THEY DO NOT SEE",
+            on(a, 15),
+            1,
+            a,
+            on(a, 15),
+            [1, 0],
+        ),
+        (
+            "Pete",
+            "THE TUTOR'S LAST DAY IS THE PUPIL'S FIRST",
+            (a, "mon", hour(17), "available", "2098-01-01", ""),
+            1,
+            a,
+            (a, "mon", hour(17), "available", FROM, "2098-01-01"),
+            [1, 1],
+        ),
+        (
+            "Quin",
+            "THE PUPIL'S LAST DAY IS THE TUTOR'S FIRST",
+            (a, "mon", hour(18), "available", FROM, "2098-01-01"),
+            1,
+            a,
+            (a, "mon", hour(18), "available", "2098-01-01", ""),
+            [1, 1],
+        ),
+        (
+            "Rhea",
+            "THE LAST DAY OF BOTH IS TODAY",
+            (a, "mon", hour(16), "available", FROM, &today),
+            1,
+            a,
+            (a, "mon", hour(16), "available", FROM, &today),
+            [1, 1],
+        ),
+    ];
+    w.db.exec(&format!(
+        "INSERT INTO config_values (tenant_id, id, key, value)
+         VALUES ('{t}', gen_random_uuid(), 'tenant.time_zone', '\"UTC\"')"
+    ))
+    .await;
+    let place = async |who: Uuid, site: Uuid, left: i32| {
+        w.db.exec(&format!(
+            "INSERT INTO capacities (tenant_id, id, site_id, party_id, slots, remaining, status)
+             VALUES ('{t}', gen_random_uuid(), '{site}', '{who}', 3, {left}, 'active')"
+        ))
+        .await;
+    };
+    let person = async |last: &str, kind: &str, status: &str, home: Uuid| {
+        let who = Uuid::new_v4();
+        w.db.exec(&format!(
+            "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, status, actor_id)
+             VALUES ('{t}', gen_random_uuid(), '{home}', 'Ann', '{last}', '{kind}', '{status}', '{who}')"
+        ))
+        .await;
+        who
+    };
+    let pupil = async |last: &str| person(last, "learner", "active", a).await;
+    for (name, _, theirs, left, site, tutors, _) in &rows {
+        window(pupil(name).await, *theirs).await;
+        let (status, home) = match *name {
+            "Lane" => ("archived", a),
+            "Mara" => ("suspended", a),
+            "Nash" => ("active", b),
+            _ => ("active", a),
+        };
+        let tutor = person("Tutor", "tutor", status, home).await;
+        place(tutor, *site, *left).await;
+        window(tutor, *tutors).await;
+        if *name == "Dean" {
+            window(tutor, (a, "mon", [235, 295], "available", FROM, "")).await;
+        }
+    }
+    // Someone who also has a place to give, at their own time.
+    let both = pupil("Zorn").await;
+    place(both, a, 1).await;
+    window(both, on(a, 12)).await;
+
+    let list = async |tok: &str, more: &str| -> Vec<(String, i64)> {
+        let path = format!("/v1/records/individual?f.kind=learner{more}");
+        let (st, j) = w.call("GET", &path, tok, None).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        let one = |r: &J| {
+            let name = r["last_name"].as_str().unwrap().to_string();
+            (name, r["tutors_free"].as_i64().unwrap())
+        };
+        j["items"].as_array().unwrap().iter().map(one).collect()
+    };
+    for (n, tok) in [&w.manager, &w.coord_a].into_iter().enumerate() {
+        let read = list(tok, "").await;
+        assert_eq!(read.len(), rows.len() + 1);
+        for (got, (name, shows, .., counted)) in read.iter().zip(&rows) {
+            assert_eq!(got, &(name.to_string(), counted[n]), "{shows}: reader {n}");
+        }
+        assert_eq!(read[rows.len()], ("Zorn".into(), 0), "NOT THEIR OWN TUTOR");
+    }
+    let mut first = list(&w.coord_a, "&sort=-tutors_free&limit=4").await;
+    first.sort();
+    let first: Vec<&str> = first.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(
+        first,
+        ["Dean", "Pete", "Quin", "Rhea"],
+        "THE ORDER TELLS NO MORE"
+    );
+    let one = json!({ "field": "tutors_free", "op": "range", "from": 1 }).to_string();
+    let one = format!("&filter={}", one.replace('"', "%22").replace(' ', ""));
+    for (tok, part) in [(&w.manager, 8), (&w.coord_a, 4)] {
+        assert_eq!(
+            list(tok, &one).await.len(),
+            part,
+            "THE FILTER TELLS NO MORE"
+        );
+        let path = "/v1/metrics/individual/pupils_tutor_free";
+        let (st, j) = w.call("GET", path, tok, None).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        assert_eq!((&j["part"], &j["whole"]), (&json!(part), &json!(18)), "{j}");
+    }
+}

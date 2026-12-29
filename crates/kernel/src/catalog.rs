@@ -710,6 +710,9 @@ pub struct CountCol {
     pub in_span: Option<(&'static str, usize)>,
     /// Instead of `on`: this record's list of units, `by` one of them or below one.
     pub within: Option<&'static str>,
+    /// Whole-number columns of `table` and the least each may hold.
+    pub at_least: Vec<(&'static str, i64)>,
+    pub meets: Option<MeetsCol>,
     /// Counted through a list (G24): `by` holds an item of `list` on the rows of `table` whose `by` holds `on`.
     pub through: Option<ThroughCol>,
     /// What the column reads (G-PCA2-1): the rows' number, a sum over them, a ratio of two counts, an age.
@@ -762,6 +765,26 @@ pub struct ThroughCol {
     pub table: &'static str,
     pub by: &'static str,
     pub list: &'static str,
+}
+
+/// The windows a count compares (`CountMeets`): the counted row's person's, and the listed row's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MeetsCol {
+    pub table: &'static str,
+    pub by: &'static str,
+    pub where_in: Vec<(&'static str, Vec<String>)>,
+    pub same: Vec<&'static str>,
+    pub holds: [&'static str; 2],
+    pub days: [&'static str; 2],
+    pub person: Option<PersonCol>,
+}
+
+/// The record of a counted person: a row of `table` whose `by` is them, holding `where_in`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PersonCol {
+    pub table: &'static str,
+    pub by: &'static str,
+    pub where_in: Vec<(&'static str, Vec<String>)>,
 }
 
 /// `related.<name>`: rows of `table` whose `to` column equals this record's `on` column.
@@ -2736,6 +2759,30 @@ impl Catalog {
                                 }
                             },
                             within: c.within.as_deref().map(intern),
+                            at_least: c.at_least.iter().map(|(f, n)| (intern(f), *n)).collect(),
+                            meets: match &c.meets {
+                                None => None,
+                                Some(w) => Some(MeetsCol {
+                                    table: table_of(&w.entity)?,
+                                    by: intern(&w.by),
+                                    where_in: (w.where_in.iter())
+                                        .map(|(f, v)| (intern(f), v.clone()))
+                                        .collect(),
+                                    same: w.same.iter().map(|f| intern(f)).collect(),
+                                    holds: w.holds.each_ref().map(|f| intern(f)),
+                                    days: w.days.each_ref().map(|f| intern(f)),
+                                    person: match &w.person {
+                                        None => None,
+                                        Some(p) => Some(PersonCol {
+                                            table: table_of(&p.entity)?,
+                                            by: intern(&p.by),
+                                            where_in: (p.where_in.iter())
+                                                .map(|(f, v)| (intern(f), v.clone()))
+                                                .collect(),
+                                        }),
+                                    },
+                                }),
+                            },
                             through: match &c.through {
                                 None => None,
                                 Some(th) => Some(ThroughCol {
@@ -2778,6 +2825,8 @@ impl Catalog {
                             from_today: None,
                             in_span: None,
                             within: None,
+                            at_least: vec![],
+                            meets: None,
                             through: None,
                             measure: Measure::Ratio {
                                 of: intern(&c.of),
@@ -2793,6 +2842,8 @@ impl Catalog {
                             on: None,
                             where_in: vec![],
                             from_today: None,
+                            at_least: vec![],
+                            meets: None,
                             in_span: None,
                             within: None,
                             through: None,
@@ -2814,6 +2865,8 @@ impl Catalog {
                             from_today: None,
                             in_span: None,
                             within: None,
+                            at_least: vec![],
+                            meets: None,
                             through: None,
                             measure: Measure::MonthsSince { of: intern(&c.of) },
                         })

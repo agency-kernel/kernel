@@ -850,6 +850,10 @@
       "eq",
       "range"
     ],
+    "tutors_free": [
+      "eq",
+      "range"
+    ],
     "attendance_rate": [
       "eq",
       "range"

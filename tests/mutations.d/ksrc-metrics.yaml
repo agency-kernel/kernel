@@ -222,3 +222,179 @@ mutations:
     run: cargo test -p server --all-features --test memberships_edge a_person_has_a_goal
     fails_with: "NO SCHOOL YEAR, NO COUNT"
     needs: [db]
+  - id: tutors-free-window-view
+    rule: S66
+    file: crates/kernel/src/browse.rs
+    search: "view: self.counted_view(s, ctx, self.exposed(of.table)?).await?,"
+    replace: "view: Residual::Always,"
+    run: cargo test -p server --all-features --test people a_pupil_counts_the_tutors
+    fails_with: "A PUPIL'S WINDOW THEY DO NOT SEE"
+    needs: [db]
+  - id: tutors-free-place-view
+    rule: S66
+    file: crates/kernel/src/query.rs
+    search: "\"_rel.{} = {}{narrow}{access}\","
+    replace: "\"_rel.{} = {}{narrow} AND (true OR (true{access}))\","
+    run: cargo test -p server --all-features --test people a_pupil_counts_the_tutors
+    fails_with: "A PLACE THEY DO NOT SEE"
+    needs: [db]
+  - id: tutors-free-place-left
+    rule: C99
+    file: crates/kernel/src/query.rs
+    search: "\" AND _rel.{} >= {}\","
+    replace: "\" AND (_rel.{} >= {} OR true)\","
+    run: cargo test -p server --all-features --test people a_pupil_counts_the_tutors
+    fails_with: "NO PLACE LEFT"
+    needs: [db]
+  - id: tutors-free-holds
+    rule: C99
+    file: crates/kernel/src/query.rs
+    search: "_free._from <= _m._from AND _free._to >= _m._to"
+    replace: "_free._from <= _m._from AND _free._to >= _m._from"
+    run: cargo test -p server --all-features --test people a_pupil_counts_the_tutors
+    fails_with: "FREE FOR A PART OF IT"
+    needs: [db]
+  - id: tutors-free-same
+    rule: C99
+    file: crates/kernel/src/query.rs
+    search: "format!(\"_free.{f} = _m.{f} AND \")"
+    replace: "format!(\"(_free.{f} = _m.{f} OR true) AND \")"
+    run: cargo test -p server --all-features --test people a_pupil_counts_the_tutors
+    fails_with: "FREE ON ANOTHER DAY"
+    needs: [db]
+  - id: tutors-free-kind
+    rule: C99
+    file: crates/kernel/src/query.rs
+    search: "\" AND {alias}.{col} = ANY({ph})\""
+    replace: "\" AND ({alias}.{col} = ANY({ph}) OR true)\""
+    run: cargo test -p server --all-features --test people a_pupil_counts_the_tutors
+    fails_with: "NOT AVAILABLE THEN"
+    needs: [db]
+  - id: tutors-free-ended
+    rule: C99
+    file: crates/kernel/src/query.rs
+    search: "greatest(_v.{start}, {today}) AS _start, _v.{end} AS _end FROM {rel_w} AS _v \\\n           WHERE {windows} AND _v.{person} IS NOT NULL AND (_v.{end} IS NULL OR _v.{end} >= {today})"
+    replace: "_v.{start} AS _start, _v.{end} AS _end FROM {rel_w} AS _v \\\n           WHERE {windows} AND _v.{person} IS NOT NULL AND (_v.{end} IS NULL OR {today}::date IS NOT NULL)"
+    run: cargo test -p server --all-features --test people a_pupil_counts_the_tutors
+    fails_with: "A WINDOW THAT HAS ENDED"
+    needs: [db]
+  - id: tutors-free-days-before
+    rule: C99
+    file: crates/kernel/src/query.rs
+    search: "(_free._end IS NULL OR _free._end >= _m._start)"
+    replace: "true"
+    run: cargo test -p server --all-features --test people a_pupil_counts_the_tutors
+    fails_with: "THE TUTOR'S ENDS BEFORE"
+    needs: [db]
+  - id: tutors-free-days-after
+    rule: C99
+    file: crates/kernel/src/query.rs
+    search: "(_m._end IS NULL OR _m._end >= _free._start)"
+    replace: "true"
+    run: cargo test -p server --all-features --test people a_pupil_counts_the_tutors
+    fails_with: "THE PUPIL'S ENDS BEFORE"
+    needs: [db]
+  - id: tutors-free-first-day
+    rule: C99
+    file: crates/kernel/src/query.rs
+    search: "(_free._end IS NULL OR _free._end >= _m._start)"
+    replace: "(_free._end IS NULL OR _free._end > _m._start)"
+    run: cargo test -p server --all-features --test people a_pupil_counts_the_tutors
+    fails_with: "THE TUTOR'S LAST DAY IS"
+    needs: [db]
+  - id: tutors-free-last-day
+    rule: C99
+    file: crates/kernel/src/query.rs
+    search: "(_m._end IS NULL OR _m._end >= _free._start)"
+    replace: "(_m._end IS NULL OR _m._end > _free._start)"
+    run: cargo test -p server --all-features --test people a_pupil_counts_the_tutors
+    fails_with: "THE PUPIL'S LAST DAY IS"
+    needs: [db]
+  - id: tutors-free-today
+    rule: C99
+    file: crates/kernel/src/query.rs
+    search: "_v.{end} >= {today}"
+    replace: "_v.{end} > {today}"
+    run: cargo test -p server --all-features --test people a_pupil_counts_the_tutors
+    fails_with: "THE LAST DAY OF BOTH IS TODAY"
+    needs: [db]
+  - id: tutors-free-not-self
+    rule: C99
+    file: crates/kernel/src/query.rs
+    search: "set_bit(_all._bits, _who._n, 0)"
+    replace: "_all._bits"
+    run: cargo test -p server --all-features --test people a_pupil_counts_the_tutors
+    fails_with: "NOT THEIR OWN TUTOR"
+    needs: [db]
+  - id: tutors-free-left
+    rule: C99
+    file: crates/kernel/src/query.rs
+    search: "(&m.person, &m.of.person) {"
+    replace: "(&m.person, &None::<crate::catalog::PersonCol>) {"
+    run: cargo test -p server --all-features --test people a_pupil_counts_the_tutors
+    fails_with: "A TUTOR WHO HAS LEFT"
+    needs: [db]
+  - id: tutors-free-person-view
+    rule: S66
+    file: crates/kernel/src/browse.rs
+    search: "Some((table, self.counted_view(s, ctx, table).await?))"
+    replace: "Some((table, Residual::Always))"
+    run: cargo test -p server --all-features --test people a_pupil_counts_the_tutors
+    fails_with: "A TUTOR WHOSE RECORD THEY DO NOT SEE"
+    needs: [db]
+  - id: tutors-free-least-told
+    rule: S66
+    file: crates/kernel/src/filter_catalogue.rs
+    search: "    out.extend(at_least.keys().map(|f| (far, f.as_str())));"
+    replace: "    let _ = at_least;"
+    run: cargo test -p kernel --lib --all-features a_count_is_judged
+    fails_with: "tutors_free tells remaining"
+  - id: tutors-free-windows-told
+    rule: S66
+    file: crates/kernel/src/filter_catalogue.rs
+    search: "        out.extend(read.map(|f| (windows, f.as_str())));"
+    replace: "        let _ = (read.count(), windows);"
+    run: cargo test -p kernel --lib --all-features a_count_is_judged
+    fails_with: "tutors_free tells party_id"
+  - id: tutors-free-person-told
+    rule: S66
+    file: crates/kernel/src/filter_catalogue.rs
+    search: "            out.extend(read.map(|f| (whose, f.as_str())));"
+    replace: "            let _ = (read.count(), whose);"
+    run: cargo test -p kernel --lib --all-features a_count_is_judged
+    fails_with: "tutors_free tells status"
+  - id: tutors-free-internal
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: "x.field(n).is_some_and(|fd| fd.ty == ty) && !internal(x, n)\n            };\n            let among"
+    replace: "x.field(n).is_some_and(|fd| fd.ty == ty)\n            };\n            let among"
+    run: cargo test -p manifest --all-features --lib a_count_of_windows
+    fails_with: "INTERNAL party_id OF A WINDOW"
+  - id: tutors-free-sum
+    rule: C99
+    file: crates/manifest/src/validate.rs
+    search: "let direct =\n                c.on.is_some() && c.through.is_none() && c.distinct.is_none() && c.sum.is_none()"
+    replace: "let direct =\n                c.on.is_some() && c.through.is_none() && c.distinct.is_none()"
+    run: cargo test -p manifest --all-features --lib a_count_of_windows
+    fails_with: "sum: . of: remaining .: loaded"
+  - id: tutors-free-person-values
+    rule: C99
+    file: crates/manifest/src/validate.rs
+    search: "&& !p.where_in.is_empty()"
+    replace: " "
+    run: cargo test -p manifest --all-features --lib a_count_of_windows
+    fails_with: "where: .. .: loaded"
+  - id: tutors-free-windows-offered
+    rule: C99
+    file: crates/kernel/src/query.rs
+    search: "m.view != Residual::Never && people"
+    replace: "people"
+    run: cargo test -p kernel --all-features --lib a_figure_is_read_where
+    fails_with: "WINDOWS NEVER READ"
+  - id: tutors-free-person-offered
+    rule: C99
+    file: crates/kernel/src/query.rs
+    search: "people.is_none_or(|(_, view)| *view != Residual::Never)"
+    replace: "people.is_none_or(|_| true)"
+    run: cargo test -p kernel --all-features --lib a_figure_is_read_where
+    fails_with: "PEOPLE NEVER READ"
