@@ -160,14 +160,18 @@ itself, or only the chosen values come back.
 
 `GET /v1/filter-catalogue/<entity>` lists every filter an agency may add to that entity's list, computed from the
 blueprint: its own fields, those of a record it references (`site_id.name`), its counts and lookups, and the fields the
-agency added (`x.<code>`). Each has its label, group, looks, operators, the pages that show it, and `refused` when it
-cannot be chosen: `sensitive` (named in `access.sensitive`, and not in `list.filter`) or `type`. A field of `self_view`
+agency added (`x.<code>`). Each has its label, group, looks, operators, `options` (its declared choices, `{ value, label,
+retired }`, whether or not a record holds them; a retired one is never picked anew; of an agency's list longer than a
+list page, those that may be picked come first and the rest is left out), the pages that show it, and
+`refused` when it cannot be chosen: `sensitive` (named in `access.sensitive`, and not in `list.filter`) or `type`. A field of `self_view`
 or `guardian_view`, and an internal field of a referenced record, are not listed at all. A count, a lookup and a field
 of a referenced record carry the marks of every field they answer by, on the entity that holds it: a lookup of a
 sensitive answer is `sensitive` until this list's own `list.filter` names the lookup, and so is every field behind a
 sensitive reference until it names the reference. It holds names, never a value,
 and answers only who may edit the tenant's settings. Listing a field here enables nothing: the list still filters
 by `list.filter` alone until a filter on it is published (k-filter-config).
+Beside them, `limits` says what a choice is held to: `per_block`, the most filters in one block
+(`filters.per_block_max`), and `find_min`, the letters a search in a filter's values needs (`filters.values_find_min`).
 
 `GET /v1/filter-catalogue/<entity>/cost?field=<field>` says what a filter on an entry would cost on the agency's own
 data: `fine`, `slow` (from `filters.slow_ms`) or `refused` (at `filters.refused_ms`, where the database stops it). A field

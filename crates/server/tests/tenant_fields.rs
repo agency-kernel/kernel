@@ -1149,6 +1149,49 @@ async fn a_choice_in_a_module_that_is_off_is_not_counted() {
     assert_eq!(held, [json!(1), J::Null], "A MODULE THAT IS OFF");
 }
 
+/// Of an agency's list longer than one read, what may be picked is told before what was retired.
+#[tokio::test]
+async fn a_long_list_shows_what_may_be_picked_first() {
+    let mut man = manifest::tutoring().clone();
+    // These stay below what one read holds.
+    let under = [
+        "command.related_max",
+        "kernel.memberships_read_max",
+        "tenant_fields.per_entity_max",
+    ];
+    let under = under.map(|k| (k, 3));
+    for (key, n) in [("kernel.list_limit_max", 4)].into_iter().chain(under) {
+        let d = man.registry.iter_mut().find(|d| d.key == key);
+        d.unwrap().default = json!(n);
+    }
+    let Some(w) = world_of(Box::leak(Box::new(man))).await else {
+        return;
+    };
+    let list = json!({ "code": "colour", "label": "Colour" });
+    let list = w.create("manager", "option_list", list).await;
+    for n in 1..=6 {
+        let code = format!("c{n}");
+        let v = json!({ "list_id": list, "code": code, "label": code, "sort_order": n });
+        let id = w.create("manager", "option_value", v).await;
+        if n <= 4 {
+            w.archive("option_values", &id).await;
+        }
+    }
+    w.define("colour", "choice", json!({ "list_id": list }))
+        .await;
+    let path = "/v1/filter-catalogue/individual";
+    let (st, j) = w.call("GET", path, "coord", None).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let all = j["filters"].as_array().unwrap();
+    let e = all.iter().find(|e| e["field"] == "x.colour").unwrap();
+    let options = e["options"].as_array().unwrap().iter();
+    let told: Vec<_> = options.map(|o| (&o["label"], &o["retired"])).collect();
+    let (no, yes) = (json!(false), json!(true));
+    let of = ["c5", "c6", "c1", "c2"].map(|c| json!(c));
+    let want = vec![(&of[0], &no), (&of[1], &no), (&of[2], &yes), (&of[3], &yes)];
+    assert_eq!(told, want, "WHAT MAY BE PICKED IS CUT");
+}
+
 /// ADR 039: who edits the settings is told every filter the agency may add, by name; its own fields too, and no other
 /// agency's.
 #[tokio::test]
@@ -1157,6 +1200,27 @@ async fn the_filter_catalogue_is_a_settings_editors() {
     w.define("badge", "text", json!({ "read_by": ["tutor"] }))
         .await;
     w.define("size", "int", json!({})).await;
+    let list = json!({ "code": "colour", "label": "Colour" });
+    let list = w.create("manager", "option_list", list).await;
+    let value = async |code: &str, label: &str, more: J| {
+        let mut v = json!({ "list_id": list, "code": code, "label": label });
+        for (k, x) in more.as_object().unwrap() {
+            v[k] = x.clone();
+        }
+        w.create("manager", "option_value", v).await
+    };
+    let blue = value(
+        "blue",
+        "Blue",
+        json!({ "sort_order": 1, "labels": { "fr": "Bleu" } }),
+    )
+    .await;
+    let red = value("red", "Red", json!({ "sort_order": 2 })).await;
+    let path = format!("/v1/records/option_value/{red}/archive");
+    let (st, j) = w.call("POST", &path, "manager", Some(json!({}))).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    w.define("colour", "choice", json!({ "list_id": list }))
+        .await;
     let read = async |who: &str| {
         w.call(
             "GET",
@@ -1168,6 +1232,11 @@ async fn the_filter_catalogue_is_a_settings_editors() {
     };
     let (st, j) = read("coord").await;
     assert_eq!(st, StatusCode::OK, "{}", j["code"]);
+    assert_eq!(
+        j["limits"],
+        json!({ "per_block": 20, "find_min": 2 }),
+        "WHAT A CHOICE IS HELD TO"
+    );
     let named = |j: &J, f: &str| {
         let all = j["filters"].as_array().unwrap();
         all.iter().find(|e| e["field"] == f).cloned()
@@ -1181,6 +1250,50 @@ async fn the_filter_catalogue_is_a_settings_editors() {
         (&kind["looks"], &kind["refused"]),
         (&json!(["chips", "list"]), &J::Null)
     );
+    assert_eq!(
+        kind["options"][1],
+        json!({ "value": "learner", "label": "Élève", "retired": false }),
+        "THE WORDS OF A CHOICE"
+    );
+    for e in j["filters"].as_array().unwrap() {
+        let chips = e["looks"].as_array().unwrap().contains(&json!("chips"));
+        let options = e["options"].as_array().unwrap();
+        assert_eq!(chips, !options.is_empty(), "A CHOICE WITHOUT CHOICES: {e}");
+        for o in options {
+            let label = o["label"].as_str().unwrap();
+            assert!(!label.starts_with("option."), "a key, not its text: {e}");
+        }
+    }
+    let colour = named(&j, "x.colour").unwrap();
+    assert_eq!(
+        colour["options"],
+        json!([
+            { "value": blue, "label": "Bleu", "retired": false },
+            { "value": red, "label": "Red", "retired": true }
+        ]),
+        "THE AGENCY'S OWN LIST"
+    );
+    let (_, l) = w
+        .call(
+            "GET",
+            "/v1/filter-catalogue/learner?locale=fr",
+            "coord",
+            None,
+        )
+        .await;
+    let states = named(&l, "status").unwrap()["options"].clone();
+    let states = states
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| o["value"].clone());
+    assert_eq!(
+        states.collect::<Vec<_>>(),
+        ["active", "archived"],
+        "A STATE IS A CHOICE"
+    );
+    let state = &named(&l, "status").unwrap()["options"][1]["label"];
+    assert_eq!(state, &json!("Archivé"), "THE WORDS OF A STATE");
     let reason = named(&j, "exit_reason").unwrap();
     assert_eq!(
         (&reason["internal"], &reason["declared"]),
@@ -1215,6 +1328,7 @@ async fn the_filter_catalogue_is_a_settings_editors() {
         let (st, j) = read(who).await;
         assert_eq!(st, StatusCode::FORBIDDEN, "{who} reads the catalogue");
         assert!(j.get("filters").is_none(), "{who}");
+        assert!(j.get("limits").is_none(), "{who}");
     }
 }
 
@@ -1693,7 +1807,12 @@ async fn a_publish_checks_every_filter_an_agency_chose() {
         let got = (st.as_u16(), j["code"].as_str().unwrap_or_default());
         assert_eq!(got, (422, code), "{x}: {j}");
     }
-    let many: Vec<J> = (0..21)
+    // One more than the catalogue says is refused, and that many is not.
+    let (_, j) = w
+        .call("GET", "/v1/filter-catalogue/learner", "coord", None)
+        .await;
+    let most = j["limits"]["per_block"].as_u64().unwrap();
+    let mut many: Vec<J> = (0..=most)
         .map(|i| level(json!({ "id": format!("f{i}") })))
         .collect();
     let (_, j) = publish(doc(json!(many))).await;
@@ -1763,6 +1882,9 @@ async fn a_publish_checks_every_filter_an_agency_chose() {
     let got = (st.as_u16(), &j["code"]);
     assert_eq!(got, (422, &json!("ui.overlay.filter_slow")), "{j}");
     assert_eq!(j["errors"].as_array().map(Vec::len), Some(2), "{j}");
+    many.pop();
+    let (st, j) = publish(doc(json!(many))).await;
+    assert_eq!(st, StatusCode::OK, "AS MANY AS THE CATALOGUE SAYS: {j}");
 }
 
 /// A slow filter is published and named, and nothing is timed for a publish that is refused as it is asked.

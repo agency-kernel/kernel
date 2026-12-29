@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use kernel_api::{PortResult, Reason, RequestCtx};
 use manifest::{Blueprint, CountDecl, Manifest};
 use serde::Serialize;
+use std::collections::BTreeMap;
 use uuid::Uuid;
 
 use crate::catalog::Table;
@@ -57,6 +58,15 @@ pub enum Label {
     Text(String),
 }
 
+/// One declared choice of a field, whether or not a record holds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice {
+    pub value: String,
+    pub label: Label,
+    /// Shown where a record still holds it, never taken anew.
+    pub retired: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     /// `field`, `<reference>.<field>` or `x.<code>`.
@@ -67,6 +77,9 @@ pub struct Entry {
     pub through: Option<Label>,
     pub looks: &'static [&'static str],
     pub operators: Vec<&'static str>,
+    /// Its declared choices, in their order: an option, a state, the agency's own list (a list page of it at most).
+    /// Empty for any other field.
+    pub options: Vec<Choice>,
     /// Served only to who reads internal fields on some row, and matched on those rows alone.
     pub internal: bool,
     /// The tables that hold the internal fields it answers by: a count or a lookup may read several.
@@ -235,7 +248,23 @@ fn counted_by<'a>(
     Some(out)
 }
 
-/// The entry of a field the agency added, for who reads it on some record.
+/// The choices the pack declares for `field`: its closed list, or the states of the lifecycle it holds.
+fn options(b: &Blueprint, field: &str) -> Vec<Choice> {
+    let choice = |value: &String, label: String| Choice {
+        value: value.clone(),
+        label: Label::Key(label),
+        retired: false,
+    };
+    if let Some(l) = b.lifecycle.as_ref().filter(|l| l.field == field) {
+        let states = l.states.iter().map(|s| choice(&s.id, s.label.clone()));
+        return states.collect();
+    }
+    let closed = b.field(field).into_iter().flat_map(|f| &f.rules.options);
+    let worded = |v: &String| choice(v, format!("option.{}.{field}.{v}", b.entity));
+    closed.map(worded).collect()
+}
+
+/// The entry of a field the agency added, for who reads it on some record. The choices of its list are read apart.
 fn agency(mut d: crate::tenant_fields::Def, locale: Option<&str>) -> Entry {
     Entry {
         field: crate::tenant_fields::name(&d.code),
@@ -244,6 +273,7 @@ fn agency(mut d: crate::tenant_fields::Def, locale: Option<&str>) -> Entry {
         through: None,
         looks: looks(own_drawn(&d.ty)),
         operators: filter::own_operators(&d.ty),
+        options: vec![],
         internal: d.read_by.is_empty(),
         internal_on: vec![],
         declared: true,
@@ -268,6 +298,7 @@ fn entry(b: &Blueprint, t: &Table, field: &str, label: &str, group: Group) -> Op
         through: None,
         looks,
         operators,
+        options: options(b, field),
         internal: t.internal.contains(&field),
         internal_on: vec![],
         declared,
@@ -300,8 +331,9 @@ pub(crate) fn declared(
     });
     let lookups = b.read_model.lookups.iter().filter(|l| on(&l.entity));
     let lookups = lookups.filter_map(|l| {
-        let e = entry(b, t, &l.name, &l.label, Group::Lookup)?;
+        let mut e = entry(b, t, &l.name, &l.label, Group::Lookup)?;
         let far = m.blueprint(&l.entity)?;
+        e.options = l.field.as_ref().map_or(vec![], |f| options(far, f));
         // It shows its field, or the display of the record it reads.
         let shown = match &l.field {
             Some(f) => vec![f.as_str()],
@@ -393,7 +425,7 @@ impl Kernel {
         b: &Blueprint,
         field: &str,
     ) -> PortResult<Option<Cost>> {
-        let all = self.filter_catalogue(ctx, m, b, None).await?;
+        let all = self.catalogue(ctx, m, b, None, false).await?;
         let e = match all.into_iter().find(|e| e.field == field) {
             Some(e) if e.declared => return Ok(None),
             Some(e) if e.refused.is_none() => e,
@@ -530,6 +562,13 @@ impl Kernel {
         Ok(out)
     }
 
+    /// What an agency's filters are held to, for who chooses them: the most in one block (`filters.per_block_max`, as a
+    /// publish refuses) and the fewest letters of a search in a filter's values (`filters.values_find_min`).
+    pub fn filter_limits(&self) -> (usize, u32) {
+        let l = &self.limits;
+        (l.overlay.filters, l.filter_values.find_min)
+    }
+
     /// Every filter the caller's agency may add to the list of `b`, and those it may not with the reason.
     pub async fn filter_catalogue(
         &self,
@@ -538,16 +577,46 @@ impl Kernel {
         b: &Blueprint,
         locale: Option<&str>,
     ) -> PortResult<Vec<Entry>> {
+        Ok(self.catalogue(ctx, m, b, locale, true).await?)
+    }
+
+    /// [`Kernel::filter_catalogue`], with the choices of the agency's own lists read only when `choices`: a cost needs
+    /// none.
+    async fn catalogue(
+        &self,
+        ctx: &RequestCtx,
+        m: &Manifest,
+        b: &Blueprint,
+        locale: Option<&str>,
+        choices: bool,
+    ) -> Result<Vec<Entry>, KernelError> {
         let s = self.open(ctx, false).await?;
         let read = async {
             if !self.settings_allowed(&s, ctx, "edit")? {
                 return Err(KernelError::Forbidden);
             }
-            self.filters_offered(&s, ctx, m, b, locale).await
+            let mut all = vec![];
+            // Several fields may take their choices from one list.
+            let mut lists: BTreeMap<Uuid, Vec<Choice>> = BTreeMap::new();
+            for mut o in self.filters_offered(&s, ctx, m, b, locale).await? {
+                if let (true, Reads::Own { list: Some(l), .. }) = (choices, &o.reads) {
+                    if !lists.contains_key(l) {
+                        let held = self.options_of(&s, ctx, *l, locale).await?;
+                        let held = held.into_iter().map(|x| Choice {
+                            value: x.value.to_string(),
+                            label: Label::Text(x.label),
+                            retired: x.retired,
+                        });
+                        lists.insert(*l, held.collect());
+                    }
+                    o.entry.options = lists[l].clone();
+                }
+                all.push(o.entry);
+            }
+            Ok(all)
         }
         .await;
-        let all = self.finish(s, read).await?;
-        Ok(all.into_iter().map(|o| o.entry).collect())
+        self.finish(s, read).await
     }
 }
 
@@ -988,5 +1057,26 @@ mod tests {
              WHERE tenant_id = $1 AND false) _far ON _far._id = learners.site_id WHERE tenant_id = $1",
             "A LINKED FIELD IS READ"
         );
+    }
+
+    #[test]
+    fn a_looked_up_choice_has_the_words_of_the_record_it_is_read_from() {
+        let m = manifest::tutoring();
+        let all = of(&Catalog::from_manifest(m), m, "participations");
+        for (field, value, label) in [
+            (
+                "occurrence_mode",
+                "remote",
+                "option.occurrence.delivery_mode.remote",
+            ),
+            ("occurrence_status", "planned", "state.occurrence.planned"),
+        ] {
+            let options = &named(&all, field).unwrap().options;
+            let one = options.iter().find(|o| o.value == value);
+            let one = one.expect("A LOOKED-UP LIST WITHOUT ITS CHOICES");
+            assert_eq!(one.label, Label::Key(label.into()));
+        }
+        let name = named(&all, "party_label").unwrap();
+        assert!(name.options.is_empty(), "a name is no list");
     }
 }

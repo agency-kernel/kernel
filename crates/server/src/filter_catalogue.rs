@@ -6,7 +6,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::routing::get;
 use axum::{Json, Router};
-use kernel::filter_catalogue::Label;
+use kernel::filter_catalogue::{Choice, Entry, Label};
 use kernel::ui_overlays::Surface;
 use serde_json::{Value as J, json};
 
@@ -38,15 +38,22 @@ async fn read(
             .or_else(|| s.manifest.label_in(k, locale).map(str::to_string))
             .unwrap_or_else(|| k.clone()),
     };
+    let options = |f: &Entry| -> Vec<J> {
+        let worded =
+            |o: &Choice| json!({ "value": o.value, "label": word(&o.label), "retired": o.retired });
+        f.options.iter().map(worded).collect()
+    };
     let filters: Vec<J> = found
         .iter()
         .map(|f| {
             json!({ "field": f.field, "label": word(&f.label), "group": f.group,
-                "through": f.through.as_ref().map(word), "looks": f.looks, "operators": f.operators,
+                "through": f.through.as_ref().map(word), "looks": f.looks, "operators": f.operators, "options": options(f),
                 "internal": f.internal, "declared": f.declared, "used_on": f.used_on, "refused": f.refused })
         })
         .collect();
-    Ok(Json(json!({ "entity": b.entity, "filters": filters })))
+    let (per_block, find_min) = s.kernel.filter_limits();
+    Ok(Json(json!({ "entity": b.entity, "filters": filters,
+        "limits": { "per_block": per_block, "find_min": find_min } })))
 }
 
 /// `?field=`: what a filter on it would cost on the agency's own data (`fine`, `slow`, `refused`), or null for one the

@@ -106,8 +106,9 @@ impl Kernel {
         }
         Ok(out)
     }
-    /// The choices of `list` the caller sees.
-    async fn options_of(
+    /// The choices of `list` the caller sees, a list page of them at most: of a longer list, those that may still be
+    /// picked before the retired ones.
+    pub(crate) async fn options_of(
         &self,
         s: &Session,
         ctx: &RequestCtx,
@@ -122,7 +123,18 @@ impl Kernel {
         }
         q.limit = Some(self.limits.list.max);
         let lc = t.lifecycle.as_ref();
-        let rows = self.s_list(s, ctx, from.table, q).await?;
+        let mut rows = self.s_list(s, ctx, from.table, q.clone()).await?;
+        let max = self.limits.list.max as usize;
+        if let Some(lc) = lc.filter(|_| rows.len() >= max) {
+            let live = Value::Text(lc.initial.clone());
+            rows.retain(|r| r.get(&lc.field) != Some(&live));
+            let mut first = self
+                .s_list(s, ctx, from.table, q.filter(&lc.field, Op::Eq, live))
+                .await?;
+            first.append(&mut rows);
+            first.truncate(max);
+            rows = first;
+        }
         Ok(rows
             .iter()
             .filter_map(|r| {
