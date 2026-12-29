@@ -2231,6 +2231,11 @@ fn audiences_by_slot_role_sets_and_repeated_keys() {
             "Role::\"manager\"",
             "Role::\"coordinator\"",
         ),
+        (
+            "packs/tutoring/access/policies.d/commitment_signature.cedar",
+            "Role::\"manager\"",
+            "Role::\"coordinator\"",
+        ),
     ])
     .unwrap_err();
     assert!(

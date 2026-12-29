@@ -281,6 +281,11 @@ entity NotificationSetting {
   actor: User,
   tenant: Tenant,
 };
+entity CommitmentSignature {
+  person: User,
+  site: OrgUnit,
+  tenant: Tenant,
+};
 entity Settings {
   tenant: Tenant,
   editors: Set<Role>,
@@ -325,6 +330,7 @@ action "view", "edit", "create", "view_internal", "view_self", "self_update", "v
     Capacity,
     Classroom,
     Cohort,
+    CommitmentSignature,
     DailyReport,
     Delegation,
     Devices,
