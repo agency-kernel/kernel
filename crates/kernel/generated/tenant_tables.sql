@@ -774,6 +774,7 @@ CREATE TABLE IF NOT EXISTS memberships (
   children jsonb NOT NULL DEFAULT '[]',
   groups jsonb NOT NULL DEFAULT '[]',
   areas jsonb NOT NULL DEFAULT '[]',
+  annual_goal int8 CHECK (annual_goal BETWEEN 0 AND 1000000),
   ends_at timestamptz,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),

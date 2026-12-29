@@ -123,3 +123,102 @@ mutations:
     replace: '    let _ = from_today;'
     run: cargo test -p kernel --lib --all-features a_count_is_judged
     fails_with: "sessions_upcoming tells starts_at"
+
+  - id: goal-units
+    rule: S66
+    file: crates/kernel/src/query.rs
+    search: 'WHERE _in.tenant_id = {t1} AND _in.ancestor = _unit::uuid)'
+    replace: 'WHERE _in.tenant_id = {t1} AND _unit::uuid IS NOT NULL)'
+    run: cargo test -p server --all-features --test memberships_edge a_person_has_a_goal
+    fails_with: "ITS OWN UNITS, AND THOSE BELOW"
+    needs: [db]
+  - id: goal-year
+    rule: C99
+    file: crates/kernel/src/query.rs
+    search: '" AND _rel.{x} >= {from} AND _rel.{x} < {to}"'
+    replace: '" AND _rel.{x} + interval ''1 year'' >= {from} AND _rel.{x} < {to}"'
+    run: cargo test -p server --all-features --test memberships_edge a_person_has_a_goal
+    fails_with: "WON THE YEAR BEFORE"
+    needs: [db]
+  - id: goal-own-view
+    rule: S66
+    file: crates/kernel/src/query.rs
+    search: 'AND {held}{narrow}{access})",'
+    replace: 'AND {held}{narrow} AND (true OR (true{access})))",'
+    run: cargo test -p server --all-features --test memberships_edge a_person_has_a_goal
+    fails_with: "coord_a COUNTS THE SITES THEY SEE"
+    needs: [db]
+  - id: goal-year-end
+    rule: C99
+    file: crates/kernel/src/query.rs
+    search: 'AND _rel.{x} < {to}"'
+    replace: 'AND _rel.{x} <= {to}"'
+    run: cargo test -p server --all-features --test memberships_edge a_person_has_a_goal
+    fails_with: "WON THE YEAR AFTER"
+    needs: [db]
+  - id: goal-year-told
+    rule: S66
+    file: crates/kernel/src/filter_catalogue.rs
+    search: '    out.extend(in_span.iter().map(|s| (far, s.field.as_str())));'
+    replace: '    let _ = in_span;'
+    run: cargo test -p kernel --lib --all-features a_count_is_judged
+    fails_with: "partners_this_year tells partner_at"
+  - id: goal-units-told
+    rule: S66
+    file: crates/kernel/src/filter_catalogue.rs
+    search: '    out.extend(within.iter().map(|f| (b, f.as_str())));'
+    replace: '    let _ = within;'
+    run: cargo test -p kernel --lib --all-features a_count_is_judged
+    fails_with: "partners_this_year tells scope"
+  - id: goal-year-internal
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: '&& !internal(x, &s.field)'
+    replace: ' '
+    run: cargo test -p manifest --all-features --lib a_count_within_units
+    fails_with: "INTERNAL partner_at COUNTED BY"
+  - id: goal-units-internal
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: '}) && !internal(x, f)'
+    replace: '})'
+    run: cargo test -p manifest --all-features --lib a_count_within_units
+    fails_with: "INTERNAL scope COUNTED BY"
+  - id: goal-units-through
+    rule: C99
+    file: crates/manifest/src/validate.rs
+    search: 'c.on.is_none() && c.through.is_none() && c.distinct.is_none()'
+    replace: 'c.on.is_none() && c.distinct.is_none()'
+    run: cargo test -p manifest --all-features --lib a_count_within_units
+    fails_with: "list: children },: loaded"
+  - id: goal-units-distinct
+    rule: C99
+    file: crates/manifest/src/validate.rs
+    search: 'c.on.is_none() && c.through.is_none() && c.distinct.is_none()'
+    replace: 'c.on.is_none() && c.through.is_none()'
+    run: cargo test -p manifest --all-features --lib a_count_within_units
+    fails_with: "distinct: . of: id.*: loaded"
+  - id: goal-limits
+    rule: C99
+    file: packs/tutoring/blueprints/membership.yaml
+    search: 'rules: { min: 0, max: 1000000 } }'
+    replace: 'rules: { max: 1000000 } }'
+    run: cargo test -p server --all-features --test memberships_edge a_person_has_a_goal
+    fails_with: "A GOAL OF -1"
+    needs: [db]
+  - id: goal-never-won
+    rule: C99
+    file: packs/tutoring/metrics.yaml
+    search: '    filter: { field: partner_at, op: is_not_empty }'
+    replace: '    # none'
+    run: cargo test -p server --all-features --test memberships_edge a_person_has_a_goal
+    fails_with: "SITES NEVER WON"
+    needs: [db]
+  - id: goal-no-year
+    rule: C99
+    file: crates/kernel/src/query.rs
+    search: 'None => narrow.push_str(" AND false"),'
+    replace: 'None => {}'
+    run: cargo test -p server --all-features --test memberships_edge a_person_has_a_goal
+    fails_with: "NO SCHOOL YEAR, NO COUNT"
+    needs: [db]

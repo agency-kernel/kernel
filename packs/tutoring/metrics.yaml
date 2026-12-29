@@ -84,3 +84,11 @@ metrics:
     filter: { field: status, op: eq, value: active }
     part: { field: sessions_upcoming, op: range, from: 1 }
     by: [site_id, delivery_mode]
+  # Sites won, for the agency's goal of a school year (`metrics.goals`); each person's own is on their membership.
+  - id: new_partners
+    label: metric.new_partners
+    entity: site_profile
+    measure: count
+    filter: { field: partner_at, op: is_not_empty }
+    time: partner_at
+    by: [school_type]

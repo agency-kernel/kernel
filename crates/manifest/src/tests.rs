@@ -10554,6 +10554,67 @@ fn sums_ratios_and_ages_read_only_what_they_may() {
     );
 }
 
+/// k-metrics-domain: a count over the units a record manages, and one over a span of the agency's calendar.
+#[test]
+fn a_count_within_units_or_a_span_reads_only_what_it_may() {
+    const MEMBERSHIP: &str = "packs/tutoring/blueprints/membership.yaml";
+    let (units, days) = (
+        "within scope: it must be",
+        "must be a visible date or timestamp field",
+    );
+    for (from, to, wanted) in [
+        (
+            "within: scope,",
+            "within: groups,",
+            "within groups: it must be",
+        ),
+        (
+            "within: scope,",
+            "within: org_unit_id,",
+            "within org_unit_id: it",
+        ),
+        ("by: org_unit_id, within", "by: sector_id, within", units),
+        ("within: scope,", "within: scope, on: org_unit_id,", units),
+        (
+            "within: scope,",
+            "within: scope, through: { entity: membership, by: actor_id, list: children },",
+            units,
+        ),
+        (
+            "within: scope,",
+            "within: scope, distinct: { of: id, with: [actor_id] },",
+            units,
+        ),
+        ("field: partner_at,", "field: city,", days),
+        ("span: this_school_year", "span: this_month", days),
+    ] {
+        match tutoring_with(MEMBERSHIP, from, to) {
+            Ok(_) => panic!("{to}: loaded"),
+            Err(e) => assert!(e.to_string().contains(wanted), "{to}: {e}"),
+        }
+    }
+    // An internal field: the count would tell it.
+    for (entity, field, wanted) in [
+        ("membership", "scope", units),
+        ("site_profile", "partner_at", days),
+    ] {
+        let path = format!("packs/tutoring/blueprints/{entity}.yaml");
+        let ty = if entity == "membership" {
+            "Membership"
+        } else {
+            "SiteProfile"
+        };
+        let ty = format!("  entity_type: {ty}\n");
+        match tutoring_with(&path, &ty, &format!("{ty}  internal: [{field}]\n")) {
+            Ok(_) => panic!("INTERNAL {field} COUNTED BY: loaded"),
+            Err(e) => assert!(
+                e.to_string().contains(wanted),
+                "INTERNAL {field} COUNTED BY: {e}"
+            ),
+        }
+    }
+}
+
 /// G-PCB-19: a distinct count reads a visible uuid of the counted rows and visible uuids of the record, on a plain count.
 #[test]
 fn a_distinct_count_reads_visible_uuids_only() {
@@ -10583,8 +10644,8 @@ fn a_lookup_filters_and_a_field_lookup_needs_no_display() {
     const OCC: &str = "packs/tutoring/blueprints/occurrence.yaml";
     tutoring_with(
         "packs/tutoring/blueprints/membership.yaml",
-        "filter: [actor_id, org_unit_id, role]",
-        "filter: [actor_id, org_unit_id, role, person_label]",
+        "filter: [actor_id, org_unit_id, role, annual_goal, partners_this_year]",
+        "filter: [actor_id, org_unit_id, role, annual_goal, partners_this_year, person_label]",
     )
     .expect("G-PCC-PW1: a lookup in list.filter");
     // A text lookup is searched too; a list of labels is not, nor a lookup of another type.

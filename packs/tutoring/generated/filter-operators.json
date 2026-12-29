@@ -111,6 +111,16 @@
       "not_in",
       "starts_with"
     ],
+    "annual_goal": [
+      "eq",
+      "range",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "partners_this_year": [
+      "eq",
+      "range"
+    ],
     "person_label": [
       "contains"
     ]

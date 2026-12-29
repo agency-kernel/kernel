@@ -6,8 +6,8 @@ mutations:
   - id: count-on-field
     rule: pc-1
     file: crates/kernel/src/query.rs
-    search: "AND _rel.{by} = {o}.{on}{narrow}{access})\","
-    replace: "AND _rel.{by} = {o}.id{narrow}{access})\","
+    search: 'format!("_rel.{by} = {}.{on}", outer.name)'
+    replace: 'format!("_rel.{by} = {}.id", outer.name)'
     run: cargo test -p server --all-features --test people a_person_counts_their_pairs_sessions_and_attendance
     fails_with: "the tutor's counts"
     needs: [db]

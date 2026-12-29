@@ -634,6 +634,10 @@ pub struct CountCol {
     pub where_in: Vec<(&'static str, Vec<Option<String>>)>,
     /// The column of `table` that must be in the tenant's today or later.
     pub from_today: Option<&'static str>,
+    /// The column of `table` that must be in a span of the agency's calendar (its place in `CALENDAR_SPANS`).
+    pub in_span: Option<(&'static str, usize)>,
+    /// Instead of `on`: this record's list of units, `by` one of them or below one.
+    pub within: Option<&'static str>,
     /// Counted through a list (G24): `by` holds an item of `list` on the rows of `table` whose `by` holds `on`.
     pub through: Option<ThroughCol>,
     /// What the column reads (G-PCA2-1): the rows' number, a sum over them, a ratio of two counts, an age.
@@ -2629,6 +2633,15 @@ impl Catalog {
                                 .map(|(k, v)| (intern(k), v.clone()))
                                 .collect(),
                             from_today: c.from_today.as_deref().map(intern),
+                            in_span: match &c.in_span {
+                                None => None,
+                                Some(s) => {
+                                    let all = manifest::CALENDAR_SPANS;
+                                    let at = all.iter().position(|x| *x == s.span)?;
+                                    Some((intern(&s.field), at))
+                                }
+                            },
+                            within: c.within.as_deref().map(intern),
                             through: match &c.through {
                                 None => None,
                                 Some(th) => Some(ThroughCol {
@@ -2669,6 +2682,8 @@ impl Catalog {
                             on: None,
                             where_in: vec![],
                             from_today: None,
+                            in_span: None,
+                            within: None,
                             through: None,
                             measure: Measure::Ratio {
                                 of: intern(&c.of),
@@ -2684,6 +2699,8 @@ impl Catalog {
                             on: None,
                             where_in: vec![],
                             from_today: None,
+                            in_span: None,
+                            within: None,
                             through: None,
                             measure: Measure::Fill {
                                 of: intern(&c.of),
@@ -2701,6 +2718,8 @@ impl Catalog {
                             on: None,
                             where_in: vec![],
                             from_today: None,
+                            in_span: None,
+                            within: None,
                             through: None,
                             measure: Measure::MonthsSince { of: intern(&c.of) },
                         })

@@ -819,6 +819,7 @@ impl Kernel {
         // The tenant's today, for ages and for what is still to come (read once).
         let dated = |c: &crate::catalog::CountCol| {
             c.from_today.is_some()
+                || c.in_span.is_some()
                 || matches!(c.measure, crate::catalog::Measure::MonthsSince { .. })
         };
         let cal = match t.counts.iter().any(dated) {
@@ -829,6 +830,19 @@ impl Kernel {
         let start = cal
             .as_ref()
             .and_then(|c| crate::filter::local_midnight(c.zone, c.today()));
+        let spans = match (&today, t.counts.iter().any(|c| c.in_span.is_some())) {
+            (Some(day), true) => self.calendar_spans(&s.tx, ctx.tenant, *day).await?,
+            _ => [None; 2],
+        };
+        let days = |at: usize| -> Option<query::Days> {
+            let (from, to) = spans.get(at).copied().flatten()?;
+            let zone = cal.as_ref()?.zone;
+            let first = |d| Some((d, crate::filter::local_midnight(zone, d)?));
+            Some(query::Days {
+                from: first(from)?,
+                to: first(to)?,
+            })
+        };
         for c in &t.counts {
             use crate::catalog::Measure as M;
             let measure = match &c.measure {
@@ -914,6 +928,8 @@ impl Kernel {
                         start.ok_or_else(|| KernelError::Config("no today".into()))?,
                     )),
                 },
+                in_span: c.in_span.map(|(f, at)| (f, days(at))),
+                within: c.within,
                 view,
                 through,
                 measure,

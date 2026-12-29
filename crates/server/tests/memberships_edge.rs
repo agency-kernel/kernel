@@ -511,8 +511,8 @@ async fn a_collaborator_gets_only_a_role_the_writer_may_grant() {
     assert_eq!(new3, 0, "a refused grant left new3 a membership");
 }
 
-/// Memberships are read-only on the edge: nobody changes one there, not even a writer who may create it (a promotion
-/// through PATCH would otherwise be a second way to grant a role).
+/// Nobody changes what a membership gives through the edge, not even a writer who may create it (a promotion through
+/// PATCH would otherwise be a second way to grant a role).
 #[tokio::test]
 async fn nobody_changes_a_membership_through_the_edge() {
     let Some(w) = world().await else { return };
@@ -539,12 +539,149 @@ async fn nobody_changes_a_membership_through_the_edge() {
             (st, &j["code"]),
             (
                 StatusCode::UNPROCESSABLE_ENTITY,
-                &json!("record.module_only")
+                &json!("field.not_updatable")
             ),
             "{who} changes a membership through the edge: {j}"
         );
     }
     assert_eq!(w.listed("tutor").await, pairs(&[("tutor", "tutor")]));
+}
+
+/// The goal of a person for a school year (k-metrics-domain): set by whoever may grant the membership, never by its
+/// holder; beside it, the sites of the membership's own units first won in the agency's school year, as the reader
+/// sees them.
+#[tokio::test]
+async fn a_person_has_a_goal_for_the_year_and_sees_how_far_they_are() {
+    let Some(w) = world().await else { return };
+    let (north, below) = (w.membership_of("coord_a").await, Uuid::new_v4());
+    for above in [below, w.site_a, w.net] {
+        w.db.exec(&format!(
+            "INSERT INTO org_closure (tenant_id, ancestor, descendant) VALUES ('{}', '{above}', '{below}')",
+            w.tenant.0
+        ))
+        .await;
+    }
+    let path = format!("/v1/records/membership/{north}");
+    let read = async |who: &str| w.call("GET", &path, who, None).await.1;
+    let set = async |who: &str, goal: J| {
+        let version = read("manager").await["version"].clone();
+        let body = json!({ "version": version, "annual_goal": goal });
+        w.call("PATCH", &path, who, Some(body)).await
+    };
+    let (st, j) = set("manager", json!(5)).await;
+    assert_eq!(st, StatusCode::OK, "THE GOAL IS SET BY WHO GRANTS: {j}");
+    for (who, wanted) in [
+        ("coord_a", "membership.self_grant"),
+        ("coord_b", "record.not_found"),
+        ("tutor", "record.not_found"),
+    ] {
+        let (_, j) = set(who, json!(1)).await;
+        assert_eq!(j["code"], json!(wanted), "{who} SETS A GOAL: {j}");
+    }
+    assert_eq!(read("coord_a").await["annual_goal"], json!(5));
+    for bad in [json!(-1), json!(1.5), json!(1_000_001)] {
+        let (st, j) = set("manager", bad.clone()).await;
+        assert_eq!(st.as_u16(), 422, "A GOAL OF {bad}: {j}");
+    }
+    for good in [json!(0), J::Null, json!(1_000_000), json!(5)] {
+        let (st, j) = set("manager", good.clone()).await;
+        assert_eq!((st, &j["annual_goal"]), (StatusCode::OK, &good), "{j}");
+    }
+
+    // A school year that began thirty days ago, in the agency's own time zone.
+    let t = w.tenant.0;
+    w.db.exec(&format!(
+        "INSERT INTO config_values (tenant_id, id, key, value)
+         VALUES ('{t}', gen_random_uuid(), 'tenant.time_zone', '\"Europe/Paris\"');
+         INSERT INTO site_profiles (tenant_id, id, org_unit_id, prospection_status) VALUES
+           ('{t}', gen_random_uuid(), '{}', 'partner'), ('{t}', gen_random_uuid(), '{below}', 'partner'),
+           ('{t}', gen_random_uuid(), '{}', 'partner');",
+        w.site_a, w.site_b
+    ))
+    .await;
+    let won = async |unit: Uuid, at: &str| {
+        let at = format!(
+            "(((now() AT TIME ZONE 'Europe/Paris')::date {at}) AT TIME ZONE 'Europe/Paris')"
+        );
+        let sql = "UPDATE site_profiles SET partner_at =";
+        let one = format!("{sql} {at} WHERE org_unit_id = '{unit}'");
+        w.db.exec(&one).await;
+    };
+    won(w.site_a, "- 30 + time '00:00:00'").await;
+    won(below, "+ time '00:00:01'").await;
+    won(w.site_b, "+ time '00:00:01'").await;
+    let count = async |who: &str| read(who).await["partners_this_year"].clone();
+    assert_eq!(count("manager").await, json!(0), "NO SCHOOL YEAR, NO COUNT");
+    w.db.exec(&format!(
+        "INSERT INTO periods (tenant_id, id, org_unit_id, kind, name, starts_on, ends_on, time_zone, status)
+         SELECT '{t}', gen_random_uuid(), '{}', 'school_year', 'This year', d - 30, d + 300, 'Europe/Paris', 'open'
+         FROM (SELECT (now() AT TIME ZONE 'Europe/Paris')::date AS d) AS x",
+        w.net
+    ))
+    .await;
+    assert_eq!(
+        count("manager").await,
+        json!(2),
+        "ITS OWN UNITS, AND THOSE BELOW, FROM THE FIRST INSTANT OF THE YEAR"
+    );
+    assert_eq!(count("coord_a").await, json!(2), "their own");
+    // Another person's units reach past what one reader sees: each counts the sites of their own view.
+    let tutor = w.membership_of("tutor").await;
+    let both = json!([w.site_a, w.site_a, w.site_b]);
+    w.db.exec(&format!(
+        "UPDATE memberships SET scope = '{both}' WHERE id = '{tutor}'"
+    ))
+    .await;
+    for (who, sites) in [("manager", 3), ("coord_a", 2), ("tutor", 0)] {
+        let path = format!("/v1/records/membership/{tutor}");
+        let (_, j) = w.call("GET", &path, who, None).await;
+        assert_eq!(
+            j["partners_this_year"],
+            json!(sites),
+            "{who} COUNTS THE SITES THEY SEE: {j}"
+        );
+    }
+    // The list sorts and filters by both, and says the same.
+    let sorted = async |by: &str| -> Vec<J> {
+        let list = format!("/v1/records/membership?sort=-{by}");
+        let (st, j) = w.call("GET", &list, "manager", None).await;
+        assert_eq!(st, StatusCode::OK, "SORTED BY {by}: {j}");
+        let rows = j["items"].as_array().unwrap().iter();
+        rows.map(|r| r[by].clone())
+            .filter(|x| !x.is_null())
+            .collect()
+    };
+    assert_eq!(sorted("partners_this_year").await, [3, 3, 2, 1, 0]);
+    assert_eq!(sorted("annual_goal").await, [5]);
+    let asked = async |term: J| {
+        let term = term.to_string().replace('"', "%22").replace('{', "%7B");
+        w.found("manager", &format!("&filter={}", term.replace('}', "%7D")))
+            .await
+    };
+    let some = json!({ "field": "partners_this_year", "op": "range", "from": 3 });
+    assert_eq!(asked(some).await, ["manager", "tutor"], "BY THE SITES WON");
+    let has = json!({ "field": "annual_goal", "op": "is_not_empty" });
+    assert_eq!(asked(has).await, ["coord_a"], "BY THE GOAL");
+    won(w.site_a, "- 31 + time '23:59:59'").await;
+    assert_eq!(count("manager").await, json!(1), "WON THE YEAR BEFORE");
+    // The year ends today: its last second counts, the first of the next day does not.
+    w.db.exec(&format!(
+        "UPDATE periods SET ends_on = (now() AT TIME ZONE 'Europe/Paris')::date WHERE tenant_id = '{t}'"
+    ))
+    .await;
+    won(w.site_a, "+ time '23:59:59'").await;
+    assert_eq!(count("manager").await, json!(2), "THE LAST SECOND");
+    won(w.site_a, "+ 1 + time '00:00:00'").await;
+    assert_eq!(count("manager").await, json!(1), "WON THE YEAR AFTER");
+    // The agency's own figure: the sites won, one never won left out.
+    w.db.exec(&format!(
+        "UPDATE site_profiles SET partner_at = NULL WHERE org_unit_id = '{}'",
+        w.site_b
+    ))
+    .await;
+    let figure = "/v1/metrics/site_profile/new_partners";
+    let (_, j) = w.call("GET", figure, "manager", None).await;
+    assert_eq!(j["value"], json!(2), "SITES NEVER WON: {j}");
 }
 
 /// Review of the memberships edge (M1, S1, S2): nobody grants themselves a role, whatever its rank; only a tenant-wide

@@ -681,14 +681,14 @@ when { resource.tenant == principal.tenant };
 // or below one of theirs, in units they manage: kernel `reach`), and an invitee's memberships to the inviter's. A
 // manager adds staff (never a family role, which they read but do not grant) and invites them, in the units they
 // manage (their scope: a manager's writes stay unit-limited, so reach ranks them like any role); coordinators already do
-// both in their scope (`coordinator-memberships`, `coordinator-invitations`). Nobody changes a membership through
-// the edge (`update: module_only`).
+// both in their scope (`coordinator-memberships`, `coordinator-invitations`). Of a membership that is there, the edge
+// changes the goal only (blueprint `update`), by whoever may grant it.
 @id("own-memberships")
 permit (principal, action == Action::"view", resource is Membership)
 when { resource.tenant == principal.tenant && resource.actor == principal };
 
 @id("manager-grants-staff-roles")
-permit (principal in Role::"manager", action == Action::"create", resource is Membership)
+permit (principal in Role::"manager", action in [Action::"create", Action::"edit"], resource is Membership)
 when {
   resource.tenant == principal.tenant && resource.org_unit in Role::"manager".scope &&
   (resource.role == "tutor" || resource.role == "referent" || resource.role == "coordinator" ||

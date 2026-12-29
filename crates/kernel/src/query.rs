@@ -282,11 +282,22 @@ pub(crate) struct Count<'a> {
     pub where_in: &'a [(&'static str, Vec<Option<String>>)],
     /// A column of `table` and the first day it may hold, or the first instant of that day.
     pub from: Option<(&'static str, NaiveDate, DateTime<Utc>)>,
+    /// A column of `table` and the days, or the instants, it may hold; no days: nothing is counted.
+    pub in_span: Option<(&'static str, Option<Days>)>,
+    /// Instead of `on`: the listed row's list of units, `by` one of them or below one.
+    pub within: Option<&'static str>,
     pub view: Residual,
     /// Counted through a list (G24), read under the caller's view of the list's table.
     pub through: Option<Through<'a>>,
     /// What the column reads (G-PCA2-1).
     pub measure: Measure<'a>,
+}
+
+/// The days `[from, to)`, with the first instant of each in the tenant's zone.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Days {
+    pub from: (chrono::NaiveDate, DateTime<Utc>),
+    pub to: (chrono::NaiveDate, DateTime<Utc>),
 }
 
 /// The value of a count column: the rows' number, a sum over them, a ratio or a fill of two counts of the same row
@@ -330,6 +341,14 @@ pub(crate) struct Through<'a> {
     pub by: &'static str,
     pub list: &'static str,
     pub view: Residual,
+}
+
+/// The start of a day as a column holds it: the day itself, or the moment it starts in the agency's zone.
+fn day_start(ty: SqlType, day: chrono::NaiveDate, start: chrono::DateTime<chrono::Utc>) -> Param {
+    match ty {
+        SqlType::Date => Param::Date(day),
+        _ => Param::Time(start),
+    }
 }
 
 /// `(SELECT count(*) FROM rel AS _rel WHERE _rel.tenant_id = $1 AND _rel.by = outer.id AND (view))`. The view's
@@ -435,12 +454,40 @@ pub(crate) fn count_expr(c: &Count, outer: &Table, b: &mut Binder) -> Result<Str
             .table
             .column(f)
             .ok_or_else(|| KernelError::Config(format!("count {}: no column {f}", c.name)))?;
-        let ph = b.bind(match col.ty {
-            SqlType::Date => Param::Date(day),
-            _ => Param::Time(start),
-        });
+        let ph = b.bind(day_start(col.ty, day, start));
         narrow.push_str(&format!(" AND _rel.{} >= {ph}", col.name));
     }
+    if let Some((f, days)) = c.in_span {
+        let col = c
+            .table
+            .column(f)
+            .ok_or_else(|| KernelError::Config(format!("count {}: no column {f}", c.name)))?;
+        match days {
+            None => narrow.push_str(" AND false"),
+            Some(d) => {
+                let mut at = |(day, start)| b.bind(day_start(col.ty, day, start));
+                let (from, to) = (at(d.from), at(d.to));
+                let x = col.name;
+                narrow.push_str(&format!(" AND _rel.{x} >= {from} AND _rel.{x} < {to}"));
+            }
+        }
+    }
+    let held = match c.within {
+        None => format!("_rel.{by} = {}.{on}", outer.name),
+        Some(f) => {
+            let list = outer
+                .column(f)
+                .ok_or_else(|| KernelError::Config(format!("count {}: no column {f}", c.name)))?
+                .name;
+            format!(
+                "_rel.{by} IN (SELECT _in.descendant FROM org_closure AS _in, \
+                 jsonb_array_elements_text({o}.{list}) AS _unit \
+                 WHERE _in.tenant_id = {t1} AND _in.ancestor = _unit::uuid)",
+                o = outer.name,
+                t1 = Binder::TENANT,
+            )
+        }
+    };
     if let Some(th) = &c.through {
         // `_rel.by` among the items of the list on the caller's visible `_th` rows that hold the listed row's `on`,
         // each distinct `by` once. The list's view columns are unqualified and resolve to `_th` (its own columns).
@@ -510,11 +557,10 @@ pub(crate) fn count_expr(c: &Count, outer: &Table, b: &mut Binder) -> Result<Str
         _ => "count(*)".to_string(),
     };
     Ok(format!(
-        "(SELECT {value} FROM {rel} AS _rel WHERE _rel.{tc} = {t1} AND _rel.{by} = {o}.{on}{narrow}{access})",
+        "(SELECT {value} FROM {rel} AS _rel WHERE _rel.{tc} = {t1} AND {held}{narrow}{access})",
         rel = c.table.name,
         tc = c.table.tenant_column,
         t1 = Binder::TENANT,
-        o = outer.name,
     ))
 }
 
@@ -2572,6 +2618,8 @@ mod has_tests {
             from: None,
             view: Residual::Always,
             through: None,
+            in_span: None,
+            within: None,
             measure: Measure::Rows,
         };
         let asked = |op| {
@@ -2910,6 +2958,8 @@ mod read_tests {
                 view,
             }),
             measure,
+            in_span: None,
+            within: None,
         };
         let (yes, no) = (Residual::Always, Residual::Never);
         let rows = |view: &Residual| Box::new(count(view.clone(), None, Measure::Rows));

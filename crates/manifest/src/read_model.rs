@@ -88,6 +88,14 @@ pub struct CountDecl {
     /// Only the rows whose this date or instant is in the tenant's today or later (the sessions still to come).
     #[serde(default)]
     pub from_today: Option<String>,
+    /// Only the rows whose date or instant is in a span of the agency's calendar (`this_school_year`), none while no
+    /// such span holds today.
+    #[serde(default)]
+    pub in_span: Option<CountSpan>,
+    /// Instead of `on`: a list of units of this record (what a membership manages). The rows counted are those whose
+    /// `by`, a unit, is one of them or below one.
+    #[serde(default)]
+    pub within: Option<String>,
     /// Counted through a list (G24): the counted rows are those whose `by` is one of the items of `through.list` on
     /// the rows of `through.entity` whose `through.by` holds this record's `on`, each distinct `by` counted once.
     /// Both reads are under the caller's own view: a list on a row the caller cannot see counts nothing.
@@ -116,6 +124,16 @@ pub struct CountDistinct {
     /// Uuid fields of this record, never internal.
     #[serde(default)]
     pub with: Vec<String>,
+}
+
+/// The rows a count keeps by the agency's calendar.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CountSpan {
+    /// A date or timestamp field of the counted entity, never internal.
+    pub field: String,
+    /// One of [`crate::CALENDAR_SPANS`], which the pack's calendar gives.
+    pub span: String,
 }
 
 /// What a summing count adds up on each counted row: exactly one of the two.
