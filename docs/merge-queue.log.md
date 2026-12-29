@@ -1297,3 +1297,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-29 20:19 | `approved/kses/booking-closed-records/212bfe88bbcb` | 1 | landed | in a batch of 7; main is now e4699fd8b6b4; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52595934590 |
 | 2026-12-29 20:19 | `approved/ksrc/tutors-free/ee48ffecef1d` | 1 | landed | in a batch of 7; main is now e4699fd8b6b4; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52595934590 |
 | 2026-12-29 20:19 | `approved/kgap/policy-overlay-store/b0ab895db1e5` | 1 | landed | in a batch of 7; main is now e4699fd8b6b4; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52595934590 |
+| 2026-12-29 20:19 | `approved/bos/filters-catalogue/d625caa4dea6` | 1 | conflict | bos/filters-catalogue does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52595934590 |
