@@ -1277,3 +1277,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-29 14:03 | `approved/kform/follows-ui/fc2501b43374` | 1 | landed | main is now 89e364fb44c8; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52507564273 |
 | 2026-12-29 14:32 | `approved/bos/filters-catalogue/d625caa4dea6` | 1 | incomplete | not passed: ci=cancelled | https://github.com/agency-kernel/kernel/actions/runs/52507564273 |
 | 2026-12-29 14:32 | `approved/ksrc/tutors-free/e2e453aaa14e` | 1 | conflict | ksrc/tutors-free does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52507564273 |
+| 2026-12-29 14:33 | `approved/ksrc/average-of/f9f3d2853d7f` | 1 | conflict | ksrc/average-of does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52507564273 |
