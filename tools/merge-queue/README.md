@@ -82,8 +82,9 @@ by spaces, which no ref name can hold), then each tag alone, as before. The batc
   tag is deleted and gets its own `landed` row ("in a batch of N").
 
 A batch that does not land deletes **no** tag and logs one row (`batch-red`, `batch-stale`, `batch-incomplete`,
-`batch-gave-up`...; a `batch-skip` logs nothing, it ran no check). The same run's single entries then take each approval alone, exactly as without batches: a red
-member is found and dropped the usual way and the green ones land. After a landed batch those entries find their tag
+`batch-gave-up`...; a `batch-skip` logs nothing, it ran no check). After a batch that was skipped or went stale, the same run's
+single entries take each approval alone, exactly as without batches; after a red one, the next runs halve it ("Fail-fast
+and triage"). After a landed batch those entries find their tag
 gone and end in seconds (prepare and land only). So a batch never skips a check for any branch: it either passed all
 of them together on the very commit that lands, or nothing changed.
 
@@ -99,11 +100,14 @@ while newer approvals wait behind the concurrency group (4 Dec: one failed batch
 single's tag is deleted as before; a red batch keeps every tag. `main-moved`, `stale` and the like fail no check, so
 they do not end the run.
 
-**The queue heals itself.** `select` reads the newest batch row of the log. When it is `batch-red` and one of that
-batch's tags still waits, the run makes no batch: each approval runs alone, so the red member loses its tag as a
-single and the green ones land. A red single ends that run too, and the next run (each approval's tag push, or the
-6-hour schedule) goes on with the rest. Once no tag of the red batch is left, runs batch again. A dispatch with
-`exclude` (triage named the red member) batches the rest at once.
+**The queue heals itself, by halves.** While the newest red batch still hides its red member, `select` makes the first
+entry its first half, the second entry its second half, and batches every other approval after them. The good half lands
+as one batch; the red one ends the run and is the newest red batch of the next, which halves it again, down to the one
+red approval: alone, it loses its tag. One red branch of eight costs at most six check runs after the red batch before it is
+out, and one more lands what is left; when it is in the second half, four of the others land with the first of them. The red member is out once one
+of the batch went red alone, or left without a `landed` row (sent back by triage, or its branch moved): what is left
+batches with the rest again. Each step needs a run: each approval's tag push, triage's dispatch, or the 6-hour schedule.
+A dispatch with `exclude` (triage named the red member) batches the rest at once.
 
 `tools/merge-queue/triage.py` only makes this sooner. It reads the newest log row from the queue's repository
 (`--remote`, default `kernel`; or `--log FILE`) and each member's own pull request checks (`--status`, JSON
@@ -115,7 +119,7 @@ and changes nothing; the land loop carries it out:
 |---|---|
 | `batch-red`, a member red on its own | delete that member's tag (send it back to its lane), dispatch with `exclude` = it |
 | `batch-red`, no member red, `--ci-fault` | hold: nothing deleted or dispatched; fix CI first (skill `queue-triage`) |
-| `batch-red`, no member red | dispatch with `singles`: each alone, the red one loses its tag as a single |
+| `batch-red`, no member red | dispatch: the queue halves the batch, down to the red one, which loses its tag alone |
 | `red` (single) | dispatch, so the approvals fail-fast cancelled do not wait for the schedule |
 
 Runbook:
@@ -123,9 +127,10 @@ Runbook:
 - **Land loop** (orchestrator machine), after a failed `merge-queue.yml` run:
   `python3 tools/merge-queue/triage.py --remote kernel --status member-status.json --repo <owner>/<repo>`, then run
   its `commands` with the queue's push credentials, and post the send-back in the red member's lane inbox.
-- **By hand:** dispatch `merge-queue.yml` with the inputs `exclude` (space-separated tags) or `singles`.
-- **Without the land loop:** the next run after a red batch runs each member alone; the red one loses its tag and the
-  rest land. Without new approvals, that next run is the 6-hour schedule.
+- **By hand:** dispatch `merge-queue.yml` with the inputs `exclude` (space-separated tags) or `singles`
+  (each approval alone, no batch and no halves).
+- **Without the land loop:** the next runs halve the red batch; the red one loses its tag and the rest land. Without new
+  approvals, each next run is the 6-hour schedule.
 
 ## Numbers at landing (lane P1)
 
@@ -246,7 +251,7 @@ python3 tools/merge-queue/selftest.py        # seconds, no network; also a step 
 A bare repository stands in for GitHub; the script runs the workflow's steps (prepare, build + checks in another
 clone, land, with retries) for: a clean branch (lands), a planted failing check (red, not merged), an approval on a
 stale sha and a push during the checks (stale, not merged), main moving once (retried, lands) and every time (gives
-up, tag kept), a conflict, skipped required checks, batches (a green batch lands as a chain, a red or skipped or stale one keeps every tag and each member then runs alone, a member that conflicts is left out, main moving), `!` path patterns, reproducible merge hashes and hostile tag
+up, tag kept), a conflict, skipped required checks, batches (a green batch lands as a chain, a red one is halved down to its red member, a skipped or stale one keeps every tag and each member then runs alone, a member that conflicts is left out, main moving), `!` path patterns, reproducible merge hashes and hostile tag
 names, and `approve.sh`'s choice of Python (fake interpreters on a PATH of their own). It also checks the workflow
 wiring: generated files fresh, every called workflow takes the queue's merge,
 queue-only concurrency groups, write access only in land jobs, no `${{ }}` spliced into scripts. The walls are

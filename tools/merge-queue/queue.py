@@ -389,18 +389,34 @@ def log_text() -> str:
     return p.stdout if p.returncode == 0 else ""
 
 
-def last_red_batch(text: str) -> set[str]:
-    """The members of the newest batch row of the log when that row is batch-red, else an empty set. A batch row is
-    one whose Approval cell holds several tags."""
-    for line in reversed(text.splitlines()):
+def log_rows(text: str) -> list[tuple[str, str]]:
+    """(approval spec, outcome) of every decision row of the log, oldest first."""
+    rows = []
+    for line in text.splitlines():
         cells = [c.strip() for c in line.strip().strip("|").split(" | ")]
-        if len(cells) < 4:
-            continue
-        spec = cells[1].strip("`")
-        if " " not in spec:
-            continue
-        return set(spec.split()) if cells[3] == "batch-red" else set()
-    return set()
+        if len(cells) >= 4 and cells[1].startswith("`"):
+            rows.append((cells[1].strip("`"), cells[3]))
+    return rows
+
+
+def last_red_batch(text: str, waiting: list[str]) -> list[str]:
+    """The approvals still waiting among which the newest red batch hides its red member, in that batch's order; none
+    when its red member is already out: one of them went red alone, or left without landing (sent back by triage.py,
+    or its branch moved). What landed since is not the red one, so the rest stay under suspicion."""
+    rows = log_rows(text)
+    at = max((i for i, (spec, outcome) in enumerate(rows) if " " in spec and outcome == "batch-red"), default=None)
+    if at is None:
+        return []
+    batch, since = rows[at][0].split(), rows[at + 1:]
+    if any((t, "red") in since or (t not in waiting and (t, "landed") not in since) for t in batch):
+        return []
+    return [t for t in batch if t in waiting]
+
+
+def halves(tags: list[str]) -> list[str]:
+    """The two halves of a red batch, each one approval spec (a batch, or the one tag it holds)."""
+    mid = (len(tags) + 1) // 2
+    return [" ".join(h) for h in (tags[:mid], tags[mid:]) if h]
 
 
 def merge_env_now() -> dict:
@@ -448,16 +464,18 @@ def cmd_select(a) -> None:
     # Two or more waiting: the batch of all of them first, then each alone (a no-op for a tag the batch landed).
     # --singles (triage could not name a batch's red member): each alone only.
     valid = [t for t in tags if is_tag(t)]  # a junk tag only runs alone (refused as invalid there)
-    # The queue heals itself: when the newest batch went red and one of its members still waits, this run is singles
-    # only, so the red member loses its tag alone and the rest land, with no triage (triage.py only makes it sooner). The batch comes back once none
-    # of the red batch's tags is left. (A failed batch ends its run: the approval matrix is fail-fast.)
-    # A dispatch with --exclude was triaged: its red member is already out, so the rest batch again.
-    red = set() if drop else last_red_batch(log_text()) & set(valid)
+    # The queue heals itself: while the newest red batch still hides its red member, this run takes its first half,
+    # then its second, then the others. A red half ends the run (the approval matrix is fail-fast) and is the newest
+    # red batch of the next one, which halves it again, down to the one red approval; that one loses its tag alone.
+    # An approval left out by --exclude does not wait here: when it is the red member, the rest batch again at once.
+    red = [] if a.singles else last_red_batch(log_text(), valid)
     if red:
-        print(f"[merge-queue] the last batch was red and {len(red)} of its approvals wait: each runs alone",
+        print(f"[merge-queue] the last batch was red and {len(red)} of its approvals wait: run by halves",
               file=sys.stderr)
-    if len(valid) >= 2 and not a.singles and not red:
-        tags = [" ".join(valid)] + tags
+    others = [t for t in valid if t not in red]
+    groups = halves(red) + ([" ".join(others)] if len(others) >= 2 else [])
+    if not a.singles:
+        tags = groups + [t for t in tags if t not in groups]
     out(tags=json.dumps(tags, separators=(",", ":")), count=str(len(tags)))
 
 
@@ -664,7 +682,7 @@ def land_batch(a) -> None:
     else:
         why = detail or a.reason
         log(a.tag, a.attempt, f"batch-{outcome}" if not outcome.startswith("batch-") else outcome,
-            f"{why}; every tag kept: each approval runs alone next")
+            f"{why}; every tag kept" + ("; its halves run next" if outcome == "red" else ""))
     out(outcome=outcome)
 
 

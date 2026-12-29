@@ -2,15 +2,15 @@
 """What to do after a failed merge-queue run (README "Fail-fast"): the plan the land loop carries out.
 
 The queue fails fast: an approval whose checks fail ends the run, and a failed batch keeps every member's tag. The
-queue heals itself: after a red batch, the next run (a tag push, the schedule) runs each waiting member alone
-(queue.py select). This only makes that sooner and sends the red member back at once. It names the red member and
+queue heals itself: after a red batch, the next run (a tag push, the schedule) runs its two halves, and a red half is
+halved again (queue.py select). This only makes that sooner and sends the red member back at once. It names the red member and
 says how to go on:
 
 - the newest log row is `batch-red`: a member whose own pull request checks failed is red. Send it back (delete
   its tag, tell its lane) and re-dispatch with it excluded; the rest batch again.
 - `batch-red` and no member is red on its own: the members break each other, or CI itself is broken. With
   --ci-fault (the same test fails for unrelated branches) hold: dispatch nothing, keep every tag, fix CI first.
-  Otherwise re-dispatch with `singles`: each runs alone and the red one loses its tag as a single.
+  Otherwise re-dispatch: the queue halves the batch until the red one runs alone and loses its tag.
 - `red` (a single approval): the queue already deleted its tag; re-dispatch so the approvals that fail-fast cancelled
   are not left waiting for the schedule.
 - anything else: nothing to do.
@@ -76,8 +76,8 @@ def plan(log: str, status: dict, ci_fault: bool = False, repo: str = "OWNER/REPO
         elif ci_fault:
             res["why"] = "no member is red on its own and CI is broken: hold, every tag kept, fix CI first"
         else:
-            res["dispatch"] = {"singles": "true"}
-            res["why"] = "no member is red on its own: they break each other; each runs alone"
+            res["dispatch"] = {}
+            res["why"] = "no member is red on its own: they break each other; the queue halves the batch"
     elif row[1] == "red":
         res["members"] = [row[0]]
         res["dispatch"] = {}
