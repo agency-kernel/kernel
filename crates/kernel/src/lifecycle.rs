@@ -644,7 +644,9 @@ impl Kernel {
         } else {
             edit
         };
-        // The agency's own list of who runs it, on this record.
+        // The agency's own lists of who runs it on this kind of record, and on this record.
+        let by = t.doers.iter().flat_map(|d| d.commands.get(name)).collect();
+        let edit = self.done_by_listed(s, ctx, t, ("edit", &by), &cur, edit)?;
         let edit = self.edit_by_listed(s, ctx, t, cmd, &asked, edit)?;
         self.may_edit(s, ctx, t, id.0, &edit).await?;
         // The module checks the command declares (ADR 047), in this session, on the change as it would be written.

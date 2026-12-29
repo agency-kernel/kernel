@@ -2611,6 +2611,10 @@ fn blueprint(
         by.check(m, b)
             .map_err(|e| err(f, format!("create.by_role: {e}")))?;
     }
+    if let Some(d) = b.access.as_ref().and_then(|a| a.doers.as_ref()) {
+        d.check(m, b)
+            .map_err(|e| err(f, format!("access.doers: {e}")))?;
+    }
     if let Some(r) = b.access.as_ref().and_then(|a| a.readers.as_ref()) {
         r.check(m, b)
             .map_err(|e| err(f, format!("access.readers: {e}")))?;

@@ -60,6 +60,9 @@ pub(crate) struct Session {
     /// The command whose cascade is writing (`<entity>.<command>`), while it does: the cascaded writes' record
     /// events carry it (`event.cascade`), so an automation can tell them from writes made one by one.
     pub(crate) cascade_of: std::sync::Mutex<Option<String>>,
+    /// The settings of `access.doers` the write now cascading was held to: what follows from it is not asked them again
+    /// (`doers.rs`).
+    pub(crate) cascade_lists: std::sync::Mutex<std::collections::BTreeSet<String>>,
     /// Set while a followed record's write moves its followers (`follows.rs`): their events are one level deeper.
     pub(crate) following: std::sync::atomic::AtomicBool,
     /// The choices (target table, id) of the record whose command is cascading, while a cascaded command runs: they
@@ -139,6 +142,7 @@ impl Kernel {
                 write,
                 cascading: Default::default(),
                 cascade_of: Default::default(),
+                cascade_lists: Default::default(),
                 following: Default::default(),
                 handed: Default::default(),
                 support: false,

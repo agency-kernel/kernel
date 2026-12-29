@@ -350,7 +350,10 @@ impl Kernel {
             let lookups = self.read_lookups(&s, ctx, t).await?;
             let masks = self.label_masks(&s, ctx, t)?;
             let (can_create, creates) = match &b.only {
-                None => self.create_reachable(&s, ctx, t).await?,
+                None => {
+                    let (can, creates) = self.create_reachable(&s, ctx, t).await?;
+                    (self.creates_as_listed(&s, ctx, t, can)?, creates)
+                }
                 Some(_) => (false, None),
             };
             let (counts, lookups, masks) = match &b.only {
@@ -1134,6 +1137,19 @@ impl Kernel {
         Ok((some && whole, kinds))
     }
 
+    /// Whether the policies let the caller create records of `entity`, whatever the agency's lists of who does it
+    /// (`access.doers`) say: who is staff of it, for a right that is no create.
+    pub async fn may_create_by_policy(&self, ctx: &RequestCtx, entity: &str) -> PortResult<bool> {
+        let t = self.exposed(entity)?;
+        let s = self.open(ctx, false).await?;
+        let r = async {
+            self.module_gate(&s.tx, ctx.tenant, t).await?;
+            Ok(self.create_reachable(&s, ctx, t).await?.0)
+        }
+        .await;
+        Ok(self.finish(s, r).await?)
+    }
+
     /// May the caller create a record of `entity` at all (the policy reaches some resource): the same answer as a
     /// list's `can_create` (`create_reachable`), without reading any row.
     pub async fn may_create(&self, ctx: &RequestCtx, entity: &str) -> PortResult<bool> {
@@ -1141,7 +1157,8 @@ impl Kernel {
         let s = self.open(ctx, false).await?;
         let r = async {
             self.module_gate(&s.tx, ctx.tenant, t).await?;
-            Ok(self.create_reachable(&s, ctx, t).await?.0)
+            let some = self.create_reachable(&s, ctx, t).await?.0;
+            self.creates_as_listed(&s, ctx, t, some)
         }
         .await;
         Ok(self.finish(s, r).await?)
@@ -1350,6 +1367,8 @@ impl Kernel {
         let mut asked = crate::command::Asked::new();
         // The rows each list of roles (`roles_key`) lets the caller run a command on, read once for the page too.
         let mut by_list: BTreeMap<&str, BTreeSet<Uuid>> = BTreeMap::new();
+        // ... and those each list of `access.doers` lets them, per kind of record.
+        let mut by_kind: BTreeMap<(&String, Option<String>), BTreeSet<Uuid>> = BTreeMap::new();
         for (row, id) in rows.iter().zip(&ids) {
             let internal_ok = shown.contains(id);
             let can_edit = editable.contains(id);
@@ -1430,6 +1449,31 @@ impl Kernel {
                     .roles_key
                     .as_deref()
                     .is_none_or(|k| by_list.get(k).is_some_and(|on| on.contains(id)));
+                let listed = listed
+                    && match t
+                        .doers
+                        .as_ref()
+                        .and_then(|d| Some((d, d.commands.get(name)?)))
+                    {
+                        Some((d, key)) if allowed => {
+                            let of = (key, d.kind(row));
+                            if !by_kind.contains_key(&of) {
+                                let by = BTreeSet::from([key]);
+                                let theirs = self.done_by_listed(
+                                    s,
+                                    ctx,
+                                    t,
+                                    ("edit", &by),
+                                    row,
+                                    edit.clone(),
+                                )?;
+                                let on = Self::ids_allowed(s, ctx, t, &ids, &theirs).await?;
+                                by_kind.insert(of.clone(), on);
+                            }
+                            by_kind[&of].contains(id)
+                        }
+                        _ => true,
+                    };
                 let met = allowed
                     && listed
                     && self

@@ -8552,6 +8552,99 @@ fn create_by_role_is_checked() {
     assert_eq!(by.check(m, &b), Err("kind is internal".into()));
 }
 
+/// Who does what with which kind (`access.doers`): kinds from fixed option lists, commands people run, fields the
+/// blueprint has, and lists whose entries name its kinds.
+#[test]
+fn doers_are_checked() {
+    const MOVE: &str = "    label: command.occurrence.move\n    from: [planned]\n    to: planned\n    by: [user]\n";
+    const DOERS: &str = "    create: occurrence.may_plan\n    commands: { move: occurrence.may_move, cancel: occurrence.may_cancel }\n    fields: { starts_at: occurrence.may_move, ends_at: occurrence.may_move }\n";
+    const OF: &str = "    of: [kind, delivery_mode]\n    create:";
+    for (path, from, to, needle) in [
+        (OCC, OF, "    of: []\n    create:", "names no kind"),
+        (
+            OCC,
+            OF,
+            "    of: [nosuch]\n    create:",
+            "unknown field nosuch",
+        ),
+        (
+            OCC,
+            OF,
+            "    of: [title]\n    create:",
+            "title is no option list",
+        ),
+        (
+            OCC,
+            OF,
+            "    of: [meeting_type]\n    create:",
+            "meeting_type is no option",
+        ),
+        (
+            OCC,
+            "    commands: { move:",
+            "    commands: { nosuch:",
+            "no command nosuch",
+        ),
+        (
+            OCC,
+            "    fields: { starts_at: occ",
+            "    fields: { nosuch: occ",
+            "unknown field nosuch",
+        ),
+        (
+            OCC,
+            "create: occurrence.may_plan",
+            "create: occurrence.nosuch",
+            "no text_list key",
+        ),
+        (
+            OCC,
+            "create: occurrence.may_plan",
+            "create: series.frequencies",
+            "names no kind of",
+        ),
+        (
+            OCC,
+            OF,
+            "    of: [delivery_mode, kind]\n    create:",
+            "names no kind of",
+        ),
+        (OCC, DOERS, "", "names no kind or no setting"),
+        (
+            OCC,
+            MOVE,
+            &MOVE.replace("[user]", "[flow]"),
+            "move is not run by users",
+        ),
+        (
+            OCC,
+            MOVE,
+            &format!("{MOVE}    roles_key: report.validated_by\n"),
+            "or has a roles_key",
+        ),
+    ] {
+        let e = tutoring_with(path, from, to)
+            .expect_err(&format!("DOERS: no refusal: {needle}"))
+            .to_string();
+        assert!(e.contains(needle), "DOERS: {e} lacks {needle}");
+    }
+    // What says the kind never changes, on a type without variants too, whose loader says nothing of it.
+    let (m, mut b) = (
+        tutoring(),
+        tutoring().blueprint("occurrence").unwrap().clone(),
+    );
+    let doers = b.access.as_ref().unwrap().doers.clone().unwrap();
+    assert_eq!(doers.check(m, &b), Ok(()));
+    let run = b.commands.get_mut("move").unwrap();
+    run.set.insert("kind".into(), "'meeting'".into());
+    let e = doers.check(m, &b);
+    assert_eq!(
+        e,
+        Err("kind may change".into()),
+        "DOERS: A COMMAND CHANGES THE KIND"
+    );
+}
+
 /// A record rule reads only the settings it declares: tenant keys of a type a condition uses, one key per name in the
 /// blueprint, and only where the rule is checked as its fields are set.
 #[test]

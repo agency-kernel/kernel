@@ -824,8 +824,8 @@ async fn edit_occurrence(
     let c = ctx(&s, &h, signed.as_deref()).await?;
     let run = crate::modules::run_of(&p)?;
     let scope = EditScope::parse(&b.scope).ok_or_else(|| bad("series.edit_scope", "scope"))?;
-    // Back-office details are staff's (KD3, D12 review): only a caller who may create sessions sets them, on top of
-    // the row's own edit right. The same answer whatever the id (asked before the row is read).
+    // Back-office details are staff's (KD3, D12 review): only a caller whose role may create sessions sets them, on top
+    // of the row's own edit right, and whether or not the agency lists that role among who plans (`access.doers`). The same answer whatever the id (asked before the row is read).
     let asked = [
         &b.audience,
         &b.target_situation_ids,
@@ -838,7 +838,9 @@ async fn edit_occurrence(
         &b.staff_unit_cost,
     ];
     if asked.iter().any(|d| d.is_some())
-        && !s.kernel.may_create(&c, mod_occurrences::ENTITY).await?
+        && !(s.kernel)
+            .may_create_by_policy(&c, mod_occurrences::ENTITY)
+            .await?
     {
         return Err(Problem(PortError::Forbidden));
     }

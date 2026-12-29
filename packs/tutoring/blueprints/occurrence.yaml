@@ -824,6 +824,14 @@ access:
     kind: { field: kind, kind: string }
     programme: { field: programme_id, ref: Group }
     mode: { field: delivery_mode, kind: string }
+  # Which roles plan, move and call off which sessions is the agency's (kernel `doers`), under what the policies permit.
+  # A new time is a move on every path: the command, one session's edit, its series'. Adding time to a session under way
+  # (`add_time`) is not one: who runs the session keeps it.
+  doers:
+    of: [kind, delivery_mode]
+    create: occurrence.may_plan
+    commands: { move: occurrence.may_move, cancel: occurrence.may_cancel }
+    fields: { starts_at: occurrence.may_move, ends_at: occurrence.may_move }
 # When a person is erased (ADR 048): what goes, and what stays with an id that names nobody.
 erase:
   of:

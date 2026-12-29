@@ -2074,6 +2074,121 @@ mutations:
     fails_with: "THE OUTCOME IS HIDDEN, remote"
     needs: [db]
 
+  - id: plan-rights-create
+    rule: plr-1
+    file: crates/kernel/src/records.rs
+    search: "let by = t.doers.iter().flat_map(|d| &d.create).collect();"
+    replace: "let by = t.doers.iter().flat_map(|d| &d.create).take(0).collect();"
+    run: cargo test -p server --all-features --test planning_rights an_agency_lists_who_plans_moves_and_cancels_each_kind
+    fails_with: "PLANS AN UNLISTED KIND"
+    needs: [db]
+
+  - id: plan-rights-command
+    rule: plr-1
+    file: crates/kernel/src/lifecycle.rs
+    search: "t.doers.iter().flat_map(|d| d.commands.get(name)).collect();"
+    replace: "t.doers.iter().flat_map(|d| d.commands.get(name)).take(0).collect();"
+    run: cargo test -p server --all-features --test planning_rights an_agency_lists_who_plans_moves_and_cancels_each_kind
+    fails_with: "RUNS AN UNLISTED KIND"
+    needs: [db]
+
+  - id: plan-rights-flags
+    rule: plr-1
+    file: crates/kernel/src/browse.rs
+    search: "by_kind[&of].contains(id)"
+    replace: "by_kind[&of].contains(id) || true"
+    run: cargo test -p server --all-features --test planning_rights an_agency_lists_who_plans_moves_and_cancels_each_kind
+    fails_with: "THE LIST OFFERS WHAT IS REFUSED"
+    needs: [db]
+
+  - id: plan-rights-own-reach
+    rule: plr-1
+    file: crates/kernel/src/doers.rs
+    search: "out = both(out, self.residual_as(s, ctx, t, Some(&listed), action)?);"
+    replace: "if !listed.iter().any(|r| s.principal.roles.contains(r)) { out = Residual::Never }"
+    run: cargo test -p server --all-features --test planning_rights a_list_opens_nothing_the_policies_do_not
+    fails_with: "A ROLE LENDS ITS REACH"
+    needs: [db]
+
+  - id: plan-rights-new-time
+    rule: plr-2
+    file: crates/kernel/src/doers.rs
+    search: ".filter(|(f, _)| changed.contains(f.as_str()))"
+    replace: ".filter(|(f, _)| changed.is_empty() && changed.contains(f.as_str()))"
+    run: cargo test -p server --all-features --test planning_rights a_series_follows_the_same_lists
+    fails_with: "A NEW TIME BY ANOTHER PATH"
+    needs: [db]
+
+  - id: plan-rights-group
+    rule: plr-4
+    file: crates/kernel/src/doers.rs
+    search: ".filter(|k| !led.contains(**k))"
+    replace: ".filter(|k| led.is_empty() || !k.is_empty())"
+    run: cargo test -p server --all-features --test planning_rights a_group_session_takes_its_parts_with_it
+    fails_with: "THE GROUP LEAVES ITS PARTS"
+    needs: [db]
+
+  - id: plan-rights-details
+    rule: plr-5
+    file: crates/server/src/api.rs
+    search: ".may_create_by_policy(&c, mod_occurrences::ENTITY)"
+    replace: ".may_create(&c, mod_occurrences::ENTITY)"
+    run: cargo test -p server --all-features --test planning_rights the_lists_take_nothing_but_the_acts_they_name
+    fails_with: "THE LIST TAKES THE DETAILS"
+    needs: [db]
+
+  - id: plan-rights-any-kind
+    rule: plr-5
+    file: crates/kernel/src/browse.rs
+    search: "self.creates_as_listed(&s, ctx, t, some)"
+    replace: "self.creates_as_listed(&s, ctx, t, some).map(|_| some)"
+    run: cargo test -p server --all-features --test planning_rights the_lists_take_nothing_but_the_acts_they_name
+    fails_with: "PLANS WITH AN EMPTY LIST"
+    needs: [db]
+
+  - id: plan-rights-people-only
+    rule: plr-1
+    file: crates/kernel/src/doers.rs
+    search: "let Some(d) = t.doers.as_ref().filter(|_| ctx.cause == Cause::User) else {"
+    replace: "let Some(d) = t.doers.as_ref() else {"
+    run: cargo test -p server --all-features --test pair_sessions a_tutor_plans_a_session_of_their_own_remote_pair
+    fails_with: "HELD TO THE LISTS OF PEOPLE"
+    needs: [db]
+
+  - id: plan-rights-kind-fixed
+    rule: plr-1
+    file: crates/manifest/src/model/doers.rs
+    search: "if update || b.commands.values().any(run) {"
+    replace: "if update && b.commands.values().any(run) {"
+    run: cargo test -p manifest --lib doers_are_checked
+    fails_with: "DOERS: A COMMAND CHANGES THE KIND"
+
+  - id: plan-rights-run-by-people
+    rule: plr-1
+    file: crates/manifest/src/model/doers.rs
+    search: "if !d.by.contains(&CauseName::User) || d.roles_key.is_some() {"
+    replace: "if d.by.is_empty() {"
+    run: cargo test -p manifest --lib doers_are_checked
+    fails_with: "DOERS: no refusal: move is not run by users"
+
+  - id: plan-rights-new-end
+    rule: plr-2
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: ", ends_at: occurrence.may_move }"
+    replace: " }"
+    run: cargo test -p server --all-features --test planning_rights a_series_follows_the_same_lists
+    fails_with: "A NEW END BY ANOTHER PATH"
+    needs: [db]
+
+  - id: plan-rights-page
+    rule: plr-3
+    file: crates/kernel/src/access_explain.rs
+    search: "x = crate::doers::explain_create(t, role, readers, x);"
+    replace: "let _ = crate::doers::explain_create;"
+    run: cargo test -p server --all-features --test planning_rights the_page_of_rights_says_which_kinds_a_role_plans
+    fails_with: "THE PAGE HIDES THE LIST"
+    needs: [db]
+
   - id: pair-quiet-one-fails
     rule: quiet-4
     file: crates/mod-occurrences/src/idle.rs

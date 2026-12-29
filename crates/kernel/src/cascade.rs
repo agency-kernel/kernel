@@ -56,6 +56,9 @@ impl Drop for Level<'_> {
         if let Ok(mut of) = self.0.cascade_of.lock() {
             *of = None;
         }
+        if let Ok(mut l) = self.0.cascade_lists.lock() {
+            l.clear();
+        }
         if let Ok(mut h) = self.0.handed.lock() {
             h.clear();
         }
@@ -104,6 +107,9 @@ impl Kernel {
         let _level = Level(s);
         if let (Some((name, _)), Ok(mut of)) = (w.command, s.cascade_of.lock()) {
             *of = self.entity_of(t).map(|e| format!("{e}.{name}"));
+        }
+        if let (Some(d), Ok(mut lists)) = (&t.doers, s.cascade_lists.lock()) {
+            *lists = d.asked(&w);
         }
         for c in &t.cascades {
             let rel = t.relations.get(&c.relation).ok_or_else(|| {

@@ -287,6 +287,33 @@ keys:
     scopes: [platform, pack, tenant, org_unit]
     consumers: [mod-occurrences]
     label: config.occurrence.provider_plans
+  # Who plans, moves and calls off which session (blueprint `access.doers`), as `role:kind:mode` entries. Each list only
+  # narrows what the access policies permit a role. By default it holds what the pack's own policies let a role do; an
+  # agency whose policies let another role do it lists that role. Automations are not held to it.
+  - key: occurrence.may_plan
+    owner: mod-occurrences
+    type: text_list
+    default: ["coordinator:tutorial:in_person", "coordinator:tutorial:remote", "coordinator:meeting:in_person", "coordinator:meeting:remote", "coordinator:field_event:in_person", "coordinator:field_event:remote", "coordinator:joint:in_person", "coordinator:joint:remote"]
+    allowed: ["coordinator:tutorial:in_person", "coordinator:tutorial:remote", "coordinator:meeting:in_person", "coordinator:meeting:remote", "coordinator:field_event:in_person", "coordinator:field_event:remote", "coordinator:joint:in_person", "coordinator:joint:remote", "remote_coordinator:tutorial:in_person", "remote_coordinator:tutorial:remote", "remote_coordinator:meeting:in_person", "remote_coordinator:meeting:remote", "remote_coordinator:field_event:in_person", "remote_coordinator:field_event:remote", "remote_coordinator:joint:in_person", "remote_coordinator:joint:remote", "manager:tutorial:in_person", "manager:tutorial:remote", "manager:meeting:in_person", "manager:meeting:remote", "manager:field_event:in_person", "manager:field_event:remote", "manager:joint:in_person", "manager:joint:remote", "tutor:tutorial:in_person", "tutor:tutorial:remote", "tutor:meeting:in_person", "tutor:meeting:remote", "tutor:field_event:in_person", "tutor:field_event:remote", "tutor:joint:in_person", "tutor:joint:remote"]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.occurrence.may_plan
+  - key: occurrence.may_move
+    owner: mod-occurrences
+    type: text_list
+    default: ["coordinator:tutorial:in_person", "coordinator:tutorial:remote", "coordinator:meeting:in_person", "coordinator:meeting:remote", "coordinator:field_event:in_person", "coordinator:field_event:remote", "coordinator:joint:in_person", "coordinator:joint:remote", "remote_coordinator:tutorial:remote", "remote_coordinator:meeting:remote", "remote_coordinator:field_event:remote", "remote_coordinator:joint:remote", "tutor:tutorial:in_person", "tutor:tutorial:remote", "tutor:meeting:in_person", "tutor:meeting:remote", "tutor:field_event:in_person", "tutor:field_event:remote", "tutor:joint:in_person", "tutor:joint:remote"]
+    allowed: ["coordinator:tutorial:in_person", "coordinator:tutorial:remote", "coordinator:meeting:in_person", "coordinator:meeting:remote", "coordinator:field_event:in_person", "coordinator:field_event:remote", "coordinator:joint:in_person", "coordinator:joint:remote", "remote_coordinator:tutorial:in_person", "remote_coordinator:tutorial:remote", "remote_coordinator:meeting:in_person", "remote_coordinator:meeting:remote", "remote_coordinator:field_event:in_person", "remote_coordinator:field_event:remote", "remote_coordinator:joint:in_person", "remote_coordinator:joint:remote", "manager:tutorial:in_person", "manager:tutorial:remote", "manager:meeting:in_person", "manager:meeting:remote", "manager:field_event:in_person", "manager:field_event:remote", "manager:joint:in_person", "manager:joint:remote", "tutor:tutorial:in_person", "tutor:tutorial:remote", "tutor:meeting:in_person", "tutor:meeting:remote", "tutor:field_event:in_person", "tutor:field_event:remote", "tutor:joint:in_person", "tutor:joint:remote"]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.occurrence.may_move
+  - key: occurrence.may_cancel
+    owner: mod-occurrences
+    type: text_list
+    default: ["coordinator:tutorial:in_person", "coordinator:tutorial:remote", "coordinator:meeting:in_person", "coordinator:meeting:remote", "coordinator:field_event:in_person", "coordinator:field_event:remote", "coordinator:joint:in_person", "coordinator:joint:remote", "remote_coordinator:tutorial:remote", "remote_coordinator:meeting:remote", "remote_coordinator:field_event:remote", "remote_coordinator:joint:remote", "tutor:tutorial:in_person", "tutor:tutorial:remote", "tutor:meeting:in_person", "tutor:meeting:remote", "tutor:field_event:in_person", "tutor:field_event:remote", "tutor:joint:in_person", "tutor:joint:remote"]
+    allowed: ["coordinator:tutorial:in_person", "coordinator:tutorial:remote", "coordinator:meeting:in_person", "coordinator:meeting:remote", "coordinator:field_event:in_person", "coordinator:field_event:remote", "coordinator:joint:in_person", "coordinator:joint:remote", "remote_coordinator:tutorial:in_person", "remote_coordinator:tutorial:remote", "remote_coordinator:meeting:in_person", "remote_coordinator:meeting:remote", "remote_coordinator:field_event:in_person", "remote_coordinator:field_event:remote", "remote_coordinator:joint:in_person", "remote_coordinator:joint:remote", "manager:tutorial:in_person", "manager:tutorial:remote", "manager:meeting:in_person", "manager:meeting:remote", "manager:field_event:in_person", "manager:field_event:remote", "manager:joint:in_person", "manager:joint:remote", "tutor:tutorial:in_person", "tutor:tutorial:remote", "tutor:meeting:in_person", "tutor:meeting:remote", "tutor:field_event:in_person", "tutor:field_event:remote", "tutor:joint:in_person", "tutor:joint:remote"]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.occurrence.may_cancel
   - key: occurrence.provider_removes_people
     owner: mod-occurrences
     type: bool

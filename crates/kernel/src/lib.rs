@@ -36,6 +36,7 @@ mod creators;
 pub mod crm;
 mod db;
 mod diagnostics;
+mod doers;
 mod erase;
 mod error;
 mod files;

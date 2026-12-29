@@ -91,6 +91,15 @@ without an account at a site where they tutor, and does not read them (25 Dec 20
 department, the programme and who follows the pupil, which open a person beyond the site, stay with the staff. Tenant-made roles (k-roles-tenant) can be listed the
 same way, without a second mechanism.
 
+**Added 28 Dec 2026 (who does what with which kind, k-session-planning-rights):** the same rule for more than a create
+and for a kind that takes several fields to say: `access.doers` of a blueprint names the fields (a session's kind and
+mode) and one setting per act, for its create, its commands and the fields an update changes, with
+`role:value:value` entries (kernel `doers`). The policies are asked for the caller holding only the listed roles, on
+every path that writes and for the row flags; automations are not held to it. An act without a setting is the policies'
+alone. What a write's cascades do to related records is not asked the lists again: the first record decides (a group
+session and its parts), under the policies. As with `create.by_role`, a tenant's own policy that lets another role do
+such an act now also needs that role listed; the lists take the pack's staff roles and tutors, not every role. The page of what each role may do counts the create's list in; it does not tell commands apart.
+
 **Added 27 Dec 2026 (a right given to one person, k-tutor-creates-pupil):** a list or a site setting says what a role
 may do; staff also give one holder a right on that person's own record (`access.person_rights` of a blueprint: a
 `bool` field per right, the kinds of record that give it and the roles that carry it). A caller holds the right in

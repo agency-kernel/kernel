@@ -560,7 +560,7 @@ mutations:
   - id: occurrence-details-staff-only
     rule: kd3-1
     file: crates/server/src/api.rs
-    search: "        && !s.kernel.may_create(&c, mod_occurrences::ENTITY).await?"
+    search: "        && !(s.kernel)\n            .may_create_by_policy(&c, mod_occurrences::ENTITY)\n            .await?"
     replace: "        && false"
     run: cargo test -p server --all-features --test planning_server occurrence_details_organisers_and_delivery_mode
     fails_with: "the tutor sets a budget"

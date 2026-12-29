@@ -93,6 +93,9 @@ provides:
     - occurrence.room_seats_policy
     - occurrence.provider_adds_people
     - occurrence.provider_plans
+    - occurrence.may_plan
+    - occurrence.may_move
+    - occurrence.may_cancel
     - occurrence.provider_removes_people
     - series.extend_max_pairs
     - occurrence.justify_window_minutes

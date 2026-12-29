@@ -879,6 +879,9 @@ pub struct AccessDecl {
     /// A record about a person: which roles read it, as the agency lists them per mode. See [`ReadersDecl`].
     #[serde(default)]
     pub readers: Option<ReadersDecl>,
+    /// Which roles create, command and move which kind of record, as the agency lists them. See [`DoersDecl`].
+    #[serde(default)]
+    pub doers: Option<DoersDecl>,
     /// Multi-selects that take only the values a setting lists: field to the `text_list` key, whose `allowed` are
     /// options of the field. A write that adds another value is refused (`field.not_an_option`); a value the record
     /// already holds stays, so a narrowed setting never opens a record it limits.

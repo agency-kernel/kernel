@@ -210,7 +210,11 @@ async fn a_tutor_plans_a_session_of_their_own_remote_pair() {
     let p = w.pair().await;
     w.allow().await;
     let (st, j) = w.plan(&p, &p.tok, json!({}), "?dry_run=true").await;
-    assert_eq!((st, &j["dry_run"]), (200, &json!(true)), "{j}");
+    assert_eq!(
+        (st, &j["dry_run"]),
+        (200, &json!(true)),
+        "HELD TO THE LISTS OF PEOPLE: {j}"
+    );
     assert_eq!(w.sessions().await, 0, "a preview plans nothing");
 
     let (st, j) = w.plan(&p, &p.tok, json!({}), "").await;

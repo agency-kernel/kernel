@@ -576,6 +576,8 @@ impl Kernel {
             state = Some(lc.initial.clone());
         }
         let r = self.create_residual(s, ctx, t, &fields).await?;
+        let by = t.doers.iter().flat_map(|d| &d.create).collect();
+        let r = self.done_by_listed(s, ctx, t, ("create", &by), &fields, r)?;
         if r == Residual::Never {
             return Err(KernelError::Forbidden);
         }
@@ -906,6 +908,9 @@ impl Kernel {
                 .await?
             }
         };
+        // The agency's own list of who changes these fields of such a record (`access.doers`).
+        let by = (t.doers.as_ref()).map_or_else(Default::default, |d| d.of_fields(&changed));
+        let edit = self.done_by_listed(s, ctx, t, ("edit", &by), &cur, edit)?;
         self.may_edit(s, ctx, t, id.0, &edit).await?;
         self.check_set_by(s, ctx, t, Some(&cur), &fields_all)
             .await?;
