@@ -66,7 +66,10 @@ async function setUp(page: Page, join: { status: number; body: unknown | ((id: s
     const [, kind, entity, id] = u.pathname.split('/').filter(Boolean);
     if (kind === 'diagnostics') return (reports.push(route.request().postDataJSON()), json(route, 200, { kept: true }));
     if (kind === 'occurrences' && id === 'join')
-      return (asked.push(`${route.request().method()} ${u.pathname}`), json(route, join.status, typeof join.body === 'function' ? join.body(entity) : join.body));
+      return (
+        asked.push(`${route.request().method()} ${u.pathname}`),
+        json(route, join.status, typeof join.body === 'function' ? join.body(entity) : join.body)
+      );
     if (kind === 'meta') return json(route, 200, meta(entity));
     if (kind === 'records' && !id) return json(route, 200, { items: [], total: 0, can: {} });
     return json(route, 404, { code: 'record.not_found' });
@@ -213,8 +216,13 @@ test('a LiveKit room is joined in the page, at the server the join route named, 
     // k-client-diagnostics: the failed join is reported once, with the provider's code, never the room's token
     await expect.poll(() => asked.reports.length, 'DIAGNOSTICS: A FAILED JOIN IS REPORTED').toBe(1);
     const [report] = asked.reports;
-    expect(report, 'DIAGNOSTICS: A FAILED JOIN IS REPORTED').toMatchObject({ kind: 'call', client: 'web', call_step: 'join', route: CALL_PAGE_ID.replace(/_/g, '-') });
-    expect(report.call_code, 'DIAGNOSTICS: THE PROVIDER\'S REASON IS REPORTED').toBe('serverunreachable');
+    expect(report, 'DIAGNOSTICS: A FAILED JOIN IS REPORTED').toMatchObject({
+      kind: 'call',
+      client: 'web',
+      call_step: 'join',
+      route: CALL_PAGE_ID.replace(/_/g, '-'),
+    });
+    expect(report.call_code, "DIAGNOSTICS: THE PROVIDER'S REASON IS REPORTED").toBe('serverunreachable');
     expect(JSON.stringify(report), 'DIAGNOSTICS: NO TOKEN IN A REPORT').not.toContain(token);
     await dock.getByRole('button', { name: 'Leave the call' }).click();
     await expect(dock).toHaveCount(0);
@@ -256,7 +264,10 @@ async function holdingServer() {
   const port = (server.address() as { port: number }).port;
   // like the join route, a new token on every answer
   let n = 0;
-  const join = { status: 200, body: (id: string) => ({ room: { service: 'livekit', url: `ws://127.0.0.1:${port}`, token: `${id}-${++n}` }, closes_at: '2026-12-01T15:15:00Z' }) };
+  const join = {
+    status: 200,
+    body: (id: string) => ({ room: { service: 'livekit', url: `ws://127.0.0.1:${port}`, token: `${id}-${++n}` }, closes_at: '2026-12-01T15:15:00Z' }),
+  };
   return { sockets, join, close: () => server.close() };
 }
 
@@ -284,7 +295,10 @@ test('the call stays up while the person opens three other pages, and only leavi
     await expect(r).toHaveAttribute('data-phase', 'in_call');
     await expect(dock).toHaveAttribute('data-call-dock', 'full');
     await expect(dock.locator('[data-call-live]'), 'CALL REJOINED WHEN ITS PAGE WAS OPENED AGAIN').toHaveAttribute('data-call-mount', mount!);
-    expect(lk.sockets.map((s) => s.open), 'CALL REJOINED WHEN ITS PAGE WAS OPENED AGAIN').toEqual([true]);
+    expect(
+      lk.sockets.map((s) => s.open),
+      'CALL REJOINED WHEN ITS PAGE WAS OPENED AGAIN',
+    ).toEqual([true]);
     // leaving from the small window ends it: the dock goes, and the call page offers a new call (devices first)
     await page.evaluate(() => (window.location.hash = '#/page.home'));
     await expect(dock).toHaveAttribute('data-call-dock', 'mini');
@@ -294,6 +308,82 @@ test('the call stays up while the person opens three other pages, and only leavi
     await expect(r, 'CALL STILL UP AFTER LEAVING').toHaveAttribute('data-phase', /check|ready/);
     await expect(dock).toHaveCount(0);
     expect(errors).toEqual([]);
+  } finally {
+    lk.close();
+  }
+});
+
+test('with another version deployed, the call stays up through page changes; the page change after it loads the new one', async ({ page }) => {
+  const lk = await holdingServer();
+  try {
+    await setUp(page, lk.join);
+    // k-deploy-refresh: once the call is up, the server serves another version of this app than the tab's
+    const all = await (await page.request.get(`${WEB}/clients.json`)).json();
+    let deployed: string | null = null;
+    await page.route('**/clients.json', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(all.map((c: any) => (c.id === 'web-1' && deployed ? { ...c, app_version: deployed } : c))),
+      }),
+    );
+    await page.clock.install();
+    await open(page);
+    const r = region(page);
+    await expect(r).toHaveAttribute('data-phase', 'ready');
+    await r.getByRole('button', { name: 'Join the call' }).click();
+    const dock = page.locator('[data-call-dock]');
+    await expect(dock).toHaveAttribute('data-call-dock', 'full');
+    deployed = '9.9.9';
+    await page.clock.fastForward(31_000);
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect.poll(() => page.evaluate(() => (window as any).__s4deploy?.newer === true), 'the tab learns the version deployed').toBe(true);
+    await expect(dock).toHaveAttribute('data-call-dock', 'full');
+    await page.evaluate(() => ((window as any).__drawnHere = true));
+    for (const hash of ['#/page.home', '#/page.report?id=r1']) {
+      await page.evaluate((h) => (window.location.hash = h), hash);
+      await expect(dock, 'DEPLOY UI: A PAGE CHANGE ENDS THE CALL UNDER WAY').toHaveAttribute('data-call-dock', 'mini');
+    }
+    expect(await page.evaluate(() => (window as any).__drawnHere === true), 'DEPLOY UI: A PAGE CHANGE ENDS THE CALL UNDER WAY').toBe(true);
+    await dock.getByRole('button', { name: 'Leave the call' }).click();
+    await expect(dock).toHaveCount(0);
+    const load = page.waitForEvent('load', { timeout: 5000 }).then(
+      () => true,
+      () => false,
+    );
+    await page.evaluate(() => (window.location.hash = '#/page.home'));
+    expect(await load, 'DEPLOY UI: THE PAGE CHANGE AFTER THE CALL KEEPS THE OLD VERSION').toBe(true);
+  } finally {
+    lk.close();
+  }
+});
+
+test('an app grown too old during a call is told at once, and asked to update only once the call is left', async ({ page }) => {
+  const lk = await holdingServer();
+  try {
+    await setUp(page, lk.join);
+    let oldest = '0.0.0';
+    await page.route('**/v1/me/client', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ min_version: { web: oldest, ios: '0.0.0', android: '0.0.0' } }) }),
+    );
+    await page.clock.install();
+    await open(page);
+    const r = region(page);
+    await r.getByRole('button', { name: 'Join the call' }).click();
+    const dock = page.locator('[data-call-dock]');
+    await expect(dock).toHaveAttribute('data-call-dock', 'full');
+    oldest = '99.0.0';
+    await page.clock.fastForward(31_000);
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(page.locator('[data-deploy="too-old"]')).toBeVisible();
+    await page.waitForTimeout(300);
+    await expect(page.locator('[data-deploy="update"]'), 'DEPLOY UI: THE UPDATE IS ASKED DURING A CALL').toHaveCount(0);
+    await page.evaluate(() => (window.location.hash = '#/page.home'));
+    await expect(dock).toHaveAttribute('data-call-dock', 'mini');
+    await page.waitForTimeout(300);
+    await expect(page.locator('[data-deploy="update"]'), 'DEPLOY UI: THE UPDATE IS ASKED DURING A CALL').toHaveCount(0);
+    await dock.getByRole('button', { name: 'Leave the call' }).click();
+    await expect(page.locator('[data-deploy="update"]'), 'DEPLOY UI: THE UPDATE IS NEVER ASKED ONCE THE CALL IS LEFT').toBeVisible();
   } finally {
     lk.close();
   }
@@ -351,12 +441,13 @@ async function cameras(page: Page, sizes: [number, number][]) {
 async function tabsFree(page: Page, message: string) {
   const tabs = page.locator('.nav-bottom-tabs').getByRole('link');
   await expect(tabs.first()).toBeVisible();
-  const covered = await tabs.evaluateAll((els) =>
-    els.filter((el) => {
-      const r = el.getBoundingClientRect();
-      const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-      return !(top && el.contains(top));
-    }).length,
+  const covered = await tabs.evaluateAll(
+    (els) =>
+      els.filter((el) => {
+        const r = el.getBoundingClientRect();
+        const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return !(top && el.contains(top));
+      }).length,
   );
   expect(covered, message).toBe(0);
 }
@@ -381,7 +472,13 @@ test('the small call window keeps its buttons on the screen with four cameras', 
     const r = region(page);
     await r.getByRole('button', { name: 'Join the call' }).click();
     await expect(page.locator('[data-call-dock]')).toHaveAttribute('data-call-dock', 'full');
-    await cameras(page, [[1280, 720], [1280, 720], [1280, 720], [1280, 720], [1280, 720]]);
+    await cameras(page, [
+      [1280, 720],
+      [1280, 720],
+      [1280, 720],
+      [1280, 720],
+      [1280, 720],
+    ]);
     await page.evaluate(() => (window.location.hash = '#/page.home'));
     await miniReachable(page);
     await page.locator('[data-call-dock]').getByRole('button', { name: 'Back to the call' }).click({ timeout: 5000 });
@@ -404,7 +501,10 @@ test.describe('on a phone', () => {
       const dock = page.locator('[data-call-dock]');
       await expect(dock).toHaveAttribute('data-call-dock', 'full');
       // the own camera and one other person on a portrait phone
-      await cameras(page, [[1280, 720], [720, 1280]]);
+      await cameras(page, [
+        [1280, 720],
+        [720, 1280],
+      ]);
       await page.evaluate(() => (window.location.hash = '#/page.home'));
       await miniReachable(page);
       const tabs = page.locator('.nav-bottom-tabs').getByRole('link');
@@ -423,7 +523,10 @@ test.describe('on a phone', () => {
     }
   });
 
-  for (const vp of [{ width: 375, height: 700 }, { width: 390, height: 844 }])
+  for (const vp of [
+    { width: 375, height: 700 },
+    { width: 390, height: 844 },
+  ])
     test(`the full-size call leaves the bottom tabs free at ${vp.width} x ${vp.height}`, async ({ page }) => {
       await page.setViewportSize(vp);
       const lk = await holdingServer();
@@ -433,7 +536,10 @@ test.describe('on a phone', () => {
         const r = region(page);
         await r.getByRole('button', { name: 'Join the call' }).click();
         await expect(page.locator('[data-call-dock]')).toHaveAttribute('data-call-dock', 'full');
-        await cameras(page, [[1280, 720], [720, 1280]]);
+        await cameras(page, [
+          [1280, 720],
+          [720, 1280],
+        ]);
         await tabsFree(page, 'FULL-SIZE CALL OVER THE TABS');
         await page.locator('.nav-bottom-tabs').getByRole('link').nth(1).click({ timeout: 5000 });
         await expect(page.locator('[data-call-dock]')).toHaveAttribute('data-call-dock', 'mini');
@@ -456,12 +562,17 @@ test('the call page buttons are the shared button, as in every other block (row 
     const r = region(page);
     await expect(r).toHaveAttribute('data-phase', 'ready');
     const bare = (where: import('@playwright/test').Locator) =>
-      where.locator('button:visible').evaluateAll((bs) => bs.filter((b) => !b.classList.contains('btn')).map((b) => b.textContent?.trim() || b.outerHTML.slice(0, 80)));
+      where
+        .locator('button:visible')
+        .evaluateAll((bs) => bs.filter((b) => !b.classList.contains('btn')).map((b) => b.textContent?.trim() || b.outerHTML.slice(0, 80)));
     expect(await bare(r), 'A CALL PAGE BUTTON IS A BARE BROWSER BUTTON').toEqual([]);
     // the main action has the agency's primary look, not the browser's grey
     const join = r.getByRole('button', { name: 'Join the call' });
     const brand = await r.evaluate((e) => getComputedStyle(e).getPropertyValue('--color-brand-primary').trim());
-    const rgb = await page.evaluate((c) => ((d) => (d.style.color = c, document.body.append(d), getComputedStyle(d).color))(document.createElement('i')), brand);
+    const rgb = await page.evaluate(
+      (c) => ((d) => ((d.style.color = c), document.body.append(d), getComputedStyle(d).color))(document.createElement('i')),
+      brand,
+    );
     expect(await join.evaluate((b) => getComputedStyle(b).backgroundColor), 'THE CALL’S MAIN BUTTON HAS NOT THE PRIMARY LOOK').toBe(rgb);
     // a busy button looks busy: the shared button's disabled look (the browser's own grey is overridden by .btn)
     const off = await page.evaluate(() => {

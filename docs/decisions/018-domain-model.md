@@ -55,7 +55,15 @@ kept, on purpose: the history says why a status changed.
   earlier entries go, so the whole name stays nowhere.
 - **Not kept:** files (their digests are), the fields a tenant added (ADR 038: set or cleared, never the value).
 - **Erasure:** the values are personal data. Whatever empties a person's record empties `trail.changes` of its entries.
-- Rejected: a table of its own (a second record of the same change, which could disagree with the first).
+- **Sign-ins** (`history.sign_ins`: the field naming the record's person). When a member uses the apps, a line in `sign_ins`
+  holds the time and the kind of device, system and browser: no address, no page. At most one each
+  `people.sign_in_every_minutes`, for the roles in `people.sign_in_roles` (parents are not among them by default), deleted
+  after `people.sign_in_days`. The same roles read them on the same records, while the person still belongs
+  to the unit the record sits in, above it or inside it: once they moved, an old record tells nothing. A look on somebody's
+  behalf (assisted access, a guardian acting for a child) is the helper's own use. The line is written beside the request:
+  no request waits for it or fails with it. A suspended agency's lines are deleted once it is open again. Whatever erases a
+  person must delete their lines (ADR 048, not enforced yet).
+- Rejected: a table of its own for the values (a second record of the same change, which could disagree with the first).
 
 ## Alternatives considered
 

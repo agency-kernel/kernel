@@ -1,5 +1,6 @@
 //! H9: no untyped JSON for business data. Every `jsonb` column of the generated schema is a blueprint field with a
-//! declared schema or a multi-select's option list (the loader refuses one without, `manifest` tests) or a
+//! declared schema or a multi-select's option list (the loader refuses one without, `manifest` tests), a label
+//! copying such a multi-select, or a
 //! kernel-internal column on the allow-list; no struct field in kernel, module, adapter or host code is typed `serde_json::Value`.
 //! H11: no numeric limit written as a literal in that code; limits are declared config keys.
 use std::collections::BTreeSet;
@@ -50,6 +51,21 @@ fn declared_json() -> BTreeSet<String> {
                     "{}.{}",
                     b["table"].as_str().unwrap(),
                     fd["name"].as_str().unwrap()
+                ));
+            }
+        }
+        // A label copying a json field (k-programme-window-site): the loader accepts only a copy of a multi-select of
+        // a closed set (manifest validate.rs), kept in step with it, so the source's option list is its schema.
+        for l in b["read_model"]["labels"]
+            .as_sequence()
+            .into_iter()
+            .flatten()
+        {
+            if l["type"].as_str() == Some("json") && l["field"].as_str().is_some() {
+                out.insert(format!(
+                    "{}.{}",
+                    b["table"].as_str().unwrap(),
+                    l["name"].as_str().unwrap()
                 ));
             }
         }

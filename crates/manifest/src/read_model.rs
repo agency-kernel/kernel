@@ -36,7 +36,9 @@ pub struct LabelDecl {
     pub name: String,
     /// The `ref` field whose target's display this column holds.
     pub of: String,
-    /// A field of the target copied instead of its display: a visible (not internal), non-json field. Needs `type`.
+    /// A field of the target copied instead of its display: a visible (not internal) field, json only as a
+    /// multi-select of a closed set (`rules.multiple` with `options`), which an access attribute of kind `list` may
+    /// read (k-programme-window-site). Needs `type`.
     #[serde(default)]
     pub field: Option<String>,
     /// The column's type with `field`: the target field's own type (checked at load). Without `field`: text.

@@ -1,0 +1,59 @@
+# Mutation checks of area `bok-programme-window-site` (format and rules: tests/mutations.d/README.md): a programme's
+# window for the whole agency (no site), read by the staff who read the programme, and a person's window that keeps
+# its site.
+format: mutations/1
+mutations:
+  # A coordinator reads an agency-wide window of a programme listing another role (the role named is not its own).
+  - id: bok-pws-coordinator-follows-programme
+    rule: pws-1
+    file: packs/tutoring/access/policies.cedar
+    search: 'resource.programme_roles.contains("coordinator"))))'
+    replace: 'resource.programme_roles.contains("tutor"))))'
+    run: cargo test -p server --all-features --test availability_programme an_agency_window_is_read_by_who_reads_its_programme
+    fails_with: "coord must not read a window of a programme that does not list them"
+    needs: [db]
+  # A remote coordinator reads an agency-wide window of a programme listing another role.
+  - id: bok-pws-remote-follows-programme
+    rule: pws-1
+    file: packs/tutoring/access/policies.cedar
+    search: 'resource.programme_roles.contains("remote_coordinator"))))'
+    replace: 'resource.programme_roles.contains("tutor"))))'
+    run: cargo test -p server --all-features --test availability_programme an_agency_window_is_read_by_who_reads_its_programme
+    fails_with: "remote must not read a window of a programme that does not list them"
+    needs: [db]
+  # A person's window stored with no site.
+  - id: bok-pws-person-window-site
+    rule: pws-1
+    file: packs/tutoring/blueprints/availability.yaml
+    search: "record.party_id == null || record.site_id != null"
+    replace: "true"
+    run: cargo test -p server --all-features --test availability_programme a_persons_window_names_its_site
+    fails_with: "a person's window with no site must be refused"
+    needs: [db]
+  # A permit only for records without some optional attribute counted as bounded to a unit, whatever the attribute:
+  # a role reading every unit's records that lack a note would be granted by any unit's granter.
+  - id: bok-pws-unplaced-is-the-unit-attribute
+    rule: pws-3
+    file: crates/kernel/src/access/roles.rs
+    search: "l.is_var(\"resource\") && Some(*a) == unplaced"
+    replace: "l.is_var(\"resource\") && unplaced.is_some()"
+    run: cargo test -p kernel --all-features --lib access::roles::tests::a_bound_ties_a_resource_attribute_to_the_caller
+    fails_with: "bound: !.resource has provider."
+  # A type placed in a unit by several attributes (the root unit's record has no parent, yet its unit): lacking the
+  # first of them counted as being in no unit, so a permit for the root unit's record would reach a unit unseen.
+  - id: bok-pws-unplaced-needs-the-only-unit-attribute
+    rule: pws-3
+    file: crates/kernel/src/access/roles.rs
+    search: "let [a] = attrs.iter().collect::<Vec<_>>()[..] else {"
+    replace: "let Some(a) = attrs.iter().next() else {"
+    run: cargo test -p kernel --all-features --lib access::roles::tests::a_bound_ties_a_resource_attribute_to_the_caller
+    fails_with: "bound on two unit attributes: !.resource has parent."
+  # The map kernel reach judges over kept one unit attribute per type: the root unit's record (no parent, yet a unit)
+  # would read as in no unit again (pre-review round 3).
+  - id: bok-pws-reach-keeps-every-unit-attribute
+    rule: pws-3
+    file: crates/kernel/src/catalog.rs
+    search: ".map(|a| (a.entity_type, a.unit_attrs().collect()))"
+    replace: ".map(|a| (a.entity_type, a.unit_attrs().take(1).collect()))"
+    run: cargo test -p kernel --all-features --lib tests::reach_unlimited::the_packs_unit_unlimited_roles_are_derived_from_its_policies
+    fails_with: "the root unit's record is placed by more than one attribute"

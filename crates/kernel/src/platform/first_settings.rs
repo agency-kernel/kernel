@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use kernel_api::PortResult;
+use manifest::KeyType;
 use serde_json::Value as J;
 
 use super::{Operator, access};
@@ -34,13 +35,15 @@ pub struct FirstSetting {
 }
 
 impl Kernel {
-    /// The keys, in registry order. Asked by whoever may add a tenant. Two kinds are left out, since the write refuses
-    /// them: a secret, and a list whose values the tenant's own admin confirms (ADR 041).
+    /// The keys, in registry order. Asked by whoever may add a tenant. Three kinds are left out, since the write refuses
+    /// them: a secret, a list whose values the tenant's own admin confirms (ADR 041), and pictures, which only the tenant's
+    /// own people upload.
     pub async fn first_settings(&self, by: &Operator) -> PortResult<Vec<FirstSetting>> {
         by.require(access::CREATE, access::TENANTS)?;
         self.refresh_platform_values(Duration::ZERO).await?;
         let keys = self.tenant_keys()?;
         let given = keys.into_iter().filter(|d| !d.secret && !d.confirm);
+        let given = given.filter(|d| d.ty != KeyType::Pictures);
         let items = given.map(|d| {
             let (min, max) = self.shown_bounds(d)?;
             Ok(FirstSetting {

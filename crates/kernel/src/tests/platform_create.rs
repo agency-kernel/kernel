@@ -152,7 +152,7 @@ async fn a_refused_tenant_leaves_nothing_behind() {
         );
     }
     type Edit = fn(&mut NewTenant);
-    let cases: [(Edit, &str); 9] = [
+    let cases: [(Edit, &str); 10] = [
         (|n| n.reason = " ".into(), "field.missing"),
         (|n| n.name = " ".into(), "field.too_short"),
         (|n| n.name = "x".repeat(121), "field.too_long"),
@@ -168,12 +168,25 @@ async fn a_refused_tenant_leaves_nothing_behind() {
             |n| drop(n.settings.insert("admin.roles".into(), json!(["tutor"]))),
             "config.not_tenant_scoped",
         ),
+        // No version could be restored with a logo nobody uploaded.
+        (
+            |n| {
+                let icon = json!({ "favicon": "0".repeat(64) });
+                n.settings.insert("brand.pictures".into(), icon);
+            },
+            "brand.picture_unknown",
+        ),
         (|n| n.name = "NORTH".into(), "platform.tenant_exists"),
     ];
     for (i, (edit, want)) in cases.into_iter().enumerate() {
         let mut n = new("South");
         edit(&mut n);
-        assert_eq!(code(k.create_tenant(&by, &n).await), want, "case {i}");
+        let refused = k.create_tenant(&by, &n).await.err();
+        assert_eq!(
+            refused.map_or_else(String::new, |e| e.reason().code),
+            want,
+            "NOT REFUSED, case {i}: {want}"
+        );
         assert_eq!(
             db.scalar(all).await,
             before,

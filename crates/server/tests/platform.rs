@@ -307,6 +307,26 @@ async fn a_worker_round_purges_the_reports_past_their_retention() {
     w.db.drop_db().await;
 }
 
+/// The worker's round deletes the sign-ins past the days the tenant keeps them, and no other (k-person-history).
+#[tokio::test]
+async fn a_worker_round_purges_the_sign_ins_past_their_days() {
+    let Some(w) = world().await else { return };
+    let s = w.open();
+    w.db.exec(&format!(
+        "INSERT INTO sign_ins (tenant_id, id, actor_id, at, device, os, browser) \
+         SELECT '{}', gen_random_uuid(), gen_random_uuid(), now() - d * interval '1 day', 'phone', 'ios', 'safari' \
+         FROM unnest(ARRAY[1, 400, 500]) d",
+        w.tenant.0
+    ))
+    .await;
+    let jobs = server::worker::Jobs::new(&s).expect("jobs");
+    let failed = server::worker::Rounds::round(&jobs).await;
+    assert!(failed.is_empty(), "{failed:?}");
+    let left = w.db.scalar("SELECT count(*) FROM sign_ins").await;
+    assert_eq!(left, 1, "SIGN-INS: THE WORKER'S ROUND PURGES");
+    w.db.drop_db().await;
+}
+
 /// The tenant's admin, on every platform route the registry declares: refused, with the tenant's token and with one
 /// that names both audiences.
 #[tokio::test]

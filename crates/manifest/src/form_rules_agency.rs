@@ -13,8 +13,10 @@ use crate::model::{Json, Manifest};
 use crate::targets::AppliesWhen;
 
 mod check;
+mod live;
 mod prove;
 pub use check::{AgencyField, AgencyFields, check, kept_fields, required_fields};
+pub use live::{Joined, live, read};
 
 pub(crate) use check::may_open;
 
@@ -110,28 +112,68 @@ impl AgencyRule {
     }
 }
 
+/// A refusal of the set, whatever rule is in it.
+fn whole(why: Why, detail: String) -> Vec<Refusal> {
+    vec![Refusal {
+        why,
+        rule: String::new(),
+        field: None,
+        detail,
+    }]
+}
+
+fn limit(m: &Manifest, key: ConfigKey) -> Result<usize, Vec<Refusal>> {
+    m.limit(key).map_err(|e| whole(Why::Limit, e))
+}
+
 /// Reads a stored or proposed set. Everything wrong with its format, never what its rules mean ([`check`]).
 pub fn parse(m: &Manifest, set: &Json) -> Result<Vec<AgencyRule>, Vec<Refusal>> {
-    let whole = |why, detail: String| {
-        vec![Refusal {
-            why,
-            rule: String::new(),
-            field: None,
-            detail,
-        }]
-    };
-    let limit = |key| m.limit(key).map_err(|e| whole(Why::Limit, e.clone()));
-    let bytes = limit(ConfigKey("forms.agency_rules_max_bytes"))?;
+    let bytes = limit(m, ConfigKey("forms.agency_rules_max_bytes"))?;
     if set.to_string().len() > bytes {
         return Err(whole(Why::Limit, format!("longer than {bytes} bytes")));
     }
     let Json::Array(items) = set else {
         return Err(whole(Why::Format, "not a list of rules".into()));
     };
-    let max = limit(ConfigKey("forms.agency_rules_max"))?;
+    let mut set = Reader::new(m, usize::MAX)?;
     let (mut out, mut wrong) = (vec![], vec![]);
-    let (mut ids, mut counts) = (BTreeSet::new(), BTreeMap::new());
     for item in items {
+        match set.next(item) {
+            Ok(r) => out.push(r),
+            Err(why) => wrong.extend(why),
+        }
+    }
+    if wrong.is_empty() {
+        Ok(out)
+    } else {
+        Err(wrong)
+    }
+}
+
+/// Rules read one after another, each beside those that were taken before it.
+struct Reader<'a> {
+    m: &'a Manifest,
+    /// The most rules on one entity.
+    max: usize,
+    /// How many bytes the next ones may take.
+    left: usize,
+    ids: BTreeSet<String>,
+    counts: BTreeMap<String, usize>,
+}
+
+impl<'a> Reader<'a> {
+    fn new(m: &'a Manifest, left: usize) -> Result<Self, Vec<Refusal>> {
+        Ok(Reader {
+            m,
+            max: limit(m, ConfigKey("forms.agency_rules_max"))?,
+            left,
+            ids: BTreeSet::new(),
+            counts: BTreeMap::new(),
+        })
+    }
+
+    /// Everything wrong with one rule, or the rule, which then counts.
+    fn next(&mut self, item: &Json) -> Result<AgencyRule, Vec<Refusal>> {
         let id = item.get("id").and_then(Json::as_str).unwrap_or_default();
         let named = |why, detail: String| Refusal {
             why,
@@ -139,8 +181,14 @@ pub fn parse(m: &Manifest, set: &Json) -> Result<Vec<AgencyRule>, Vec<Refusal>> 
             field: None,
             detail,
         };
-        if !id.is_empty() && !ids.insert(id) {
+        let mut wrong = vec![];
+        if !id.is_empty() && !self.ids.insert(id.to_string()) {
             wrong.push(named(Why::Format, "two rules with this id".into()));
+        }
+        // With the comma after it.
+        let bytes = item.to_string().len() + 1;
+        if bytes > self.left {
+            wrong.push(named(Why::Limit, "the set is too long with it".into()));
         }
         // A list of values would read as a rule too, each by its place.
         let read = if item.is_object() {
@@ -152,25 +200,21 @@ pub fn parse(m: &Manifest, set: &Json) -> Result<Vec<AgencyRule>, Vec<Refusal>> 
             Ok(r) => r,
             Err(e) => {
                 wrong.push(named(Why::Format, e));
-                continue;
+                return Err(wrong);
             }
         };
-        wrong.extend(shape(m, &r));
-        let n: &mut usize = counts.entry(r.entity.clone()).or_default();
-        *n += 1;
-        if *n > max {
-            wrong.push(r.refusal(
-                Why::Limit,
-                None,
-                format!("more than {max} rules on {}", r.entity),
-            ));
+        wrong.extend(shape(self.m, &r));
+        let n = self.counts.get(&r.entity).copied().unwrap_or_default() + 1;
+        if n > self.max {
+            let e = format!("more than {} rules on {}", self.max, r.entity);
+            wrong.push(r.refusal(Why::Limit, None, e));
         }
-        out.push(r);
-    }
-    if wrong.is_empty() {
-        Ok(out)
-    } else {
-        Err(wrong)
+        if !wrong.is_empty() {
+            return Err(wrong);
+        }
+        self.left -= bytes;
+        self.counts.insert(r.entity.clone(), n);
+        Ok(r)
     }
 }
 

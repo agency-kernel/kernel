@@ -207,7 +207,15 @@ and the `brand` it gives a look), so what is shown is what was checked. An agenc
 pack's look made unreadable, gets the files as built, and so does a build whose look comes from another pack than the
 server's (`theme/<name>/pack.json`), or is another look than its pack's (an agency's own `look`): the palette is checked
 over the server's pack only. When the database does not answer, the app opens after `ui.look_wait_ms` with the last
-colours known, or as built. The web app manifest and the brand's pictures stay the build's.
+colours known, or as built.
+
+**An agency's own logos and tab icon at run time** (setting `brand.pictures`, type `pictures`): `{ "logo": { "full": {
+"light": "<sha-256>", "dark": ... }, "mark": { ... }, "icon": { ... } }, "favicon": "<sha-256>" }`. A picture is uploaded
+first (`PUT /v1/config/theme/pictures`, the raw bytes; the answer gives its digest) and shown to those who see the
+settings (`GET /v1/config/theme/pictures/<sha-256>`), then named in the setting. A scheme without its own logo takes the
+light one. Once published, `brand.json` names it in place of the built one, and it is served with the app
+(`theme/<name>/logo/<sha-256>.<ext>`). Rules: ADR 031, decision 7. The brand's fonts and call backgrounds, and the
+installed app's icon (the web app manifest), stay the build's.
 
 ### 2.2 Size classes and responsive rules (owned by the core, not by agencies)
 
@@ -499,6 +507,24 @@ queries:
         format: percent, caption: { t: kpi.held_of }, caption_values: [part, whole] } }
     - { type: block, id: all, block: tile@1, props: { query: q.kpi.count, label: { t: kpi.learners }, value: count,
         caption: { t: kpi.active_n }, caption_values: [status__active] } }
+```
+
+One control over a chart whose series count different entities (G-PCL-33): a filter bar, a filter panel or a period
+targets the chart, and each series of another entity than the control's names, in `fields`, its own field for each
+field the controls send (control field on the chart's entity: series field). The series is sent the controls' filter
+with those fields renamed. Publish checks each mapped field on the series' own entity with the operators the control
+sends, worked out as the renderers send them (`ui.filter.series_not_filterable`, `ui.filter.series_bad_operator`); the
+mapped field holds the same kind of value: the same type, the same reference target, options that cover the control's
+(`ui.filter.series_field_mismatch`, `why`: type, ref or options). It refuses a control field a mapping series
+leaves out (`ui.filter.series_field_unmapped`) and a key no control of the chart sends (`ui.filter.series_field_unknown`).
+A series of another entity that maps nothing is still refused (`ui.filter.target_entity_mismatch`).
+
+```yaml
+- { type: block, id: by_site, block: chart@1, props: { query: q.learners.kpis, by: site_id, counts: [
+    { label: Learners },
+    { label: Sessions, query: q.sessions.count, fields: { created_at: starts_at, site_id: site_id } } ] } }
+- { type: block, id: site, block: filter-panel@1, props: { targets: [by_site], fields: [{ field: site_id, kind: ref, query: q.sites.list }] } }
+- { type: block, id: period, block: timeframe@1, props: { targets: [by_site], field: created_at } }
 ```
 
 ### 2.8 Role / device variants (selection, not security)

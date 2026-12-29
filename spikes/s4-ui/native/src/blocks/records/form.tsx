@@ -154,6 +154,8 @@ function RecordForm({ node, ctx }: NodeProps) {
     return missingWords(meta, shownFields(all, states).filter((n) => !off.has(n)), v, names);
   };
   useHoldPopups(latest.current.byHand.size > 0 && !saved); // ADR 036: no popup over unsaved input (not the form's own choices)
+  const [underway, setSending] = useState(0); // saves on their way: the ring ends with the last
+  const busy = underway > 0;
   const keptForm: KeptForm = {
     kept,
     gone: () => gone.current,
@@ -187,11 +189,14 @@ function RecordForm({ node, ctx }: NodeProps) {
     // k-offline-queue: the save already kept on this phone, unchanged since: there is nothing to send again
     if (sameAsKept(keptForm, bodyOf(sent))) return;
     setState('pending');
+    setSending((n) => n + 1);
     standsAt('sending');
-    const r = await send(bodyOf(sent), keptOptions(keptForm)).catch((e: unknown) => {
-      standsAt('ready'); // no answer: whoever typed it may try again
-      throw e;
-    });
+    const r = await send(bodyOf(sent), keptOptions(keptForm))
+      .catch((e: unknown) => {
+        standsAt('ready'); // no answer: whoever typed it may try again
+        throw e;
+      })
+      .finally(() => gone.current || setSending((n) => n - 1));
     if (gone.current) return;
     const editedSince = !createLocked(scope.current, p.mode, sending.current) && JSON.stringify(bodyOf(latest.current.values)) !== JSON.stringify(bodyOf(sent));
     // kept on this phone: a create of a repeat stays as it was sent until its answer (`keptForm`)
@@ -216,11 +221,11 @@ function RecordForm({ node, ctx }: NodeProps) {
   // a form of a repeat that was read once stays: its save may have put the record out of the reader's sight
   if (rec.error && !(repeatItem(ctx.scope) && loadedFor)) return <Card><ErrorState ctx={ctx} error={rec.error} meta={meta} /></Card>;
   // no loading state: the form is usable while its record is on its way, and keeps edits made meanwhile (form-race)
-  return <FormView node={{ ...node, props: p }} ctx={ctx} meta={meta} values={values} labels={labels} outcome={outcome} rules={rules.states} saved={saved} locked={locked} touched={touched} afterSubmit={submitted} state={state} waiting={waiting} enabled={enabled} zone={zone} stored={p.record ? (src ?? {}) : undefined} change={change} submit={submit} />;
+  return <FormView sending={busy} node={{ ...node, props: p }} ctx={ctx} meta={meta} values={values} labels={labels} outcome={outcome} rules={rules.states} saved={saved} locked={locked} touched={touched} afterSubmit={submitted} state={state} waiting={waiting} enabled={enabled} zone={zone} stored={p.record ? (src ?? {}) : undefined} change={change} submit={submit} />;
 }
 
 /** The form as drawn from its state (no fetching, no writes): what the unit tests render from catalogue cases. */
-export function FormView({ node, ctx, meta, values, labels, outcome, rules = {}, saved = false, locked = false, touched, afterSubmit, state, waiting, enabled, zone, stored, change, submit }: { node: any; ctx: RenderCtx; meta: EntityMeta | null; values: Record<string, any>; labels: Record<string, string>; outcome: WriteOutcome | null; rules?: Record<string, FieldState>; saved?: boolean; locked?: boolean; touched: ReadonlySet<string>; afterSubmit: boolean; state: PreviewState; waiting?: boolean; enabled: boolean; zone?: string; stored?: Record<string, unknown>; change(n: string, v: any, label?: string, filled?: Record<string, unknown>, auto?: boolean): void; submit(): void }) {
+export function FormView({ node, ctx, meta, values, labels, outcome, rules = {}, saved = false, locked = false, touched, afterSubmit, state, waiting, enabled, zone, stored, change, submit, sending }: { sending?: boolean; node: any; ctx: RenderCtx; meta: EntityMeta | null; values: Record<string, any>; labels: Record<string, string>; outcome: WriteOutcome | null; rules?: Record<string, FieldState>; saved?: boolean; locked?: boolean; touched: ReadonlySet<string>; afterSubmit: boolean; state: PreviewState; waiting?: boolean; enabled: boolean; zone?: string; stored?: Record<string, unknown>; change(n: string, v: any, label?: string, filled?: Record<string, unknown>, auto?: boolean): void; submit(): void }) {
   const p = node.props;
   const th = useT();
   // G-PCL-19: a pinned submit bar goes to the foot of the drawer the form is in (inline outside a drawer); the button
@@ -319,7 +324,7 @@ export function FormView({ node, ctx, meta, values, labels, outcome, rules = {},
             })}
           </View>
         ))}
-        {pin ? null : <Btn label={submitLabel} primary disabled={!enabled || state === 'pending'} onPress={submit} />}
+        {pin ? null : <Btn label={submitLabel} primary busy={sending} disabled={!enabled || state === 'pending'} onPress={submit} />}
         {item ? (
           <View role="status" testID="form-saved">
             <Txt style={{ fontSize: th.small }}>{status ? ctx.s(status) : ''}</Txt>

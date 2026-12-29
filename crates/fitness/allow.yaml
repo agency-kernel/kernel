@@ -65,6 +65,7 @@ scope:
 allow:
   # H1: core contracts the kernel itself reads (ADR 004: principals from memberships, acting-for from delegations).
   - { rule: H1, file: crates/kernel/src/principal.rs, what: memberships, max: 3, reason: "core contract: the kernel reads memberships to know a principal (ADR 004); the constant and two load errors naming it" }
+  - { rule: H1, file: crates/kernel/src/sign_ins.rs, what: memberships, reason: "core contract: whether a person still belongs to the unit their record sits in (ADR 004, 018), in the BELONGS query" }
   - { rule: H1, file: crates/kernel/src/reach.rs, what: memberships, max: 2, reason: "core contract: a guardian's children are known by their memberships (ADR 004), in the CHILDREN_OUTSIDE query (two literals around its live filter, k-access-end); the table check uses the kernel constant" }
   - { rule: H1, file: crates/kernel/src/identity.rs, what: memberships, max: 2, reason: "core contract: the invitee's memberships against the invitation's unit and the inviter's scope (ADR 004, 006), in the two INVITEE queries" }
   - { rule: H1, file: crates/kernel/src/identity/ends.rs, what: memberships, max: 1, reason: "core contract: the kernel's end of a role writes the row's ends_at (k-access-end, ADR 004), in the END_MEMBERSHIP update" }

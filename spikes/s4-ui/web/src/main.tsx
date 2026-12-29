@@ -26,6 +26,7 @@ import { loadSettings, signInFirst } from './signin.ts';
 import { CallDock, showDockFrame } from './blocks/video-call/dock.tsx';
 import { fieldText } from './records-blocks.tsx';
 import { SignedOut } from './shell/signed-out.tsx';
+import { UpdateNeeded, UpdateSoon, useWebDeploy, withDeploy } from './shell/deploy.tsx';
 import { GuestPage } from './blocks/video-call/guest-page.tsx';
 import { isGuestAddress } from './blocks/video-call/guest.ts';
 import './styles.css';
@@ -42,7 +43,8 @@ function readStart(links: boolean) {
   const search = selectionSearch(location.search, deviceStore);
   asked = new URLSearchParams(search).get('locale') ?? undefined;
   sel = { ...readSelection(search), token: takeToken(window, { links }) };
-  location_ = hashLocation('page.home');
+  // k-deploy-refresh: a page change loads the version deployed once there is another
+  location_ = withDeploy(hashLocation('page.home'));
 }
 
 const NO_API: BadgeApi = { query: () => Promise.resolve({ error: 'none' }) };
@@ -159,6 +161,8 @@ function App({ manifest }: { manifest: ClientManifest }) {
       live = false;
     };
   }, [records]);
+  // k-deploy-refresh: the version deployed and the platform's oldest
+  const deploy = useWebDeploy(records, manifest);
   // the brand's logo, favicon and web fonts for the scheme shown (none when the tenant ships no assets)
   const brand = useBrand(sel.tenant, st.status === 'ready' ? st.theme['mode.scheme'] : undefined);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -219,6 +223,8 @@ function App({ manifest }: { manifest: ClientManifest }) {
         </main>
       </div>
     );
+  // k-deploy-refresh: too old, and nothing in progress any more (the banner told them first)
+  if (deploy?.asking) return <UpdateNeeded locale={sel.locale} />;
   const { doc, theme, ctx } = st;
   const vars = Object.fromEntries(Object.entries(theme).map(([k, v]) => [`--${k.replace(/\./g, '-')}`, v]));
   const pattern = doc.nav.pattern;
@@ -383,6 +389,7 @@ function App({ manifest }: { manifest: ClientManifest }) {
           )}
         </header>
         <Popups ctx={ctx} signOut={doc.nav.sign_out && signOutNow} />
+        <UpdateSoon state={deploy} locale={sel.locale} />
         <main>{ctx.render(doc.root)}</main>
         <Toasts message={st.toast} resultId={st.toastId} strings={doc.strings} />
       </div>

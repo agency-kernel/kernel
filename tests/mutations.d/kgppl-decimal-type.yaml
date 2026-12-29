@@ -53,7 +53,7 @@ mutations:
   - id: decimal-no-label-copy
     rule: kgppl-dec-2
     file: crates/manifest/src/validate.rs
-    search: "                    .filter(|fd| !matches!(fd.ty, FieldType::Json | FieldType::Decimal));"
-    replace: "                    .filter(|fd| !matches!(fd.ty, FieldType::Json));"
+    search: "                    FieldType::Decimal => false,"
+    replace: "                    FieldType::Decimal => true,"
     run: cargo test -p manifest --lib a_decimal_field_is_checked_at_load
     fails_with: "decimal refusal missing: a label copying a decimal"

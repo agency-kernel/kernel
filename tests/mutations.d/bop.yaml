@@ -314,6 +314,15 @@ mutations:
     fails_with: "only the tenant's admin can confirm it"
     needs: [db]
 
+  - id: bop-logo-not-offered-to-a-new-agency
+    rule: ADR-031
+    file: crates/kernel/src/platform/first_settings.rs
+    search: "        let given = given.filter(|d| d.ty != KeyType::Pictures);\n"
+    replace: "        let _ = KeyType::Pictures;\n"
+    run: cargo test -p kernel --all-features --lib tests::platform_first_settings::the_list_is_what_adding_a_tenant_takes
+    fails_with: "A LOGO OFFERED"
+    needs: [db]
+
   - id: bop-first-settings-bounds-are-the-writes
     rule: ADR-029-2
     file: crates/kernel/src/platform/first_settings.rs
@@ -1798,8 +1807,8 @@ mutations:
   - id: bop-look-failure-keeps-colours
     rule: ADR-012
     file: crates/server/src/look.rs
-    search: "let Ok(own) = palette else { return };"
-    replace: "let own = palette.unwrap_or_default();"
+    search: "        if let Ok(Some(own)) = got {"
+    replace: "        if let Some(own) = got.unwrap_or(Some(None)) {"
     run: cargo test -p server --all-features --test look a_slow_or_failing_database_costs_one_read_and_no_colours
     fails_with: "A FAILED READ"
     needs: [db]
@@ -1807,8 +1816,8 @@ mutations:
   - id: bop-look-each-agency-its-own
     rule: ADR-012
     file: crates/server/src/look.rs
-    search: "self.agencies.get(name)?"
-    replace: "self.agencies.get(name).and(self.agencies.get(\"one\"))?"
+    search: "let agency = self.agencies.get(name)?;"
+    replace: "let agency = self.agencies.get(name).and(self.agencies.get(\"one\"))?;"
     run: cargo test -p server --all-features --test look the_app_opens_in_the_agencys_own_colours
     fails_with: "ANOTHER AGENCY'S COLOURS"
     needs: [db]
@@ -1825,8 +1834,8 @@ mutations:
   - id: bop-look-unreadable-as-built
     rule: ADR-012
     file: crates/server/src/look.rs
-    search: "own != Palette::default() && own.check(&state.manifest.theme).is_ok();"
-    replace: "own != Palette::default();"
+    search: "            && palette.check(&state.manifest.theme).is_ok(),"
+    replace: "            && true,"
     run: cargo test -p server --all-features --test look colours_follow_the_look_of_the_day
     fails_with: "AN UNREADABLE PALETTE"
     needs: [db]
@@ -1991,4 +2000,274 @@ mutations:
     replace: 'Palette::tokens(&{ let _ = t; manifest::theme::Theme::default() })'
     run: cargo test -p server --all-features --test config_theme a_packs_look_and_its_own_colours_are_told
     fails_with: "OWN COLOURS are not offered"
+    needs: [db]
+
+  - id: bop-logo-draft-seen-by-editors
+    rule: ADR-031
+    file: crates/kernel/src/brand.rs
+    search: "if !self.settings_allowed(&s, ctx, \"view\")? {"
+    replace: "if false {"
+    run: cargo test -p server --all-features --test brand_pictures an_agency_shows_its_own_logos
+    fails_with: "A TUTOR SEES A DRAFT LOGO"
+    needs: [db]
+
+  - id: bop-logo-type-by-content
+    rule: ADR-031
+    file: crates/kernel/src/brand.rs
+    search: "const KINDS: [FileKind; 3] = [FileKind::Png, FileKind::Jpeg, FileKind::Webp];"
+    replace: "const KINDS: [FileKind; 4] = [FileKind::Png, FileKind::Jpeg, FileKind::Webp, FileKind::Txt];"
+    run: cargo test -p server --all-features --test brand_pictures only_an_administrator_uploads_and_only_pictures
+    fails_with: "TAKEN: A SCRIPT"
+    needs: [db]
+
+  - id: bop-logo-uploaded-first
+    rule: ADR-031
+    file: crates/kernel/src/config_member.rs
+    search: "        self.check_pictures(tx, tenant, changes).await?;\n"
+    replace: "        // any digest is taken\n"
+    run: cargo test -p server --all-features --test brand_pictures only_an_administrator_uploads_and_only_pictures
+    fails_with: "TAKEN: ANOTHER AGENCY'S PICTURE AS LOGO"
+    needs: [db]
+
+  - id: bop-logo-a-digest-only
+    rule: ADR-031
+    file: crates/manifest/src/theme.rs
+    search: "(places && schemes && own.named().iter().all(digest)).then_some(own)"
+    replace: "(places && schemes).then_some(own)"
+    run: cargo test -p server --all-features --test brand_pictures only_an_administrator_uploads_and_only_pictures
+    fails_with: "TAKEN: AN OUTSIDE ADDRESS"
+    needs: [db]
+
+  - id: bop-logo-known-places
+    rule: ADR-031
+    file: crates/manifest/src/theme.rs
+    search: "(places && schemes && own"
+    replace: "(schemes && own"
+    run: cargo test -p server --all-features --test brand_pictures only_an_administrator_uploads_and_only_pictures
+    fails_with: "TAKEN: AN UNKNOWN PLACE"
+    needs: [db]
+
+  - id: bop-logo-known-schemes
+    rule: ADR-031
+    file: crates/manifest/src/theme.rs
+    search: "(places && schemes && own"
+    replace: "(places && own"
+    run: cargo test -p server --all-features --test brand_pictures only_an_administrator_uploads_and_only_pictures
+    fails_with: "TAKEN: AN UNKNOWN MODE"
+    needs: [db]
+
+  - id: bop-logo-draft-kept
+    rule: ADR-031
+    file: crates/kernel/src/brand.rs
+    search: "AND NOT EXISTS (SELECT 1 FROM config_drafts d WHERE d.tenant_id = $1 AND strpos(d.changes::text, f.sha256) > 0)"
+    replace: " "
+    run: cargo test -p server --all-features --test brand_pictures a_version_finds_its_logo_again
+    fails_with: "TAKEN AWAY: DRAFTED"
+    needs: [db]
+
+  - id: bop-logo-version-kept
+    rule: ADR-031
+    file: crates/kernel/src/brand.rs
+    search: "AND NOT EXISTS (SELECT 1 FROM config_snapshots n WHERE n.tenant_id = $1 AND strpos(n.overlay::text, f.sha256) > 0)"
+    replace: " "
+    run: cargo test -p server --all-features --test brand_pictures a_version_finds_its_logo_again
+    fails_with: "TAKEN AWAY: AN OLD VERSION'S"
+    needs: [db]
+
+  - id: bop-logo-its-own-dark-one
+    rule: ADR-012
+    file: crates/server/src/look.rs
+    search: "self.pictures.logo(place, scheme)"
+    replace: "self.pictures.logo(place, scheme.get(..0).unwrap_or(scheme))"
+    run: cargo test -p server --all-features --test brand_pictures an_agency_shows_its_own_logos
+    fails_with: "NOT ITS DARK LOGO"
+    needs: [db]
+
+  - id: bop-logo-replaced-is-gone
+    rule: ADR-012
+    file: crates/server/src/look.rs
+    search: "        Some(k) if k.pictures == named => (named, k.logos.clone()),\n        _ if"
+    replace: "        Some(k) if !k.logos.is_empty() => (named, k.logos.clone()),\n        _ if"
+    run: cargo test -p server --all-features --test brand_pictures an_agency_shows_its_own_logos
+    fails_with: "STILL SHOWN once replaced"
+    needs: [db]
+
+  - id: bop-logo-uploaded-by-tenant-admins
+    rule: ADR-031
+    file: crates/kernel/src/brand.rs
+    search: "        self.require_tenant_wide(s, ctx).await?;\n"
+    replace: "        // any administrator\n"
+    run: cargo test -p server --all-features --test brand_pictures only_an_administrator_uploads_and_only_pictures
+    fails_with: "ONE SITE'S ADMINISTRATOR UPLOADS"
+    needs: [db]
+
+  - id: bop-logo-size-limit
+    rule: ADR-031
+    file: crates/kernel/src/brand.rs
+    search: "if size > limits.max {"
+    replace: "if false && size > limits.max {"
+    run: cargo test -p server --all-features --test brand_pictures only_an_administrator_uploads_and_only_pictures
+    fails_with: "TAKEN OVER THE LIMIT"
+    needs: [db]
+
+  - id: bop-logo-route-limit
+    rule: ADR-031
+    file: crates/server/src/edge.rs
+    search: "Some(crate::config_theme::PICTURES) => Some(PICTURE_MAX_BYTES),"
+    replace: "Some(crate::config_theme::PICTURES) => Some(FILES_MAX_BYTES),"
+    run: cargo test -p server --all-features --test brand_pictures only_an_administrator_uploads_and_only_pictures
+    fails_with: "READ OVER THE ROUTE'S LIMIT"
+    needs: [db]
+
+  - id: bop-logo-agency-total
+    rule: ADR-031
+    file: crates/kernel/src/brand.rs
+    search: "if used.saturating_add(size) > limits.total {"
+    replace: "if used > limits.total {"
+    run: cargo test -p server --all-features --test brand_pictures only_an_administrator_uploads_and_only_pictures
+    fails_with: "OVER THE AGENCY'S TOTAL"
+    needs: [db]
+
+  - id: bop-logo-total-with-records-files
+    rule: ADR-031
+    file: crates/kernel/src/brand.rs
+    search: "0)::int8 FROM files WHERE tenant_id = $1\""
+    replace: "0)::int8 FROM files WHERE tenant_id = $1 AND entity = 'brand.pictures'\""
+    run: cargo test -p server --all-features --test brand_pictures a_records_file_is_no_logo
+    fails_with: "RECORDS' FILES ARE NOT COUNTED"
+    needs: [db]
+
+  - id: bop-logo-unused-goes
+    rule: ADR-031
+    file: crates/kernel/src/brand.rs
+    search: "        s.tx.write(&with(PRUNE, vec![old]), files).await?;\n"
+    replace: "        let _ = old;\n"
+    run: cargo test -p server --all-features --test brand_pictures a_version_finds_its_logo_again
+    fails_with: "KEPT FOR EVER"
+    needs: [db]
+
+  - id: bop-logo-unused-stays-its-days
+    rule: ADR-031
+    file: crates/kernel/src/brand.rs
+    search: "now - TimeDelta::days(limits.days)"
+    replace: "now - TimeDelta::days(limits.days) / 2"
+    run: cargo test -p server --all-features --test brand_pictures a_version_finds_its_logo_again
+    fails_with: "GONE BEFORE ITS DAYS"
+    needs: [db]
+
+  - id: bop-logo-days-begin-again
+    rule: ADR-031
+    file: crates/kernel/src/brand.rs
+    search: "        // Its days begin again.\n"
+    replace: "        let held = with(HAS, vec![Param::TextArray(vec![sha.clone()])]);\n        if !s.tx.query(&held).await?.is_empty() {\n            return Ok((sha, kind));\n        }\n"
+    run: cargo test -p server --all-features --test brand_pictures a_version_finds_its_logo_again
+    fails_with: "GONE THOUGH UPLOADED AGAIN"
+    needs: [db]
+
+  - id: bop-logo-kept-once
+    rule: ADR-031
+    file: crates/kernel/src/brand.rs
+    search: "        s.tx.write(&again, files).await?;\n"
+    replace: "        let _ = again;\n"
+    run: cargo test -p server --all-features --test brand_pictures an_agency_shows_its_own_logos
+    fails_with: "KEPT TWICE"
+    needs: [db]
+
+  - id: bop-logo-published-kept
+    rule: ADR-031
+    file: crates/kernel/src/brand.rs
+    search: "AND NOT EXISTS (SELECT 1 FROM config_values v WHERE v.tenant_id = $1 AND strpos(v.value::text, f.sha256) > 0)"
+    replace: " "
+    run: cargo test -p server --all-features --test brand_pictures a_records_file_is_no_logo
+    fails_with: "THE LIVE LOGO IS CLEANED UP"
+    needs: [db]
+
+  - id: bop-logo-records-files-stay
+    rule: ADR-031
+    file: crates/kernel/src/brand.rs
+    search: "f.tenant_id = $1 AND f.entity = $2 AND f.id < $3"
+    replace: "f.tenant_id = $1 AND $2::text IS NOT NULL AND f.id < $3"
+    run: cargo test -p server --all-features --test brand_pictures a_records_file_is_no_logo
+    fails_with: "A RECORD'S FILE IS CLEANED UP"
+    needs: [db]
+
+  - id: bop-logo-records-files-unread
+    rule: ADR-031
+    file: crates/kernel/src/brand.rs
+    search: "\"SELECT sha256, bytes FROM files WHERE tenant_id = $1 AND entity = $2"
+    replace: "\"SELECT sha256, bytes FROM files WHERE tenant_id = $1 AND $2::text IS NOT NULL"
+    run: cargo test -p server --all-features --test brand_pictures a_records_file_is_no_logo
+    fails_with: "A RECORD'S FILE IS READ"
+    needs: [db]
+
+  - id: bop-logo-records-files-unpublished
+    rule: ADR-031
+    file: crates/kernel/src/brand.rs
+    search: "\"SELECT sha256 FROM files WHERE tenant_id = $1 AND entity = $2"
+    replace: "\"SELECT sha256 FROM files WHERE tenant_id = $1 AND $2::text IS NOT NULL"
+    run: cargo test -p server --all-features --test brand_pictures a_records_file_is_no_logo
+    fails_with: "A RECORD'S FILE IS PUBLISHED"
+    needs: [db]
+
+  - id: bop-logo-upload-takes-its-turn
+    rule: ADR-031
+    file: crates/kernel/src/brand.rs
+    search: "crate::files::lock(&s.tx, ctx.tenant).await?;"
+    replace: "let _ = crate::files::lock;"
+    run: cargo test -p server --all-features --test brand_pictures uploading_and_naming_take_turns
+    fails_with: "AN UPLOAD DOES NOT WAIT"
+    needs: [db]
+
+  - id: bop-logo-naming-takes-its-turn
+    rule: ADR-031
+    file: crates/kernel/src/brand.rs
+    search: "crate::files::lock(tx, tenant).await?;"
+    replace: "let _ = crate::files::lock;"
+    run: cargo test -p server --all-features --test brand_pictures uploading_and_naming_take_turns
+    fails_with: "NAMING DOES NOT WAIT"
+    needs: [db]
+
+  - id: bop-logo-webp-too
+    rule: ADR-012
+    file: crates/server/src/look.rs
+    search: "FileKind::Webp => \"webp\","
+    replace: "FileKind::Webp => \"png\","
+    run: cargo test -p server --all-features --test brand_pictures an_agency_shows_its_own_logos
+    fails_with: "NOT IN THE WEB APP"
+    needs: [db]
+
+  - id: bop-logo-no-page-for-a-logo
+    rule: ADR-012
+    file: crates/server/src/look.rs
+    search: "None if look.logo(&path).is_some() => not_found(),"
+    replace: "None if false => not_found(),"
+    run: cargo test -p server --all-features --test brand_pictures an_agency_shows_its_own_logos
+    fails_with: "ANOTHER ANSWER for what is not published"
+    needs: [db]
+
+  - id: bop-logo-suspended-shows-none
+    rule: ADR-012
+    file: crates/server/src/look.rs
+    search: "        Err(PortError::Forbidden) => Ok(Some(None)),\n"
+    replace: "        // kept\n"
+    run: cargo test -p server --all-features --test brand_pictures an_agency_shows_its_own_logos
+    fails_with: "STILL SHOWN once suspended"
+    needs: [db]
+
+  - id: bop-logo-uploaded-by-editors
+    rule: ADR-031
+    file: crates/kernel/src/brand.rs
+    search: "if !self.settings_allowed(s, ctx, \"edit\")? {"
+    replace: "if false {"
+    run: cargo test -p server --all-features --test brand_pictures only_an_administrator_uploads_and_only_pictures
+    fails_with: "A TUTOR UPLOADS"
+    needs: [db]
+
+  - id: bop-logo-no-agency-created-with-one
+    rule: ADR-031
+    file: crates/kernel/src/platform/create.rs
+    search: "            self.member_check(&s.tx, tenant, &given).await?;\n"
+    replace: "            let _: std::collections::BTreeMap<String, Option<serde_json::Value>> = given;\n"
+    run: cargo test -p kernel --all-features --lib a_refused_tenant_leaves_nothing_behind
+    fails_with: "brand.picture_unknown"
     needs: [db]

@@ -52,8 +52,8 @@ A read of the whole schema (26 December) shows why this needs a decision and not
 3. **The kernel's own tables have one list in code**, `kernel::erase::TABLES`: every table of the kernel has a line
    that says what happens to it, or that it holds nobody, and why. A test refuses any table without a line: it does not
    filter by kind of column, because a plain text can be an email.
-   - Deleted: links to an account, contact points, devices, codes, preferences, popup marks, files, saved views. A view shared
-     with a role is the agency's list: it stays, and its author is an id without a name.
+   - Deleted: links to an account, sign-ins, contact points, devices, codes, preferences, popup marks, files, saved views. A
+     view shared with a role is the agency's list: it stays, and its author is an id without a name.
    - Emptied: parameters and addresses of messages, typed text and `changes` in the trail. A message or a job still waiting is
      closed first, with the reason `record.forgotten`, and a message whose fate is unknown is not asked about again. One
      that a worker holds at that moment is waited for, and its record with it: a deleted record would leave no way to

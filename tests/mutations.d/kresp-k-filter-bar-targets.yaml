@@ -15,8 +15,8 @@ mutations:
   - id: kresp-fb-chart-series-entity
     rule: kresp-k-filter-bar-targets-1
     file: spikes/s4-ui/compiler/src/validate.ts
-    search: "        if (chart) for (const sq of series) entities.add(String(sq.entity));\n"
-    replace: "        if (chart) void series;\n"
+    search: "            else entities.add(String(sq.entity));\n"
+    replace: "            else void sq;\n"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/filter-targets.test.ts
     fails_with: "G-PCL-18: every series counts the bar's entity"

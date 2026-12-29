@@ -391,12 +391,22 @@ export function validateBundle(b: Bundle): ReasonCode[] {
      * and a filter bar offers only fields and operators the blueprint's list contract allows for the field's kind
      * (the same rule the server applies, docs/filters.md).
      */
+    /** G-PCL-33: per chart, the fields its controls send (a filter bar or panel's fields, a period's field), so a
+     *  series' `fields` names only those. */
+    const chartControlFields = new Map<string, Set<string>>();
+    const sentTo = (t: string, fields: string[]) => {
+      const set = chartControlFields.get(t) ?? new Set<string>();
+      for (const x of fields) set.add(x);
+      chartControlFields.set(t, set);
+    };
     const controls = (where: string, blockRef: string, props: any) => {
       if (!records) {
         out.push({ code: 'ui.filter.needs_records_api', params: { node: where, block: blockRef } });
         return;
       }
       const entities = new Set<string>();
+      /** G-PCL-33: series that map the control's fields to their own entity's, each checked on that entity */
+      const mapped: { target: string; count: number; entity: string; fields: Record<string, string> }[] = [];
       for (const t of props.targets ?? []) {
         const tn = blocksById.get(t);
         const q = tn && typeof tn.props?.query === 'string' ? queries[tn.props.query] : undefined;
@@ -413,7 +423,13 @@ export function validateBundle(b: Bundle): ReasonCode[] {
           continue;
         }
         entities.add(String(q.entity));
-        if (chart) for (const sq of series) entities.add(String(sq.entity));
+        if (chart) sentTo(String(t), (props.fields ?? []).map(fieldOf));
+        if (chart)
+          series.forEach((sq, i) => {
+            const fields = tn.props.counts[i]?.fields;
+            if (fields && typeof fields === 'object' && Object.keys(fields).length) mapped.push({ target: String(t), count: i, entity: String(sq.entity), fields });
+            else entities.add(String(sq.entity));
+          });
       }
       if (entities.size > 1) out.push({ code: 'ui.filter.target_entity_mismatch', params: { node: where, entities: [...entities].sort().join(',') } });
       const entity = [...entities][0];
@@ -473,6 +489,8 @@ export function validateBundle(b: Bundle): ReasonCode[] {
             if (x.multiline && type !== undefined && type !== 'text') out.push({ code: 'ui.bulk.multiline_not_text', params: p });
           }
         }
+      /** G-PCL-33: the operators each control field sends, for the series that map it */
+      const emitted = new Map<string, string[]>();
       for (const fl of props.fields ?? []) {
         const name = fieldOf(fl);
         const fc = c.fields[name];
@@ -482,7 +500,10 @@ export function validateBundle(b: Bundle): ReasonCode[] {
           out.push({ code: 'ui.filter.not_filterable', params: { node: where, field: name } });
           continue;
         }
-        if (typeof fl !== 'object') continue;
+        if (typeof fl !== 'object') {
+          emitted.set(name, ops);
+          continue;
+        }
         // labels were checked by the walk; the operators each field emits: a bar's chosen ones, or the one a panel
         // widget's kind maps to
         // G-PCA-17: a panel's `op` belongs to its text widget only
@@ -497,6 +518,9 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         // as the renderers do. A list of references is served `contains_any` too, but its chips are not drawn (a
         // reference reads as `ref`): they keep `in` and are refused
         const sent = fl.kind === 'chips' && !fc?.ref && ops.includes('contains_any') ? 'contains_any' : panelOp;
+        // as the renderers send it: a bar's chosen operators, else every one its field takes; a panel widget's one, and
+        // "is set" or "is empty" for a yes or no over a reference
+        emitted.set(name, fl.ops ?? (fl.kind === undefined ? ops : fl.kind === 'yes_no' && fc?.ref ? ['is_not_empty', 'is_empty'] : sent ? [sent] : []));
         for (const op of fl.ops ?? (sent ? [sent] : [])) {
           if (ops.includes(op)) continue;
           out.push({ code: op === 'contains' ? 'ui.filter.not_searchable' : 'ui.filter.bad_operator', params: { node: where, field: name, op: String(op) } });
@@ -506,6 +530,37 @@ export function validateBundle(b: Bundle): ReasonCode[] {
           const oq = queries[fl.query];
           if (!fc?.ref || oq.entity !== fc.ref) out.push({ code: 'ui.filter.options_entity_mismatch', params: { node: where, field: name, query: fl.query } });
           for (const k of [fl.value ?? 'id', fl.option_label ?? 'name']) if (!(oq.fields ?? []).includes(k)) out.push({ code: 'ui.ref.unknown_field', params: { node: where, field: k } });
+        }
+      }
+      // G-PCL-33: a series that maps fields is sent every field of the control under its own name, with the operators
+      // the control sends, so each takes them on the series' own entity (the server judges the filter again)
+      for (const m of mapped) {
+        const sc = core.records?.[m.entity];
+        for (const fl of props.fields ?? []) {
+          const name = fieldOf(fl);
+          const p = { node: where, target: m.target, count: String(m.count) };
+          const own = m.fields[name];
+          if (own === undefined) {
+            out.push({ code: 'ui.filter.series_field_unmapped', params: { ...p, field: name } });
+            continue;
+          }
+          if (!sc) continue;
+          const ops: string[] = sc.fields[own] || sc.read.includes(own) ? (sc.operators[own] ?? []) : [];
+          if (!ops.length) {
+            out.push({ code: 'ui.filter.series_not_filterable', params: { ...p, field: own, entity: m.entity } });
+            continue;
+          }
+          // the operators the control's field sends, as worked out above; a control field the control's entity cannot
+          // filter was refused
+          const emits = emitted.get(name) ?? [];
+          for (const op of emits) if (!ops.includes(op)) out.push({ code: 'ui.filter.series_bad_operator', params: { ...p, field: own, entity: m.entity, op: String(op) } });
+          // the values the control sends fit the series' field: the same type (a day is no timestamp), the same
+          // reference target (ids of another entity never match: the series would count nothing), options that hold
+          // every option the control offers
+          const cf = c.fields[name];
+          const sf = sc.fields[own];
+          const why = !cf || !sf ? null : cf.ref || sf.ref ? (cf.ref !== sf.ref ? 'ref' : null) : cf.type !== sf.type ? 'type' : (cf.options ?? []).some((o) => !(sf.options ?? []).includes(o)) ? 'options' : null;
+          if (why) out.push({ code: 'ui.filter.series_field_mismatch', params: { ...p, field: own, entity: m.entity, why } });
         }
       }
     };
@@ -521,7 +576,16 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         const tn = blocksById.get(t);
         const kind = (q: string | undefined) => (q && queries[q] ? (queries[q].kind ?? 'list') : undefined);
         const block = String(tn?.block);
-        const qs: string[] = !tn ? [] : block.startsWith('chart@') ? [tn.props.query, ...(tn.props.series ?? []).map((s: any) => s.query ?? tn.props.query)] : [tn.props?.query];
+        const field = String(props.fields?.[t] ?? props.field);
+        // a chart: its query and every series' (G-PCL-33: `counts`), each on its own date field when the series maps
+        // the period's field to one of its entity
+        // (the chart's own query is a count, as a target's; its date is checked only where a series reads it)
+        const reads: { q: string; field: string }[] = !tn
+          ? []
+          : block.startsWith('chart@')
+            ? ((tn.props.counts ?? []) as any[]).map((s) => ({ q: s?.query ?? tn.props.query, field: String(s?.fields?.[field] ?? field) }))
+            : [{ q: tn.props?.query, field }];
+        const qs = block.startsWith('chart@') ? [tn.props.query, ...reads.map((r) => r.q)] : reads.map((r) => r.q);
         const ok = (block.startsWith('tile@') && FIGURE_KINDS.has(kind(qs[0]))) || (block.startsWith('chart@') && qs.every((q) => kind(q) === 'count')) || (block.startsWith('table@') && kind(qs[0]) === 'list');
         if (!ok) {
           out.push({ code: 'ui.filter.unknown_target', params: { node: where, target: String(t) } });
@@ -530,10 +594,14 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         // one period per target: a second would silently win over the first (rev8 #528)
         if (timeframeTargets.has(t)) out.push({ code: 'ui.timeframe.two_periods', params: { node: where, target: String(t) } });
         timeframeTargets.add(t);
-        const field = String(props.fields?.[t] ?? props.field);
-        for (const e of new Set(qs.map((q) => String(queries[q].entity)))) {
+        if (block.startsWith('chart@')) sentTo(String(t), [field]);
+        const seen = new Set<string>();
+        for (const r of reads) {
+          const e = String(queries[r.q].entity);
+          if (seen.has(`${e}.${r.field}`)) continue;
+          seen.add(`${e}.${r.field}`);
           const c = core.records?.[e];
-          if (c && !(c.operators[field] ?? []).includes('relative')) out.push({ code: 'ui.timeframe.bad_field', params: { node: where, target: String(t), field, entity: e } });
+          if (c && !(c.operators[r.field] ?? []).includes('relative')) out.push({ code: 'ui.timeframe.bad_field', params: { node: where, target: String(t), field: r.field, entity: e } });
         }
       }
       for (const t of Object.keys(props.fields ?? {})) if (!(props.targets ?? []).includes(t)) out.push({ code: 'ui.filter.unknown_target', params: { node: where, target: t } });
@@ -902,6 +970,14 @@ export function validateBundle(b: Bundle): ReasonCode[] {
       }
     };
     figureReads(page.layout);
+    // G-PCL-33: a series' `fields` names only fields a control of its chart sends; another key is a typo that would
+    // silently filter nothing
+    for (const [id, n] of blocksById)
+      if (String(n.block).startsWith('chart@'))
+        ((n.props?.counts ?? []) as any[]).forEach((s, i) => {
+          for (const k of Object.keys(s?.fields ?? {}))
+            if (!chartControlFields.get(id)?.has(k)) out.push({ code: 'ui.filter.series_field_unknown', params: { node: id, count: String(i), field: k } });
+        });
     if (maxDepth > LIMITS.depth) out.push({ code: 'ui.limit.depth', params: { page: pid, depth: String(maxDepth), max: String(LIMITS.depth) } });
     if (blocks > LIMITS.blocks) out.push({ code: 'ui.limit.blocks', params: { page: pid, count: String(blocks), max: String(LIMITS.blocks) } });
   }

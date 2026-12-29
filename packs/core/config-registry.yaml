@@ -3839,6 +3839,37 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.people.history_roles
+  # When people use the apps (kernel `sign_ins`): whose days are noted, how often at most, and how long a line is kept (0:
+  # none). Read by `people.history_roles`.
+  - key: people.sign_in_roles
+    owner: kernel
+    type: text_list
+    default: [learner, tutor, referent, remote_coordinator, coordinator, manager]
+    allowed: [learner, parent, tutor, referent, remote_coordinator, coordinator, manager]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.people.sign_in_roles
+  - key: people.sign_in_every_minutes
+    owner: kernel
+    type: int
+    unit: minutes
+    default: 30
+    min: 5
+    max: 1440
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.people.sign_in_every_minutes
+  - key: people.sign_in_days
+    owner: kernel
+    type: int
+    unit: days
+    default: 365
+    min: 0
+    max: 730
+    ceiling: true
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.people.sign_in_days
   # Which pairs a role reads of those its policies open (kernel `readers`, k-pair-lifecycle), as `role:scope` entries: with
   # none, a coordinator reads the pairs they are the referent of, not every pair of their sites.
   - key: access.read_scopes
@@ -3981,3 +4012,33 @@ keys:
     scopes: [platform]
     consumers: [server]
     label: config.ui.look_wait_ms
+  # The agency's own logos and tab icon: `{ logo: { full|mark|icon: { <scheme>: <sha-256> } }, favicon: <sha-256> }`, each a
+  # picture uploaded first (`PUT /v1/config/theme/pictures`, docs/ui-config.md).
+  - key: brand.pictures
+    owner: kernel
+    type: pictures
+    default: {}
+    scopes: [tenant]
+    consumers: [kernel, server]
+    label: config.brand.pictures
+  # The largest picture; `files.tenant_max_bytes` holds them all with the agency's other files.
+  - key: brand.picture_max_bytes
+    owner: kernel
+    type: int
+    default: 524288
+    min: 1024
+    max: 2097152
+    scopes: [platform]
+    consumers: [kernel, server]
+    label: config.brand.picture_max_bytes
+  # How long an uploaded picture no version, draft or published setting names is kept.
+  - key: brand.unused_picture_days
+    owner: kernel
+    type: int
+    unit: days
+    default: 7
+    min: 1
+    max: 90
+    scopes: [platform]
+    consumers: [kernel]
+    label: config.brand.unused_picture_days

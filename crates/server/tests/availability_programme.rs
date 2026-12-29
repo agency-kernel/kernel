@@ -3,7 +3,9 @@
 //! windows are listed by `f.programme_id` with the programme's label, added and archived as the weekly grid does
 //! (create, then the archive row command); who reads and keeps one follows its site, as for any window: the manager,
 //! the site's coordinator; a coordinator of another site neither writes nor sees it; a tutor sees only windows naming
-//! them (a programme window names no party); another agency's programme cannot be named.
+//! them (a programme window names no party); another agency's programme cannot be named. A programme's window may
+//! name no site (k-programme-window-site): it is then read by the staff who read the programme, set by the managers,
+//! and a person's window still names its site (`availability.site_missing`).
 #![cfg(feature = "testkit")]
 
 use std::collections::BTreeMap;
@@ -21,8 +23,8 @@ use server::{AppState, DevAuth, Shared, app};
 use tower::ServiceExt;
 
 /// The manager is on the network; `coord` coordinates the north site, `south` the south site; `tutor` is at the north
-/// site; `other` manages another agency.
-const PEOPLE: [&str; 5] = ["manager", "coord", "south", "tutor", "other"];
+/// site; `remote` coordinates remote delivery across the agency; `other` manages another agency.
+const PEOPLE: [&str; 6] = ["manager", "coord", "south", "tutor", "remote", "other"];
 
 struct W {
     s: Shared,
@@ -54,6 +56,7 @@ async fn world() -> Option<W> {
         ("coord", site, "coordinator", vec![site]),
         ("south", south, "coordinator", vec![south]),
         ("tutor", site, "tutor", vec![]),
+        ("remote", net, "remote_coordinator", vec![net]),
     ] {
         db.bootstrap_member(tenant, ActorId(id[who]), unit, role, &scope)
             .await;
@@ -675,5 +678,232 @@ async fn an_exists_term_reads_nothing_of_a_module_that_is_off() {
     assert!(
         meta["list"]["operators"].get("availability").is_none(),
         "EXISTS MODULE META: the meta offers a set of a module that is off: {meta}"
+    );
+}
+
+/// A window body with no site: a programme's window for the whole agency (k-programme-window-site).
+fn agency_window(owner: J) -> J {
+    let mut b = window(Uuid::nil(), owner);
+    b.as_object_mut().unwrap().remove("site_id");
+    b
+}
+
+/// Can `who` read the window `win` (its own read and the programme's list agree)?
+/// The list has no filter: one by a programme the reader cannot see would hide the window whatever the policies say.
+async fn reads(w: &W, who: &str, win: &str) -> bool {
+    let (st, _) = w
+        .call("GET", &format!("/v1/records/availability/{win}"), who, None)
+        .await;
+    let listed = items(w, who, "limit=200")
+        .await
+        .iter()
+        .any(|x| x["id"].as_str() == Some(win));
+    assert_eq!(
+        st == StatusCode::OK,
+        listed,
+        "{who}: the read ({st}) and the list must agree on {win}"
+    );
+    listed
+}
+
+/// k-programme-window-site: a programme's window may name no site (when it runs, for the whole agency). It is read by
+/// the staff who read the programme: with no role listed, every coordinator and the remote coordinator; with roles,
+/// only those listed, and a change of the programme's roles moves its windows with it (the copied `programme_roles`).
+/// A tutor reads none. The protection the mutations `bok-pws-coordinator-follows-programme` and
+/// `bok-pws-remote-follows-programme` remove.
+#[tokio::test]
+async fn an_agency_window_is_read_by_who_reads_its_programme() {
+    let Some(w) = world().await else { return };
+    let open = w
+        .create("manager", "programme", json!({ "label": "Saturday club" }))
+        .await;
+    let listed = w
+        .create(
+            "manager",
+            "programme",
+            json!({ "label": "Tutor training", "roles": ["tutor"] }),
+        )
+        .await;
+    let open_win = w
+        .create(
+            "manager",
+            "availability",
+            agency_window(json!({ "programme_id": open })),
+        )
+        .await;
+    let listed_win = w
+        .create(
+            "manager",
+            "availability",
+            agency_window(json!({ "programme_id": listed })),
+        )
+        .await;
+    let (_, j) = w
+        .call(
+            "GET",
+            &format!("/v1/records/availability/{listed_win}"),
+            "manager",
+            None,
+        )
+        .await;
+    assert_eq!(
+        (j["site_id"].clone(), j["programme_roles"].clone()),
+        (J::Null, json!(["tutor"])),
+        "no site, the programme's roles copied: {j}"
+    );
+    for who in ["manager", "coord", "south", "remote"] {
+        assert!(
+            reads(&w, who, &open_win).await,
+            "{who} reads the open programme's window"
+        );
+    }
+    assert!(reads(&w, "manager", &listed_win).await);
+    for who in ["coord", "south", "remote", "tutor", "other"] {
+        assert!(
+            !reads(&w, who, &listed_win).await,
+            "{who} must not read a window of a programme that does not list them"
+        );
+    }
+    assert!(
+        !reads(&w, "tutor", &open_win).await,
+        "a tutor reads no programme window"
+    );
+    // the programme now lists coordinators too: its windows follow, in the same write
+    let path = format!("/v1/records/programme/{listed}");
+    let (_, cur) = w.call("GET", &path, "manager", None).await;
+    let (st, j) = w
+        .call(
+            "PATCH",
+            &path,
+            "manager",
+            Some(json!({ "roles": ["tutor", "coordinator"], "version": cur["version"] })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "the manager lists coordinators: {j}");
+    for who in ["coord", "south"] {
+        assert!(reads(&w, who, &listed_win).await, "{who} now reads it");
+    }
+    assert!(
+        !reads(&w, "remote", &listed_win).await,
+        "the remote coordinator is still not listed"
+    );
+    // no role listed any more: every member who plans reads it
+    let (_, cur) = w.call("GET", &path, "manager", None).await;
+    let (st, j) = w
+        .call(
+            "PATCH",
+            &path,
+            "manager",
+            Some(json!({ "roles": [], "version": cur["version"] })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "the manager lists no role: {j}");
+    assert!(
+        reads(&w, "remote", &listed_win).await,
+        "the remote coordinator reads it"
+    );
+    assert!(
+        !reads(&w, "tutor", &listed_win).await,
+        "a tutor still reads no programme window"
+    );
+}
+
+/// k-programme-window-site: an agency-wide window is the managers' to set, as every programme window (owner decision,
+/// 4 Dec): a coordinator who reads it neither adds, changes nor archives one.
+#[tokio::test]
+async fn an_agency_window_is_set_by_the_managers() {
+    let Some(w) = world().await else { return };
+    let prog = w
+        .create("manager", "programme", json!({ "label": "Saturday club" }))
+        .await;
+    for who in ["coord", "remote"] {
+        let (st, j) = w
+            .call(
+                "POST",
+                "/v1/records/availability",
+                who,
+                Some(agency_window(json!({ "programme_id": prog }))),
+            )
+            .await;
+        assert!(
+            st == StatusCode::FORBIDDEN || st == StatusCode::NOT_FOUND,
+            "{who} must not add an agency-wide programme window: {st} {j}"
+        );
+    }
+    let win = w
+        .create(
+            "manager",
+            "availability",
+            agency_window(json!({ "programme_id": prog })),
+        )
+        .await;
+    assert_eq!(
+        items(&w, "manager", &format!("f.programme_id={prog}"))
+            .await
+            .len(),
+        1
+    );
+    let path = format!("/v1/records/availability/{win}");
+    for who in ["coord", "remote"] {
+        let (st, j) = w.call("GET", &path, who, None).await;
+        assert_eq!(st, StatusCode::OK, "{who} reads it: {j}");
+        let (st, j) = w
+            .call(
+                "PATCH",
+                &path,
+                who,
+                Some(json!({ "note": "moved", "version": j["version"] })),
+            )
+            .await;
+        assert!(
+            st == StatusCode::FORBIDDEN || st == StatusCode::NOT_FOUND,
+            "{who} must not change it: {st} {j}"
+        );
+        let (st, j) = w
+            .call("POST", &format!("{path}/archive"), who, Some(json!({})))
+            .await;
+        assert!(st.is_client_error(), "{who} must not archive it: {st} {j}");
+    }
+    let (_, j) = w.call("GET", &path, "manager", None).await;
+    assert_eq!(
+        (j["status"].as_str(), j["note"].as_str()),
+        (Some("active"), None),
+        "unchanged: {j}"
+    );
+}
+
+/// k-programme-window-site: only a programme's window may name no site. A person's window, alone or with a programme,
+/// is refused without one (`availability.site_missing`), on create and on a dry run, and nothing is written.
+#[tokio::test]
+async fn a_persons_window_names_its_site() {
+    let Some(w) = world().await else { return };
+    let prog = w
+        .create("manager", "programme", json!({ "label": "Saturday club" }))
+        .await;
+    let tutor = w.id["tutor"].to_string();
+    for path in [
+        "/v1/records/availability",
+        "/v1/records/availability?dry_run=true",
+    ] {
+        for owner in [
+            json!({ "party_id": tutor }),
+            json!({ "party_id": tutor, "programme_id": prog }),
+        ] {
+            let (st, j) = w
+                .call("POST", path, "manager", Some(agency_window(owner.clone())))
+                .await;
+            assert_eq!(
+                (st, W::code(&j)),
+                (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    Some("availability.site_missing")
+                ),
+                "a person's window with no site must be refused ({path} {owner}): {j}"
+            );
+        }
+    }
+    assert!(
+        items(&w, "manager", "limit=100").await.is_empty(),
+        "nothing written"
     );
 }

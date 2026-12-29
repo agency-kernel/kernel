@@ -194,6 +194,7 @@ reasons:
   - { code: theme.scheme_unknown, status: 422, params: [scheme] }
   - { code: theme.not_a_colour, status: 422, params: [colour] }
   - { code: theme.contrast_low, status: 422, params: [scheme, text, ground, ratio] }
+  - { code: brand.picture_unknown, status: 422, params: [picture] }
   - { code: route.not_found, status: 404 }
   # Edge limits (ADR 026): the client waits `retry_after` seconds (also the Retry-After header) and sends again.
   - { code: edge.rate_limited, status: 429, params: [class, scope, retry_after] }
@@ -626,6 +627,7 @@ reasons:
   - { code: site_profile.not_open, status: 409 }
   # Availability windows of a party or a programme (lane KG-CFG, G99).
   - { code: availability.owner_missing, status: 422 }
+  - { code: availability.site_missing, status: 422 }
   - { code: availability.hours_invalid, status: 422 }
   - { code: availability.dates_invalid, status: 422 }
   # Periods and holidays (back office lane KD2: D7, D8).

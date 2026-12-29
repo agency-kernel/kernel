@@ -6,17 +6,18 @@
 //! file is `NotFound`, the same answer as a record that does not exist. A field written once (`file.once`) takes its
 //! first upload and no other: a second put and every delete are refused (`file.written_once`), and no command clears
 //! it (refused at load).
-mod sniff;
+pub(crate) mod sniff;
 
 use chrono::{DateTime, Utc};
 use kernel_api::{
     ConfigKey, FileAt, FileMeta, Files, PortResult, Reason, Record, RecordId, RequestCtx,
-    StoredFile, Value, settings,
+    StoredFile, TenantId, Value, settings,
 };
 use manifest::CommandDecl;
 
 use crate::catalog::Table;
 use crate::db::Param;
+use crate::db::tx::TenantTx;
 use crate::query::Built;
 use crate::session::{CONTENDED_RETRIES, Session, unit};
 use crate::{Kernel, KernelError};
@@ -24,7 +25,7 @@ use crate::{Kernel, KernelError};
 /// The largest file one upload may hold; a field's `file.max_mb` only lowers it.
 const MAX_BYTES: ConfigKey = ConfigKey("files.max_bytes");
 /// All the file bytes one tenant may store (ADR 031 decision 3).
-const TENANT_MAX_BYTES: ConfigKey = ConfigKey("files.tenant_max_bytes");
+pub(crate) const TENANT_MAX_BYTES: ConfigKey = ConfigKey("files.tenant_max_bytes");
 
 const TABLE: &str = "files";
 const DELETE: &str =
@@ -90,6 +91,22 @@ struct PutRule {
 /// A field written once holds its file for good (409, whoever asks).
 fn written_once(at: &FileAt) -> KernelError {
     KernelError::Refused(Reason::new("file.written_once").with("field", at.field.as_str()))
+}
+
+/// The digest a file is known by.
+pub(crate) fn sha256(bytes: &[u8]) -> String {
+    let digest = <sha2::Sha256 as sha2::Digest>::digest(bytes);
+    digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Takes the tenant's turn to write files, until the end of the unit of work.
+pub(crate) async fn lock(tx: &TenantTx, tenant: TenantId) -> Result<(), KernelError> {
+    let lock = Built {
+        sql: LOCK.into(),
+        params: vec![Param::Uuid(tenant.0)],
+    };
+    tx.query(&lock).await?;
+    Ok(())
 }
 
 /// The field's declaration: a `file` field of an entity the caller may reach through the records port.
@@ -164,11 +181,7 @@ impl Kernel {
                 return Err(written_once(at));
             }
         }
-        let lock = Built {
-            sql: LOCK.into(),
-            params: vec![Param::Uuid(ctx.tenant.0)],
-        };
-        s.tx.query(&lock).await?;
+        lock(&s.tx, ctx.tenant).await?;
         let used = Built {
             sql: USED.into(),
             params: row.clone(),
@@ -303,10 +316,7 @@ impl Files for Kernel {
             name: sniff::display_name(name, self.limits.overlay.label_chars),
             kind: sniff::kind_name(kind).to_string(),
             size,
-            sha256: <sha2::Sha256 as sha2::Digest>::digest(&bytes)
-                .iter()
-                .map(|b| format!("{b:02x}"))
-                .collect(),
+            sha256: sha256(&bytes),
         };
         let rule = PutRule {
             tenant_max: settings::int(self, ctx, TENANT_MAX_BYTES).await?,

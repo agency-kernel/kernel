@@ -6,6 +6,7 @@ import { usePopups, type RenderCtx } from '@s4/runtime/host';
 import type { Popup, PopupAction, PopupState } from '@s4/runtime';
 import { Btn, H, Txt, useT } from '../../../../native/src/registry.tsx';
 import { color } from '../../../../native/src/theme/portable.ts';
+import { dialogShape } from '../../../../native/src/button-shape.ts';
 import { SHEET } from '../../../../native/src/drawer-sheet.ts';
 import { popupButtons, popupError } from './logic.ts';
 
@@ -16,6 +17,7 @@ const Buttons = ({ p, strings, act }: Omit<Props, 'error'>) => popupButtons(p, s
 
 export function PopupView({ p, error, strings, act, signOut }: Props & { signOut?: () => void }) {
   const th = useT();
+  const shape = dialogShape(th.t);
   const wrong = popupError(p, error, strings);
   const place = p.as === 'sheet' ? 'flex-end' : 'center';
   const full = p.as === 'screen';
@@ -27,9 +29,9 @@ export function PopupView({ p, error, strings, act, signOut }: Props & { signOut
         aria-modal
         aria-label={p.title}
         testID={`popup-${p.id}`}
-        style={{ backgroundColor: th.c('surface.base'), maxHeight: '100%', ...(full ? { flex: 1, justifyContent: 'center' } : { borderRadius: 12 }), ...(p.as === 'dialog' ? { width: '100%', maxWidth: 448, alignSelf: 'center' } : {}) }}
+        style={{ backgroundColor: th.c('surface.base'), maxHeight: '100%', ...(full ? { flex: 1, justifyContent: 'center' } : { borderRadius: shape.borderRadius }), ...(p.as === 'dialog' ? { width: '100%', maxWidth: 448, alignSelf: 'center' } : {}) }}
       >
-        <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ padding: 16, gap: 12 }}>
+        <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ padding: shape.padding, gap: 12 }}>
           <H level={2}>{p.title}</H>
           {p.text ? <Txt>{p.text}</Txt> : null}
           {wrong ? (

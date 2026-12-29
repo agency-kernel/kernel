@@ -1,0 +1,164 @@
+# Mutation checks of an agency's form rules joined to the pack's (lane K-FORM, ADR 033 decisions 15, 16 and 20; format
+# and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # An agency that says nothing of a hidden value erases none.
+  - id: kform-agency-live-unsaid
+    rule: ADR-033-16
+    file: crates/manifest/src/form_rules.rs
+    search: "agency, WhenHidden::Keep);"
+    replace: "agency, WhenHidden::Clear);"
+    run: cargo test -p manifest --lib agency_rules::live
+    fails_with: "AGENCY LIVE UNSAID KEEPS"
+  # The pack's word on the question holds beside the agency's.
+  - id: kform-agency-live-joined
+    rule: ADR-033-15
+    file: crates/manifest/src/form_rules.rs
+    search: "join(out.get(&f), &own, asked.contains(&f))"
+    replace: "join(None, &own, asked.contains(&f))"
+    run: cargo test -p manifest --lib agency_rules::live
+    fails_with: "AGENCY LIVE JOINED"
+  # A field its definition asks for is locked only once it holds a value.
+  - id: kform-agency-live-asked
+    rule: ADR-033-15
+    file: crates/manifest/src/form_rules.rs
+    search: "join(out.get(&f), &own, asked.contains(&f))"
+    replace: "join(out.get(&f), &own, false)"
+    run: cargo test -p manifest --lib agency_rules::live
+    fails_with: "AGENCY LIVE ASKED"
+  # A write decides the agency's questions too.
+  - id: kform-agency-live-touched
+    rule: ADR-033-15
+    file: crates/manifest/src/form_rules.rs
+    search: "let decided = touched(&all, &self.relations, written);"
+    replace: "let decided = touched(&self.rules, &self.relations, written);"
+    run: cargo test -p manifest --lib agency_rules::live
+    fails_with: "AGENCY LIVE TOUCHED"
+  # A rule that no longer passes goes alone.
+  - id: kform-agency-live-left-out
+    rule: ADR-033-20
+    file: crates/manifest/src/form_rules_agency/live.rs
+    search: "        on.retain(|r| found.iter().all(|x| x.rule != r.id));\n"
+    replace: "        on.retain(|_| found.is_empty());\n"
+    run: cargo test -p manifest --lib agency_rules::live
+    fails_with: "AGENCY LIVE SOUND RULE KEPT"
+  # A value the pack keeps is erased for the roles its own rule does not name.
+  - id: kform-agency-live-fate
+    rule: ADR-033-16
+    file: crates/manifest/src/form_rules.rs
+    search: "        form.when_hidden = hidden_policy(&all, &f);"
+    replace: "        let _ = &all;"
+    run: cargo test -p manifest --lib agency_rules::live
+    fails_with: "AGENCY LIVE FATE BY ROLE"
+  # A field a create needs is locked before anyone fills it.
+  - id: kform-agency-live-kept-lock
+    rule: ADR-033-15
+    file: crates/manifest/src/form_rules_agency/live.rs
+    search: "asked.into_iter().chain(kept_fields(b)).collect();"
+    replace: "asked.into_iter().chain(kept_fields(b).into_iter().take(0)).collect();"
+    run: cargo test -p manifest --lib agency_rules::live
+    fails_with: "AGENCY LIVE KEPT FIELD LOCKED"
+  # A field one role is asked for is locked, still empty, for another.
+  - id: kform-agency-live-asked-lock
+    rule: ADR-033-15
+    file: crates/manifest/src/form_rules.rs
+    search: "asked: asked.into_iter().chain(asks).collect(),"
+    replace: "asked: asked.into_iter().chain(asks.take(0)).collect(),"
+    run: cargo test -p manifest --lib agency_rules::live
+    fails_with: "AGENCY LIVE LOCKED FOR"
+  # A rule binds people who cannot answer its question.
+  - id: kform-agency-live-binds
+    rule: ADR-033-17
+    file: crates/manifest/src/form_rules.rs
+    search: "out.agency.retain(|r| r.fields.iter().all(|f| binds(f)));"
+    replace: "out.agency.retain(|r| r.fields.iter().all(|f| binds(f) || true));"
+    run: cargo test -p manifest --lib agency_rules::live
+    fails_with: "AGENCY LIVE BINDS"
+  # A question is decided before what the pack asks it by.
+  - id: kform-agency-live-waits
+    rule: ADR-033-15
+    file: crates/manifest/src/form_rules.rs
+    search: "    [pack, agency, &kept].concat()"
+    replace: "    [pack, agency, &kept[..0]].concat()"
+    run: cargo test -p manifest --lib agency_rules::live
+    fails_with: "AGENCY LIVE WAITS"
+  # A question is decided before the one it waits for.
+  - id: kform-agency-live-order
+    rule: ADR-033-15
+    file: crates/manifest/src/form_rules.rs
+    search: "            order: order(&waiting(&self.rules, &agency), &self.relations)?,"
+    replace: "            order: order(&self.rules, &self.relations)?,"
+    run: cargo test -p manifest --lib agency_rules::live
+    fails_with: "AGENCY LIVE ORDER"
+  # A rule on a question of a command is dropped.
+  - id: kform-agency-live-command
+    rule: ADR-033-15
+    file: crates/manifest/src/form_rules_agency/live.rs
+    search: "        rules.extend(beside(pack, vec![r.form()], WhenHidden::Clear));"
+    replace: "        rules.extend(beside(pack, vec![r.form()], WhenHidden::Clear).into_iter().take(0));"
+    run: cargo test -p manifest --lib agency_rules::live
+    fails_with: "AGENCY LIVE COMMAND"
+  # A hidden question of a command is kept, though nothing is stored to keep.
+  - id: kform-agency-live-input-clears
+    rule: ADR-033-16
+    file: crates/manifest/src/form_rules_agency/live.rs
+    search: "beside(pack, vec![r.form()], WhenHidden::Clear)"
+    replace: "beside(pack, vec![r.form()], WhenHidden::Keep)"
+    run: cargo test -p manifest --lib agency_rules::live
+    fails_with: "AGENCY LIVE INPUT CLEARS"
+  # What is left is not judged again without the rule that went.
+  - id: kform-agency-live-again
+    rule: ADR-033-20
+    file: crates/manifest/src/form_rules_agency/live.rs
+    search: "        out.left_out.extend(found);\n"
+    replace: "        out.left_out.extend(found);\n        break;\n"
+    run: cargo test -p manifest --lib agency_rules::live
+    fails_with: "AGENCY LIVE JUDGED AGAIN"
+  # Two rules that tie take a third one with them.
+  - id: kform-agency-live-collateral
+    rule: ADR-033-20
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "sound.retain(|r| out[before..].iter().all(|x| x.rule != r.id));"
+    replace: "sound.retain(|r| out[before..].iter().all(|x| x.rule != r.id || true));"
+    run: cargo test -p manifest --lib agency_rules::live
+    fails_with: "AGENCY LIVE COLLATERAL"
+  # A stored set is given up at its first broken rule.
+  - id: kform-agency-live-read
+    rule: ADR-033-20
+    file: crates/manifest/src/form_rules_agency/live.rs
+    search: "            Err(why) => out.extend(why),\n"
+    replace: "            Err(why) => {\n                out.extend(why);\n                break;\n            }\n"
+    run: cargo test -p manifest --lib agency_rules::live
+    fails_with: "AGENCY READ ONE BY ONE"
+  # A rule on an entity that is gone is dropped without a word where the rest of the set is sound.
+  - id: kform-agency-live-gone
+    rule: ADR-033-20
+    file: crates/manifest/src/form_rules_agency/live.rs
+    search: "    if let Ok(all) = parse(m, set)\n        && all.iter().all(|r| m.blueprint(&r.entity).is_some())\n    {\n"
+    replace: "    if let Ok(all) = parse(m, set) {\n"
+    run: cargo test -p manifest --lib agency_rules::live
+    fails_with: "AGENCY READ GONE ALONE"
+  # An agency's rules count for nothing where the pack has none.
+  - id: kform-agency-live-empty
+    rule: ADR-033-15
+    file: crates/manifest/src/form_rules.rs
+    search: "self.rules.is_empty() && self.agency.is_empty()"
+    replace: "self.rules.is_empty()"
+    run: cargo test -p manifest --lib agency_rules::live
+    fails_with: "AGENCY LIVE NOT EMPTY"
+  # A field that is only asked for counts as one a write erases.
+  - id: kform-agency-live-not-cleared
+    rule: ADR-033-15
+    file: crates/manifest/src/form_rules.rs
+    search: "hides && hidden_policy(&all, f) == WhenHidden::Clear"
+    replace: "(hides || true) && hidden_policy(&all, f) == WhenHidden::Clear"
+    run: cargo test -p manifest --lib agency_rules::live
+    fails_with: "AGENCY LIVE ASKED IS NOT CLEARED"
+  # A rule that waits for nothing goes with a loop on its field.
+  - id: kform-agency-live-loop-part
+    rule: ADR-033-20
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "if !its.any(|x| in_it.contains(x.as_str())) {"
+    replace: "if false && !its.any(|x| in_it.contains(x.as_str())) {"
+    run: cargo test -p manifest --lib agency_rules::live
+    fails_with: "AGENCY LIVE PART OF A LOOP"

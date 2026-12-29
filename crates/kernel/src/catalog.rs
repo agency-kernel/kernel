@@ -146,6 +146,16 @@ pub struct AccessMap {
     pub pairs: Option<Pairs>,
 }
 
+impl AccessMap {
+    /// The attributes that place a record in the org tree: those read from a column a closure answers.
+    pub fn unit_attrs(&self) -> impl Iterator<Item = &'static str> + '_ {
+        self.attrs
+            .iter()
+            .filter(|(_, at)| self.closures.iter().any(|c| c.column == at.column))
+            .map(|(name, _)| *name)
+    }
+}
+
 /// Columns of a blueprint's live pairs: rows whose `by` column is the caller and whose `state` column is one of
 /// `states` give their `to` column to the caller's `role`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1342,6 +1352,37 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 partial: None,
             }],
         ),
+        // When a member used the agency's apps (k-person-history, `sign_ins` module): the time and the kind of device,
+        // no address and no page. Deleted after the tenant's `people.sign_in_days`; read from the person's record by
+        // the roles the tenant lists, never through the records API.
+        internal(
+            "sign_ins",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("actor_id", Uuid, false),
+                col("at", Timestamptz, false),
+                col("device", Text, false),
+                col("os", Text, false),
+                col("browser", Text, false),
+            ],
+            vec!["tenant_id", "id"],
+            vec![
+                Index {
+                    name: "sign_ins_actor",
+                    columns: vec!["tenant_id", "actor_id", "at"],
+                    unique: false,
+                    partial: None,
+                },
+                Index {
+                    name: "sign_ins_at",
+                    columns: vec!["tenant_id", "at"],
+                    unique: false,
+                    partial: None,
+                },
+            ],
+        ),
         // Family codes (f-family-code, kernel `identity::family`): a 6-digit code that links a guardian to the person
         // (`actor_id`) of a record guardians read. Only the code's hash is kept (the same for every row: codes are
         // found by it); `used_by` is the guardian membership that used it. Never exposed to the records API.
@@ -1963,6 +2004,15 @@ impl Catalog {
     /// Tables in migration order.
     pub fn tables(&self) -> impl Iterator<Item = &Table> {
         self.order.iter().map(|n| &self.tables[n])
+    }
+    /// The entity types that sit in the org tree (an access map with a closure table), each with the attributes that
+    /// place its records in a unit (`AccessMap::unit_attrs`): what kernel `reach` judges a role's policies over.
+    pub fn unit_attrs_by_type(&self) -> BTreeMap<&'static str, BTreeSet<&'static str>> {
+        self.tables()
+            .filter_map(|t| t.access.as_ref())
+            .filter(|a| !a.closures.is_empty())
+            .map(|a| (a.entity_type, a.unit_attrs().collect()))
+            .collect()
     }
     /// Every right of `access.person_rights` the blueprints declare, by its field (k-tutor-creates-pupil).
     pub fn person_rights(&self) -> Vec<String> {

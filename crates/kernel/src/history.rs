@@ -254,15 +254,9 @@ impl Kernel {
         t: &Table,
         id: Uuid,
     ) -> Result<BTreeSet<String>, KernelError> {
-        let Some(h) = &t.history else {
+        let (Some(h), Some(listed)) = (&t.history, self.history_roles(s, ctx, t, id).await?) else {
             return Ok(BTreeSet::new());
         };
-        let v = self.setting_in_str(&s.tx, ctx.tenant, &h.roles_key).await?;
-        let listed: Vec<String> = serde_json::from_value(v)
-            .map_err(|e| KernelError::Config(format!("{}: not a list: {e}", h.roles_key)))?;
-        if !self.reached_as(s, ctx, t, id, &listed, "view").await? {
-            return Ok(BTreeSet::new());
-        }
         let internal = !h.fields.iter().any(|f| t.internal.contains(&f.as_str()))
             || self
                 .reached_as(s, ctx, t, id, &listed, "view_internal")
@@ -271,6 +265,24 @@ impl Kernel {
             .filter(|f| internal || !t.internal.contains(&f.as_str()))
             .cloned()
             .collect())
+    }
+
+    /// The roles the tenant lists for the history of `t`'s records, when the caller holds one that reaches this record.
+    pub(crate) async fn history_roles(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        id: Uuid,
+    ) -> Result<Option<Vec<String>>, KernelError> {
+        let Some(h) = &t.history else {
+            return Ok(None);
+        };
+        let v = self.setting_in_str(&s.tx, ctx.tenant, &h.roles_key).await?;
+        let listed: Vec<String> = serde_json::from_value(v)
+            .map_err(|e| KernelError::Config(format!("{}: not a list: {e}", h.roles_key)))?;
+        let there = self.reached_as(s, ctx, t, id, &listed, "view").await?;
+        Ok(there.then_some(listed))
     }
 
     /// Whether the caller's roles among `listed` may do `action` on the record `id` by themselves.

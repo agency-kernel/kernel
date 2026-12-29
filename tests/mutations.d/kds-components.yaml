@@ -22,6 +22,16 @@ mutations:
     run: node --import tsx --test test/unit/components-look.test.ts
     fails_with: "READABLE IN EVERY STATE"
 
+  # A disabled native control lights up under a finger.
+  - id: kds-co-native-disabled
+    rule: kds-co-1
+    file: spikes/s4-ui/native/src/button-shape.ts
+    search: "  const v = on.disabled ? undefined : on.pressed ?"
+    replace: "  const v = on.pressed ?"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/components-look.test.ts
+    fails_with: "AN UNUSABLE CONTROL DOES NOT ANSWER ON NATIVE"
+
   # A block leaves the gallery: no look is checked on it any more.
   - id: kds-co-block-not-shown
     rule: kds-co-2
@@ -52,6 +62,16 @@ mutations:
     run: node --import tsx --test test/unit/components-look.test.ts
     fails_with: "THE CHOSEN KEEPS THE BRAND COLOUR"
 
+  # Native fills pills only when the theme fills the good one.
+  - id: kds-co-one-tone
+    rule: kds-co-1
+    file: spikes/s4-ui/native/src/button-shape.ts
+    search: "if (TONED.every((k) => t[`pill.${k}`] === t['pill.background'])) return null;"
+    replace: "if (t['pill.success'] === t['pill.background']) return null;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/components-look.test.ts
+    fails_with: "ONE FILLED TONE IS ENOUGH"
+
   # The ring ends with the first of two saves.
   - id: kds-co-ring-last
     rule: kds-co-1
@@ -71,3 +91,13 @@ mutations:
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off gallery -g "every kind of control"'
     fails_with: "EVERY KIND ANSWERS THE POINTER"
+
+  # A native control draws nothing under the pointer.
+  - id: kds-co-native-answers
+    rule: kds-co-1
+    file: spikes/s4-ui/native/src/registry.tsx
+    search: "  return fill ? <View testID=\"state-fill\""
+    replace: "  return fill && !fill ? <View testID=\"state-fill\""
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off gallery -g "native: a press"'
+    fails_with: "A NATIVE CONTROL ANSWERS"

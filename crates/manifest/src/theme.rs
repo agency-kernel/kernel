@@ -48,6 +48,45 @@ pub struct Palette {
     pub schemes: BTreeMap<String, BTreeMap<String, String>>,
 }
 
+/// The places of a logo in the app: beside the name, folded, and as the app's icon.
+pub const LOGOS: [&str; 3] = ["full", "mark", "icon"];
+
+/// An agency's own logos, by place then scheme, and its tab icon: each the SHA-256 of an uploaded picture.
+#[derive(Debug, Clone, PartialEq, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pictures {
+    #[serde(default)]
+    pub logo: BTreeMap<String, BTreeMap<String, String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub favicon: Option<String>,
+}
+
+impl Pictures {
+    /// `v` as an agency's pictures; none for any other shape, place, scheme or name of a picture.
+    pub fn of(v: &Json) -> Option<Self> {
+        v.as_object()?;
+        let own: Self = serde_json::from_value(v.clone()).ok()?;
+        let places = own.logo.keys().all(|p| LOGOS.contains(&p.as_str()));
+        let mut schemes = own.logo.values().flat_map(|l| l.keys());
+        let schemes = schemes.all(|s| CORE.schemes.contains_key(s));
+        let hex = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
+        let digest = |s: &String| s.len() == 64 && s.bytes().all(hex);
+        (places && schemes && own.named().iter().all(digest)).then_some(own)
+    }
+
+    /// Every picture named, once.
+    pub fn named(&self) -> BTreeSet<String> {
+        let logos = self.logo.values().flat_map(|l| l.values());
+        logos.chain(&self.favicon).cloned().collect()
+    }
+
+    /// The logo of a place in a scheme: its own, else the light one, as the UI compiler picks a built one.
+    pub fn logo(&self, place: &str, scheme: &str) -> Option<&String> {
+        let l = self.logo.get(place)?;
+        l.get(scheme).or_else(|| l.get("light"))
+    }
+}
+
 /// Why an agency's colours are refused.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ThemeRefusal {

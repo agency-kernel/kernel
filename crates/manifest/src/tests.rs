@@ -8756,35 +8756,44 @@ fn readers_are_checked() {
 #[test]
 fn a_history_names_real_fields_and_a_list_of_roles() {
     const PERSON: &str = "packs/tutoring/blueprints/individual.yaml";
-    const HEAD: &str = "  roles_key: people.history_roles\n  fields: [site_id, ";
+    const HEAD: &str =
+        "  roles_key: people.history_roles\n  sign_ins: actor_id\n  fields: [site_id, ";
     for (to, needle) in [
         (
-            "  roles_key: people.history_roles\n  fields: [nickname, site_id, ",
+            "  roles_key: people.history_roles\n  sign_ins: actor_id\n  fields: [nickname, site_id, ",
             "unknown field nickname",
         ),
         (
-            "  roles_key: people.history_roles\n  fields: [site_id, site_id, ",
+            "  roles_key: people.history_roles\n  sign_ins: actor_id\n  fields: [site_id, site_id, ",
             "site_id twice",
         ),
         (
-            "  roles_key: people.history_roles\n  fields: [id, site_id, ",
+            "  roles_key: people.history_roles\n  sign_ins: actor_id\n  fields: [id, site_id, ",
             "id has no value to keep",
         ),
         (
-            "  roles_key: people.history_roles\n  fields: [training_certificate, site_id, ",
+            "  roles_key: people.history_roles\n  sign_ins: actor_id\n  fields: [training_certificate, site_id, ",
             "training_certificate has no value to keep",
         ),
         (
-            "  roles_key: people.history_roles\n  fields: [actor_id, site_id, ",
+            "  roles_key: people.history_roles\n  sign_ins: actor_id\n  fields: [actor_id, site_id, ",
             "actor_id is an id that names no table",
         ),
         (
-            "  roles_key: training.remind_days\n  fields: [site_id, ",
+            "  roles_key: training.remind_days\n  sign_ins: actor_id\n  fields: [site_id, ",
             "not a text_list key",
         ),
         (
-            "  roles_key: people.history_rolez\n  fields: [site_id, ",
+            "  roles_key: people.history_rolez\n  sign_ins: actor_id\n  fields: [site_id, ",
             "not a text_list key",
+        ),
+        (
+            "  roles_key: people.history_roles\n  sign_ins: last_name\n  fields: [site_id, ",
+            "sign_ins last_name: not an id",
+        ),
+        (
+            "  roles_key: people.history_roles\n  sign_ins: exit_reason_id\n  fields: [site_id, ",
+            "sign_ins exit_reason_id: not an id",
         ),
     ] {
         let e = tutoring_with(PERSON, HEAD, to)
@@ -10127,8 +10136,8 @@ fn a_create_copy_is_checked() {
 
 const SECTION: &str = "packs/tutoring/blueprints/report_section.yaml";
 
-// G61 + G8 (KD3): a label copying one field of its target names a visible, non-json field of it, with that field's
-// own type; a display label stays text.
+// G61 + G8 (KD3): a label copying one field of its target names a visible field of it, json only as a multi-select of
+// a closed set (k-programme-window-site), with that field's own type; a display label stays text.
 #[test]
 fn a_label_copying_a_field_is_checked() {
     let copy =
@@ -10702,6 +10711,44 @@ fn a_setting_lists_only_options_of_its_field() {
         "suspend: { label: command.programme.suspend,",
         "suspend: { label: command.programme.suspend, fields: [roles],",
         "access.values_from",
+    );
+}
+
+/// k-programme-window-site: a policy may follow a multi-select of another record through a label copying it (a
+/// programme window and its programme's `roles`): a list of the copy only, of a closed multi-select only, never a
+/// copied text read as a list nor the copied list read as text.
+#[test]
+fn an_access_list_reads_a_copied_multi_select() {
+    const AV: &str = "packs/tutoring/blueprints/availability.yaml";
+    const ATTR: &str = "    programme_roles: { field: programme_roles, kind: list }";
+    const COPY: &str = "of: programme_id, field: roles, type: json,";
+    let m = tutoring();
+    let av = m.blueprint("availability").unwrap();
+    let at = &av.access.as_ref().unwrap().attrs["programme_roles"];
+    assert_eq!(
+        (at.field.as_str(), at.kind),
+        ("programme_roles", Some(crate::model::AttrKind::List)),
+        "the shipped pack reads the copied roles as a list"
+    );
+    // The copy keeps the field's own type (a free json field is refused: a_label_copying_a_field_is_checked).
+    refused(
+        AV,
+        COPY,
+        "of: programme_id, field: roles, type: text,",
+        "label programme_roles: type must be roles's own type",
+    );
+    // A copied text is no list; the copied list is no text.
+    refused(
+        AV,
+        ATTR,
+        "    programme_roles: { field: programme_label, kind: list }",
+        "access attr programme_roles: unknown field programme_label",
+    );
+    refused(
+        AV,
+        ATTR,
+        "    programme_roles: { field: programme_roles, kind: string }",
+        "access attr programme_roles: unknown field programme_roles",
     );
 }
 

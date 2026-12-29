@@ -45,6 +45,9 @@ pub enum KeyType {
     /// An agency's own colours (`crate::theme::Palette`). What they name, and whether every text stays readable, is
     /// checked when the value is set (`kernel::theme`).
     Palette,
+    /// An agency's own logos and tab icon, by the digest of an uploaded picture (`crate::theme::Pictures`). That each
+    /// was uploaded is checked when the value is set (`kernel::brand`).
+    Pictures,
 }
 
 impl KeyType {
@@ -68,6 +71,7 @@ impl KeyType {
             KeyType::MessageChannels => "message_channels",
             KeyType::MessageSet => "message_set",
             KeyType::Palette => "palette",
+            KeyType::Pictures => "pictures",
         }
     }
 }
@@ -328,6 +332,7 @@ impl KeyDecl {
             KeyType::MessageTexts => texts(v, 4),
             KeyType::MessageChannels => texts(v, 2),
             KeyType::Palette => crate::theme::Palette::of(v).is_some(),
+            KeyType::Pictures => crate::theme::Pictures::of(v).is_some(),
             KeyType::MessageSet => v.as_array().is_some_and(|a| {
                 let keys: std::collections::BTreeSet<&str> =
                     a.iter().filter_map(|x| x.as_str()).collect();

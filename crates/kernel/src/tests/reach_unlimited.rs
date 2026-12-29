@@ -22,12 +22,9 @@ use crate::{Kernel, StaticDirectory};
 fn the_packs_unit_unlimited_roles_are_derived_from_its_policies() {
     let eng = AccessEngine::builtin().unwrap();
     let cat = Catalog::builtin();
-    let located: BTreeSet<&str> = cat
-        .tables()
-        .filter_map(|t| t.access.as_ref())
-        .filter(|a| !a.closures.is_empty())
-        .map(|a| a.entity_type)
-        .collect();
+    // The map kernel `reach` judges over (Catalog::unit_attrs_by_type, review round 3: no copy of its code here).
+    let units = cat.unit_attrs_by_type();
+    let located: BTreeSet<&str> = units.keys().copied().collect();
     let ranked: Vec<String> = [
         "learner",
         "parent",
@@ -39,7 +36,31 @@ fn the_packs_unit_unlimited_roles_are_derived_from_its_policies() {
     ]
     .map(String::from)
     .to_vec();
-    let got: BTreeSet<String> = unit_unlimited_roles(&eng.policies, &located, &ranked)
+    // A record in no unit (k-programme-window-site) is told by the attribute of its own type (review round 2): an
+    // availability without its one unit attribute is in no unit; the root unit's record has no parent but its unit.
+    assert_eq!(units["Availability"], BTreeSet::from(["site"]));
+    assert!(
+        units["OrgUnitRecord"].len() > 1,
+        "the root unit's record is placed by more than one attribute: {:?}",
+        units["OrgUnitRecord"]
+    );
+    for (ty, attr, charged) in [
+        ("Availability", "site", false),
+        ("OrgUnitRecord", "parent", true),
+    ] {
+        let probe: cedar_policy::PolicySet = format!(
+            r#"permit (principal in Role::"tutor", action, resource is {ty}) when {{ !(resource has {attr}) }};"#
+        )
+        .parse()
+        .unwrap();
+        let got = unit_unlimited_roles(&probe, &located, &units, &ranked).unwrap();
+        assert_eq!(
+            got.contains("tutor"),
+            charged,
+            "{ty} without {attr}: {got:?}"
+        );
+    }
+    let got: BTreeSet<String> = unit_unlimited_roles(&eng.policies, &located, &units, &ranked)
         .unwrap()
         .into_iter()
         .filter(|r| !r.starts_with(manifest::SYSTEM_ROLE_PREFIX))

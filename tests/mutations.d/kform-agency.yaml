@@ -14,8 +14,8 @@ mutations:
   - id: kform-agency-count
     rule: ADR-033-22
     file: crates/manifest/src/form_rules_agency.rs
-    search: "        if *n > max {"
-    replace: "        if false && *n > max {"
+    search: "        if n > self.max {"
+    replace: "        if false && n > self.max {"
     run: cargo test -p manifest --lib agency_rules
     fails_with: "AGENCY RULES MAX"
   # A condition an agency nests without end is parsed, and the parser overflows its stack.
@@ -30,8 +30,8 @@ mutations:
   - id: kform-agency-ids
     rule: ADR-033-19
     file: crates/manifest/src/form_rules_agency.rs
-    search: "        if !id.is_empty() && !ids.insert(id) {"
-    replace: "        if false && !ids.insert(id) {"
+    search: "        if !id.is_empty() && !self.ids.insert(id.to_string()) {"
+    replace: "        if false && !self.ids.insert(id.to_string()) {"
     run: cargo test -p manifest --lib agency_rules
     fails_with: "AGENCY RULES IDS|AGENCY SET ALL"
   # An answer of a command is locked, where nothing is stored.

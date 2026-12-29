@@ -62,6 +62,15 @@ none is used without the owner's yes.
    the second back (409); a later one finds the first's bytes. A command naming the field in `clears_files` is refused at load. Only erasing the person
    (ADR 048) or removing the tenant takes it away.
 
+7. **An agency's logos** (amendment, 26 Dec). Its logos and tab icon belong to no record: they are kept in the same
+   table under an owner no entity can be named (`brand.pictures`), within the same tenant total, uploaded by whoever
+   may set the setting `brand.pictures` (`PUT /v1/config/theme/pictures`, at most `brand.picture_max_bytes`; PNG,
+   JPEG or WebP by content, never SVG). The setting names them by digest, so publishing, not uploading, shows them,
+   and an upload writes no trail row: the settings history says who published which. This is the one exception to
+   decision 5's "no public URL": a **published** logo is shown before sign-in, so anyone reads it with the app's own
+   files; any other picture is read by those who see the settings. A picture that nothing names (no published value,
+   draft or version) is deleted `brand.unused_picture_days` after it was last uploaded, at the next upload.
+
 ## Alternatives considered
 
 - An object store (S3-compatible) with signed URLs: cheaper storage at volume, but a paid service, a second place

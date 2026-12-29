@@ -161,7 +161,8 @@ entity Engagement {
 entity Availability {
   party?: User,
   programme?: String,
-  site: OrgUnit,
+  programme_roles?: Set<String>,
+  site?: OrgUnit,
   status: String,
   tenant: Tenant,
 };

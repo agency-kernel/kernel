@@ -29,7 +29,7 @@ pub enum WhenHidden {
 }
 
 /// One entry of a blueprint's `form_rules`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FormRule {
     pub id: String,
@@ -168,6 +168,61 @@ pub fn reads(relations: &BTreeMap<String, RelationDecl>, src: &str) -> BTreeSet<
     out
 }
 
+/// An agency's rules one field at a time, silent on a hidden value where the pack's own word stands. `unsaid`: what
+/// becomes of one when neither says it.
+pub(crate) fn beside(
+    pack: &[FormRule],
+    agency: Vec<FormRule>,
+    unsaid: WhenHidden,
+) -> Vec<FormRule> {
+    let hides = |f: &str| !slot(pack, f, PROPERTIES[0].1).is_empty();
+    let each = agency.into_iter().flat_map(|r| {
+        let fields = r.fields.clone().into_iter();
+        fields.map(move |f| (f, r.clone()))
+    });
+    each.map(|(f, r)| FormRule {
+        when_hidden: (!hides(&f)).then(|| r.when_hidden.unwrap_or(unsaid)),
+        fields: vec![f],
+        ..r
+    })
+    .collect()
+}
+
+/// The rules whose `visible` tells what a question waits for: the pack's, the agency's, and what the pack asks for
+/// where the agency hides (it stays shown, `form_rules_agency::join`).
+pub(crate) fn waiting(pack: &[FormRule], agency: &[FormRule]) -> Vec<FormRule> {
+    let hidden = agency.iter().filter(|r| r.visible.is_some());
+    let kept = hidden.flat_map(|r| r.fields.iter()).flat_map(|f| {
+        let asked = slot(pack, f, PROPERTIES[1].1).into_iter();
+        asked.map(|e| FormRule {
+            fields: vec![f.clone()],
+            visible: Some(e.value.clone()),
+            ..Default::default()
+        })
+    });
+    let kept: Vec<FormRule> = kept.collect();
+    [pack, agency, &kept].concat()
+}
+
+/// [`resolve`], the agency's part joined to the pack's.
+pub(crate) fn resolve_joined(
+    pack: &[FormRule],
+    agency: &[FormRule],
+    asked: &BTreeSet<String>,
+    roles: &BTreeSet<String>,
+) -> Result<BTreeMap<String, FieldForm>, String> {
+    let mut out = resolve(pack, roles)?;
+    let own = resolve(agency, roles)?;
+    let all = [pack, agency].concat();
+    for (f, own) in own {
+        let mut form = crate::form_rules_agency::join(out.get(&f), &own, asked.contains(&f))?;
+        // One fate for every role: the pack's word stands where its own condition is for others.
+        form.when_hidden = hidden_policy(&all, &f);
+        out.insert(f, form);
+    }
+    Ok(out)
+}
+
 /// The rules of one entity as the kernel holds them.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct FormRules {
@@ -177,6 +232,10 @@ pub struct FormRules {
     /// The tenant settings the rules read, those of its commands included: `settings.<name>` to the key.
     pub settings: BTreeMap<String, String>,
     relations: BTreeMap<String, RelationDecl>,
+    /// What the agency wrote beside them (ADR 033 decision 14), one field each.
+    agency: Vec<FormRule>,
+    /// The fields that someone is asked for: an agency's lock on one waits for its value.
+    asked: BTreeSet<String>,
 }
 
 impl FormRules {
@@ -187,13 +246,46 @@ impl FormRules {
             order: order(&b.form_rules, &b.relations).unwrap_or_default(),
             settings: every_rule(b).flat_map(|r| r.settings.clone()).collect(),
             relations: b.relations.clone(),
+            ..Default::default()
         }
     }
+    /// These with the rules of an agency that passed its checks.
+    pub(crate) fn with_agency(
+        &self,
+        agency: Vec<FormRule>,
+        asked: BTreeSet<String>,
+    ) -> Result<Self, String> {
+        let agency = beside(&self.rules, agency, WhenHidden::Keep);
+        // A lock waits for a value on a field that anyone is asked for, whoever fills it.
+        let asks = self.rules.iter().chain(&agency);
+        let asks = asks.filter(|r| r.required.is_some());
+        let asks = asks.flat_map(|r| r.fields.iter().cloned());
+        Ok(FormRules {
+            order: order(&waiting(&self.rules, &agency), &self.relations)?,
+            asked: asked.into_iter().chain(asks).collect(),
+            agency,
+            ..self.clone()
+        })
+    }
     pub fn is_empty(&self) -> bool {
-        self.rules.is_empty()
+        self.rules.is_empty() && self.agency.is_empty()
     }
     pub fn resolve(&self, roles: &BTreeSet<String>) -> Result<BTreeMap<String, FieldForm>, String> {
-        resolve(&self.rules, roles)
+        resolve_joined(&self.rules, &self.agency, &self.asked, roles)
+    }
+    /// The fields an agency has a rule on.
+    pub fn agencys(&self) -> BTreeSet<&str> {
+        covered(&self.agency)
+    }
+    /// These, the agency's on the fields `binds` holds for alone (decision 17: a rule binds who can answer).
+    pub fn binding(&self, binds: impl Fn(&str) -> bool) -> Self {
+        let mut out = self.clone();
+        out.agency.retain(|r| r.fields.iter().all(|f| binds(f)));
+        out
+    }
+    /// The pack's and the agency's, for what a write touches.
+    fn all(&self) -> Vec<FormRule> {
+        [self.rules.as_slice(), &self.agency].concat()
     }
     /// See [`reads`].
     pub fn reads(&self, src: &str) -> BTreeSet<String> {
@@ -202,9 +294,9 @@ impl FormRules {
     /// The fields a write of `written` may decide again, and every field their conditions read: what field masks
     /// count as touched by the write.
     pub fn touched(&self, written: &BTreeSet<&str>) -> BTreeSet<String> {
-        let decided = touched(&self.rules, &self.relations, written);
-        let read: Vec<String> = self
-            .rules
+        let all = self.all();
+        let decided = touched(&all, &self.relations, written);
+        let read: Vec<String> = all
             .iter()
             .filter(|r| r.fields.iter().any(|f| decided.contains(f)))
             .flat_map(|r| PROPERTIES.iter().filter_map(|(_, get)| get(r)))
@@ -214,8 +306,12 @@ impl FormRules {
     }
     /// `written`, and every field such a write may clear.
     pub fn may_write<'a>(&'a self, written: &BTreeSet<&'a str>) -> BTreeSet<String> {
-        let mut out = touched(&self.rules, &self.relations, written);
-        out.retain(|f| hidden_policy(&self.rules, f) == WhenHidden::Clear);
+        let all = self.all();
+        let mut out = touched(&all, &self.relations, written);
+        out.retain(|f| {
+            let hides = !slot(&all, f, PROPERTIES[0].1).is_empty();
+            hides && hidden_policy(&all, f) == WhenHidden::Clear
+        });
         out.extend(written.iter().map(|w| w.to_string()));
         out
     }

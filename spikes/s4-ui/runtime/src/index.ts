@@ -10,6 +10,7 @@ export * from "./preview.ts";
 export * from "./repeat.ts";
 export * from "./form-rules.ts";
 export * from "./popups.ts";
+export * from './deploy.ts';
 export * from "./form-help.ts";
 export * from "./own-fields.ts";
 export * from "./calls.ts";

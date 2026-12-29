@@ -266,6 +266,7 @@ pub(crate) const TABLES: &[(&str, What)] = &[
             closed: &[],
         },
     ),
+    ("sign_ins", delete_by!("sign_ins", "actor_id")),
     (
         "signup_codes",
         What::Elsewhere("found by the login: the first transaction"),

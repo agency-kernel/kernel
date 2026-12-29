@@ -167,8 +167,8 @@ mutations:
   - id: kgap-files-tenant-lock
     rule: kgap-files-5-1
     file: crates/kernel/src/files/mod.rs
-    search: "        s.tx.query(&lock).await?;"
-    replace: "        let _ = lock;"
+    search: "    tx.query(&lock).await?;"
+    replace: "    let _ = (tx, lock);"
     needs: [db]
     run: cargo test -q -p kernel --lib tests::files::a_tenants_files_stay_under_its_total
     fails_with: "ADR 031: two puts at once both passed the tenant's total"
@@ -176,8 +176,8 @@ mutations:
   - id: kgap-files-upload-limit
     rule: kgap-files-6b-1
     file: crates/server/src/edge.rs
-    search: "        Some(c) if route == Some(crate::files::ROUTE) && req.method() == Method::PUT => {"
-    replace: "        Some(c) if route == Some(crate::files::ROUTE) && req.method() == Method::PATCH => {"
+    search: "        Some(crate::files::ROUTE) => Some(FILES_MAX_BYTES),"
+    replace: "        Some(crate::files::ROUTE) => None,"
     needs: [db]
     run: cargo test -q -p server --all-features --test files an_upload_takes_the_files_limit
     fails_with: "ADR 031: an upload under files.max_bytes was held to edge.body_max_bytes"
@@ -194,8 +194,8 @@ mutations:
   - id: kgap-files-nosniff
     rule: kgap-files-6-1
     file: crates/server/src/files.rs
-    search: "        HeaderValue::from_static(\"nosniff\"),"
-    replace: "        HeaderValue::from_static(\"\"),"
+    search: "(header::X_CONTENT_TYPE_OPTIONS, \"nosniff\"),"
+    replace: "(header::X_CONTENT_TYPE_OPTIONS, \"\"),"
     needs: [db]
     run: cargo test -q -p server --all-features --test files a_file_goes_up_and_down
     fails_with: "ADR 031: a download may be sniffed"
@@ -212,8 +212,8 @@ mutations:
   - id: kgap-files-no-store
     rule: kgap-files-6-1
     file: crates/server/src/files.rs
-    search: "HeaderValue::from_static(\"private, no-store\"),"
-    replace: "HeaderValue::from_static(\"public, max-age=600\"),"
+    search: "(header::CACHE_CONTROL, \"private, no-store\"),"
+    replace: "(header::CACHE_CONTROL, \"public, max-age=600\"),"
     needs: [db]
     run: cargo test -q -p server --all-features --test files a_file_goes_up_and_down
     fails_with: "ADR 031: a download may be kept by a cache"

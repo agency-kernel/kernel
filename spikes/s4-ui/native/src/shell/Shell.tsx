@@ -9,7 +9,7 @@ import { Linking, Platform, View, useWindowDimensions } from 'react-native';
 import { Text } from '../text.tsx';
 import { Link, Slot, useGlobalSearchParams, usePathname, useRouter } from 'expo-router';
 import type { ClientManifest } from '@s4/schema';
-import { useReports, useScreenHost, type Loc } from '@s4/runtime/host';
+import { useDeploy, useReports, useScreenHost, type Loc } from '@s4/runtime/host';
 import { useBrandFonts } from './brand-fonts';
 import { catchCrashes } from './crashes';
 import { fetchRetrying } from '@s4/runtime';
@@ -86,9 +86,11 @@ function Hosted({ session, manifest }: { session: Session; manifest: ClientManif
   // k-client-diagnostics, as in NativeApp: what breaks is reported, naming the page shown, never the person
   useEffect(catchCrashes, []);
   useReports(st.status === 'ready' ? (st.ctx.api as any) : undefined, { client: 'native', app_version: manifest.app_version, platform: Platform.OS }, st.status === 'ready' ? st.doc.page : undefined);
+  // k-deploy-refresh, as in NativeApp: the platform's oldest version for this phone
+  const deploy = useDeploy(st.status === 'ready' ? (st.ctx.api as any) : undefined, { app_version: manifest.app_version, platform: manifest.platform });
   return (
     <HostCtx.Provider value={st}>
-      <NativeChrome st={st} Link={RouterNavLink} locale={sel.locale} onSignOut={session.signOut} languages={languages}>
+      <NativeChrome st={st} Link={RouterNavLink} locale={sel.locale} onSignOut={session.signOut} languages={languages} deploy={deploy}>
         <Slot />
       </NativeChrome>
     </HostCtx.Provider>

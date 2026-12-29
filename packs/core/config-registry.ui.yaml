@@ -52,6 +52,9 @@ keys:
   people.create_family_roles: { group: organisation, order: 236, risk: high, help: registry.help.people.create_roles, level: advanced }
   people.create_staff_roles: { group: organisation, order: 238, risk: high, help: registry.help.people.create_roles, level: advanced }
   people.history_roles: { group: organisation, order: 267, risk: high, help: registry.help.people.history_roles, level: advanced }
+  people.sign_in_roles: { group: organisation, order: 271, risk: high, help: registry.help.people.sign_in_roles, level: advanced }
+  people.sign_in_every_minutes: { group: organisation, order: 272, risk: high, help: registry.help.people.sign_in_every_minutes, level: advanced }
+  people.sign_in_days: { group: organisation, order: 273, risk: high, help: registry.help.people.sign_in_days, level: advanced }
   people.read_scopes: { group: organisation, order: 239, risk: high, help: registry.help.people.read_scopes, level: advanced }
   access.read_scopes: { group: organisation, order: 240, risk: high, help: registry.help.access.read_scopes, level: advanced }
   access.hidden_types: { group: organisation, order: 241, risk: high, help: registry.help.access.hidden_types, level: advanced }
@@ -445,3 +448,6 @@ keys:
   brand.palette: { group: brand, order: 10, risk: medium, help: registry.help.brand.palette, level: advanced }
   ui.look_cache_seconds: { group: brand, order: 20, risk: low, help: registry.help.ui.look_cache_seconds, level: platform }
   ui.look_wait_ms: { group: brand, order: 30, risk: low, help: registry.help.ui.look_wait_ms, level: platform }
+  brand.pictures: { group: brand, order: 5, risk: medium, help: registry.help.brand.pictures, level: advanced }
+  brand.picture_max_bytes: { group: brand, order: 40, risk: low, help: registry.help.brand.picture_max_bytes, level: platform }
+  brand.unused_picture_days: { group: brand, order: 50, risk: low, help: registry.help.brand.unused_picture_days, level: platform }

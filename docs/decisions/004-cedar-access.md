@@ -61,7 +61,9 @@ is refused as untranslatable; only a concrete decision (the settings check) erro
 - A role whose own policies are not limited to a unit (`access::roles::unit_unlimited_roles`, derived from the live
   policy set: a permit on an org-located entity type whose condition does not tie a resource attribute to the
   caller, through the role's scope or children or equality with the principal; conservative, unknown shapes count
-  as unbounded) is handed out tenant-wide
+  as unbounded; a permit only for records lacking the one attribute that places each located type it matches in a
+  unit, `!(resource has site)`, reaches no unit and is bounded; a type placed by several attributes gets no such
+  bound, 28 Dec 2026, k-programme-window-site) is handed out tenant-wide
   only (kernel `reach`): the one granter membership must manage every org unit, or hold a role that is itself not
   limited to a unit. Such a permit charges the role its head binds; with no role in its head, the roles its body
   requires (`principal in Role::"x"`), or every ranked role when it tests roles any other way (negated, in `unless`
@@ -447,7 +449,9 @@ read a record about that person (`access.readers` of a blueprint, one tenant set
 - An access attribute may read a label that copies another record's text (`read_model.labels` with a `field`), a column
   of its own kept in step in the same transaction (24 Dec 2026, k-report-v2): a report's sections and scores follow the
   state of their session. Never a display label, nor a copy of another type. It is optional: a row that holds none yet
-  has no such attribute, so a policy tests it with `has`.
+  has no such attribute, so a policy tests it with `has`. Or, as an attribute of kind `list`, a label that copies a
+  multi-select of a closed set (28 Dec 2026, k-programme-window-site): a programme's window with no site is read by
+  the roles its programme lists (`programme_roles`), and follows the programme when its roles change.
 
 ## How it is enforced or revisited
 

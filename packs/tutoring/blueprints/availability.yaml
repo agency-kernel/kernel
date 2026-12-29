@@ -3,9 +3,11 @@
 # `overlaps`) and the "taken versus free" query are step 12 of docs/planning-module.md; until then this is data
 # a coordinator keeps and reads.
 # A window belongs to a party (a person's availability) or to a programme (when the programme runs, edited on its
-# configuration page through the weekly grid, gap G99), or to both; a rule refuses one that names neither. A programme
-# window keeps its site: who reads and keeps it is decided by the site as for any window (the programme itself is
-# readable by every member). Matching reads only windows of the parties it ranks, so a programme window is never a
+# configuration page through the weekly grid, gap G99), or to both; a rule refuses one that names neither. A window
+# of a person keeps its site. A programme window may name one (who reads and keeps it is then decided by the site, as
+# for any window) or none (k-programme-window-site: when the programme runs, agency-wide), and then it is read by the
+# staff who read the programme: it copies the programme's `roles` (`programme_roles`), which the policies follow, and
+# the managers keep it. Matching reads only windows of the parties it ranks, so a programme window is never a
 # candidate.
 format: blueprint/1
 entity: availability
@@ -14,7 +16,8 @@ label: entity.availability
 generic_api: true
 fields:
   - { name: id, type: uuid, label: field.common.id }
-  - { name: site_id, type: uuid, label: field.common.site, ref: org_unit }
+  # None: a programme window for the whole agency (a person's window always names one, rule below).
+  - { name: site_id, type: uuid, nullable: true, label: field.common.site, ref: org_unit }
   - { name: party_id, type: uuid, nullable: true, label: field.availability.party }
   - { name: programme_id, type: uuid, nullable: true, label: field.availability.programme, ref: programme }
   - { name: kind, type: text, default: available, label: field.availability.kind, rules: { options: [available, unavailable] } }
@@ -45,6 +48,8 @@ commands:
 rules:
   # Whose window it is: a party, a programme, or both; never neither (both are fixed after create).
   - { require: "record.party_id != null || record.programme_id != null", refused: availability.owner_missing, on_set: [party_id, programme_id] }
+  # A person's window is planned at a site; only a programme's may be agency-wide (fixed after create, as the owner).
+  - { require: "record.party_id == null || record.site_id != null", refused: availability.site_missing, on_set: [party_id, site_id] }
   # A window ends after it starts, within one day; a day off (`unavailable`) may be 0 to 0, the whole day.
   - { require: "record.start_minute >= 0 && record.end_minute <= 1440 && (record.start_minute < record.end_minute || (record.kind == 'unavailable' && record.start_minute == 0 && record.end_minute == 0))", refused: availability.hours_invalid, on_set: [start_minute, end_minute, kind] }
   - { require: "record.valid_until == null || record.valid_until >= record.valid_from", refused: availability.dates_invalid, on_set: [valid_from, valid_until] }
@@ -56,6 +61,8 @@ read_model:
   labels:
     - { name: site_label, of: site_id, label: field.availability.site_label }
     - { name: programme_label, of: programme_id, label: field.availability.programme_label }
+    # Who reads the programme (its `roles`, none: every member), kept in step with it: an agency-wide window follows it.
+    - { name: programme_roles, of: programme_id, field: roles, type: json, label: field.availability.programme_roles }
 list:
   filter: [site_id, party_id, programme_id, kind, weekday, status, valid_from, valid_until, start_minute, end_minute]
   sort: [valid_from, weekday, start_minute, site_label, programme_label]
@@ -67,6 +74,7 @@ access:
     site: { field: site_id, ref: OrgUnit, closure: org_closure }
     party: { field: party_id, ref: User }
     programme: { field: programme_id, kind: string }
+    programme_roles: { field: programme_roles, kind: list }
     status: { field: status, kind: string }
 # When a person is erased (ADR 048): what goes, and what stays with an id that names nobody.
 erase:

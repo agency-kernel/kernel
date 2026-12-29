@@ -61,7 +61,12 @@ async fn the_list_is_what_adding_a_tenant_takes() {
         !has(&confirmed.key),
         "OFFERED, and only the tenant's admin can confirm it"
     );
-    let want = of_tenants().filter(|d| !d.secret && !d.confirm);
+    assert!(
+        !has("brand.pictures"),
+        "A LOGO OFFERED before there is a picture"
+    );
+    let pictures = manifest::KeyType::Pictures;
+    let want = of_tenants().filter(|d| !d.secret && !d.confirm && d.ty != pictures);
     assert!(items.iter().map(|i| &i.key).eq(want.map(|d| &d.key)));
 
     let refusal = |key: &str, v: J| k.tenant_value_refusal(key, &v).unwrap().map(|r| r.code);

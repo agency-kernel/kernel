@@ -2182,3 +2182,164 @@ mutations:
     replace: "        self.format.is_some()\n"
     run: cargo test -p kernel --lib -- the_list_offers_the_automations_and_modules_a_value_may_name
     fails_with: "THE PLATFORMS ARE NOT OFFERED"
+  - id: kmob-deploy-numbers
+    rule: kmob-34
+    file: spikes/s4-ui/runtime/src/deploy.ts
+    search: "return Number(pa[i]) < Number(pb[i]);"
+    replace: "return pa[i] < pb[i];"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=30000 test/unit/deploy.test.ts
+    fails_with: "DEPLOY: VERSIONS COMPARE AS TEXT"
+  - id: kmob-deploy-page-change
+    rule: kmob-34
+    file: spikes/s4-ui/runtime/src/deploy.ts
+    search: "      return state.newer;\n"
+    replace: "      return false;\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=30000 test/unit/deploy.test.ts
+    fails_with: "DEPLOY: WITH 1.5.0 DEPLOYED THE NEXT PAGE IS NOT LOADED"
+  - id: kmob-deploy-page-change-e2e
+    rule: kmob-34
+    file: spikes/s4-ui/runtime/src/deploy.ts
+    search: "  const other = (page: string) => page !== shown && watch.pageChange();\n"
+    replace: "  const other = (page: string) => (watch.pageChange(), false);\n"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off deploy.spec.ts --grep "next page change loads it"
+    fails_with: "DEPLOY UI: A PAGE CHANGE KEEPS THE OLD VERSION"
+  - id: kmob-deploy-back
+    rule: kmob-34
+    file: spikes/s4-ui/runtime/src/deploy.ts
+    search: "        if (other(page)) return load(null);\n"
+    replace: "        if ((other(page), false)) return load(null);\n"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off deploy.spec.ts --grep "Back loads"
+    fails_with: "DEPLOY UI: BACK KEEPS THE OLD VERSION"
+  - id: kmob-deploy-free
+    rule: kmob-34
+    file: spikes/s4-ui/runtime/src/deploy.ts
+    search: "    await d.free();\n"
+    replace: "\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=30000 test/unit/deploy.test.ts
+    fails_with: "DEPLOY: THE UPDATE IS ASKED OVER A FORM IN PROGRESS"
+  - id: kmob-deploy-free-e2e
+    rule: kmob-34
+    file: spikes/s4-ui/runtime/src/deploy.ts
+    search: "    await d.free();\n"
+    replace: "\n"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off deploy.spec.ts --grep "too old"
+    fails_with: "DEPLOY UI: THE UPDATE IS ASKED OVER A FORM IN PROGRESS"
+  - id: kmob-deploy-platform
+    rule: kmob-34
+    file: spikes/s4-ui/runtime/src/deploy.ts
+    search: "    const min = oldest?.[d.platform];\n"
+    replace: "    const min = oldest && Object.values(oldest).sort().pop();\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=30000 test/unit/deploy.test.ts
+    fails_with: "DEPLOY: ANOTHER PLATFORM'S OLDEST VERSION COUNTS"
+  - id: kmob-deploy-failed-read
+    rule: kmob-34
+    file: spikes/s4-ui/runtime/src/deploy.ts
+    search: "    if (oldest && !(min && olderVersion(d.current, min))) {\n"
+    replace: "    if (!(min && olderVersion(d.current, min))) {\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=30000 test/unit/deploy.test.ts
+    fails_with: "DEPLOY: A FAILED READ LETS A TOO OLD APP GO ON"
+  - id: kmob-deploy-gap
+    rule: kmob-34
+    file: spikes/s4-ui/runtime/src/deploy.ts
+    search: "      if (now() - last < gap) return Promise.resolve();\n"
+    replace: "\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=30000 test/unit/deploy.test.ts
+    fails_with: "DEPLOY: EACH PAGE CHANGE ASKS THE SERVER"
+  - id: kmob-deploy-kept-api
+    rule: kmob-34
+    file: spikes/s4-ui/runtime/src/use-deploy.ts
+    search: "  if (records) last.current = records;\n"
+    replace: "  last.current = records;\n"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off deploy.spec.ts --grep "next page change loads it"
+    fails_with: "DEPLOY UI: EACH PAGE CHANGE ASKS THE SERVER"
+  - id: kmob-deploy-told
+    rule: kmob-34
+    file: spikes/s4-ui/web/src/shell/deploy.tsx
+    search: "  if (!state?.tooOld || state.asking) return null;\n"
+    replace: "  return null;\n"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off deploy.spec.ts --grep "too old"
+    fails_with: "DEPLOY UI: A TOO OLD WEB APP IS NOT TOLD"
+  - id: kmob-deploy-asked
+    rule: kmob-34
+    file: spikes/s4-ui/web/src/main.tsx
+    search: "  if (deploy?.asking) return <UpdateNeeded locale={sel.locale} />;\n"
+    replace: "\n"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off deploy.spec.ts --grep "too old"
+    fails_with: "DEPLOY UI: THE WEB APP NEVER ASKS TO UPDATE"
+  - id: kmob-deploy-native-told
+    rule: kmob-34
+    file: spikes/s4-ui/native/src/NativeApp.tsx
+    search: "          {deploy?.tooOld && !deploy.asking ? (\n"
+    replace: "          {false ? (\n"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off deploy.spec.ts --grep "native: too old"'
+    fails_with: "DEPLOY UI: A TOO OLD PHONE APP IS NOT TOLD"
+  - id: kmob-deploy-native-asked
+    rule: kmob-34
+    file: spikes/s4-ui/native/src/NativeApp.tsx
+    search: "  if (deploy?.asking)\n    return (\n      <View testID=\"state-ready\" style={{ padding: LAYOUT.pad }}>\n"
+    replace: "  if (false)\n    return (\n      <View testID=\"state-ready\" style={{ padding: LAYOUT.pad }}>\n"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off deploy.spec.ts --grep "native: too old"'
+    fails_with: "DEPLOY UI: THE PHONE APP NEVER ASKS TO UPDATE"
+  # k-offline-queue part 2: the client's waiting writes (runtime/src/offline.ts, test/unit/offline-queue.test.ts).
+  - id: kmob-deploy-dialog
+    rule: kmob-34
+    file: spikes/s4-ui/web/src/shell/deploy.tsx
+    search: "overlays: () => callOver().then(overlaysGone) }"
+    replace: "overlays: () => callOver() }"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off deploy.spec.ts --grep "another dialog"'
+    fails_with: "DEPLOY UI: THE UPDATE IS ASKED OVER AN OPEN DIALOG"
+  - id: kmob-deploy-native-platform
+    rule: kmob-34
+    file: spikes/s4-ui/native/src/NativeApp.tsx
+    search: "{ app_version: manifest.app_version, platform: manifest.platform });"
+    replace: "{ app_version: manifest.app_version, platform: Platform.OS });"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off deploy.spec.ts --grep "native: too old"'
+    fails_with: "DEPLOY UI: THE APP READS ANOTHER PLATFORM'S OLDEST VERSION"
+  - id: kmob-deploy-same-page
+    rule: kmob-34
+    file: spikes/s4-ui/runtime/src/deploy.ts
+    search: "  const other = (page: string) => page !== shown && watch.pageChange();\n"
+    replace: "  const other = (page: string) => watch.pageChange();\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=30000 test/unit/deploy.test.ts
+    fails_with: "DEPLOY: NEW ARGS ON THE SAME PAGE LOAD IT FROM THE SERVER"
+  - id: kmob-deploy-same-page-e2e
+    rule: kmob-34
+    file: spikes/s4-ui/runtime/src/deploy.ts
+    search: "  const other = (page: string) => page !== shown && watch.pageChange();\n"
+    replace: "  const other = (page: string) => watch.pageChange();\n"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off deploy.spec.ts --grep "new args on the page shown"'
+    fails_with: "DEPLOY UI: NEW ARGS ON THE SAME PAGE LOAD IT FROM THE SERVER"
+  - id: kmob-deploy-call
+    rule: kmob-34
+    file: spikes/s4-ui/web/src/shell/deploy.tsx
+    search: "{ pageChange: () => (watch?.pageChange() ?? false) && !callShell.current() }"
+    replace: "{ pageChange: () => watch?.pageChange() ?? false }"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call.spec.ts --grep "another version deployed"'
+    fails_with: "DEPLOY UI: A PAGE CHANGE ENDS THE CALL UNDER WAY"
+  - id: kmob-deploy-call-asked
+    rule: kmob-34
+    file: spikes/s4-ui/web/src/shell/deploy.tsx
+    search: "overlays: () => callOver().then(overlaysGone) }"
+    replace: "overlays: overlaysGone }"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off video-call.spec.ts --grep "too old during a call"'
+    fails_with: "DEPLOY UI: THE UPDATE IS ASKED DURING A CALL"
