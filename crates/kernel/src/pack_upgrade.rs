@@ -137,7 +137,23 @@ fn value_refusal(m: &Manifest, key: &str, v: &Json, level: Level<'_>) -> Option<
         return Some(level.tag(range_refusal(d, v)));
     }
     let deep = match d.ty {
-        KeyType::FlowSet => flow_refusal(m, v),
+        // A narrower live version is reported here, before the upgrade: a flow it no longer lets a tenant turn off,
+        // a timing outside its range (ADR 008 amendment of 22 Dec).
+        KeyType::FlowSet => flow_refusal(m, v).or_else(|| {
+            (key == crate::automations::tuning::OFF)
+                .then(|| {
+                    crate::automations::tuning::off_refusal(
+                        &crate::automations::tuning::tuning_of(m),
+                        v,
+                    )
+                })
+                .flatten()
+        }),
+        KeyType::FlowTiming => crate::automations::tuning::timing_refusal(
+            &crate::automations::tuning::tuning_of(m),
+            key,
+            v,
+        ),
         KeyType::ModuleSet => m
             .resolve_modules(&strings(v), &kernel_api::CAPABILITIES)
             .err()
@@ -146,6 +162,17 @@ fn value_refusal(m: &Manifest, key: &str, v: &Json, level: Level<'_>) -> Option<
         _ => None,
     };
     deep.map(|x| {
+        // A stored timing outside the narrower version's range is its own finding, with the field and the new
+        // range, so the console can say what to change before the upgrade.
+        if x.code == crate::automations::tuning::OUT_OF_RANGE {
+            let p = |n: &str| x.params.get(n).cloned().unwrap_or(Json::Null);
+            return level.tag(
+                Reason::new("upgrade.timing_out_of_range")
+                    .with("key", key)
+                    .with("field", p("field"))
+                    .with("range", p("range")),
+            );
+        }
         level.tag(
             Reason::new("upgrade.value_refused")
                 .with("key", key)

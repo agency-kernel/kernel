@@ -211,7 +211,34 @@ impl Kernel {
                 Reason::new(code).with("key", key).with("value", id),
             ));
         }
+        // Only a flow whose live version declares `can_turn_off` (ADR 008 amendment of 22 Dec).
+        if key == crate::automations::tuning::OFF
+            && let Some(r) = self
+                .config
+                .as_ref()
+                .and_then(|c| crate::automations::tuning::off_refusal(&c.automations.tuning, value))
+        {
+            return Err(KernelError::Invalid(r));
+        }
         Ok(())
+    }
+
+    /// Every flow of a `flow_timing` value is declared, and its live version lets a tenant set each field it sets,
+    /// to that value (ADR 008 amendment of 22 Dec).
+    pub(crate) fn check_flow_timing(
+        &self,
+        key: &str,
+        value: &serde_json::Value,
+    ) -> Result<(), KernelError> {
+        let empty = crate::automations::tuning::Tuning::new();
+        let t = self
+            .config
+            .as_ref()
+            .map_or(&empty, |c| &c.automations.tuning);
+        match crate::automations::tuning::timing_refusal(t, key, value) {
+            Some(r) => Err(KernelError::Invalid(r)),
+            None => Ok(()),
+        }
     }
 
     pub(crate) fn require_admin(&self, s: &Session) -> Result<(), KernelError> {
@@ -264,6 +291,9 @@ impl Kernel {
         }
         if d.ty == manifest::KeyType::FlowSet {
             self.check_flow_set(key, &value)?;
+        }
+        if d.ty == manifest::KeyType::FlowTiming {
+            self.check_flow_timing(key, &value)?;
         }
         if d.ty == manifest::KeyType::MetricSet {
             self.check_own_metrics(&value)?;

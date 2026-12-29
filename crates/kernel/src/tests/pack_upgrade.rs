@@ -524,6 +524,86 @@ fn a_groups_values_and_conditions_are_checked_against_the_candidate() {
     );
 }
 
+/// ADR 008 amendment of 22 Dec: a candidate whose live version narrows what a tenant may change reports the stored
+/// values it no longer allows, before the upgrade: a flow it no longer lets a tenant turn off, a timing outside its
+/// new range. The current pack accepts both.
+#[test]
+fn a_narrower_tenant_block_reports_the_stored_off_and_timing() {
+    const AUTOS: &str = "packs/tutoring/automations.yaml";
+    const REL: &str = "  - id: session_reminder\n    version: 2\n";
+    let with = |block: &str| format!("{REL}    tenant: {block}\n");
+    let cur = candidate(&[(
+        AUTOS,
+        REL,
+        &with("{ can_turn_off: true, offset: { days: { min: -3, max: -1 } } }"),
+    )]);
+    let cand = candidate(&[(
+        AUTOS,
+        REL,
+        &with("{ offset: { days: { min: -1, max: -1 } } }"),
+    )]);
+    let t = changes(json!({
+        "values": {
+            "automations.off": ["session_reminder"],
+            "automations.timing": { "session_reminder": { "offset": { "days": -2 } } },
+        },
+    }));
+    assert_eq!(
+        dry_run(&cur, &cur, &t).map(|f| f.len()),
+        Ok(0),
+        "the current pack accepts both"
+    );
+    let f = dry_run(&cur, &cand, &t).expect("an export");
+    let refused: Vec<(&Json, &Json)> = f
+        .iter()
+        .filter(|x| x.kind == Kind::Refused)
+        .map(|x| {
+            (
+                &x.reason.params["key"],
+                x.reason.params.get("cause").unwrap_or(&Json::Null),
+            )
+        })
+        .collect();
+    assert!(
+        refused.contains(&(
+            &json!("automations.off"),
+            &json!("automations.not_optional")
+        )),
+        "A FLOW THE CANDIDATE NO LONGER LETS A TENANT TURN OFF WAS NOT REPORTED: {refused:?}"
+    );
+    assert!(
+        f.iter()
+            .any(|x| x.reason.params.get("key") == Some(&json!("automations.timing"))),
+        "A STORED TIMING OUTSIDE THE CANDIDATE'S RANGE WAS NOT REPORTED: {f:?}"
+    );
+    // A timing outside the candidate's range is its own finding, with the field and the new range.
+    let timing: Vec<_> = f
+        .iter()
+        .filter(|x| x.reason.code == "upgrade.timing_out_of_range")
+        .map(|x| {
+            (
+                &x.reason.params["key"],
+                &x.reason.params["field"],
+                &x.reason.params["range"],
+            )
+        })
+        .collect();
+    assert_eq!(
+        timing.len(),
+        1,
+        "A TIMING FINDING DOES NOT NAME ITS FIELD AND RANGE: {f:?}"
+    );
+    assert_eq!(
+        timing[0],
+        (
+            &json!("automations.timing"),
+            &json!("offset.days"),
+            &json!("-1..-1")
+        ),
+        "{timing:?}"
+    );
+}
+
 #[test]
 fn colours_too_faint_over_the_candidates_look_are_reported() {
     let cand = candidate(&[(

@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use chrono::{DateTime, NaiveTime, Utc};
+use chrono::{DateTime, Utc};
 use kernel_api::messaging::{DeliveryIntent, Targets};
 use kernel_api::{
     Cause, ConfigKey, Dir, ListQuery, NoTimers, Op, PortError, PortResult, Reason, Record,
@@ -612,46 +612,24 @@ impl<H: TimerHandler> Automations<H> {
         let tx = k.begin(tenant, true).await?;
         let res = async {
             let tz = k.zone_in(&tx, tenant).await?;
+            // The tenant's timing where the version allows it (ADR 008 amendment of 22 Dec).
+            let timing = k.setting_in(&tx, tenant, super::tuning::TIMING).await?;
             let mut n = 0;
             for a in &d.schedules {
-                let Trigger::Schedule {
-                    at, days, for_each, ..
-                } = &a.trigger
-                else {
+                let Trigger::Schedule { for_each, .. } = &a.trigger else {
                     continue;
                 };
-                let (Ok(at), Some(table)) = (
-                    NaiveTime::parse_from_str(at, "%H:%M"),
+                let (Some((at, days)), Some(table)) = (
+                    super::schedule::timing_of(a, &timing),
                     d.tables.get(for_each),
                 ) else {
                     continue;
                 };
-                let Some(when) = time::next_firing(r.now, tz, at, days) else {
+                let Some(when) = time::next_firing(r.now, tz, at, &days) else {
                     continue;
                 };
-                // Keyed by the local date and time of the firing, not the instant: a tenant that changes its zone
-                // after today's firing does not get a second one today (lesson C50).
-                let local = when
-                    .with_timezone(&tz)
-                    .naive_local()
-                    .format("%Y-%m-%dT%H:%M");
-                let base = format!("sc/{}/{local}", a.id);
-                let job = NewJob {
-                    kind: JobKind::Fanout,
-                    spec: a,
-                    key: base.clone(),
-                    table,
-                    record: None,
-                    event: JobEvent {
-                        at: Some(when.to_rfc3339()),
-                        base: Some(base.clone()),
-                        ..JobEvent::of(EventKind::Schedule)
-                    },
-                    depth: 0,
-                    next_at: when,
-                    planned_at: when,
-                    dead: None,
-                };
+                let wall = when.with_timezone(&tz).date_naive().and_time(at);
+                let job = super::schedule::firing_job(a, table, when, wall);
                 n += k.insert_job(&tx, tenant, job).await? as usize;
             }
             Ok(n)
@@ -711,10 +689,19 @@ impl<H: TimerHandler> Automations<H> {
         // A relative-time job whose instant no longer matches the record (the record moved, or the tenant's zone
         // changed after the job was claimed) is stale. Its replacement is planned here with the same code as a
         // zone change, so the outcome never depends on when the change happened (lesson C57).
+        // The same holds for the tenant's timing (ADR 008 amendment of 22 Dec): the instant is the one the timing in
+        // force gives this version, read in the job's own transaction, so a record written against the old timing
+        // runs at the new one, once.
+        let mut timing_ignored = false;
         if let Trigger::RelativeTime { field, offset, .. } = &spec.trigger {
             let planned = job.event.at.as_deref();
             let tz = k.zone_in(&s.tx, ctx.tenant).await?;
-            let offset = k.offset_in(&s.tx, ctx.tenant, offset).await?;
+            let timing = k
+                .setting_in(&s.tx, ctx.tenant, super::tuning::TIMING)
+                .await?;
+            let (offset, ignored) = super::tuning::offset_for(spec, offset, &timing);
+            timing_ignored = ignored;
+            let offset = k.offset_in(&s.tx, ctx.tenant, &offset).await?;
             let instant =
                 super::time_of(&rec, field).and_then(|b| time::relative_instant(b, &offset, tz));
             let now_at = instant.map(|i| i.to_rfc3339());
@@ -826,9 +813,16 @@ impl<H: TimerHandler> Automations<H> {
                 Reason::new("automation.shadow").with("would", would),
             ));
         }
-        // The run itself is on the record's trail: who (the principal), which automation and version.
+        // The run itself is on the record's trail: who (the principal), which automation and version, and why the
+        // tenant's timing was not used when this version does not allow it.
         let action = format!("{}@v{}", spec.flow(), spec.version);
-        k.trail(&s.tx, ctx, t, id, &action, None, None, None)
+        let why = timing_ignored.then(|| {
+            Record::from([(
+                "reason".to_string(),
+                Value::Text(super::tuning::TIMING_IGNORED.into()),
+            )])
+        });
+        k.trail(&s.tx, ctx, t, id, &action, None, None, why.as_ref())
             .await?;
         Ok(Finish::Done)
     }
@@ -892,11 +886,35 @@ impl<H: TimerHandler> Automations<H> {
     ) -> Result<Finish, KernelError> {
         let k = &*self.kernel;
         let t = k.exposed(&job.table)?;
+        let base = job.event.base.as_deref().unwrap_or(&job.key);
+        // The first page of a firing (ADR 008 amendment of 22 Dec): first the stale check against the timing in
+        // force, read in this transaction, then the day. Later pages belong to the firing that took the day.
+        if job.event.after.is_none() {
+            let Some(wall) = super::schedule::firing_wall(base) else {
+                return Ok(Finish::Dead(Reason::new("automation.spec_invalid")));
+            };
+            let timing = k
+                .setting_in(&s.tx, ctx.tenant, super::tuning::TIMING)
+                .await?;
+            let Some((at, days)) = super::schedule::timing_of(spec, &timing) else {
+                return Ok(Finish::Dead(Reason::new("automation.spec_invalid")));
+            };
+            if !super::schedule::in_force(wall, at, &days) {
+                let tz = k.zone_in(&s.tx, ctx.tenant).await?;
+                k.plan_schedule_replacement(
+                    &s.tx, ctx.tenant, spec, t.name, wall, &timing, tz, r.now,
+                )
+                .await?;
+                return Ok(skipped("automation.stale"));
+            }
+            if !k.take_day(&s.tx, ctx.tenant, &spec.id, wall.date()).await? {
+                return Ok(skipped(super::schedule::ALREADY_FIRED));
+            }
+        }
         let view = k.residual(s, ctx, t, "view")?;
         if view == crate::Residual::Never {
             return Ok(Finish::Done);
         }
-        let base = job.event.base.as_deref().unwrap_or(&job.key);
         // Every job of a firing is planned for the firing's instant (claims take them in that order).
         let firing = job
             .event
@@ -1049,6 +1067,14 @@ impl<H: TimerHandler> Automations<H> {
                 Some(sp) => listed(k, &s, tenant, PAUSED, &sp.id).await?,
                 None => false,
             };
+            // A flow the tenant turned off (ADR 008 amendment of 22 Dec): its due job settles skipped and never runs
+            // later. Only when the job's own version lets a tenant turn it off; read in the job's transaction.
+            let off = match &spec {
+                Some(sp) if sp.tenant.can_turn_off => {
+                    listed(k, &s, tenant, super::tuning::OFF_KEY, &sp.id).await?
+                }
+                _ => false,
+            };
             let f = match (job.kind, &spec) {
                 (JobKind::Timer, _) if !on => Finish::Deferred(
                     Reason::new(super::replan::MODULE_OFF),
@@ -1062,6 +1088,7 @@ impl<H: TimerHandler> Automations<H> {
                 },
                 // What the pack owes the people it keeps data about does not end with the module that keeps it.
                 _ if !on && !s.owed => skipped("automation.module_off"),
+                _ if off => skipped(super::tuning::OFF_REASON),
                 _ if paused => Finish::Held,
                 (JobKind::Fanout, Some(sp)) => self.s_fanout(&s, &ctx, job, sp, r).await?,
                 (JobKind::Run, Some(sp)) => self.s_run(&s, &ctx, job, sp).await?,

@@ -1876,6 +1876,25 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 partial: None,
             }],
         ),
+        // One row per flow and local date a schedule fired (ADR 008 amendment of 22 Dec): a timing change cannot
+        // make a flow fire twice the same day, whatever the order of the change and the firing.
+        internal(
+            "automation_days",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("flow", Text, false),
+                col("day", Date, false),
+            ],
+            vec!["tenant_id", "id"],
+            vec![Index {
+                name: "automation_days_once",
+                columns: vec!["tenant_id", "flow", "day"],
+                unique: true,
+                partial: None,
+            }],
+        ),
         // c-training-platform (ADR 044, `crate::training`): one row per person enrolled, or to enrol, on the tenant's
         // training platform. `id` is the person's key there. Nothing of the person.
         internal(

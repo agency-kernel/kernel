@@ -7,6 +7,7 @@
 //! scope, undeclared reason codes are all load errors.
 pub mod action_inputs;
 pub mod ai_features;
+mod automation_tuning;
 pub mod calendar;
 pub mod cel;
 mod config_unit;

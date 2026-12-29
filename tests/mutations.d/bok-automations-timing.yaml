@@ -1,0 +1,389 @@
+# Mutation checks of lane BO-K's tenant tuning of automations (ADR 008 amendment of 22 Dec: automations.off,
+# automations.timing and the version's tenant: block; format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # A flow whose live version does not declare can_turn_off is never turned off.
+  - id: bok-at-off-not-optional
+    rule: bok-at-1
+    file: crates/kernel/src/automations/tuning.rs
+    search: ".find(|id| !may_turn_off(t, id))"
+    replace: ".find(|id| !may_turn_off(t, id) && false)"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_tenant_changes_only_what_the_live_version_allows
+    fails_with: "A FLOW THE PACK NEEDS WAS TURNED OFF"
+    needs: [db]
+
+
+  # A tenant value of automations.timing is checked against the live versions when it is set.
+  - id: bok-at-timing-checked-on-set
+    rule: bok-at-1
+    file: crates/kernel/src/config.rs
+    search: "        if d.ty == manifest::KeyType::FlowTiming {"
+    replace: "        if false {"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_tenant_changes_only_what_the_live_version_allows
+    fails_with: "A TIMING WAS SET UNCHECKED"
+    needs: [db]
+
+  # A draft's automations.timing is held to the same checks when it is saved.
+  - id: bok-at-timing-checked-in-draft
+    rule: bok-at-1
+    file: crates/kernel/src/settings.rs
+    search: "            KeyType::FlowTiming => self.check_flow_timing(key, v),"
+    replace: "            KeyType::FlowTiming => Ok(()),"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_tenant_changes_only_what_the_live_version_allows
+    fails_with: "A DRAFT TIMING OUTSIDE ITS RANGE WAS SAVED"
+    needs: [db]
+
+  # A tenant's offset stays inside the range of its unit.
+  - id: bok-at-offset-range
+    rule: bok-at-1
+    file: crates/kernel/src/automations/tuning.rs
+    search: "            if !r.holds(o) {"
+    replace: "            if false {"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_tenant_changes_only_what_the_live_version_allows
+    fails_with: "AN OFFSET OUTSIDE ITS RANGE WAS ACCEPTED"
+    needs: [db]
+
+  # A tenant's offset uses only a unit the live version opens.
+  - id: bok-at-offset-unit
+    rule: bok-at-1
+    file: crates/kernel/src/automations/tuning.rs
+    search: "            let Some(b) = bounds else {\n                return no(&format!(\"offset.{unit}\"));\n            };"
+    replace: "            let b = bounds.unwrap_or(manifest::Bounds { min: i64::MIN, max: i64::MAX });"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_tenant_changes_only_what_the_live_version_allows
+    fails_with: "AN OFFSET UNIT THE VERSION DOES NOT OPEN WAS ACCEPTED"
+    needs: [db]
+
+  # A tenant's schedule time stays inside the declared from and to.
+  - id: bok-at-at-range
+    rule: bok-at-1
+    file: crates/kernel/src/automations/tuning.rs
+    search: "        (Some(x), Some(from), Some(to)) => from <= x && x <= to,"
+    replace: "        (Some(x), Some(from), Some(_)) => from <= x,"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_tenant_changes_only_what_the_live_version_allows
+    fails_with: "A TIME OUTSIDE ITS RANGE WAS ACCEPTED"
+    needs: [db]
+
+  # A tenant sets no schedule time on a version that does not open it.
+  - id: bok-at-at-not-tunable
+    rule: bok-at-1
+    file: crates/kernel/src/automations/tuning.rs
+    search: "                return no(\"at\");"
+    replace: "                continue;"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_tenant_changes_only_what_the_live_version_allows
+    fails_with: "A FLOW WITHOUT A TENANT BLOCK WAS RETIMED"
+    needs: [db]
+
+  # A tenant picks no weekdays on a version that does not open them.
+  - id: bok-at-days-not-tunable
+    rule: bok-at-1
+    file: crates/kernel/src/automations/tuning.rs
+    search: "        if chosen.days.is_some() && !tuning.days {"
+    replace: "        if false {"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_tenant_changes_only_what_the_live_version_allows
+    fails_with: "DAYS THE VERSION DOES NOT OPEN WERE ACCEPTED"
+    needs: [db]
+
+  # A pack upgrade's dry run reports a stored off the candidate no longer allows.
+  - id: bok-at-upgrade-off
+    rule: bok-at-1
+    file: crates/kernel/src/pack_upgrade.rs
+    search: "            (key == crate::automations::tuning::OFF)\n"
+    replace: "            (key == crate::automations::tuning::OFF && false)\n"
+    run: cargo test -p kernel --all-features --lib tests::pack_upgrade::a_narrower_tenant_block_reports_the_stored_off_and_timing
+    fails_with: "A FLOW THE CANDIDATE NO LONGER LETS A TENANT TURN OFF WAS NOT REPORTED"
+
+  # A pack upgrade's dry run reports a stored timing outside the candidate's range.
+  - id: bok-at-upgrade-timing
+    rule: bok-at-1
+    file: crates/kernel/src/pack_upgrade.rs
+    search: "        KeyType::FlowTiming => crate::automations::tuning::timing_refusal("
+    replace: "        KeyType::FlowTiming if false => crate::automations::tuning::timing_refusal("
+    run: cargo test -p kernel --all-features --lib tests::pack_upgrade::a_narrower_tenant_block_reports_the_stored_off_and_timing
+    fails_with: "A STORED TIMING OUTSIDE THE CANDIDATE'S RANGE WAS NOT REPORTED"
+
+  # A version's own offset lies inside the range it declares.
+  - id: bok-at-load-offset-holds
+    rule: bok-at-1
+    file: crates/manifest/src/automation_tuning.rs
+    search: "                if !r.holds(offset) {"
+    replace: "                if false && !r.holds(offset) {"
+    run: cargo test -p manifest --all-features --lib tests::a_version_declares_what_a_tenant_may_change
+    fails_with: "no refusal: outside the range of its unit"
+
+  # A version's own schedule time lies inside the range it declares.
+  - id: bok-at-load-at-holds
+    rule: bok-at-1
+    file: crates/manifest/src/automation_tuning.rs
+    search: ".is_some_and(|x| x < from || x > to)"
+    replace: ".is_some_and(|x| x > to)"
+    run: cargo test -p manifest --all-features --lib tests::a_version_declares_what_a_tenant_may_change
+    fails_with: "no refusal: outside 19:00 to 21:00"
+
+  # Run time (rule bok-at-2): a due job of an off flow is skipped, never later run, only when its own version allows.
+  - id: bok-at-off-skips
+    rule: bok-at-2
+    file: crates/kernel/src/automations/run.rs
+    search: "                _ if off => skipped(super::tuning::OFF_REASON),"
+    replace: "                _ if false => skipped(super::tuning::OFF_REASON),"
+    run: cargo test -p kernel --all-features --lib tests::automations::an_off_flow_skips_its_due_job_and_never_runs_it_later
+    fails_with: "AN OFF FLOW RAN"
+    needs: [db]
+
+  - id: bok-at-off-never-revived
+    rule: bok-at-2
+    file: crates/kernel/src/automations/replan.rs
+    search: "     AND coalesce(reason->>'code', '') <> $6 RETURNING id\";"
+    replace: "     AND $6::text IS NOT NULL RETURNING id\";"
+    run: cargo test -p kernel --all-features --lib tests::automations::an_off_flow_skips_its_due_job_and_never_runs_it_later
+    fails_with: "A JOB SKIPPED AS OFF RAN LATER"
+    needs: [db]
+
+  - id: bok-at-off-only-where-declared
+    rule: bok-at-2
+    file: crates/kernel/src/automations/run.rs
+    search: "                Some(sp) if sp.tenant.can_turn_off => {"
+    replace: "                Some(sp) => {"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_narrower_version_ignores_the_tenant_offset
+    fails_with: "A VERSION WITHOUT CAN_TURN_OFF WAS TURNED OFF"
+    needs: [db]
+
+  # Relative time: the tenant's offset plans, re-plans at a change, decides the run-time stale check.
+  - id: bok-at-offset-plans
+    rule: bok-at-2
+    file: crates/kernel/src/automations/mod.rs
+    search: "                        tuning::offset_for(a, offset, timing.as_ref().unwrap_or(&none));"
+    replace: "                        (offset.clone(), none.is_null());"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_tenant_offset_plans_and_replans_reminders_once
+    fails_with: "A NEW JOB IGNORED THE TENANT OFFSET"
+    needs: [db]
+
+  - id: bok-at-offset-replans
+    rule: bok-at-2
+    file: crates/kernel/src/automations/replan.rs
+    search: "            || key == super::tuning::TIMING.0\n            || offsets"
+    replace: "            || offsets"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_tenant_offset_plans_and_replans_reminders_once
+    fails_with: "A TIMING CHANGE LEFT THE OLD JOB"
+    needs: [db]
+
+  - id: bok-at-offset-at-run
+    rule: bok-at-2
+    file: crates/kernel/src/automations/run.rs
+    search: "            let (offset, ignored) = super::tuning::offset_for(spec, offset, &timing);"
+    replace: "            let (offset, ignored) = (offset.clone(), timing.is_null());"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_tenant_offset_plans_and_replans_reminders_once
+    fails_with: "A MOVED REMINDER DID NOT RUN ONCE"
+    needs: [db]
+
+  # The version decides: a tenant value outside the job's version's range is not used, and the trail says so.
+  - id: bok-at-version-decides
+    rule: bok-at-2
+    file: crates/kernel/src/automations/tuning.rs
+    search: "        Some(r) if r.holds(&o) => (o, false),"
+    replace: "        Some(_) => (o, false),"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_narrower_version_ignores_the_tenant_offset
+    fails_with: "A VERSION USED A TIMING IT DOES NOT ALLOW"
+    needs: [db]
+
+  - id: bok-at-timing-ignored-trail
+    rule: bok-at-2
+    file: crates/kernel/src/automations/run.rs
+    search: "        let why = timing_ignored.then(|| {"
+    replace: "        let why = (timing_ignored && false).then(|| {"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_narrower_version_ignores_the_tenant_offset
+    fails_with: "THE TRAIL DOES NOT SAY THE TIMING WAS IGNORED"
+    needs: [db]
+
+  # Schedules: the tenant's time plans, a change re-plans (late today once), one firing per flow and local date.
+  - id: bok-at-schedule-plans
+    rule: bok-at-2
+    file: crates/kernel/src/automations/run.rs
+    search: "                    super::schedule::timing_of(a, &timing),"
+    replace: "                    super::schedule::timing_of(a, &serde_json::Value::Null),"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_tenant_schedule_fires_once_a_day_whatever_the_order
+    fails_with: "A FIRING IGNORED THE TENANT TIME"
+    needs: [db]
+
+  - id: bok-at-schedule-replans
+    rule: bok-at-2
+    file: crates/kernel/src/automations/replan.rs
+    search: "            self.replan_schedules(s, ctx).await?;"
+    replace: "            let _ = Self::replan_schedules;"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_tenant_schedule_fires_once_a_day_whatever_the_order
+    fails_with: "A TIMING CHANGE LEFT THE OLD FIRING"
+    needs: [db]
+
+  - id: bok-at-schedule-late-once
+    rule: bok-at-2
+    file: crates/kernel/src/automations/schedule.rs
+    search: "        let late = if stale.date() == today && time::day_allowed(today, &days) {"
+    replace: "        let late = if false {"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_tenant_schedule_fires_once_a_day_whatever_the_order
+    fails_with: "A RETIMED FIRING DID NOT RUN LATE ONCE"
+    needs: [db]
+
+  - id: bok-at-schedule-one-day
+    rule: bok-at-2
+    file: crates/kernel/src/automations/run.rs
+    search: "            if !k.take_day(&s.tx, ctx.tenant, &spec.id, wall.date()).await? {"
+    replace: "            if !k.take_day(&s.tx, ctx.tenant, &spec.id, wall.date()).await? && false {"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_tenant_schedule_fires_once_a_day_whatever_the_order
+    fails_with: "A FLOW FIRED TWICE THE SAME DAY"
+    needs: [db]
+
+  - id: bok-at-schedule-stale-first-page
+    rule: bok-at-2
+    file: crates/kernel/src/automations/run.rs
+    search: "            if !super::schedule::in_force(wall, at, &days) {"
+    replace: "            if false {"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_tenant_schedule_fires_once_a_day_whatever_the_order
+    fails_with: "A HELD FIRING RAN AT A TIME NO LONGER IN FORCE"
+    needs: [db]
+
+  # Only a firing's first page checks stale and takes the day: the later pages reach their records.
+  - id: bok-at-later-pages-keep-the-day
+    rule: bok-at-2
+    file: crates/kernel/src/automations/run.rs
+    search: "        if job.event.after.is_none() {"
+    replace: "        if job.event.after.is_none() || job.event.after.is_some() {"
+    run: cargo test -p kernel --all-features --lib tests::automations::schedule_firings_fan_out_in_pages_once
+    fails_with: "A LATER PAGE OF A FIRING WAS SKIPPED"
+    needs: [db]
+
+  # A stored timing outside a candidate's range is its own dry-run finding, with the field and the new range.
+  - id: bok-at-upgrade-timing-finding
+    rule: bok-at-1
+    file: crates/kernel/src/pack_upgrade.rs
+    search: "        if x.code == crate::automations::tuning::OUT_OF_RANGE {"
+    replace: "        if x.code == crate::automations::tuning::OUT_OF_RANGE && false {"
+    run: cargo test -p kernel --all-features --lib tests::pack_upgrade::a_narrower_tenant_block_reports_the_stored_off_and_timing
+    fails_with: "A TIMING FINDING DOES NOT NAME ITS FIELD AND RANGE"
+
+  # The console sees, before publishing a drafted timing, how many pending jobs it would make due at once.
+  - id: bok-at-draft-burst
+    rule: bok-at-2
+    file: crates/kernel/src/automations/doc.rs
+    search: "                    if j.planned_at > now && at.is_some_and(|i| i <= now) {"
+    replace: "                    if j.planned_at > now && at.is_some_and(|i| i <= now) && false {"
+    run: cargo test -p server --all-features --test settings_automations
+    fails_with: "A DRAFTED TIMING DOES NOT SHOW ITS BURST"
+    needs: [db]
+
+  # rev6 #173 1: a schedule firing replaced as stale, then planned again (the timing changed and changed back), runs.
+  - id: bok-at-schedule-revive
+    rule: bok-at-2
+    file: crates/kernel/src/automations/schedule.rs
+    search: "        self.revive_or_live(tx, tenant, key, when).await"
+    replace: "        let _ = (key, when);\n        Ok(false)"
+    run: cargo test -p kernel --lib tests::automations::a_schedule_moved_and_moved_back_still_fires_once
+    fails_with: "2026-12-01: THE FIRING MOVED BACK IS NOT PENDING"
+    needs: [db]
+
+  # rev6 #173 2: a tenant time is compared with its range as a time: "1:00" is not between 16:00 and 20:00.
+  - id: bok-at-at-range-as-time
+    rule: bok-at-2
+    file: crates/kernel/src/automations/tuning.rs
+    search: "        (Some(x), Some(from), Some(to)) => from <= x && x <= to,"
+    replace: "        (Some(_), Some(_), Some(_)) => r.from.as_str() <= at && at <= r.to.as_str(),"
+    run: cargo test -p kernel --lib tests::automations::a_tenant_changes_only_what_the_live_version_allows
+    fails_with: "A ONE-DIGIT HOUR OUTSIDE THE RANGE WAS ACCEPTED AS TEXT"
+    needs: [db]
+
+  # rev6 #173 3: the burst counts only the jobs a drafted timing makes due at once.
+  - id: bok-at-burst-due-only
+    rule: bok-at-2
+    file: crates/kernel/src/automations/doc.rs
+    search: "                    if j.planned_at > now && at.is_some_and(|i| i <= now) {"
+    replace: "                    if j.planned_at > now {"
+    run: cargo test -p kernel --lib tests::automations::the_console_read_counts_each_flows_burst_and_flags_what_is_ignored
+    fails_with: "A BURST COUNTED JOBS NOT DUE AT ONCE"
+    needs: [db]
+
+  # The burst of a flow counts its own jobs, not another flow's.
+  - id: bok-at-burst-own-flow
+    rule: bok-at-2
+    file: crates/kernel/src/automations/doc.rs
+    search: "                    if j.spec.id != a.id {\n                        continue;\n                    }"
+    replace: "                    let _ = &a.id;"
+    run: cargo test -p kernel --lib tests::automations::the_console_read_counts_each_flows_burst_and_flags_what_is_ignored
+    fails_with: "A BURST COUNTED ANOTHER FLOW'S JOBS"
+    needs: [db]
+
+  # A schedule's firing that would run late today counts in its burst.
+  - id: bok-at-burst-schedule-late
+    rule: bok-at-2
+    file: crates/kernel/src/automations/doc.rs
+    search: "                        && wall.date() == today"
+    replace: "                        && wall.date() != today"
+    run: cargo test -p kernel --lib tests::automations::the_console_read_counts_each_flows_burst_and_flags_what_is_ignored
+    fails_with: "A SCHEDULE'S LATE FIRING IS NOT IN THE BURST"
+    needs: [db]
+
+  # An off the live version cannot take is flagged, not hidden.
+  - id: bok-at-doc-off-ignored
+    rule: bok-at-2
+    file: crates/kernel/src/automations/doc.rs
+    search: "                off_ignored: is_off && !a.tenant.can_turn_off,"
+    replace: "                off_ignored: is_off && false,"
+    run: cargo test -p kernel --lib tests::automations::the_console_read_counts_each_flows_burst_and_flags_what_is_ignored
+    fails_with: "AN OFF THIS VERSION CANNOT TAKE IS NOT FLAGGED"
+    needs: [db]
+
+  # The console read has the access of the settings document.
+  - id: bok-at-doc-access
+    rule: bok-at-2
+    file: crates/kernel/src/automations/doc.rs
+    search: "        if !self.settings_allowed(s, ctx, \"view\")? {"
+    replace: "        if false {"
+    run: cargo test -p server --all-features --test settings_automations
+    fails_with: "THE CONSOLE READ OPENED TO A ROLE THAT DOES NOT VIEW SETTINGS"
+    needs: [db]
+
+  # Days changed and changed back: the later firing stays in force, and today's next firing is planned again too.
+  - id: bok-at-schedule-replan-in-force
+    rule: bok-at-2
+    file: crates/kernel/src/automations/replan.rs
+    search: "            // The next firing under the timing now in force, whether or not this one still is: days changed and"
+    replace: "            if super::schedule::in_force(wall, at, &days) {\n                continue;\n            }\n            // x"
+    run: cargo test -p kernel --lib tests::automations::a_schedule_moved_and_moved_back_still_fires_once
+    fails_with: "2026-12-02: THE FIRING MOVED BACK IS NOT PENDING"
+    needs: [db]
+
+  # Review of the merge of 3119ccb3: a tenant offset naming a setting is no timing, so it is refused when set and a
+  # stored one is ignored; without the check the named setting moves the reminder past the range.
+  - id: bok-at-tenant-offset-no-setting
+    rule: bok-at-4
+    file: crates/manifest/src/model/automations.rs
+    search: ".is_none_or(|o| o.key().is_none() && o.minutes.is_some() != o.days.is_some());"
+    replace: ".is_none_or(|o| o.minutes.is_some() != o.days.is_some());"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_tenant_offset_that_names_a_setting_is_refused_and_one_stored_is_ignored
+    needs: [db]
+    fails_with: "A TENANT OFFSET NAMING A SETTING WAS ACCEPTED"
+
+  # The same, in the range check: an offset that names a setting is in no range.
+  - id: bok-at-range-no-setting
+    rule: bok-at-4
+    file: crates/manifest/src/model/automations.rs
+    search: "        if o.key().is_some() {\n            return false;\n        }\n"
+    replace: "        // no setting check\n"
+    run: cargo test -p manifest --all-features --lib tenant_offset_tests
+    fails_with: "AN OFFSET NAMING A SETTING WAS IN RANGE"
+
+  # A flow the pack owes (always_runs) is never one an agency may turn off.
+  - id: bok-at-owed-not-optional
+    rule: bok-at-5
+    file: crates/manifest/src/validate.rs
+    search: "        if a.always_runs && a.tenant.can_turn_off {"
+    replace: "        if a.always_runs && a.tenant.can_turn_off && false {"
+    run: cargo test -p manifest --all-features --lib an_automation_that_always_runs_is_live_and_sends_nothing
+    fails_with: "no refusal: always_runs cannot be turned off by an agency"
+
+  # The settings list offers an operator, as a choice of automations.off, a flow its live version does not let a
+  # tenant turn off: a choice every write refuses (rev4 #352).
+  - id: bok-at-off-choices-can-turn-off
+    rule: bok-at-6
+    file: crates/kernel/src/platform/values.rs
+    search: "ids.retain(|id| crate::automations::tuning::may_turn_off(&a.tuning, id));"
+    replace: "ids.retain(|_| true);"
+    run: cargo test -p kernel --all-features --lib tests::platform_first_settings::the_list_is_what_adding_a_tenant_takes
+    fails_with: "A CHOICE NEVER TAKEN: automations.off"

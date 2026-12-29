@@ -78,8 +78,8 @@ mutations:
   - id: pack-upgrade-unknown-flow
     rule: ADR029
     file: crates/kernel/src/pack_upgrade.rs
-    search: "        KeyType::FlowSet => flow_refusal(m, v),"
-    replace: "        KeyType::FlowSet => None,"
+    search: "        KeyType::FlowSet => flow_refusal(m, v).or_else(|| {"
+    replace: "        KeyType::FlowSet => None.or_else(|| {"
     run: cargo test -p kernel --lib tests::pack_upgrade::a_refused_key_flow_or_module_set_the_current_pack_accepts_is_reported
     fails_with: "A FLOW THE CANDIDATE LACKS WAS NOT REPORTED"
 

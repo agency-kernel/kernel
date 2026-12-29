@@ -245,6 +245,8 @@ keys:
   messaging.retry_max_seconds: { group: messaging, order: 110, risk: low, help: registry.help.messaging.retry_max_seconds, level: platform }
   automations.paused: { group: automations, order: 10, risk: high, help: registry.help.automations.paused, level: advanced, words: registry.words.automations.paused }
   automations.shadow: { group: automations, order: 20, risk: medium, help: registry.help.automations.shadow, level: advanced }
+  automations.off: { group: automations, order: 22, risk: medium, help: registry.help.automations.off, level: advanced }
+  automations.timing: { group: automations, order: 24, risk: medium, help: registry.help.automations.timing, level: advanced }
   automations.max_chain_depth: { group: automations, order: 30, risk: high, help: registry.help.automations.max_chain_depth, level: advanced }
   automations.max_attempts: { group: automations, order: 40, risk: medium, help: registry.help.automations.max_attempts, level: platform }
   automations.retry_base_seconds: { group: automations, order: 50, risk: low, help: registry.help.automations.retry_base_seconds, level: platform }

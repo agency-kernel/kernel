@@ -181,6 +181,11 @@ pub(crate) const TABLES: &[(&str, What)] = &[
         "audit_log",
         What::Nobody("the application cannot change it, so nothing writes a person there"),
     ),
+    // a flow and a date: the day a schedule fired, nobody's
+    (
+        "automation_days",
+        What::Nobody("a flow and the day it fired"),
+    ),
     (
         "client_diagnostics",
         What::Nobody("scrubbed when kept, and gone after its own retention"),
