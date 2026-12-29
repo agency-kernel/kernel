@@ -55,8 +55,8 @@ mutations:
   - id: kppl-proof-of-its-record
     rule: ADR-006
     file: crates/kernel/src/contact_codes.rs
-    search: 'codes::digest(&["record", t.name, &id.0.to_string()])'
-    replace: 'codes::digest(&["record", t.name])'
+    search: 'codes::digest(&["record", table, &id.to_string()])'
+    replace: 'codes::digest(&["record", table, &id.to_string()[..0]])'
     run: cargo test -p server --all-features --test contacts a_contact_proved_by_someone_hidden
     fails_with: "CODE REFUSED: a code of another record"
     needs: [db]

@@ -913,6 +913,46 @@ pub struct PersonStatus {
     /// The text field naming the record's capacity, and the roles each of its options carries.
     pub kind: String,
     pub roles: BTreeMap<String, Vec<String>>,
+    /// How an erase leaves the record (ADR 048).
+    pub erase: PersonErase,
+}
+
+/// Where an erase puts a person's records, and what refuses it. The record rules of [`PersonStatus::field`] (`on_set`)
+/// are asked too, as when someone sets that value.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PersonErase {
+    /// One of [`PersonStatus::closed`].
+    pub to: String,
+    /// What is still to come for the person and refuses their erase: a session, whoever they are at it.
+    #[serde(default)]
+    pub to_come: Option<ToCome>,
+}
+
+/// A record in one of the states `where` gives whose `starts` is ahead, and that names the person in one of `by`, or in
+/// a record joined to it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ToCome {
+    pub refused: String,
+    pub entity: String,
+    pub starts: String,
+    #[serde(default, rename = "where")]
+    pub where_eq: BTreeMap<String, String>,
+    pub by: Vec<String>,
+    #[serde(default)]
+    pub joined: Option<JoinedTo>,
+}
+
+/// The records of `entity` that name a [`ToCome`] record in `of` and the person in `by`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JoinedTo {
+    pub entity: String,
+    pub of: String,
+    pub by: String,
+    #[serde(default, rename = "where")]
+    pub where_eq: BTreeMap<String, String>,
 }
 
 /// See [`AccessDecl::self_view`] and [`AccessDecl::self_update`].

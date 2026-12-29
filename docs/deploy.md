@@ -172,6 +172,14 @@ suspension again.
 `crates/fitness/tests/deploy_gate.rs` (part of `cargo test`) fails if `deploy.yml` gets any trigger besides
 `workflow_dispatch`, or a job with an `environment:` loses its `DEPLOY_ENABLED` and `main` condition.
 
+## Lock slots
+
+A write that names a person holds one advisory lock for each id they go by until it commits (ADR 048 point 7), so an erase
+cannot start in the middle. Postgres has `max_locks_per_transaction` × `max_connections` slots for the whole server: 64 × 25,
+so 1600, on the smallest size. The largest transaction is one chunk of a bulk command or an import, `bulk.chunk_items` rows
+(50 by default): a few hundred slots. Before a platform or a pack raises that key above 200, raise
+`max_locks_per_transaction` too; short of slots, Postgres refuses the chunk ("out of shared memory") and writes none of it.
+
 ## Bumping base images
 
 The Dockerfile pins `rust` and `debian` by version and digest. To bump: pull the new tag, read its digest

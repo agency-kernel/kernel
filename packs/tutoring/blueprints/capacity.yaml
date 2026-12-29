@@ -99,4 +99,5 @@ erase:
   of:
     - by: [party_id]
       clear: [note]
+      to: archived
   stays: [site_id, party_id, slots, remaining]

@@ -232,6 +232,7 @@ impl Kernel {
         // The modules' write checks, on the row as stored (kernel `write_checks`), last: the kernel's own refusals,
         // which tell nothing of a row out of the writer's sight, answer before a module's rules do.
         self.check_writes(s, ctx, t, None, &rec).await?;
+        self.check_not_erased(s, ctx.tenant, t, None, &rec).await?;
         Ok((rec, id))
     }
 
@@ -359,6 +360,8 @@ impl Kernel {
         self.check_contacts(s, ctx, t, Some(cur), &rec, id).await?;
         // The modules' write checks, on the row as stored (kernel `write_checks`).
         self.check_writes(s, ctx, t, Some(cur), &rec).await?;
+        self.check_not_erased(s, ctx.tenant, t, Some(cur), &rec)
+            .await?;
         Ok(rec)
     }
 
@@ -479,6 +482,36 @@ impl Kernel {
             }
         }
         failed.extend(self.dependent_failures(s, ctx, t, before, rec).await?);
+        refusal(&failed)
+    }
+
+    /// What refuses the erase of the record of a person (ADR 048 point 9), asked on the record as it will be: the rules
+    /// of the moment its status is set, whatever it holds now. Not the invariants: a record
+    /// that was never quite right can still be erased.
+    pub(crate) async fn check_erase(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        ps: &crate::catalog::PersonStatusDecl,
+        before: &Record,
+    ) -> Result<(), KernelError> {
+        let mut rec = before.clone();
+        rec.insert(ps.field.to_string(), Value::Text(ps.erase_to.clone()));
+        let of_status = |r: &&RecordRule| r.on_set.iter().any(|f| f == ps.field);
+        let rules = t.record_rules.iter().filter(of_status);
+        let mut own: Vec<&RecordRule> = rules.collect();
+        let env = self
+            .env(s, ctx, t, &rec, own.iter().map(|r| r.require.as_str()))
+            .await?
+            .with("before", command::record_cel(t, before))
+            .with(
+                "settings",
+                self.settings_read(s, ctx, own.iter().flat_map(|r| &r.settings))
+                    .await?,
+            );
+        own.retain(|r| r.when.as_deref().is_none_or(|w| env.holds(w)));
+        let failed: Vec<&RecordRule> = own.into_iter().filter(|r| !env.holds(&r.require)).collect();
         refusal(&failed)
     }
 

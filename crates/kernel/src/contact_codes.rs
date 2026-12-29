@@ -41,6 +41,11 @@ struct Own<'a> {
     account: String,
 }
 
+/// What the codes for a record's own contacts are kept under.
+pub(crate) fn account(table: &str, id: uuid::Uuid) -> String {
+    codes::digest(&["record", table, &id.to_string()])
+}
+
 impl Kernel {
     async fn contact_of_self(
         &self,
@@ -74,7 +79,7 @@ impl Kernel {
             }
         };
         Ok(Own {
-            account: codes::digest(&["record", t.name, &id.0.to_string()]),
+            account: account(t.name, id.0),
             t,
             u,
             field,

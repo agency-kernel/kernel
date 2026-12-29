@@ -431,6 +431,17 @@ access:
     closed: [suspended, archived]
     kind: kind
     roles: { tutor: [tutor], learner: [learner], guardian: [parent], staff: [referent, remote_coordinator, coordinator, manager] }
+    # An erase archives the record, so the archive guards of `rules` hold for it too. And no one is erased with a session
+    # still to come: whoever meets them there would wait for nobody.
+    erase:
+      to: archived
+      to_come:
+        refused: individual.erase_open_session
+        entity: occurrence
+        starts: starts_at
+        where: { status: planned }
+        by: [provider_id, beneficiary_id, substitute_id]
+        joined: { entity: participation, of: occurrence_id, by: party_id, where: { status: active } }
   # A right staff give one tutor on their tutor record, read by the tutor's policies as
   # `Role::"tutor".rights.contains("adds_pupils")` (k-tutor-creates-pupil). A suspended or archived record gives none.
   person_rights:

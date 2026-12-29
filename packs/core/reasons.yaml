@@ -288,6 +288,7 @@ reasons:
   - { code: individual.check_not_validated, status: 409 }
   - { code: individual.actor_not_member, status: 422 }
   - { code: individual.archive_open_pair, status: 409 }
+  - { code: individual.erase_open_session, status: 409 }
   - { code: individual.reactivate_without_guardian, status: 409 }
   - { code: individual.mode_required, status: 422, params: [field] }
   - { code: individual.name_too_short, status: 422 }
@@ -698,6 +699,13 @@ reasons:
   # it is off, untested or the hold ended (`why`: off, untested, expired, moved), put back when it changed.
   - { code: connection.held, status: 409, params: [] }
   - { code: record.forgotten, status: 409, params: [] }
+  # A request to erase a person (ADR 048).
+  - { code: erase.started, status: 409, params: [] }
+  - { code: erase.asked_twice, status: 409, params: [] }
+  - { code: erase.record_moved, status: 409, params: [] }
+  - { code: erase.not_asked, status: 409, params: [] }
+  - { code: erase.not_held, status: 409, params: [] }
+  - { code: erase.only_guardian, status: 409, params: [] }
   - { code: connection.not_on, status: 409, params: [why] }
   - { code: connection.changed, status: 409, params: [] }
   # Pack upgrade dry run (bo-packs-versions): what a candidate pack would do to one tenant's stored changes. `level`

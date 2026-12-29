@@ -288,6 +288,417 @@ mutations:
     run: cargo test -p kernel --lib --all-features tests::erase
     fails_with: 'ERASE: NOTHING FOUND THROUGH ANOTHER COMES FIRST'
 
+  - id: erase-ask-keeps-the-date
+    rule: ADR 048
+    file: crates/kernel/src/erase/request.rs
+    search: 'due_at = coalesce(e.due_at, excluded.due_at)'
+    replace: 'due_at = excluded.due_at + interval ''1 day'''
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_request
+    fails_with: 'ERASE: ASKING AGAIN CHANGED THE REQUEST'
+
+  - id: erase-call-off-started
+    rule: ADR 048
+    file: crates/kernel/src/erase/request.rs
+    search: 'AND ended_at IS NULL AND asked_at IS NOT NULL AND started_at IS NULL'
+    replace: 'AND ended_at IS NULL AND asked_at IS NOT NULL'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_request
+    fails_with: 'ERASE CALLED OFF AFTER ITS START'
+
+  - id: erase-hold-started
+    rule: ADR 048
+    file: crates/kernel/src/erase/request.rs
+    search: 'WHERE e.started_at IS NULL'
+    replace: 'WHERE true'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_request
+    fails_with: 'ERASE STOPPED AFTER ITS START|db error'
+
+  - id: erase-stop-outlives
+    rule: ADR 048
+    file: crates/kernel/src/erase/request.rs
+    search: 'one(s, HOLD, ctx.tenant, stop).await?;'
+    replace: 'let _ = stop;'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_request
+    fails_with: 'ERASE: THE STOP WENT WITH THE REQUEST'
+
+  - id: erase-stop-keeps-who
+    rule: ADR 048
+    file: crates/kernel/src/erase/request.rs
+    search: 'held_by = coalesce(e.held_by, excluded.held_by)'
+    replace: 'held_by = excluded.held_by'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_request
+    fails_with: 'ERASE: A SECOND STOP CHANGED THE FIRST'
+
+  - id: erase-let-go-keeps-request
+    rule: ADR 048
+    file: crates/kernel/src/erase/request.rs
+    search: 'ended_at = CASE WHEN asked_at IS NULL THEN $3::timestamptz END'
+    replace: 'ended_at = $3::timestamptz'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_request
+    fails_with: 'ERASE: LETTING GO ENDED THE REQUEST'
+
+  - id: erase-wait-of-the-setting
+    rule: ADR 048
+    file: crates/kernel/src/erase/request.rs
+    search: 'Param::Time(now + days)'
+    replace: 'Param::Time(now)'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_request
+    fails_with: 'ERASE: NOT THE WAIT OF THE SETTING'
+
+  - id: erase-close-due
+    rule: ADR 048
+    file: crates/kernel/src/erase/close.rs
+    search: 'AND started_at IS NULL AND due_at <= $3 RETURNING'
+    replace: 'AND started_at IS NULL AND due_at IS DISTINCT FROM $3 RETURNING'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'ERASE BEFORE ITS DATE'
+
+  - id: erase-close-held-elsewhere
+    rule: ADR 048
+    file: crates/kernel/src/erase/close.rs
+    search: 'if one(s, HELD_ELSEWHERE, ctx.tenant, any).await?.is_some() {'
+    replace: 'if one(s, HELD_ELSEWHERE, ctx.tenant, any).await?.is_some_and(|e| e.held.is_none()) {'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'ERASED WHILE A RECORD OF THEIRS IS HELD'
+
+  - id: erase-close-says-why
+    rule: ADR 048
+    file: crates/kernel/src/erase/close.rs
+    search: 'unit!(self, ctx, true, |s| not_yet(s, ctx, person, why, now).await)?;'
+    replace: 'let _ = (why, now);'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'ERASE REFUSED WITHOUT SAYING WHY'
+
+  - id: erase-close-guardian
+    rule: ADR 048
+    file: crates/kernel/src/erase/close.rs
+    search: 'if !self.someone_open(&s.tx, tenant, others).await? {'
+    replace: 'if others.len() > 9 {'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'ERASE NOT REFUSED, THE ONLY GUARDIAN'
+
+  - id: erase-close-guardian-closed
+    rule: ADR 048
+    file: crates/kernel/src/erase/close.rs
+    search: 'if !self.closed_roles(tx, tenant, who).await?.contains(&role) {'
+    replace: 'if !self.closed_roles(tx, tenant, who).await?.contains(&role) || !role.is_empty() {'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'ERASE NOT REFUSED, THE OTHER GUARDIAN IS CLOSED'
+
+  - id: erase-close-last-admin
+    rule: ADR 048
+    file: crates/kernel/src/erase/close.rs
+    search: 'if admin && !self.another_admin(s, ctx.tenant, Uuid::nil()).await? {'
+    replace: 'if admin && mine.len() < 2 && !self.another_admin(s, ctx.tenant, Uuid::nil()).await? {'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'ERASE NOT REFUSED, THE LAST ADMIN'
+
+  - id: erase-close-roles
+    rule: ADR 048
+    file: crates/kernel/src/erase/close.rs
+    search: 'for m in mine {'
+    replace: 'for m in mine.iter().skip(1) {'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'ERASED PERSON STILL HAS A ROLE'
+
+  - id: erase-close-children
+    rule: ADR 048
+    file: crates/kernel/src/erase/close.rs
+    search: 'let left = read(s, NO_CHILD, ctx.tenant, vec![words, at()]).await?;'
+    replace: 'let (left, _) = (vec![], (NO_CHILD, words));'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'ERASED PERSON STILL SOMEBODY''S CHILD'
+
+  - id: erase-close-delegations
+    rule: ADR 048
+    file: crates/kernel/src/erase/close.rs
+    search: '(actor_id = ANY($2) OR subject_id = ANY($2)) AND'
+    replace: '(actor_id = ANY($2)) AND'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'ERASED PERSON STILL IN A DELEGATION'
+
+  - id: erase-close-popup-for-all
+    rule: ADR 048
+    file: crates/kernel/src/erase/close.rs
+    search: 'people.iter().any(them) && !people.iter().all(them)'
+    replace: 'people.iter().any(them)'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'ERASED PERSON AND THE POPUPS'
+
+  - id: erase-close-codes
+    rule: ADR 048
+    file: crates/kernel/src/erase/close.rs
+    search: 'kept.extend(login.iter().map(|(i, l)| digest(&[i, l])));'
+    replace: 'kept.extend(login.iter().map(|(i, _)| digest(&[i, i])));'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'ERASE OF A LOGIN: signup_codes'
+
+  - id: erase-close-offers
+    rule: ADR 048
+    file: crates/kernel/src/erase/close.rs
+    search: 'let Some((field, to)) = &w.to else { continue };'
+    replace: 'let Some((field, to)) = w.to.as_ref().filter(|_| w.delete) else { continue };'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'ERASED PERSON STILL ON OFFER'
+
+  - id: erase-close-asks-the-rules
+    rule: ADR 048
+    file: crates/kernel/src/integrity.rs
+    search: 'let of_status = |r: &&RecordRule| r.on_set.iter().any(|f| f == ps.field);'
+    replace: 'let of_status = |r: &&RecordRule| r.on_set.iter().any(|f| f == ps.field) && !matches!(before.get(ps.field), Some(Value::Text(v)) if *v == ps.erase_to);'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'ERASE NOT REFUSED, AN OPEN PAIR OF AN ARCHIVED RECORD'
+
+  - id: erase-close-to-a-closed-value
+    rule: ADR 048
+    file: crates/manifest/src/validate.rs
+    search: 'if !ps.closed.contains(&ps.erase.to) {'
+    replace: 'if ps.erase.to.is_empty() {'
+    run: cargo test -p manifest --lib an_erase_puts_a_person_in_a_closed_state
+    fails_with: 'AN ERASE THAT LEAVES THE ACCESS OPEN LOADS'
+
+  - id: erase-close-to-a-state
+    rule: ADR 048
+    file: crates/manifest/src/erase.rs
+    search: 'if w.delete || !states.any(|s| s.id == *to) {'
+    replace: 'if w.delete || states.next().is_none() {'
+    run: cargo test -p manifest --lib an_erase_puts_a_person_in_a_closed_state
+    fails_with: 'AN ERASE TO A STATE NOBODY DECLARED LOADS'
+
+  - id: erase-gone-own-record
+    rule: ADR 048
+    file: crates/kernel/src/erase/gone.rs
+    search: ' || w.by.iter().any(own) || w.clear'
+    replace: ' || (w.by.len() > 9 && w.by.iter().any(own)) || w.clear'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'WRITTEN BACK AFTER AN ERASE: OWN RECORD 0'
+
+  - id: erase-gone-create
+    rule: ADR 048
+    file: crates/kernel/src/integrity.rs
+    search: 'self.check_not_erased(s, ctx.tenant, t, None, &rec).await?;'
+    replace: 'let _ = &rec;'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'WRITTEN BACK AFTER AN ERASE: A NEW ROW 0'
+
+  - id: erase-gone-text
+    rule: ADR 048
+    file: crates/kernel/src/erase/gone.rs
+    search: '|| w.clear.iter().any(|(f, _)| changed(f))'
+    replace: '|| w.clear.iter().any(|(f, _)| *f == t.name && changed(f))'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'WRITTEN BACK AFTER AN ERASE: A TEXT 0'
+
+  - id: erase-gone-link
+    rule: ADR 048
+    file: crates/kernel/src/identity.rs
+    search: 'self.none_erased(s, tenant, vec![actor]).await?;'
+    replace: 'self.none_erased(s, tenant, vec![]).await?;'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'ERASED PERSON LINKED TO A LOGIN'
+
+  - id: erase-race-write-holds
+    rule: ADR 048
+    file: crates/kernel/src/erase/gone.rs
+    search: 'SELECT pg_advisory_xact_lock_shared({}) FROM'
+    replace: 'SELECT length({}::text) FROM'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'THE ERASE PASSED AN OPEN WRITE'
+
+  - id: erase-race-start-waits
+    rule: ADR 048
+    file: crates/kernel/src/erase/close.rs
+    search: 'super::gone::lock_alone(s, ctx.tenant, &ids).await?;'
+    replace: 'let _ = super::gone::lock_alone;'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'ERASE PASSED AN OPEN WRITE'
+
+  - id: erase-gone-record-id
+    rule: ADR 048
+    file: crates/kernel/src/erase/gone.rs
+    search: 'WHERE p.tenant_id = $1 AND p.{} = ANY($2)"'
+    replace: 'WHERE p.tenant_id = $1 AND p.{} = ANY($2) AND false"'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'A WRITE PASSED AN ERASE THAT WAS STARTING'
+
+  - id: erase-gone-names
+    rule: ADR 048
+    file: crates/kernel/src/erase/gone.rs
+    search: 't.names_people.iter().filter(new)'
+    replace: 't.names_people.iter().take(0).filter(new)'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'A NEW ROW NAMES AN ERASED AUTHOR'
+
+  - id: erase-gone-through
+    rule: ADR 048
+    file: crates/kernel/src/erase/gone.rs
+    search: 'for r in s.tx.query(&Built { sql, params }).await? {'
+    replace: 'for r in s.tx.query(&Built { sql, params }).await?.iter().take(0) {'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'WRITTEN BACK THROUGH A SESSION'
+
+  - id: erase-gone-closed-way
+    rule: ADR 048
+    file: crates/kernel/src/erase/gone.rs
+    search: 'w.delete || w.to.is_some() ||'
+    replace: 'w.delete ||'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'WHAT CLOSED WITH THE PERSON OPENED AGAIN'
+
+  - id: erase-close-admin-turn
+    rule: ADR 048
+    file: crates/kernel/src/erase/close.rs
+    search: 'read(s, ADMIN_END_LOCK, ctx.tenant, vec![]).await?;'
+    replace: 'let _ = ADMIN_END_LOCK;'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'AN ERASE PASSED THE END OF AN ADMINISTRATOR'
+
+  - id: erase-close-busy-sign-up
+    rule: ADR 048
+    file: crates/kernel/src/erase/close.rs
+    search: 'if held(s, super::BUSY_MESSAGES, ctx.tenant, &rows).await? {'
+    replace: 'if rows.len() > 9 && held(s, super::BUSY_MESSAGES, ctx.tenant, &rows).await? {'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'A MESSAGE ON ITS WAY LOST ITS SIGN-UP'
+
+  - id: erase-close-full-page
+    rule: ADR 048
+    file: crates/kernel/src/erase/close.rs
+    search: 'if found < self.limits.list.max as usize {'
+    replace: 'if found <= self.limits.list.max as usize {'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'PART OF A PERSON WAS TAKEN FOR ALL'
+
+  - id: erase-close-guardian-leaving
+    rule: ADR 048
+    file: crates/kernel/src/erase/close.rs
+    search: 'm.actor_id <> ALL($3) AND m.ends_at IS NULL'
+    replace: 'm.actor_id <> ALL($3)'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'ERASE NOT REFUSED, A GUARDIAN ABOUT TO LEAVE'
+
+  - id: erase-close-child-without-role
+    rule: ADR 048
+    file: crates/kernel/src/erase/close.rs
+    search: 'if !self.has_open_record(s, tenant, child).await?'
+    replace: 'if !child.is_nil()'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'ERASE NOT REFUSED, A CHILD WITH NO ROLE'
+
+  - id: erase-close-own-database
+    rule: ADR 048
+    file: crates/kernel/src/erase/close.rs
+    search: 'if self.router.in_shared_db(tenant)? {'
+    replace: 'if self.router.in_shared_db(tenant).is_ok() {'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'start: Db\("a login whose account'
+
+  - id: erase-close-account-lost
+    rule: ADR 048
+    file: crates/kernel/src/erase/close.rs
+    search: 'let r = r.ok_or_else(|| KernelError::Db("a login whose account is not stored".into()))?;'
+    replace: 'let Some(r) = r else { return Ok(Default::default()) };'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'A LOGIN NOBODY FOUND WAS FORGOTTEN'
+
+  - id: erase-close-asked-twice
+    rule: ADR 048
+    file: crates/kernel/src/erase/close.rs
+    search: 'if self.erase_open(s, ctx.tenant, actor).await?.is_some() {'
+    replace: 'if self.erase_open(s, ctx.tenant, actor).await?.is_some_and(|e| e.asked.is_none()) {'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'TWO REQUESTS OF ONE PERSON'
+
+  - id: erase-close-linked-since
+    rule: ADR 048
+    file: crates/kernel/src/erase/close.rs
+    search: 'all.extend(r.try_get::<_, Option<Uuid>>(1).db()?);'
+    replace: 'let _: Option<Uuid> = r.try_get(1).db()?;'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'LINKED PERSON KEPT THEIR ROLE'
+
+  - id: erase-close-no-record
+    rule: ADR 048
+    file: crates/kernel/src/erase/close.rs
+    search: 'if !asked {'
+    replace: 'if !asked && records.len() > 9 {'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'ERASE NOT REFUSED, A PAIR AND NO RECORD'
+
+  - id: erase-close-to-come
+    rule: ADR 048
+    file: crates/kernel/src/erase/close.rs
+    search: 'return Err(no(c.refused));'
+    replace: 'let _ = c.refused;'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'ERASE NOT REFUSED, A SESSION TO COME'
+
+  - id: erase-close-participant
+    rule: ADR 048
+    file: crates/kernel/src/erase/close.rs
+    search: 'if let Some(j) = &c.joined {'
+    replace: 'if let Some(j) = c.joined.as_ref().filter(|j| j.by == c.table) {'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'ERASE NOT REFUSED, A PARTICIPANT'
+
+  - id: erase-close-trail
+    rule: ADR 048
+    file: crates/kernel/src/erase/close.rs
+    search: 'self.told(s, ctx, t.name, &shut).await?;'
+    replace: 'let _ = &shut;'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'ERASE LEFT NO TRACE: erase availabilities'
+
+  - id: erase-to-come-checked
+    rule: ADR 048
+    file: crates/manifest/src/validate.rs
+    search: 'if !known {'
+    replace: 'if !known && where_eq.len() > 9 {'
+    run: cargo test -p manifest --lib an_erase_puts_a_person_in_a_closed_state
+    fails_with: 'WHAT IS STILL TO COME NAMES NOTHING AND LOADS'
+
   - id: erase-door-by-person-leaves-a-workers
     rule: ADR 048
     file: crates/kernel/src/erase.rs
@@ -352,3 +763,66 @@ mutations:
               TENANT_FIELDS,
     run: cargo test -p kernel --lib --all-features tests::erase
     fails_with: 'ERASE: THE LINT DOES NOT READ REPLAYS'
+
+  - id: erase-moved-refused
+    rule: ADR 048
+    file: crates/kernel/src/erase/close.rs
+    search: 'if started.known_as.iter().any(|id| !ids.contains(id)) {'
+    replace: 'if started.known_as.iter().any(|id| id.is_nil()) {'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'ERASE NOT REFUSED, THE ONLY RECORD, UNLINKED'
+
+  - id: erase-moved-every-record
+    rule: ADR 048
+    file: crates/kernel/src/erase/request.rs
+    search: 'let known_as = self.everyone_they_are(s, ctx.tenant, whom.person).await?;'
+    replace: 'let known_as = vec![whom.person];'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'ERASE NOT REFUSED, THE ONLY RECORD'
+
+  - id: erase-moved-stop-looked-for
+    rule: ADR 048
+    file: crates/kernel/src/erase/close.rs
+    search: '(person_id = ANY($2) OR known_as ?| $2::uuid[]::text[])'
+    replace: 'person_id = ANY($2)'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'ERASED BEHIND A STOP, STOPPED:'
+
+  - id: erase-moved-stop-kept
+    rule: ADR 048
+    file: crates/kernel/src/erase/request.rs
+    search: 'stop(ended.whom, ended.known_as.clone(), held_by, held_at)'
+    replace: 'stop(ended.whom, vec![], held_by, held_at)'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'ERASED BEHIND A STOP, STOPPED, THEN CALLED OFF'
+
+  - id: erase-moved-stop-asked
+    rule: ADR 048
+    file: crates/kernel/src/erase/request.rs
+    search: 'THEN e.known_as || excluded.known_as ELSE'
+    replace: 'THEN excluded.known_as ELSE'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'ERASED BEHIND A STOP, STOPPED, THEN ASKED'
+
+  - id: erase-moved-stop-every-record
+    rule: ADR 048
+    file: crates/kernel/src/erase/request.rs
+    search: 'let ids = self.everyone_they_are(s, ctx.tenant, whom.person).await?;'
+    replace: 'let ids = vec![whom.person];'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'ERASED BEHIND A STOP, STOPPED'
+
+  - id: erase-moved-stop-adds
+    rule: ADR 048
+    file: crates/kernel/src/erase/request.rs
+    search: "FROM jsonb_array_elements(excluded.known_as) AS x"
+    replace: "FROM jsonb_array_elements(e.known_as) AS x"
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_close
+    fails_with: 'ERASED BEHIND A STOP, ASKED, LINKED, THEN STOPPED'

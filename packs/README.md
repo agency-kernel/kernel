@@ -38,7 +38,8 @@ erase:
 ```
 
 `by` also takes `{ through: <reference field>, field: <field of that record> }` and `{ issuer: .., subject: .. }` (a
-login). `delete: true` instead of `clear` removes the record; when every way deletes, leave `stays` out. The loader
+login). `delete: true` instead of `clear` removes the record; when every way deletes, leave `stays` out. `to: <state>`
+beside `clear` closes the record at once, before the emptying: an offer nobody stands behind any more. The loader
 refuses a `ref` to a person's record that no `by` names. It cannot tell that a text you list under `stays` names someone:
 read each one, and ask whose record it is before you clear what someone else still needs. The erase itself is being built (ADR 048, part 3).
 

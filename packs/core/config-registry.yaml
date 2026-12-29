@@ -3503,6 +3503,17 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.legacy.source_name
+  # A request to erase a person waits this long (ADR 048); it can be called off until then.
+  - key: people.erase_wait_days
+    owner: kernel
+    type: int
+    unit: days
+    default: 14
+    min: 1
+    max: 30
+    scopes: [platform, tenant]
+    consumers: [kernel]
+    label: config.people.erase_wait_days
   # A pupil's surname (blueprint `shorten`, kernel `shorten`): the delivery modes it is stored short for (none: every
   # surname is kept whole), the letters kept, and what a pupil in a listed mode and another one does. Read on each
   # write: a name already stored stays as it is. At least two letters: a name takes two (`individual.name_too_short`).
