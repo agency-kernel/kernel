@@ -1250,3 +1250,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-29 05:49 | `approved/bok/programme-window-site/554995e7316a` | 1 | landed | in a batch of 7; main is now 224aba710f84; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52451545831 |
 | 2026-12-29 05:49 | `approved/kds/components/db0d83a777cb` | 1 | landed | in a batch of 7; main is now 224aba710f84; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52451545831 |
 | 2026-12-29 05:50 | `approved/kppl/school-pickers/68e096bc7b94` | 1 | stale | kppl/school-pickers moved to 869d3afd978b after the approval of 68e096bc7b94: a new approval is needed; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52451545831 |
+| 2026-12-29 05:51 | `approved/kform/agency-rules-join/c32fa9ea27ee` | 1 | stale | branch kform/agency-rules-join no longer exists; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52451545831 |
