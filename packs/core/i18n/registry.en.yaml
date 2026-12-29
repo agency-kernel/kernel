@@ -505,3 +505,5 @@ registry.help.ui.look_wait_ms: "How long the app waits for an agency's colours w
 registry.help.brand.pictures: "Your logo for each display mode, and the small icon of the browser tab. Upload a picture first (PNG, JPEG or WebP). Remove one to use the standard one again."
 registry.help.brand.picture_max_bytes: "The largest picture an agency may upload as a logo or icon."
 registry.help.brand.unused_picture_days: "How long an uploaded picture that nothing uses is kept. A picture that an earlier version uses is always kept."
+registry.help.brand.message_footer: "One line under every email of the agency, such as its legal name and postal address. Empty: none."
+registry.help.messaging.look_wait_ms: "How long an email waits for the agency's logo, colour and line before it leaves without them."

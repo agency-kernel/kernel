@@ -2,19 +2,20 @@
 //! provider. A message leaves only over the tenant's own `email` connection, from the sender that connection names,
 //! and never outside production. A provider is one [`Service`] of [`Email`]. Nothing here logs an address or a text.
 //!
-//! The HTML part is made of the finished text, so a value of a record can never be markup.
+//! The HTML part is made of the finished text, so a value of a record can never be markup. Around it stands the agency's
+//! own look ([`Looks`]).
 mod address;
+mod look;
 pub mod simulator;
 
 use kernel_api::connections::{Connections, SettingDecl, SettingType};
-use kernel_api::messaging::{
-    ChannelMode, Channels, LookupFuture, Message, SendFuture, TextFormat, render,
-};
+use kernel_api::messaging::{ChannelMode, Channels, LookupFuture, Message, SendFuture, TextFormat};
 use kernel_api::secrets::Secrets;
-use kernel_api::{ConfigKey, Json, PortError, PortResult, RequestCtx, Settings};
+use kernel_api::{ConfigKey, PortError, PortResult, RequestCtx, Settings};
 
 pub use crate::provider::{Failure, Line, Reply, Service};
 pub use address::Address;
+pub use look::{Logo, Look, LookFuture, Looks};
 
 use crate::provider::{Codes, Link};
 use crate::wording::Texts;
@@ -62,12 +63,20 @@ pub struct Email {
     pub html: String,
     /// The provider's own template the agency named for this message, for a provider that writes messages from them.
     pub template: Option<String>,
+    /// The picture the HTML part shows (`cid:` [`logo_id`]), sent with the message: a reader's mailbox fetches nothing.
+    pub logo: Option<Logo>,
+}
+
+/// The logo's name inside a message from this address.
+pub fn logo_id(from: &Address) -> String {
+    let host = from.expose().split_once('@').map_or("", |(_, h)| h);
+    format!("logo@{host}")
 }
 
 impl Email {
     /// The text as HTML paragraphs, to stand inside a provider's own page: a value in it can never be markup.
     pub fn paragraphs(&self) -> String {
-        paragraphs(&self.text)
+        look::paragraphs(&self.text)
     }
 }
 
@@ -77,6 +86,7 @@ const TEMPLATES: ConfigKey = ConfigKey("email.provider_templates");
 pub struct EmailGate<P> {
     link: Link<P, Email>,
     texts: Box<dyn Texts>,
+    looks: Box<dyn Looks>,
 }
 
 /// On one line: a line break would end the header it stands in.
@@ -86,35 +96,20 @@ fn one_line(text: &str) -> String {
     words.join(" ")
 }
 
-fn html(text: &str) -> String {
-    let inner = paragraphs(text);
-    format!("<!doctype html><html><body>{inner}</body></html>")
-}
-
-/// `text` as HTML: a blank line starts a paragraph, and every character shows as itself.
-fn paragraphs(text: &str) -> String {
-    let line = |l: &str| {
-        let mut one = Json::Object(Default::default());
-        one["l"] = l.into();
-        render("{l}", &one, TextFormat::Html)
-    };
-    let mut out = String::new();
-    for p in text.split("\n\n").filter(|p| !p.trim().is_empty()) {
-        let lines: Vec<String> = p.trim().lines().map(line).collect();
-        out.push_str(&format!("<p>{}</p>", lines.join("<br>")));
-    }
-    out
-}
-
 impl<P: Connections + Secrets + Settings> EmailGate<P> {
-    pub fn new(ports: P, texts: Box<dyn Texts>, services: Vec<Box<dyn Service<Email>>>) -> Self {
+    pub fn new(
+        ports: P,
+        texts: Box<dyn Texts>,
+        looks: Box<dyn Looks>,
+        services: Vec<Box<dyn Service<Email>>>,
+    ) -> Self {
         let link = Link {
             ports,
             kind: KIND,
             codes: CODES,
             services,
         };
-        Self { link, texts }
+        Self { link, texts, looks }
     }
 
     async fn provider_template(
@@ -158,6 +153,7 @@ impl<P: Connections + Secrets + Settings> Channels for EmailGate<P> {
                 None => self.render(&template.text, &values),
             };
             let template_id = self.provider_template(ctx, msg).await?;
+            let look = self.looks.look(ctx).await;
             self.link
                 .send(ctx, |line| {
                     let from_name = one_line(line.text(SENDER_NAME));
@@ -167,13 +163,14 @@ impl<P: Connections + Secrets + Settings> Channels for EmailGate<P> {
                     let subject = self.render(&template.subject, &values);
                     Ok(Email {
                         key: msg.idempotency_key.clone(),
-                        from_name,
-                        from,
                         to,
                         reply_to,
                         subject: one_line(&subject),
-                        html: html(&text),
-                        text,
+                        html: look.html(&text, &from_name, &from),
+                        text: look.plain(text),
+                        logo: look.logo,
+                        from,
+                        from_name,
                         template: template_id,
                     })
                 })

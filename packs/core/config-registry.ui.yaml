@@ -458,3 +458,5 @@ keys:
   brand.pictures: { group: brand, order: 5, risk: medium, help: registry.help.brand.pictures, level: advanced }
   brand.picture_max_bytes: { group: brand, order: 40, risk: low, help: registry.help.brand.picture_max_bytes, level: platform }
   brand.unused_picture_days: { group: brand, order: 50, risk: low, help: registry.help.brand.unused_picture_days, level: platform }
+  brand.message_footer: { group: brand, order: 6, risk: medium, help: registry.help.brand.message_footer, level: advanced }
+  messaging.look_wait_ms: { group: workers, order: 25, risk: low, help: registry.help.messaging.look_wait_ms, level: platform }

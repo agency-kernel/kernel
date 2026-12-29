@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use adapter_channels::email::{
-    Address, Email, Failure, Line, SENDER_ADDRESS, SENDER_NAME, Service,
+    Address, Email, Failure, Line, Logo, SENDER_ADDRESS, SENDER_NAME, Service,
 };
 use kernel_api::connections::SettingValue;
 use kernel_api::secrets::SecretValue;
@@ -193,6 +193,10 @@ async fn send_to(s: &Smtp, host: &str, port: i64) -> Result<String, Failure> {
         text: "Bonjour\n.\nQUIT\nà demain".into(),
         html: "<p>Bonjour</p>".into(),
         template: None,
+        logo: Some(Logo {
+            mime: "image/png",
+            bytes: b"\x89PNG picture".to_vec(),
+        }),
     };
     s.send(line, &mail).await
 }
@@ -229,6 +233,20 @@ async fn one_message_over_tls_on_either_kind_of_port() {
             "NO REPLY ADDRESS"
         );
         assert!(head.contains("multipart/alternative") && head.contains("<p>Bonjour</p>"));
+        for (part, why) in [
+            ("multipart/related", "THE LOGO IS NOT IN THE MESSAGE"),
+            ("Content-Type: image/png", "THE LOGO IS NOT IN THE MESSAGE"),
+            (
+                "Content-ID: <logo@agency.example.test>",
+                "THE LOGO HAS NO NAME",
+            ),
+            ("Content-Disposition: inline\n", "THE LOGO IS AN ATTACHMENT"),
+            // base64 of the picture, and the text part's last line.
+            ("iVBORyBwaWN0dXJl", "ANOTHER PICTURE"),
+            ("demain", "NO TEXT PART beside a logo"),
+        ] {
+            assert!(head.contains(part), "{why}: {head}");
+        }
         // The text's own dot does not end the message.
         assert_eq!(said.iter().filter(|l| *l == ".").count(), 1);
         assert!(!id.contains("outbox"), "OUR KEY LEFT WITH THE MESSAGE");

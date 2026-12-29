@@ -3,6 +3,7 @@
 #![cfg(feature = "testkit")]
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use adapter_channels::email::{self, EmailGate, SENDER_ADDRESS, SENDER_NAME};
 use adapter_channels::sms::simulator::{self, KEY, Simulator};
@@ -23,7 +24,7 @@ use kernel_api::{
 };
 use manifest::VarType;
 use serde_json::json;
-use server::PackTexts;
+use server::{AppState, DevAuth, PackTexts};
 
 const DECLARED: ProviderDecl = simulator::DECLARATION;
 
@@ -53,8 +54,20 @@ async fn world() -> Option<W> {
     let sms = Simulator::default();
     let texts = || Box::new(PackTexts(manifest::tutoring()));
     let gate = Gate::new(k.clone(), texts(), vec![Box::new(sms.clone())]);
-    let email = email::simulator::Simulator::default();
-    let mail = EmailGate::new(k.clone(), texts(), vec![Box::new(email.clone())]);
+    let email = email::simulator::shared();
+    let man = manifest::tutoring();
+    // The email channel as the server wires it.
+    let state = AppState {
+        kernel: k.clone(),
+        channels: Arc::new(CaptureChannels::new()),
+        clock: clock.clone(),
+        manifest: man,
+        occurrence_blueprint: Arc::new(man.blueprint("occurrence").cloned().unwrap()),
+        auth: DevAuth::generate().into(),
+        edge: Default::default(),
+        test_clock: clock.clone(),
+    };
+    let mail = state.email();
     let out = Dispatcher::new(k.clone(), Arc::new(CaptureChannels::new()))
         .unwrap()
         .with_adapter("sms", Arc::new(gate));
@@ -285,6 +298,175 @@ async fn each_agency_writes_from_its_own_sender() {
     }
     let r = w.mail.send(&w.agency(None).await, &m).await;
     assert_eq!(r.unwrap_err().reason().code, "email.not_connected");
+}
+
+/// Two agencies' emails, each in the look it published; an agency that chose nothing sends the text alone.
+#[tokio::test]
+async fn each_agencys_emails_have_its_own_look() {
+    let Some(w) = world().await else { return };
+    let png = |n: u8| [b"\x89PNG\r\n\x1a\n".as_slice(), &[n]].concat();
+    let mut m = conformance::sample(Environment::Production, "k1");
+    m.address = Some("ana@example.test".into());
+    m.template = "message.report.write_now".into();
+    m.params["title"] = "Maths".into();
+    m.locale = Some("fr".into());
+    let mut agencies = vec![];
+    for (key, name, colour, n) in [
+        ("look-a", "Agence A", "#0f5e5a", 1),
+        ("look-b", "Agence B", "#9c3a1a", 2),
+    ] {
+        let a = w.mailing(key, name, "a@agency.example.test").await;
+        m.idempotency_key = format!("k1-{n}");
+        w.mail.send(&a, &m).await.unwrap();
+        let sha = w.k.put_picture(&a, png(n)).await.unwrap().sha256;
+        for (setting, value) in [
+            (
+                "brand.palette",
+                json!({ "set": { "ref.color.primary.600": colour } }),
+            ),
+            (
+                "brand.pictures",
+                json!({ "logo": { "full": { "light": sha } } }),
+            ),
+            ("brand.message_footer", json!(format!("{name}, Paris"))),
+        ] {
+            w.k.set_tenant_setting(&a, setting, value).await.unwrap();
+        }
+        m.idempotency_key = format!("k2-{n}");
+        w.mail.send(&a, &m).await.unwrap();
+        m.idempotency_key = format!("k3-{n}");
+        // Some mailboxes show no WebP: the name stands there.
+        let webp = b"RIFF\0\0\0\0WEBP".to_vec();
+        let sha = w.k.put_picture(&a, webp).await.unwrap().sha256;
+        let logo = json!({ "logo": { "full": { "light": sha } } });
+        w.k.set_tenant_setting(&a, "brand.pictures", logo)
+            .await
+            .unwrap();
+        w.mail.send(&a, &m).await.unwrap();
+        agencies.push((key, name, colour, n));
+    }
+    for (key, name, colour, n) in agencies {
+        let sent = w.email.messages(key);
+        assert_eq!(sent[0].logo, None, "a look nobody chose");
+        assert!(!sent[0].html.contains("<table"), "a look nobody chose");
+        let logo = sent[1].logo.as_ref().map(|l| (l.mime, l.bytes.clone()));
+        assert_eq!(logo, Some(("image/png", png(n))), "NOT THE AGENCY'S LOGO");
+        assert!(
+            sent[1].html.contains(&format!("solid {colour};")),
+            "NOT THE AGENCY'S COLOUR"
+        );
+        assert!(
+            sent[1].html.contains(&format!("{name}, Paris")),
+            "NOT THE AGENCY'S LINE"
+        );
+        assert_eq!(
+            sent[2].logo, None,
+            "A WEBP some mailboxes show as a broken picture"
+        );
+        assert!(sent[2].html.contains(&format!("<strong>{name}</strong>")));
+    }
+}
+
+/// What an email shows for each thing an agency can choose, one at a time, and that it never waits long for it.
+#[tokio::test]
+async fn an_email_takes_what_every_mailbox_shows_and_leaves_in_time() {
+    let Some(w) = world().await else { return };
+    let a = w
+        .mailing("one-by-one", "Agence C", "c@agency.example.test")
+        .await;
+    let mut m = conformance::sample(Environment::Production, "k");
+    m.address = Some("ana@example.test".into());
+    m.template = "message.report.write_now".into();
+    m.params["title"] = "Maths".into();
+    m.locale = Some("fr".into());
+    let mut n = 0;
+    let mut send = async |what: &str| {
+        n += 1;
+        m.idempotency_key = format!("{what}-{n}");
+        let before = w.email.messages("one-by-one");
+        w.mail.send(&a, &m).await.unwrap();
+        let now = w.email.messages("one-by-one");
+        let mut new = now.into_iter().filter(|g| !before.contains(g));
+        new.next()
+    };
+    let mut kept = vec![];
+    for bytes in [
+        b"\xff\xd8\xff\xe0 light".to_vec(),
+        b"\x89PNG\r\n\x1a\n dark".to_vec(),
+        b"RIFF\0\0\0\0WEBP".to_vec(),
+    ] {
+        let p = w.k.put_picture(&a, bytes.clone()).await.unwrap();
+        kept.push((p.sha256, bytes));
+    }
+    let [(light, jpeg), (dark, _), (webp, _)] = &kept[..] else {
+        panic!()
+    };
+    let set = async |key: &str, v| w.k.set_tenant_setting(&a, key, v).await.unwrap();
+    let plain = send("plain").await.unwrap();
+    assert!(!plain.html.contains("<table"));
+
+    set(
+        "brand.pictures",
+        json!({ "logo": { "full": { "dark": dark, "light": light }, "mark": { "light": dark } } }),
+    )
+    .await;
+    let logo = send("jpeg")
+        .await
+        .unwrap()
+        .logo
+        .expect("NO LOGO for a JPEG");
+    assert_eq!(
+        (logo.mime, &logo.bytes),
+        ("image/jpeg", jpeg),
+        "NOT THE LIGHT LOGO"
+    );
+    set(
+        "brand.pictures",
+        json!({ "logo": { "full": { "light": webp } } }),
+    )
+    .await;
+    let got = send("webp").await.expect("NO NAME for a WebP");
+    assert!(
+        got.logo.is_none() && got.html.contains("<strong>Agence C</strong>"),
+        "NO NAME for a WebP"
+    );
+    set(
+        "brand.pictures",
+        json!({ "logo": { "full": { "dark": dark } } }),
+    )
+    .await;
+    assert!(send("dark").await.is_none(), "A DARK LOGO on a light page");
+    set("brand.pictures", json!({})).await;
+
+    // Colours a newer pack's look made unreadable.
+    set(
+        "brand.palette",
+        json!({ "set": { "ref.color.primary.600": "#9c3a1a" } }),
+    )
+    .await;
+    let sql = "UPDATE config_values SET value = '{\"set\":{\"ref.color.primary.600\":\"#ffffff\"}}' WHERE key = 'brand.palette'";
+    w.db.exec(sql).await;
+    assert!(
+        send("faint").await.is_none(),
+        "AN UNREADABLE PALETTE in an email"
+    );
+    set("brand.palette", json!({})).await;
+
+    // The database hangs on the logo: the message leaves without a look.
+    set("brand.message_footer", json!("Agence C, Paris")).await;
+    set(
+        "brand.pictures",
+        json!({ "logo": { "full": { "light": light } } }),
+    )
+    .await;
+    let held = w.db.hold("LOCK TABLE files IN ACCESS EXCLUSIVE MODE").await;
+    let sent = tokio::time::timeout(Duration::from_secs(8), send("slow")).await;
+    assert!(
+        sent.expect("A MESSAGE WAITS for a logo").is_none(),
+        "leaves as the plain one"
+    );
+    held.release().await;
+    drop(w.db);
 }
 
 /// Twilio, SendGrid and SMTP are not on offer yet; what they declare (kinds and secret keys) is what the core pack knows.

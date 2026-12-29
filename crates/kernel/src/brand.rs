@@ -164,6 +164,28 @@ impl Kernel {
         Ok(self.finish(s, r).await?)
     }
 
+    /// The logo the agency published for a place and scheme; no other picture is read.
+    pub async fn published_logo(
+        &self,
+        tenant: TenantId,
+        place: &str,
+        scheme: &str,
+    ) -> PortResult<Option<Picture>> {
+        let ctx = RequestCtx::system(tenant, Cause::Flow);
+        let s = self.open(&ctx, false).await?;
+        let r = async {
+            let v = self.setting_in_str(&s.tx, tenant, PICTURES.0).await?;
+            let own = Pictures::of(&v).unwrap_or_default();
+            let Some(sha) = own.logo(place, scheme) else {
+                return Ok(None);
+            };
+            let one = BTreeSet::from([sha.clone()]);
+            Ok(read(&s.tx, tenant, &one).await?.pop())
+        }
+        .await;
+        Ok(self.finish(s, r).await?)
+    }
+
     /// Refuses a value of `brand.pictures` that names a picture the agency never uploaded, or no longer has. Asked in
     /// the unit of work of the change, in turn with the uploads, which take unused pictures away.
     pub(crate) async fn check_pictures(

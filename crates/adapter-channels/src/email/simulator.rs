@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 use kernel_api::ConfigKey;
 use kernel_api::connections::ProviderDecl;
 
-use super::{Email, SENDER};
+use super::{Email, Logo, SENDER};
 use crate::simulated::{self, Simulated};
 
 pub const ID: &str = "email-simulator";
@@ -30,6 +30,7 @@ pub struct Got {
     pub text: String,
     pub html: String,
     pub template: Option<String>,
+    pub logo: Option<Logo>,
 }
 
 impl Simulated for Email {
@@ -47,6 +48,7 @@ impl Simulated for Email {
             text: self.text.clone(),
             html: self.html.clone(),
             template: self.template.clone(),
+            logo: self.logo.clone(),
         }
     }
 }

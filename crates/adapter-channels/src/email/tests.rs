@@ -46,9 +46,22 @@ fn agency(read: Read) -> Ports {
     )
 }
 
+struct Own(Look);
+
+impl Looks for Own {
+    fn look<'a>(&'a self, _: &'a RequestCtx) -> LookFuture<'a> {
+        Box::pin(async { self.0.clone() })
+    }
+}
+
 fn gate(p: &Ports) -> (EmailGate<Ports>, Simulator) {
+    dressed(p, Look::default())
+}
+
+fn dressed(p: &Ports, look: Look) -> (EmailGate<Ports>, Simulator) {
     let sim = Simulator::default();
-    let gate = EmailGate::new(p.clone(), Box::new(Pack), vec![Box::new(sim.clone())]);
+    let services: Vec<Box<dyn Service<Email>>> = vec![Box::new(sim.clone())];
+    let gate = EmailGate::new(p.clone(), Box::new(Pack), Box::new(Own(look)), services);
     (gate, sim)
 }
 
@@ -233,4 +246,69 @@ async fn a_message_carries_the_providers_template_the_agency_named_for_it() {
     let mail = got(&agency(ON), &message("Ana")).await;
     let want = Some("22");
     assert_eq!(mail.template.as_deref(), want, "ANOTHER MESSAGE'S TEMPLATE");
+}
+
+/// The agency's logo, colour and own line stand around the text, and none of them can carry markup.
+#[tokio::test]
+async fn an_email_has_the_agencys_look() {
+    let logo = Logo {
+        mime: "image/png",
+        bytes: vec![1, 2, 3],
+    };
+    let mut look = Look {
+        colour: Some("#0f5e5a".into()),
+        logo: Some(logo.clone()),
+        logo_left_out: false,
+        footer: Some("Agence <Test>, Paris".into()),
+    };
+    let send = async |look: &Look| {
+        let named = from(agency(ON), "Agence \"Test\"", "hello@agency.example.test");
+        let (g, sim) = dressed(&named, look.clone());
+        g.send(&ctx(), &message("Ana")).await.unwrap();
+        sim.messages("key").remove(0)
+    };
+    let mail = send(&look).await;
+    assert_eq!(mail.logo, Some(logo), "THE LOGO IS NOT SENT");
+    let html = &mail.html;
+    let picture = "<img src=\"cid:logo@agency.example.test\" alt=\"Agence &quot;Test&quot;\"";
+    assert!(html.contains(picture), "NO LOGO SHOWN: {html}");
+    assert!(html.contains("solid #0f5e5a;"), "NOT ITS COLOUR: {html}");
+    assert!(html.contains("<p>Hello Ana</p>"), "{html}");
+    let foot = html.contains(">Agence &lt;Test&gt;, Paris<");
+    assert!(foot, "NOT ITS OWN LINE, or as markup: {html}");
+    assert!(
+        !html.contains("http"),
+        "AN OUTSIDE ADDRESS tells who opened it"
+    );
+    assert_eq!(
+        mail.text, "Hello Ana\n\nAgence <Test>, Paris",
+        "NOT IN THE TEXT PART"
+    );
+
+    // Without a logo, its name; and a colour is a colour.
+    look.logo = None;
+    look.colour = Some("#fff\"><script>".into());
+    let mail = send(&look).await;
+    let name = "<strong>Agence &quot;Test&quot;</strong>";
+    assert!(
+        mail.html.contains(name),
+        "NO NAME for a logo: {}",
+        mail.html
+    );
+    assert!(!mail.html.contains("script"), "A COLOUR BECAME MARKUP");
+    look.colour = Some("#fff".into());
+    let short = send(&look).await.html;
+    assert!(!short.contains("solid"), "A COLOUR NOT EVERY MAILBOX READS");
+    let left_out = Look {
+        logo_left_out: true,
+        ..Look::default()
+    };
+    let html = send(&left_out).await.html;
+    assert!(html.contains(name), "NO NAME for a logo left out: {html}");
+    let bare = send(&Look::default()).await;
+    let plain = "<!doctype html><html><body><p>Hello Ana</p></body></html>";
+    assert_eq!(
+        (bare.html.as_str(), bare.text.as_str()),
+        (plain, "Hello Ana")
+    );
 }

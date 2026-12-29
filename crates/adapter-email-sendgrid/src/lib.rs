@@ -7,8 +7,12 @@
 //!
 //! **It follows nobody.** SendGrid can count who opens a message and rewrite its links to see who clicks; both are
 //! switched off in every request, whatever the account says: the reader may be a minor or their parent.
-use adapter_channels::email::{Address, Email, Failure, KIND, Line, Reply, SENDER, Service};
+use adapter_channels::email::{
+    Address, Email, Failure, KIND, Line, Reply, SENDER, Service, logo_id,
+};
 use adapter_channels::http::{self, Client, StatusCode, Url};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use kernel_api::connections::{ProviderDecl, SettingDecl, SettingType, SettingValue};
 use kernel_api::{ConfigKey, Json};
 use serde::Deserialize;
@@ -115,6 +119,16 @@ fn request(mail: &Email) -> Json {
     });
     if let Some(a) = &mail.reply_to {
         body["reply_to"] = one(a);
+    }
+    // The picture the HTML shows by this name: part of the message, not a file beside it.
+    if let Some(logo) = &mail.logo {
+        body["attachments"] = json!([{
+            "content": STANDARD.encode(&logo.bytes),
+            "type": logo.mime,
+            "filename": logo.mime.replace('/', "."),
+            "disposition": "inline",
+            "content_id": logo_id(&mail.from),
+        }]);
     }
     body
 }

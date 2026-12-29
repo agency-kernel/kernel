@@ -803,6 +803,25 @@ fn a_name_is_one_a_condition_can_read() {
     );
 }
 
+/// A name and a postal address on one line, for people to read.
+#[test]
+fn a_long_line_is_one_line_of_at_most_200_characters() {
+    let line = regex::Regex::new(format_pattern("long_line").unwrap()).unwrap();
+    for good in ["A", "Agence <Été>, 12 rue X, 75000 Paris", &"é".repeat(200)] {
+        assert!(line.is_match(good), "REFUSED: {good}");
+    }
+    let long = "a".repeat(201);
+    for (bad, why) in [
+        (long.as_str(), "TOO LONG"),
+        ("a\nb", "TWO LINES"),
+        ("a\u{202E}b", "TURNED AROUND"),
+        (" a", "A SPACE FIRST"),
+        ("", "EMPTY"),
+    ] {
+        assert!(!line.is_match(bad), "TAKEN: {why}");
+    }
+}
+
 #[test]
 fn who_else_joins_names_roles_and_options_of_the_record() {
     let occ = tutoring()

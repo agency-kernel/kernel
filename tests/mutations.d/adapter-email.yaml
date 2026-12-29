@@ -28,9 +28,9 @@ mutations:
 
   - id: email-html-escaped
     rule: ADR 010
-    file: crates/adapter-channels/src/email/mod.rs
-    search: "render(\"{l}\", &one, TextFormat::Html)"
-    replace: "render(\"{l}\", &one, TextFormat::Plain)"
+    file: crates/adapter-channels/src/email/look.rs
+    search: 'render("{l}", &one, TextFormat::Html)'
+    replace: 'render("{l}", &one, TextFormat::Plain)'
     run: cargo test -p adapter-channels a_value_of_a_record_is_never_markup_or_a_header
     fails_with: "A VALUE BECAME MARKUP"
 

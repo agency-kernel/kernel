@@ -63,7 +63,7 @@ pub(crate) const ROLE_ID: &str = "role_id";
 /// Named value formats a field rule may use (checked by the kernel, mirrored by clients).
 /// Named value formats and their pattern: the one source for the kernel's check and the clients' (served in the
 /// entity metadata). The pattern uses the syntax shared by Rust `regex` and JavaScript `RegExp`.
-pub const FORMATS: [(&str, &str); 14] = [
+pub const FORMATS: [(&str, &str); 15] = [
     // A stable key other data names: lowercase words of letters and digits joined by single `_` or `-`.
     ("code", r"^[a-z0-9]+([_-][a-z0-9]+)*$"),
     // A stable key a condition reads as a member (`record.x.<name>`): a letter first, then lowercase letters and digits
@@ -132,6 +132,19 @@ pub const FORMATS: [(&str, &str); 14] = [
             "]([^",
             hidden!(),
             "]{0,58}[^\\s",
+            hidden!(),
+            "])?$"
+        ),
+    ),
+    // The same, up to 200 characters (a name and a postal address).
+    (
+        "long_line",
+        concat!(
+            "^[^\\s",
+            hidden!(),
+            "]([^",
+            hidden!(),
+            "]{0,198}[^\\s",
             hidden!(),
             "])?$"
         ),
