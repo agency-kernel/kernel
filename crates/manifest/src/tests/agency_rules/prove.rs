@@ -423,7 +423,8 @@ fn a_field_asked_for_and_never_shown_is_refused() {
         role("b", "manager", "required", "record.kind == 'tutor'"),
         role("c", "tutor", "required", "record.kind == 'tutor'"),
     ]);
-    assert_eq!(refused(&m, three), at("b"), "AGENCY UNSEEN NAMES");
+    let each = [at("b"), at("c")].concat();
+    assert_eq!(refused(&m, three), each, "AGENCY UNSEEN NAMES");
     // Hidden from one role by the word itself: whoever holds it is not asked, and nobody is stopped.
     let hides = json!([
         role("a", "tutor", "visible", "false"),

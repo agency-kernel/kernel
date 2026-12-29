@@ -242,6 +242,7 @@ for its rules too, except where one of these says otherwise. "Pack rule" below i
       agency `visible`.
     - `keep` under an agency rule refuses only a value the caller sent. What a command sets, a copy or an automation
       writes is stored: an agency hides a question, it does not stop the pack's own commands.
+    - It is one for every role: where the pack hides the field for some roles only, its word holds for the others.
     - An input has nothing stored: its default is `clear`, `keep` is refused, and a rule by role may clear it, as in
       the pack's rules.
 17. **What it names.** Fields of the blueprint that a person may write and the agency's own (`x.<code>`, ADR 038), of one
@@ -310,9 +311,10 @@ for its rules too, except where one of these says otherwise. "Pack rule" below i
 20. **When the ground moves.** A pack upgrade, an archived field, a `read_by` changed after the publish or a lowered
     limit can break a rule that passed. So the pack's rules are resolved and ordered first, without the agency's, and
     always apply. Then each agency rule that fails any check of decision 19 is left out whole, and a loop or a tie
-    leaves out every agency rule in it: records stay writable, no error reaches a person, and the console marks the rule.
-    What brings the rule back is the field, the option or the reader coming back. The dry run of an upgrade lists the
-    rules the candidate breaks; its export carries the agency's field definitions, or it could not judge `x.<code>`.
+    leaves out every agency rule in it; what is left is judged again without them: records stay writable, no error
+    reaches a person, and the console marks the rule. What brings the rule back is the field, the option or the reader
+    coming back. The dry run of an upgrade lists the rules the candidate breaks; its export carries the agency's field
+    definitions, or it could not judge `x.<code>`.
 
     **One rule set per write.** A write reads the set once, in its transaction, and uses it for the masks, the inputs,
     the form rules and the record rules: a publish in between never mixes two sets. A form opened before a publish

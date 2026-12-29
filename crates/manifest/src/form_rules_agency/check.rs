@@ -33,7 +33,7 @@ pub type AgencyFields = BTreeMap<String, Vec<AgencyField>>;
 
 impl AgencyRule {
     /// As the pack's own rules are resolved.
-    fn form(&self) -> FormRule {
+    pub(super) fn form(&self) -> FormRule {
         FormRule {
             id: self.id.clone(),
             fields: self.fields.clone(),
@@ -329,10 +329,22 @@ impl<'a> Scope<'a> {
 
     /// A field that is asked for, by these rules or with them, and never shown when it is, for one set of roles.
     /// Hidden from a role by the literal `false` is meant: whoever holds it is not asked.
-    fn unseen(&self, proofs: &Proofs, f: &str, on: &[&AgencyRule], out: &mut Vec<Refusal>) {
+    /// Which rules, each with the roles it is so for.
+    fn unseen<'r>(
+        &self,
+        proofs: &Proofs,
+        f: &str,
+        on: &[&'r AgencyRule],
+    ) -> Vec<(&'r AgencyRule, String)> {
+        let mut out: Vec<(&AgencyRule, String)> = vec![];
+        // On this field alone: a rule may name every field of the entity.
         let of = |rules: &[FormRule]| -> Vec<FormRule> {
             let on = rules.iter().filter(|r| r.fields.iter().any(|x| x == f));
-            on.cloned().collect()
+            on.map(|r| FormRule {
+                fields: vec![f.to_string()],
+                ..r.clone()
+            })
+            .collect()
         };
         let own: Vec<FormRule> = on.iter().map(|r| r.form()).collect();
         let (pack, own) = (of(self.pack()), of(&own));
@@ -374,19 +386,19 @@ impl<'a> Scope<'a> {
                     asked.all(|(_, v)| roles.contains(v))
                         && (r.visible.is_some() || r.required.is_some())
                 };
-                if let Some(r) = on.iter().rfind(binds) {
+                let one = on.iter().rfind(binds);
+                if let Some(r) = one.filter(|r| out.iter().all(|(x, _)| x.id != r.id)) {
                     let who: Vec<&str> = roles.iter().map(String::as_str).collect();
                     let who = if who.is_empty() {
                         "everyone".into()
                     } else {
                         who.join(" and ")
                     };
-                    let e = format!("{f}: never shown when it is asked for, for {who}");
-                    out.push(r.refusal(Why::Unseen, Some(f), e));
+                    out.push((r, who));
                 }
-                return;
             }
         }
+        out
     }
 
     /// Questions that wait for each other, whoever they are asked: the pack's rules are in order by themselves.
@@ -424,6 +436,13 @@ impl<'a> Scope<'a> {
                     continue;
                 }
                 in_it.retain(|x| waits(&needs, x).contains(f.as_str()));
+                // A rule on the field that waits for nothing in the loop has no part in it.
+                let asked = slot(self.pack(), f, PROPERTIES[1].1);
+                let asked = asked.iter().flat_map(|e| read(e.value));
+                let mut its = r.visible.iter().flat_map(read).chain(asked);
+                if !its.any(|x| in_it.contains(x.as_str())) {
+                    continue;
+                }
                 let with = self.pack().iter().filter(|p| {
                     p.visible.is_some() && p.fields.iter().any(|x| in_it.contains(x.as_str()))
                 });
@@ -693,6 +712,8 @@ pub fn check(m: &Manifest, set: &[AgencyRule], fields: &AgencyFields) -> Vec<Ref
                 sound.push(r);
             }
         }
+        let before = out.len();
+        let mut unseen = BTreeMap::new();
         let proofs = Proofs::together(&scope, scope.ways_max());
         let forms: Vec<FormRule> = sound.iter().map(|r| r.form()).collect();
         for f in form_rules::covered(&forms) {
@@ -703,8 +724,22 @@ pub fn check(m: &Manifest, set: &[AgencyRule], fields: &AgencyFields) -> Vec<Ref
             for (what, get) in PROPERTIES {
                 scope.ties(f, what, get, &on, &mut out);
             }
-            scope.unseen(&proofs, f, &on, &mut out);
+            // Fields under the same rules are one question.
+            let packs = scope.pack().iter();
+            let packs = packs.filter(|r| r.fields.iter().any(|x| x == f));
+            let ids = |r: &str| r.to_string();
+            let under: (Vec<String>, Vec<String>) = (
+                on.iter().map(|r| ids(&r.id)).collect(),
+                packs.map(|r| ids(&r.id)).collect(),
+            );
+            let found = unseen.entry(under);
+            for (r, who) in found.or_insert_with(|| scope.unseen(&proofs, f, &on)) {
+                let e = format!("{f}: never shown when it is asked for, for {who}");
+                out.push(r.refusal(Why::Unseen, Some(f), e));
+            }
         }
+        // A rule that is refused holds nobody up.
+        sound.retain(|r| out[before..].iter().all(|x| x.rule != r.id));
         scope.loops(&sound, &mut out);
     }
     out
