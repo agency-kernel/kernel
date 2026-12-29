@@ -12,7 +12,8 @@
 //!
 //! Every booking of a meeting writes the meeting at the version its places were counted on, so of two people racing
 //! for the last one the second starts again and finds it taken. Attendance is recorded with the caller's own rights.
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
+use std::collections::btree_map::{BTreeMap, Entry};
 use std::sync::Arc;
 
 use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
@@ -105,16 +106,48 @@ impl<R: Records, S: Settings> Booking<R, S> {
         self.records.list(&self.reader, table, q).await
     }
 
-    /// The `memberships` that have not ended: a role that ended books nothing and acts for nobody.
-    pub(crate) fn live(&self, memberships: Vec<Record>) -> PortResult<Vec<Record>> {
+    /// The `memberships` that count: a role that ended, or that its person lost with their record, books nothing and
+    /// acts for nobody.
+    pub(crate) async fn live(&self, memberships: Vec<Record>) -> PortResult<Vec<Record>> {
         let now = self.clock.now(self.reader.tenant);
-        let mut out = vec![];
+        let (mut out, mut lost) = (vec![], BTreeMap::new());
         for m in memberships {
             if read::opt_time(&m, "ends_at")?.is_none_or(|end| end > now) {
-                out.push(m);
+                let who = read::uuid(&m, "actor_id")?;
+                if let Entry::Vacant(e) = lost.entry(who) {
+                    e.insert(self.lost_roles(who).await?);
+                }
+                if !lost[&who].contains(&read::text(&m, "role")?) {
+                    out.push(m);
+                }
             }
         }
         Ok(out)
+    }
+
+    /// The roles `who` lost (`access.person_status`): those of each kind whose records of theirs are all closed, as
+    /// the kernel counts them at each call. It takes them from whoever signs in; here they are read for others too,
+    /// and for someone who keeps another role.
+    async fn lost_roles(&self, who: Uuid) -> PortResult<BTreeSet<String>> {
+        let mut lost = BTreeSet::new();
+        for b in &self.manifest.blueprints {
+            let Some(a) = &b.access else { continue };
+            let Some(ps) = &a.person_status else { continue };
+            let Some(by) = a.attrs.get(&ps.by) else {
+                continue;
+            };
+            let mut open = BTreeMap::new();
+            for r in self.of(&b.table, &by.field, who).await? {
+                let live = read::opt_text(&r, &ps.field)?.is_none_or(|s| !ps.closed.contains(&s));
+                *open.entry(read::text(&r, &ps.kind)?).or_insert(false) |= live;
+            }
+            for (kind, open) in open {
+                if !open {
+                    lost.extend(ps.roles.get(&kind).into_iter().flatten().cloned());
+                }
+            }
+        }
+        Ok(lost)
     }
 
     /// The slots open to the request's subject, soonest first: bookable meetings still planned and not started, for
@@ -136,7 +169,8 @@ impl<R: Records, S: Settings> Booking<R, S> {
         let mut all = children.clone();
         for c in children {
             let q = ListQuery::default().filter("children", Op::Has, Value::Uuid(c));
-            for m in self.live(self.records.list(&self.reader, MEMBERSHIPS, q).await?)? {
+            let rows = self.records.list(&self.reader, MEMBERSHIPS, q).await?;
+            for m in self.live(rows).await? {
                 all.insert(read::uuid(&m, "actor_id")?);
             }
         }
@@ -152,7 +186,8 @@ impl<R: Records, S: Settings> Booking<R, S> {
         let mut roles = BTreeSet::new();
         let mut units = BTreeSet::new();
         let mut kids = BTreeMap::<String, BTreeSet<Uuid>>::new();
-        for m in self.live(self.of(MEMBERSHIPS, "actor_id", ctx.subject.0).await?)? {
+        let mine = self.of(MEMBERSHIPS, "actor_id", ctx.subject.0).await?;
+        for m in self.live(mine).await? {
             let role = read::text(&m, "role")?;
             kids.entry(role.clone()).or_default().extend(children(&m));
             roles.insert(role);
