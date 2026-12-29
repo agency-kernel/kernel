@@ -494,11 +494,16 @@ def setup_numbering(w: World) -> None:
     w.git("push", "--quiet", "origin", CFG["target"])
 
 
-def placeholder_branch(w: World, name: str, slug: str, sql: str, surface: str | None = None) -> str:
+def placeholder_branch(w: World, name: str, slug: str, sql: str, surface: str | None = None,
+                       was: str | None = None) -> str:
     files = {MIG + f"NEXT_{slug}.sql": sql, f"docs/{name.replace('/', '-')}.md": f"See NEXT_{slug}.sql.\n"}
     if surface is not None:
         files.update({f"contracts/vnext/{f}": t for f, t in contract_files(surface).items()})
         files["docs/contract-vnext.md"] = f"# Contract vnext\n\n{slug}: see contracts/vnext/surface.txt.\n"
+        if was is not None:  # as tools/contract/bump.py writes it: the diff from the branch's own base version
+            import bump
+            files["docs/contract-vnext.md"] = bump.with_diff(files["docs/contract-vnext.md"], bump.diff_section(
+                "v2", "vnext", contract_files(was), contract_files(surface)))
     return w.branch(name, files)
 
 
@@ -539,7 +544,8 @@ def case_numbering(w: World) -> None:
     # lands after the first and takes the next number; its contract is merged with the version the first froze.
     base_surface = show(w, "contracts/v2/surface.txt")
     placeholder_branch(w, "feat/beta", "beta", "CREATE TABLE beta ();\n", base_surface.replace("fn d", "fn d2"))
-    placeholder_branch(w, "feat/gamma", "gamma", "CREATE TABLE gamma ();\n", base_surface.replace("fn f", "fn f2"))
+    placeholder_branch(w, "feat/gamma", "gamma", "CREATE TABLE gamma ();\n", base_surface.replace("fn f", "fn f2"),
+                       base_surface)
     t_beta, t_gamma = w.approve("feat/beta"), w.approve("feat/gamma")
     expect(w.run(t_beta) == ["landed"] and w.run(t_gamma) == ["landed"], "two placeholder branches land back to back")
     names = tree_names(w)
@@ -549,6 +555,12 @@ def case_numbering(w: World) -> None:
            "the lock is appended in landing order")
     v4 = show(w, "contracts/v4/surface.txt")
     expect("fn d2" in v4 and "fn f2" in v4 and "fn b2" in v4, f"the second branch's v4 carries v3's change too ({v4!r})")
+    doc = show(w, "docs/contract-v4.md")
+    expect(doc.startswith("# Contract v4\n\ngamma: see contracts/v4/surface.txt.\n")
+           and "## Contract diff: v3 to v4" in doc and "vnext" not in doc and "v2" not in doc
+           and "+fn f2" in doc and "fn d2" not in doc,
+           f"its diff is written again from v3, the version it lands on: only its own change ({doc!r})")
+    expect("Contract diff" not in show(w, "docs/contract-v3.md"), "a document without the section lands without one")
     expect(show(w, "contracts/frozen.yaml").count("  - version:") == 4, "versions 1 to 4, one row each")
 
     # Stale placeholders are refused: a slug that landed, and a text that landed under another slug.

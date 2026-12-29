@@ -1,0 +1,4 @@
+# A branch's contract version is three whole files copied from the last one: collapsed in pull requests, still openable.
+# The real change is the "Contract diff" section of docs/contract-vnext.md (tools/contract/bump.py). Numbered versions
+# need no rule: only the merge queue adds them, never a pull request.
+contracts/vnext/** linguist-generated=true

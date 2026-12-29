@@ -140,7 +140,8 @@ A branch adds a migration as `crates/kernel/migrations/NEXT_<slug>.sql` and a co
 with `docs/contract-vnext.md`. `build_merge` numbers them in the merge's own tree (`renumber.py`, git plumbing only,
 so prepare, every check job and land build the same commit): main's newest migration + 1 per placeholder in slug
 order, the lock line appended, the tenant schema's header updated, files the branch changed that name the placeholder
-rewritten (never another file); vnext frozen as main's newest version + 1 with its row and its document renamed,
+rewritten (never another file); vnext frozen as main's newest version + 1 with its row and its document renamed
+(its diff section written again from that version),
 merged three ways with any version main froze since the branch's base. The commit stays a merge of main and the
 branch (first parent: main), so the GO2 base check and `out_of_order` judge the numbered migration exactly as before.
 The merge message lists what was numbered. A placeholder on main itself (it came around the queue) stops every
