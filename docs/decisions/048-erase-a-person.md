@@ -67,7 +67,7 @@ A read of the whole schema (26 December) shows why this needs a decision and not
      a lock that a new link takes too, and answers nothing: an agency does not learn that another one knows the person.
    - `client_diagnostics` names nobody by design and goes after its own retention. An unquoted name in an error's words
      can stay until then; nothing says whose report it is, so an erase cannot find it.
-   - The `people` of a popup (ADR 036) loses the id, in the draft and in the live document. In the trail of its
+   - The `people` of a popup (ADR 036) loses the id, in the draft and in the live document, unless it is the only one. In the trail of its
      publishes the id stays, and names nobody.
 4. **The trail keeps what happened, not what was typed.** The entries stay, with action, time, states and the inputs of
    a closed type. Typed text and the digests of files go from every entry about a record the erase emptied or deleted.
@@ -97,16 +97,29 @@ A read of the whole schema (26 December) shows why this needs a decision and not
    A person has at most one open request (a unique index). Asking again answers that request, with its date unchanged,
    whoever asks; staff who ask while it waits do not shorten the wait.
    The person need not have a request to be held: a hold on a person makes a later request wait.
-7. **The first transaction closes everything at once.** It locks the request (as cancelling does) and checks every
-   refusal of point 9 again, the last administrator under the lock that ending a membership takes. If one applies, the
-   request goes back to `waiting` with the reason, and staff see it. Otherwise, together:
+7. **The first transaction closes everything at once.** It waits for every write about the person that is still open and
+   keeps new ones waiting (one advisory lock for each id they go by), locks the request (as cancelling does) and checks every
+   refusal of point 9 again, the last administrator under the lock that ending a membership takes. If one applies, nothing
+   changes: the request still waits and keeps the code of the reason, which staff see. A message a worker holds at that
+   moment, or a database that fails, is no reason to tell: the step is tried again. A record asked for by its own id, and
+   linked to an account since, is that person's now: the request moves to them, or is refused while they have one of their
+   own, and any request while a record of theirs is held (`erase.asked_twice`). The other way round, the request and the
+   stop keep every id the person went by when they were made (`known_as`; each stop, a repeated one too, adds the records
+   the person has by then, and one linked later comes under it at the next stop): when a record of then leads to nobody or to
+   somebody else, nothing starts (`erase.record_moved`), for it would stay whole behind a request that reads as done, and
+   it is not taken along, for it may be another person's. Staff link it back, or call the request off and ask for each. A
+   stop still counts for such a record. Otherwise, together:
    - sign-ups and codes are found by the account and removed, then the link to the account goes;
-   - memberships and delegations end, in both directions, and the id leaves the `children` of others;
-   - the person's records move to the closed state of the pack, and their availability and capacity close. This is the
-     one state an erase changes. The CRM and the training platform see someone who left, and remove them (ADR 041, 044);
-   - the records get `erased_at`.
-   From then on every write to such a record is refused, whoever asks, and so is a new row that names the actor:
-   a form opened before, an upload, an import, a job queued earlier, a reactivation.
+   - memberships and delegations end, in both directions, and the id leaves the `children` of others
+     and the `people` of a popup. A popup that names nobody is for everyone, so one that names only them keeps the id;
+   - the person's records move to a closed state, which the pack names (`person_status.erase.to`), and so do their
+     availability and capacity (`to:` in the `erase:` block), or a planner would still be offered them. An erase changes
+     no other state. The CRM and the training platform see someone who left, and remove them (ADR 041, 044);
+   - the request gets its start. No record carries a mark of its own: the request is what says a person is erased.
+   From then on every write to such a record is refused (`record.forgotten`), whoever asks, and so are a new row that names
+   the person, a login linked to them and a change to a field the erase empties elsewhere: a form opened before, an
+   upload, an import, a job queued earlier, a reactivation. What names nobody may still change on a session or a report
+   that is also somebody else's.
 8. **Then the queue empties table after table**, in bounded steps that can be repeated, so a crash continues where it
    was. It writes through its own door: the kernel's own statements, scoped to the tenant, and not the update
    path, so no automation starts and no message leaves. Each emptied row gets a new `version`, and the door rewrites
@@ -116,8 +129,12 @@ A read of the whole schema (26 December) shows why this needs a decision and not
 9. **Who may ask.** For themself: whoever has a role in `people.erase_self_roles` (none by default), signed in as
    themself, never while acting for someone. For someone else: the action `erase` on the record, which a pack gives to
    its administrators only, within their reach. Staff cannot use it on themself.
-   Refused, with the reason: a pair still open (as archiving is) or a session still to come; the last administrator; the
-   only guardian of a child who is still active. A child's own record is a request of its own.
+   Refused, with the reason: a pair still open (as archiving is) or a session still to come, given or received; the last
+   administrator; the only guardian of a child who is still active. A session counts whoever they are at it: who gives it, stands in, receives it or takes part. A guardian whose role
+   has an end is about to leave too, so they do not count; a child counts by a role or by an open record.
+   The first two are the pack's: the record rules asked when the status is set, and `person_status.erase.to_come`. They
+   are asked whatever the record holds, so one already archived is judged the same, and of someone who has a role and no
+   record; the other rules are not, or an old record with a wrong postal code could never go. A child's own record is a request of its own.
 10. **How long some things stay.** A `clear` can name a setting in days (`after: people.keep_report_days`). Those fields
     are emptied that long after the due time. Meanwhile only whoever may erase reads them. Each setting has a minimum
     and a maximum and defaults to 0: what the law of a country asks to keep is the agency's own decision, not one the
@@ -139,7 +156,7 @@ One test plants a word of its own in every text and json column of every table t
 catalogue, not from a list in the test), for two people of one agency and the same person in a second one. It erases
 one, then searches the whole database: the word is nowhere, the others' words are all still there. The same test asks
 each list, export, search and file route, and runs in a tenant with a schema of its own too. Mutations: a `clear` left
-out, the tenant left out, a step skipped after a crash, a write after `erased_at`, a refusal not checked again when
+out, the tenant left out, a step skipped after a crash, a write after the start, a refusal not checked again when
 due, a copied label left as it was, a kept field emptied early.
 
 ## Consequences

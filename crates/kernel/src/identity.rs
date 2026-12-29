@@ -30,7 +30,7 @@ use crate::session::{CONTENDED_RETRIES, Session, unit};
 use crate::{Kernel, KernelError, db, query, text_of};
 
 pub(crate) mod codes;
-mod ends;
+pub(crate) mod ends;
 pub(crate) use ends::ends_at_unchanged;
 mod children;
 mod people;
@@ -632,6 +632,7 @@ impl Kernel {
             // An own-database tenant: the account goes to the shared database first (lesson id-5).
             None => self.account_for(issuer, subject).await?,
         };
+        self.none_erased(s, tenant, vec![actor]).await?;
         let link = Record::from([
             ("account_id".to_string(), Value::Uuid(account)),
             ("actor_id".to_string(), Value::Uuid(actor)),

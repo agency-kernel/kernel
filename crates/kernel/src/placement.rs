@@ -202,6 +202,13 @@ impl Router {
         Ok((pool, place))
     }
 
+    /// Whether the rows of a tenant with an open session live in the shared database, from the copy that session was
+    /// opened by. Never asks the database: whoever holds a connection may not wait for a second one (check-own-1).
+    pub(crate) fn in_shared_db(&self, t: TenantId) -> Result<bool, KernelError> {
+        let place = self.cached(t)?.1.ok_or(KernelError::UnknownTenant)?;
+        Ok(!matches!(place.location, Location::Database { .. }))
+    }
+
     /// How old a server's copy of platform data may be.
     pub(crate) fn ttl(&self) -> Duration {
         self.ttl

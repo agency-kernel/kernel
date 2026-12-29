@@ -8287,6 +8287,77 @@ fn from_settings_is_checked() {
     assert!(e.to_string().contains("at create only"), "{e}");
 }
 
+/// `access.person_status.erase` (ADR 048): an erase closes the record, and its rules are conditions with a declared code.
+#[test]
+fn an_erase_puts_a_person_in_a_closed_state() {
+    const IND: &str = "packs/tutoring/blueprints/individual.yaml";
+    const CODE: &str = "refused: individual.erase_open_session";
+    let refused = |from: &str, to: &str, msg: &str, needle: &str| {
+        let e = tutoring_with(IND, from, to).expect_err(msg);
+        assert!(
+            e.to_string().contains(needle),
+            "{e} does not mention {needle}"
+        );
+    };
+    refused(
+        "      to: archived",
+        "      to: active",
+        "AN ERASE THAT LEAVES THE ACCESS OPEN LOADS",
+        "person_status: erase: active does not take the access away",
+    );
+    refused(
+        CODE,
+        "refused: individual.nobody_says_this",
+        "AN ERASE REFUSED WITHOUT A DECLARED REASON LOADS",
+        "reason individual.nobody_says_this is not declared",
+    );
+    for (from, to, needle) in [
+        (
+            "starts: starts_at",
+            "starts: title",
+            "title is no timestamp",
+        ),
+        (
+            "[provider_id, beneficiary_id, substitute_id]",
+            "[title]",
+            "title is no uuid field",
+        ),
+        (
+            "[provider_id, beneficiary_id, substitute_id]",
+            "[]",
+            "by names what holds the person",
+        ),
+        (
+            "where: { status: planned }\n        by",
+            "where: { status: plannd }\n        by",
+            "status of occurrence is never plannd",
+        ),
+        (
+            "of: occurrence_id, by: party_id",
+            "of: role, by: party_id",
+            "role is no uuid field",
+        ),
+        (
+            "entity: participation, of",
+            "entity: nobody, of",
+            "unknown entity nobody",
+        ),
+    ] {
+        refused(
+            from,
+            to,
+            "WHAT IS STILL TO COME NAMES NOTHING AND LOADS",
+            needle,
+        );
+    }
+    const FREE: &str = "packs/tutoring/blueprints/availability.yaml";
+    let e = tutoring_with(FREE, "to: archived\n  stays", "to: gone\n  stays");
+    let e = e
+        .expect_err("AN ERASE TO A STATE NOBODY DECLARED LOADS")
+        .to_string();
+    assert!(e.contains("gone is no state"), "{e}");
+}
+
 /// `access.person_status` (k-access-end): the person attribute is a `User` reference, the field a text field with
 /// options, and each closed value one of them.
 #[test]

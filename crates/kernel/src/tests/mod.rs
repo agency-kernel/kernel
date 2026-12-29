@@ -16,6 +16,8 @@ mod connection_gate;
 mod copies;
 mod diagnostics;
 mod erase;
+mod erase_close;
+mod erase_request;
 mod files;
 mod filter_cost;
 mod filters;

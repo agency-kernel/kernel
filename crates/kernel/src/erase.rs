@@ -10,6 +10,10 @@
     not(test),
     expect(dead_code, reason = "the request (part 3b) drives it")
 )]
+mod close;
+mod gone;
+pub(crate) mod request;
+
 use chrono::{DateTime, Utc};
 use kernel_api::{Record, RequestCtx, TenantId, Value};
 use manifest::erase::EraseBy;
@@ -40,7 +44,12 @@ pub(crate) fn static_sql() -> Vec<&'static str> {
         What::Goes { sql, .. } => Some(*sql),
         _ => None,
     });
-    own.into_iter().chain(of).collect()
+    own.into_iter()
+        .chain(of)
+        .chain(request::SQL)
+        .chain(close::SQL)
+        .chain(gone::SQL)
+        .collect()
 }
 
 /// One way a record of a pack belongs to a person, and what goes with them.
@@ -50,6 +59,8 @@ pub struct Way {
     /// Column and the SQL of its empty value. The stored labels of a cleared reference are among them.
     pub clear: Vec<(&'static str, String)>,
     pub delete: bool,
+    /// The lifecycle field and the state it takes at once ([`close`]).
+    pub to: Option<(&'static str, String)>,
     /// The record is this person's file (`EraseDecl::is_file_of`).
     pub file: bool,
 }
@@ -66,16 +77,27 @@ pub enum Holder {
     },
 }
 
+/// The fields of `b` that hold a person's id, but its own.
+pub(crate) fn names_people(b: &Blueprint) -> Vec<&'static str> {
+    let by = b.erase.iter().flat_map(|e| &e.of).flat_map(|w| &w.by);
+    by.filter_map(|h| match h {
+        EraseBy::Field(f) if f != "id" => Some(intern(f)),
+        _ => None,
+    })
+    .collect()
+}
+
 /// The ways of `b` that take something. One that names a person by id only leaves nothing to do, not even in the trail:
 /// what was typed about such a record tells of somebody else.
 pub(crate) fn ways(b: &Blueprint, table_of: &dyn Fn(&str) -> Option<&'static str>) -> Vec<Way> {
     let whose = |w: &manifest::erase::EraseWay| b.erase.as_ref().is_some_and(|e| e.is_file_of(w));
     let declared = b.erase.iter().flat_map(|e| &e.of);
-    let some = declared.filter(|w| w.delete || !w.clear.is_empty());
+    let some = declared.filter(|w| w.delete || !w.clear.is_empty() || w.to.is_some());
     some.map(|w| Way {
         by: w.by.iter().filter_map(|h| holder(b, table_of, h)).collect(),
         clear: cleared(b, &w.clear),
         delete: w.delete,
+        to: (b.lifecycle.as_ref().zip(w.to.clone())).map(|(l, to)| (intern(&l.field), to)),
         file: whose(w),
     })
     .collect()
@@ -167,7 +189,9 @@ pub(crate) const TABLES: &[(&str, What)] = &[
     ("account_links", delete_by!("account_links", "actor_id")),
     (
         "accounts",
-        What::Elsewhere("a login may serve another agency: the first transaction"),
+        What::Elsewhere(
+            "a login may serve another agency: an owner's function, still to come (ADR 048 point 3)",
+        ),
     ),
     (
         "ai_calls",
@@ -175,7 +199,9 @@ pub(crate) const TABLES: &[(&str, What)] = &[
     ),
     (
         "assisted_requests",
-        What::Elsewhere("its reason is the owner's to empty: the first transaction"),
+        What::Elsewhere(
+            "its reason is the owner's to empty: an owner's function, still to come (ADR 048 point 3)",
+        ),
     ),
     (
         "audit_log",
@@ -234,6 +260,10 @@ pub(crate) const TABLES: &[(&str, What)] = &[
         delete_by!("family_code_tries", "actor_id"),
     ),
     ("family_codes", delete_by!("family_codes", "actor_id")),
+    (
+        "erasures",
+        What::Nobody("ids and times: the proof of the erase"),
+    ),
     ("files", What::WithRecord { closed: &[] }),
     (
         "inbound_messages",
@@ -365,7 +395,10 @@ enum Part<'a> {
 /// Records found through another one come first: that one may go whole.
 fn parts(c: &Catalog) -> Vec<Part<'_>> {
     let through = |w: &Way| w.by.iter().any(|h| matches!(h, Holder::Through { .. }));
-    let all = || c.tables().flat_map(|t| t.erase.iter().map(move |w| (t, w)));
+    let all = || {
+        let ways = c.tables().flat_map(|t| t.erase.iter().map(move |w| (t, w)));
+        ways.filter(|(_, w)| w.delete || !w.clear.is_empty())
+    };
     let first = all().filter(|(_, w)| through(w));
     let then = all().filter(|(_, w)| !through(w));
     let own = TABLES.iter().filter_map(|(_, w)| match w {

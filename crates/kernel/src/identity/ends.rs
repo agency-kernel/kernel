@@ -133,7 +133,7 @@ impl Kernel {
     /// Whether a tenant-wide admin membership other than `id` remains with no end set (a lasting one), of someone whose
     /// record is not closed (k-last-admin-closed). Read as the kernel, every admin role's live rows up to the list cap: a
     /// cut read answers no (fail closed: the end is refused).
-    async fn another_admin(
+    pub(crate) async fn another_admin(
         &self,
         s: &crate::session::Session,
         tenant: kernel_api::TenantId,

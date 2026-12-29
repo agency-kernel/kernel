@@ -195,6 +195,7 @@ pub const KERNEL_TABLES: &[&str] = &[
     "ai_calls",
     "crm_people",
     "crm_runs",
+    "erasures",
     "training_people",
 ];
 
@@ -1555,6 +1556,7 @@ fn blueprint(
         && let Some(ps) = &a.person_status
     {
         person_status(f, b, a, ps, &crate::recipients::declared_roles(m))?;
+        person_erase(m, ps).map_err(|e| err(f, format!("person_status: erase: {e}")))?;
     }
     if let Some(a) = &b.access {
         check_person_rights(b, a, &a.person_rights).map_err(|e| err(f, e))?;
@@ -2180,24 +2182,7 @@ fn blueprint(
                 format!("{what}: reads relation {rel} through a list, so it needs on_set"),
             ));
         }
-        match m.reason(&r.refused) {
-            Some(d) if d.status == 409 || d.status == 422 => {}
-            Some(d) => {
-                return Err(err(
-                    f,
-                    format!(
-                        "{what}: reason {} has status {}, not 409 or 422",
-                        r.refused, d.status
-                    ),
-                ));
-            }
-            None => {
-                return Err(err(
-                    f,
-                    format!("{what}: reason {} is not declared", r.refused),
-                ));
-            }
-        }
+        rule_reason(m, &r.refused).map_err(|e| err(f, format!("{what}: {e}")))?;
     }
     if let Some(c) = &b.conflicts {
         conflict_decl(m, b, &states, c)?;
@@ -5389,6 +5374,68 @@ fn person_status(
         ));
     }
     Ok(())
+}
+
+/// The code a record rule refuses with: a conflict or an invalid value.
+fn rule_reason(m: &Manifest, refused: &str) -> Result<(), String> {
+    match m.reason(refused) {
+        Some(d) if d.status == 409 || d.status == 422 => Ok(()),
+        Some(d) => Err(format!(
+            "reason {} has status {}, not 409 or 422",
+            refused, d.status
+        )),
+        None => Err(format!("reason {} is not declared", refused)),
+    }
+}
+
+/// What an erase does to the record of a person: a closed value, and what still to come refuses it.
+fn person_erase(m: &Manifest, ps: &PersonStatus) -> Result<(), String> {
+    if !ps.closed.contains(&ps.erase.to) {
+        return Err(format!("{} does not take the access away", ps.erase.to));
+    }
+    let Some(c) = &ps.erase.to_come else {
+        return Ok(());
+    };
+    let b = person_erase_of(m, &c.entity, c.by.iter(), &c.where_eq)?;
+    if (b.field(&c.starts)).is_none_or(|f| f.ty != FieldType::Timestamp) {
+        return Err(format!(
+            "to_come: {} is no timestamp of {}",
+            c.starts, c.entity
+        ));
+    }
+    if let Some(j) = &c.joined {
+        person_erase_of(m, &j.entity, [&j.of, &j.by].into_iter(), &j.where_eq)?;
+    }
+    if c.by.is_empty() {
+        return Err("to_come: by names what holds the person".into());
+    }
+    rule_reason(m, &c.refused).map_err(|e| format!("to_come: {e}"))
+}
+
+/// The blueprint of `entity`, with `ids` among its uuid fields and each value of `where_eq` one its field can hold.
+fn person_erase_of<'a>(
+    m: &'a Manifest,
+    entity: &str,
+    ids: impl Iterator<Item = &'a String>,
+    where_eq: &BTreeMap<String, String>,
+) -> Result<&'a Blueprint, String> {
+    let b = (m.blueprint(entity)).ok_or_else(|| format!("to_come: unknown entity {entity}"))?;
+    for f in ids {
+        if (b.field(f)).is_none_or(|x| x.ty != FieldType::Uuid) {
+            return Err(format!("to_come: {f} is no uuid field of {entity}"));
+        }
+    }
+    for (f, v) in where_eq {
+        let state = b.lifecycle.as_ref().filter(|l| l.field == *f);
+        let known = match state {
+            Some(l) => l.states.iter().any(|s| s.id == *v),
+            None => (b.field(f)).is_some_and(|x| x.rules.options.iter().any(|o| o == v)),
+        };
+        if !known {
+            return Err(format!("to_come: {f} of {entity} is never {v}"));
+        }
+    }
+    Ok(b)
 }
 
 /// `settings` of a record rule (`RuleDecl::settings`): declared keys a tenant may set, of a type a condition reads. Only

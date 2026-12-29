@@ -29,6 +29,9 @@ pub struct EraseWay {
     /// The record itself goes.
     #[serde(default)]
     pub delete: bool,
+    /// The state the record takes at once, when the person's access closes: an offer nobody stands behind any more.
+    #[serde(default)]
+    pub to: Option<String>,
 }
 
 /// Where a record holds a person.
@@ -115,6 +118,19 @@ pub(crate) fn check(m: &Manifest, b: &Blueprint) -> Result<(), String> {
         }
         if w.delete && !w.clear.is_empty() {
             return Err("of: delete takes the whole record, so clear is empty".into());
+        }
+        if let Some(to) = &w.to {
+            let mut states = b.lifecycle.iter().flat_map(|l| &l.states);
+            if w.delete || !states.any(|s| s.id == *to) {
+                return Err(format!(
+                    "of: to: {to} is no state a record that stays can take"
+                ));
+            }
+            if w.by.iter().any(|h| !matches!(h, EraseBy::Field(_))) {
+                return Err(format!(
+                    "of: to: {to} is for a record that holds the person itself"
+                ));
+            }
         }
         let mut here = BTreeSet::new();
         for f in &w.clear {

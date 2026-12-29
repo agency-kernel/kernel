@@ -222,6 +222,50 @@ pub struct AlsoOn {
     pub where_eq: Vec<(&'static str, String)>,
 }
 
+fn to_come(
+    c: &manifest::ToCome,
+    table_of: &dyn Fn(&str) -> Option<&'static str>,
+) -> Option<ToCome> {
+    let states =
+        |w: &BTreeMap<String, String>| w.iter().map(|(f, v)| (intern(f), v.clone())).collect();
+    let joined = c.joined.as_ref().and_then(|j| {
+        Some(JoinedTo {
+            table: table_of(&j.entity)?,
+            of: intern(&j.of),
+            by: intern(&j.by),
+            states: states(&j.where_eq),
+        })
+    });
+    Some(ToCome {
+        refused: intern(&c.refused),
+        table: table_of(&c.entity)?,
+        starts: intern(&c.starts),
+        states: states(&c.where_eq),
+        by: c.by.iter().map(|f| intern(f)).collect(),
+        joined,
+    })
+}
+
+fn record_rule(m: &Manifest, r: &manifest::RuleDecl) -> RecordRule {
+    let also_on = r.also_on.iter().map(|(rel, a)| {
+        let where_eq = a.where_eq.iter().map(|(k, v)| (intern(k), v.clone()));
+        let a = AlsoOn {
+            fields: a.fields.clone(),
+            where_eq: where_eq.collect(),
+        };
+        (rel.clone(), a)
+    });
+    RecordRule {
+        require: r.require.clone(),
+        when: r.when.clone(),
+        refused: r.refused.clone(),
+        conflict: m.reason(&r.refused).is_some_and(|d| d.status == 409),
+        on_set: r.on_set.clone(),
+        also_on: also_on.collect(),
+        settings: r.settings.clone(),
+    }
+}
+
 impl RecordRule {
     /// Asked again when a record it reads through `relation` changes: an invariant, or a rule that says so.
     pub fn asked_through(&self, relation: &str) -> bool {
@@ -315,6 +359,9 @@ pub struct PersonStatusDecl {
     /// `access.person_rights` (k-tutor-creates-pupil): each right's `bool` column, the kinds whose records give it and
     /// the roles that carry it.
     pub rights: Vec<PersonRightDecl>,
+    /// The value an erase sets, and what refuses it (ADR 048).
+    pub erase_to: String,
+    pub to_come: Option<ToCome>,
     /// `access.same_person`: the columns a person the kernel brings in must not share with a record the caller sees.
     pub same: Vec<&'static str>,
 }
@@ -325,6 +372,25 @@ pub struct PersonRightDecl {
     pub field: &'static str,
     pub kinds: Vec<String>,
     pub roles: Vec<String>,
+}
+
+/// `person_status.erase.to_come` (see `manifest::ToCome`), with catalog names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToCome {
+    pub refused: &'static str,
+    pub table: &'static str,
+    pub starts: &'static str,
+    pub states: Vec<(&'static str, String)>,
+    pub by: Vec<&'static str>,
+    pub joined: Option<JoinedTo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JoinedTo {
+    pub table: &'static str,
+    pub of: &'static str,
+    pub by: &'static str,
+    pub states: Vec<(&'static str, String)>,
 }
 
 /// `unique_contacts` (see `manifest::UniqueContactsDecl`), with catalog names: a row of `links` says that the person
@@ -493,6 +559,8 @@ pub struct Table {
     pub files: BTreeMap<&'static str, manifest::FileDecl>,
     /// Each way a record belongs to a person and what goes when they are erased (ADR 048, kernel `erase`).
     pub erase: Vec<crate::erase::Way>,
+    /// Every field that names a person, one a way of the block leaves in place included.
+    pub names_people: Vec<&'static str>,
 }
 
 /// Records that are the nodes of a closure: `parent` names the parent node, fixed once created.
@@ -970,6 +1038,7 @@ fn internal(
         tree: None,
         files: BTreeMap::new(),
         erase: vec![],
+        names_people: vec![],
     }
 }
 
@@ -1917,6 +1986,42 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 partial: None,
             }],
         ),
+        // k-account-delete (ADR 048, `crate::erase::request`): a request to erase a person, or a stop of one. Ids and
+        // times only: it is the proof afterwards.
+        internal(
+            "erasures",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("person_id", Uuid, false),
+                col("record_id", Uuid, true),
+                Column {
+                    default: Some("'[]'"),
+                    ..col("known_as", Jsonb, false)
+                },
+                col("asked_by", Uuid, true),
+                col("asked_at", Timestamptz, true),
+                col("due_at", Timestamptz, true),
+                col("held_by", Uuid, true),
+                col("held_at", Timestamptz, true),
+                col("started_at", Timestamptz, true),
+                col("ended_at", Timestamptz, true),
+                col("ended_by", Uuid, true),
+                col("refused", Text, true),
+                col("refused_at", Timestamptz, true),
+            ],
+            vec!["tenant_id", "id"],
+            vec![Index {
+                name: "erasures_open",
+                columns: vec!["tenant_id", "person_id"],
+                unique: true,
+                partial: Some(Partial {
+                    predicate: "ended_at IS NULL",
+                    refused: "record.duplicate",
+                }),
+            }],
+        ),
         // c-training-platform (ADR 044, `crate::training`): one row per person enrolled, or to enrol, on the tenant's
         // training platform. `id` is the person's key there. Nothing of the person.
         internal(
@@ -2297,31 +2402,7 @@ impl Catalog {
                     })
                     .collect(),
                 followed: vec![],
-                record_rules: b
-                    .rules
-                    .iter()
-                    .map(|r| RecordRule {
-                        require: r.require.clone(),
-                        when: r.when.clone(),
-                        refused: r.refused.clone(),
-                        conflict: m.reason(&r.refused).is_some_and(|d| d.status == 409),
-                        on_set: r.on_set.clone(),
-                        also_on: r
-                            .also_on
-                            .iter()
-                            .map(|(rel, a)| {
-                                let where_eq =
-                                    a.where_eq.iter().map(|(k, v)| (intern(k), v.clone()));
-                                let a = AlsoOn {
-                                    fields: a.fields.clone(),
-                                    where_eq: where_eq.collect(),
-                                };
-                                (rel.clone(), a)
-                            })
-                            .collect(),
-                        settings: r.settings.clone(),
-                    })
-                    .collect(),
+                record_rules: b.rules.iter().map(|r| record_rule(m, r)).collect(),
                 conflicts: b.conflicts.as_ref().map(|c| Conflicts {
                     starts: intern(&c.starts),
                     ends: intern(&c.ends),
@@ -2467,6 +2548,8 @@ impl Catalog {
                     let ps = a.person_status.as_ref()?;
                     let col = a.attrs.get(&ps.by)?;
                     Some(PersonStatusDecl {
+                        erase_to: ps.erase.to.clone(),
+                        to_come: (ps.erase.to_come.as_ref()).and_then(|c| to_come(c, &table_of)),
                         by: intern(&col.field),
                         field: intern(&ps.field),
                         closed: ps.closed.clone(),
@@ -2611,6 +2694,7 @@ impl Catalog {
                     })
                     .collect(),
                 erase: crate::erase::ways(b, &|e| table_of(e)),
+                names_people: crate::erase::names_people(b),
                 label_dependents: vec![],
                 rule_dependents: vec![],
                 counts: b
