@@ -297,6 +297,14 @@ fn config_keys_are_declared_and_consumed() {
         .filter_map(|b| b.access.as_ref()?.readers.as_ref())
         .flat_map(|r| [r.roles.as_str(), r.lists.as_str()])
         .collect();
+    // Named by a blueprint's `access.doers`, read by the kernel's `doers` with the lists of a session.
+    let doer_keys: BTreeSet<&str> = m
+        .blueprints
+        .iter()
+        .filter_map(|b| b.access.as_ref()?.doers.as_ref())
+        .flat_map(|d| d.keys())
+        .map(String::as_str)
+        .collect();
     // Named by `access.values_from`: the options of a field a writer may add.
     let option_keys: BTreeSet<&str> = m
         .blueprints
@@ -375,6 +383,7 @@ fn config_keys_are_declared_and_consumed() {
                 command_set_keys.contains(k.key.as_str()) && src.contains("cmd.settings.iter()");
             let via_readers =
                 reader_keys.contains(k.key.as_str()) && src.contains("[&r.roles, &r.lists]");
+            let via_doers = doer_keys.contains(k.key.as_str()) && src.contains("in d.keys()");
             let via_hand_in =
                 hand_in_keys.contains(k.key.as_str()) && src.contains("&h.in_person_hours");
             let via_person = person_keys.contains(k.key.as_str())
@@ -395,6 +404,7 @@ fn config_keys_are_declared_and_consumed() {
             let via_answers = answer_keys.contains(k.key.as_str()) && src.contains("&u.open");
             assert!(
                 via_answers
+                    || via_doers
                     || via_delay
                     || via_condition
                     || via_told

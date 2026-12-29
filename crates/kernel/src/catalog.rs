@@ -432,6 +432,8 @@ pub struct Table {
     pub create_by_role: Option<manifest::CreateByRole>,
     /// Who reads a record about a person, as the agency lists it (blueprint `access.readers`, kernel `readers`).
     pub readers: Option<Readers>,
+    /// Which roles do what with which kind of record, as the agency lists them (blueprint `access.doers`, kernel `doers`).
+    pub doers: Option<crate::doers::Doers>,
     /// One-to-one children a client creates with this record in one step (`create.with`): `(entity, table, by)`.
     pub create_with: Vec<(&'static str, &'static str, &'static str)>,
     /// Fields a create copies from its parent when it leaves them out (blueprint `create.copy`, G30): this
@@ -943,6 +945,7 @@ fn internal(
         update_module_only: false,
         create_by_role: None,
         readers: None,
+        doers: None,
         create_copy: vec![],
         create_as_caller: vec![],
         create_not_caller: vec![],
@@ -2533,6 +2536,9 @@ impl Catalog {
                     .flat_map(|a| a.own_only.iter().map(|f| intern(f)))
                     .collect(),
                 create_by_role: b.create.as_ref().and_then(|c| c.by_role.clone()),
+                doers: (b.access.as_ref())
+                    .and_then(|a| a.doers.as_ref())
+                    .map(|d| crate::doers::Doers::of(d, b)),
                 // A reference to no table names an empty one: the kernel then finds no such record and refuses.
                 readers: b
                     .access

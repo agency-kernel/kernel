@@ -18,7 +18,7 @@ use crate::catalog::{Readers, Table};
 use crate::db::Param;
 use crate::{Kernel, KernelError, Session, query};
 
-/// The lists read when a session opens: each key of a blueprint's `access.readers`, [`READ_SCOPES`] and [`HIDDEN`], with
+/// The lists read when a session opens: each key of a blueprint's `access.readers` and `access.doers`, [`READ_SCOPES`] and [`HIDDEN`], with
 /// its values.
 pub(crate) type Lists = BTreeMap<String, Vec<String>>;
 
@@ -36,7 +36,7 @@ const HIDDEN: ConfigKey = ConfigKey("access.hidden_types");
 /// The scopes each role has in `lists`.
 pub(crate) fn read_scopes(lists: &Lists) -> BTreeMap<String, Vec<String>> {
     let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for (role, scope) in READ_SCOPES.iter().flat_map(|k| entries(lists, k)) {
+    for (role, scope) in READ_SCOPES.iter().flat_map(|k| entries(lists, k.0)) {
         out.entry(role.into()).or_default().push(scope.into());
     }
     out
@@ -45,7 +45,7 @@ pub(crate) fn read_scopes(lists: &Lists) -> BTreeMap<String, Vec<String>> {
 /// The kinds of record kept from each role in `lists`.
 pub(crate) fn hidden(lists: &Lists) -> BTreeMap<String, Vec<Uuid>> {
     let mut out: BTreeMap<String, Vec<Uuid>> = BTreeMap::new();
-    for (role, id) in entries(lists, &HIDDEN) {
+    for (role, id) in entries(lists, HIDDEN.0) {
         if let Ok(id) = id.parse() {
             out.entry(role.into()).or_default().push(id);
         }
@@ -54,8 +54,8 @@ pub(crate) fn hidden(lists: &Lists) -> BTreeMap<String, Vec<Uuid>> {
 }
 
 /// The `role:what` entries of a list.
-fn entries<'a>(lists: &'a Lists, key: &ConfigKey) -> impl Iterator<Item = (&'a str, &'a str)> {
-    let l = lists.get(key.0).into_iter().flatten();
+pub(crate) fn entries<'a>(lists: &'a Lists, key: &str) -> impl Iterator<Item = (&'a str, &'a str)> {
+    let l = lists.get(key).into_iter().flatten();
     l.filter_map(|x| x.split_once(':'))
 }
 
@@ -131,6 +131,11 @@ impl Kernel {
         }
         for r in self.catalog.tables().filter_map(|t| t.readers.as_ref()) {
             for key in [&r.roles, &r.lists] {
+                out.insert(key.clone(), words(&self.base_setting(key)?));
+            }
+        }
+        for d in self.catalog.tables().filter_map(|t| t.doers.as_ref()) {
+            for key in d.keys() {
                 out.insert(key.clone(), words(&self.base_setting(key)?));
             }
         }

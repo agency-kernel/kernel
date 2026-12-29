@@ -132,6 +132,7 @@ impl Kernel {
                     let mut x = p.explain(&r, tenant);
                     if *action == "create" {
                         x = explain_kinds(t, role, creators, x);
+                        x = crate::doers::explain_create(t, role, readers, x);
                     }
                     items.push(AccessItem {
                         role: role.to_string(),
