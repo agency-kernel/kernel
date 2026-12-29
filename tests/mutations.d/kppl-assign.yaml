@@ -96,3 +96,66 @@ mutations:
     replace: "crate::cel::selected_paths(src, \"related\").iter().any(|(n, _)| n == rel)"
     run: cargo test -p manifest a_relation_on_a_list_is_asked
     fails_with: "ASKED HOW MANY"
+
+  - id: kppl-near-seat
+    rule: S64
+    file: packs/tutoring/blueprints/membership.yaml
+    search: "related.site_sheet.all(p, p.department == null) || related"
+    replace: "true || related"
+    run: cargo test -p server --all-features --test sites some_roles_go_to_staff_of_the_sites_department
+    fails_with: "A RECORD THE GIVER CANNOT SEE, ASKED true"
+    needs: [db]
+
+  - id: kppl-near-scope
+    rule: S64
+    file: packs/tutoring/blueprints/membership.yaml
+    search: "related.scope_sheets.all(p, p.department == null) || related"
+    replace: "true || related"
+    run: cargo test -p server --all-features --test sites some_roles_go_to_staff_of_the_sites_department
+    fails_with: "ANOTHER DEPARTMENT'S SCOPE"
+    needs: [db]
+
+  - id: kppl-near-staff
+    rule: S64
+    file: packs/tutoring/blueprints/membership.yaml
+    search: "to: actor_id, where: { kind: staff, status: active }, many"
+    replace: "to: actor_id, where: { status: active }, many"
+    run: cargo test -p server --all-features --test sites some_roles_go_to_staff_of_the_sites_department
+    fails_with: "A RECORD THAT IS NOT STAFF'S"
+    needs: [db]
+
+  - id: kppl-followed-staff
+    rule: S64
+    file: packs/tutoring/blueprints/site_profile.yaml
+    search: "related.manager.kind == 'staff' && related"
+    replace: "related.manager.kind != '' && related"
+    run: cargo test -p server --all-features --test sites a_site_is_followed_by_a_member_of_staff
+    fails_with: "FOLLOWED BY A PUPIL"
+    needs: [db]
+
+  - id: kppl-near-live
+    rule: S64
+    file: packs/tutoring/blueprints/membership.yaml
+    search: "where: { kind: staff, status: active }, many: true, read"
+    replace: "where: { kind: staff }, many: true, read"
+    run: cargo test -p server --all-features --test sites some_roles_go_to_staff_of_the_sites_department
+    fails_with: "A RECORD PUT AWAY"
+    needs: [db]
+
+  - id: kppl-near-hidden
+    rule: S64
+    file: packs/tutoring/blueprints/membership.yaml
+    search: "status: active }, many: true, read: visible }"
+    replace: "status: active }, many: true }"
+    run: cargo test -p server --all-features --test sites some_roles_go_to_staff_of_the_sites_department
+    fails_with: "A RECORD THE GIVER CANNOT SEE, ASKED false"
+    needs: [db]
+
+  - id: kppl-followed-live
+    rule: S64
+    file: packs/tutoring/blueprints/site_profile.yaml
+    search: " && related.manager.status == 'active'"
+    replace: " && true"
+    run: cargo test -p server --all-features --test sites a_site_is_followed_by_a_member_of_staff
+    fails_with: "FOLLOWED BY STAFF PUT AWAY"
+    needs: [db]

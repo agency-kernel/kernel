@@ -49,6 +49,8 @@ relations:
   site_sheet: { entity: site_profile, on: org_unit_id, to: org_unit_id, many: true }
   # ... and of each site a scoped role is given.
   scope_sheets: { entity: site_profile, on: scope, to: org_unit_id, many: true }
+  # The live staff records of whoever holds the role that the giver sees: where they live, for `site.near_roles`.
+  staff_records: { entity: individual, on: actor_id, to: actor_id, where: { kind: staff, status: active }, many: true, read: visible }
 # The agency says at which prospection stage of a site each role is assigned there (`site.assign_steps`). A site whose
 # profile has no stage is open, and so is a wider unit (an area, the agency), whose holders cover its sites whatever
 # their stage. A family already at a site adds its children there (`POST /v1/children`). Whoever may add a member there
@@ -56,6 +58,10 @@ relations:
 rules:
   - { require: "!settings.assign.exists(x, x.startsWith(record.role + ':')) || related.site_sheet.all(p, p.prospection_status == null || record.role + ':' + p.prospection_status in settings.assign)", refused: site_profile.not_open, on_set: [role, org_unit_id], settings: { assign: site.assign_steps } }
   - { require: "!settings.assign.exists(x, x.startsWith(record.role + ':')) || related.scope_sheets.all(p, p.prospection_status == null || record.role + ':' + p.prospection_status in settings.assign)", refused: site_profile.not_open, on_set: [role, scope], settings: { assign: site.assign_steps } }
+  # The roles of `site.near_roles` go to staff whose record says the site's department. A record the giver cannot see and
+  # no record answer alike, so neither tells. A site without a department asks nothing.
+  - { require: "!(record.role in settings.near) || related.site_sheet.all(p, p.department == null) || related.staff_records.exists(i, related.site_sheet.all(p, p.department == null || i.department == p.department))", refused: site_profile.other_department, on_set: [role, org_unit_id], settings: { near: site.near_roles } }
+  - { require: "!(record.role in settings.near) || related.scope_sheets.all(p, p.department == null) || related.staff_records.exists(i, related.scope_sheets.all(p, p.department == null || i.department == p.department))", refused: site_profile.other_department, on_set: [role, scope], settings: { near: site.near_roles } }
 list:
   # Found by the person's name, as the reader may see it (G-PCC-SEARCH-SOURCES): the shell's search names a member.
   search: [person_label]
