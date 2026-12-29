@@ -1315,3 +1315,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-29 23:56 | `approved/ksrc/filter-limits/2117aaba5b4d` | 1 | landed | in a batch of 6; main is now 498c9fa31d2b; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52621079504 |
 | 2026-12-29 23:56 | `approved/ksrc/average-of/808e27cd05cf` | 1 | landed | in a batch of 6; main is now 498c9fa31d2b; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52621079504 |
 | 2026-12-29 23:56 | `approved/kform/agency-rules-own/d02e56f5262c` | 1 | landed | in a batch of 6; main is now 498c9fa31d2b; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52621079504 |
+| 2026-12-29 23:57 | `approved/kform/agency-rules-own/c1a29f8b0997` | 1 | stale | branch kform/agency-rules-own no longer exists; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52621079504 |
