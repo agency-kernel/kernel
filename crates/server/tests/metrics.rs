@@ -503,6 +503,21 @@ async fn a_measure_reads_a_field_through_the_readers_mask() {
         json!("4.50"),
         "4 and 5; no rating adds nothing"
     );
+    let middle = json!({ "id": "middle", "labels": { "en": "Middle" }, "entity": "report_section",
+        "measure": "median", "of": "rating_overall" });
+    let (st, j) = w.set_own(&w.admin, 0, json!([middle])).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    for id in ["report_rating", "middle"] {
+        for (tok, value, whole) in [(&w.coord_a, json!("4.50"), 2), (&w.parent, J::Null, 0)] {
+            let j = w.figure(tok, &format!("report_section/{id}")).await;
+            let got = (&j["value"], &j["part"], &j["whole"]);
+            assert_eq!(
+                got,
+                (&value, &J::Null, &json!(whole)),
+                "OF HOW MANY ({id}): {j}"
+            );
+        }
+    }
     assert_eq!(
         w.figure(&w.parent, path).await["value"],
         J::Null,
@@ -517,7 +532,7 @@ async fn a_measure_reads_a_field_through_the_readers_mask() {
     for f in ["occurrence_kind", "occurrence_mode"] {
         assert_eq!(
             by[f],
-            json!({ "": { "value": null } }),
+            json!({ "": { "value": null, "whole": 0 } }),
             "a measure cut by {f} shows a parent categories hidden from them: {by}"
         );
     }

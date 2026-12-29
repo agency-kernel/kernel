@@ -53,6 +53,11 @@ struct W {
 }
 
 async fn world() -> Option<W> {
+    world_with(&[]).await
+}
+
+/// The world on a platform that sets these values.
+async fn world_with(platform: &[(&str, J)]) -> Option<W> {
     let db = TestDb::new().await?;
     let tenant = TenantId(Uuid::new_v4());
     db.add_tenant(tenant, true).await;
@@ -108,7 +113,13 @@ async fn world() -> Option<W> {
     let clock: Arc<dyn Clock> = test_clock.clone();
     let man = manifest::tutoring();
     let s = Arc::new(AppState {
-        kernel: Arc::new(db.kernel(clock.clone())),
+        kernel: Arc::new(
+            platform
+                .iter()
+                .fold(db.kernel(clock.clone()), |k, (key, v)| {
+                    k.with_platform_setting(key, v.clone()).unwrap()
+                }),
+        ),
         channels: Arc::new(CaptureChannels::new()),
         clock,
         manifest: man,
@@ -677,6 +688,89 @@ async fn a_document_nobody_decided_on_goes_after_a_week() {
         let (st, j) = w.cmd(who, &id, "drop_document_file", json!({})).await;
         assert!(st.is_client_error(), "{who} RAN THE CLEAN-UP: {st} {j}");
     }
+}
+
+/// f-files: the agency may shorten the week (`background_check.document_keep_days`, in days), never lengthen it. A
+/// document already waiting follows the new period.
+#[tokio::test]
+async fn an_agency_keeps_a_waiting_document_shorter_never_longer() {
+    let Some(w) = world().await else { return };
+    let id = w.entered("tutor").await;
+    let jobs = Automations::new(w.s.kernel.clone());
+    let days = |n| chrono::TimeDelta::days(n);
+    let admin = RequestCtx::user(w.tenant, ActorId(w.id["admin"]));
+    let key = "background_check.document_keep_days";
+    for v in [8, 0] {
+        let e = (w.s.kernel.set_tenant_setting(&admin, key, json!(v)).await)
+            .expect_err("A DOCUMENT IS KEPT OUTSIDE ITS WEEK");
+        assert_eq!(e.reason().code, "config.bad_value", "{v}");
+    }
+    let (st, j) = w.upload("tutor", &id).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    w.s.kernel
+        .set_tenant_setting(&admin, key, json!(2))
+        .await
+        .unwrap();
+    w.s.test_clock.advance(w.tenant, days(1));
+    jobs.drain(w.tenant).await.unwrap();
+    assert_eq!(
+        w.stored().await,
+        (1, 1),
+        "THE DOCUMENT WENT BEFORE ITS DAYS"
+    );
+    w.s.test_clock
+        .advance(w.tenant, days(1) + chrono::TimeDelta::minutes(1));
+    jobs.drain(w.tenant).await.unwrap();
+    assert_eq!(
+        w.stored().await,
+        (0, 0),
+        "THE AGENCY'S SHORTER PERIOD IS NOT FOLLOWED"
+    );
+}
+
+/// The period is a ceiling (pre-review F1): an agency's value above the platform's, or a value stored earlier above
+/// the pack's week, is read as the platform's.
+#[tokio::test]
+async fn no_agency_keeps_a_document_past_the_platform_s_period() {
+    let key = "background_check.document_keep_days";
+    let days = |n| chrono::TimeDelta::days(n);
+    let minute = chrono::TimeDelta::minutes(1);
+    // An agency above the platform's 3 days.
+    let Some(w) = world_with(&[(key, json!(3))]).await else {
+        return;
+    };
+    let jobs = Automations::new(w.s.kernel.clone());
+    let admin = RequestCtx::user(w.tenant, ActorId(w.id["admin"]));
+    let _ = w.s.kernel.set_tenant_setting(&admin, key, json!(7)).await;
+    let id = w.entered("tutor").await;
+    let (st, j) = w.upload("tutor", &id).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    w.s.test_clock.advance(w.tenant, days(3) + minute);
+    jobs.drain(w.tenant).await.unwrap();
+    assert_eq!(
+        w.stored().await,
+        (0, 0),
+        "AN AGENCY KEEPS A DOCUMENT PAST THE PLATFORM'S PERIOD"
+    );
+    // A value stored earlier above the pack's week.
+    let Some(w) = world().await else { return };
+    let jobs = Automations::new(w.s.kernel.clone());
+    w.db.exec(&format!(
+        "INSERT INTO config_values (tenant_id, id, key, value) VALUES ('{}', '{}', '{key}', '30')",
+        w.tenant.0,
+        Uuid::now_v7()
+    ))
+    .await;
+    let id = w.entered("tutor").await;
+    let (st, j) = w.upload("tutor", &id).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    w.s.test_clock.advance(w.tenant, days(7) + minute);
+    jobs.drain(w.tenant).await.unwrap();
+    assert_eq!(
+        w.stored().await,
+        (0, 0),
+        "A VALUE STORED ABOVE THE WEEK IS READ"
+    );
 }
 
 /// No setting keeps the document past its week: naming the clean-up is refused, and a value stored earlier is not read.

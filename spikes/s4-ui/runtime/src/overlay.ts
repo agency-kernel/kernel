@@ -2,12 +2,13 @@
 // document. Drop and reorder only: a node or field the document lacks is ignored, so nothing a change names can be
 // added, and a field a create requires stays in its form. The same function serves web, phone web and native.
 import type { DocNode, ScreenDoc } from '@s4/schema';
+import { servedFields, type ServedBlock } from './served-filters.ts';
 
 /** One live change on a node of a page (ADR 030 decision 2), as the reader route answers it. */
 export type LiveNodeEntry = { page: string; node: string; hidden?: boolean; hide_fields?: string[]; field_order?: string[]; child_order?: string[] };
 /** The caller's live changes: node entries, label texts (i18n key -> text, already resolved in the reader's language),
  *  the menu by page id (the server maps the pack's routes to their pages): its order and hidden pages, no text. */
-export type LiveOverlay = { version: number; nodes: LiveNodeEntry[]; labels: Record<string, string>; menu: { order?: string[]; hidden?: string[] } };
+export type LiveOverlay = { version: number; nodes: LiveNodeEntry[]; labels: Record<string, string>; menu: { order?: string[]; hidden?: string[] }; filters?: ServedBlock[] };
 
 /** `items` with those `order` names first, in that order, then the rest in their own order (ADR 030 decision 2). */
 export function partialOrder<T>(items: readonly T[], order: readonly string[] | undefined, idOf: (t: T) => string): T[] {
@@ -54,6 +55,7 @@ function blockProps(block: string, props: Record<string, any>, e: LiveNodeEntry,
 export function applyOverlay(doc: ScreenDoc, o: LiveOverlay | null | undefined, required: (entity: string, field: string) => boolean = () => false): ScreenDoc {
   if (!o) return doc;
   const entries = new Map(o.nodes.filter((e) => e.page === doc.page).map((e) => [e.node, e]));
+  const served = new Map((Array.isArray(o.filters) ? o.filters : []).filter((f) => f?.page === doc.page && Array.isArray(f.items)).map((f) => [f.node, f]));
   const kids = (list: DocNode[], e: LiveNodeEntry | undefined): DocNode[] =>
     partialOrder(
       list.filter((c) => !entries.get(c.id)?.hidden).map(walk),
@@ -74,8 +76,15 @@ export function applyOverlay(doc: ScreenDoc, o: LiveOverlay | null | undefined, 
         return { ...n, tabs: n.tabs.map((t) => ({ ...t, children: kids(t.children, entries.get(t.id)) })) };
       case 'repeat':
         return { ...n, template: walk(n.template) };
-      case 'block':
-        return e ? { ...n, props: blockProps(n.block, n.props, e, required) } : n;
+      case 'block': {
+        const b = e ? { ...n, props: blockProps(n.block, n.props, e, required) } : n;
+        // k-filter-ui (ADR 039): the agency's filters replace a filter panel's own, even when none is left
+        const f = served.get(n.id);
+        if (!f || !n.block.startsWith('filter-panel@')) return b;
+        const { fields, more_after } = servedFields(f.items);
+        const { more_after: _, ...props } = b.props;
+        return { ...b, props: { ...props, fields, ...(more_after ? { more_after } : {}) } };
+      }
     }
   };
   const label = (key: string, text: string) => (Object.hasOwn(o.labels, key) ? o.labels[key] : text);
@@ -119,6 +128,7 @@ export function mergeLive(list: readonly (LiveOverlay | null)[], menu?: LiveOver
   return {
     version: Math.max(0, ...got.map((x) => x.version ?? 0)),
     nodes: got.flatMap((x) => x.nodes),
+    filters: got.flatMap((x) => (Array.isArray(x.filters) ? x.filters : [])),
     labels: Object.assign({}, ...got.map((x) => x.labels ?? {})),
     // the menu is the principal's, the same whichever entity was read
     menu: menu ?? got[0]?.menu ?? {},

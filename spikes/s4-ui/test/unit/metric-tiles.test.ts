@@ -43,6 +43,15 @@ test('a measure query names a measure of its entity, its figures and its declare
   assert.ok(codes((q) => q.fields.push('delivery_mode__nowhere')).includes('ui.query.unknown_field'), 'an unknown category');
   assert.ok(codes((q) => delete q.args).includes('ui.query.unknown_field'), 'a category without its cut');
   assert.ok(codes((q) => (q.metric = 'hours_done')).includes('ui.query.unknown_field'), 'a sum has no part and whole');
+  const refused = (entity: string, metric: string, field: string) => {
+    const found = codes((q) => (Object.assign(q, { entity, metric, fields: ['value', field] }), delete q.args));
+    assert.ok(!found.includes('ui.query.unknown_metric'), metric);
+    return found.includes('ui.query.unknown_field');
+  };
+  assert.ok(!refused('occurrence', 'session_length', 'whole'), 'A MEDIAN SAYS OF HOW MANY');
+  assert.ok(!refused('site_profile', 'days_to_open', 'whole'), 'AN AVERAGE SAYS OF HOW MANY');
+  assert.ok(refused('occurrence', 'session_length', 'part'), 'a median has no part');
+  assert.ok(refused('occurrence', 'hours_done', 'whole'), 'A SUM SAYS OF HOW MANY');
   assert.ok(codes((q) => (q.kind = 'count')).includes('ui.query.unknown_metric'), 'a count names no measure');
   assert.ok(codes((q) => (q.args.distinct = 'beneficiary_id')).includes('ui.query.arg_not_taken'), 'an argument the route refuses');
   assert.ok(codes((_q, t) => (t.props.args = { by: 'status' })).includes('ui.query.arg_not_taken'), 'A TILE CUT THE MEASURE AGAIN');

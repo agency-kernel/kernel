@@ -160,14 +160,18 @@ itself, or only the chosen values come back.
 
 `GET /v1/filter-catalogue/<entity>` lists every filter an agency may add to that entity's list, computed from the
 blueprint: its own fields, those of a record it references (`site_id.name`), its counts and lookups, and the fields the
-agency added (`x.<code>`). Each has its label, group, looks, operators, the pages that show it, and `refused` when it
-cannot be chosen: `sensitive` (named in `access.sensitive`, and not in `list.filter`) or `type`. A field of `self_view`
+agency added (`x.<code>`). Each has its label, group, looks, operators, `options` (its declared choices, `{ value, label,
+retired }`, whether or not a record holds them; a retired one is never picked anew; of an agency's list longer than a
+list page, those that may be picked come first and the rest is left out), the pages that show it, and
+`refused` when it cannot be chosen: `sensitive` (named in `access.sensitive`, and not in `list.filter`) or `type`. A field of `self_view`
 or `guardian_view`, and an internal field of a referenced record, are not listed at all. A count, a lookup and a field
 of a referenced record carry the marks of every field they answer by, on the entity that holds it: a lookup of a
 sensitive answer is `sensitive` until this list's own `list.filter` names the lookup, and so is every field behind a
 sensitive reference until it names the reference. It holds names, never a value,
 and answers only who may edit the tenant's settings. Listing a field here enables nothing: the list still filters
 by `list.filter` alone until a filter on it is published (k-filter-config).
+Beside them, `limits` says what a choice is held to: `per_block`, the most filters in one block
+(`filters.per_block_max`), and `find_min`, the letters a search in a filter's values needs (`filters.values_find_min`).
 
 `GET /v1/filter-catalogue/<entity>/cost?field=<field>` says what a filter on an entry would cost on the agency's own
 data: `fine`, `slow` (from `filters.slow_ms`) or `refused` (at `filters.refused_ms`, where the database stops it). A field
@@ -226,6 +230,27 @@ that is gone or that the person reading the settings may not see is in `unseen_f
 reader's language, and `entity`, whose metadata describes the field of a linked record; `labels`, `devices` and `roles`
 are not told. A text the agency picked (a town, not a record) is its own wording, served as it is, like a label. A locked filter is
 only a control that cannot be cleared: the list asked without it answers every row the reader sees.
+
+`filter-panel@1` draws the filters served for it in place of its own fields, on web, phone web and native: those placed
+`shown` first, then those under More filters, each in the order served, under the served label. A look is drawn by the
+widget that sends its operator (`chips`, and `list` or `search` with `in`: toggles; `list` or `search` with `eq`: one
+choice; `text`; `dates`: a date range; `date_shortcuts`: spans; `yes_no`); a look the renderer does not know falls back
+to a list of values or to text by its operator, and one it cannot draw (`range` on a number, `not_in`, a linked
+record's reference, whose ids it cannot name) is left out, and its default does not filter the list either.
+Choices are the field's own options, cut to a picked set in its order; those in use, and those of a field with no list
+of its own (a reference, a text), are read from `/v1/records/<entity>/values`, a picked set with its values as the
+filter. That route reads stored columns of the list only: a picked set on a linked record's field or a read-model
+column is drawn by its own words. The defaults apply on the first open of the page when it holds no filter yet; Reset returns to them; a locked
+filter holds its default, shown as fixed, also under a saved view or a filter the page held, those the panel cannot
+show included: its terms are sent with them. A value it holds that the first page of values does not list (a default)
+is read by itself, so it shows by name; one that no row holds is still drawn, with the field's own label, or for a
+reference the record's name, read by its id. Such a value is never shown by its id: "…" while it is read, "A record
+not found" when the reader cannot read it. Once unpressed, a value no row holds leaves the panel; Reset brings it back.
+
+Not yet in the panel: `parent` (a linked filter's choices are not narrowed by its parent), a number `range`, `not_in`,
+a linked record's reference, searching values past the first page, values in use of a linked record's or an agency's
+own field, and values in use narrowed by the other filters and the list's own (ADR 039 decision 7): a value offered may
+find nothing.
 
 Not yet: the values of a linked record's field are not listed; a saved view takes no term on one; the settings' preview
 does not show the filters.

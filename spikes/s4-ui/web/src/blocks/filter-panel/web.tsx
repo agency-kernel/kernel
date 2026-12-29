@@ -4,11 +4,11 @@
 // read. A widget whose kind does not fit the field or whose operator the server does not serve for it renders nothing;
 // so does an unknown kind. G-RESP-3: below 768 px (`presentation: auto`) the panel is a button and a bottom sheet
 // whose widgets change a draft, applied when the sheet closes.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { countText, interpolate, stateKey, type RecordsApi, type Row } from '@s4/runtime';
 import { useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
-import { useTargetMeta } from './hooks.ts';
-import { textHint, activeCount, fieldOf, filterOf, optionsOf, presetKey, presetsOf, shown, splitMore, stateOf, wireType, yesNoKey, assign, type PanelField, type PanelState, type PanelValue, type Preset } from './logic.ts';
+import { metaFor, targetEntity, useLinkedMetas, useServedValues, useTargetMeta } from './hooks.ts';
+import { textHint, activeCount, fieldOf, filterOf, optionsOf, presetKey, presetsOf, held, readsValues, servedName, shown, splitMore, startOf, stateOf, wireType, withLocked, withLockedFilter, yesNoKey, assign, type PanelField, type PanelState, type PanelValue, type Preset } from './logic.ts';
 import './styles.css';
 import { FilterSheet, useSheet } from '../filter-sheet/web.tsx';
 
@@ -55,14 +55,15 @@ function TextWidget({ name, field, op, value, set, id, ctx, live }: { name: stri
   );
 }
 
-function Widget({ f, v, set, ctx, id, meta, live }: WidgetProps & { meta: any }) {
+function Widget({ f, v, set, ctx, id, meta, live, entity }: WidgetProps & { meta: any; entity?: string }) {
   const fm = shown(f, meta);
   const rows = useOptions(f, ctx);
+  const read = useServedValues(ctx, entity, f, !!fm && readsValues(f, fm, meta), held(v), fm?.ref ?? null);
   if (!fm) return null;
   const name = f.label ?? fm.label ?? f.field;
   switch (f.kind) {
     case 'chips': {
-      const opts = optionsOf(f, fm, meta, rows);
+      const opts = optionsOf(f, fm, meta, rows, read, held(v));
       if (!opts.length) return null;
       const values = v.values ?? [];
       return (
@@ -77,7 +78,7 @@ function Widget({ f, v, set, ctx, id, meta, live }: WidgetProps & { meta: any })
       );
     }
     case 'ref': {
-      const opts = optionsOf(f, fm, meta, rows);
+      const opts = optionsOf(f, fm, meta, rows, read, held(v));
       return (
         <div className="fp-field" data-field={f.field} data-kind="ref">
           <label htmlFor={id}>{name}</label>
@@ -173,6 +174,13 @@ export function FilterPanel({ node, ctx }: NodeProps) {
   const targets: string[] = p.targets ?? [];
   const fields: PanelField[] = (p.fields ?? []).filter((f: any) => f && typeof f.field === 'string');
   const meta = useTargetMeta(ctx, targets[0]);
+  const { metas: linked, settled } = useLinkedMetas(ctx, fields);
+  const entity = targetEntity(ctx, targets[0]);
+  // k-filter-ui: what the panel starts with and Reset returns to, the defaults of the agency's filters
+  const typesKnown = !!meta && settled;
+  // a filter that is not drawn (its field, operator or values the panel cannot show) does not filter the list either
+  const start = useMemo(() => (typesKnown ? startOf(fields.filter((f) => !!shown(f, metaFor(f, meta, linked)))) : {}), [p.fields, typesKnown]);
+  const hasStart = Object.keys(start).length > 0;
   const current: string = ctx.state?.[stateKey.filter(targets[0])] ?? '';
   const [state, setPanel] = useState<PanelState>({});
   const [emitted, setEmitted] = useState('');
@@ -198,33 +206,87 @@ export function FilterPanel({ node, ctx }: NodeProps) {
     const s = stateOf(fields, parse(current));
     setCustom(s === null);
     if (s) setPanel(s);
+    // a filter set from outside (a saved view, none) keeps the locked ones: they are put back and sent again
+    if (s && started.current) lockIn(s);
+    if (!s && started.current) lockOutside(parse(current));
   }, [current]);
-  if (!targets.length || (ctx.api as RecordsApi).kind !== 'records') return null;
-  const typeOf = (name: string) => wireType(fieldOf(meta, name));
-  const emit = (sent: PanelState) => {
+  const typeOf = (name: string) => {
+    const f = fields.find((x) => x.field === name);
+    return wireType(fieldOf(f ? metaFor(f, meta, linked) : meta, f ? servedName(f) : name));
+  };
+  // The defaults apply on first open, once the fields' types are known; a filter the page already holds (kept for
+  // this screen, a saved view, an address) stays.
+  const started = useRef(false);
+  const hasLocked = fields.some((f) => f.locked && start[f.field]);
+  useEffect(() => {
+    if (started.current || !hasStart || !typesKnown) return;
+    started.current = true;
+    if (!current) return emit(start);
+    // a filter the page already holds (kept for this screen, an address) keeps it, with the locked ones put in
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(current);
+    } catch {}
+    const s = stateOf(fields, parsed);
+    if (s) lockIn(s);
+    else lockOutside(parsed);
+  }, [typesKnown, hasStart]);
+  /** Sends a filter set from outside, which the panel cannot show, with the locked filters' terms put in. */
+  function lockOutside(base: unknown) {
+    if (!hasLocked) return;
+    const f = withLockedFilter(base, filterOf(fields, withLocked(fields, {}, start), typeOf));
+    if (!f) return;
+    const json = JSON.stringify(f);
+    setEmitted(json);
+    for (const t of targets) ctx.setState?.(stateKey.filter(t), json);
+  }
+  /** Sends `s` with its locked filters put back, when that changes what it sends. */
+  function lockIn(s: PanelState) {
+    if (!hasLocked) return;
+    const m = withLocked(fields, s, start);
+    if (JSON.stringify(filterOf(fields, m, typeOf)) !== JSON.stringify(filterOf(fields, s, typeOf))) emit(m);
+  }
+  if (!targets.length || (ctx.api as RecordsApi).kind !== 'records' || !fields.length) return null;
+  function emit(sent: PanelState) {
     // typed words are kept as typed while a sheet is open; applied, they are trimmed, as the filter sent is
-    const next: PanelState = Object.fromEntries(Object.entries(sent).map(([k, v]) => [k, v.value === undefined ? v : { ...v, value: v.value.trim() }]));
+    const next: PanelState = withLocked(fields, Object.fromEntries(Object.entries(sent).map(([k, v]) => [k, v.value === undefined ? v : { ...v, value: v.value.trim() }])), start);
     setPanel(next);
     const f = filterOf(fields, next, typeOf);
     const json = f ? JSON.stringify(f) : '';
     setEmitted(json);
     setCustom(false);
     for (const t of targets) ctx.setState?.(stateKey.filter(t), json || null);
-  };
+  }
   // in the sheet a widget changes the draft only; closing the sheet applies it
   const change = (next: PanelState) => {
     if (!sheet) return emit(next);
     touched.current = true;
-    setPanel(next);
+    setPanel(withLocked(fields, next, start));
   };
   const title: string = p.title ?? ctx.s('filter.title', 'Filters');
   const n = activeCount(fields, state, typeOf);
   // Fields past `more_after` fold behind "More filters" (open while one of them holds a value).
   const { main, more } = splitMore(fields.map((f, i) => ({ f, i })), p.more_after);
-  const widget = ({ f, i }: { f: PanelField; i: number }) => (
-    <Widget key={`${f.field}-${i}`} f={f} v={state[f.field] ?? {}} meta={meta} ctx={ctx} id={`${node.id}-${i}`} live={sheet} set={(v) => change({ ...state, [f.field]: assign(state[f.field], v) })} />
-  );
+  const widget = ({ f, i }: { f: PanelField; i: number }) => {
+    const w = <Widget key={`${f.field}-${i}`} f={f} v={state[f.field] ?? {}} meta={metaFor(f, meta, linked)} entity={entity} ctx={ctx} id={`${node.id}-${i}`} live={sheet} set={(v) => change({ ...state, [f.field]: assign(state[f.field], v) })} />;
+    if (!f.locked || !start[f.field]) return w;
+    // a locked filter shows its value, fixed: its controls cannot change it (not a wall: ADR 039 decision 8)
+    return (
+      <div key={`${f.field}-${i}`} className="fp-locked" data-locked={f.field}>
+        <fieldset disabled className="fp-lock" aria-describedby={`${node.id}-${i}-locked`}>
+          {w}
+        </fieldset>
+        <p className="meta" id={`${node.id}-${i}-locked`}>
+          {ctx.s('filter.panel.locked', 'Fixed')}
+        </p>
+      </div>
+    );
+  };
   const nMore = activeCount(more.map((x) => x.f), state, typeOf);
+  // Clear empties the panel; with defaults it is Reset, back to them (a locked one never moves)
+  const startFilter = JSON.stringify(filterOf(fields, start, typeOf));
+  const moved = hasStart ? JSON.stringify(filterOf(fields, state, typeOf)) !== startFilter : n > 0;
+  const resetLabel = hasStart ? ctx.s('filter.panel.reset', 'Reset') : ctx.s('filter.clear', 'Clear');
   const moreLabel = ctx.s('filter.panel.more', 'More filters');
   const body = (
     <>
@@ -242,9 +304,9 @@ export function FilterPanel({ node, ctx }: NodeProps) {
         </details>
       )}
       {custom && <p role="status">{ctx.s('filter.panel.custom', 'A filter this panel cannot show is in use.')}</p>}
-      {!sheet && (n > 0 || custom) && (
-        <button type="button" className="btn" onClick={() => emit({})}>
-          {ctx.s('filter.clear', 'Clear')}
+      {!sheet && (moved || custom) && (
+        <button type="button" className="btn" onClick={() => emit(start)}>
+          {resetLabel}
         </button>
       )}
     </>
@@ -264,14 +326,14 @@ export function FilterPanel({ node, ctx }: NodeProps) {
         title={title}
         count={count}
         filter={current || undefined}
-        labels={{ apply: ctx.s('filter.apply', 'Apply'), reset: ctx.s('filter.clear', 'Clear'), dismiss: ctx.s('filter.sheet.dismiss', 'Hide filters') }}
+        labels={{ apply: ctx.s('filter.apply', 'Apply'), reset: resetLabel, dismiss: ctx.s('filter.sheet.dismiss', 'Hide filters') }}
         apply={applySheet}
         reset={() => {
           touched.current = true;
-          setPanel({});
+          setPanel(start);
           setCustom(false);
         }}
-        canReset={n > 0 || custom}
+        canReset={moved || custom}
       >
         {body}
       </FilterSheet>

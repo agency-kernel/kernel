@@ -84,14 +84,14 @@ impl Weekday {
 }
 
 /// Offset from a record's time field: an exact duration (`minutes`) or calendar days in the tenant's zone
-/// (`days`: same wall-clock time, so a day across a DST change is 23 or 25 hours), or the minutes a setting of the
-/// agency gives, `before` or `after` that time. Exactly one is given.
+/// (`days`: same wall-clock time, so a day across a DST change is 23 or 25 hours), or what a setting of the agency
+/// gives, `before` or `after` that time, in the key's unit (minutes, or calendar days, f-files). Exactly one is given.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Offset {
     pub minutes: Option<i64>,
     pub days: Option<i64>,
-    /// An `int` key with a `min` of 0 or more: that many minutes before.
+    /// An `int` key with a `min` of 0 or more, counting in minutes or days: that many before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before: Option<String>,
     /// The same, after.

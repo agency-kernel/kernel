@@ -183,8 +183,8 @@ mutations:
   - id: kform-situation-choices-update
     rule: ADR-035-3
     file: packs/tutoring/blueprints/ref_item.yaml
-    search: "update:\n  fields: [label, labels, description, cycle, parent_id, link_id, min_age, max_age, modes, kinds, person_kinds, situation_ids,"
-    replace: "update:\n  fields: [label, labels, description, cycle, parent_id, link_id, min_age, max_age, modes, kinds, person_kinds,"
+    search: "update:\n  fields: [label, labels, description, cycle, school_type, parent_id, link_id, min_age, max_age, modes, kinds, person_kinds, situation_ids,"
+    replace: "update:\n  fields: [label, labels, description, cycle, school_type, parent_id, link_id, min_age, max_age, modes, kinds, person_kinds,"
     run: cargo test -p server --all-features --test situation_rules a_level_and
     fails_with: "CHOICE changed later"
     needs: [db]

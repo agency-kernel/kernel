@@ -191,8 +191,8 @@ mutations:
   - id: fill-after-parent-copy
     rule: S64
     file: crates/kernel/src/records.rs
-    search: "        self.copy_from_parent(s, ctx, t, &mut fields).await?;\n        // Form rules (ADR 033). Where the create touches an internal field, their refusal waits for the field mask of\n        // the row as inserted, so it tells nothing to a caller who may not see that field.\n        let masked = !crate::masks::create_touches(t, &fields).is_empty();\n        let mut form = self\n            .fill_and_rule(s, ctx, t, None, &given, &mut fields)\n            .await?;\n"
-    replace: "        // Form rules (ADR 033). Where the create touches an internal field, their refusal waits for the field mask of\n        // the row as inserted, so it tells nothing to a caller who may not see that field.\n        let masked = !crate::masks::create_touches(t, &fields).is_empty();\n        let mut form = self\n            .fill_and_rule(s, ctx, t, None, &given, &mut fields)\n            .await?;\n        self.copy_from_parent(s, ctx, t, &mut fields).await?;\n"
+    search: "        self.copy_from_parent(s, ctx, t, &mut fields).await?;\n        // Form rules (ADR 033). Where the create touches an internal field, their refusal waits for the field mask of\n        // the row as inserted, so it tells nothing to a caller who may not see that field.\n        let rules = self.rules_of(s, ctx, t, Sends::Create).await?;\n        let later = self.heard_later(s, ctx, t, &rules)?;\n        let masked = later || !crate::masks::create_touches(t, &fields).is_empty();\n        let before = later.then(|| (fields.clone(), sent.clone()));\n        let x = OwnWrite::Create(sent.as_mut());\n        let mut form = self\n            .rule_write(s, ctx, (t, &rules), None, &given, &mut fields, x)\n            .await?;"
+    replace: "        // Form rules (ADR 033). Where the create touches an internal field, their refusal waits for the field mask of\n        // the row as inserted, so it tells nothing to a caller who may not see that field.\n        let rules = self.rules_of(s, ctx, t, Sends::Create).await?;\n        let later = self.heard_later(s, ctx, t, &rules)?;\n        let masked = later || !crate::masks::create_touches(t, &fields).is_empty();\n        let before = later.then(|| (fields.clone(), sent.clone()));\n        let x = OwnWrite::Create(sent.as_mut());\n        let mut form = self\n            .rule_write(s, ctx, (t, &rules), None, &given, &mut fields, x)\n            .await?;\n        self.copy_from_parent(s, ctx, t, &mut fields).await?;"
     run: cargo test -p server --all-features --test field_sources a_choice_copied_from_the_parent
     fails_with: "a copied choice brings its copies"
     needs: [db]
@@ -218,8 +218,8 @@ mutations:
   - id: fill-command
     rule: S64
     file: crates/kernel/src/lifecycle.rs
-    search: "        self.fill_and_rule(s, ctx, t, Some(&cur), &caller, &mut fields)"
-    replace: "        self.form_rules(s, ctx, t, Some(&cur), &caller, &mut fields)"
+    search: "        self.rule_write(s, ctx, (t, &rules), Some(&cur), &caller, &mut fields, own)\n            .await?\n"
+    replace: "        self.form_rules(s, ctx, (t, &rules), Some(&cur), &caller, &mut fields)\n            .await?\n            .refused\n"
     run: cargo test -p server --all-features --test field_sources a_choice_a_form_rule_hides
     fails_with: "a command's choice brings its copies"
     needs: [db]

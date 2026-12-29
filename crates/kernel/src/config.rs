@@ -55,6 +55,8 @@ pub(crate) struct ConfigSource {
     pub(crate) theme: manifest::theme::Theme,
     /// The fields an agency's filters may let its lists take (ADR 039).
     pub(crate) addable: crate::ui_overlays::Addable,
+    /// What checks and joins an agency's form rules (ADR 033). None: no entity of the pack takes any.
+    pub(crate) agency_rules: Option<crate::agency_rules::Source>,
 }
 
 /// Admin roles may publish policies and set tenant config.
@@ -292,6 +294,10 @@ impl Kernel {
                 return Err(KernelError::Forbidden);
             }
             self.require_tenant_wide(&s, ctx).await?;
+            if d.ty == manifest::KeyType::FormRuleSet {
+                let own = self.own_fields(&s, ctx, &value).await?;
+                self.check_agency_rules(&value, &own)?;
+            }
             // The version row first, then the value row: the settings document's lock order, so the two writers
             // never wait on each other in opposite orders (a deadlock, answered `write.contended`).
             self.settings_version(&s.tx, ctx.tenant, true).await?;

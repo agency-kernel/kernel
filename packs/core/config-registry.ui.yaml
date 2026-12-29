@@ -83,6 +83,7 @@ keys:
   background_check.honorability_months: { group: organisation, order: 266, risk: medium, level: advanced, help: registry.help.background_check.honorability_months }
   background_check.valid_months: { group: organisation, order: 265, risk: medium, level: advanced, help: registry.help.background_check.valid_months }
   background_check.remind_days: { group: organisation, order: 268, risk: medium, level: advanced, help: registry.help.background_check.remind_days }
+  background_check.document_keep_days: { group: organisation, order: 261, risk: medium, level: advanced, help: registry.help.background_check.document_keep_days }
   background_check.sessions: { group: organisation, order: 269, risk: high, level: advanced, help: registry.help.background_check.sessions }
   background_check.dossier: { group: organisation, order: 270, risk: high, level: advanced, help: registry.help.background_check.dossier }
   occurrence.late_alert_minutes: { group: sessions, order: 10, risk: low, help: registry.help.occurrence.late_alert_minutes, level: simple, sentence: registry.sentence.occurrence.late_alert_minutes, effect: registry.effect.occurrence.late_alert_minutes, words: registry.words.occurrence.late_alert_minutes }
@@ -374,6 +375,7 @@ keys:
   forms.agency_rules_max: { group: lists, order: 222, risk: low, help: registry.help.forms.agency_rules_max, level: platform }
   forms.agency_rules_max_bytes: { group: lists, order: 223, risk: low, help: registry.help.forms.agency_rules_max_bytes, level: platform }
   forms.rule_alternatives_max: { group: lists, order: 224, risk: low, help: registry.help.forms.rule_alternatives_max, level: platform }
+  forms.agency_rules: { group: lists, order: 226, risk: high, help: registry.help.forms.agency_rules, level: advanced }
   forms.followers_max: { group: lists, order: 225, risk: low, help: registry.help.forms.followers_max, level: platform }
   popups.condition_max_length: { group: lists, order: 230, risk: low, help: registry.help.popups.condition_max_length, level: platform }
   popups.counts_max: { group: lists, order: 240, risk: low, help: registry.help.popups.counts_max, level: platform }

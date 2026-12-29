@@ -121,7 +121,7 @@ the catalogue for that reader.
   such a request only.
 - A renderer draws what it is served; a look it does not know falls back to `list` or `text`.
 - `/v1/screens/{entity}/live` serves them with the other live changes, for the caller's roles and the platform asked.
-  Until a filter panel draws them, a filter reaches nobody.
+  `filter-panel@1` draws them on web, phone web and native (k-filter-ui); another filter block does not yet.
 - Not yet: two hops, filters on lists of references, an agency's filter on a dashboard chart alone, a saved view on
   a linked record's field, the values in use of one.
 

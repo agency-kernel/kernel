@@ -14,6 +14,7 @@ use manifest::{KeyDecl, KeyType, Safety, Scope};
 use uuid::Uuid;
 
 use crate::access::Residual;
+use crate::agency_fields::OwnFields;
 use crate::db::tx::TenantTx;
 use crate::error::refused;
 use crate::platform::audit::{Change, Why, shown};
@@ -199,11 +200,22 @@ impl Kernel {
         }))
     }
 
-    /// The refusal a tenant value `v` of `key` gets, if any.
+    /// [`Kernel::tenant_value_refusal_with`], of an agency that added no field.
     pub(crate) fn tenant_value_refusal(
         &self,
         key: &str,
         v: &serde_json::Value,
+    ) -> Result<Option<Reason>, KernelError> {
+        self.tenant_value_refusal_with(key, v, &OwnFields::default())
+    }
+
+    /// The refusal a tenant value `v` of `key` gets, if any. `own`: the fields the agency added, which its form rules
+    /// may name.
+    pub(crate) fn tenant_value_refusal_with(
+        &self,
+        key: &str,
+        v: &serde_json::Value,
+        own: &OwnFields,
     ) -> Result<Option<Reason>, KernelError> {
         let Some(d) = self.tenant_keys()?.into_iter().find(|d| d.key == key) else {
             // Unknown and declared-but-not-tenant keys answer the same.
@@ -245,6 +257,7 @@ impl Kernel {
             KeyType::MetricGoals => self.check_metric_goals(v),
             KeyType::MessageTexts => self.check_message_texts(v),
             KeyType::MessageSet => self.check_message_set(v),
+            KeyType::FormRuleSet => self.check_agency_rules(v, own),
             KeyType::MessageChannels => self.check_message_channels(v),
             KeyType::Palette => self.check_palette(v),
             _ => Ok(()),
@@ -616,9 +629,10 @@ impl Kernel {
         }
         let typed = change.reason.as_deref().map(Why::typed).transpose()?;
         let mut refusals = vec![];
+        let own = self.own_fields_of(s, ctx, &change.values).await?;
         for (k, v) in &change.values {
             match v {
-                Some(v) => refusals.extend(self.tenant_value_refusal(k, v)?),
+                Some(v) => refusals.extend(self.tenant_value_refusal_with(k, v, &own)?),
                 // Removing needs the key to be tenant-scoped too.
                 None if !self.tenant_keys()?.iter().any(|d| &d.key == k) => {
                     refusals.push(Reason::new("config.not_tenant_scoped").with("key", k.as_str()));

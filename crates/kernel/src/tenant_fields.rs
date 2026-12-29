@@ -28,7 +28,7 @@ const SET: &str = "set";
 const CLEARED: &str = "cleared";
 
 /// An active definition.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Def {
     pub code: String,
     pub ty: String,
@@ -45,9 +45,42 @@ pub(crate) struct Def {
 pub(crate) struct Checked {
     /// The stored row, when the record has one.
     row: Option<Uuid>,
-    vals: Map<String, J>,
+    pub(crate) vals: Map<String, J>,
+    /// The fields the write names, changed or not.
+    pub(crate) sent: BTreeSet<String>,
+    /// The required ones it sends empty, where a form rule of the agency may hide them: refused unless it does.
+    pub(crate) emptied: BTreeSet<String>,
     /// The changed codes as the trail keeps them.
     pub told: Record,
+}
+
+impl Checked {
+    /// A row's values as they are stored, nothing changed.
+    pub(crate) fn of(row: Option<Uuid>, vals: Map<String, J>) -> Self {
+        Checked {
+            row,
+            vals,
+            sent: BTreeSet::new(),
+            emptied: BTreeSet::new(),
+            told: Record::new(),
+        }
+    }
+
+    /// The refusal of the required fields it sends empty and shown.
+    pub(crate) fn unanswered(&self) -> Vec<Reason> {
+        let each = self.emptied.iter();
+        each.map(|f| invalid("field.null_not_allowed", f)).collect()
+    }
+
+    /// Takes the value of `field` out (a form rule clears it). `had`: the row holds one.
+    pub(crate) fn clear(&mut self, field: &str, had: bool) {
+        self.vals.retain(|code, _| name(code) != field);
+        self.told.remove(field);
+        if had {
+            self.told
+                .insert(field.to_string(), Value::Text(CLEARED.into()));
+        }
+    }
 }
 
 fn invalid(code: &str, field: &str) -> Reason {
@@ -59,7 +92,7 @@ pub(crate) fn name(code: &str) -> String {
 }
 
 /// The entity a tenant may extend that `t` holds.
-fn opened(t: &Table) -> Option<&'static str> {
+pub(crate) fn opened(t: &Table) -> Option<&'static str> {
     match t.tenant_fields {
         Some((TenantFields::Open, entity)) => Some(entity),
         _ => None,
@@ -90,11 +123,14 @@ fn unsettled(p: &Plan) -> bool {
 }
 
 /// What a write sends of a tenant's fields.
+#[derive(Clone)]
 pub(crate) struct Sent {
     /// Each code it names, with its value.
     pub vals: Map<String, J>,
     /// Is a required field asked of it ([`asked`])?
     asked: bool,
+    /// The codes a form rule of the agency hides from this writer: a required one is not asked of them.
+    pub(crate) hidden: BTreeSet<String>,
 }
 
 /// Takes a tenant's fields out of a write. Left in, they are refused as any field the entity does not have.
@@ -103,6 +139,7 @@ pub(crate) fn take(t: &Table, fields: &mut Record) -> Option<Sent> {
     match fields.remove(PREFIX)? {
         Value::Json(J::Object(mut vals)) => Some(Sent {
             asked: vals.remove(ASKED).is_some(),
+            hidden: BTreeSet::new(),
             vals,
         }),
         other => {
@@ -168,21 +205,34 @@ impl Def {
         })
     }
 
-    /// The value as it is stored: typed and within the definition's rules. `null` and an empty text are no value.
-    fn checked(&self, j: &J) -> Result<J, Reason> {
-        let field = name(&self.code);
-        if j.is_null() || j.as_str() == Some("") {
-            return Ok(J::Null);
-        }
-        let wrong = || invalid("field.wrong_type", &field);
-        let ty = match self.ty.as_str() {
+    /// The type of its one value; a field of several has none.
+    fn sql(&self) -> Option<SqlType> {
+        Some(match self.ty.as_str() {
             "text" | "long_text" => SqlType::Text,
             "int" => SqlType::Int8,
             "decimal" => SqlType::Numeric(SCALE),
             "date" => SqlType::Date,
             "bool" => SqlType::Bool,
             "choice" => SqlType::Uuid,
-            "choices" => {
+            _ => return None,
+        })
+    }
+
+    /// A checked value as a column of its type holds it.
+    pub(crate) fn typed(&self, j: &J) -> Option<Value> {
+        crate::filter::typed_value(self.sql()?, j)
+    }
+
+    /// The value as it is stored: typed and within the definition's rules. `null` and an empty text are no value.
+    pub(crate) fn checked(&self, j: &J) -> Result<J, Reason> {
+        let field = name(&self.code);
+        if j.is_null() || j.as_str() == Some("") {
+            return Ok(J::Null);
+        }
+        let wrong = || invalid("field.wrong_type", &field);
+        let ty = match (self.ty.as_str(), self.sql()) {
+            (_, Some(ty)) => ty,
+            ("choices", _) => {
                 let items = j.as_array().ok_or_else(wrong)?;
                 let mut seen = BTreeSet::new();
                 for x in items {
@@ -301,7 +351,7 @@ impl Kernel {
     }
 
     /// For each of `defs`, the rows among `ids` where the caller reads it (ADR 038 decision 4).
-    async fn readers(
+    pub(crate) async fn readers(
         &self,
         s: &Session,
         ctx: &RequestCtx,
@@ -503,7 +553,7 @@ impl Kernel {
     }
 
     /// The stored values of the records `ids`: by record, the row's id and every code, archived ones included.
-    async fn stored(
+    pub(crate) async fn stored(
         &self,
         s: &Session,
         ctx: &RequestCtx,
@@ -603,6 +653,8 @@ impl Kernel {
         let stored = self.stored(s, ctx, t, &[id]).await?.remove(&id);
         let (row, mut vals) = stored.map_or((None, Map::new()), |(r, v)| (Some(r), v));
         let person = ctx.cause == Cause::User;
+        let rules = self.agency_rules(s, ctx, t).await?;
+        let mut emptied = BTreeSet::new();
         let mut bad: Vec<Reason> = vec![];
         let mut refused = BTreeSet::new();
         let mut told = Record::new();
@@ -622,8 +674,13 @@ impl Kernel {
             };
             if v.is_null() {
                 if d.required && person && !create {
-                    bad.push(invalid("field.null_not_allowed", &field));
-                } else if vals.remove(code).is_some() {
+                    if !rules.is_some_and(|j| j.fields.may_hide(&field)) {
+                        bad.push(invalid("field.null_not_allowed", &field));
+                        continue;
+                    }
+                    emptied.insert(field.clone());
+                }
+                if vals.remove(code).is_some() {
                     told.insert(field, Value::Text(CLEARED.into()));
                 }
                 continue;
@@ -647,14 +704,25 @@ impl Kernel {
         if sent.asked {
             let missing = seen
                 .iter()
-                .filter(|(c, d)| d.required && !vals.contains_key(**c) && !refused.contains(*c));
+                .filter(|(c, d)| d.required && !vals.contains_key(**c) && !refused.contains(*c))
+                .filter(|(c, _)| !sent.hidden.contains(**c));
             bad.extend(missing.map(|(c, _)| invalid("field.missing", &name(c))));
         }
         let max = self.limits.tenant_fields.bytes;
         if J::Object(vals.clone()).to_string().len() > max as usize {
             bad.push(Reason::new("tenant_field.values_too_large").with("max", max));
         }
-        Ok((Checked { row, vals, told }, bad))
+        let sent = sent.vals.keys().map(|c| name(c)).collect();
+        Ok((
+            Checked {
+                row,
+                vals,
+                sent,
+                emptied,
+                told,
+            },
+            bad,
+        ))
     }
 
     /// Is each of `ids` a live value of the option list `list` that the writer sees?

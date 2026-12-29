@@ -277,10 +277,41 @@ impl FormRules {
     pub fn agencys(&self) -> BTreeSet<&str> {
         covered(&self.agency)
     }
+    /// Does a rule of the agency say when `field` is shown?
+    pub fn may_hide(&self, field: &str) -> bool {
+        let mut on = self.agency.iter().filter(|r| r.visible.is_some());
+        on.any(|r| r.fields.iter().any(|f| f == field))
+    }
+    /// Does a rule of the agency name a field it added (`x.<code>`)?
+    pub fn names_own(&self) -> bool {
+        let own = |f: &str| f.strip_prefix(PREFIX).is_some_and(|c| c.starts_with('.'));
+        self.agency.iter().any(|r| {
+            let reads = PROPERTIES.iter().filter_map(|(_, get)| get(r));
+            r.fields.iter().any(|f| own(f))
+                || reads.flat_map(|src| self.reads(src)).any(|f| own(&f))
+        })
+    }
     /// These, the agency's on the fields `binds` holds for alone (decision 17: a rule binds who can answer).
     pub fn binding(&self, binds: impl Fn(&str) -> bool) -> Self {
         let mut out = self.clone();
         out.agency.retain(|r| r.fields.iter().all(|f| binds(f)));
+        out
+    }
+    /// These, without the agency's whose conditions read a field of `hidden`, or another record: whoever does not read
+    /// it would learn from a refusal what it holds. With nothing hidden, all of them.
+    pub fn without_reading(&self, hidden: &BTreeSet<&str>) -> Self {
+        let mut out = self.clone();
+        if hidden.is_empty() {
+            return out;
+        }
+        out.agency.retain(|r| {
+            let mut all = PROPERTIES.iter().filter_map(|(_, get)| get(r));
+            all.all(|e| {
+                let read = self.reads(e);
+                cel::selected(e, "related").is_empty()
+                    && read.iter().all(|f| !hidden.contains(f.as_str()))
+            })
+        });
         out
     }
     /// The pack's and the agency's, for what a write touches.

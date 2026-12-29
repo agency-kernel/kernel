@@ -19,6 +19,7 @@ use crate::KernelError;
 use crate::access::Residual;
 use crate::catalog::{SqlType, Table};
 use crate::db::tx::TenantTx;
+use crate::tenant_fields::PREFIX;
 
 pub(crate) fn cel_of(v: &Value) -> Cel {
     match v {
@@ -74,14 +75,23 @@ fn cel_json(c: &Cel) -> serde_json::Value {
     }
 }
 
-/// A record as a CEL map: every column of its table (the tenant column aside), null when absent.
+/// A record as a CEL map: every column of its table (the tenant column aside), null when absent. Under `x`, the fields
+/// the agency added, where the record comes with them (`agency_fields`).
 pub(crate) fn record_cel(t: &Table, r: &Record) -> Cel {
-    let m: HashMap<String, Cel> = t
+    let mut m: HashMap<String, Cel> = t
         .columns
         .iter()
         .filter(|c| c.name != t.tenant_column)
         .map(|c| (c.name.to_string(), r.get(c.name).map_or(Cel::Null, cel_of)))
         .collect();
+    let own = r.iter().filter_map(|(f, v)| {
+        let code = f.strip_prefix(PREFIX)?.strip_prefix('.')?;
+        Some((code.to_string(), cel_of(v)))
+    });
+    let own: HashMap<String, Cel> = own.collect();
+    if !own.is_empty() {
+        m.insert(PREFIX.to_string(), own.into());
+    }
     m.into()
 }
 

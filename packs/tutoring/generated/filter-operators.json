@@ -1474,6 +1474,13 @@
       "is_empty",
       "is_not_empty"
     ],
+    "school_type": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
     "parent_id": [
       "eq",
       "in",

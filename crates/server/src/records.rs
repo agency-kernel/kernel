@@ -362,8 +362,10 @@ async fn metric(
     let m = s.kernel.metric(&c, &b.table, &id, q).await?;
     let figure = |f: &kernel::Figure| {
         let mut j = record_json(&Record::from([("value".to_string(), f.value.clone())]));
-        if let (Some(part), Some(whole)) = (f.part, f.whole) {
-            (j["part"], j["whole"]) = (part.into(), whole.into());
+        for (k, n) in [("part", f.part), ("whole", f.whole)] {
+            if let Some(n) = n {
+                j[k] = n.into();
+            }
         }
         j
     };

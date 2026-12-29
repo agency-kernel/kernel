@@ -504,9 +504,9 @@ tile is two reads of the page's budget of figures, and it must be the target of 
 ```
 
 Figures on tiles (G-PCW-11): a query of `kind: metric` reads one of the pack's declared measures (ADR 025,
-`metrics.yaml`): an average, a sum, a share. Its fields are `value`, `part` and `whole` for a share or a ratio, and
-`<field>__<value>` for one category of a field the measure may be cut by (`args: { by: ... }`). The server computes it
-over the records its reader may see; a share of nothing is a dash, never 0, and a category without records is 0 where
+`metrics.yaml`): an average, a sum, a share. Its fields are `value`, `part` and `whole` for a share or a ratio, `whole`
+alone for an average or a median (the records it is taken over), and `<field>__<value>` for one category of a field
+the measure may be cut by (`args: { by: ... }`). The server computes it over the records its reader may see; a share of nothing is a dash, never 0, and a category without records is 0 where
 records are counted or summed. A tile names its own `format` (`percent`, `hours`), and must for a share or a ratio;
 without one, two decimals at most. `caption_values` lists the figures the caption quotes, in every language; they are
 written in the tile's format, `part` and `whole` as numbers. Only tiles read a measure. The query's `by` is the only

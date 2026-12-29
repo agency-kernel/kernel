@@ -1719,3 +1719,18 @@ versions:
       surface.txt: "fnv64:eadbdc3d0b976c44"
       http.json: "fnv64:b08423d69bbe4f6a"
       http-modules.json: "fnv64:867671e6184638cb"
+  - version: 344
+    files:
+      surface.txt: "fnv64:eadbdc3d0b976c44"
+      http.json: "fnv64:b08423d69bbe4f6a"
+      http-modules.json: "fnv64:867671e6184638cb"
+  - version: 345
+    files:
+      surface.txt: "fnv64:eadbdc3d0b976c44"
+      http.json: "fnv64:b08423d69bbe4f6a"
+      http-modules.json: "fnv64:867671e6184638cb"
+  - version: 346
+    files:
+      surface.txt: "fnv64:d99b4451a14cc407"
+      http.json: "fnv64:b08423d69bbe4f6a"
+      http-modules.json: "fnv64:867671e6184638cb"

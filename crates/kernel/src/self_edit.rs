@@ -10,6 +10,8 @@
 //!   `self_update`'s `by`) is the caller, inside their view. Another person's record reads as not found.
 //!   Acting for someone (`X-Acting-For`), the caller is still the actor (ADR 004: their policies, their person):
 //!   `self` lists the actor's own rows, never the subject's; a self edit is refused outright.
+use std::collections::BTreeSet;
+
 use kernel_api::{Cause, Reason, Record, RequestCtx, Value};
 use uuid::Uuid;
 
@@ -241,7 +243,18 @@ impl Kernel {
         let view = self.residual(s, ctx, t, "view")?;
         let reach = self.summary_rows(s, ctx, t, view.clone())?;
         let cur = self.current_within(s, ctx, t, id, expected, &reach).await?;
-        let full = match &view {
+        Ok((cur, !self.in_view(s, ctx, t, id, &view).await?))
+    }
+
+    async fn in_view(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        id: Uuid,
+        view: &Residual,
+    ) -> Result<bool, KernelError> {
+        Ok(match view {
             Residual::Always => true,
             Residual::Never => false,
             v => !s
@@ -249,8 +262,25 @@ impl Kernel {
                 .query(&query::select_by_id(t, ctx.tenant, id, v)?)
                 .await?
                 .is_empty(),
-        };
-        Ok((cur, !full))
+        })
+    }
+
+    /// The fields the caller reads as null on row `id`, when they read it as a summary only.
+    pub(crate) async fn unread_in_summary(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        id: Uuid,
+    ) -> Result<BTreeSet<&'static str>, KernelError> {
+        if t.summary.is_empty() {
+            return Ok(BTreeSet::new());
+        }
+        let view = self.residual(s, ctx, t, "view")?;
+        Ok(match self.in_view(s, ctx, t, id, &view).await? {
+            true => BTreeSet::new(),
+            false => summary_hidden(t).into_iter().collect(),
+        })
     }
 
     /// The residual an update of `fields` runs under: `edit`, OR, for a caller acting as themself:

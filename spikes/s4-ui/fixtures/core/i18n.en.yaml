@@ -429,6 +429,10 @@ chart.title: Chart
 chart.total: Total
 chooser.title: Create
 filter.panel.more: More filters
+filter.panel.reset: Reset
+filter.panel.locked: Fixed
+filter.panel.naming: …
+filter.panel.unnamed: A record not found
 filter.panel.yes: "Yes"
 filter.panel.no: "No"
 filter.panel.text: Contains…

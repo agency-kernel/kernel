@@ -1963,6 +1963,23 @@ async fn prospection_goes_by_the_agencys_steps() {
         (&J::Null, &J::Null),
         "WON AT ONCE: {j}"
     );
+    // The figure averages the days of the sites that have some, and says how many they are (k-metrics-domain).
+    let path = "/v1/metrics/site_profile/days_to_open";
+    let (st, j) = w.call("GET", path, "manager", None).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let days = j["value"].as_str().and_then(|v| v.parse::<f64>().ok());
+    assert_eq!(days, Some(1500.0), "THE AVERAGE DELAY: {j}");
+    assert_eq!(j["whole"], json!(1), "OF HOW MANY SITES: {j}");
+    // A route value not set yet reads nothing.
+    let (st, j) = w
+        .call("GET", &format!("{path}?f.org_unit_id="), "manager", None)
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        (&j["value"], &j["whole"]),
+        (&J::Null, &json!(0)),
+        "OF NO SITE: {j}"
+    );
     // The agency's own steps: a partner may be lost, and back again without a new date.
     let moves = json!([
         "partner:declined",
@@ -2711,7 +2728,8 @@ async fn classes_filter_by_level_and_stay_with_the_staff_of_the_school() {
     }
 }
 
-/// A specialty names the levels it is taught at, active ones of the high cycle, from the agency's own list; a filter.
+/// A specialty names the levels it is taught at, active ones of upper secondary schools, from the
+/// agency's own list, whatever the agency calls their cycle; a filter.
 #[tokio::test]
 async fn specialties_go_by_level() {
     let Some(w) = world().await else { return };
@@ -2719,13 +2737,14 @@ async fn specialties_go_by_level() {
     let l12 = w.item("manager", "level", "L12").await;
     let l13 = w.item("manager", "level", "L13").await;
     let l7 = w.item("manager", "level", "L7").await;
-    for (id, cycle) in [
-        (&l11, "high"),
-        (&l12, "high"),
-        (&l13, "high"),
-        (&l7, "middle"),
+    let bac = w.item("manager", "level", "bac").await;
+    for (id, cycle, of) in [
+        (&l11, "Lycée", "upper_secondary"),
+        (&l12, "Sixth form", "upper_secondary"),
+        (&l13, "Lycée", "upper_secondary"),
+        (&l7, "high", "lower_secondary"),
     ] {
-        let body = json!({ "cycle": cycle });
+        let body = json!({ "cycle": cycle, "school_type": of });
         let (st, j) = w.patch("manager", "ref_item", id, body).await;
         assert_eq!(st, StatusCode::OK, "{j}");
     }
@@ -2757,7 +2776,8 @@ async fn specialties_go_by_level() {
     assert_eq!(j["level_labels"], names, "THE NAMES OF ITS LEVELS: {j}");
     for (id, level, why) in [
         (&l11, &l12, "A LEVEL OF LEVELS"),
-        (&maths, &l7, "ANOTHER CYCLE"),
+        (&maths, &l7, "ANOTHER TYPE OF SCHOOL"),
+        (&maths, &bac, "A LEVEL OF NO TYPE"),
         (&maths, &l13, "AN ARCHIVED LEVEL"),
     ] {
         let (st, j) = levels(id, &[level]).await;
@@ -2765,6 +2785,27 @@ async fn specialties_go_by_level() {
     }
     let (st, j) = levels(&maths, &[&arts]).await;
     assert_eq!((st, W::code(&j)), unknown(), "not a level: {j}");
+
+    // The type is one of a school's own words, said when the level is added too, and a filter.
+    let options = |entity: &str| {
+        let b = manifest::tutoring().blueprint(entity).unwrap();
+        b.field("school_type").unwrap().rules.options.clone()
+    };
+    assert_eq!(options("ref_item"), options("site_profile"), "TWO LISTS");
+    let level =
+        |of: &str| json!({ "kind": "level", "code": "V1", "label": "V1", "school_type": of });
+    let (st, j) = w.post("manager", "ref_item", level("Lycée")).await;
+    let got = (st.as_u16(), W::code(&j));
+    assert_eq!(
+        got,
+        (422, Some("field.not_an_option")),
+        "A WORD OF ITS OWN: {j}"
+    );
+    let v1 = w.create("manager", "ref_item", level("vocational")).await;
+    let found = w
+        .found("coord", "ref_item", "f.school_type=vocational")
+        .await;
+    assert_eq!(found, sorted(&[&v1]), "BY TYPE OF SCHOOL");
 }
 
 /// An upper secondary school names the specialties it teaches, active ones of the agency's own list, and no other school

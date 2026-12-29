@@ -394,6 +394,20 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
         );
       return metas.get(entity)!;
     },
+    /** k-filter-ui (ADR 039): the values the rows the caller sees hold in `field`, the most used first, under the
+     *  list's `filter` (a picked set, a parent's value); null when they cannot be read. */
+    async values(entity: string, field: string, p: { filter?: string | null; limit?: number } = {}): Promise<{ values: { value: string; label: string; count?: number }[]; more: boolean } | null> {
+      const q = new URLSearchParams({ field });
+      if (p.filter) q.set('filter', p.filter);
+      if (p.limit) q.set('limit', String(p.limit));
+      const r = await fetch(`${base}/v1/records/${encodeURIComponent(entity)}/values?${q}`, { headers: headers() }).catch(() => null);
+      const j = r?.ok ? await r.json().catch(() => null) : null;
+      if (!Array.isArray(j?.values)) return null;
+      const values = j.values
+        .filter((x: any) => x && x.value !== null && x.value !== undefined)
+        .map((x: any) => ({ value: String(x.value), label: String(x.label ?? x.value), ...(typeof x.count === 'number' ? { count: x.count } : {}) }));
+      return { values, more: j.more === true };
+    },
     /** k-overlay-in-apps: the caller's live screen changes for the pages of `entity` (ADR 030 decision 11), read once
      *  per entity for this principal (this API's token); null when the read fails or takes over LIVE_WAIT_MS (the page
      *  then shows as compiled). A failure is not kept: the next page asks again. */

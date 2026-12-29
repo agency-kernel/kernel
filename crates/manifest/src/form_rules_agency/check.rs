@@ -112,8 +112,8 @@ fn env(m: &Manifest, b: &Blueprint, c: Option<&CommandDecl>) -> cel::Env {
 }
 
 /// Who reads a field of the record: `None` whoever views it, else the readers of internal fields and these: roles, for a
-/// field of the agency, and the record's own person, their guardian or who reads how to reach them. (Who reads a summary
-/// alone fills no form.)
+/// field of the agency, and the record's own person, their guardian or who reads how to reach them. (What a summary
+/// hides from its reader, the write itself asks.)
 fn readers<'a>(b: &'a Blueprint, own: &'a [AgencyField], f: &str) -> Option<BTreeSet<&'a str>> {
     let code = f.strip_prefix(PREFIX).and_then(|c| c.strip_prefix('.'));
     if let Some(x) = code.and_then(|c| own.iter().find(|x| x.code == c)) {

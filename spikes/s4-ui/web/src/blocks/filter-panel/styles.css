@@ -25,3 +25,10 @@
 .fp-chevron { width: 0; height: 0; border-inline: 4px solid transparent; border-top: 5px solid currentColor; transition: transform 120ms; flex: none; }
 details:not([open]) > summary > .fp-chevron { transform: rotate(-90deg); }
 [dir='rtl'] details:not([open]) > summary > .fp-chevron { transform: rotate(90deg); }
+/* k-filter-ui: a locked filter, its controls fixed */
+.filter-panel .fp-lock {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}

@@ -221,3 +221,50 @@ mutations:
     run: cargo test -p server --all-features --test tenant_fields a_reader_is_given
     fails_with: 'WHOM A FILTER IS FOR IS TOLD'
     needs: [db]
+  - id: filter-limits-told
+    rule: C99
+    file: crates/kernel/src/filter_catalogue.rs
+    search: "(l.overlay.filters, l.filter_values.find_min)"
+    replace: "(l.overlay.nodes, l.filter_values.page)"
+    run: cargo test -p server --all-features --test tenant_fields the_filter_catalogue_is_a_settings
+    fails_with: "WHAT A CHOICE IS HELD TO"
+    needs: [db]
+  - id: filter-options-state
+    rule: C99
+    file: crates/kernel/src/filter_catalogue.rs
+    search: 'b.lifecycle.as_ref().filter(|l| l.field == field)'
+    replace: 'b.lifecycle.as_ref().filter(|l| l.field.len() > 99)'
+    run: cargo test -p server --all-features --test tenant_fields the_filter_catalogue_is_a_settings
+    fails_with: "A CHOICE WITHOUT CHOICES|A STATE IS A CHOICE"
+    needs: [db]
+  - id: filter-options-own
+    rule: C99
+    file: crates/kernel/src/filter_catalogue.rs
+    search: 'o.entry.options = lists[l].clone();'
+    replace: 'o.entry.options = lists[l][..0].to_vec();'
+    run: cargo test -p server --all-features --test tenant_fields the_filter_catalogue_is_a_settings
+    fails_with: "A CHOICE WITHOUT CHOICES|OWN LIST"
+    needs: [db]
+  - id: filter-options-retired
+    rule: C99
+    file: crates/kernel/src/filter_catalogue.rs
+    search: 'retired: x.retired,'
+    replace: 'retired: false && x.retired,'
+    run: cargo test -p server --all-features --test tenant_fields the_filter_catalogue_is_a_settings
+    fails_with: "THE AGENCY.S OWN LIST"
+    needs: [db]
+  - id: filter-options-long
+    rule: C99
+    file: crates/kernel/src/tenant_fields_meta.rs
+    search: 'lc.filter(|_| rows.len() >= max)'
+    replace: 'lc.filter(|_| rows.len() > max)'
+    run: cargo test -p server --all-features --test tenant_fields a_long_list_shows
+    fails_with: "WHAT MAY BE PICKED IS CUT"
+    needs: [db]
+  - id: filter-options-looked-up
+    rule: C99
+    file: crates/kernel/src/filter_catalogue.rs
+    search: 'e.options = l.field.as_ref().map_or(vec![], |f| options(far, f));'
+    replace: 'let _ = &mut e;'
+    run: cargo test -p kernel --all-features --lib a_looked_up_choice
+    fails_with: "A LOOKED-UP LIST WITHOUT ITS CHOICES"

@@ -84,6 +84,14 @@ metrics:
     filter: { field: status, op: eq, value: active }
     part: { field: sessions_upcoming, op: range, from: 1 }
     by: [site_id, delivery_mode]
+  # The days a site took from its first talks to its partnership, by when it became a partner.
+  - id: days_to_open
+    label: metric.days_to_open
+    entity: site_profile
+    measure: average
+    of: opening_delay_days
+    time: partner_at
+    by: [school_type]
   # Sites won, for the agency's goal of a school year (`metrics.goals`); each person's own is on their membership.
   - id: new_partners
     label: metric.new_partners

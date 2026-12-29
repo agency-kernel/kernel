@@ -32,6 +32,7 @@ export * from "./pager.ts";
 export * from "./list-address.ts";
 export * from "./row-actions.ts";
 export * from "./overlay.ts";
+export * from "./served-filters.ts";
 export * from "./remember.ts";
 export * from './diagnostics.ts';
 export * from "./zones.ts";

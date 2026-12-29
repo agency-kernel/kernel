@@ -24,8 +24,8 @@ mutations:
   - id: kresp-fp-computed-web-terms
     rule: kresp-k-filter-panel-computed-1
     file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
-    search: "wireType(fieldOf(meta, name))"
-    replace: "wireType(meta?.fields.find((x) => x.name === name))"
+    search: "wireType(fieldOf(f ? metaFor(f, meta, linked) : meta, f ? servedName(f) : name))"
+    replace: "wireType((f ? metaFor(f, meta, linked) : meta)?.fields.find((x) => x.name === (f ? servedName(f) : name)))"
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off filter-panel -g "web: G-PCW-23 A COMPUTED TIMESTAMP"'
     fails_with: "web: G-PCW-23 A COMPUTED TIMESTAMP SENDS LOCAL MIDNIGHTS"
@@ -33,8 +33,8 @@ mutations:
   - id: kresp-fp-computed-native-terms
     rule: kresp-k-filter-panel-computed-1
     file: spikes/s4-ui/web/src/blocks/filter-panel/native.tsx
-    search: "wireType(fieldOf(meta, name))"
-    replace: "wireType(meta?.fields.find((x) => x.name === name))"
+    search: "wireType(fieldOf(f ? metaFor(f, meta, linked) : meta, f ? servedName(f) : name))"
+    replace: "wireType((f ? metaFor(f, meta, linked) : meta)?.fields.find((x) => x.name === (f ? servedName(f) : name)))"
     dir: spikes/s4-ui
     run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off filter-panel -g "native: G-PCW-23 A COMPUTED TIMESTAMP"'
     fails_with: "native: G-PCW-23 A COMPUTED TIMESTAMP SENDS LOCAL MIDNIGHTS"

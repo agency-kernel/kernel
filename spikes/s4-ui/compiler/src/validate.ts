@@ -135,7 +135,8 @@ export function validateBundle(b: Bundle): ReasonCode[] {
       }
       const valuesOf = (g: string) => (g === c.status_field ? c.states : (c.fields[g]?.options ?? []));
       // G-PCW-11: one of the pack's figures over the entity's list (GET /v1/metrics/{entity}/{id}): its value, the two
-      // counts it divides, and its value for one category of a field it may be cut by (`<field>__<value>`).
+      // counts it divides (an average or a median: `whole` alone, the records it is taken over), and its value for one
+      // category of a field it may be cut by (`<field>__<value>`).
       if (q.kind === 'metric') {
         const m = Object.hasOwn(c.metrics, q.metric ?? '') ? c.metrics[q.metric] : undefined;
         if (!m) {
@@ -146,7 +147,8 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         for (const g of cut) if (!m.by.includes(g)) out.push({ code: 'ui.query.not_a_dimension', params: { query: id, metric: q.metric, field: g } });
         for (const fl of q.fields ?? []) {
           const [g, v] = String(fl).split('__');
-          const known = v === undefined ? fl === 'value' || (DIVIDES.has(m.measure) && (fl === 'part' || fl === 'whole')) : cut.includes(g) && valuesOf(g).includes(v);
+          const counted = (fl === 'part' && DIVIDES.has(m.measure)) || (fl === 'whole' && (DIVIDES.has(m.measure) || MEANS.has(m.measure)));
+          const known = v === undefined ? fl === 'value' || counted : cut.includes(g) && valuesOf(g).includes(v);
           if (!known) out.push({ code: 'ui.query.unknown_field', params: { query: id, field: String(fl) } });
         }
         for (const k of Object.keys(q.args ?? {})) if (k !== 'by' && !metricArg(k)) out.push({ code: 'ui.query.arg_not_taken', params: { query: id, arg: k } });
@@ -1082,6 +1084,8 @@ function blockReadKey(query: string, x: Record<string, unknown>): string {
 const FIGURE_KINDS: ReadonlySet<unknown> = new Set(['count', 'metric']);
 /** The measures that divide one figure by another: they come with their `part` and `whole`. */
 const DIVIDES: ReadonlySet<string> = new Set(['share', 'ratio']);
+/** Those that say how many records they are taken over. */
+const MEANS: ReadonlySet<string> = new Set(['average', 'median']);
 /** What narrows a figure (GET /v1/metrics/{entity}/{id}): the list's filters, its search, whose records. */
 const metricArg = (k: string) => k.startsWith('f.') || ['q', 'filter', 'self', 'audience', 'audience_mode'].includes(k);
 

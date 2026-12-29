@@ -11,6 +11,7 @@ use manifest::form_rules_inputs::resolve_inputs;
 use manifest::{Blueprint, CommandDecl, FieldType};
 
 use crate::access::Residual;
+use crate::agency_fields::is_own;
 use crate::catalog::Table;
 use crate::command::{self, Env};
 use crate::filter::Calendar;
@@ -93,6 +94,14 @@ impl Form {
             _ => Value::Null,
         }
     }
+}
+
+/// What the rules make of one write.
+#[derive(Default)]
+pub(crate) struct Ruled {
+    pub refused: Option<KernelError>,
+    /// The fields it asked about and found hidden (of a create, every hidden one).
+    pub hidden: Vec<String>,
 }
 
 /// What the conditions of one write read besides the record: the time, and each related record once.
@@ -208,14 +217,22 @@ impl Kernel {
     ) -> kernel_api::PortResult<EntityForms> {
         let t = self.exposed(table)?;
         let asks = |c: &CommandDecl| !c.form_rules.is_empty();
-        let asks_inputs = t.commands.values().any(asks);
-        if t.form.rules.is_empty() && !asks_inputs && t.follows.is_empty() {
+        let packs_inputs = t.commands.values().any(asks);
+        let bare = t.form.rules.is_empty() && !packs_inputs && t.follows.is_empty();
+        if bare && t.agency_rules.is_none() {
             return Ok(EntityForms::default());
         }
         let s = self.open(ctx, false).await?;
         let r = async {
             let roles: BTreeSet<String> = s.principal.roles.iter().cloned().collect();
-            let mut fields = t.form.rules.resolve(&roles).map_err(KernelError::Config)?;
+            let agency = self.agency_rules(&s, ctx, t).await?;
+            let rules = agency.map_or(&t.form.rules, |j| &j.fields);
+            let of_command = |name: &str| agency.and_then(|j| j.commands.get(name));
+            let asks_inputs = packs_inputs || agency.is_some_and(|j| !j.commands.is_empty());
+            if rules.is_empty() && !asks_inputs && t.follows.is_empty() {
+                return Ok(EntityForms::default());
+            }
+            let mut fields = rules.resolve(&roles).map_err(KernelError::Config)?;
             let mut follows = crate::follows::shown(t);
             if !t.internal.is_empty()
                 && self.residual(&s, ctx, t, "view_internal")? == Residual::Never
@@ -223,11 +240,14 @@ impl Kernel {
                 fields.retain(|f, _| !t.internal.contains(&f.as_str()));
                 follows.retain(|f, _| !t.internal.contains(&f.as_str()));
             }
+            if fields.keys().any(|f| is_own(f)) {
+                let read = self.own_read(&s, ctx, t, None).await?;
+                fields.retain(|f, _| !is_own(f) || read.contains(f));
+            }
             let mut read: BTreeSet<String> = fields
                 .iter()
                 .flat_map(|(f, form)| {
-                    std::iter::once(f.clone())
-                        .chain(form.exprs().flat_map(|e| t.form.rules.reads(e)))
+                    std::iter::once(f.clone()).chain(form.exprs().flat_map(|e| rules.reads(e)))
                 })
                 .collect();
             if !follows.is_empty() {
@@ -235,8 +255,12 @@ impl Kernel {
                 read.extend(crate::follows::decided_by(t));
             }
             let mut inputs = BTreeMap::new();
-            for (name, c) in t.commands.iter().filter(|(_, c)| asks(c)) {
-                let forms = resolve_inputs(c, &roles).map_err(KernelError::Config)?;
+            for (name, c) in &t.commands {
+                let agency = of_command(name).map_or(&[][..], Vec::as_slice);
+                if !asks(c) && agency.is_empty() {
+                    continue;
+                }
+                let forms = resolve_inputs(c, agency, &roles).map_err(KernelError::Config)?;
                 inputs.insert(name.clone(), forms.into_iter().collect());
             }
             // Only what the caller's own conditions read: a setting decides, it is not published. Every command writes
@@ -300,17 +324,17 @@ impl Kernel {
         &self,
         s: &Session,
         ctx: &RequestCtx,
-        t: &Table,
+        (t, rules): (&Table, &FormRules),
         cur: Option<&Record>,
         given: &Record,
         fields: &mut Record,
-    ) -> Result<Option<KernelError>, KernelError> {
-        let rules = &t.form.rules;
+    ) -> Result<Ruled, KernelError> {
         if rules.is_empty() {
-            return Ok(None);
+            return Ok(Ruled::default());
         }
         let roles: BTreeSet<String> = s.principal.roles.iter().cloned().collect();
         let forms = rules.resolve(&roles).map_err(KernelError::Config)?;
+        let packs = t.form.rules.resolve(&roles).map_err(KernelError::Config)?;
         let cal = self.calendar(&s.tx, ctx.tenant).await?;
         let empty = |f: &str| t.form.empty(f, cal.now);
         // The record before the write (a create's: every field at its default), then as the write leaves it.
@@ -363,8 +387,17 @@ impl Kernel {
                         written.insert(f.to_string());
                     }
                 }
+                // What the agency alone hides and keeps is refused to who sent it: it hides a question, and stops no
+                // command that writes the field.
                 WhenHidden::Keep => {
-                    if differs(row.get(f), base.get(f)) {
+                    let packs = || packs.get(f).and_then(|p| p.visible.as_deref());
+                    let refused = differs(row.get(f), base.get(f))
+                        && (given.contains_key(f)
+                            || match packs() {
+                                Some(v) => !reads.holds(v, &row).await?,
+                                None => false,
+                            });
+                    if refused {
                         invalid.push(refusal(HIDDEN, f));
                     }
                 }
@@ -406,12 +439,22 @@ impl Kernel {
                     && reads.holds(ro, &row).await?
                 {
                     refused.push(refusal(READ_ONLY, f));
+                } else if let Some(ro) = &form.read_only_once_filled
+                    && changed
+                    && command::present(base.get(f))
+                    && reads.holds(ro, &row).await?
+                {
+                    refused.push(refusal(READ_ONLY, f));
                 }
             }
         }
-        Ok(Reason::gather(invalid)
-            .map(KernelError::Invalid)
-            .or_else(|| Reason::gather(refused).map(KernelError::Refused)))
+        let hidden = hidden.into_iter().filter(|(_, h)| *h);
+        Ok(Ruled {
+            hidden: hidden.map(|(f, _)| f.to_string()).collect(),
+            refused: Reason::gather(invalid)
+                .map(KernelError::Invalid)
+                .or_else(|| Reason::gather(refused).map(KernelError::Refused)),
+        })
     }
 }
 
@@ -424,15 +467,16 @@ impl Kernel {
         s: &Session,
         ctx: &RequestCtx,
         t: &Table,
-        cmd: &CommandDecl,
+        (name, cmd): (&str, &CommandDecl),
         row: &Record,
         mut inputs: Record,
     ) -> Result<Record, KernelError> {
-        if cmd.form_rules.is_empty() {
+        let agency = self.input_rules_of(s, ctx, t, name).await?;
+        if cmd.form_rules.is_empty() && agency.is_empty() {
             return Ok(inputs);
         }
         let roles: BTreeSet<String> = s.principal.roles.iter().cloned().collect();
-        let forms = resolve_inputs(cmd, &roles).map_err(KernelError::Config)?;
+        let forms = resolve_inputs(cmd, agency, &roles).map_err(KernelError::Config)?;
         let mut reads = Reads {
             k: self,
             s,

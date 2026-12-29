@@ -572,6 +572,7 @@ impl Kernel {
             handed: Default::default(),
             support: true,
             look: None,
+            agency_rules: Default::default(),
         };
         Ok((s, RequestCtx::user(tenant, ActorId(by.id()))))
     }

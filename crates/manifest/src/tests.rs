@@ -13747,6 +13747,15 @@ fn a_delay_setting_and_its_fixed_values_are_checked_at_load() {
             "is no int key",
         ),
         ("offset: { after: no.such_key }", "is no int key"),
+        // f-files: the delay counts in the key's unit: a count has none, and seconds are finer than a timer.
+        (
+            "offset: { after: occurrence.cancel_alert_count }",
+            "offset occurrence.cancel_alert_count counts in neither minutes nor days",
+        ),
+        (
+            "offset: { after: lookup.cache_seconds }",
+            "offset lookup.cache_seconds counts in neither minutes nor days",
+        ),
         (
             "offset: { minutes: 5, before: reminder.signup_first_minutes }",
             "exactly one of minutes, days, before or after",

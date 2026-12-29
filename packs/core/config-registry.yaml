@@ -2714,6 +2714,14 @@ keys:
     min: 8
     max: 512
     label: config.forms.rule_alternatives_max
+  # The conditions an agency puts on the questions of its forms (ADR 033 decisions 14 to 22).
+  - key: forms.agency_rules
+    owner: kernel
+    type: form_rule_set
+    default: []
+    scopes: [tenant]
+    consumers: [kernel]
+    label: config.forms.agency_rules
   - key: forms.followers_max
     owner: kernel
     type: int
@@ -3851,6 +3859,19 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.background_check.remind_days
+  # f-files: how long a tutor's document is kept while nobody decides on it, from its upload. A week at most (kept no
+  # longer than needed, ADR 031 decision 7): an agency may only shorten it.
+  - key: background_check.document_keep_days
+    owner: kernel
+    type: int
+    unit: days
+    default: 7
+    min: 1
+    max: 7
+    ceiling: true
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.background_check.document_keep_days
   - key: background_check.sessions
     owner: kernel
     type: text
