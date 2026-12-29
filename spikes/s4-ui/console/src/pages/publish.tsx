@@ -11,6 +11,7 @@ import type { ModulesConfig } from './modules';
 import { inheritedValue, type Explain } from './settings';
 import { failed, refused, Resourced, SupportName } from './state';
 import { draftOverlay, schemeLabel } from './theme';
+import { ScreenCard, screenWhy, type ScreenDraft } from './publish-screens';
 
 export type { Versions } from '../versions';
 import type { Versions } from '../versions';
@@ -141,12 +142,13 @@ export function zonedTime(locale: string, zone: string) {
   return (iso: string) => `${date.format(new Date(iso))} ${zone}`;
 }
 
-/** `children`: shown below the history, in the page (the agency's activity). */
-export function PublishPage({ v, sources, t, tenant, locale, edit, children }: { v: Loaded<Versions>; sources: Sources; t: T; tenant: string; locale: string; edit: Edit; children?: ReactNode }) {
-  return <Resourced v={v} t={t}>{(d) => <Publish d={d} s={sources} t={t} tenant={tenant} locale={locale} edit={edit}>{children}</Publish>}</Resourced>;
+/** `children`: shown below the history, in the page (the agency's activity). `screens`: the screen document's draft,
+ *  published with the same reason after the settings. */
+export function PublishPage({ v, sources, t, tenant, locale, edit, screens, children }: { v: Loaded<Versions>; sources: Sources; t: T; tenant: string; locale: string; edit: Edit; screens?: ScreenDraft; children?: ReactNode }) {
+  return <Resourced v={v} t={t}>{(d) => <Publish d={d} s={sources} t={t} tenant={tenant} locale={locale} edit={edit} screens={screens}>{children}</Publish>}</Resourced>;
 }
 
-function Publish({ d, s, t, tenant, locale, edit, children }: { d: Versions; s: Sources; t: T; tenant: string; locale: string; edit: Edit; children?: ReactNode }) {
+function Publish({ d, s, t, tenant, locale, edit, screens, children }: { d: Versions; s: Sources; t: T; tenant: string; locale: string; edit: Edit; screens?: ScreenDraft; children?: ReactNode }) {
   // the product build publishes and restores on the server and reads the versions again; the fixtures build keeps
   // them in the page
   const [local, setHistory] = useState(d);
@@ -156,6 +158,12 @@ function Publish({ d, s, t, tenant, locale, edit, children }: { d: Versions; s: 
   const [when, setWhen] = useState<'now' | 'later'>('now');
   const [at, setAt] = useState('');
   const [done, setDone] = useState<{ version: number; previous: number; scheduled?: string; zone?: string } | null>(null);
+  // the screen draft goes with this publish unless left out; it has no schedule: a scheduled publish leaves it out
+  const [screensOut, setScreensOut] = useState(false);
+  const [screensDone, setScreensDone] = useState<{ slow: string[] } | null>(null);
+  // a screen publish on its way: the button waits for it (edit.busy covers the settings only)
+  const [sending, setSending] = useState(false);
+  const taking = !!screens && screens.got.state === 'ok' && screens.changes > 0 && !screensOut && when === 'now';
   // changes left out of this publish stay in the draft, kept for later; only the rest is checked and published
   const { out, setOut } = edit;
   const left = out.filter((k) => k in edit.draft);
@@ -176,7 +184,7 @@ function Publish({ d, s, t, tenant, locale, edit, children }: { d: Versions; s: 
   };
   const scheduled = when === 'later' && at && zone ? withOffset(at, zone) : null;
   const atProblem = when !== 'later' ? null : !zone ? t('publish.zone_unknown') : at && !scheduled ? t('publish.no_such_time', { zone }) : null;
-  const blocked = !diff.length || results.some((c) => !c.ok) || !reason.trim() || (when === 'later' && !scheduled) || !edit.connected;
+  const blocked = (!diff.length && !taking) || results.some((c) => !c.ok) || !reason.trim() || (when === 'later' && !scheduled) || (diff.length > 0 && !edit.connected);
   const next = Math.max(history.current, ...history.items.map((h) => h.version)) + 1;
   const add = (reasonText: string, changes: number, scheduled?: string) => {
     const z = scheduled ? (zone ?? undefined) : undefined;
@@ -196,10 +204,21 @@ function Publish({ d, s, t, tenant, locale, edit, children }: { d: Versions; s: 
     return false;
   };
   const publish = async () => {
-    if (FIXTURES) {
+    if (sending) return;
+    setScreensDone(null);
+    setProblem('');
+    if (!diff.length) setDone(null);
+    else if (FIXTURES) {
       add(reason.trim(), diff.length, when === 'later' ? scheduled ?? undefined : undefined);
       for (const r of diff) edit.set(r.key, undefined);
     } else if (!after(await edit.publish(reason.trim(), left))) return;
+    if (taking) {
+      // after the settings: a refused screen draft leaves the settings live, said, and the reason kept to try again
+      setSending(true);
+      const r = await screens.publish(reason.trim()).finally(() => setSending(false));
+      if (!('slow' in r)) return setProblem(t(diff.length ? 'publish.screens_failed_after' : 'publish.screens_failed', { why: screenWhy(r, t) }));
+      setScreensDone(r);
+    }
     setReason('');
     // what was left out is now the next draft
     setOut([]);
@@ -210,10 +229,14 @@ function Publish({ d, s, t, tenant, locale, edit, children }: { d: Versions; s: 
   };
   return (
     <div className="publish">
-      {done && (
+      {(done || screensDone) && (
         <div className="banner" role="status">
-          <span>{done.scheduled ? t('publish.scheduled_banner', { version: done.version, at: at_(done.scheduled, done.zone) }) : t('publish.live_banner', { version: done.version })}</span>
-          {!done.scheduled && (
+          <span>
+            {done && (done.scheduled ? t('publish.scheduled_banner', { version: done.version, at: at_(done.scheduled, done.zone) }) : t('publish.live_banner', { version: done.version }))}
+            {screensDone && ` ${t(done ? 'publish.screens_live_too' : 'publish.screens_live')}`}
+            {screensDone?.slow.length ? ` ${t('publish.screens_slow', { places: screensDone.slow.join(', ') })}` : ''}
+          </span>
+          {done && !done.scheduled && (
             <button type="button" className="link" disabled={edit.busy} onClick={() => restore(done.previous)}>
               {t('publish.restore', { version: done.previous })}
             </button>
@@ -289,6 +312,7 @@ function Publish({ d, s, t, tenant, locale, edit, children }: { d: Versions; s: 
               </p>
             )}
           </div>
+          {screens && <ScreenCard s={screens} t={t} tenant={tenant} out={screensOut} setOut={setScreensOut} later={when === 'later'} />}
           <div className="card checklist">
             <h2>{t('publish.checks')}</h2>
             <ul>
@@ -325,8 +349,8 @@ function Publish({ d, s, t, tenant, locale, edit, children }: { d: Versions; s: 
               </span>
             )}
           </fieldset>
-          <button type="button" className="btn primary big" disabled={blocked || edit.busy} onClick={publish}>
-            {t('publish.action', { version: next })}
+          <button type="button" className="btn primary big" disabled={blocked || edit.busy || sending} onClick={publish}>
+            {diff.length || !taking ? t('publish.action', { version: next }) : t('publish.action_screens')}
           </button>
         </section>
       </div>

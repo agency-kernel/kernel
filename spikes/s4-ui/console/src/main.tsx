@@ -11,6 +11,7 @@ import { MessagesPage, type MessagesConfig } from './pages/messages';
 import { RolesPage, type AccessMap } from './pages/roles';
 import { PopupsPage, type Docs } from './pages/popups';
 import { PublishPage, type Versions } from './pages/publish';
+import { useScreenDraft } from './pages/publish-screens';
 import { OverviewPage } from './pages/overview';
 import type { FailedMessages } from './pages/home';
 import type { AuditPage } from './pages/activity';
@@ -169,7 +170,8 @@ function PageBody({ page, endpoint, list, onChanged, added, onAdded, tenant, dra
   if (page === 'theme') return <Theme tenant={tenant} draft={draft} />;
   if (page === 'modules') return <Modules tenant={tenant} draft={draft} />;
   if (page === 'messages') return <Messages tenant={tenant} draft={draft} />;
-  if (page === 'versions') return <Publish tenant={tenant} draft={draft} />;
+  // one page per agency, as the Screens pages: nothing read or typed for the last one can show or publish here
+  if (page === 'versions') return <Publish key={tenant} tenant={tenant} draft={draft} />;
   if (page === 'connections') return <AgencyConnections tenant={tenant} />;
   if (page === 'operators') return <Support list={list} />;
   if (page === 'values') return <Limits />;
@@ -320,8 +322,9 @@ function Publish({ tenant, draft }: { tenant: string; draft: ReturnType<typeof u
   const modules = useResource<ModulesConfig>('modules', token, tenant, locale);
   const messages = useResource<MessagesConfig>('messages', token, tenant, locale);
   const sources = useMemo(() => ({ settings, theme, modules, messages }), [settings, theme, modules, messages]);
+  const screens = useScreenDraft(token, tenant);
   return (
-    <PublishPage v={v} sources={sources} t={t} tenant={tenant} locale={locale} edit={draft}>
+    <PublishPage v={v} sources={sources} t={t} tenant={tenant} locale={locale} edit={draft} screens={screens}>
       {/* a new log per agency: nothing asked for the last one can land in this one */}
       <Activity key={tenant} t={t} locale={locale} token={token} agency={tenant} />
     </PublishPage>
