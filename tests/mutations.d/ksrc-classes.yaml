@@ -54,10 +54,19 @@ mutations:
   - id: class-specialty-levels
     rule: ksrc-cls-2
     file: packs/tutoring/blueprints/ref_item.yaml
-    search: "map: { specialty: [high] }"
-    replace: "map: { specialty: [high, middle] }"
+    search: "map: { specialty: [upper_secondary] }"
+    replace: "map: { specialty: [upper_secondary, lower_secondary] }"
     run: cargo test -p server --all-features --test sites specialties_go_by_level
-    fails_with: "ANOTHER CYCLE"
+    fails_with: "ANOTHER TYPE OF SCHOOL"
+    needs: [db]
+
+  - id: class-level-school-type-list
+    rule: ksrc-cls-2
+    file: packs/tutoring/blueprints/ref_item.yaml
+    search: "label: field.ref_item.school_type, rules: { options: [primary, lower_secondary, upper_secondary, vocational, other] } }"
+    replace: "label: field.ref_item.school_type }"
+    run: cargo test -p server --all-features --test sites specialties_go_by_level
+    fails_with: "TWO LISTS"
     needs: [db]
 
   - id: class-specialty-school

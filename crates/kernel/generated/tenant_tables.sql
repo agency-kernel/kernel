@@ -1669,6 +1669,7 @@ CREATE TABLE IF NOT EXISTS ref_items (
   description text,
   cycle text,
   area text,
+  school_type text CHECK (school_type IN ('primary', 'lower_secondary', 'upper_secondary', 'vocational', 'other')),
   parent_id uuid,
   link_id uuid,
   min_age int8 CHECK (min_age BETWEEN 0 AND 120),
