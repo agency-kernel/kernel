@@ -1245,3 +1245,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-29 05:49 | `approved/kresp/k-control-per-series/5a9b81040d52` | 1 | landed | in a batch of 7; main is now 224aba710f84; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52451545831 |
 | 2026-12-29 05:49 | `approved/kmob/deploy-refresh-2/1aa3900a7f10` | 1 | landed | in a batch of 7; main is now 224aba710f84; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52451545831 |
 | 2026-12-29 05:49 | `approved/kppl/person-sign-ins/42ce9cd504df` | 1 | landed | in a batch of 7; main is now 224aba710f84; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52451545831 |
+| 2026-12-29 05:49 | `approved/kform/agency-rules-join/ec257979fe56` | 1 | landed | in a batch of 7; main is now 224aba710f84; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52451545831 |
