@@ -941,3 +941,115 @@ mutations:
     dir: spikes/s4-ui/console
     run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off limits -g "ticked again"'
     fails_with: "limits: a box ticked again keeps its place"
+  - id: bos-filters-seed-shown
+    rule: ADR-039-1
+    file: spikes/s4-ui/console/src/screens/filters-model.ts
+    search: "for (const f of [...shown.map((s) => s.name), add.field])"
+    replace: "for (const f of [add.field])"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-add -g "copies the pack filters"'
+    fails_with: "filters-add: the pack filters are copied first"
+  - id: bos-filters-seed-removed
+    rule: ADR-039-1
+    file: spikes/s4-ui/console/src/screens/filters-model.ts
+    search: ".filter((f) => !entry?.hide_fields?.includes(f.name));"
+    replace: ";"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-add -g "taken off the list is not copied"'
+    fails_with: "filters-add: a removed pack filter stays out"
+  - id: bos-filters-refused-shown
+    rule: ADR-039-4
+    file: spikes/s4-ui/console/src/screens/filters-own.tsx
+    search: "disabled={!!x.refused || looksOf(x).length === 0}"
+    replace: "disabled={looksOf(x).length === 0}"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-add -g "may not take with why"'
+    fails_with: "filters-add: a sensitive field cannot be chosen"
+  - id: bos-filters-back-to-pack
+    rule: ADR-039-1
+    file: spikes/s4-ui/console/src/screens/filters.tsx
+    search: "const back = () => void p.save((d) => setItems(d, s.page, bar.id, null));"
+    replace: "const back = () => void p.save((d) => d);"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-add -g "going back to the pack"'
+    fails_with: "filters-add: back to the pack removes the entry"
+  - id: bos-filters-count-block
+    rule: ADR-039-2
+    file: spikes/s4-ui/console/src/screens/model.ts
+    search: "for (const k of new Set([...was.keys(), ...now.keys()])) if (was.get(k) !== now.get(k)) n += 1;"
+    replace: "for (const k of new Set([...was.keys()])) if (was.get(k) !== now.get(k)) n += 1;"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-add -g "copies the pack filters"'
+    fails_with: "filters-add: a filter block counts as a change"
+  - id: bos-filters-cost-refused
+    rule: ADR-039-9
+    file: spikes/s4-ui/console/src/screens/filters-own.tsx
+    search: "disabled={!o || cost === 'asking' || cost === 'refused'}"
+    replace: "disabled={!o || cost === 'asking'}"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-add -g "timed first"'
+    fails_with: "filters-add: a refused cost cannot be added"
+  - id: bos-filters-cost-declared
+    rule: ADR-039-9
+    file: spikes/s4-ui/console/src/screens/filters-own.tsx
+    search: "if (!o || o.declared) return setCost(null);"
+    replace: "if (!o) return setCost(null);"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-add -g "times only a field"'
+    fails_with: "filters-add: only an undeclared field is timed"
+  - id: bos-filters-own-keep-one
+    rule: ADR-039-1
+    file: spikes/s4-ui/console/src/screens/filters-own.tsx
+    search: "disabled={only} onClick={remove}"
+    replace: "disabled={false} onClick={remove}"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-add -g "the last one stays"'
+    fails_with: "filters-add: the last own filter is kept"
+  - id: bos-filters-id-new
+    rule: ADR-039-2
+    file: spikes/s4-ui/console/src/screens/filters-model.ts
+    search: "n.toString(36).slice(-6)"
+    replace: "'1'"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-add -g "added again gets a new id"'
+    fails_with: "filters-add: an id is never reused"
+  - id: bos-filters-draft-word
+    rule: ADR-030-5
+    file: spikes/s4-ui/console/src/screens/filters-own.tsx
+    search: "const word = (x: FilterItem) => named(x.field) ?? offer(x)"
+    replace: "const word = (x: FilterItem) => offer(x)"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-add -g "pack rename in the draft"'
+    fails_with: "filters-add: a draft rename keeps showing"
+  - id: bos-filters-gone-loaded
+    rule: ADR-039-10
+    file: spikes/s4-ui/console/src/screens/filters-own.tsx
+    search: "{!o && loaded &&"
+    replace: "{!o &&"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-add -g "with no catalogue"'
+    fails_with: "filters-add: no catalogue says nothing is gone"
+  - id: bos-filters-add-newest
+    rule: ADR-039-1
+    file: spikes/s4-ui/console/src/screens/filters-model.ts
+    search: "{ doc: i && !now.items.some((y) => y.field === x.field) ? setItems(d, page, node, [...now.items, i]) : d, left: [] }"
+    replace: "{ doc: d, left: [] }"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-add -g "while the first add is saved"'
+    fails_with: "filters-add: a pack filter removed meanwhile stays out, two adds both kept"
+  - id: bos-filters-not-copied
+    rule: ADR-039-1
+    file: spikes/s4-ui/console/src/screens/filters.tsx
+    search: "{left.length > 0 &&"
+    replace: "{false &&"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-add -g "is named when it cannot be copied"'
+    fails_with: "filters-add: a pack filter not copied is named"
+  - id: bos-filters-cost-asking
+    rule: ADR-039-9
+    file: spikes/s4-ui/console/src/screens/filters-own.tsx
+    search: "disabled={!o || cost === 'asking' || cost === 'refused'}"
+    replace: "disabled={!o || cost === 'refused'}"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-add -g "while the cost is being asked"'
+    fails_with: "filters-add: no add while the cost is asked"

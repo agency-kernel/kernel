@@ -1,4 +1,5 @@
 import { FIXTURES } from '../source';
+import type { Catalogue, Cost } from './filters-model';
 import { emptyDoc, type Doc, type Overlays, type Screen } from './model';
 
 /**
@@ -64,6 +65,23 @@ export async function saveDraft(token: string, tenant: string, o: Overlays, draf
     return { state: 'ok', data: { ...o, draft, version: o.version + 1 } };
   }
   return call<Overlays>(token, tenant, 'PUT', `${OVERLAYS}/draft`, { version: o.version, draft });
+}
+
+/** Every filter the entity's list may take, and those it may not with why (ADR 039); for the settings' editors. */
+export const CATALOGUE = '/v1/filter-catalogue';
+export async function loadCatalogue(token: string, tenant: string, entity: string, locale: string): Promise<Got<Catalogue>> {
+  if (FIXTURES) return fixture<Catalogue>(`filter-catalogue.${entity}`);
+  if (!LIVE) return { state: 'not-connected' };
+  return call<Catalogue>(token, tenant, 'GET', `${CATALOGUE}/${encodeURIComponent(entity)}?${new URLSearchParams({ locale })}`);
+}
+
+/** What a filter on `field` would cost on the agency's own data: fine, slow or refused; null when the list takes it. */
+export async function loadCost(token: string, tenant: string, entity: string, field: string): Promise<Got<{ cost: Cost }>> {
+  if (FIXTURES) {
+    const got = await fixture<Record<string, Cost>>(`filter-cost.${entity}`);
+    return got.state === 'ok' ? { state: 'ok', data: { cost: field in got.data ? got.data[field] : 'fine' } } : got;
+  }
+  return call<{ cost: Cost }>(token, tenant, 'GET', `${CATALOGUE}/${encodeURIComponent(entity)}/cost?${new URLSearchParams({ field })}`);
 }
 
 export const blank = emptyDoc;
