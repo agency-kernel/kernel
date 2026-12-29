@@ -18,8 +18,8 @@ export function filtersOf(e: Element, out: Element[] = []): Element[] {
 
 /** The Filters tab of Look & words (board L1): a list's filters as people see them, the chosen one's settings beside
  * them. Through the screen overlays (ADR 030) a pack filter is renamed per language, moved or taken off the list.
- * Adding one from the server's catalogue (ADR 039) gives the list its own filters, the pack's copied in first, saved to
- * the draft that Changes & publish makes live. */
+ * Adding one from the server's catalogue (ADR 039) gives the list its own filters, the pack's copied in first: each
+ * with its look, place, devices and roles, saved to the draft that Changes & publish makes live. */
 export function FiltersPage({ token, tenant, locale }: { token: string; tenant: string; locale: string }) {
   const t = useMemo(() => screenStrings(locale), [locale]);
   const [o, setO] = useState<Got<Overlays>>({ state: 'loading' });
@@ -110,20 +110,21 @@ function Bar(p: BarProps) {
   const own = blockOf(o.draft, s.page, bar.id);
   const offers = cat.state === 'ok' ? cat.data.filters : [];
   const [left, setLeft] = useState<string[]>([]);
-  // a field's name as this agency's draft and pack give it: for a list's own filter, after the catalogue's
+  // a field's name as this agency's draft and pack give it: for a list's own filter, after its own name and the catalogue's
   const key = (field: string) => bar.fields.find((f) => f.name === field)?.key;
   const draftWord = (field: string) => o.draft.labels[locale]?.[key(field) ?? ''];
   const packWord = (field: string) => s.texts.find((x) => x.key === key(field))?.pack[locale] || field;
   // each change planned on the newest draft; a block taken away meanwhile is not made again by a late change
   const plan = (change: (items: FilterItem[]) => FilterItem[]) =>
-    void p.save((d) => {
+    p.save((d) => {
       const now = blockOf(d, s.page, bar.id);
       return now ? setItems(d, s.page, bar.id, change(now.items)) : d;
     });
   const add = (x: Offer) =>
     void p.save((d) => {
       const got = addTo(d, s.page, bar.id, bar.fields, offers, x);
-      setLeft(got.left.map((f) => draftWord(f) ?? packWord(f)));
+      // said by the add that copied the pack's filters; a later add copies none and leaves it said
+      if (!blockOf(d, s.page, bar.id)) setLeft(got.left.map((f) => draftWord(f) ?? packWord(f)));
       return got.doc;
     });
   const adder = (taken: string[]) =>
@@ -140,7 +141,7 @@ function Bar(p: BarProps) {
     return (
       <>
         {left.length > 0 && <p className="card note" role="status">{t('filters.not_copied', { names: left.join(', ') })}</p>}
-        <OwnBar items={own.items} offers={offers} loaded={cat.state === 'ok'} named={draftWord} packed={packWord} name={p.name} t={t} save={plan} back={back} adder={adder(own.items.map((x) => x.field))} />
+        <OwnBar items={own.items} offers={offers} loaded={cat.state === 'ok'} named={draftWord} packed={packWord} languages={o.languages} platforms={o.platforms ?? []} roles={o.roles ?? []} name={p.name} locale={locale} t={t} save={plan} back={back} adder={adder(own.items.map((x) => x.field))} />
       </>
     );
   return <PackBar {...p} adder={(shown) => adder(shown.map((f) => f.name))} />;

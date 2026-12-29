@@ -3,8 +3,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { FIXTURES, LIVE, noSidewaysScroll, open } from '../console.ts';
 
 // The Filters tab, a list's own filters (ADR 039): a filter added from the server's catalogue gives the list its own
-// filters, the pack's shown ones copied in first, saved in the `filters` member of the screen overlay draft; going back
-// to the pack's takes the block's entry away.
+// filters, the pack's shown ones copied in first. Each has its look, operator, place, devices and roles, saved in the
+// `filters` member of the screen overlay draft; going back to the pack's takes the block's entry away.
 const T1 = '00000000-0000-4000-8000-00000000a001';
 const FILTERS = `#/agency/${T1}/filters`;
 type Item = { id: string; field: string; look: string; op: string; place?: string; devices?: string[]; roles?: string[]; labels?: Record<string, string> };
@@ -83,7 +83,8 @@ async function server(page: Page, cat: unknown = json('filter-catalogue.learner'
     if (r.request().url().includes('/cost')) return r.fulfill({ json: { cost: 'fine' } });
     return cat === 500 ? r.fulfill({ status: 500, json: { code: 'internal' } }) : r.fulfill({ json: cat });
   });
-  return { asked, items: () => (o.draft.filters as Draft['filters'])?.[0]?.items.map((x) => x.field) };
+  const first = () => (o.draft.filters as Draft['filters'])?.[0]?.items;
+  return { asked, first, items: () => first()?.map((x) => x.field) };
 }
 
 test('the live build reads the catalogue of the list, and times only a field the pack does not filter by', async ({ page }) => {
@@ -116,10 +117,15 @@ test('a field the list does not take is timed first: too slow cannot be added, s
   await expect(button).toBeEnabled();
 });
 
-test('a filter of its own is moved and removed; the last one stays', async ({ page }) => {
+test('a filter of its own is named per language, moved and removed; the last one stays', async ({ page }) => {
   await open(page, FIXTURES, FILTERS, 1280);
   await add(page, 'Mode');
   await shown(page).filter({ hasText: 'Mode' }).click();
+  await page.getByRole('group', { name: 'Language' }).getByRole('button', { name: 'FR' }).click();
+  const name = page.getByLabel('Name people see');
+  await name.fill('Façon');
+  await name.blur();
+  await expect.poll(async () => (await items(page))?.[2].labels).toEqual({ fr: 'Façon' });
   await page.getByRole('button', { name: 'Move earlier' }).click();
   await expect(shown(page)).toHaveText(['Level', 'Mode', 'Status']);
   await page.getByRole('button', { name: 'Remove from this list' }).click();
@@ -168,6 +174,21 @@ test('a pack filter the catalogue does not offer is named when it cannot be copi
   await open(page, LIVE, FILTERS, 1280);
   await add(page, 'Mode');
   await expect(page.getByText('could not be copied and no longer show: Status'), 'filters-add: a pack filter not copied is named').toBeVisible();
+  await add(page, 'Email');
+  await expect(shown(page)).toHaveText(['Level', 'Mode', 'Email']);
+  await expect(page.getByText('could not be copied and no longer show: Status'), 'filters-add: a later add keeps the filters not copied said').toBeVisible();
+});
+
+test('two filters removed during a save: the last one stays', async ({ page }) => {
+  const two = [{ id: 'f_level_a', field: 'level', look: 'chips', op: 'in' }, { id: 'f_mode_a', field: 'mode', look: 'chips', op: 'in' }];
+  const srv = await server(page, json('filter-catalogue.learner'), { format: 'screen-overlays/1', labels: {}, filters: [{ page: 'page.learners', node: 'filters', items: two }] }, 600);
+  await open(page, LIVE, FILTERS, 1280);
+  await page.getByRole('button', { name: 'Remove from this list' }).click();
+  await shown(page).filter({ hasText: 'Mode' }).click();
+  await page.getByRole('button', { name: 'Remove from this list' }).click();
+  await expect.poll(() => srv.items(), { timeout: 8000, message: 'filters-add: a save in flight keeps one own filter' }).toHaveLength(1);
+  await page.waitForTimeout(1500);
+  expect(srv.items(), 'filters-add: a save in flight keeps one own filter').toHaveLength(1);
 });
 
 test('no add while the cost is being asked', async ({ page }) => {
@@ -189,4 +210,63 @@ test('a list whose every filter is shown says there is nothing left to add', asy
   await server(page, cat);
   await open(page, LIVE, FILTERS, 1280);
   await expect(page.getByTestId('add-filter'), 'filters-add: an empty catalogue says so').toHaveText('Everything this list can be filtered by is already on it.');
+});
+
+test("a filter's look, operator, place, devices and roles are saved; none ticked writes none", async ({ page }) => {
+  await open(page, FIXTURES, FILTERS, 1280);
+  await add(page, 'Email');
+  await shown(page).filter({ hasText: 'Email' }).click();
+  await expect(page.getByLabel('Which rows it keeps')).toHaveValue('contains');
+  await page.getByLabel('How it looks').selectOption({ label: 'A list to choose from' });
+  await expect.poll(async () => (await items(page))?.[2], 'filters-add: a new look takes its first operator').toMatchObject({ look: 'list', op: 'in' });
+  await page.getByLabel('Which rows it keeps').selectOption({ label: 'Those with none of the chosen values' });
+  await page.getByLabel('Put it under More filters').check();
+  await expect(page.getByTestId('more')).toContainText('Email');
+  await page.getByTestId('devices').getByLabel('Phone').check();
+  await page.getByTestId('roles').getByLabel('tutor').check();
+  await expect.poll(async () => (await items(page))?.[2]).toEqual({ id: expect.stringMatching(/^f_email_/), field: 'email', look: 'list', op: 'not_in', place: 'more', devices: ['mobile'], roles: ['tutor'] });
+  await page.getByTestId('devices').getByLabel('Phone').uncheck();
+  await page.getByLabel('Put it under More filters').uncheck();
+  await expect.poll(async () => (await items(page))?.[2], 'filters-add: empty settings are left out').toEqual({ id: expect.stringMatching(/^f_email_/), field: 'email', look: 'list', op: 'not_in', roles: ['tutor'] });
+});
+
+test('a text of a linked record is typed in: a publish takes no list of it with nothing picked', async ({ page }) => {
+  await open(page, FIXTURES, FILTERS, 1280);
+  await add(page, 'Site: Region');
+  await shown(page).filter({ hasText: 'Region' }).click();
+  await expect(page.getByLabel('How it looks').locator('option'), 'filters-add: a linked text is typed in').toHaveText(['A box to type in']);
+});
+
+test('a name typed in another language is kept, even when it reads as this one', async ({ page }) => {
+  await open(page, FIXTURES, FILTERS, 1280);
+  await add(page, 'Email');
+  await shown(page).filter({ hasText: 'Email' }).click();
+  await page.getByRole('group', { name: 'Language' }).getByRole('button', { name: 'FR' }).click();
+  await page.getByLabel('Name people see').fill('Email');
+  await page.getByLabel('Name people see').blur();
+  await expect.poll(async () => (await items(page))?.[2].labels, 'filters-add: a name typed in another language is kept').toEqual({ fr: 'Email' });
+});
+
+test('a device or role box pressed twice during a save is stored once', async ({ page }) => {
+  const srv = await server(page, json('filter-catalogue.learner'), { format: 'screen-overlays/1', labels: {}, filters: [{ page: 'page.learners', node: 'filters', items: [{ id: 'f_level_a', field: 'level', look: 'chips', op: 'in' }] }] }, 600);
+  await open(page, LIVE, FILTERS, 1280);
+  await shown(page).filter({ hasText: 'Level' }).click();
+  await page.getByTestId('devices').getByLabel('Phone').click();
+  await page.getByTestId('devices').getByLabel('Phone').click();
+  await page.getByTestId('roles').getByLabel('tutor').click();
+  await page.getByTestId('roles').getByLabel('tutor').click();
+  await expect
+    .poll(() => srv.first()?.[0], { timeout: 8000, message: 'filters-add: a box pressed twice is stored once' })
+    .toMatchObject({ devices: ['mobile'], roles: ['tutor'] });
+});
+
+test('a name typed for a filter stays in its box when the save is refused', async ({ page }) => {
+  await server(page, json('filter-catalogue.learner'), { format: 'screen-overlays/1', labels: {}, filters: [{ page: 'page.learners', node: 'filters', items: [{ id: 'f_level_a', field: 'level', look: 'chips', op: 'in' }] }] });
+  await page.route('**/v1/screen-overlays/draft', (r) => (r.request().method() === 'GET' ? r.fallback() : r.fulfill({ status: 500, json: { code: 'internal' } })));
+  await open(page, LIVE, FILTERS, 1280);
+  const name = page.getByLabel('Name people see');
+  await name.fill('Grade');
+  await name.blur();
+  await expect(page.getByText(/internal/).first()).toBeVisible();
+  await expect(name, 'filters-add: a refused save keeps the name typed').toHaveValue('Grade');
 });

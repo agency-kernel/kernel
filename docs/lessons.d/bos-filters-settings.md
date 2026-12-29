@@ -1,0 +1,7 @@
+# Findings: bos/filters-settings (a list's own filter: name, look, operator, place, devices, roles)
+
+Same columns as docs/lessons.md; folded there at merge.
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| filtset-1 | A look chosen in a select came back: the change read the select's value when the save ran, after React had reset it. The pre-review found a linked text offered as a list, which a publish refuses with no values picked, and a French name dropped when it read as the English one; the review found a device or role box pressed twice during a save stored twice, which a publish refuses; and (review of part 2b) the notice of the pack filters not copied went at the next add, and no test held the last own filter during a save. Its review found a typed name cleared before the save's answer, so a refused save lost it. | A control's value is read when the person acts, never when the save runs. A look is offered only when a publish takes it with nothing picked. A name typed is kept as typed, in any language, and stays in its box until it is saved. Devices and roles are stored once each; none ticked writes no key. The filters not copied stay said after a later add, and removes made during a save keep one filter. | `screens/filters-add.spec.ts`; mutations `bos-filters-look-op`, `-empty-out`, `-linked-typed`, `-name-kept`, `-box-once`, `-left-kept`, `-own-last-in-turn`, `-name-refused` | 039 | rule |

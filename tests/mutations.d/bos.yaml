@@ -1016,8 +1016,8 @@ mutations:
   - id: bos-filters-draft-word
     rule: ADR-030-5
     file: spikes/s4-ui/console/src/screens/filters-own.tsx
-    search: "const word = (x: FilterItem) => named(x.field) ?? offer(x)"
-    replace: "const word = (x: FilterItem) => offer(x)"
+    search: "?? named(x.field) ?? offer(x)"
+    replace: "?? offer(x)"
     dir: spikes/s4-ui/console
     run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-add -g "pack rename in the draft"'
     fails_with: "filters-add: a draft rename keeps showing"
@@ -1053,3 +1053,67 @@ mutations:
     dir: spikes/s4-ui/console
     run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-add -g "while the cost is being asked"'
     fails_with: "filters-add: no add while the cost is asked"
+  - id: bos-filters-look-op
+    rule: ADR-039-2
+    file: spikes/s4-ui/console/src/screens/filters-own.tsx
+    search: "look: l, op: o ? opsFor(o, l)[0] : y.op"
+    replace: "look: l"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-add -g "look, operator, place"'
+    fails_with: "filters-add: a new look takes its first operator"
+  - id: bos-filters-empty-out
+    rule: ADR-039-2
+    file: spikes/s4-ui/console/src/screens/filters-model.ts
+    search: "for (const k of ['devices', 'roles'] as const) if (!y[k]?.length) delete y[k];"
+    replace: "// none"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-add -g "look, operator, place"'
+    fails_with: "filters-add: empty settings are left out"
+  - id: bos-filters-linked-typed
+    rule: ADR-039-7
+    file: spikes/s4-ui/console/src/screens/filters-model.ts
+    search: " && !(chooses(l) && o.group !== 'own' && o.looks.includes('text'))"
+    replace: " "
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-add -g "typed in: a publish"'
+    fails_with: "filters-add: a linked text is typed in"
+  - id: bos-filters-name-kept
+    rule: ADR-039-2
+    file: spikes/s4-ui/console/src/screens/filters-own.tsx
+    search: "      if (text) labels[l] = text;"
+    replace: "      if (text && text !== o?.label) labels[l] = text;"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-add -g "another language is kept"'
+    fails_with: "filters-add: a name typed in another language is kept"
+  - id: bos-filters-box-once
+    rule: ADR-039-2
+    file: spikes/s4-ui/console/src/screens/filters-model.ts
+    search: "if (y[k]) y[k] = [...new Set(y[k])];"
+    replace: "if (y[k]) y[k] = [...y[k]];"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-add -g "pressed twice"'
+    fails_with: "filters-add: a box pressed twice is stored once"
+  - id: bos-filters-left-kept
+    rule: ADR-039-1
+    file: spikes/s4-ui/console/src/screens/filters.tsx
+    search: "if (!blockOf(d, s.page, bar.id)) setLeft("
+    replace: "setLeft("
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-add -g "is named when it cannot be copied"'
+    fails_with: "filters-add: a later add keeps the filters not copied said"
+  - id: bos-filters-own-last-in-turn
+    rule: ADR-039-1
+    file: spikes/s4-ui/console/src/screens/filters-own.tsx
+    search: "save((now) => (now.length > 1 ? now.filter((x) => x.id !== cur.id) : now))"
+    replace: "save((now) => now.filter((x) => x.id !== cur.id))"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-add -g "two filters removed during a save"'
+    fails_with: "filters-add: a save in flight keeps one own filter"
+  - id: bos-filters-name-refused
+    rule: ADR-030-5
+    file: spikes/s4-ui/console/src/screens/filters-own.tsx
+    search: "}).then((ok) => ok && setTyped((y) => (y[l] === sent ? { ...y, [l]: undefined } : y)));"
+    replace: "}), setTyped((y) => ({ ...y, [l]: undefined }));"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-add -g "stays in its box when the save is refused"'
+    fails_with: "filters-add: a refused save keeps the name typed"
