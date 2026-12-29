@@ -346,6 +346,22 @@ impl AccessEngine {
     pub fn with_policies(&self, policies_src: &str) -> Result<Self, KernelError> {
         let policies = PolicySet::from_str(policies_src)
             .map_err(|e| KernelError::Config(format!("cedar policies: {e}")))?;
+        self.validated(policies)
+    }
+
+    /// This set with a tenant's overlay added (ADR 004): one set, validated as a whole like a published one, so a
+    /// pack fix reaches the tenant and the overlay is untouched. Policy ids never collide: Cedar renames a duplicate.
+    pub fn with_overlay(&self, overlay_src: &str) -> Result<Self, KernelError> {
+        let extra = PolicySet::from_str(overlay_src)
+            .map_err(|e| KernelError::Config(format!("cedar overlay: {e}")))?;
+        let mut policies = self.policies.clone();
+        policies
+            .merge(&extra, true)
+            .map_err(|e| KernelError::Config(format!("cedar overlay: {e}")))?;
+        self.validated(policies)
+    }
+
+    fn validated(&self, policies: PolicySet) -> Result<Self, KernelError> {
         let res = Validator::new(self.schema.clone()).validate(&policies, ValidationMode::Strict);
         if !res.validation_passed() {
             let errs: Vec<String> = res.validation_errors().map(|e| e.to_string()).collect();

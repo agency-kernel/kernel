@@ -286,6 +286,8 @@ pub(crate) struct Count<'a> {
     pub in_span: Option<(&'static str, Option<Days>)>,
     /// Instead of `on`: the listed row's list of units, `by` one of them or below one.
     pub within: Option<&'static str>,
+    pub at_least: &'a [(&'static str, i64)],
+    pub meets: Option<Meets<'a>>,
     pub view: Residual,
     /// Counted through a list (G24), read under the caller's view of the list's table.
     pub through: Option<Through<'a>>,
@@ -341,6 +343,120 @@ pub(crate) struct Through<'a> {
     pub by: &'static str,
     pub list: &'static str,
     pub view: Residual,
+}
+
+/// The windows a count compares, among the rows of the caller's `view` of `table`, from `today` on; `person`: the table
+/// of `of.person` and the caller's view of it.
+#[derive(Clone)]
+pub(crate) struct Meets<'a> {
+    pub table: &'a Table,
+    pub of: &'a crate::catalog::MeetsCol,
+    pub view: Residual,
+    pub person: Option<(&'a Table, Residual)>,
+    pub today: chrono::NaiveDate,
+}
+
+/// The rows of `t`, as `alias`, that hold the values of `where_in` and pass the caller's `view`: the conditions after
+/// the tenant's. The view has unqualified columns, which resolve to the rows' own `FROM`.
+fn held_rows(
+    t: &Table,
+    alias: &str,
+    where_in: &[(&'static str, Vec<String>)],
+    view: &Residual,
+    b: &mut Binder,
+) -> Result<String, KernelError> {
+    let mut w = format!("{alias}.{} = {}", t.tenant_column, Binder::TENANT);
+    for (f, vals) in where_in {
+        let col = named(t, f)?;
+        let ph = b.bind(Param::TextArray(vals.clone()));
+        w.push_str(&format!(" AND {alias}.{col} = ANY({ph})"));
+    }
+    match view {
+        Residual::Never => w.push_str(" AND false"),
+        Residual::Always => {}
+        Residual::Conditional(r) => {
+            t.access.as_ref().ok_or(KernelError::Forbidden)?;
+            w.push_str(&format!(" AND ({})", render(r, b)?));
+        }
+    }
+    Ok(w)
+}
+
+fn named(t: &Table, column: &str) -> Result<&'static str, KernelError> {
+    t.column(column)
+        .map(|c| c.name)
+        .ok_or_else(|| KernelError::Config(format!("{}: no column {column}", t.name)))
+}
+
+/// The people of the rows of `c` (`rows`: its conditions, over `_rel`), but the listed person, `mine`, who have a window
+/// that holds one of theirs. The answer for everybody is worked out once a query (a subquery that names no listed row)
+/// and read by person: asked person by person, a list of 4,000 people with five windows each took 7 s, and this 0.1 s.
+///
+/// `_who`: the counted people, numbered. `_w`: every window, a past first day as today, so that equal windows are one.
+/// `_free`: for each different window, who has it, one bit a person. `_met`: the same for those that hold a window.
+/// `_all`: for each person, the bits of all their windows together, so that nobody counts twice.
+fn meets_expr(
+    c: &Count,
+    m: &Meets,
+    mut rows: String,
+    mine: &str,
+    b: &mut Binder,
+) -> Result<String, KernelError> {
+    let (t, by) = (m.table, named(c.table, c.by)?);
+    if let (Some((table, view)), Some(of)) = (&m.person, &m.of.person) {
+        rows.push_str(&format!(
+            " AND EXISTS (SELECT 1 FROM {} AS _is WHERE _is.{} = _rel.{by} AND {})",
+            table.name,
+            named(table, of.by)?,
+            held_rows(table, "_is", &of.where_in, view, b)?
+        ));
+    }
+    let person = named(t, m.of.by)?;
+    let [from, to] = [named(t, m.of.holds[0])?, named(t, m.of.holds[1])?];
+    let [start, end] = [named(t, m.of.days[0])?, named(t, m.of.days[1])?];
+    let same: Result<Vec<&str>, KernelError> = m.of.same.iter().map(|f| named(t, f)).collect();
+    let same = same?;
+    let windows = held_rows(t, "_v", &m.of.where_in, &m.view, b)?;
+    let today = b.bind(Param::Date(m.today));
+    let same_v: String = same.iter().map(|f| format!("_v.{f}, ")).collect();
+    // What makes two windows one, of `a`.
+    let slot = |a: &str| -> String {
+        let same: String = same.iter().map(|f| format!("{a}.{f}, ")).collect();
+        format!("{same}{a}._from, {a}._to, {a}._start, {a}._end")
+    };
+    let both: String = same
+        .iter()
+        .map(|f| format!("_free.{f} = _m.{f} AND "))
+        .collect();
+    let equal: String = same
+        .iter()
+        .map(|f| format!("_w.{f} = _met.{f} AND "))
+        .collect();
+    Ok(format!(
+        "coalesce(((WITH \
+         _who AS MATERIALIZED (SELECT _p._id, (row_number() OVER ())::int4 - 1 AS _n FROM \
+           (SELECT DISTINCT _rel.{by} AS _id FROM {rel} AS _rel WHERE {rows}) AS _p), \
+         _none AS (SELECT repeat('0', count(*)::int4)::varbit AS _bits FROM _who), \
+         _w AS MATERIALIZED (SELECT DISTINCT _v.{person} AS _id, {same_v}_v.{from} AS _from, _v.{to} AS _to, \
+           greatest(_v.{start}, {today}) AS _start, _v.{end} AS _end FROM {rel_w} AS _v \
+           WHERE {windows} AND _v.{person} IS NOT NULL AND (_v.{end} IS NULL OR _v.{end} >= {today})), \
+         _free AS (SELECT {slot_w}, bit_or(set_bit(_none._bits, _who._n, 1)) AS _bits \
+           FROM _none, _who JOIN _w ON _w._id = _who._id GROUP BY {slot_w}), \
+         _met AS (SELECT {slot_m}, bit_or(_free._bits) AS _bits FROM (SELECT DISTINCT {slot_w} FROM _w) AS _m \
+           JOIN _free ON {both}_free._from <= _m._from AND _free._to >= _m._to \
+           AND (_free._end IS NULL OR _free._end >= _m._start) \
+           AND (_m._end IS NULL OR _m._end >= _free._start) GROUP BY {slot_m}), \
+         _all AS (SELECT _w._id, bit_or(_met._bits) AS _bits FROM _w JOIN _met ON {equal}_w._from = _met._from \
+           AND _w._to = _met._to AND _w._start = _met._start AND _w._end IS NOT DISTINCT FROM _met._end \
+           GROUP BY _w._id) \
+         SELECT jsonb_object_agg(_all._id, bit_count(CASE WHEN _who._n IS NULL THEN _all._bits \
+           ELSE set_bit(_all._bits, _who._n, 0) END)) FROM _all LEFT JOIN _who ON _who._id = _all._id) \
+         ->> {mine}::text)::int8, 0)",
+        rel = c.table.name,
+        rel_w = t.name,
+        slot_w = slot("_w"),
+        slot_m = slot("_m"),
+    ))
 }
 
 /// The start of a day as a column holds it: the day itself, or the moment it starts in the agency's zone.
@@ -471,6 +587,25 @@ pub(crate) fn count_expr(c: &Count, outer: &Table, b: &mut Binder) -> Result<Str
                 narrow.push_str(&format!(" AND _rel.{x} >= {from} AND _rel.{x} < {to}"));
             }
         }
+    }
+    for (f, n) in c.at_least {
+        let col = c
+            .table
+            .column(f)
+            .ok_or_else(|| KernelError::Config(format!("count {}: no column {f}", c.name)))?;
+        narrow.push_str(&format!(
+            " AND _rel.{} >= {}",
+            col.name,
+            b.bind(Param::Int8(*n))
+        ));
+    }
+    if let Some(m) = &c.meets {
+        let rows = format!(
+            "_rel.{} = {}{narrow}{access}",
+            c.table.tenant_column,
+            Binder::TENANT
+        );
+        return meets_expr(c, m, rows, &format!("{}.{on}", outer.name), b);
     }
     let held = match c.within {
         None => format!("_rel.{by} = {}.{on}", outer.name),
@@ -606,6 +741,9 @@ pub(crate) struct Lookup<'a> {
     pub shared: Option<&'a crate::catalog::SharedCol>,
     /// List labels (G-PCA-6): `by` is a ref list of the listed row, read by `list_labels_expr`.
     pub list: bool,
+    /// An internal `field` (G-PCW-8): where the reader reads it on the looked-up row as staff (`view_internal`, or
+    /// `view_contact` for a contact field), which it shows under; `None` for a field that is not internal, or a display.
+    pub internal: Option<Residual>,
 }
 
 /// The listed rows whose `column` holds one of `ids`, at or before the instant of `from` and after that of `until` (a
@@ -626,6 +764,13 @@ impl Count<'_> {
             Measure::Ratio(of, over) => of.read() && over.read(),
             _ => true,
         };
+        let met = self.meets.as_ref().is_none_or(|m| {
+            let people = m.person.as_ref();
+            m.view != Residual::Never && people.is_none_or(|(_, view)| *view != Residual::Never)
+        });
+        if !met {
+            return false;
+        }
         through.is_none_or(|t| t.view != Residual::Never) && made_of && self.view != Residual::Never
     }
 }
@@ -724,6 +869,15 @@ pub(crate) fn lookup_expr(
                 _ if c.ty == SqlType::Text => format!("_lk.{}::text", col.name),
                 _ => format!("_lk.{}", col.name),
             }
+        }
+    };
+    // G-PCW-8: an internal field shows on the rows where staff read it on the record itself (`view_internal`, or
+    // `view_contact` for a contact field: `InternalViews::as_staff`); never the person's own view or a guardian's.
+    let display = match &c.internal {
+        None | Some(Residual::Always) => display,
+        Some(Residual::Never) => format!("NULL::{}", c.ty.sql()),
+        Some(Residual::Conditional(r)) => {
+            format!("CASE WHEN ({}) THEN {display} END", render(r, b)?)
         }
     };
     Ok(format!(
@@ -2620,6 +2774,8 @@ mod has_tests {
             through: None,
             in_span: None,
             within: None,
+            at_least: &[],
+            meets: None,
             measure: Measure::Rows,
         };
         let asked = |op| {
@@ -2667,6 +2823,7 @@ mod full_rows_tests {
             named: vec![],
             shared: None,
             list: false,
+            internal: None,
         };
         let sql = |masks: &[LabelMask]| {
             select_list_with(
@@ -2756,6 +2913,7 @@ mod internal_name_tests {
             named: vec![],
             shared: None,
             list: true,
+            internal: None,
         };
         let list = |masks: &[LabelMask]| {
             let mut b = Binder::new(TenantId(Uuid::nil()));
@@ -2960,6 +3118,8 @@ mod read_tests {
             measure,
             in_span: None,
             within: None,
+            at_least: &[],
+            meets: None,
         };
         let (yes, no) = (Residual::Always, Residual::Never);
         let rows = |view: &Residual| Box::new(count(view.clone(), None, Measure::Rows));
@@ -2972,6 +3132,30 @@ mod read_tests {
         assert!(!ratio(&no, &yes).read(), "THE UPPER PART OF A RATIO");
         assert!(!ratio(&yes, &no).read(), "THE LOWER PART OF A RATIO");
 
+        let of = crate::catalog::MeetsCol {
+            table: t.name,
+            by: t.id_column,
+            where_in: vec![],
+            same: vec![],
+            holds: [t.id_column; 2],
+            days: [t.id_column; 2],
+            person: None,
+        };
+        let meets = |view: &Residual, person: Option<&Residual>| {
+            let mut c = count(yes.clone(), None, Measure::Rows);
+            c.meets = Some(Meets {
+                table: t,
+                of: &of,
+                view: view.clone(),
+                person: person.map(|r| (t, r.clone())),
+                today: chrono::NaiveDate::MIN,
+            });
+            c.read()
+        };
+        assert!(meets(&yes, None) && meets(&yes, Some(&yes)));
+        assert!(!meets(&no, Some(&yes)), "WINDOWS NEVER READ");
+        assert!(!meets(&yes, Some(&no)), "PEOPLE NEVER READ");
+
         let lookup = |view, named| Lookup {
             name: "probe",
             table: t,
@@ -2983,6 +3167,7 @@ mod read_tests {
             named,
             shared: None,
             list: false,
+            internal: None,
         };
         let me = || Named {
             column: t.id_column,

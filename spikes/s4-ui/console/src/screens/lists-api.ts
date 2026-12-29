@@ -14,9 +14,22 @@ export type OptionList = { id: string; code: string; label: string; labels?: Lab
 export type OptionValue = { id: string; list_id: string; code: string; label: string; labels?: Labels | null; sort_order: number; status: string; version: number; _can?: Record<string, boolean> };
 export type Page<R> = { items: R[]; total?: number; can?: { create?: boolean } };
 
-export const LISTS = '/v1/records/option_list';
+/**
+ * The one place the console names the pack's shared lists (debt H4, rows of fitness.console.json): their entity, the
+ * values' table, two states and two commands. Nothing the server answers says which entity of a pack holds its shared
+ * lists; once a pack declares it, these are read from there.
+ */
+const LIST_ENTITY = 'option_list';
 /** The pack's entity of shared-list values: a field whose choices are its records reads as one of the agency's lists. */
 export const VALUE_ENTITY = 'option_value';
+const VALUE_TABLE = 'option_values';
+export const LIVE = 'active';
+export const RETIRED = 'archived';
+export const RETIRE = 'archive';
+export const RESTORE = 'reactivate';
+export type ValueCommand = typeof RETIRE | typeof RESTORE;
+
+export const LISTS = `/v1/records/${LIST_ENTITY}`;
 export const VALUES = `/v1/records/${VALUE_ENTITY}`;
 
 /** A value's code from its first wording: lower case letters and digits joined by `_` (the manifest's `code` format). */
@@ -43,7 +56,7 @@ export function freeCode(code: string, taken: readonly string[]): string {
 
 /** The nearest active value from `from` in the direction `by` (archived values are passed over), or -1. */
 export function neighbour(values: readonly OptionValue[], from: number, by: -1 | 1): number {
-  for (let i = from + by; i >= 0 && i < values.length; i += by) if (values[i].status === 'active') return i;
+  for (let i = from + by; i >= 0 && i < values.length; i += by) if (values[i].status === LIVE) return i;
   return -1;
 }
 
@@ -53,7 +66,7 @@ export function reorder(values: readonly OptionValue[], from: number, by: -1 | 1
   const to = from < 0 ? -1 : neighbour(values, from, by);
   if (to < 0) return [];
   const [a, b] = [values[from], values[to]];
-  const active = values.filter((v) => v.status === 'active');
+  const active = values.filter((v) => v.status === LIVE);
   if (new Set(active.map((v) => v.sort_order)).size === active.length) return [{ id: a.id, sort_order: b.sort_order }, { id: b.id, sort_order: a.sort_order }];
   const o = active.map((v) => (v === a ? b : v === b ? a : v));
   return o.map((v, i) => ({ id: v.id, sort_order: (i + 1) * 10, was: v.sort_order })).filter((x) => x.sort_order !== x.was).map(({ id, sort_order }) => ({ id, sort_order }));
@@ -95,7 +108,7 @@ const shown = <R>(items: R[], page: number, more: Omit<Page<R>, 'items' | 'total
 
 // --- the fixtures build: one store per agency in the tab -------------------------------------------------------
 
-type Store = { lists: OptionList[]; values: OptionValue[]; manager: boolean };
+type Store = { lists: OptionList[]; values: OptionValue[]; writes: boolean };
 const files: Record<string, () => Promise<unknown>> = FIXTURES ? import.meta.glob('./fixtures/option-lists.json', { import: 'default' }) : {};
 const storeKey = (tenant: string) => `console.lists.${tenant}`;
 
@@ -103,10 +116,10 @@ async function store(tenant: string): Promise<Store> {
   const saved = sessionStorage.getItem(storeKey(tenant));
   if (saved) return JSON.parse(saved) as Store;
   const f = files['./fixtures/option-lists.json'];
-  return f ? ((await f()) as Store) : { lists: [], values: [], manager: true };
+  return f ? ((await f()) as Store) : { lists: [], values: [], writes: true };
 }
 const keep = (tenant: string, s: Store) => sessionStorage.setItem(storeKey(tenant), JSON.stringify(s));
-const can = (s: Store) => ({ edit: s.manager, archive: s.manager, reactivate: s.manager });
+const can = (s: Store) => ({ edit: s.writes, [RETIRE]: s.writes, [RESTORE]: s.writes });
 const ok = <D>(data: D): Got<D> => ({ state: 'ok', data });
 
 // --- what the page calls ----------------------------------------------------------------------------------------
@@ -115,7 +128,7 @@ const ok = <D>(data: D): Got<D> => ({ state: 'ok', data });
 export async function loadLists(token: string, tenant: string, page: number): Promise<Got<Page<OptionList>>> {
   if (FIXTURES) {
     const s = await store(tenant);
-    return shown([...s.lists].sort((a, b) => a.label.localeCompare(b.label)).map((l) => ({ ...l, _can: can(s) })), page, { can: { create: s.manager } });
+    return shown([...s.lists].sort((a, b) => a.label.localeCompare(b.label)).map((l) => ({ ...l, _can: can(s) })), page, { can: { create: s.writes } });
   }
   return readRows(token, tenant, `${LISTS}?sort=label`, page * PAGE_ROWS, PAGE_ROWS);
 }
@@ -128,7 +141,7 @@ const inOrder = (s: Store, list: string) =>
 export async function loadValues(token: string, tenant: string, list: string, page: number): Promise<Got<Page<OptionValue>>> {
   if (FIXTURES) {
     const s = await store(tenant);
-    return shown(inOrder(s, list), page, { can: { create: s.manager } });
+    return shown(inOrder(s, list), page, { can: { create: s.writes } });
   }
   return readRows(token, tenant, valuesOf(list), page * PAGE_ROWS, PAGE_ROWS);
 }
@@ -144,7 +157,7 @@ export async function createValue(token: string, tenant: string, body: { list_id
   if (FIXTURES) {
     const s = await store(tenant);
     if (s.values.some((v) => v.list_id === body.list_id && v.code === body.code)) return { state: 'error', message: 'record.conflict' };
-    const v: OptionValue = { id: crypto.randomUUID(), status: 'active', version: 1, ...body };
+    const v: OptionValue = { id: crypto.randomUUID(), status: LIVE, version: 1, ...body };
     keep(tenant, { ...s, values: [...s.values, v] });
     return ok(v);
   }
@@ -158,7 +171,7 @@ export async function patchValue(token: string, tenant: string, v: OptionValue, 
     const cur = s.values.find((x) => x.id === v.id);
     if (!cur) return { state: 'error', message: 'record.not_found' };
     if (cur.version !== v.version) return { state: 'error', message: 'record.stale' };
-    if (cur.status !== 'active') return { state: 'error', message: 'lifecycle.read_only' };
+    if (cur.status !== LIVE) return { state: 'error', message: 'lifecycle.read_only' };
     const next = { ...cur, ...change, version: cur.version + 1 };
     keep(tenant, { ...s, values: s.values.map((x) => (x.id === v.id ? next : x)) });
     return ok(next);
@@ -166,11 +179,11 @@ export async function patchValue(token: string, tenant: string, v: OptionValue, 
   return call(token, tenant, 'PATCH', `${VALUES}/${encodeURIComponent(v.id)}`, { ...change, version: v.version });
 }
 
-/** `archive` hides a value from new answers and keeps it where it was chosen; `reactivate` offers it again. */
-export async function valueCommand(token: string, tenant: string, v: OptionValue, command: 'archive' | 'reactivate'): Promise<Got<OptionValue>> {
+/** `RETIRE` hides a value from new answers and keeps it where it was chosen; `RESTORE` offers it again. */
+export async function valueCommand(token: string, tenant: string, v: OptionValue, command: ValueCommand): Promise<Got<OptionValue>> {
   if (FIXTURES) {
     const s = await store(tenant);
-    const status = command === 'archive' ? 'archived' : 'active';
+    const status = command === RETIRE ? RETIRED : LIVE;
     const cur = s.values.find((x) => x.id === v.id);
     if (!cur) return { state: 'error', message: 'record.not_found' };
     const next = { ...cur, status, version: cur.version + 1 };
@@ -178,6 +191,6 @@ export async function valueCommand(token: string, tenant: string, v: OptionValue
     return ok(next);
   }
   // a command answers {dry_run, record, replayed}: the value is its `record`
-  const r = await call<{ record: OptionValue }>(token, tenant, 'POST', `/v1/commands/option_values/${encodeURIComponent(v.id)}/${command}`, {});
+  const r = await call<{ record: OptionValue }>(token, tenant, 'POST', `/v1/commands/${VALUE_TABLE}/${encodeURIComponent(v.id)}/${command}`, {});
   return r.state === 'ok' ? ok(r.data.record) : r;
 }

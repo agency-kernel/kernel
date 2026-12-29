@@ -358,8 +358,8 @@ mutations:
   - id: bos-lists-reader-read-only
     rule: ADR-035-8
     file: spikes/s4-ui/console/src/screens/lists.tsx
-    search: "  const edit = !!v._can?.edit && v.status === 'active';"
-    replace: "  const edit = v.status === 'active';"
+    search: "  const edit = !!v._can?.edit && v.status === LIVE;"
+    replace: "  const edit = v.status === LIVE;"
     dir: spikes/s4-ui/console
     run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/lists -g "does not let write"'
     fails_with: "lists reader: the values are read-only"
@@ -421,7 +421,7 @@ mutations:
   - id: bos-lists-move-active-only
     rule: ADR-035-8
     file: spikes/s4-ui/console/src/screens/lists-api.ts
-    search: "  for (let i = from + by; i >= 0 && i < values.length; i += by) if (values[i].status === 'active') return i;"
+    search: "  for (let i = from + by; i >= 0 && i < values.length; i += by) if (values[i].status === LIVE) return i;"
     replace: "  for (let i = from + by; i >= 0 && i < values.length; i += by) return i;"
     dir: spikes/s4-ui/console
     run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off screens/lists -g "passes over an archived"'

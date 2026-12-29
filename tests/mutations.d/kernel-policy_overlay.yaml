@@ -1,0 +1,203 @@
+# Mutation checks of a tenant's policy overlay (ADR 004, k-policy-overlay: kernel `policy_overlay`, its publish and
+# union in `policies`, its upgrade gate in `pack_upgrade` and `platform::packs`). Format and rules: README.md here.
+format: mutations/1
+mutations:
+  # A grant never names an action the kernel grants by its own rules.
+  - id: kgap-overlay-kernel-action
+    rule: ADR004
+    file: crates/kernel/src/policy_overlay.rs
+    search: "        if KERNEL_ACTIONS.contains(&g.action.as_str()) {"
+    replace: "        if false {"
+    run: cargo test -p server --all-features --test settings_access an_overlay_grant_is_refused_by_name
+    fails_with: "A KERNEL ACTION PUBLISHED"
+    needs: [db]
+
+  # Only roles people hold: no grant reaches a module's own role.
+  - id: kgap-overlay-people-roles
+    rule: ADR004
+    file: crates/kernel/src/policy_overlay.rs
+    search: "    roles.retain(|r| people.contains(r));"
+    replace: "    roles.retain(|_| true);"
+    run: cargo test -p server --all-features --test settings_access an_overlay_grant_is_refused_by_name
+    fails_with: "A MODULE'S ROLE PUBLISHED"
+    needs: [db]
+
+  # A name goes into Cedar text only when it is a word.
+  - id: kgap-overlay-names-are-words
+    rule: ADR004
+    file: crates/kernel/src/policy_overlay.rs
+    search: "        let names = roles.contains(&g.role)\n            && word(&g.action, |c| c.is_ascii_lowercase())\n            && word(&g.entity, |c| c.is_ascii_uppercase());"
+    replace: "        let names = roles.contains(&g.role);"
+    run: cargo test -p server --all-features --test settings_access an_overlay_grant_is_refused_by_name
+    fails_with: "CEDAR IN A NAME (PUBLISHED|REFUSED FOR ANOTHER REASON)"
+    needs: [db]
+
+  # A unit grant keeps the unit condition of the pack's unit permits.
+  - id: kgap-overlay-unit-condition
+    rule: ADR004
+    file: crates/kernel/src/policy_overlay.rs
+    search: "            when.push_str(&format!(\n"
+    replace: "            let _ = (attr, format!(\n"
+    run: cargo test -p server --all-features --test settings_access an_overlay_adds_to_the_pack_set_for_its_tenant_only
+    fails_with: "A UNIT GRANT REACHED THE WHOLE AGENCY"
+    needs: [db]
+
+  # The gate names the first grant that fails, not the list.
+  - id: kgap-overlay-gate-names-grant
+    rule: ADR004
+    file: crates/kernel/src/policy_overlay.rs
+    search: "        .find(|i| run(&grants[..=*i]).is_err())"
+    replace: "        .find(|_| true)"
+    run: cargo test -p kernel --all-features --lib tests::policy_overlay::an_upgrade_that_breaks_a_stored_grant_is_reported_naming_it
+    fails_with: "THE WRONG GRANT WAS NAMED"
+
+  # A publish is held to the union's checks, not only to the compile.
+  - id: kgap-overlay-publish-checked
+    rule: ADR004
+    file: crates/kernel/src/policies.rs
+    search: "            checked.map_err(KernelError::Refused)?;"
+    replace: "            let _ = checked;\n            policy_overlay::compile(grants, &self.access, &self.catalog, &people).map_err(KernelError::Refused)?;"
+    run: cargo test -p server --all-features --test settings_access an_overlay_grant_is_refused_by_name
+    fails_with: "AN UNCHECKED UNION PUBLISHED"
+    needs: [db]
+
+  # The overlay is added to the pack's set, never in its place.
+  - id: kgap-overlay-adds
+    rule: ADR004
+    file: crates/kernel/src/policies.rs
+    search: "                .and_then(|src| self.access.with_overlay(&src).ok())"
+    replace: "                .and_then(|src| self.access.with_policies(&src).ok())"
+    run: cargo test -p server --all-features --test settings_access an_overlay_adds_to_the_pack_set_for_its_tenant_only
+    fails_with: "THE OVERLAY REPLACED THE PACK'S RULES"
+    needs: [db]
+
+  # A broken union refuses its tenant: falling back to the pack's set would drop the overlay's forbids.
+  - id: kgap-overlay-broken-fails-closed
+    rule: ADR004
+    file: crates/kernel/src/policies.rs
+    search: "                .and_then(|src| self.access.with_overlay(&src).ok())"
+    replace: "                .and_then(|src| self.access.with_overlay(&src).or_else(|_| self.access.with_overlay(\"\")).ok())"
+    run: cargo test -p server --all-features --test settings_access a_broken_overlay_refuses_its_tenant_and_its_admin_repairs_it
+    fails_with: "A BROKEN UNION ANSWERED"
+    needs: [db]
+
+  # The repair is published on the pack's set alone.
+  - id: kgap-overlay-repair-on-pack
+    rule: ADR004
+    file: crates/kernel/src/policies.rs
+    search: "        let s = self.open_on_pack(ctx).await?;"
+    replace: "        let s = self.open(ctx, true).await?;"
+    run: cargo test -p server --all-features --test settings_access a_broken_overlay_refuses_its_tenant_and_its_admin_repairs_it
+    fails_with: "THE REPAIR WAS REFUSED"
+    needs: [db]
+
+  # Only a tenant-wide admin publishes an overlay.
+  - id: kgap-overlay-tenant-wide
+    rule: ADR004
+    file: crates/kernel/src/policies.rs
+    search: "            wide?;"
+    replace: "            let _ = wide;"
+    run: cargo test -p kernel --all-features --lib tests::policy_overlay::the_dry_run_reads_the_live_overlay_only
+    fails_with: "A SITE COORDINATOR PUBLISHED THE TENANT'S OVERLAY"
+    needs: [db]
+
+  # The upgrade dry run checks a stored overlay on the candidate (ADR 004 (a)).
+  - id: kgap-overlay-gate-candidate
+    rule: ADR004
+    file: crates/kernel/src/pack_upgrade.rs
+    search: "            crate::policy_overlay::check_on(candidate, t.platform_role_order.as_deref(), g)"
+    replace: "            crate::policy_overlay::check_on(current, t.platform_role_order.as_deref(), g)"
+    run: cargo test -p kernel --all-features --lib tests::policy_overlay::an_upgrade_that_breaks_a_stored_grant_is_reported_naming_it
+    fails_with: "THE BROKEN GRANT WAS NOT REPORTED"
+
+  # Only what the upgrade changes is reported.
+  - id: kgap-overlay-gate-new-only
+    rule: ADR004
+    file: crates/kernel/src/pack_upgrade.rs
+    search: "        && crate::policy_overlay::check_on(current, t.platform_role_order.as_deref(), g).is_ok()"
+    replace: "        && true"
+    run: cargo test -p kernel --all-features --lib tests::policy_overlay::an_upgrade_that_breaks_a_stored_grant_is_reported_naming_it
+    fails_with: "A GRANT THAT ALREADY FAILED WAS REPORTED"
+
+  # The dry run reads the tenant's live overlay.
+  - id: kgap-overlay-gate-reads-store
+    rule: ADR004
+    file: crates/kernel/src/platform/packs.rs
+    search: "            out.access_grants = crate::policy_overlay::stored(&r)?;"
+    replace: "            let _ = r;"
+    run: cargo test -p kernel --all-features --lib tests::policy_overlay::the_dry_run_reads_the_live_overlay_only
+    fails_with: "THE DRY RUN MISSED THE TENANT'S OVERLAY"
+    needs: [db]
+
+  # An overlay row never holds policies a binary that predates `kind` would apply as the whole set.
+  - id: kgap-overlay-source-empty
+    rule: ADR004
+    file: crates/kernel/src/policies.rs
+    search: "                (\"source\".to_string(), Value::Text(String::new())),"
+    replace: "                (\"source\".to_string(), Value::Text(\"permit (principal, action, resource);\".into())),"
+    run: cargo test -p kernel --all-features --lib tests::policy_overlay::the_dry_run_reads_the_live_overlay_only
+    fails_with: "AN OVERLAY ROW HOLDS POLICIES AN OLD BINARY WOULD APPLY"
+    needs: [db]
+
+  # Where the pack sets no role order, the dry run reads the platform's.
+  - id: kgap-overlay-gate-platform-roles
+    rule: ADR004
+    file: crates/kernel/src/policy_overlay.rs
+    search: "        (None, Some(p)) => p.to_vec(),"
+    replace: "        (None, Some(_)) => roles_of(default),"
+    run: cargo test -p kernel --all-features --lib tests::policy_overlay::an_upgrade_that_breaks_a_stored_grant_is_reported_naming_it
+    fails_with: "THE PLATFORM'S ROLE ORDER WAS NOT READ"
+
+  # A new kernel-bound action is refused in an overlay (guardian_update, review rev8 round 1).
+  - id: kgap-overlay-guardian-update
+    rule: ADR004
+    file: crates/kernel/src/policy_overlay.rs
+    search: "    \"guardian_update\",\n    \"view_contact\",\n];"
+    replace: "    \"view_contact\",\n    \"view_contact\",\n];"
+    run: cargo test -p kernel --all-features --lib tests::policy_overlay::every_action_the_kernel_binds_is_refused_in_an_overlay
+    fails_with: "ACTION guardian_update IS NEITHER GRANTABLE"
+
+  # An optional unit attribute is guarded with `has`, or strict validation refuses the grant.
+  - id: kgap-overlay-unit-has
+    rule: ADR004
+    file: crates/kernel/src/policy_overlay.rs
+    search: "            if nullable {\n                when.push_str"
+    replace: "            if false {\n                when.push_str"
+    run: cargo test -p kernel --all-features --lib tests::policy_overlay::a_unit_grant_validates_on_every_located_type
+    fails_with: "A UNIT GRANT FAILS VALIDATION"
+
+  # A unit attribute that is never NULL is taken first (an org unit's `unit`, not its `parent`).
+  - id: kgap-overlay-unit-not-null-first
+    rule: ADR004
+    file: crates/kernel/src/policy_overlay.rs
+    search: "            let unit = units.iter().find(|u| !u.1).or(units.first());"
+    replace: "            let unit = units.first();"
+    run: cargo test -p kernel --all-features --lib tests::policy_overlay::a_unit_grant_validates_on_every_located_type
+    fails_with: "AN ORG UNIT IS LIMITED BY ITS PARENT"
+
+  # An add row without grants is an error, not an empty overlay.
+  - id: kgap-overlay-add-needs-grants
+    rule: ADR004
+    file: crates/kernel/src/policy_overlay.rs
+    search: "    let Some(kernel_api::Value::Json(v)) = r.get(\"grants\").cloned() else {\n        return Err("
+    replace: "    let Some(kernel_api::Value::Json(v)) = r.get(\"grants\").cloned().map(|g| match g { kernel_api::Value::Null => kernel_api::Value::Json(serde_json::json!([])), g => g }) else {\n        return Err("
+    run: cargo test -p kernel --all-features --lib tests::policy_overlay::an_add_row_without_grants_is_refused
+    fails_with: "AN ADD ROW WITHOUT GRANTS READ AS NO GRANTS"
+
+  # A forbid compiles to a forbid: an agency that closes something never opens it.
+  - id: kgap-overlay-forbid-stays
+    rule: ADR004
+    file: crates/kernel/src/policy_overlay.rs
+    search: "            Effect::Forbid => \"forbid\","
+    replace: "            Effect::Forbid => \"permit\","
+    run: cargo test -p kernel --all-features --lib tests::policy_overlay::a_unit_grant_validates_on_every_located_type
+    fails_with: "A GRANT CHANGED ITS EFFECT"
+
+  # Every grant is limited to its own agency (the second lock beside the tenant-bound queries).
+  - id: kgap-overlay-own-tenant
+    rule: ADR004
+    file: crates/kernel/src/policy_overlay.rs
+    search: "        let mut when = \"resource.tenant == principal.tenant\".to_string();"
+    replace: "        let mut when = \"true\".to_string();"
+    run: cargo test -p kernel --all-features --lib tests::policy_overlay::a_unit_grant_validates_on_every_located_type
+    fails_with: "A GRANT WITHOUT ITS AGENCY"

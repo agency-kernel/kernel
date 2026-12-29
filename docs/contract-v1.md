@@ -174,9 +174,12 @@ as `packs/tutoring` does.
   branch has its next version, `contracts/vnext/` with `docs/contract-vnext.md` (what changed and who must follow; the
   check refuses a version without its document): `tools/contract/bump.py` reruns the failing tests with
   `CONTRACT_BLESS=1`, which writes `contracts/vnext/<file>`, copies the files that did not change and starts the
-  document. vnext is not frozen and has no row: bump again after a further change. The merge queue numbers it when
-  the branch lands (main's newest + 1), adds its row and renames the document (lane P1,
-  `tools/merge-queue/renumber.py`); main never has a vnext.
+  document. vnext is not frozen and has no row: bump again after a further change. Review the change in the
+  document's generated section "Contract diff": per file, `unchanged` or the diff from the frozen version it names.
+  Every bump rewrites that section and keeps your notes. GitHub collapses `contracts/vnext/` (`.gitattributes`),
+  because its three whole files show as new whatever changed; they still open with a click. The merge queue numbers
+  it when the branch lands (main's newest + 1), adds its row, renames the document and writes its diff section again
+  from the version it lands on (lane P1, `tools/merge-queue/renumber.py`); main never has a vnext.
 - Never edit a frozen file or row: its digest is checked, so an edit in place fails as well.
 - File format strings (`blueprint/1`, `module/1`...) change only when old files stop loading (a key removed,
   renamed or made required). A new optional key is a new contract version with the same file format.

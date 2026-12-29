@@ -9082,6 +9082,106 @@ fn unique_contacts_are_checked() {
     }
 }
 
+/// A sign-up opened at once (`open`, f-self-signup): the record's real create fields, each filled once and of its
+/// type, fixed values among its options, and types that are options of the request's `by` field, each with a role.
+#[test]
+fn a_signup_open_is_checked() {
+    const SIGNUP: &str = "packs/tutoring/blueprints/signup.yaml";
+    const PERSON: &str = "packs/tutoring/blueprints/individual.yaml";
+    let fields = "fields: { first_name: first_name, last_name: last_name, email: email, site_id: org_unit_id, modes: track }";
+    for (file, from, to, needle) in [
+        (
+            SIGNUP,
+            "  entity: individual\n  actor",
+            "  entity: nobody\n  actor",
+            "entity: no blueprint nobody",
+        ),
+        (
+            SIGNUP,
+            "  run_as: signup_open",
+            "  run_as: nobody",
+            "run_as: nobody is not a declared principal",
+        ),
+        (
+            SIGNUP,
+            "  actor: actor_id",
+            "  actor: first_name",
+            "actor: first_name is no uuid field",
+        ),
+        (
+            SIGNUP,
+            "  by: account_type",
+            "  by: name",
+            "by: name is not a text field with options",
+        ),
+        (
+            SIGNUP,
+            "    parent: { role: parent, set: { kind: guardian } }",
+            "    staff: { role: parent, set: { kind: guardian } }",
+            "types staff: not an option of account_type",
+        ),
+        (
+            SIGNUP,
+            "    parent: { role: parent, set",
+            "    parent: { role: \" \", set",
+            "types parent: a role",
+        ),
+        (
+            SIGNUP,
+            "set: { kind: guardian }",
+            "set: { kind: robot }",
+            "set kind: robot is not one of its text values",
+        ),
+        (
+            SIGNUP,
+            "set: { kind: guardian }",
+            "set: { status: active }",
+            "types parent: status is set twice",
+        ),
+        (
+            SIGNUP,
+            "set: { status: pre_registered }",
+            "set: { status: pre_registered, first_name: x }",
+            "first_name is set twice",
+        ),
+        (
+            SIGNUP,
+            fields,
+            "fields: { actor_id: org_unit_id }",
+            "actor_id is set twice",
+        ),
+        (
+            SIGNUP,
+            fields,
+            "fields: { nickname: name }",
+            "nickname is not a create field of individual",
+        ),
+        (
+            SIGNUP,
+            fields,
+            "fields: { first_name: nobody }",
+            "fields first_name: nobody is no field of the request",
+        ),
+        (
+            SIGNUP,
+            fields,
+            "fields: { birth_date: name }",
+            "fields birth_date: name is not of its type",
+        ),
+        (
+            PERSON,
+            "create:\n  fields: [site_id, first_name,",
+            "create:\n  fields: [site_id,",
+            "first_name is not a create field of individual",
+        ),
+    ] {
+        let e = tutoring_with(file, from, to)
+            .expect_err(&format!("SIGNUP OPEN: no refusal: {needle}"))
+            .to_string();
+        assert!(e.contains(needle), "SIGNUP OPEN: {e} lacks {needle}");
+    }
+}
+
 /// An import's settings (`import`): lists of fields a create takes, compared ones text or date, and a declared 409.
 #[test]
 fn an_import_is_checked() {
@@ -9264,8 +9364,8 @@ fn a_lookup_matches_and_shows_no_internal_field() {
             "a lookup on an internal field: {e}"
         ),
     }
-    // G130: `field` shows a field of the target in place of its display: a plain one, never json, never internal
-    // (a reader masked from it would read it through the lookup).
+    // G130: `field` shows a field of the target in place of its display: a plain one, never json. An internal one
+    // (G-PCW-8) is masked per row by the reader's `view_internal` of the target, and so shown only.
     const PARTICIPATION: &str = "packs/tutoring/blueprints/participation.yaml";
     refused_as(
         "a lookup showing a json field",
@@ -9281,13 +9381,51 @@ fn a_lookup_matches_and_shows_no_internal_field() {
         "field: no_such_field,",
         "lookup occurrence_starts_at: field occurrence.no_such_field is not a plain field",
     );
+    // An internal field is read under the reader's own view only, never as the kernel.
     refused_as(
-        "a lookup showing an internal field",
+        "a lookup showing an internal field read as the kernel",
+        MEMBERSHIP,
+        "field: email, label:",
+        "field: email, read: kernel, label:",
+        "lookup person_email: field individual.email is not a plain field (or it is internal)",
+    );
+    // The pack's membership searches and sorts on person_label: as an internal field it would tell what it holds.
+    refused_as(
+        "a lookup of an internal field searched",
         MEMBERSHIP,
         "entity: individual, by: actor_id,",
         "entity: individual, by: actor_id, field: email,",
-        "lookup person_label: field individual.email is not a plain field (or it is internal)",
+        "list.search: person_label shows an internal field, which is shown only",
     );
+    // The list's own line as the pack has it now (other branches extend it), replaced whole.
+    let src = tutoring_sources();
+    let text = (src.files.iter())
+        .find(|(p, _)| *p == MEMBERSHIP)
+        .map(|(_, t)| t.to_string())
+        .expect("the membership blueprint");
+    let line = |key: &str| {
+        let at = format!("  {key}: [");
+        (text.lines())
+            .find(|l| l.starts_with(&at))
+            .unwrap_or_else(|| panic!("membership has no list.{key}"))
+            .trim_start()
+            .to_string()
+    };
+    for (what, list) in [
+        ("sort", "sort: [role, person_email]"),
+        ("filter", "filter: [actor_id, person_email]"),
+    ] {
+        // The pack's own person_email (G-PCW-8), shown only.
+        match tutoring_with(MEMBERSHIP, &line(what), list) {
+            Ok(_) => panic!("a lookup of an internal field in list.{what}: loaded"),
+            Err(e) => assert!(
+                e.to_string().contains(&format!(
+                    "list.{what}: person_email shows an internal field"
+                )),
+                "a lookup of an internal field in list.{what}: {e}"
+            ),
+        }
+    }
     // G-PCB-15: a lookup read as the kernel shows the target's display to whoever reads the row: the display only,
     // and only a display the target shows to its least reader (every field in its `access.summary`).
     refused_as(
@@ -10797,6 +10935,72 @@ fn a_count_within_units_or_a_span_reads_only_what_it_may() {
             Err(e) => assert!(
                 e.to_string().contains(wanted),
                 "INTERNAL {field} COUNTED BY: {e}"
+            ),
+        }
+    }
+}
+
+/// k-metrics-domain: a count of the people whose windows meet reads declared, visible fields only.
+#[test]
+fn a_count_of_windows_that_meet_reads_only_what_it_may() {
+    const INDIVIDUAL: &str = "packs/tutoring/blueprints/individual.yaml";
+    let (least, meets) = ("at_least: status", "count tutors_free: meets availability");
+    for (from, to, wanted) in [
+        ("{ remaining: 1 }", "{ status: 1 }", least),
+        ("same: [weekday]", "same: [start_minute]", meets),
+        ("same: [weekday]", "same: []", meets),
+        ("holds: [start_minute,", "holds: [weekday,", meets),
+        ("days: [valid_from,", "days: [weekday,", meets),
+        (
+            "where: { kind: [available], status: [active] }\n        same",
+            "where: { kind: [sometimes] }\n        same",
+            meets,
+        ),
+        (
+            "at_least: { remaining: 1 }\n",
+            "at_least: { remaining: 1 }\n      distinct: { of: id, with: [actor_id] }\n",
+            meets,
+        ),
+        (
+            "      meets:\n        entity: availability\n        by: party_id",
+            "      meets:\n        entity: availability\n        by: kind",
+            meets,
+        ),
+        (
+            "at_least: { remaining: 1 }",
+            "at_least: { remaining: 1 }\n      sum: { of: remaining }",
+            meets,
+        ),
+        (
+            "by: actor_id, where: { status: [active] } }",
+            "by: kind, where: { status: [active] } }",
+            meets,
+        ),
+        (
+            "by: actor_id, where: { status: [active] } }",
+            "by: actor_id, where: { status: [gone] } }",
+            meets,
+        ),
+        (
+            "by: actor_id, where: { status: [active] } }",
+            "by: actor_id, where: {} }",
+            meets,
+        ),
+    ] {
+        match tutoring_with(INDIVIDUAL, from, to) {
+            Ok(_) => panic!("{to}: loaded"),
+            Err(e) => assert!(e.to_string().contains(wanted), "{to}: {e}"),
+        }
+    }
+    // An internal field of the windows: the count would tell it.
+    let ty = "  entity_type: Availability\n";
+    for field in ["party_id", "kind", "weekday", "end_minute", "valid_until"] {
+        let path = "packs/tutoring/blueprints/availability.yaml";
+        match tutoring_with(path, ty, &format!("{ty}  internal: [{field}]\n")) {
+            Ok(_) => panic!("INTERNAL {field} OF A WINDOW: loaded"),
+            Err(e) => assert!(
+                e.to_string().contains("meets availability"),
+                "INTERNAL {field} OF A WINDOW: {e}"
             ),
         }
     }

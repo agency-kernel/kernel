@@ -2,7 +2,7 @@ import type { Got } from './api';
 import { screenStrings, type ST } from './i18n';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { PAGE_ROWS, Pager } from './pager';
-import { allValues, codeOf, createValue, freeCode, LISTS, loadLists, loadValues, neighbour, patchValue, reorder, valueCommand, VALUES, type OptionList, type OptionValue, type Page } from './lists-api';
+import { allValues, codeOf, createValue, freeCode, LISTS, LIVE, loadLists, loadValues, neighbour, patchValue, reorder, RESTORE, RETIRE, RETIRED, valueCommand, VALUES, type OptionList, type OptionValue, type Page, type ValueCommand } from './lists-api';
 import { SupportDetails } from './support';
 import './screens.css';
 
@@ -53,7 +53,7 @@ export function SharedListsPage({ token, tenant, locale }: { token: string; tena
   if (lists.state === 'loading' || lists.state === 'not-connected') return <p className="muted">{t('screens.loading')}</p>;
   if (lists.state === 'error') return <Failed message={lists.message} read={LISTS} t={t} />;
   const items = lists.data.items;
-  const current = pick ?? items.find((l) => l.status === 'active') ?? items[0];
+  const current = pick ?? items.find((l) => l.status === LIVE) ?? items[0];
   return (
     <div className="screens lists">
       <header className="screens-head">
@@ -71,7 +71,7 @@ export function SharedListsPage({ token, tenant, locale }: { token: string; tena
             <button key={l.id} type="button" aria-current={l.id === current?.id ? 'page' : undefined} onClick={() => setPick(l)}>
               <span className="name">
                 {named(l, locale)}
-                {l.status === 'archived' && <span className="mark">{t('lists.archived')}</span>}
+                {l.status === RETIRED && <span className="mark">{t('lists.archived')}</span>}
               </span>
             </button>
           ))}
@@ -201,11 +201,11 @@ function Values({ list, token, tenant, locale, t }: { list: OptionList; token: s
   if (vals.state === 'error') return <Failed message={vals.message} read={VALUES} t={t} />;
   const rows = vals.data.items;
   const total = vals.data.total ?? rows.length;
-  const archived = rows.filter((v) => v.status === 'archived');
+  const archived = rows.filter((v) => v.status === RETIRED);
   return (
     <section className="card values" aria-labelledby="list-title" data-list={list.code}>
       <h2 id="list-title">{named(list, locale)}</h2>
-      {list.status === 'archived' && <p className="muted">{t('lists.list_archived')}</p>}
+      {list.status === RETIRED && <p className="muted">{t('lists.list_archived')}</p>}
       <div className="table-wrap">
         <table className="values-table">
           <thead>
@@ -231,8 +231,8 @@ function Values({ list, token, tenant, locale, t }: { list: OptionList; token: s
                 key={`${v.id}.${gen}`}
                 v={v}
                 t={t}
-                up={v.status === 'active' && (page > 0 || neighbour(rows, i, -1) >= 0)}
-                down={v.status === 'active' && ((page + 1) * PAGE_ROWS < total || neighbour(rows, i, 1) >= 0)}
+                up={v.status === LIVE && (page > 0 || neighbour(rows, i, -1) >= 0)}
+                down={v.status === LIVE && ((page + 1) * PAGE_ROWS < total || neighbour(rows, i, 1) >= 0)}
                 move={(by) =>
                   write((now) => reorder(now, now.findIndex((x) => x.id === v.id), by).map(({ id, sort_order }): Step => [id, (x) => patchValue(token, tenant, x, { sort_order })]), true).then((saved) => saved && follow({ code: v.code, by }))
                 }
@@ -249,7 +249,7 @@ function Values({ list, token, tenant, locale, t }: { list: OptionList; token: s
           {t(archived.length === 1 ? 'lists.archived_note_one' : 'lists.archived_note', { names: archived.map((v) => `“${v.label}”`).join(', ') })}
         </p>
       )}
-      {vals.data.can?.create && list.status === 'active' && (
+      {vals.data.can?.create && list.status === LIVE && (
         <NameForm
           t={t}
           row
@@ -282,9 +282,9 @@ function ValueRow({ v, t, up, down, move, rename, command }: {
   down: boolean;
   move: (by: -1 | 1) => void;
   rename: (change: Partial<Pick<OptionValue, 'label' | 'labels'>>) => void;
-  command: (c: 'archive' | 'reactivate') => void;
+  command: (c: ValueCommand) => void;
 }) {
-  const edit = !!v._can?.edit && v.status === 'active';
+  const edit = !!v._can?.edit && v.status === LIVE;
   const fr = v.labels?.[OTHER] ?? '';
   const [en, setEn] = useState(v.label);
   const [other, setOther] = useState(fr);
@@ -318,7 +318,7 @@ function ValueRow({ v, t, up, down, move, rename, command }: {
     rename({ labels });
   };
   return (
-    <tr className={v.status === 'archived' ? 'off' : undefined} data-value={v.code}>
+    <tr className={v.status === RETIRED ? 'off' : undefined} data-value={v.code}>
       <td>
         <div className="moves">
           <button type="button" className="icon" aria-label={t('lists.up', { name: v.label })} disabled={!v._can?.edit || !up} onClick={() => move(-1)}>
@@ -336,18 +336,18 @@ function ValueRow({ v, t, up, down, move, rename, command }: {
         <input aria-label={t('lists.other_of', { name: v.label })} lang={OTHER} value={other} placeholder={v.label} readOnly={!edit} onChange={(e) => setOther(e.target.value)} onBlur={commitOther} />
       </td>
       <td>
-        {v.status === 'archived' ? (
+        {v.status === RETIRED ? (
           <>
             <span className="chip">{t('lists.archived')}</span>
-            {v._can?.reactivate && (
-              <button type="button" className="link" onClick={() => command('reactivate')}>
+            {v._can?.[RESTORE] && (
+              <button type="button" className="link" onClick={() => command(RESTORE)}>
                 {t('lists.bring_back')}
               </button>
             )}
           </>
         ) : (
-          v._can?.archive && (
-            <button type="button" className="link" onClick={() => command('archive')}>
+          v._can?.[RETIRE] && (
+            <button type="button" className="link" onClick={() => command(RETIRE)}>
               {t('lists.archive')}
             </button>
           )

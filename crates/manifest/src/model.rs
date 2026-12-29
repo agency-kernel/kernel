@@ -30,6 +30,7 @@ mod onboarding;
 mod person_rights;
 mod readers;
 mod shorten;
+mod signup_open;
 mod spans;
 mod variants;
 
@@ -54,5 +55,6 @@ pub use onboarding::*;
 pub use person_rights::*;
 pub use readers::*;
 pub use shorten::*;
+pub use signup_open::*;
 pub use spans::*;
 pub use variants::*;

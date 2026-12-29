@@ -52,6 +52,11 @@ read_model:
   lookups:
     - { name: person_label, entity: individual, by: actor_id, on: actor_id, label: field.membership.person_label }
     - { name: org_unit_label, entity: org_unit, by: id, on: org_unit_id, label: field.membership.org_unit_label }
+    # G-PCW-8: the person's contact and status on each row. Email and phone are internal to individual: each shows only
+    # where the reader may view_internal that person (null elsewhere), and neither is searched, filtered nor sorted.
+    - { name: person_email, entity: individual, by: actor_id, on: actor_id, field: email, label: field.membership.person_email }
+    - { name: person_phone, entity: individual, by: actor_id, on: actor_id, field: phone, label: field.membership.person_phone }
+    - { name: person_status, entity: individual, by: actor_id, on: actor_id, field: status, label: field.membership.person_status }
 relations:
   site_sheet: { entity: site_profile, on: org_unit_id, to: org_unit_id, many: true }
   # ... and of each site a scoped role is given.

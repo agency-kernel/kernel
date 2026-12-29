@@ -92,3 +92,15 @@ metrics:
     filter: { field: partner_at, op: is_not_empty }
     time: partner_at
     by: [school_type]
+  # Pupils in no pair, and for how many of them a tutor with a place left is free at one of their times.
+  - id: pupils_tutor_free
+    label: metric.pupils_tutor_free
+    entity: individual
+    measure: share
+    filter:
+      and:
+        - { field: kind, op: eq, value: learner }
+        - { field: status, op: eq, value: active }
+        - { field: pairs_received, op: eq, value: 0 }
+    part: { field: tutors_free, op: range, from: 1 }
+    by: [site_id, department]

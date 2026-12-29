@@ -21,3 +21,6 @@ npm -w @s4/console test           # typecheck, both builds, browser tests (spike
   addresses (`#/tenant/<id>/<page>`, the earlier platform pages) are replaced in place. Link to an agency's page with
   `agencyHash()`, which keeps the platform team's view. The menus decide nothing: the server checks every call.
 - **Strings.** `src/i18n/en.json` and `fr.json`, same keys, sorted (a test checks both).
+- **No pack names** (rules H1, H6): `test/unit/fitness.test.ts` scans this folder like the renderer. The one binding to
+  a pack is the shared lists' (`src/screens/lists-api.ts`: entities, table, states, commands), debt H4 until a pack
+  declares which entity holds its shared lists.

@@ -12,7 +12,8 @@ rewritten in the same tree (so the merge commit the checks test is the one that 
 - the tenant schema's header (`-- Newest migration when written:`) names the newest numbered migration;
 - `contracts/vnext/` becomes `contracts/v<n+1>/` (n: main's newest), its row (each file's digest) is appended to
   `contracts/frozen.yaml`, `docs/contract-vnext.md` becomes `docs/contract-v<n+1>.md` (title and its own `contracts/vnext/` paths renumbered;
-  no other file is rewritten: the contract tools name `vnext` on purpose). When main
+  no other file is rewritten: the contract tools name `vnext` on purpose), its generated diff section, when it has
+  one, written again from main's newest version to the one that lands. When main
   froze a version after the branch's base, each file is merged three ways (base version, main's newest, vnext); a
   file both changed in overlapping lines is refused (rebase and run tools/contract/bump.py again).
 
@@ -285,6 +286,9 @@ def _contracts(tree: Tree, base_tree: Tree | None) -> list[str]:
     tree.write(FROZEN, (frozen if frozen.endswith("\n") else frozen + "\n") + "\n".join(row) + "\n")
     doc = bump.renumber(tree.read(NEXT_DOC), new)
     doc = doc.replace(NEXT_DIR, f"contracts/v{new}/").replace("contract-vnext.md", f"contract-v{new}.md")
+    if bump.DIFF_START in doc:  # the branch computed it from its own base: say what this version changes on main
+        was, now = ({f: tree.read(f"contracts/v{v}/{f}") for f in bump.FILES} for v in (n, new))
+        doc = bump.with_diff(doc, bump.diff_section(f"v{n}", f"v{new}", was, now))
     tree.write(f"docs/contract-v{new}.md", doc)
     tree.remove(NEXT_DOC)
     return [f"contracts/vnext -> v{new}" + (f" (merged with v{n}, branch based on v{b})" if b != n else "")]

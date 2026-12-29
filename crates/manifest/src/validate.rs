@@ -2427,6 +2427,20 @@ fn blueprint(
                 let shown = c.field.as_ref();
                 shown.is_none_or(|n| of(n) == Some(FieldType::Text))
             });
+            // G-PCW-8: a lookup of an internal field is shown only. The kernel renders every term and sort on the masked
+            // value, so this is caution on top: no list searches, filters or sorts on a value most readers see as null.
+            let hidden = lookup.is_some_and(|c| {
+                let t = m.blueprint(&c.entity).and_then(|t| t.access.as_ref());
+                c.field
+                    .as_ref()
+                    .is_some_and(|n| t.is_some_and(|a| a.internal.contains(n)))
+            });
+            if hidden {
+                return Err(err(
+                    f,
+                    format!("list.{what}: {x} shows an internal field, which is shown only"),
+                ));
+            }
             let lookup = lookup.is_some();
             let ok = match column_type(b, x) {
                 Some(t) if what == "search" => (base || text) && t == FieldType::Text,
@@ -2585,6 +2599,10 @@ fn blueprint(
     if let Some(u) = &b.unique_contacts {
         u.check(m, b)
             .map_err(|e| err(f, format!("unique_contacts: {e}")))?;
+    }
+    if let Some(o) = &b.open {
+        o.check(m, b)
+            .map_err(|e| err(f, format!("let in at once: {e}")))?;
     }
     if let Some(h) = &b.history {
         h.check(m, b).map_err(|e| err(f, format!("history: {e}")))?;
@@ -2922,6 +2940,66 @@ fn read_model(
                 ));
             }
         }
+        // `at_least`: visible whole numbers of the counted entity.
+        for n in c.at_least.keys() {
+            let whole = |x: &Blueprint| {
+                x.field(n).is_some_and(|fd| fd.ty == FieldType::Int) && !internal(x, n)
+            };
+            if !target.is_some_and(whole) {
+                return Err(err(
+                    f,
+                    format!(
+                        "count {}: at_least: {n} is not a visible whole number of {}",
+                        c.name, c.entity
+                    ),
+                ));
+            }
+        }
+        // `meets`: windows of an entity with access, every field of them visible, named by a person on both sides.
+        if let Some(w) = &c.meets {
+            let of = |x: &Blueprint, n: &str, ty: FieldType| {
+                x.field(n).is_some_and(|fd| fd.ty == ty) && !internal(x, n)
+            };
+            let among = |x: &Blueprint, n: &str, vals: &[String]| {
+                let states = x.lifecycle.as_ref().filter(|lc| lc.field == *n);
+                let known = |v: &String| {
+                    states.is_some_and(|lc| lc.states.iter().any(|s| s.id == *v))
+                        || x.field(n).is_some_and(|fd| fd.rules.options.contains(v))
+                };
+                of(x, n, FieldType::Text) && !vals.is_empty() && vals.iter().all(known)
+            };
+            let direct =
+                c.on.is_some() && c.through.is_none() && c.distinct.is_none() && c.sum.is_none();
+            let whose = w.person.as_ref().is_none_or(|p| {
+                m.blueprints.iter().any(|x| {
+                    x.entity == p.entity
+                        && x.access.is_some()
+                        && of(x, &p.by, FieldType::Uuid)
+                        && !p.where_in.is_empty()
+                        && p.where_in.iter().all(|(n, vals)| among(x, n, vals))
+                })
+            });
+            let ok = whose
+                && m.blueprints.iter().any(|x| {
+                    x.entity == w.entity
+                        && x.access.is_some()
+                        && of(x, &w.by, FieldType::Uuid)
+                        && w.where_in.iter().all(|(n, vals)| among(x, n, vals))
+                        && !w.same.is_empty()
+                        && w.same.iter().all(|n| of(x, n, FieldType::Text))
+                        && w.holds.iter().all(|n| of(x, n, FieldType::Int))
+                        && w.days.iter().all(|n| of(x, n, FieldType::Date))
+                });
+            if !direct || !ok {
+                return Err(err(
+                    f,
+                    format!(
+                        "count {}: meets {}: a uuid `by`, declared values, texts `same`, whole numbers `holds`, dates `days` and a `person` of declared values, all visible, on a count with on, without through, distinct or sum",
+                        c.name, w.entity
+                    ),
+                ));
+            }
+        }
         // `in_span`: a date or an instant of the counted entity, as `from_today`, and a span the pack's calendar gives.
         if let Some(s) = &c.in_span {
             let field = target.is_some_and(|x| {
@@ -3077,17 +3155,6 @@ fn lookups(
             )));
         }
         shared(b, k, x).map_err(|why| bad(&why))?;
-        // `field`: shown in place of the display, so a plain field of the target that no reader has masked, or one its
-        // person shares.
-        if let Some(fl) = &k.field
-            && ((internal(x, fl) && k.shared_by.is_none())
-                || !x.field(fl).is_some_and(|fd| fd.ty != FieldType::Json))
-        {
-            return Err(bad(&format!(
-                "field {}.{fl} is not a plain field (or it is internal)",
-                k.entity
-            )));
-        }
         // `read: kernel` (G-PCB-15): the display only, and only a display the target shows to its least reader
         // (every placeholder in `access.summary`), so it never shows what a summary reader would not see. The same for
         // `shown_to`, whose readers are people the record names.
@@ -3101,6 +3168,18 @@ fn lookups(
             (_, []) => None,
             (_, _) => Some("shown_to"),
         };
+        // `field`: shown in place of the display, a plain field of the target. An internal one shows under the reader's
+        // own view alone (G-PCW-8: on the rows whose target they may `view_internal`, the kernel masks it there), never
+        // read as the kernel or by the people a row names, unless its person shares it.
+        if let Some(fl) = &k.field
+            && ((internal(x, fl) && k.shared_by.is_none()) && wide.is_some()
+                || !x.field(fl).is_some_and(|fd| fd.ty != FieldType::Json))
+        {
+            return Err(bad(&format!(
+                "field {}.{fl} is not a plain field (or it is internal)",
+                k.entity
+            )));
+        }
         for s in &k.shown_to {
             let (who, roles) = match (&s.field, &s.guardians_of) {
                 (Some(f), None) => (f, crate::recipients::declared_roles(m)),
@@ -3415,6 +3494,15 @@ fn reaches(b: &Blueprint) -> Vec<(&str, &str, bool)> {
         c.through
             .as_ref()
             .map(|th| (c.name.as_str(), th.entity.as_str(), true))
+    }));
+    // So does a count of people whose windows meet.
+    let counts = counts.chain(b.read_model.counts.iter().filter_map(|c| {
+        let w = c.meets.as_ref()?;
+        Some((c.name.as_str(), w.entity.as_str(), true))
+    }));
+    let counts = counts.chain(b.read_model.counts.iter().filter_map(|c| {
+        let p = c.meets.as_ref()?.person.as_ref()?;
+        Some((c.name.as_str(), p.entity.as_str(), true))
     }));
     // A lookup is gated at read time like a count (null for a tenant with the target's module off).
     let counts = counts.chain(

@@ -20,6 +20,8 @@ principals:
   - { id: session_roster, label: principal.session_roster }
   # Reads the meetings open to a booker and writes their booking (crates/mod-occurrences/src/booking.rs).
   - { id: booking, label: principal.booking }
+  # Lets in a sign-up of a type the agency opens at once (blueprints/signup.yaml `open`, kernel `identity::signup_open`).
+  - { id: signup_open, label: principal.signup_open }
   # Reads the holidays that close a site's days (crates/mod-occurrences/src/holidays.rs).
   - { id: calendar, label: principal.calendar }
   # Writes the one-off session a provider plans for their own pair (crates/mod-occurrences/src/own_pairs.rs).

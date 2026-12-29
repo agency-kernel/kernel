@@ -556,6 +556,18 @@ fn decode_row(
 }
 
 impl Kernel {
+    /// The caller's view of the rows of `table` a count reads, as that table's own list has it; none with its module off.
+    async fn counted_view(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        table: &Table,
+    ) -> Result<Residual, KernelError> {
+        if !self.module_on(&s.tx, ctx.tenant, table).await? {
+            return Ok(Residual::Never);
+        }
+        self.on_lists(s, table, self.residual(s, ctx, table, "view")?)
+    }
     /// One record as the list reads it (G-PCA-2): the record read (`s_get_in`: module gate, view, masks and, with
     /// `own`, only the caller's own record, G86), plus the read model's counts and lookups, each under the caller's
     /// own view of the related table, through the same query as a list row (`select_list_with` narrowed to the id).
@@ -823,6 +835,7 @@ impl Kernel {
         let dated = |c: &crate::catalog::CountCol| {
             c.from_today.is_some()
                 || c.in_span.is_some()
+                || c.meets.is_some()
                 || matches!(c.measure, crate::catalog::Measure::MonthsSince { .. })
         };
         let cal = match t.counts.iter().any(dated) {
@@ -917,6 +930,23 @@ impl Kernel {
                     })
                 }
             };
+            // The windows, and the people's own records, under the caller's own view, as their lists would read them.
+            let meets = match &c.meets {
+                None => None,
+                Some(of) => Some(query::Meets {
+                    table: self.exposed(of.table)?,
+                    of,
+                    view: self.counted_view(s, ctx, self.exposed(of.table)?).await?,
+                    person: match &of.person {
+                        None => None,
+                        Some(p) => {
+                            let table = self.exposed(p.table)?;
+                            Some((table, self.counted_view(s, ctx, table).await?))
+                        }
+                    },
+                    today: today.ok_or_else(|| KernelError::Config("no today".into()))?,
+                }),
+            };
             counts.push(query::Count {
                 name: c.name,
                 table: rel,
@@ -933,6 +963,8 @@ impl Kernel {
                 },
                 in_span: c.in_span.map(|(f, at)| (f, days(at))),
                 within: c.within,
+                at_least: &c.at_least,
+                meets,
                 view,
                 through,
                 measure,
@@ -990,6 +1022,15 @@ impl Kernel {
                 },
                 shared: k.shared.as_ref(),
                 list: k.list,
+                // As staff read the field on the person's own record: `view_internal`, or `view_contact` for a contact
+                // field (k-read-scopes); never the person's own view or a guardian's (G-PCW-8).
+                internal: match (k.internal, k.field) {
+                    (true, Some(f)) if module_on => {
+                        Some(self.internal_views(s, ctx, target)?.as_staff(target, f))
+                    }
+                    (true, _) => Some(Residual::Never),
+                    (false, _) => None,
+                },
             });
         }
         Ok(out)

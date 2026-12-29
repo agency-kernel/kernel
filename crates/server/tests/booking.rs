@@ -2,6 +2,7 @@
 //! attendance that opens the next onboarding step. Real database, real HTTP router, controlled clock.
 #![cfg(feature = "testkit")]
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use adapter_channels::CaptureChannels;
@@ -501,6 +502,62 @@ async fn an_ended_role_books_nothing() {
     );
     assert_eq!(w.book(&tok, tutors).await.0, 404);
     assert_eq!(w.book(&tok, guardians).await.0, 200);
+    w.done().await;
+}
+
+/// Someone whose record as a tutor is closed (k-access-end) is offered, books and is invited to nothing for tutors, while
+/// their role as a parent stays; one live record as a tutor is enough to keep that role.
+#[tokio::test]
+async fn a_closed_record_books_nothing() {
+    let Some(w) = world().await else { return };
+    let a = &w.a;
+    let (who, tok) = w.member(a, "tutor").await;
+    w.db.bootstrap_member(a.tenant, ActorId(who), a.site, "parent", &[])
+        .await;
+    let record = async |kind: &str| {
+        let b = json!({ "site_id": a.site, "first_name": "Tia", "last_name": "New", "kind": kind, "actor_id": who });
+        id(&w.made(a, "individual", b).await["id"])
+    };
+    let (tutor, _) = (record("tutor").await, record("guardian").await);
+    let of = async |audience: &str| {
+        let more = json!({ "beneficiary_id": null, "organisers": [w.people(a).await.0] });
+        w.meeting(a, "collective", audience, "2027-01-08T16:00:00Z", more)
+            .await
+    };
+    let (tutors, guardians) = (of("tutors").await, of("guardians").await);
+    let offered = async || {
+        let all = w.open(&tok, None).await;
+        all.iter().map(|x| x.0).collect::<BTreeSet<_>>()
+    };
+    let invited = async |m: Uuid| {
+        let path = format!("{m}/invited");
+        let (st, j) = w.call(&a.staff, None, "GET", &path, None).await;
+        assert_eq!(st, 200, "{j}");
+        j["items"].as_array().unwrap().iter().any(|x| id(x) == who)
+    };
+    assert_eq!(offered().await, BTreeSet::from([tutors, guardians]));
+    assert!(invited(tutors).await && invited(guardians).await);
+    for closed in ["suspended", "archived"] {
+        w.db.exec(&format!(
+            "UPDATE individuals SET status = '{closed}' WHERE id = '{tutor}'"
+        ))
+        .await;
+        assert_eq!(
+            offered().await,
+            BTreeSet::from([guardians]),
+            "a closed record still books"
+        );
+        assert_eq!(w.book(&tok, tutors).await.0, 404);
+        assert!(!invited(tutors).await, "a closed record is still invited");
+        assert!(invited(guardians).await, "the other role went too");
+    }
+    record("tutor").await;
+    assert_eq!(
+        offered().await,
+        BTreeSet::from([tutors, guardians]),
+        "one live record keeps the role"
+    );
+    assert_eq!(w.book(&tok, tutors).await.0, 200);
     w.done().await;
 }
 

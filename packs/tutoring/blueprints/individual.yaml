@@ -336,6 +336,24 @@ read_model:
     - { name: places_offered, entity: capacity, by: party_id, on: actor_id, where: { status: [active] }, sum: { of: slots }, label: field.individual.places_offered }
     # What their ledger has left (the pairs of every site taken, as the matching module caps the places left).
     - { name: places_left, entity: capacity, by: party_id, on: actor_id, where: { status: [active] }, sum: { of: remaining }, label: field.individual.places_left }
+    # The active tutors with a place left who are free at one of the person's own times (k-metrics-domain). No match is
+    # promised: the level and the other rules of a pair are not read here, and the place is the ledger's `remaining`,
+    # which a pair made without a proposal does not take. The matching page may offer fewer.
+    - name: tutors_free
+      entity: capacity
+      by: party_id
+      on: actor_id
+      where: { status: [active] }
+      at_least: { remaining: 1 }
+      meets:
+        entity: availability
+        by: party_id
+        where: { kind: [available], status: [active] }
+        same: [weekday]
+        holds: [start_minute, end_minute]
+        days: [valid_from, valid_until]
+        person: { entity: individual, by: actor_id, where: { status: [active] } }
+      label: field.individual.tutors_free
   # Their id in the agency's previous software (legacy_ref), for who reads those.
   lookups:
     - { name: legacy_id, entity: legacy_ref, by: person_id, on: id, field: old_id, label: field.legacy_ref.old_id }
@@ -370,8 +388,8 @@ read_model:
     - { name: months_since_entry, of: entered_on, unit: months, label: field.individual.months_since_entry }
 list:
   search: [first_name, last_name]
-  filter: [kind, site_id, status, created_at, site_region, actor_id, city, postal_code, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, exit_reason_id, engagement_starts_on, engagement_ends_on, hours_target, onboarding_steps, pairs_provided, pairs_received, sessions_given, sessions_attended, children_count, minutes_given, attendance_rate, months_since_entry, level_id, profile_flags, support_kind, programme_id, legacy_id, situation_id, employer_id, sector_id, establishment_id, establishment_department, curriculum_id, wish_site_ids, specialty_ids, partner_id, club_id, pupils_wanted, programme_ids, places_offered, places_left, matching_status]
-  sort: [last_name, first_name, display_name, site_label, level_label, programme_label, site_region, kind, created_at, entered_on, engagement_ends_on, onboarding_steps, managed_by_label, pairs_provided, pairs_received, sessions_given, sessions_attended, attendance_present, attendance_recorded, children_count, minutes_given, attendance_rate, months_since_entry, places_offered, places_left, matching_status]
+  filter: [kind, site_id, status, created_at, site_region, actor_id, city, postal_code, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, exit_reason_id, engagement_starts_on, engagement_ends_on, hours_target, onboarding_steps, pairs_provided, pairs_received, sessions_given, sessions_attended, children_count, minutes_given, attendance_rate, months_since_entry, level_id, profile_flags, support_kind, programme_id, legacy_id, situation_id, employer_id, sector_id, establishment_id, establishment_department, curriculum_id, wish_site_ids, specialty_ids, partner_id, club_id, pupils_wanted, programme_ids, places_offered, places_left, matching_status, tutors_free]
+  sort: [last_name, first_name, display_name, site_label, level_label, programme_label, site_region, kind, created_at, entered_on, engagement_ends_on, onboarding_steps, managed_by_label, pairs_provided, pairs_received, sessions_given, sessions_attended, attendance_present, attendance_recorded, children_count, minutes_given, attendance_rate, months_since_entry, places_offered, places_left, matching_status, tutors_free]
   default_sort: last_name
   # People by their weekly availability (G-PCW-18): `{ field: availability, op: exists, where: <conditions> }` keeps
   # those with an active "available" window, under the reader's own view of windows, on the weekday and minutes asked.

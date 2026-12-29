@@ -149,7 +149,8 @@ impl<R: Records, S: Settings> Booking<R, S> {
         // The children of those who have a place: whoever shares one shares it.
         let mut theirs = has.clone();
         for who in &has {
-            for x in self.live(self.of(MEMBERSHIPS, "actor_id", *who).await?)? {
+            let rows = self.of(MEMBERSHIPS, "actor_id", *who).await?;
+            for x in self.live(rows).await? {
                 theirs.extend(children(&x));
             }
         }
@@ -178,7 +179,7 @@ impl<R: Records, S: Settings> Booking<R, S> {
                         here.push(x);
                     }
                 }
-                for x in self.live(here)? {
+                for x in self.live(here).await? {
                     let who = read::uuid(&x, "actor_id")?;
                     let family = off.contains(&who)
                         || has.contains(&who)
@@ -189,7 +190,8 @@ impl<R: Records, S: Settings> Booking<R, S> {
                     // Someone the meeting admits by two roles shares by either, and is judged by both, as in booking it.
                     let mut by = BTreeSet::from([role.to_string()]);
                     if roles.len() > 1 {
-                        let mine = self.live(self.of(MEMBERSHIPS, "actor_id", who).await?)?;
+                        let mine = self.of(MEMBERSHIPS, "actor_id", who).await?;
+                        let mine = self.live(mine).await?;
                         let shares = mine.iter().any(|x| {
                             let role = read::text(x, "role").unwrap_or_default();
                             roles.contains(role.as_str())

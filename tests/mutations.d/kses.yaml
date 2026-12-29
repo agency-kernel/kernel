@@ -3299,8 +3299,8 @@ mutations:
   - id: booking-ended-guardian
     rule: book-2
     file: crates/mod-occurrences/src/booking.rs
-    search: "for m in self.live(self.records.list(&self.reader, MEMBERSHIPS, q).await?)? {"
-    replace: "for m in self.records.list(&self.reader, MEMBERSHIPS, q).await? {"
+    search: "for m in self.live(rows).await? {"
+    replace: "for m in rows {"
     run: cargo test -p server --all-features --test booking a_family_has_one_place_on_a_collective_meeting
     fails_with: "someone whose role ended takes the family's place"
     needs: [db]
@@ -3567,7 +3567,7 @@ mutations:
   - id: target-invited-ended-role
     rule: targ-3
     file: crates/mod-occurrences/src/targets.rs
-    search: "for x in self.live(here)? {"
+    search: "for x in self.live(here).await? {"
     replace: "for x in here {"
     run: cargo test -p server --all-features --test booking a_family_with_a_place_is_not_invited
     fails_with: "invited by a role that ended"
@@ -3576,8 +3576,8 @@ mutations:
   - id: target-invited-ended-guardian
     rule: targ-3
     file: crates/mod-occurrences/src/targets.rs
-    search: "for x in self.live(self.of(MEMBERSHIPS, \"actor_id\", *who).await?)? {"
-    replace: "for x in self.of(MEMBERSHIPS, \"actor_id\", *who).await? {"
+    search: ".await?;\n            for x in self.live(rows).await? {"
+    replace: ".await?;\n            for x in rows {"
     run: cargo test -p server --all-features --test booking a_family_with_a_place_is_not_invited
     fails_with: "a role that ended keeps the family's place"
     needs: [db]
@@ -3902,6 +3902,24 @@ mutations:
     replace: "p.role in ['organiser'])"
     run: cargo test -p server --all-features --test booking who_the_call_lets_in_is_who_came
     fails_with: "HELD BY ITS PROVIDER"
+    needs: [db]
+
+  - id: booking-closed-record
+    rule: bclosed-1
+    file: crates/mod-occurrences/src/booking.rs
+    search: "if !lost[&who].contains(&read::text(&m, \"role\")?) {"
+    replace: "if !lost[&who].contains(&read::text(&m, \"role\")?) || !lost.is_empty() {"
+    run: cargo test -p server --all-features --test booking a_closed_record_books_nothing
+    fails_with: "a closed record still books"
+    needs: [db]
+
+  - id: booking-one-live-record
+    rule: bclosed-1
+    file: crates/mod-occurrences/src/booking.rs
+    search: "*open.entry(read::text(&r, &ps.kind)?).or_insert(false) |= live;"
+    replace: "*open.entry(read::text(&r, &ps.kind)?).or_insert(true) &= live;"
+    run: cargo test -p server --all-features --test booking a_closed_record_books_nothing
+    fails_with: "one live record keeps the role"
     needs: [db]
 
   # A guest is read by the staff of the event's site only.

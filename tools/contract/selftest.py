@@ -47,8 +47,26 @@ with tempfile.TemporaryDirectory() as d:
     expect(after == frozen, "no row: the merge queue numbers vnext and adds its row when the branch lands")
     expect(not (t / f"contracts/v{n + 1}").exists(), "a bump never picks a number")
     doc = (t / "docs/contract-vnext.md").read_text()
-    expect(doc.startswith("# Contract vnext") and "`http.json`" in doc and "surface.txt" not in doc,
-           "the document is vnext's and names only the changed file")
+    expect(doc.startswith("# Contract vnext") and f"## Contract diff: v{n} to vnext" in doc,
+           "the document is vnext's and its diff names the version it was computed from")
+    expect("`http.json`: +" in doc and '\n+{"planted": true}\n' in doc, "a changed file shows its diff")
+    expect("`surface.txt`: unchanged\n" in doc and "`http-modules.json`: unchanged\n" in doc,
+           "an unchanged file is one line")
+    # A second bump: the author's notes stay (also those written after the section), the diff is the new one, once.
+    (t / "docs/contract-vnext.md").write_text(doc.replace("TODO before review.", "My note.", 1) + "\nA late note.\n")
+    shutil.copyfile(t / f"contracts/v{n}/http.json", new / "http.json")
+    surface = (t / f"contracts/v{n}/surface.txt").read_text()
+    (new / "surface.txt").write_text(surface + "Planted: ``` pub struct Planted ;\n")
+    bump.finish(t, n)
+    doc = (t / "docs/contract-vnext.md").read_text()
+    expect("My note." in doc and "A late note." in doc and doc.startswith("# Contract vnext"),
+           "a second bump keeps the author's notes")
+    expect(doc.count(bump.DIFF_START) == doc.count(bump.DIFF_END) == 1 and "planted" not in doc
+           and "`http.json`: unchanged\n" in doc and "`surface.txt`: +1 -0\n" in doc,
+           "a second bump replaces the diff section")
+    expect("\n````diff\n" in doc and "\n````\n" in doc, "backticks in a contract file cannot close the diff's fence")
+    bump.finish(t, n)
+    expect((t / "docs/contract-vnext.md").read_text() == doc, "a bump with nothing new leaves the document as it is")
     vnext_wrong = lambda: [w for w in bump.check(t) if "vnext" in w or "not a number" in w]
     expect(vnext_wrong() == [], f"--check: a complete vnext passes ({vnext_wrong()})")
     (t / "contracts/vnext/surface.txt").unlink()
@@ -63,7 +81,8 @@ with tempfile.TemporaryDirectory() as d:
     t = Path(d)
     (t / "contracts/v3").mkdir(parents=True)
     (t / "docs").mkdir()
-    (t / "docs/contract-v3.md").write_text("# Contract v3\n\n## pilot gate 1\n\nRoles added (see contract v2).\n")
+    (t / "docs/contract-v3.md").write_text("# Contract v3\n\n## pilot gate 1\n\nRoles added (see contract v2).\n\n"
+                                              + bump.diff_section("v2", "v3", *[dict.fromkeys(bump.FILES, x) for x in "ab"]))
     notes = bump.take_notes(t, [3])
     expect(not (t / "contracts/v3").exists() and not (t / "docs/contract-v3.md").exists(),
            "--redo removes the branch's own version")
@@ -76,8 +95,10 @@ with tempfile.TemporaryDirectory() as d:
     (t / "contracts/vnext/http.json").write_text("branch\n")
     bump.finish(t, 3, notes)
     doc = (t / "docs/contract-vnext.md").read_text()
-    expect(doc == "# Contract vnext\n\n## pilot gate 1\n\nRoles added (see contract v2).\n",
+    expect(bump.without_diff(doc) == "# Contract vnext\n\n## pilot gate 1\n\nRoles added (see contract v2).\n",
            f"a planted note survives --redo as vnext's, only the title renumbered ({doc!r})")
+    expect(doc.count(bump.DIFF_START) == 1 and "## Contract diff: v3 to vnext" in doc and "v2 to v3" not in doc
+           and "-main http.json" in doc and "+branch" in doc, "--redo replaces the old diff with one from main's version")
     expect(bump.renumber("# Contract v3\nA\n# Contract v5\nB\n", 6) == "# Contract v6\nA\n# Contract v6\nB\n",
            "several notes merge into one document, titles renumbered")
     expect(bump.renumber("# Contract vnext\nsee contract v3\n", 31) == "# Contract v31\nsee contract v3\n",

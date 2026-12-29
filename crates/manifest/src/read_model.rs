@@ -96,6 +96,12 @@ pub struct CountDecl {
     /// `by`, a unit, is one of them or below one.
     #[serde(default)]
     pub within: Option<String>,
+    /// Only the rows whose whole number reaches this one (a tutor with one place left).
+    #[serde(default)]
+    pub at_least: BTreeMap<String, i64>,
+    /// Only the rows whose person has a window that holds one of this record's person (a tutor free when the pupil is).
+    #[serde(default)]
+    pub meets: Option<CountMeets>,
     /// Counted through a list (G24): the counted rows are those whose `by` is one of the items of `through.list` on
     /// the rows of `through.entity` whose `through.by` holds this record's `on`, each distinct `by` counted once.
     /// Both reads are under the caller's own view: a list on a row the caller cannot see counts nothing.
@@ -124,6 +130,38 @@ pub struct CountDistinct {
     /// Uuid fields of this record, never internal.
     #[serde(default)]
     pub with: Vec<String>,
+}
+
+/// A window of the counted row's person (the count's `by`) that holds one of this record's (its `on`): two records of the
+/// same `entity`, each read under the caller's own view, the counted one's from no later and to no earlier.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CountMeets {
+    pub entity: String,
+    /// The uuid field of `entity` that names whose window it is.
+    pub by: String,
+    /// Both windows hold one of these declared values.
+    #[serde(default, rename = "where")]
+    pub where_in: BTreeMap<String, Vec<String>>,
+    /// Fields both windows hold the same value of (the weekday); a window without one meets nothing.
+    pub same: Vec<String>,
+    /// Two whole-number fields `[from, to]`: the minutes of the day.
+    pub holds: [String; 2],
+    /// Two date fields `[from, to]`, a null `to` for no end: both windows must hold a common day, today or later.
+    pub days: [String; 2],
+    /// Only the counted people whose own record the caller sees and holds these values (who has not left).
+    #[serde(default)]
+    pub person: Option<CountPerson>,
+}
+
+/// The record of a counted person: the row of `entity` whose `by`, a uuid, is them.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CountPerson {
+    pub entity: String,
+    pub by: String,
+    #[serde(rename = "where")]
+    pub where_in: BTreeMap<String, Vec<String>>,
 }
 
 /// The rows a count keeps by the agency's calendar.

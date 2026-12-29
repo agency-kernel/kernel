@@ -640,6 +640,9 @@ pub struct LookupCol {
     pub shown_to: Vec<ShownCol>,
     /// Shown to `shown_to` alone, with the consent of the person it is about.
     pub shared: Option<SharedCol>,
+    /// `field` is internal to `table` (G-PCW-8: a membership's person's email), not shared: each row shows it only where
+    /// the reader reads it on that row of `table` as staff (`view_internal`, or `view_contact` for a contact field).
+    pub internal: bool,
 }
 
 /// A lookup's `shared_by`: its field shows while `by` of the looked-up row is true and `state` of the listed row is one
@@ -710,6 +713,9 @@ pub struct CountCol {
     pub in_span: Option<(&'static str, usize)>,
     /// Instead of `on`: this record's list of units, `by` one of them or below one.
     pub within: Option<&'static str>,
+    /// Whole-number columns of `table` and the least each may hold.
+    pub at_least: Vec<(&'static str, i64)>,
+    pub meets: Option<MeetsCol>,
     /// Counted through a list (G24): `by` holds an item of `list` on the rows of `table` whose `by` holds `on`.
     pub through: Option<ThroughCol>,
     /// What the column reads (G-PCA2-1): the rows' number, a sum over them, a ratio of two counts, an age.
@@ -762,6 +768,26 @@ pub struct ThroughCol {
     pub table: &'static str,
     pub by: &'static str,
     pub list: &'static str,
+}
+
+/// The windows a count compares (`CountMeets`): the counted row's person's, and the listed row's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MeetsCol {
+    pub table: &'static str,
+    pub by: &'static str,
+    pub where_in: Vec<(&'static str, Vec<String>)>,
+    pub same: Vec<&'static str>,
+    pub holds: [&'static str; 2],
+    pub days: [&'static str; 2],
+    pub person: Option<PersonCol>,
+}
+
+/// The record of a counted person: a row of `table` whose `by` is them, holding `where_in`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PersonCol {
+    pub table: &'static str,
+    pub by: &'static str,
+    pub where_in: Vec<(&'static str, Vec<String>)>,
 }
 
 /// `related.<name>`: rows of `table` whose `to` column equals this record's `on` column.
@@ -1816,7 +1842,9 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 partial: None,
             }],
         ),
-        // Published Cedar policy sets per tenant (roles as tenant data, ADR 004). Highest version is live.
+        // Published Cedar policy sets per tenant (roles as tenant data, ADR 004). Highest version is live. `kind`:
+        // `replace`, a whole set (every row written before the overlay, ADR 004), or `add`, an overlay whose
+        // structured `grants` are compiled at run time and added to the pack's set (`source` stays empty).
         internal(
             "access_policies",
             "id",
@@ -1829,6 +1857,11 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                     default: Some("now()"),
                     ..col("published_at", Timestamptz, false)
                 },
+                Column {
+                    default: Some("'replace'"),
+                    ..col("kind", Text, false)
+                },
+                col("grants", Jsonb, true),
             ],
             vec!["tenant_id", "id"],
             vec![Index {
@@ -2736,6 +2769,30 @@ impl Catalog {
                                 }
                             },
                             within: c.within.as_deref().map(intern),
+                            at_least: c.at_least.iter().map(|(f, n)| (intern(f), *n)).collect(),
+                            meets: match &c.meets {
+                                None => None,
+                                Some(w) => Some(MeetsCol {
+                                    table: table_of(&w.entity)?,
+                                    by: intern(&w.by),
+                                    where_in: (w.where_in.iter())
+                                        .map(|(f, v)| (intern(f), v.clone()))
+                                        .collect(),
+                                    same: w.same.iter().map(|f| intern(f)).collect(),
+                                    holds: w.holds.each_ref().map(|f| intern(f)),
+                                    days: w.days.each_ref().map(|f| intern(f)),
+                                    person: match &w.person {
+                                        None => None,
+                                        Some(p) => Some(PersonCol {
+                                            table: table_of(&p.entity)?,
+                                            by: intern(&p.by),
+                                            where_in: (p.where_in.iter())
+                                                .map(|(f, v)| (intern(f), v.clone()))
+                                                .collect(),
+                                        }),
+                                    },
+                                }),
+                            },
                             through: match &c.through {
                                 None => None,
                                 Some(th) => Some(ThroughCol {
@@ -2778,6 +2835,8 @@ impl Catalog {
                             from_today: None,
                             in_span: None,
                             within: None,
+                            at_least: vec![],
+                            meets: None,
                             through: None,
                             measure: Measure::Ratio {
                                 of: intern(&c.of),
@@ -2793,6 +2852,8 @@ impl Catalog {
                             on: None,
                             where_in: vec![],
                             from_today: None,
+                            at_least: vec![],
+                            meets: None,
                             in_span: None,
                             within: None,
                             through: None,
@@ -2814,6 +2875,8 @@ impl Catalog {
                             from_today: None,
                             in_span: None,
                             within: None,
+                            at_least: vec![],
+                            meets: None,
                             through: None,
                             measure: Measure::MonthsSince { of: intern(&c.of) },
                         })
@@ -2839,6 +2902,12 @@ impl Catalog {
                                 .unwrap_or(SqlType::Text),
                             list: false,
                             kernel: c.read == manifest::LookupRead::Kernel,
+                            internal: c.shared_by.is_none()
+                                && c.field.as_ref().is_some_and(|f| {
+                                    m.blueprint(&c.entity)
+                                        .and_then(|t| t.access.as_ref())
+                                        .is_some_and(|a| a.internal.contains(f))
+                                }),
                             shown_to: (c.shown_to.iter())
                                 .filter_map(|s| {
                                     let guardian = s.guardians_of.is_some();
@@ -2888,6 +2957,7 @@ impl Catalog {
                             ty: SqlType::Jsonb,
                             list: true,
                             kernel: false,
+                            internal: false,
                             shown_to: vec![],
                             shared: None,
                         })

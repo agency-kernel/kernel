@@ -219,6 +219,10 @@ reasons:
   - { code: access.not_admin, status: 403 }
   - { code: access.policy_invalid, status: 422, params: [detail] }
   - { code: access.policy_untranslatable, status: 422, params: [detail] }
+  # A tenant's policy overlay (ADR 004, k-policy-overlay): the grant refused, by its place in the list.
+  - { code: access.overlay_kernel_action, status: 422, params: [grant, role, action, entity] }
+  - { code: access.overlay_unknown_name, status: 422, params: [grant, role, action, entity] }
+  - { code: access.overlay_no_unit, status: 422, params: [grant, role, action, entity] }
   - { code: access.unknown_name, status: 422, params: [what, name] }
   - { code: video.window, status: 409 }
   - { code: video.not_enabled, status: 409 }
@@ -719,4 +723,5 @@ reasons:
   - { code: upgrade.targeted_changed, status: 422, params: [key] }
   - { code: upgrade.overlay_stale, status: 422, params: [path] }
   - { code: upgrade.overlay_refused, status: 422, params: [cause, params] }
+  - { code: upgrade.access_refused, status: 422, params: [cause, grant, role, action, entity] }
   - { code: upgrade.not_an_export, status: 422, params: [format, overlay] }

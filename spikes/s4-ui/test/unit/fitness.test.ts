@@ -1,10 +1,11 @@
-// Fitness test for the renderer code (rules H1 and H6 of docs/lessons.md, guard GA1): no compiler, runtime, schema,
-// web or native source names an entity, role, relationship, status or site declared in a pack, or in the spike's
+// Fitness test for the UI code (rules H1 and H6 of docs/lessons.md, guard GA1): no compiler, runtime, schema, web,
+// native or console source names an entity, role, relationship, status or site declared in a pack, or in the spike's
 // own agencies (fixtures/), and none compares a role, type or status with a literal.
 // Pack names come from the one extraction the Rust scanner makes (crates/fitness/generated/pack-names.json, kept
 // fresh by `pack_names_json_is_fresh`); sources are read with the TypeScript parser, so comments, regex literals
 // and template literals are told apart exactly. Matching is per identifier word, case- and number-insensitive,
-// like the Rust scan. Exceptions only through fitness.allow.json, each covering at most `max` findings.
+// like the Rust scan. Exceptions only through fitness.allow.json, each covering at most `max` findings, and
+// fitness.console.json for the console.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs';
@@ -14,7 +15,7 @@ import ts from 'typescript';
 
 const SPIKE = join(import.meta.dirname, '..', '..');
 const REPO = join(SPIKE, '..', '..');
-const SOURCES = ['compiler/src', 'runtime/src', 'schema/src', 'web/src', 'native/src', 'native/App.tsx', 'native/index.ts'];
+const SOURCES = ['compiler/src', 'runtime/src', 'schema/src', 'web/src', 'native/src', 'native/App.tsx', 'native/index.ts', 'console/src', 'console/vite.config.ts'];
 
 function walk(p: string, exts: string[]): string[] {
   if (!existsSync(p)) return [];
@@ -83,6 +84,8 @@ export function texts(file: string, src: string): Text[] {
   const out: Text[] = [];
   const at = (n: ts.Node) => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
   const visit = (n: ts.Node) => {
+    // `from './draft'` names a source file, not data.
+    if (ts.isStringLiteral(n) && (ts.isImportDeclaration(n.parent) || ts.isExportDeclaration(n.parent))) return;
     if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n) || ts.isTemplateHead(n) || ts.isTemplateMiddle(n) || ts.isTemplateTail(n)) {
       out.push({ line: at(n), text: n.text });
     } else if (ts.isJsxText(n)) {
@@ -108,6 +111,10 @@ export function declaredKeys(): Set<string> {
   return new Set(files.flatMap((f) => Object.keys(parse(readFileSync(f, 'utf8')) ?? {})));
 }
 const DECLARED = declaredKeys();
+/** The console's own dotted label keys, for its own sources only: they hide nothing in the renderer, and a key of one
+ * bare word is still read as a word. */
+const CONSOLE_KEYS = ['i18n', 'screens'].flatMap((d) => Object.keys(JSON.parse(readFileSync(join(SPIKE, 'console', 'src', d, 'en.json'), 'utf8')))).filter((k) => k.includes('.'));
+const CONSOLE_DECLARED = new Set([...DECLARED, ...CONSOLE_KEYS]);
 
 export function scanNames(file: string, src: string, names: Names, declared: Set<string> = DECLARED): Finding[] {
   const out: Finding[] = [];
@@ -151,8 +158,15 @@ export function scanComparisons(file: string, src: string): Finding[] {
   return out;
 }
 
-type Allow = { rule: string; file: string; what: string; max?: number; reason: string };
-const allow: Allow[] = JSON.parse(readFileSync(join(import.meta.dirname, 'fitness.allow.json'), 'utf8')).allow;
+/** `pending`: the open pull request whose code the entry is for. Until that code lands the entry matches nothing and is
+ * not stale, so the two may land in either order; the next edit of the list drops the mark. */
+type Allow = { rule: string; file: string; what: string; max?: number; reason: string; pending?: string };
+export const stale = (entries: Allow[], found: Finding[]): Allow[] => entries.filter((a) => !a.pending && !found.some((f) => matches(a, f)));
+const read = (f: string) => JSON.parse(readFileSync(join(import.meta.dirname, f), 'utf8'));
+const consoleOnly: { words: { what: string; reason: string }[]; allow: Allow[] } = read('fitness.console.json');
+const allow: Allow[] = [...read('fitness.allow.json').allow, ...consoleOnly.allow];
+/** A word the console uses for something of the platform or the page (fitness.console.json `words`). */
+const isConsoleWord = (f: Finding) => f.rule === 'H1' && f.file.startsWith('console/') && consoleOnly.words.some((w) => fold(w.what) === fold(f.what));
 const matches = (a: Allow, f: Finding) =>
   a.rule === f.rule && a.file === f.file && (f.rule === 'H1' ? fold(a.what) === fold(f.what) : a.what === f.what);
 
@@ -175,16 +189,17 @@ function scanAll() {
   for (const f of files) {
     const rel = relative(SPIKE, f);
     const src = readFileSync(f, 'utf8');
-    found.push(...scanNames(rel, src, names), ...scanComparisons(rel, src));
+    found.push(...scanNames(rel, src, names, rel.startsWith('console/') ? CONSOLE_DECLARED : DECLARED), ...scanComparisons(rel, src));
   }
   return { names, files, found };
 }
 
-test('H1/H6: renderer, compiler and schema code hold no pack names and no comparisons with type literals', () => {
+test('H1/H6: renderer, compiler, schema and console code hold no pack names and no comparisons with type literals', () => {
   const { names, files, found } = scanAll();
   assert.ok(names.size > 20, `pack names were not read (${names.size})`);
   assert.ok(files.length > 15, `sources were not read (${files.length})`);
-  const bad = unallowed(allow, found);
+  for (const s of SOURCES) assert.ok(files.some((f) => relative(SPIKE, f).startsWith(s)), `${s}: no source was read`);
+  const bad = unallowed(allow, found.filter((f) => !isConsoleWord(f)));
   assert.deepEqual(bad, [], bad.map((f) => `${f.rule} ${f.file}:${f.line}: ${f.what} (${f.detail})`).join('\n'));
 });
 
@@ -192,8 +207,23 @@ test('fitness.allow.json entries have a reason and still match', () => {
   const { found } = scanAll();
   for (const a of allow) {
     assert.ok(a.reason.length > 10, `${a.file} ${a.what}: no reason`);
-    assert.ok(found.some((f) => matches(a, f)), `stale entry: ${a.file} ${a.what}`);
+    if (a.pending !== undefined) assert.match(a.pending, /^#\d+$/, `${a.file} ${a.what}: pending names a pull request`);
   }
+  assert.deepEqual(stale(allow, found).map((a) => `${a.file} ${a.what}`), [], 'stale entries');
+});
+
+test('a console word has a reason, is used, and is never a role or an entity', () => {
+  const { found } = scanAll();
+  const json = JSON.parse(readFileSync(NAMES_JSON, 'utf8'));
+  const kinds = new Set(['status', 'command', 'relationship']);
+  for (const w of consoleOnly.words) {
+    assert.ok(w.reason.length > 10, `${w.what}: no reason`);
+    assert.ok(found.some((f) => isConsoleWord(f) && fold(f.what) === fold(w.what)), `unused word: ${w.what}`);
+    for (const [kind, list] of Object.entries<string[]>(json)) if (!kinds.has(kind)) assert.ok(!list.some((v) => fold(v) === fold(w.what)), `${w.what} is a ${kind} name: use a counted entry`);
+  }
+  const f = (file: string, what: string): Finding => ({ rule: 'H1', file, line: 1, what, detail: '' });
+  assert.ok(isConsoleWord(f('console/src/x.tsx', 'drafts')));
+  assert.ok(!isConsoleWord(f('web/src/x.tsx', 'draft')) && !isConsoleWord(f('console/src/x.tsx', 'tutor')));
 });
 
 test('pack names come from the Rust extraction, lists in pack YAML included', () => {
@@ -251,10 +281,27 @@ test('H1 matches words in any case or number, template literals and unquoted key
   }
 });
 
+test('an import path is a file name, and a console label key is declared for the console only', () => {
+  const names = packNames(NAMES_JSON);
+  assert.deepEqual(scanNames('x.ts', "import { a } from './draft'; export { b } from '../draft';", names), []);
+  assert.deepEqual(scanNames('x.ts', "import { a } from './x'; const b = './draft';", names).map((f) => f.what), ['draft']);
+  assert.ok(CONSOLE_KEYS.length > 100, `console keys were not read (${CONSOLE_KEYS.length})`);
+  const src = "t('lists.archive');";
+  assert.deepEqual(scanNames('console/src/x.tsx', src, names, CONSOLE_DECLARED), []);
+  assert.deepEqual(scanNames('console/src/x.tsx', "f('archive');", names, CONSOLE_DECLARED).map((f) => f.what), ['archive']);
+  assert.deepEqual(scanNames('web/src/x.tsx', src, names).map((f) => f.what), ['archive']);
+});
+
 test('a regex literal with a quote does not hide what follows it', () => {
   const names = packNames(NAMES_JSON);
   const src = "const re=/it's/; const r='coordinator'; x.split('//'); const s = 'tutor';";
   assert.deepEqual(scanNames('x.ts', src, names).map((f) => f.what), ['coordinator', 'tutor']);
+});
+
+test('an entry that matches nothing is stale unless it waits for a named pull request', () => {
+  const e: Allow = { rule: 'H1', file: 'a.ts', what: 'draft', reason: 'one reviewed use' };
+  assert.deepEqual(stale([e, { ...e, pending: '#1' }], []), [e]);
+  assert.deepEqual(stale([e], [{ rule: 'H1', file: 'a.ts', line: 1, what: 'draft', detail: '' }]), []);
 });
 
 test('an allow entry covers at most its count', () => {

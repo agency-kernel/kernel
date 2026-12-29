@@ -1,0 +1,40 @@
+# Mutation checks of a lookup of an internal field (G-PCW-8; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kgap-member-contact-lookup.md.
+format: mutations/1
+mutations:
+  # The mask is not taken: a reader of the person reads their contact.
+  - id: kgap-member-contact-masked
+    rule: kgap-member-contact
+    file: crates/kernel/src/browse.rs
+    search: "                        Some(self.internal_views(s, ctx, target)?.as_staff(target, f))"
+    replace: "                        None"
+    run: cargo test -p server --all-features --test memberships_edge a_membership_shows_its_person_s_contact
+    fails_with: "A READER OF THE PERSON BUT NOT OF THEIR CONTACT READS IT THROUGH A MEMBERSHIP"
+    needs: [db]
+  # A reader whose view_internal holds on a condition reads null instead (the CASE closed for everyone).
+  - id: kgap-member-contact-case
+    rule: kgap-member-contact
+    file: crates/kernel/src/query.rs
+    search: "            format!(\"CASE WHEN ({}) THEN {display} END\", render(r, b)?)"
+    replace: "            format!(\"CASE WHEN false AND ({}) THEN {display} END\", render(r, b)?)"
+    run: cargo test -p server --all-features --test memberships_edge a_membership_shows_its_person_s_contact
+    fails_with: "A READER OF THE CONTACT READS IT NOT"
+    needs: [db]
+  # A lookup of an internal field is searched, filtered and sorted at load.
+  - id: kgap-member-contact-shown-only
+    rule: kgap-member-contact
+    file: crates/manifest/src/validate.rs
+    search: "            if hidden {\n"
+    replace: "            if false && hidden {\n"
+    run: cargo test -p manifest --all-features a_lookup_matches_and_shows_no_internal_field
+    fails_with: "a lookup of an internal field searched: loaded"
+  # The lookup takes view_internal alone: a reader of the contacts by the agency's read scopes (view_contact) reads null
+  # where the person's own record shows them (pre-review F1).
+  - id: kgap-member-contact-view-contact
+    rule: kgap-member-contact
+    file: crates/kernel/src/browse.rs
+    search: "                        Some(self.internal_views(s, ctx, target)?.as_staff(target, f))"
+    replace: "                        Some(self.residual(s, ctx, target, \"view_internal\")?)"
+    run: cargo test -p server --all-features --test memberships_edge a_membership_shows_its_person_s_contact
+    fails_with: "A READER OF THE CONTACT BY THE AGENCY'S READ SCOPES READS IT NOT"
+    needs: [db]

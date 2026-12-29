@@ -196,6 +196,8 @@ fn counted_by<'a>(
         from_today,
         in_span,
         within,
+        at_least,
+        meets,
         through,
         sum,
         distinct,
@@ -206,6 +208,18 @@ fn counted_by<'a>(
     out.extend(from_today.iter().map(|f| (far, f.as_str())));
     out.extend(in_span.iter().map(|s| (far, s.field.as_str())));
     out.extend(within.iter().map(|f| (b, f.as_str())));
+    out.extend(at_least.keys().map(|f| (far, f.as_str())));
+    if let Some(w) = meets {
+        let windows = m.blueprint(&w.entity)?;
+        let read = [&w.by].into_iter().chain(w.where_in.keys()).chain(&w.same);
+        let read = read.chain(&w.holds).chain(&w.days);
+        out.extend(read.map(|f| (windows, f.as_str())));
+        if let Some(p) = &w.person {
+            let whose = m.blueprint(&p.entity)?;
+            let read = [&p.by].into_iter().chain(p.where_in.keys());
+            out.extend(read.map(|f| (whose, f.as_str())));
+        }
+    }
     out.extend(on.iter().map(|f| (b, f.as_str())));
     if let Some(t) = through {
         let link = m.blueprint(&t.entity)?;
@@ -806,6 +820,13 @@ mod tests {
                 "partner_at",
             ),
             ("partners_this_year", "membership", "Membership", "scope"),
+            ("tutors_free", "individual", "Capacity", "remaining"),
+            ("tutors_free", "individual", "Availability", "party_id"),
+            ("tutors_free", "individual", "Availability", "kind"),
+            ("tutors_free", "individual", "Availability", "weekday"),
+            ("tutors_free", "individual", "Availability", "end_minute"),
+            ("tutors_free", "individual", "Availability", "valid_until"),
+            ("tutors_free", "individual", "Individual", "status"),
         ];
         for (count, of_entity, holder, field) in cases {
             let list = format!("blueprints/{of_entity}.yaml");
