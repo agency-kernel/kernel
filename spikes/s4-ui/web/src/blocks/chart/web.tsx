@@ -1,7 +1,7 @@
 // `chart@1` on the web: bars (one row per category, side by side or stacked, or columns), a line or a donut, with a
 // legend (top left; bottom centre on a compact screen). The category axis is hidden unless asked: a category's name,
 // its count per series and its total show in a tooltip on hover or focus, and in each row's accessible name.
-import { useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';
 import { useChart } from './hooks.ts';
 import { donutArcs, linePoints, maxValue, pct, slicesOf, subtitleText, visibleChart, type Category, type Chart, type ChartProp } from './logic.ts';
@@ -15,9 +15,29 @@ function rowLabel(ctx: RenderCtx, c: Category, chart: Chart): string {
   return [c.label, ...parts, `${ctx.s('chart.total', 'Total')} ${num(ctx, c.total)}`].join(', ');
 }
 
+/** Puts a tooltip under its row, or over it where the window ends first, and never outside the window. It is fixed to
+ *  the window, so it takes no room in the page: one that grew the page at its foot moved the row from under the pointer. */
+function place(tip: HTMLElement): void {
+  const row = tip.parentElement!.getBoundingClientRect();
+  const { clientWidth, clientHeight } = document.documentElement;
+  const gap = parseFloat(getComputedStyle(tip).marginTop);
+  const [width, height] = [tip.offsetWidth, tip.offsetHeight + 2 * gap];
+  const top = row.bottom + height <= clientHeight ? row.bottom : row.top - height;
+  tip.style.top = `${Math.max(0, Math.min(top, clientHeight - height))}px`;
+  tip.style.left = `${Math.max(0, Math.min(row.left, clientWidth - width))}px`;
+}
+
 function Tip({ ctx, c, chart }: { ctx: RenderCtx; c: Category; chart: Chart }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const now = () => place(box.current!);
+    now();
+    window.addEventListener('scroll', now, true); // whatever scrolls under it
+    window.addEventListener('resize', now);
+    return () => (window.removeEventListener('scroll', now, true), window.removeEventListener('resize', now));
+  }, [c, chart]);
   return (
-    <div role="tooltip" className="chart-tip">
+    <div ref={box} role="tooltip" className="chart-tip">
       <strong>{c.label}</strong>
       {chart.counts.map((s, i) => (
         <span key={i} className="chart-tip-row">

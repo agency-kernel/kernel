@@ -1,0 +1,33 @@
+# Mutation checks of a chart's tooltip (k-chart-tooltip-bounce; spikes/s4-ui; format and rules:
+# tests/mutations.d/README.md). Rules: docs/lessons.d/kds-chart-tooltip.md.
+format: mutations/1
+mutations:
+  # The tooltip takes room in the page again.
+  - id: kds-ct-page
+    rule: kds-ct-1
+    file: spikes/s4-ui/web/src/blocks/chart/styles.css
+    search: '.chart-tip { position: fixed;'
+    replace: '.chart-tip { position: absolute;'
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off chart.spec.ts -g "the last tooltip of bars"'
+    fails_with: "THE TOOLTIP DOES NOT GROW THE PAGE"
+
+  # The tooltip is always under its row, even past the window's end.
+  - id: kds-ct-window
+    rule: kds-ct-1
+    file: spikes/s4-ui/web/src/blocks/chart/web.tsx
+    search: '  tip.style.top = `${Math.max(0, Math.min(top, clientHeight - height))}px`;'
+    replace: '  tip.style.top = `${row.bottom + 0 * top}px`;'
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off chart.spec.ts -g "the last tooltip of bars"'
+    fails_with: "THE TOOLTIP STAYS IN THE WINDOW"
+
+  # The tooltip stays where it was when the page scrolls under it.
+  - id: kds-ct-scroll
+    rule: kds-ct-1
+    file: spikes/s4-ui/web/src/blocks/chart/web.tsx
+    search: "    window.addEventListener('scroll', now, true); // whatever scrolls under it"
+    replace: "    // whatever scrolls under it"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off chart.spec.ts -g "a tooltip stands beside its row"'
+    fails_with: "THE TOOLTIP GOES WITH ITS ROW"
