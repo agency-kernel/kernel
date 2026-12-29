@@ -109,6 +109,27 @@ test("on a device, React Native's global handler reports and still calls the han
   }
 });
 
+// rev6 kmob #448 FYI: the app's entry starts reporting before it reads anything, and the shell's effect asks again;
+// what reports starts once, and the effect's end (a remount) leaves the entry's on (runtime `startedOnce`, used by both
+// crashes.ts and crashes.web.ts).
+test('started by the entry and by the shell, reporting starts once and stays until the last one stops', async () => {
+  const { startedOnce } = await import('@s4/runtime');
+  let starts = 0;
+  let stops = 0;
+  const ask = startedOnce(() => (starts++, () => void stops++));
+  const entry = ask();
+  const shell = ask();
+  assert.equal(starts, 1, 'DIAGNOSTICS: A SECOND START STARTS REPORTING AGAIN');
+  shell();
+  shell();
+  assert.equal(stops, 0, "DIAGNOSTICS: THE SHELL'S STOP ENDS THE ENTRY'S REPORTING");
+  entry();
+  assert.equal(stops, 1, 'the last stop stops it');
+  const again = ask();
+  assert.equal(starts, 2, 'asked again after the last stop, it starts again');
+  again();
+});
+
 test('a sign-out stops the reports: none leaves with the API of who signed out', async () => {
   const { signOut } = await import('@s4/runtime/host');
   const sent = sink();

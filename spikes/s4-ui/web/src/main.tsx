@@ -425,6 +425,10 @@ if (guest) {
   // another link pasted in the same tab changes only the part after #, which loads nothing: read it afresh
   window.addEventListener('hashchange', () => window.location.reload());
 }
+// what nobody caught, a render's crash outside the blocks among them (React reports those on the window; a block's own
+// is reported by its safety net, registry `Safe`): from the start, so a crash while the app signs in or reads its
+// clients file is kept and sent once the app has its API (runtime `diagnostics`); never on a guest's page
+if (!guest) listenForCrashes(window);
 if (!guest)
 loadSettings(window)
   .then(async (settings) => {
@@ -463,8 +467,6 @@ loadSettings(window)
     const manifest = clients.find((c) => c.id === sel.client) ?? clients.find((c) => c.id === 'web-1')!;
     document.documentElement.lang = sel.locale;
     installApp(sel.tenant);
-    // what nobody caught, a render's crash outside the blocks among them (React reports those on the window; a block's own is reported by its safety net, registry `Safe`), once the app can send it
-    listenForCrashes(window);
     createRoot(document.getElementById('root')!).render(
       <StrictMode>
         <App manifest={manifest} />

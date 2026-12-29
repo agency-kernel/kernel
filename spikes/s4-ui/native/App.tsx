@@ -6,9 +6,13 @@ import { Platform, Text } from 'react-native';
 import type { ClientManifest } from '@s4/schema';
 import { hashLocation, memoryLocation, readSelection, signOut } from '@s4/runtime/host';
 import { NativeApp } from './src/NativeApp';
+import { catchCrashes } from './src/shell/crashes';
 
 const BASE = Platform.OS === 'web' ? '' : (process.env.EXPO_PUBLIC_S4_DOCS_URL ?? 'http://localhost:47302');
 const CLIENT = Platform.OS === 'web' ? undefined : 'native-1.4';
+// k-client-diagnostics: from the start, so a crash while the app reads its clients file is kept and sent once the app
+// has its API (runtime `diagnostics`); NativeApp's own effect shares it
+catchCrashes();
 
 export default function App() {
   const sel = useMemo(() => {

@@ -83,3 +83,40 @@ for (const [kind, base, client, ready] of [
     });
     await page.unrouteAll({ behavior: 'ignoreErrors' });
   });
+
+// rev6 kmob #448 FYI: a crash while the app reads its clients file, before the app is drawn, is kept and sent once the
+// app has its API, on the phone app as on the web (each starts reporting before it reads anything).
+for (const [kind, base, client, ready] of [
+  ['web', WEB, 'web-1', '.app[data-state="ready"]'],
+  ['native', NATIVE, 'native-1.4', '[data-testid="state-ready"]'],
+] as const)
+  test(`${kind}: a crash while the app reads its clients file is reported once the app has its API`, async ({ page }) => {
+    const reports = await server(page);
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((done) => (release = done));
+    let asked: () => void = () => undefined;
+    const reading = new Promise<void>((done) => (asked = done));
+    await page.route('**/clients.json', async (route) => {
+      asked();
+      await held;
+      await route.continue();
+    });
+    void page.goto(url(base, AT, client));
+    await reading;
+    // nothing of the app is drawn yet: what breaks now has nobody to send it to
+    await page.evaluate(() =>
+      setTimeout(() => {
+        throw new Error('forced start-up crash');
+      }),
+    );
+    await page.waitForTimeout(100);
+    release();
+    await page.locator(ready).waitFor({ timeout: 15_000 });
+    await expect.poll(() => reports.map((r) => r.message), `${kind}: A CRASH WHILE THE APP STARTS IS LOST`).toContain('forced start-up crash');
+    await page.waitForTimeout(300);
+    expect(
+      reports.filter((r) => r.message === 'forced start-up crash'),
+      `${kind}: A CRASH WHILE THE APP STARTS IS LOST`,
+    ).toHaveLength(1);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  });

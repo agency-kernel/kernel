@@ -5,6 +5,10 @@
 import '../../../web/src/no-eval.ts';
 import './reset.css';
 import { prepareSession, sessionReady } from './session.web.ts';
+import { catchCrashes } from './crashes';
 
+// k-client-diagnostics: crashes are reported from here on, so one while the session or the clients file is read is
+// kept and sent once the app has its API
+catchCrashes();
 prepareSession();
 void sessionReady();
