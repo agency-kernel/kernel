@@ -283,6 +283,23 @@ impl FormRules {
         out.agency.retain(|r| r.fields.iter().all(|f| binds(f)));
         out
     }
+    /// These, without the agency's whose conditions read a field of `hidden`, or another record: whoever does not read
+    /// it would learn from a refusal what it holds. With nothing hidden, all of them.
+    pub fn without_reading(&self, hidden: &BTreeSet<&str>) -> Self {
+        let mut out = self.clone();
+        if hidden.is_empty() {
+            return out;
+        }
+        out.agency.retain(|r| {
+            let mut all = PROPERTIES.iter().filter_map(|(_, get)| get(r));
+            all.all(|e| {
+                let read = self.reads(e);
+                cel::selected(e, "related").is_empty()
+                    && read.iter().all(|f| !hidden.contains(f.as_str()))
+            })
+        });
+        out
+    }
     /// The pack's and the agency's, for what a write touches.
     fn all(&self) -> Vec<FormRule> {
         [self.rules.as_slice(), &self.agency].concat()

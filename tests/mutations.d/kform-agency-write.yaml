@@ -1,0 +1,327 @@
+# Mutation checks of an agency's form rules on a write (lane K-FORM, ADR 033 decisions 14 to 20; format and rules:
+# tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # What nobody reads of it is not theirs to answer.
+  - id: kform-agency-write-reads
+    rule: ADR-033-17
+    file: crates/kernel/src/agency_rules.rs
+    search: "let binds = self.read_of(s, ctx, t, write, binds).await?;"
+    replace: "let _ = write;"
+    run: cargo test -p kernel --lib tests::agency_rules
+    fails_with: "AGENCY CHANGE TOLD learner"
+    needs: [db]
+  # A person's own edit is asked for the fields of that edit alone.
+  - id: kform-agency-write-own
+    rule: ADR-033-17
+    file: crates/kernel/src/agency_rules.rs
+    search: "Some(own) => own.contains(f),"
+    replace: "Some(_) => true,"
+    run: cargo test -p kernel --lib tests::agency_rules
+    fails_with: "AGENCY ASKS WHO CANNOT ANSWER"
+    needs: [db]
+  # A command asks what it takes.
+  - id: kform-agency-write-command
+    rule: ADR-033-17
+    file: crates/kernel/src/agency_rules.rs
+    search: "Sends::Command(_, c) => has(&c.fields, f),"
+    replace: "Sends::Command(..) => true,"
+    run: cargo test -p kernel --lib tests::agency_rules
+    fails_with: "AGENCY STOPS A COMMAND"
+    needs: [db]
+  # The rules on what a command asks.
+  - id: kform-agency-write-inputs
+    rule: ADR-033-14
+    file: crates/kernel/src/agency_rules.rs
+    search: ".and_then(|j| j.commands.get(c))"
+    replace: ".and_then(|j| j.commands.get(c).filter(|r| r.len() > 99))"
+    run: cargo test -p kernel --lib tests::agency_rules
+    fails_with: "AGENCY INPUT RULE"
+    needs: [db]
+  # An empty field is locked for nobody.
+  - id: kform-agency-write-once
+    rule: ADR-033-15
+    file: crates/kernel/src/form_rules.rs
+    search: "                    && command::present(base.get(f))\n"
+    replace: "                    && base.len() < 9999\n"
+    run: cargo test -p kernel --lib tests::agency_rules
+    fails_with: "AGENCY LOCKS AN EMPTY FIELD"
+    needs: [db]
+  # A field that is filled is.
+  - id: kform-agency-write-locked
+    rule: ADR-033-15
+    file: crates/kernel/src/form_rules.rs
+    search: "} else if let Some(ro) = &form.read_only_once_filled"
+    replace: "} else if let Some(ro) = form.read_only_once_filled.as_ref().filter(|_| false)"
+    run: cargo test -p kernel --lib tests::agency_rules
+    fails_with: "AGENCY LOCK ONCE FILLED"
+    needs: [db]
+  # A value under a question the agency hides stays, unless the agency says otherwise.
+  - id: kform-agency-write-keeps
+    rule: ADR-033-16
+    file: crates/manifest/src/form_rules.rs
+    search: "let agency = beside(&self.rules, agency, WhenHidden::Keep);"
+    replace: "let agency = beside(&self.rules, agency, WhenHidden::Clear);"
+    run: cargo test -p kernel --lib tests::agency_rules
+    fails_with: "AGENCY HID"
+    needs: [db]
+  # A stored rule that no longer passes is left out, the others hold.
+  - id: kform-agency-write-broken
+    rule: ADR-033-20
+    file: crates/manifest/src/form_rules_agency/live.rs
+    search: "        on.retain(|r| found.iter().all(|x| x.rule != r.id));\n"
+    replace: "        on.retain(|_| found.is_empty());\n"
+    run: cargo test -p kernel --lib tests::agency_rules
+    fails_with: "AGENCY SOUND RULE BESIDE"
+    needs: [db]
+  # A cleared value would tell what an internal field holds.
+  - id: kform-agency-write-tells
+    rule: ADR-033-16
+    file: crates/kernel/src/agency_rules.rs
+    search: "                if !told.is_empty() {\n"
+    replace: "                if told.len() > 99 {\n"
+    run: cargo test -p kernel --lib tests::agency_rules
+    fails_with: "AGENCY CLEARS WHAT TELLS"
+    needs: [db]
+  # The form is told the agency's part too.
+  - id: kform-agency-write-form
+    rule: ADR-033-14
+    file: crates/kernel/src/form_rules.rs
+    search: "let rules = agency.map_or(&t.form.rules, |j| &j.fields);"
+    replace: "let rules = agency.map_or(&t.form.rules, |_| &t.form.rules);"
+    run: cargo test -p kernel --lib tests::agency_rules
+    fails_with: "AGENCY FORM JOINED|support_kind"
+    needs: [db]
+  # The refusal of a create says nothing of a field its writer does not read on the new row.
+  - id: kform-agency-write-heard
+    rule: ADR-033-17
+    file: crates/kernel/src/agency_rules.rs
+    search: "let rules = rules.binding(|f| read.contains(f)"
+    replace: "let rules = rules.binding(|f| (read.contains(f) || !f.is_empty())"
+    run: cargo test -p kernel --lib tests::agency_rules
+    fails_with: "AGENCY CREATE TOLD learner"
+    needs: [db]
+  # A broken set is saved by neither of the two writes of a setting.
+  - id: kform-agency-write-page
+    rule: ADR-033-19
+    file: crates/kernel/src/settings.rs
+    search: "KeyType::FormRuleSet => self.check_agency_rules(v),"
+    replace: "KeyType::FormRuleSet => Ok(()),"
+    run: cargo test -p kernel --lib tests::agency_rules
+    fails_with: "AGENCY SAVED BY THE PAGE"
+    needs: [db]
+  - id: kform-agency-write-one-key
+    rule: ADR-033-19
+    file: crates/kernel/src/config.rs
+    search: "            self.check_agency_rules(&value)?;\n"
+    replace: "            let _ = &value;\n"
+    run: cargo test -p kernel --lib tests::agency_rules
+    fails_with: "AGENCY SAVE Ok"
+    needs: [db]
+  # What a person gives until their file is closed is asked of them until then.
+  - id: kform-agency-write-until
+    rule: ADR-033-17
+    file: crates/kernel/src/agency_rules.rs
+    search: "alike.entry(grants)"
+    replace: "alike.entry((grants.0 && false, false, false, false))"
+    run: cargo test -p kernel --lib tests::agency_rules
+    fails_with: "AGENCY ASKS THE PERSON"
+    needs: [db]
+  # An automation is stopped by a question it was never asked.
+  - id: kform-agency-write-person
+    rule: ADR-033-16
+    file: crates/kernel/src/agency_rules.rs
+    search: "ctx.cause == Cause::User && !s"
+    replace: "!s"
+    run: cargo test -p kernel --lib tests::agency_rules
+    fails_with: "AGENCY STOPS AN AUTOMATION managed_by"
+    needs: [db]
+  # What a cascade writes is refused for a question nobody was asked.
+  - id: kform-agency-write-cascade
+    rule: ADR-033-16
+    file: crates/kernel/src/agency_rules.rs
+    search: "ctx.cause == Cause::User && !s.cascading.load(Ordering::SeqCst)"
+    replace: "ctx.cause == Cause::User && (true || s.cascading.load(Ordering::SeqCst))"
+    run: cargo test -p kernel --lib tests::agency_rules
+    fails_with: "AGENCY STOPS A CASCADE"
+    needs: [db]
+  # A value the person did not send is refused under a question the agency alone hides.
+  - id: kform-agency-write-copy
+    rule: ADR-033-16
+    file: crates/kernel/src/form_rules.rs
+    search: "                                None => false,\n"
+    replace: "                                None => true,\n"
+    run: cargo test -p kernel --lib tests::agency_rules
+    fails_with: "AGENCY STOPS A COPY staff city"
+    needs: [db]
+  # The pack's own refusal of a value it keeps is lost under an agency's rule.
+  - id: kform-agency-write-copy-pack
+    rule: ADR-033-15
+    file: crates/kernel/src/form_rules.rs
+    search: "Some(v) => !reads.holds(v, &row).await?,"
+    replace: "Some(_) => false,"
+    run: cargo test -p kernel --lib tests::agency_rules
+    fails_with: "AGENCY STOPS A COPY staff department"
+    needs: [db]
+  # An automation is asked a command's questions.
+  - id: kform-agency-write-input-person
+    rule: ADR-033-16
+    file: crates/kernel/src/agency_rules.rs
+    search: "        if !by_a_person(s, ctx) {\n            return Ok(&[]);\n"
+    replace: "        if false {\n            return Ok(&[]);\n"
+    run: cargo test -p kernel --lib tests::agency_rules
+    fails_with: "AGENCY ASKS AN AUTOMATION"
+    needs: [db]
+  # An agency's rule on a field its writer does not read frees a create of what the pack asks.
+  - id: kform-agency-write-pack-stands
+    rule: ADR-033-15
+    file: crates/kernel/src/agency_rules.rs
+    search: "        let on = rules.agencys();\n        let read = self.read_of(s, ctx, t, Sends::Update(id), on).await?;\n"
+    replace: "        let on = rules.agencys();\n        let read = self.read_of(s, ctx, t, Sends::Update(id), on).await?;\n        if read.len() < rules.agencys().len() {\n            return Ok(());\n        }\n"
+    run: cargo test -p kernel --lib tests::agency_rules
+    fails_with: "AGENCY FREES A CREATE"
+    needs: [db]
+  # A create is asked for a field it does not take.
+  - id: kform-agency-write-create-list
+    rule: ADR-033-17
+    file: crates/kernel/src/agency_rules.rs
+    search: "Sends::Create => t.create_fields.as_ref().is_none_or(|l| has(l, f)),"
+    replace: "Sends::Create => true,"
+    run: cargo test -p kernel --lib tests::agency_rules
+    fails_with: "AGENCY ASKS A CREATE"
+    needs: [db]
+  # A change is asked for a field it does not take.
+  - id: kform-agency-write-update-list
+    rule: ADR-033-17
+    file: crates/kernel/src/agency_rules.rs
+    search: "None => t.update_fields.as_ref().is_none_or(|l| has(l, f)),"
+    replace: "None => true,"
+    run: cargo test -p kernel --lib tests::agency_rules
+    fails_with: "AGENCY ASKS A CHANGE"
+    needs: [db]
+  # A form says nothing of an agency's rules where the pack has none.
+  - id: kform-agency-write-alone
+    rule: ADR-033-14
+    file: crates/kernel/src/form_rules.rs
+    search: "if bare && t.agency_rules.is_none() {"
+    replace: "if bare {"
+    run: cargo test -p kernel --lib tests::agency_rules
+    fails_with: "AGENCY FORM ALONE"
+    needs: [db]
+  # A stored rule that would tell what an internal field holds is used.
+  - id: kform-agency-write-stored-tells
+    rule: ADR-033-16
+    file: crates/kernel/src/agency_rules.rs
+    search: "rules.retain(|r| told.iter().all(|x| x.rule != r.id));"
+    replace: "let _ = &told;"
+    run: cargo test -p kernel --lib tests::agency_rules
+    fails_with: "AGENCY STORED TELLS"
+    needs: [db]
+  # A write goes by two sets of rules.
+  - id: kform-agency-write-one-set
+    rule: ADR-033-20
+    file: crates/kernel/src/agency_rules.rs
+    search: "let all = s.agency_rules.get_or_try_init(async || {"
+    replace: "let once = tokio::sync::OnceCell::new();\n        let all = Box::leak(Box::new(once)).get_or_try_init(async || {"
+    run: cargo test -p kernel --lib tests::agency_rules
+    fails_with: "AGENCY TWO SETS IN ONE"
+    needs: [db]
+  # The set that was joined last is used whatever is stored now.
+  - id: kform-agency-write-kept-set
+    rule: ADR-033-20
+    file: crates/kernel/src/agency_rules.rs
+    search: ".filter(|(of, _)| *of == set)"
+    replace: ".filter(|(of, _)| *of == set || !of.is_null())"
+    run: cargo test -p kernel --lib tests::agency_rules
+    fails_with: "AGENCY SET BEFORE|AGENCY ASKS"
+    needs: [db]
+  # A guardian's edit goes past the agency's rules.
+  - id: kform-agency-write-guardian
+    rule: ADR-033-17
+    file: crates/kernel/src/agency_rules.rs
+    search: "                Ok(()) => own.extend(asked),\n"
+    replace: "                Ok(()) => own.extend(asked.iter().filter(|f| !t.guardian_update.as_ref().is_some_and(|(_, l)| l.contains(f)))),\n"
+    run: cargo test -p kernel --lib tests::agency_rules::an_agencys_rule_binds_a_guardian
+    fails_with: "AGENCY GUARDIAN"
+    needs: [db]
+  # A guardian is asked what they may no longer send.
+  - id: kform-agency-write-guardian-late
+    rule: ADR-033-17
+    file: crates/kernel/src/agency_rules.rs
+    search: "                Ok(()) => own.extend(asked),\n                Err(KernelError::Forbidden) => {}\n"
+    replace: "                Ok(()) | Err(KernelError::Forbidden) => own.extend(asked),\n"
+    run: cargo test -p kernel --lib tests::agency_rules
+    fails_with: "AGENCY ASKS A GUARDIAN TOO LATE"
+    needs: [db]
+  # A refusal tells a guardian a field their summary hides.
+  - id: kform-agency-write-summary
+    rule: ADR-033-17
+    file: crates/kernel/src/agency_rules.rs
+    search: "Ok(rules.without_reading(&hidden))"
+    replace: "Ok(rules.without_reading(&hidden.into_iter().take(0).collect()))"
+    run: cargo test -p kernel --lib tests::agency_rules
+    fails_with: "AGENCY SUMMARY TOLD first_name: record"
+    needs: [db]
+  # A refusal tells a guardian a record their summary leads to.
+  - id: kform-agency-write-summary-related
+    rule: ADR-033-17
+    file: crates/manifest/src/form_rules.rs
+    search: "                cel::selected(e, \"related\").is_empty()\n                    && read"
+    replace: "                read"
+    run: cargo test -p kernel --lib tests::agency_rules
+    fails_with: "AGENCY SUMMARY TOLD first_name: related"
+    needs: [db]
+  # A create tells a guardian by a field their summary hides.
+  - id: kform-agency-write-summary-create
+    rule: ADR-033-17
+    file: crates/kernel/src/agency_rules.rs
+    search: "let rules = rules.without_reading(&hidden);"
+    replace: "let rules = rules.without_reading(&BTreeSet::new());"
+    run: cargo test -p kernel --lib tests::agency_rules
+    fails_with: "AGENCY SUMMARY CREATE READS"
+    needs: [db]
+  # A create asks a guardian for a field their summary hides.
+  - id: kform-agency-write-summary-on
+    rule: ADR-033-17
+    file: crates/kernel/src/agency_rules.rs
+    search: "read.contains(f) && !hidden.contains(f)"
+    replace: "read.contains(f)"
+    run: cargo test -p kernel --lib tests::agency_rules
+    fails_with: "AGENCY SUMMARY CREATE ON"
+    needs: [db]
+  # The same, refused before the row is there to judge by.
+  - id: kform-agency-write-summary-later
+    rule: ADR-033-17
+    file: crates/kernel/src/agency_rules.rs
+    search: "Ok(summary && self.residual"
+    replace: "Ok(false && summary && self.residual"
+    run: cargo test -p kernel --lib tests::agency_rules
+    fails_with: "AGENCY SUMMARY CREATE LATER"
+    needs: [db]
+  # What they gave themself is no secret: the rule on it holds.
+  - id: kform-agency-write-summary-given
+    rule: ADR-033-17
+    file: crates/kernel/src/agency_rules.rs
+    search: "hidden.retain(|f| !given.contains_key(*f));"
+    replace: "hidden.retain(|f| !given.is_empty() || !f.is_empty());"
+    run: cargo test -p kernel --lib tests::agency_rules
+    fails_with: "AGENCY SUMMARY CREATE GIVEN"
+    needs: [db]
+  # A guardian adds a child past the rules on what they give.
+  - id: kform-agency-write-guardian-create
+    rule: ADR-033-17
+    file: crates/kernel/src/agency_rules.rs
+    search: "fields.retain(|f| views.of(t, f) != Residual::Never);"
+    replace: "fields.retain(|f| views.as_staff(t, f) != Residual::Never);"
+    run: cargo test -p kernel --lib tests::agency_rules
+    fails_with: "AGENCY SUMMARY CREATE SHOWN"
+    needs: [db]
+  # A command's form is not told what the agency asks there.
+  - id: kform-agency-write-form-inputs
+    rule: ADR-033-17
+    file: crates/kernel/src/form_rules.rs
+    search: "agency.and_then(|j| j.commands.get(name))"
+    replace: "agency.filter(|_| false).and_then(|j| j.commands.get(name))"
+    run: cargo test -p kernel --lib tests::agency_rules
+    fails_with: "AGENCY FORM OF A COMMAND"
+    needs: [db]

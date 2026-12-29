@@ -9,6 +9,7 @@
 //! appears in its public API.
 pub mod access;
 pub mod access_explain;
+mod agency_rules;
 mod ai;
 mod app_role;
 pub mod assisted;

@@ -55,6 +55,8 @@ pub(crate) struct ConfigSource {
     pub(crate) theme: manifest::theme::Theme,
     /// The fields an agency's filters may let its lists take (ADR 039).
     pub(crate) addable: crate::ui_overlays::Addable,
+    /// What checks and joins an agency's form rules (ADR 033). None: no entity of the pack takes any.
+    pub(crate) agency_rules: Option<crate::agency_rules::Source>,
 }
 
 /// Admin roles may publish policies and set tenant config.
@@ -276,6 +278,9 @@ impl Kernel {
         }
         if d.ty == manifest::KeyType::MessageSet {
             self.check_message_set(&value)?;
+        }
+        if d.ty == manifest::KeyType::FormRuleSet {
+            self.check_agency_rules(&value)?;
         }
         if d.ty == manifest::KeyType::MessageChannels {
             self.check_message_channels(&value)?;

@@ -131,6 +131,12 @@ async fn meta_serves_the_conditions_of_the_callers_roles() {
             "no role list is sent"
         );
     }
+    assert_eq!(form(&seen[0], "engagement_months"), J::Null);
+    assert_eq!(
+        form(&seen[1], "engagement_months")["read_only"],
+        "true",
+        "FORM META ROLE: the rule of the caller's own role is served"
+    );
     // A setting is told only to a caller whose own conditions read it: a manager has no rule on `most`, a coordinator
     // never sees the notes, a tutor has neither.
     let settings =
@@ -139,12 +145,6 @@ async fn meta_serves_the_conditions_of_the_callers_roles() {
         settings(&seen[..3]),
         [json!({ "wide": true }), json!({ "most": 2 }), json!({})],
         "FORM META SETTINGS: a value no condition of the caller reads is served"
-    );
-    assert_eq!(form(&seen[0], "engagement_months"), J::Null);
-    assert_eq!(
-        form(&seen[1], "engagement_months")["read_only"],
-        "true",
-        "FORM META ROLE: the rule of the caller's own role is served"
     );
     // A command's input carries its conditions too, and the entity says which relations they read.
     let shown = "inputs.reason == 'other' && related.parent != null && !settings.both";

@@ -245,6 +245,7 @@ impl Kernel {
             KeyType::MetricGoals => self.check_metric_goals(v),
             KeyType::MessageTexts => self.check_message_texts(v),
             KeyType::MessageSet => self.check_message_set(v),
+            KeyType::FormRuleSet => self.check_agency_rules(v),
             KeyType::MessageChannels => self.check_message_channels(v),
             KeyType::Palette => self.check_palette(v),
             _ => Ok(()),

@@ -97,6 +97,18 @@ reasons:
   - { code: config.undeclared_key, status: 500, params: [key] }
   - { code: config.scope_not_allowed, status: 422, params: [key, scope] }
   - { code: config.bad_value, status: 422, params: [key] }
+  # What is wrong with a form rule an agency writes (ADR 033 decision 19).
+  - { code: config.form_rule_format, status: 422, params: [rule, field] }
+  - { code: config.form_rule_limit, status: 422, params: [rule, field] }
+  - { code: config.form_rule_not_open, status: 422, params: [rule, field] }
+  - { code: config.form_rule_unknown, status: 422, params: [rule, field] }
+  - { code: config.form_rule_reads, status: 422, params: [rule, field] }
+  - { code: config.form_rule_fate, status: 422, params: [rule, field] }
+  - { code: config.form_rule_blocks, status: 422, params: [rule, field] }
+  - { code: config.form_rule_tie, status: 422, params: [rule, field] }
+  - { code: config.form_rule_never, status: 422, params: [rule, field] }
+  - { code: config.form_rule_loop, status: 422, params: [rule, field] }
+  - { code: config.form_rule_unseen, status: 422, params: [rule, field] }
   - { code: config.unknown_time_zone, status: 422, params: [key] }
   - { code: config.unknown_flow, status: 422, params: [key, value] }
   - { code: config.flow_always_runs, status: 422, params: [key, value] }

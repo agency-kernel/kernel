@@ -6,6 +6,7 @@ use kernel_api::{Cause, Dir, Reason, Record, RecordId, RequestCtx, Value};
 use manifest::{CauseName, Lifecycle};
 
 use crate::access::Residual;
+use crate::agency_rules::Sends;
 use crate::catalog::{Table, VariantRun};
 use crate::error::refused;
 use crate::records::{invalid_all, keep, subjects_fixed};
@@ -532,7 +533,9 @@ impl Kernel {
         // The command's form rules on its inputs (ADR 033): what a rule hides is gone before anything reads it.
         let mut asked = cur.clone();
         asked.extend(fields.iter().map(|(k, v)| (k.clone(), v.clone())));
-        let inputs = self.input_rules(s, ctx, t, cmd, &asked, inputs).await?;
+        let inputs = self
+            .input_rules(s, ctx, t, (name, cmd), &asked, inputs)
+            .await?;
         // The record's own list of an input with `choices` (G66): a value from another list is refused.
         command::check_choices(
             &command::choices_for(self, &s.tx, ctx.tenant, cmd, &cur).await?,
@@ -609,7 +612,9 @@ impl Kernel {
             fields.insert(f.to_string(), Value::Text(to.clone()));
         }
         // Form rules (ADR 033), on the record as the command leaves it.
-        self.fill_and_rule(s, ctx, t, Some(&cur), &caller, &mut fields)
+        let write = Sends::Command(id.0, cmd);
+        let rules = self.rules_of(s, ctx, t, write).await?;
+        self.fill_and_rule(s, ctx, (t, &rules), Some(&cur), &caller, &mut fields)
             .await?
             .map_or(Ok(()), Err)?;
         command::check_locks(
