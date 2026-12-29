@@ -1284,3 +1284,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-29 16:42 | `approved/bos/filters-own/ffded1db4614` | 1 | landed | main is now 4467e47f5e91; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52544029023 |
 | 2026-12-29 17:14 | `approved/kgap/policy-overlay-store/7b3cea12e6a4` | 1 | incomplete | not passed: ci=cancelled | https://github.com/agency-kernel/kernel/actions/runs/52544029023 |
 | 2026-12-29 17:14 | `approved/bos/filters-settings/c9b845d3eb85` | 1 | conflict | bos/filters-settings does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52544029023 |
+| 2026-12-29 17:43 | `approved/orch/test-shard-timeout/327b34ddec6a` | 1 | landed | main is now fb37005b0b35; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52544029023 |
