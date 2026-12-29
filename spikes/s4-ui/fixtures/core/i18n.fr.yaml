@@ -447,6 +447,10 @@ chart.title: Graphique
 chart.total: Total
 chooser.title: Créer
 filter.panel.more: Plus de filtres
+filter.panel.reset: Réinitialiser
+filter.panel.locked: Fixé
+filter.panel.naming: …
+filter.panel.unnamed: Un enregistrement introuvable
 import.background: Vous pouvez fermer cette fenêtre ; l'import continue.
 import.check: Vérifier
 import.columns: 'Colonnes : {columns}.'

@@ -7,7 +7,10 @@ import type { EntityMeta, FieldMeta, FilterNode, Term } from '@s4/runtime';
 export type Preset = string | { span: string; n: number };
 /** A named range of a number (G-PCW-19): `from` inclusive, `to` exclusive, as the records API's `range`. */
 export type NumberRange = { label: string; from?: number; to?: number };
-export type PanelField = { field: string; kind: string; label?: string; query?: string; value?: string; option_label?: string; presets?: Preset[]; op?: string; options?: string[]; ranges?: NumberRange[] };
+export type PanelField = { field: string; kind: string; label?: string; query?: string; value?: string; option_label?: string; presets?: Preset[]; op?: string; options?: string[]; ranges?: NumberRange[]; default?: unknown; locked?: boolean; served?: ServedOf };
+/** k-filter-ui (ADR 039): what a filter the agency chose needs beyond a page's own field: where its values come from,
+ *  the entity whose metadata describes a linked record's field, and the operator it sends. */
+export type ServedOf = { id: string; values: 'all' | 'in_use' | 'pick'; entity?: string; op: string };
 /** The panel's own props the renderers read besides `fields` (`more_after`: fields from this index on fold behind
  * "More filters"; absent: every field shows, as before). */
 export type PanelProps = { fields?: PanelField[]; more_after?: number };
@@ -76,15 +79,90 @@ export function fieldOf(meta: EntityMeta | null | undefined, name: string): Fiel
   return { name: c.name, type: c.type, nullable: true, required: false, label: c.label ?? c.name, rules: {}, options: [] };
 }
 
+/** Whether a served filter's choices are read from the server: those in use, or a field with no list of its own (a
+ *  reference, a text). A picked set of a field with its own list is that list cut to the picked ones. */
+export function readsValues(f: PanelField, fm: FieldMeta | null | undefined, meta: EntityMeta | null): boolean {
+  if (!f.served || (f.kind !== 'chips' && f.kind !== 'ref')) return false;
+  // the values route reads a column of the list itself: not a linked record's field, nor one the agency added (its
+  // filter is published as a picked set, whose values the panel already holds)
+  if (!valuesServed(f.field, meta)) return false;
+  if (f.served.values === 'in_use') return true;
+  const own = meta?.status_field === fm?.name ? meta?.states : fm?.options;
+  return !own?.length;
+}
+
+/** Whether the values route answers for this field: a stored column of the list's own entity (docs/filters.md), not a
+ *  linked record's field nor a read-model column (`meta`: the list's metadata). */
+export const valuesServed = (field: string, meta?: EntityMeta | null): boolean => !field.includes('.') && (!meta || meta.fields.some((x) => x.name === field));
+
+/** The values a widget holds, which its list must show even past the first page of values read. */
+export const held = (v: PanelValue | undefined): string[] => (v?.values?.length ? v.values : v?.value ? [v.value] : []);
+
+/** The filter a served filter's values are read with: its picked values only, when it has a picked set. */
+export function valuesFilter(f: PanelField): string | null {
+  return f.served?.values === 'pick' && f.options?.length ? JSON.stringify({ field: f.field, op: 'in', values: f.options }) : null;
+}
+
 /** Whether a field's widget is shown: a known kind, a field the entity serves, every operator it emits served for
  * the field. */
 export function shown(f: PanelField, meta: EntityMeta | null): FieldMeta | null {
   if (!meta || !isKind(f.kind)) return null;
-  const fm = fieldOf(meta, f.field);
+  const fm = fieldOf(meta, servedName(f));
   const t = wireType(fm);
   if (!fm || !FITS[f.kind](t)) return null;
+  // a filter the agency chose was checked by the server for this reader: its field and operator (ADR 039 decision 9)
+  // a linked record's reference: its values are ids the panel cannot name (not read by the values route)
+  if (f.served && t === 'ref' && f.kind !== 'yes_no' && !valuesServed(f.field, meta)) return null;
+  if (f.served) return opsOf(f.kind, t, f.op).includes(f.served.op) ? fm : null;
   const ops = meta.list?.operators?.[f.field];
   return ops && opsOf(f.kind, t, f.op).every((op) => ops.includes(op)) ? fm : null;
+}
+
+/** The name of a field in the metadata that describes it: a linked record's field (`site_id.region`) by its own name
+ *  in that record's metadata. */
+export const servedName = (f: PanelField): string => (f.served?.entity && f.field.includes('.') ? f.field.slice(f.field.indexOf('.') + 1) : f.field);
+
+/** The term a served filter's default is written as (ADR 039: the values of a list of choices, one value, or the
+ *  bounds of a range or a period). */
+function defaultTerm(f: PanelField): Term | null {
+  const op = f.served?.op ?? opsOf(f.kind as FilterPanelKind, 'text', f.op)[0];
+  const d = f.default;
+  if (d === undefined || d === null) return null;
+  if (op === 'in' || op === 'contains_any') return Array.isArray(d) && d.length ? ({ field: f.field, op, values: d } as Term) : null;
+  if (op === 'eq' || op === 'contains') return typeof d === 'object' ? null : ({ field: f.field, op, value: d } as Term);
+  return typeof d === 'object' && !Array.isArray(d) ? ({ ...(d as object), field: f.field, op } as Term) : null;
+}
+
+/** What the panel starts with, and returns to on Reset: each field's default, as its widget holds it. A default the
+ *  widget cannot show is left out. */
+export function startOf(fields: PanelField[]): PanelState {
+  const out: PanelState = {};
+  for (const f of fields) {
+    const t = defaultTerm(f);
+    const s = t ? stateOf([f], t) : null;
+    if (s?.[f.field]) out[f.field] = s[f.field];
+  }
+  return out;
+}
+
+/** The state with every locked field holding its default: a locked filter cannot be cleared or changed on screen. */
+export function withLocked(fields: PanelField[], state: PanelState, start: PanelState): PanelState {
+  const out = { ...state };
+  for (const f of fields) if (f.locked && start[f.field]) out[f.field] = start[f.field];
+  return out;
+}
+
+/** `base` (a filter set from outside the panel, which it cannot show) with the locked filters' terms put in, or null
+ *  when it holds them already: a locked filter holds also under a saved view the panel cannot show. */
+export function withLockedFilter(base: unknown, locked: FilterNode | null): FilterNode | null {
+  if (!locked) return null;
+  const want: unknown[] = 'and' in (locked as object) ? (locked as { and: unknown[] }).and : [locked];
+  const b = base as { and?: unknown } | null;
+  const have: unknown[] = b && typeof b === 'object' ? (Array.isArray(b.and) ? b.and : [b]) : [];
+  const missing = want.filter((t) => !have.some((h) => JSON.stringify(h) === JSON.stringify(t)));
+  if (!missing.length) return null;
+  const all = [...have, ...missing];
+  return (all.length === 1 ? all[0] : { and: all }) as FilterNode;
 }
 
 /** Up to 20 fields: those before `more_after` always show, the rest fold behind "More filters". Indexes into the
@@ -275,7 +353,18 @@ export function targetNode(root: unknown, id: string): { id: string; props: Reco
 
 /** Options of a chips or ref widget: the query's rows when it has one, else the lifecycle states or the field's
  * closed list; a chips field's own `options` keeps only those values, in its order. */
-export function optionsOf(f: PanelField, fm: FieldMeta, meta: EntityMeta, rows: Record<string, unknown>[]): { value: string; label: string }[] {
+export function optionsOf(f: PanelField, fm: FieldMeta, meta: EntityMeta, rows: Record<string, unknown>[], read?: { value: string; label: string }[] | null, holds: string[] = []): { value: string; label: string }[] {
+  if (read) {
+    // an option's words are the field's own; a record's are its display, as the server sends it
+    const own = new Map((meta.status_field === fm.name ? meta.states : (fm.options ?? [])).map((o) => [o.value, o.label]));
+    const got = read.map((o) => ({ value: o.value, label: own.get(o.value) ?? o.label }));
+    const out = f.options ? f.options.flatMap((v) => got.filter((o) => o.value === v)) : got;
+    // a value the widget holds (a default) that no row holds is still drawn, so the person sees what filters the list
+    const gone = holds.filter((v) => !out.some((o) => o.value === v)).map((v) => ({ value: v, label: own.get(v) ?? v }));
+    return [...out, ...gone];
+  }
+  // a picked set of a field with no list of its own that the values route does not read: the agency's own words
+  if (f.served && f.options?.length && !(meta.status_field === fm.name ? meta.states : fm.options)?.length && !valuesServed(f.field, meta)) return f.options.map((v) => ({ value: v, label: v }));
   if (f.query) return rows.filter((r) => r[f.value ?? 'id'] !== undefined && r[f.value ?? 'id'] !== null).map((r) => ({ value: String(r[f.value ?? 'id']), label: String(r[f.option_label ?? 'name'] ?? r[f.value ?? 'id']) }));
   const all = meta.status_field === fm.name ? meta.states : (fm.options ?? []);
   if (!f.options) return all;

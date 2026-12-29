@@ -1,0 +1,412 @@
+# Mutation checks of K-RESP's k-filter-ui part 1 (lane K-RESP; spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rule: docs/lessons.d/kresp-k-filter-served.md. Browser checks run through test/e2e/serial.mjs.
+format: mutations/1
+mutations:
+  # The agency's filters replace a panel's own fields.
+  - id: kresp-fs-replace
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/runtime/src/overlay.ts
+    search: "        if (!f || !n.block.startsWith('filter-panel@')) return b;"
+    replace: "        if (true) return b;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "web 1440"'
+    fails_with: "SERVED: THE AGENCY'S FILTER SHOWS, ITS CHOICES IN ORDER"
+  # ...even when none is left; and the page's fold goes with its fields.
+  - id: kresp-fs-replace-unit
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/runtime/src/overlay.ts
+    search: "        return { ...b, props: { ...props, fields, ...(more_after ? { more_after } : {}) } };"
+    replace: "        return { ...b, props: { ...props, fields: fields.length ? fields : props.fields, ...(more_after ? { more_after } : {}) } };"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-filters.test.ts'
+    fails_with: "SERVED: NO ITEMS, NO FILTERS"
+  # Only this page's entries apply.
+  - id: kresp-fs-page
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/runtime/src/overlay.ts
+    search: ".filter((f) => f?.page === doc.page && Array.isArray(f.items))"
+    replace: ".filter((f) => Array.isArray(f.items))"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-filters.test.ts'
+    fails_with: "SERVED: ANOTHER PAGE'S ENTRY CHANGES NOTHING"
+  - id: kresp-fs-merge
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/runtime/src/overlay.ts
+    search: "    filters: got.flatMap((x) => (Array.isArray(x.filters) ? x.filters : [])),"
+    replace: "    filters: got.slice(0, 1).flatMap((x) => (Array.isArray(x.filters) ? x.filters : [])),"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-filters.test.ts'
+    fails_with: "SERVED: EVERY ENTITY'S FILTERS ARE KEPT"
+  # Shown first, then More filters.
+  - id: kresp-fs-order
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/runtime/src/served-filters.ts
+    search: "  return { fields: [...shown, ...more],"
+    replace: "  return { fields: all.map((p) => p.f),"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-filters.test.ts'
+    fails_with: "SERVED: SHOWN FIRST, THEN MORE, IN ORDER"
+  # A look the renderer lacks falls back by its operator.
+  - id: kresp-fs-fallback
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/runtime/src/served-filters.ts
+    search: "  if (op === 'in' || op === 'contains_any') return 'chips';"
+    replace: "  if (['chips', 'list', 'search'].includes(look) && (op === 'in' || op === 'contains_any')) return 'chips';"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-filters.test.ts'
+    fails_with: "SERVED: AN UNKNOWN LOOK FALLS BACK BY ITS OPERATOR"
+  # A look it cannot draw is left out.
+  - id: kresp-fs-range-out
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/runtime/src/served-filters.ts
+    search: "  if (look === 'range') return null;"
+    replace: "  if (look === 'range') return 'ranges';"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-filters.test.ts'
+    fails_with: "SERVED: A NUMBER RANGE IS LEFT OUT UNTIL DRAWN"
+  - id: kresp-fs-pick
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/runtime/src/served-filters.ts
+    search: "      ...(pick?.length ? { options: pick } : {}),"
+    replace: "      ...({}),"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-filters.test.ts'
+    fails_with: "SERVED: A PICKED SET IS SERVED AS THE OPTIONS"
+  # The server checked a served filter: the pack's operator table is not asked again.
+  - id: kresp-fs-checked
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "  if (f.served) return opsOf(f.kind, t, f.op).includes(f.served.op) ? fm : null;"
+    replace: "  void 0;"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-filters.test.ts'
+    fails_with: "SERVED: A FILTER THE SERVER CHECKED IS SHOWN"
+  # Defaults, then a locked filter held to its default.
+  - id: kresp-fs-start
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "    if (s?.[f.field]) out[f.field] = s[f.field];"
+    replace: "    void s;"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-filters.test.ts'
+    fails_with: "SERVED: DEFAULTS AS THE WIDGETS HOLD THEM"
+  - id: kresp-fs-locked
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "  for (const f of fields) if (f.locked && start[f.field]) out[f.field] = start[f.field];"
+    replace: "  void start;"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-filters.test.ts'
+    fails_with: "SERVED: A LOCKED FILTER KEEPS ITS DEFAULT"
+  # Choices read from the server: in use, a reference's, a picked set by its values.
+  - id: kresp-fs-in-use
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "  if (f.served.values === 'in_use') return true;"
+    replace: "  void 0;"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-filters.test.ts'
+    fails_with: "SERVED: VALUES IN USE ARE READ"
+  - id: kresp-fs-ref-values
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "  return !own?.length;"
+    replace: "  return false;"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-filters.test.ts'
+    fails_with: "SERVED: A REFERENCE'S VALUES ARE READ"
+  - id: kresp-fs-pick-filter
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "  return f.served?.values === 'pick' && f.options?.length ? JSON.stringify({ field: f.field, op: 'in', values: f.options }) : null;"
+    replace: "  return null;"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-filters.test.ts'
+    fails_with: "SERVED: A PICKED SET IS READ BY ITS VALUES"
+  - id: kresp-fs-pick-order
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "    const out = f.options ? f.options.flatMap((v) => got.filter((o) => o.value === v)) : got;"
+    replace: "    const out = got;"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-filters.test.ts'
+    fails_with: "SERVED: PICKED VALUES IN THEIR ORDER"
+  # The defaults apply on first open, in each renderer.
+  - id: kresp-fs-web-start
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
+    search: "    if (!current) return emit(start);"
+    replace: "    if (!current) return void start;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "web 1440"'
+    fails_with: "SERVED: THE DEFAULTS APPLY ON FIRST OPEN"
+  - id: kresp-fs-native-start
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/native.tsx
+    search: "    if (!current) return emit(start);"
+    replace: "    if (!current) return void start;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g native'
+    fails_with: "SERVED NATIVE: THE DEFAULTS APPLY"
+  # A locked filter is fixed on screen, and said so.
+  - id: kresp-fs-web-lock
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
+    search: "        <fieldset disabled className=\"fp-lock\""
+    replace: "        <fieldset className=\"fp-lock\""
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "web 1440"'
+    fails_with: "SERVED: A LOCKED FILTER CANNOT BE PRESSED"
+  - id: kresp-fs-native-lock
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/native.tsx
+    search: "    const next = withLocked(fields, sent, start);"
+    replace: "    const next = sent;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g native'
+    fails_with: "SERVED NATIVE: A LOCKED FILTER DOES NOT MOVE"
+  # Reset returns to the defaults, inline, in the sheet and on native.
+  - id: kresp-fs-web-reset
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
+    search: "        <button type=\"button\" className=\"btn\" onClick={() => emit(start)}>"
+    replace: "        <button type=\"button\" className=\"btn\" onClick={() => emit({})}>"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "web 1440"'
+    fails_with: "SERVED: RESET RETURNS TO THE DEFAULTS"
+  - id: kresp-fs-sheet-reset
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
+    search: "          setPanel(start);"
+    replace: "          setPanel({});"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "web 375"'
+    fails_with: "SERVED: THE SHEET APPLIES THE DEFAULTS ON RESET"
+  - id: kresp-fs-native-reset
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/native.tsx
+    search: "onPress={() => emit(start)} />}"
+    replace: "onPress={() => emit({})} />}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g native'
+    fails_with: "SERVED NATIVE: RESET RETURNS TO THE DEFAULTS"
+  # Values read from the server are the widget's choices.
+  - id: kresp-fs-web-values
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
+    search: "  const read = useServedValues(ctx, entity, f, !!fm && readsValues(f, fm, meta), held(v), fm?.ref ?? null);"
+    replace: "  const read = useServedValues(ctx, entity, f, false, held(v), fm?.ref ?? null);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "web 1440"'
+    fails_with: "SERVED: VALUES IN USE FROM THE SERVER"
+  - id: kresp-fs-native-values
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/native.tsx
+    search: "  const read = useServedValues(ctx, entity, f, !!fm && readsValues(f, fm, meta), held(v), fm?.ref ?? null);"
+    replace: "  const read = useServedValues(ctx, entity, f, false, held(v), fm?.ref ?? null);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g native'
+    fails_with: "SERVED NATIVE: VALUES IN USE"
+  # A panel left with nothing shows nothing.
+  - id: kresp-fs-empty-panel
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
+    search: "  if (!targets.length || (ctx.api as RecordsApi).kind !== 'records' || !fields.length) return null;"
+    replace: "  if (!targets.length || (ctx.api as RecordsApi).kind !== 'records') return null;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "no filters shows none"'
+    fails_with: "SERVED: NO ITEMS, NO PANEL"
+  # pre-review 1: a filter set from outside keeps the locked ones.
+  - id: kresp-fs-view-locked
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
+    search: "    if (s && started.current) lockIn(s);"
+    replace: "    void lockIn;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "saved view"'
+    fails_with: "SERVED: A SAVED VIEW KEEPS THE LOCKED FILTER"
+  # pre-review 2: a default span of any kind is offered.
+  - id: kresp-fs-span-default
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/runtime/src/served-filters.ts
+    search: "  if (typeof o.n === 'number') return [...SPANS, { span: o.span, n: o.n }];"
+    replace: "  if (typeof o.n === 'number') return SPANS;"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-filters.test.ts'
+    fails_with: "SERVED: A DEFAULT SPAN JOINS THE BUTTONS"
+  - id: kresp-fs-span-default-e2e
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/runtime/src/served-filters.ts
+    search: "      ...(kind === 'presets' ? { presets: spansWith(x.default) } : {}),"
+    replace: "      ...({}),"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "any span"'
+    fails_with: "SERVED: A DEFAULT SPAN IS OFFERED"
+  # pre-review 3: picked words the values route cannot read are drawn as they are.
+  - id: kresp-fs-words
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "&& !valuesServed(f.field, meta)) return f.options.map((v) => ({ value: v, label: v }));"
+    replace: "&& !valuesServed(f.field, meta)) return [];"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-filters.test.ts'
+    fails_with: "SERVED: PICKED WORDS ARE THE CHOICES"
+  - id: kresp-fs-words-e2e
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "  if (!valuesServed(f.field, meta)) return false;"
+    replace: "  if (!valuesServed(f.field, meta)) void 0;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "picked words"'
+    fails_with: "SERVED: THE VALUES ROUTE IS NOT ASKED FOR A LINKED FIELD"
+  # pre-review 4: a held value past the first read is read by itself.
+  - id: kresp-fs-held
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/hooks.ts
+    search: "  const missing = values ? holds.filter((h) => !values.some((x) => x.value === h)) : [];"
+    replace: "  const missing: string[] = [];"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "past the first"'
+    fails_with: "SERVED: A HELD VALUE PAST THE FIRST READ IS SHOWN"
+  # pre-review 6: a linked meta that fails stops no default.
+  - id: kresp-fs-settled
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
+    search: "  const typesKnown = !!meta && settled;"
+    replace: "  const typesKnown = !!meta && settled && fields.every((f) => !f.served?.entity || linked.has(f.served.entity));"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "cannot be read stops"'
+    fails_with: "SERVED: A FAILED LINKED META STOPS NO DEFAULT"
+  # pre-review 7: on native a locked text cannot be typed into.
+  - id: kresp-fs-native-text
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/native.tsx
+    search: "value={draft} editable={!fixed} aria-disabled={fixed || undefined}"
+    replace: "value={draft}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g native -g "typed into"'
+    fails_with: "SERVED NATIVE: A LOCKED TEXT CANNOT BE TYPED INTO"
+  # Review round 1: a read-model column is not read; drawn by its words, on web and native.
+  - id: kresp-fs-read-model
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "!field.includes('.') && (!meta || meta.fields.some((x) => x.name === field));"
+    replace: "!field.includes('.');"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-filters.test.ts'
+    fails_with: "SERVED: A READ-MODEL COLUMN IS NOT READ"
+  - id: kresp-fs-read-model-web
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "&& !valuesServed(f.field, meta)) return f.options.map((v) => ({ value: v, label: v }));"
+    replace: "&& f.field.includes('.')) return f.options.map((v) => ({ value: v, label: v }));"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "read-model column is drawn"'
+    fails_with: "SERVED: A READ-MODEL PICKED SET IS DRAWN"
+  # Review round 1: a linked reference is left out, and a left-out default does not apply.
+  - id: kresp-fs-linked-ref
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "  if (f.served && t === 'ref' && f.kind !== 'yes_no' && !valuesServed(f.field, meta)) return null;"
+    replace: "  void 0;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "linked record.s reference"'
+    fails_with: "SERVED: A LINKED REFERENCE IS LEFT OUT"
+  - id: kresp-fs-drawn-start-web
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
+    search: "startOf(fields.filter((f) => !!shown(f, metaFor(f, meta, linked))))"
+    replace: "startOf(fields)"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "linked record.s reference"'
+    fails_with: "SERVED: A LEFT-OUT FILTER'S DEFAULT DOES NOT APPLY"
+  - id: kresp-fs-drawn-start-native
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/native.tsx
+    search: "startOf(fields.filter((f) => !!shown(f, metaFor(f, meta, linked))))"
+    replace: "startOf(fields)"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "SERVED native 375: a read-model"'
+    fails_with: "SERVED NATIVE: ONLY DRAWN DEFAULTS APPLY"
+  # Review round 1: a held value no row holds is still drawn.
+  - id: kresp-fs-held-drawn
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "    return [...out, ...gone];"
+    replace: "    return out;"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-filters.test.ts'
+    fails_with: "SERVED: A HELD VALUE NO ROW HOLDS IS DRAWN"
+  - id: kresp-fs-held-web
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
+    search: "      const opts = optionsOf(f, fm, meta, rows, read, held(v));\n      if (!opts.length) return null;"
+    replace: "      const opts = optionsOf(f, fm, meta, rows, read);\n      if (!opts.length) return null;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "no row holds"'
+    fails_with: "SERVED: A DEFAULT NO ROW HOLDS IS DRAWN"
+  - id: kresp-fs-held-native
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/native.tsx
+    search: "      const opts = optionsOf(f, fm, meta, rows, read, held(v));\n      const values = v.values ?? [];\n      if (!opts.length) return null;"
+    replace: "      const opts = optionsOf(f, fm, meta, rows, read);\n      const values = v.values ?? [];\n      if (!opts.length) return null;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "SERVED native 375: a read-model"'
+    fails_with: "SERVED NATIVE: A DEFAULT NO ROW HOLDS IS DRAWN"
+  # Review round 1: a locked filter's terms are sent with a filter the panel cannot show.
+  - id: kresp-fs-outside
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "  if (!missing.length) return null;"
+    replace: "  if (missing) return null;"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-filters.test.ts'
+    fails_with: "SERVED: LOCKED TERMS JOIN AN OUTSIDE FILTER"
+  - id: kresp-fs-outside-once
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "  const missing = want.filter((t) => !have.some((h) => JSON.stringify(h) === JSON.stringify(t)));"
+    replace: "  const missing = want;"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-filters.test.ts'
+    fails_with: "SERVED: LOCKED TERMS ARE PUT IN ONCE"
+  - id: kresp-fs-outside-web
+    rule: kresp-k-filter-served-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
+    search: "    if (!s && started.current) lockOutside(parse(current));"
+    replace: "    void 0;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "cannot show keeps"'
+    fails_with: "SERVED: A VIEW THE PANEL CANNOT SHOW KEEPS THE LOCKED FILTER"
+  - id: kresp-fs-ref-named
+    rule: kresp-k-filter-served-2
+    file: spikes/s4-ui/web/src/blocks/filter-panel/hooks.ts
+    search: "recs[i] && m?.display ? displayOf(m.display, recs[i]) || null : null"
+    replace: "null"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "a default record no row holds is named from"'
+    fails_with: "SERVED: A HELD RECORD IS NAMED, NEVER BY ITS ID"
+  - id: kresp-fs-ref-list
+    rule: kresp-k-filter-served-2
+    file: spikes/s4-ui/web/src/blocks/filter-panel/hooks.ts
+    search: "const unheld = ref && extraIn ?"
+    replace: "const unheld = false && extraIn ?"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "a list default no row holds"'
+    fails_with: "SERVED: A HELD RECORD IN A LIST IS NAMED"
+  - id: kresp-fs-ref-pending
+    rule: kresp-k-filter-served-2
+    file: spikes/s4-ui/web/src/blocks/filter-panel/hooks.ts
+    search: "const pending = extraIn ? [] : missing.map((h) => ({ value: h, label: wait }));"
+    replace: "const pending: V[] = [];"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "never flashes its id"'
+    fails_with: "SERVED: NO ID WHILE A HELD VALUE IS READ"
+  - id: kresp-fs-ref-native
+    rule: kresp-k-filter-served-2
+    file: spikes/s4-ui/web/src/blocks/filter-panel/native.tsx
+    search: "held(v), fm?.ref ?? null);"
+    replace: "held(v));"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "SERVED native 375: a default record no row holds"'
+    fails_with: "SERVED NATIVE: A HELD RECORD IS NAMED, NEVER BY ITS ID"
