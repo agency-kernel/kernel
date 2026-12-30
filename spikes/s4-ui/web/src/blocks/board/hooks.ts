@@ -11,13 +11,13 @@ import { differs, move, namesOf, placementOf, readNames, saveBody, shownIds, tar
 
 const UNREADABLE: ReasonCode = { code: 'internal.error', params: {} };
 
-/** Which step failed: a save refused or cut, a proposal that could not be made, a read that failed with a board shown. */
-/** A failed step. `unsure`: a save whose connection was cut, which may have reached the server. */
+/** A failed step: a save refused (`save`) or cut, which may have reached the server (`unsure`), a proposal that could
+ *  not be made (`offer`), a read that failed with a board shown (`read`). */
 export type Problem = { step: 'save' | 'unsure' | 'offer' | 'read'; error: ReasonCode };
 
-/** A call's answer, a cut connection read as a failure of its own (api.call throws then). */
 /** A save answered so may have reached the server: no answer (a cut connection), or a gateway's in its place. */
 const unsureOf = (status: number) => status === 0 || (status >= 502 && status <= 504);
+/** A call's answer, a cut connection read as a failure of its own (api.call throws then). */
 const settled = <T,>(p: Promise<T>) => p.catch(() => ({ ok: false as const, status: 0, errors: [UNREADABLE] }));
 
 export type BoardView =

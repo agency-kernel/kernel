@@ -23,6 +23,10 @@ pub enum KeyType {
     /// value together with the tenant's, so a tenant can add a flow, never remove one the platform listed (a
     /// platform pause holds every tenant's work). Every id must be declared when the value is set.
     FlowSet,
+    /// Per automation id, the timing a tenant chose (ADR 008 amendment of 22 Dec): `{ offset }` or `{ at, days }`
+    /// ([`crate::TenantTiming`]). The shape is checked here; that the flow's live version declares each field
+    /// tunable and the value inside its range is checked when the value is set.
+    FlowTiming,
     /// Named parts of a year, `{ name, starts: MM-DD, ends: MM-DD }`, at most `max` of them, in order and never
     /// overlapping (an agency's school terms).
     SpanSet,
@@ -65,6 +69,7 @@ impl KeyType {
             KeyType::HttpsUrl => "https_url",
             KeyType::ModuleSet => "module_set",
             KeyType::FlowSet => "flow_set",
+            KeyType::FlowTiming => "flow_timing",
             KeyType::SpanSet => "span_set",
             KeyType::DateList => "date_list",
             KeyType::MetricSet => "metric_set",
@@ -339,6 +344,7 @@ impl KeyDecl {
                             .is_some_and(|s| s.parse::<chrono::NaiveDate>().is_ok())
                     })
             }),
+            KeyType::FlowTiming => crate::TenantTiming::set_of(v).is_some(),
             KeyType::MetricSet => MetricDecl::own_set(v).is_some_and(|a| {
                 self.max
                     .is_some_and(|m| i64::try_from(a.len()).is_ok_and(|n| n <= m))

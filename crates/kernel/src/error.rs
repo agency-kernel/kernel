@@ -58,6 +58,17 @@ pub(crate) trait DbResult<T> {
     fn db(self) -> Result<T, KernelError>;
 }
 
+/// Whether Postgres refused a NUL, which it stores neither in a text nor in jsonb. Each of the two codes covers other
+/// faults of an encoding too, which are the server's (a database that is not UTF-8): only the character tells them
+/// apart, and it is the same in every language of the messages.
+fn is_null_character(e: &tokio_postgres::error::DbError) -> bool {
+    use tokio_postgres::error::SqlState;
+    let c = e.code();
+    (*c == SqlState::CHARACTER_NOT_IN_REPERTOIRE && e.message().ends_with(": 0x00"))
+        || (*c == SqlState::UNTRANSLATABLE_CHARACTER
+            && e.detail().is_some_and(|d| d.contains("\\u0000")))
+}
+
 impl<T> DbResult<T> for Result<T, tokio_postgres::Error> {
     fn db(self) -> Result<T, KernelError> {
         use tokio_postgres::error::SqlState;
@@ -74,6 +85,10 @@ impl<T> DbResult<T> for Result<T, tokio_postgres::Error> {
             }
             Some(c) if *c == SqlState::UNIQUE_VIOLATION => {
                 KernelError::Refused(Reason::new("record.duplicate"))
+            }
+            // Wherever the text was: a field, a filter, a search or a stored document.
+            Some(_) if e.as_db_error().is_some_and(is_null_character) => {
+                KernelError::Invalid(Reason::new("text.null_character"))
             }
             // RLS `WITH CHECK` failure or missing grant.
             Some(c) if *c == SqlState::INSUFFICIENT_PRIVILEGE => KernelError::Forbidden,

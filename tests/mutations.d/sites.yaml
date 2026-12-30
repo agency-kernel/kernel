@@ -68,9 +68,9 @@ mutations:
     rule: sites-3
     file: packs/tutoring/access/policies.cedar
     search: "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is SiteProfile)\nwhen { resource.tenant == principal.tenant && resource.unit in Role::\"manager\".scope };"
-    replace: "permit (principal, action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is SiteProfile)\nwhen { resource.tenant == principal.tenant };"
+    replace: "permit (principal, action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is SiteProfile)\nwhen { resource.tenant == principal.tenant && !(principal in Role::\"support_reader\") };"
     run: cargo test -p server --all-features --test sites site_records_follow_the_unit_reach
-    fails_with: "WRITE: (coord|remote|tutor|parent|child) creates a site_profile"
+    fails_with: "WRITE: (remote|tutor|parent|child) creates a site_profile"
     needs: [db]
 
   # Site contacts writable by every member.
@@ -78,9 +78,9 @@ mutations:
     rule: sites-3
     file: packs/tutoring/access/policies.cedar
     search: "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is SiteContact)\nwhen { resource.tenant == principal.tenant && resource.unit in Role::\"manager\".scope };"
-    replace: "permit (principal, action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is SiteContact)\nwhen { resource.tenant == principal.tenant };"
+    replace: "permit (principal, action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is SiteContact)\nwhen { resource.tenant == principal.tenant && !(principal in Role::\"support_reader\") };"
     run: cargo test -p server --all-features --test sites site_records_follow_the_unit_reach
-    fails_with: "WRITE: (coord|remote|tutor|parent|child) creates a site_contact"
+    fails_with: "WRITE: (remote|tutor|parent|child) creates a site_contact"
     needs: [db]
 
   # A coordinator reads the profiles of units outside their scope.
@@ -222,3 +222,23 @@ mutations:
     replace: "    if closed || b.create.is_some() {"
     run: cargo test -p manifest --lib tests::a_tree_parent_is_a_fixed_ref_to_its_own_entity
     fails_with: "tree refusal (missing: )?untracked nodes"
+
+  # The coordinators' right to a site's sheet opened to the whole agency.
+  - id: sites-coordinators-own-units
+    rule: sites-3
+    file: packs/tutoring/access/grants.d/site.yaml
+    search: "records: SiteProfile, actions: [edit, create], reach: unit"
+    replace: "records: SiteProfile, actions: [edit, create], reach: all"
+    run: cargo test -p server --all-features --test sites site_records_follow_the_unit_reach
+    fails_with: "WRITE: remote creates a site_profile"
+    needs: [db]
+
+  # A remote coordinator's new site hung anywhere in the agency.
+  - id: sites-remote-adds-under-own
+    rule: sites-3
+    file: packs/tutoring/access/policies.cedar
+    search: "resource has parent && resource.parent in Role::\"remote_coordinator\".scope };"
+    replace: "resource has parent };"
+    run: cargo test -p server --all-features --test sites nobody_moves_a_unit
+    fails_with: "remote_n ADDS A SITE BEYOND THEIR UNITS"
+    needs: [db]

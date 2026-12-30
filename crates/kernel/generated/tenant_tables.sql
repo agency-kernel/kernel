@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0161_erasures_work.sql
+-- Newest migration when written: 0163_automation_days.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -758,6 +758,16 @@ CREATE TABLE IF NOT EXISTS erasures (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS erasures_open ON erasures (tenant_id, person_id) WHERE ended_at IS NULL;
 SELECT kernel_protect('erasures');
+
+CREATE TABLE IF NOT EXISTS automation_days (
+  tenant_id uuid NOT NULL,
+  id uuid NOT NULL,
+  flow text NOT NULL,
+  day date NOT NULL,
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS automation_days_once ON automation_days (tenant_id, flow, day);
+SELECT kernel_protect('automation_days');
 
 CREATE TABLE IF NOT EXISTS training_people (
   tenant_id uuid NOT NULL,
@@ -1664,7 +1674,7 @@ SELECT kernel_protect('session_feedback');
 CREATE TABLE IF NOT EXISTS ref_items (
   tenant_id uuid NOT NULL,
   id uuid NOT NULL,
-  kind text NOT NULL CHECK (kind IN ('subject', 'level', 'specialty', 'activity_type', 'activity', 'sport', 'theme', 'event_type', 'situation', 'employer', 'sector', 'establishment', 'curriculum', 'exit_reason')),
+  kind text NOT NULL CHECK (kind IN ('subject', 'level', 'specialty', 'activity_type', 'activity', 'sport', 'theme', 'event_type', 'situation', 'employer', 'sector', 'establishment', 'curriculum', 'exit_reason', 'course_path')),
   code text NOT NULL,
   label text NOT NULL,
   labels jsonb,
@@ -1681,6 +1691,7 @@ CREATE TABLE IF NOT EXISTS ref_items (
   person_kinds jsonb CHECK (jsonb_typeof(person_kinds) = 'array' AND person_kinds <@ '["tutor", "learner", "guardian", "staff"]'::jsonb),
   situation_ids jsonb,
   level_ids jsonb,
+  colour text CHECK (colour IN ('blue', 'teal', 'green', 'yellow', 'orange', 'red', 'pink', 'purple', 'grey')),
   main boolean NOT NULL DEFAULT false,
   sort_order int8 NOT NULL DEFAULT 0 CHECK (sort_order BETWEEN 0 AND 100000),
   status text NOT NULL,
@@ -1767,12 +1778,17 @@ CREATE TABLE IF NOT EXISTS programmes (
   description text,
   delivery text CHECK (delivery IN ('in_person', 'remote', 'hybrid')),
   track text,
+  course_path_id uuid,
   sort_order int8 NOT NULL DEFAULT 0 CHECK (sort_order BETWEEN 0 AND 100000),
+  rank_in_person int8 CHECK (rank_in_person BETWEEN 1 AND 1000),
+  rank_remote int8 CHECK (rank_remote BETWEEN 1 AND 1000),
   starts_on date,
   ends_on date,
   created_at timestamptz NOT NULL DEFAULT now(),
   roles jsonb CHECK (jsonb_typeof(roles) = 'array' AND roles <@ '["learner", "parent", "tutor", "referent", "remote_coordinator", "coordinator"]'::jsonb),
   status text NOT NULL,
+  course_path_label text,
+  course_path_colour text,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT programmes_status_values CHECK (status IN ('draft', 'active', 'suspended', 'closed')),
@@ -2374,6 +2390,12 @@ BEGIN
     PERFORM kernel_protect(format('%I.erasures', s)::regclass);
   END IF;
   EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS erasures_open ON %I.erasures (tenant_id, person_id) WHERE ended_at IS NULL', s);
+  IF to_regclass(format('%I.automation_days', s)) IS NULL THEN
+    EXECUTE format('CREATE TABLE %I.automation_days (LIKE public.automation_days INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
+    EXECUTE format('ALTER TABLE %I.automation_days ADD PRIMARY KEY (tenant_id, id)', s);
+    PERFORM kernel_protect(format('%I.automation_days', s)::regclass);
+  END IF;
+  EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS automation_days_once ON %I.automation_days (tenant_id, flow, day)', s);
   IF to_regclass(format('%I.training_people', s)) IS NULL THEN
     EXECUTE format('CREATE TABLE %I.training_people (LIKE public.training_people INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
     EXECUTE format('ALTER TABLE %I.training_people ADD PRIMARY KEY (tenant_id, id)', s);
@@ -2743,7 +2765,7 @@ BEGIN
   -- CHECK constraints follow public (a later migration may have changed them).
   FOR r IN SELECT t.relname, c.conname, pg_get_constraintdef(c.oid) AS def
     FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace
-    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'ui_overlays', 'config_drafts', 'config_snapshots', 'files', 'popups', 'popup_marks', 'org_unit_config_values', 'config_groups', 'config_group_values', 'account_links', 'signup_codes', 'client_diagnostics', 'sign_ins', 'family_codes', 'family_code_tries', 'contact_points', 'deliveries', 'saved_views', 'user_prefs', 'tenant_field_values', 'jobs', 'command_replays', 'access_policies', 'tenant_secrets', 'inbound_messages', 'tenant_connections', 'ai_calls', 'crm_people', 'crm_runs', 'erasures', 'training_people', 'org_units', 'memberships', 'delegations', 'invitations', 'signups', 'periods', 'series', 'occurrences', 'occurrence_rooms', 'occurrence_boards', 'occurrence_watches', 'occurrence_guest_links', 'occurrence_guest_joins', 'call_ratings', 'call_messages', 'call_chat_reads', 'participations', 'reports', 'learners', 'individuals', 'special_needs', 'background_checks', 'cohorts', 'school_classes', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores', 'session_feedback', 'ref_items', 'option_lists', 'option_values', 'tenant_fields', 'programmes', 'vsc_reports', 'assessments', 'volunteer_assessments', 'daily_reports', 'media_items', 'site_profiles', 'site_contacts', 'partners', 'legacy_refs', 'event_summaries', 'event_guests', 'notification_settings', 'commitment_signatures']) LOOP
+    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'ui_overlays', 'config_drafts', 'config_snapshots', 'files', 'popups', 'popup_marks', 'org_unit_config_values', 'config_groups', 'config_group_values', 'account_links', 'signup_codes', 'client_diagnostics', 'sign_ins', 'family_codes', 'family_code_tries', 'contact_points', 'deliveries', 'saved_views', 'user_prefs', 'tenant_field_values', 'jobs', 'command_replays', 'access_policies', 'tenant_secrets', 'inbound_messages', 'tenant_connections', 'ai_calls', 'crm_people', 'crm_runs', 'erasures', 'automation_days', 'training_people', 'org_units', 'memberships', 'delegations', 'invitations', 'signups', 'periods', 'series', 'occurrences', 'occurrence_rooms', 'occurrence_boards', 'occurrence_watches', 'occurrence_guest_links', 'occurrence_guest_joins', 'call_ratings', 'call_messages', 'call_chat_reads', 'participations', 'reports', 'learners', 'individuals', 'special_needs', 'background_checks', 'cohorts', 'school_classes', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores', 'session_feedback', 'ref_items', 'option_lists', 'option_values', 'tenant_fields', 'programmes', 'vsc_reports', 'assessments', 'volunteer_assessments', 'daily_reports', 'media_items', 'site_profiles', 'site_contacts', 'partners', 'legacy_refs', 'event_summaries', 'event_guests', 'notification_settings', 'commitment_signatures']) LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_constraint c2 JOIN pg_class t2 ON t2.oid = c2.conrelid
       JOIN pg_namespace n2 ON n2.oid = t2.relnamespace WHERE n2.nspname = s AND t2.relname = r.relname
       AND c2.conname = r.conname AND pg_get_constraintdef(c2.oid) = r.def) THEN

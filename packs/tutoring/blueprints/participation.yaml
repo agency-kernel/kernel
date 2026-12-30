@@ -62,7 +62,8 @@ list:
   filter: [occurrence_id, party_id, role, attendance, attendance_state, site_id, status, occurrence_mode]
   sort: [role, attendance, party_label, occurrence_starts_at]
   default_sort: role
-create: { module_only: true }
+# A manager and a remote coordinator name its people while they plan a session, and add nobody to one that is there.
+create: { module_only: true, beside: { field: occurrence_id, roles: [manager, remote_coordinator] } }
 lifecycle:
   field: status
   initial: active

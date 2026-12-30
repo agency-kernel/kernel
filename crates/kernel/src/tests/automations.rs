@@ -70,13 +70,18 @@ fn pack_with(edits: &[(&str, &str, &str)]) -> &'static Manifest {
         .iter()
         .map(|(p, t)| (p.to_string(), t.to_string()))
         .collect();
-    // These tests count the jobs of the engine: the message each planned session sends is left out (its own test is
-    // `message_names`), and that one alone.
+    // These tests count the jobs of the engine: what each planned session sends is left out, the message
+    // (`message_names`) and the reminders by mode and role (server test `session_cancelled`), and nothing else.
     let autos = owned.iter_mut().find(|(p, _)| p == AUTO).unwrap();
-    let planned = autos.1.find("  - id: session_planned\n").unwrap();
-    let next = autos.1[planned + 1..].find("  - id: ");
-    let end = next.map_or(autos.1.len(), |n| planned + 1 + n);
-    autos.1.replace_range(planned..end, "");
+    for (own, how_many) in [("session_planned\n", 1), ("session_reminder_", 8)] {
+        let own = format!("  - id: {own}");
+        assert_eq!(autos.1.matches(&own).count(), how_many, "{own}");
+        while let Some(start) = autos.1.find(&own) {
+            let next = autos.1[start + 1..].find("  - id: ");
+            let end = next.map_or(autos.1.len(), |n| start + 1 + n);
+            autos.1.replace_range(start..end, "");
+        }
+    }
     for (path, from, to) in edits {
         let f = owned.iter_mut().find(|(p, _)| p == path).unwrap();
         assert!(f.1.contains(from), "{path} does not contain {from:?}");
@@ -700,10 +705,15 @@ async fn schedule_firings_fan_out_in_pages_once() {
         .iter()
         .filter(|j| j.kind == "fanout" && j.state == "done")
         .count();
-    assert_eq!(pages, 3, "pages of 2, 2 and 1: {jobs:?}");
+    // Only the first page takes the day (ADR 008 amendment of 22 Dec): the later ones reach their records.
     for id in &ids {
-        assert_eq!(w.runs_of(*id, "evening_reminder").await, 1);
+        assert_eq!(
+            w.runs_of(*id, "evening_reminder").await,
+            1,
+            "A LATER PAGE OF A FIRING WAS SKIPPED: {jobs:?}"
+        );
     }
+    assert_eq!(pages, 3, "pages of 2, 2 and 1: {jobs:?}");
     w.done().await;
 }
 
@@ -2073,5 +2083,763 @@ async fn release_held_gives_back_only_the_stopping_workers_jobs() {
     );
     let b = Automations::new(w.k.clone());
     assert_eq!(drain(&b, w.tenant).await.done, 2);
+    w.done().await;
+}
+
+/// ADR 008 amendment of 22 Dec: a tenant turns off only a flow whose live version declares `can_turn_off`, and sets
+/// only the timing fields the live version declares tunable, inside their ranges. A version that declares nothing
+/// (the pack as shipped) lets a tenant change nothing.
+#[tokio::test]
+async fn a_tenant_changes_only_what_the_live_version_allows() {
+    const REL: &str = "  - id: session_reminder\n    version: 3\n";
+    const SCH: &str = "  - id: evening_reminder\n    version: 4\n";
+    let tuned = pack_with(&[
+        (
+            AUTO,
+            REL,
+            "  - id: session_reminder\n    version: 3\n    tenant: { can_turn_off: true, offset: { days: { min: -3, max: -1 } } }\n",
+        ),
+        (
+            AUTO,
+            SCH,
+            "  - id: evening_reminder\n    version: 4\n    tenant: { at: { from: \"16:00\", to: \"20:00\" } }\n",
+        ),
+    ]);
+    let Some(w) = world_on(tuned).await else {
+        return;
+    };
+    let code = |r: Result<(), kernel_api::PortError>| r.err().map(|e| e.reason().code.clone());
+    let set = |key: &'static str, v: serde_json::Value| {
+        let w = &w;
+        async move {
+            w.k.set_tenant_setting(&w.admin_ctx(), key, v)
+                .await
+                .map(|_| ())
+        }
+    };
+    use serde_json::json;
+    // Allowed: off for a flow that declares it, a timing inside its ranges.
+    assert_eq!(
+        code(set("automations.off", json!(["session_reminder"])).await),
+        None
+    );
+    assert_eq!(
+        code(
+            set(
+                "automations.timing",
+                json!({ "session_reminder": { "offset": { "days": -2 } }, "evening_reminder": { "at": "19:30" } })
+            )
+            .await
+        ),
+        None
+    );
+    // Setting a timing runs its checks (an undeclared flow is refused by nothing else).
+    assert_eq!(
+        code(set("automations.timing", json!({ "nope": { "at": "10:00" } })).await).as_deref(),
+        Some("config.unknown_flow"),
+        "A TIMING WAS SET UNCHECKED"
+    );
+    for (key, v, want, wall) in [
+        (
+            "automations.off",
+            json!(["evening_reminder"]),
+            "automations.not_optional",
+            "A FLOW THE PACK NEEDS WAS TURNED OFF",
+        ),
+        (
+            "automations.off",
+            json!(["nope"]),
+            "config.unknown_flow",
+            "AN UNDECLARED FLOW WAS TURNED OFF",
+        ),
+        (
+            "automations.timing",
+            json!({ "session_reminder": { "offset": { "days": -5 } } }),
+            "automations.timing_out_of_range",
+            "AN OFFSET OUTSIDE ITS RANGE WAS ACCEPTED",
+        ),
+        (
+            "automations.timing",
+            json!({ "session_reminder": { "offset": { "minutes": -60 } } }),
+            "automations.not_tunable",
+            "AN OFFSET UNIT THE VERSION DOES NOT OPEN WAS ACCEPTED",
+        ),
+        (
+            "automations.timing",
+            json!({ "evening_reminder": { "at": "21:00" } }),
+            "automations.timing_out_of_range",
+            "A TIME OUTSIDE ITS RANGE WAS ACCEPTED",
+        ),
+        (
+            "automations.timing",
+            json!({ "evening_reminder": { "at": "1:00" } }),
+            "automations.timing_out_of_range",
+            "A ONE-DIGIT HOUR OUTSIDE THE RANGE WAS ACCEPTED AS TEXT",
+        ),
+        (
+            "automations.timing",
+            json!({ "evening_reminder": { "days": ["mon"] } }),
+            "automations.not_tunable",
+            "DAYS THE VERSION DOES NOT OPEN WERE ACCEPTED",
+        ),
+        (
+            "automations.timing",
+            json!({ "report_nudge": { "at": "10:00" } }),
+            "automations.not_tunable",
+            "A FLOW WITHOUT A TENANT BLOCK WAS RETIMED",
+        ),
+        (
+            "automations.timing",
+            json!({ "session_reminder": { "offset": { "days": -2 }, "at": "10:00" } }),
+            "config.bad_value",
+            "A MIXED TIMING WAS ACCEPTED",
+        ),
+    ] {
+        assert_eq!(code(set(key, v).await).as_deref(), Some(want), "{wall}");
+    }
+    // A draft is held to the same checks when it is saved.
+    let base = w.k.config_draft(&w.admin_ctx()).await.unwrap().version;
+    let draft = crate::config_versions::ConfigDraft {
+        base_version: base,
+        changes: [(
+            "automations.timing".to_string(),
+            Some(json!({ "evening_reminder": { "at": "21:00" } })),
+        )]
+        .into(),
+    };
+    let e =
+        w.k.save_config_draft(&w.admin_ctx(), draft)
+            .await
+            .expect_err("A DRAFT TIMING OUTSIDE ITS RANGE WAS SAVED");
+    assert!(
+        format!("{:?}", e.reason()).contains("automations.timing_out_of_range"),
+        "A DRAFT TIMING OUTSIDE ITS RANGE WAS SAVED: {e:?}"
+    );
+    w.done().await;
+    // The pack as shipped declares nothing: nothing is changeable.
+    let Some(w) = world().await else {
+        return;
+    };
+    let e =
+        w.k.set_tenant_setting(
+            &w.admin_ctx(),
+            "automations.off",
+            json!(["session_reminder"]),
+        )
+        .await
+        .expect_err("THE SHIPPED PACK LET A FLOW BE TURNED OFF");
+    assert_eq!(e.reason().code, "automations.not_optional");
+    w.done().await;
+}
+
+/// The tutoring pack with a `tenant:` block on the live session reminder (relative time, a day offset) and on the live
+/// evening reminder (schedule, time and days).
+fn tuned(rel: &str, sch: &str) -> &'static Manifest {
+    pack_with(&[
+        (
+            AUTO,
+            "  - id: session_reminder\n    version: 3\n",
+            &format!("  - id: session_reminder\n    version: 3\n    tenant: {rel}\n"),
+        ),
+        (
+            AUTO,
+            "  - id: evening_reminder\n    version: 4\n",
+            &format!("  - id: evening_reminder\n    version: 4\n    tenant: {sch}\n"),
+        ),
+    ])
+}
+
+const REL_TUNED: &str = "{ can_turn_off: true, offset: { days: { min: -3, max: -1 } } }";
+const SCH_TUNED: &str =
+    "{ can_turn_off: true, at: { from: \"16:00\", to: \"20:00\" }, days: true }";
+
+/// The schedule firings of the evening reminder whose key holds `day`: (local date and time, state, reason).
+async fn fired(w: &W, day: &str) -> Vec<(String, String, Option<String>)> {
+    w.jobs_of("evening_reminder")
+        .await
+        .into_iter()
+        .filter(|j| j.kind == "fanout" && j.key.contains(day))
+        .map(|j| {
+            (
+                j.key.rsplit('/').next().unwrap().to_string(),
+                j.state,
+                j.reason,
+            )
+        })
+        .collect()
+}
+
+/// The planned instants of the pending jobs of `flow` of `kind`.
+async fn pending(w: &W, flow: &str, kind: &str) -> Vec<DateTime<Utc>> {
+    w.jobs_of(flow)
+        .await
+        .iter()
+        .filter(|j| j.kind == kind && j.state == "pending")
+        .map(|j| at(j.event_at.as_deref().unwrap()))
+        .collect()
+}
+
+/// ADR 008 amendment of 22 Dec, point 1: a due job of a flow the tenant turned off is skipped (`automation.off`)
+/// and never runs later, not after the flow is on again, not when a re-plan lands on its key (REVIVE leaves it).
+#[tokio::test]
+async fn an_off_flow_skips_its_due_job_and_never_runs_it_later() {
+    let Some(w) = world_on(tuned(REL_TUNED, SCH_TUNED)).await else {
+        return;
+    };
+    let id = w.occurrence(at("2026-12-03T09:00:00Z")).await; // reminder due 2 Dec 09:00Z
+    w.setting("automations.off", serde_json::json!(["session_reminder"]))
+        .await;
+    let a = Automations::new(w.k.clone());
+    w.clock.set(at("2026-12-02T09:00:00Z") + SECOND);
+    drain(&a, w.tenant).await;
+    let j = &w.jobs_of("session_reminder").await[0];
+    assert_eq!(
+        (j.state.as_str(), j.reason.as_deref()),
+        ("skipped", Some("automation.off")),
+        "AN OFF FLOW RAN: {j:?}"
+    );
+    assert_eq!(
+        w.runs_of(id, "session_reminder").await,
+        0,
+        "AN OFF FLOW RAN"
+    );
+    // On again; the record moves away and back, so the job it moved to runs stale and re-plans onto the skipped key.
+    w.setting("automations.off", serde_json::json!([])).await;
+    for h in ["10", "09"] {
+        let moved = Record::from([
+            (
+                "starts_at".to_string(),
+                Value::Time(at(&format!("2026-12-03T{h}:00:00Z"))),
+            ),
+            (
+                "ends_at".to_string(),
+                Value::Time(at(&format!("2026-12-03T{h}:00:00Z")) + TimeDelta::hours(1)),
+            ),
+        ]);
+        let moved = w.versioned(id, moved).await;
+        w.k.update(&w.admin_ctx(), "occurrences", RecordId(id), moved)
+            .await
+            .unwrap();
+    }
+    w.clock.set(at("2026-12-02T10:00:00Z") + SECOND);
+    drain(&a, w.tenant).await;
+    assert_eq!(
+        w.runs_of(id, "session_reminder").await,
+        0,
+        "A JOB SKIPPED AS OFF RAN LATER"
+    );
+    let first = &w.jobs_of("session_reminder").await[0];
+    assert_eq!(first.reason.as_deref(), Some("automation.off"), "{first:?}");
+    // A schedule firing of an off flow is skipped too, and takes no day.
+    w.setting("automations.off", serde_json::json!(["evening_reminder"]))
+        .await;
+    w.clock.set(at("2026-12-02T12:00:00Z"));
+    a.run_once(w.tenant).await.unwrap();
+    w.clock.set(at("2026-12-02T18:00:00Z") + SECOND);
+    drain(&a, w.tenant).await;
+    let fired: Vec<_> = w
+        .jobs_of("evening_reminder")
+        .await
+        .into_iter()
+        .filter(|j| j.key.contains("2026-12-02T18:00"))
+        .map(|j| j.reason)
+        .collect();
+    assert_eq!(
+        fired,
+        [Some("automation.off".to_string())],
+        "AN OFF FLOW FIRED"
+    );
+    assert_eq!(w.db.count(w.tenant, "automation_days").await, 0);
+    w.done().await;
+}
+
+/// Point 2, relative time: the tenant's offset plans new jobs; a change re-plans the pending ones in its own
+/// transaction (a moved instant already past runs at the next round, once); a held job that missed the re-plan is
+/// stale when it runs and is replaced.
+#[tokio::test]
+async fn a_tenant_offset_plans_and_replans_reminders_once() {
+    let Some(w) = world_on(tuned(REL_TUNED, SCH_TUNED)).await else {
+        return;
+    };
+    use serde_json::json;
+    let timing = |d: i64| json!({ "session_reminder": { "offset": { "days": d } } });
+    // Another tenant's pending reminder: no change of this tenant's timing moves it.
+    let other = TenantId(Uuid::new_v4());
+    w.db.add_tenant(other, true).await;
+    let net2 = Uuid::new_v4();
+    w.db.add_org(other, &[(net2, None)]).await;
+    let admin2 = ActorId(Uuid::new_v4());
+    w.db.bootstrap_member(other, admin2, net2, "coordinator", &[net2])
+        .await;
+    w.occurrence_in(other, admin2, net2, at("2026-12-05T09:00:00Z"))
+        .await;
+    let theirs = || async {
+        w.db.jobs(other)
+            .await
+            .into_iter()
+            .filter(|j| j.flow == "session_reminder")
+            .map(|j| (j.state, j.event_at))
+            .collect::<Vec<_>>()
+    };
+    let before = theirs().await;
+    w.setting("automations.timing", timing(-2)).await;
+    let a = w.occurrence(at("2026-12-05T09:00:00Z")).await;
+    assert_eq!(
+        pending(&w, "session_reminder", "run").await,
+        [at("2026-12-03T09:00:00Z")],
+        "A NEW JOB IGNORED THE TENANT OFFSET"
+    );
+    // The change re-plans: the job at -2 days is stale, the one at -1 day pending.
+    w.setting("automations.timing", timing(-1)).await;
+    assert_eq!(
+        pending(&w, "session_reminder", "run").await,
+        [at("2026-12-04T09:00:00Z")],
+        "A TIMING CHANGE LEFT THE OLD JOB"
+    );
+    assert_eq!(
+        theirs().await,
+        before,
+        "A TIMING CHANGE MOVED ANOTHER TENANT'S JOB"
+    );
+    // Moved into the past: runs at the next round, once.
+    w.clock.set(at("2026-12-03T12:00:00Z"));
+    w.setting("automations.timing", timing(-3)).await;
+    let runner = Automations::new(w.k.clone());
+    drain(&runner, w.tenant).await;
+    drain(&runner, w.tenant).await;
+    assert_eq!(
+        w.runs_of(a, "session_reminder").await,
+        1,
+        "A MOVED REMINDER DID NOT RUN ONCE"
+    );
+    let states: Vec<_> = w
+        .jobs_of("session_reminder")
+        .await
+        .into_iter()
+        .map(|j| (j.state, j.reason))
+        .collect();
+    assert_eq!(
+        states.iter().filter(|(s, _)| s == "done").count(),
+        1,
+        "{states:?}"
+    );
+
+    // Held while the timing changes (a paused flow is untouched by the re-plan), then run: stale, replaced.
+    let b = w.occurrence(at("2026-12-08T09:00:00Z")).await; // -3 days: 5 Dec 09:00Z
+    w.setting("automations.paused", json!(["session_reminder"]))
+        .await;
+    w.clock.set(at("2026-12-05T09:00:00Z") + SECOND);
+    drain(&runner, w.tenant).await;
+    w.setting("automations.timing", timing(-1)).await;
+    w.setting("automations.paused", json!([])).await;
+    drain(&runner, w.tenant).await;
+    let of_b: Vec<_> = w
+        .jobs_of("session_reminder")
+        .await
+        .into_iter()
+        .filter(|j| j.record == Some(b))
+        .map(|j| (j.state, j.reason, j.event_at))
+        .collect();
+    assert_eq!(
+        of_b[0].1.as_deref(),
+        Some("automation.stale"),
+        "A JOB RAN AT A TIMING NO LONGER IN FORCE: {of_b:?}"
+    );
+    assert_eq!(w.runs_of(b, "session_reminder").await, 0);
+    assert_eq!(
+        pending(&w, "session_reminder", "run").await,
+        [at("2026-12-07T09:00:00Z")]
+    );
+    w.done().await;
+}
+
+/// A tenant moves a reminder by a number: an offset that names a setting (`before`, `after` are the pack's) is
+/// refused when set, and one stored before is ignored, so the declared offset plans and a session is still created
+/// (review of the merge of 3119ccb3: the named setting would win over the range check).
+#[tokio::test]
+async fn a_tenant_offset_that_names_a_setting_is_refused_and_one_stored_is_ignored() {
+    let Some(w) = world_on(tuned(REL_TUNED, SCH_TUNED)).await else {
+        return;
+    };
+    use serde_json::json;
+    let named = [
+        json!({ "days": -2, "after": "command.replay_window_minutes" }),
+        json!({ "days": -2, "before": "no.such_key" }),
+        json!({ "days": -2, "before": "tenant.time_zone" }),
+    ];
+    for o in &named {
+        let e =
+            w.k.set_tenant_setting(
+                &w.admin_ctx(),
+                "automations.timing",
+                json!({ "session_reminder": { "offset": o } }),
+            )
+            .await
+            .expect_err("A TENANT OFFSET NAMING A SETTING WAS ACCEPTED");
+        assert_eq!(
+            e.reason().code,
+            "config.bad_value",
+            "A TENANT OFFSET NAMING A SETTING WAS ACCEPTED: {o}"
+        );
+    }
+    // Stored before the check (planted): the declared offset, a day before, plans; the create is not refused.
+    for (i, o) in named.iter().enumerate() {
+        let v = json!({ "session_reminder": { "offset": o } });
+        w.db.exec(&format!(
+            "DELETE FROM config_values WHERE tenant_id = '{t}' AND key = 'automations.timing'; \
+             INSERT INTO config_values (tenant_id, id, key, value) \
+             VALUES ('{t}', '{id}', 'automations.timing', '{v}'::jsonb)",
+            t = w.tenant.0,
+            id = Uuid::new_v4(),
+        ))
+        .await;
+        let day = 10 + 2 * i;
+        let id = w.occurrence(at(&format!("2026-12-{day}T09:00:00Z"))).await;
+        let planned: Vec<_> = w
+            .jobs_of("session_reminder")
+            .await
+            .into_iter()
+            .filter(|j| j.record == Some(id) && j.kind == "run" && j.state == "pending")
+            .map(|j| at(j.event_at.as_deref().unwrap()))
+            .collect();
+        assert_eq!(
+            planned,
+            [at(&format!("2026-12-{:02}T09:00:00Z", day - 1))],
+            "A STORED OFFSET NAMING A SETTING WAS USED: {o}"
+        );
+    }
+    w.done().await;
+}
+
+/// The version decides: a newer version that narrows the range plans with its declared offset, and its run's trail
+/// says the tenant's timing was ignored (`automation.timing_ignored`).
+#[tokio::test]
+async fn a_narrower_version_ignores_the_tenant_offset() {
+    let Some(w) = world_on(tuned(REL_TUNED, SCH_TUNED)).await else {
+        return;
+    };
+    w.setting(
+        "automations.timing",
+        serde_json::json!({ "session_reminder": { "offset": { "days": -2 } } }),
+    )
+    .await;
+    // The same database served by a pack whose live version allows only -1 day.
+    let narrow = tuned("{ offset: { days: { min: -1, max: -1 } } }", SCH_TUNED);
+    // It does not let a tenant turn the flow off: the stored value does not stop its jobs.
+    w.setting("automations.off", serde_json::json!(["session_reminder"]))
+        .await;
+    let k = Arc::new(w.db.kernel_on(w.clock.clone(), narrow));
+    let id = occurrence_on(&k, w.tenant, w.admin, w.net, at("2026-12-05T09:00:00Z")).await;
+    assert_eq!(
+        pending(&w, "session_reminder", "run").await,
+        [at("2026-12-04T09:00:00Z")],
+        "A VERSION USED A TIMING IT DOES NOT ALLOW"
+    );
+    w.clock.set(at("2026-12-04T09:00:00Z") + SECOND);
+    drain(&Automations::new(k.clone()), w.tenant).await;
+    assert_eq!(
+        w.runs_of(id, "session_reminder").await,
+        1,
+        "A VERSION WITHOUT CAN_TURN_OFF WAS TURNED OFF"
+    );
+    let inputs =
+        w.db.trail_inputs(w.tenant, id, "automation.session_reminder@")
+            .await;
+    assert_eq!(
+        inputs,
+        [Some(
+            serde_json::json!({ "reason": "automation.timing_ignored" })
+        )],
+        "THE TRAIL DOES NOT SAY THE TIMING WAS IGNORED"
+    );
+    w.done().await;
+}
+
+/// Point 3, schedules: the tenant's time and days plan the firing; a change before the firing replaces it (a new
+/// time already past today runs late, once); a change after it never fires the flow a second time that day
+/// (`automation.already_fired_today`, the `automation_days` row); a held firing that missed the change is stale.
+#[tokio::test]
+async fn a_tenant_schedule_fires_once_a_day_whatever_the_order() {
+    let Some(w) = world_on(tuned(REL_TUNED, SCH_TUNED)).await else {
+        return;
+    };
+    use serde_json::json;
+    let at_ = |t: &str| json!({ "evening_reminder": { "at": t } });
+    let runner = Automations::new(w.k.clone());
+    // Tuesday 1 Dec, noon UTC. Planned at the tenant's time.
+    w.setting("automations.timing", at_("19:30")).await;
+    runner.run_once(w.tenant).await.unwrap();
+    assert_eq!(
+        pending(&w, "evening_reminder", "fanout").await,
+        [at("2026-12-01T19:30:00Z")],
+        "A FIRING IGNORED THE TENANT TIME"
+    );
+    // Changed before the firing, to a time already past: the 19:30 firing is stale, 17:00 runs late, once.
+    let tue = w.occurrence(at("2026-12-02T09:00:00Z")).await;
+    w.clock.set(at("2026-12-01T17:30:00Z"));
+    w.setting("automations.timing", at_("17:00")).await;
+    assert!(
+        !pending(&w, "evening_reminder", "fanout")
+            .await
+            .contains(&at("2026-12-01T19:30:00Z")),
+        "A TIMING CHANGE LEFT THE OLD FIRING"
+    );
+    drain(&runner, w.tenant).await;
+    assert_eq!(
+        w.runs_of(tue, "evening_reminder").await,
+        1,
+        "A RETIMED FIRING DID NOT RUN LATE ONCE"
+    );
+    // Changed after the firing, to a later time today: it fires no second time.
+    w.setting("automations.timing", at_("19:00")).await;
+    w.clock.set(at("2026-12-01T19:00:00Z") + SECOND);
+    drain(&runner, w.tenant).await;
+    assert_eq!(
+        w.runs_of(tue, "evening_reminder").await,
+        1,
+        "A FLOW FIRED TWICE THE SAME DAY"
+    );
+    let mut today = fired(&w, "2026-12-01").await;
+    today.sort();
+    let want = |t: &str, s: &str, r: Option<&str>| {
+        (
+            format!("2026-12-01T{t}"),
+            s.to_string(),
+            r.map(String::from),
+        )
+    };
+    assert_eq!(
+        today,
+        [
+            want("17:00", "done", None),
+            want("19:00", "skipped", Some("automation.already_fired_today")),
+            want("19:30", "skipped", Some("automation.stale")),
+        ],
+        "{today:?}"
+    );
+    assert_eq!(w.db.count(w.tenant, "automation_days").await, 1);
+
+    // Days: Wednesday only. Thursday's firing is planned for the next Wednesday.
+    w.setting(
+        "automations.timing",
+        json!({ "evening_reminder": { "at": "18:00", "days": ["wed"] } }),
+    )
+    .await;
+    w.clock.set(at("2026-12-03T12:00:00Z"));
+    drain(&runner, w.tenant).await;
+    assert_eq!(
+        pending(&w, "evening_reminder", "fanout").await,
+        [at("2026-12-09T18:00:00Z")],
+        "A FIRING IGNORED THE TENANT DAYS"
+    );
+
+    // Held while the time changes, resumed before the new time: the old firing is stale on its first page, the
+    // new one fires at its time.
+    w.setting("automations.timing", at_("18:00")).await;
+    w.setting("automations.paused", json!(["evening_reminder"]))
+        .await;
+    w.clock.set(at("2026-12-04T12:00:00Z"));
+    runner.run_once(w.tenant).await.unwrap();
+    w.clock.set(at("2026-12-04T18:00:00Z") + SECOND);
+    drain(&runner, w.tenant).await;
+    w.setting("automations.timing", at_("19:00")).await;
+    w.clock.set(at("2026-12-04T18:30:00Z"));
+    w.setting("automations.paused", json!([])).await;
+    drain(&runner, w.tenant).await;
+    let fri = fired(&w, "2026-12-04T18:00").await;
+    assert_eq!(
+        fri[0].2.as_deref(),
+        Some("automation.stale"),
+        "A HELD FIRING RAN AT A TIME NO LONGER IN FORCE: {fri:?}"
+    );
+    w.clock.set(at("2026-12-04T19:00:00Z") + SECOND);
+    drain(&runner, w.tenant).await;
+    assert_eq!(fired(&w, "2026-12-04T19:00").await[0].1, "done");
+    w.done().await;
+}
+
+/// rev6 #173 point 3: what the console's read says of each flow, beside what the route test covers. With a draft
+/// retiming two reminder flows and the schedule, the burst counts, per flow, its own pending jobs that would be due at
+/// once (not one due later, not another flow's) and the schedule's late firing today. Read by a kernel whose versions
+/// allow none of it: the tenant's off and timing are flagged ignored, and a platform pause shows at its level.
+#[tokio::test]
+async fn the_console_read_counts_each_flows_burst_and_flags_what_is_ignored() {
+    let other = "  - id: other_reminder\n    version: 1\n    label: automation.session_reminder\n    run_as: reminders\n    \
+                 tenant: { offset: { days: { min: -3, max: -1 } } }\n    \
+                 trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { days: -1 } } }\n    \
+                 actions:\n      - notify:\n          id: tell_beneficiary\n          to: beneficiary_id\n          \
+                 channel: in_app\n          template: message.occurrence.reminder\n          purpose: session_updates\n          \
+                 payload: { title: title, starts_at: starts_at }\n  - id: report_nudge\n    version: 2\n";
+    let m = pack_with(&[
+        (
+            AUTO,
+            "  - id: session_reminder\n    version: 3\n",
+            &format!("  - id: session_reminder\n    version: 3\n    tenant: {REL_TUNED}\n"),
+        ),
+        (
+            AUTO,
+            "  - id: evening_reminder\n    version: 4\n",
+            &format!("  - id: evening_reminder\n    version: 4\n    tenant: {SCH_TUNED}\n"),
+        ),
+        (AUTO, "  - id: report_nudge\n    version: 2\n", other),
+    ]);
+    let Some(w) = world_on(m).await else {
+        return;
+    };
+    use serde_json::json;
+    let runner = Automations::new(w.k.clone());
+    // Tuesday 1 Dec, 17:00 UTC: the evening firing is planned at the tenant's 19:30.
+    w.clock.set(at("2026-12-01T17:00:00Z"));
+    w.setting("automations.off", json!(["session_reminder"]))
+        .await;
+    w.setting(
+        "automations.timing",
+        json!({ "evening_reminder": { "at": "19:30" } }),
+    )
+    .await;
+    runner.run_once(w.tenant).await.unwrap();
+    // One reminder due at 18:00 today, two due next week: right, each flow's burst is 1; counting the jobs not due
+    // at once gives 3, counting the other flow's gives 2.
+    w.occurrence(at("2026-12-02T18:00:00Z")).await;
+    w.occurrence(at("2026-12-11T12:00:00Z")).await;
+    w.occurrence(at("2026-12-12T12:00:00Z")).await;
+    let ctx = w.admin_ctx();
+    let version = w.k.automations_doc(&ctx).await.unwrap().version;
+    let two_days = json!({ "offset": { "days": -2 } });
+    w.k.save_config_draft(
+        &ctx,
+        crate::config_versions::ConfigDraft {
+            base_version: version,
+            changes: [(
+                "automations.timing".to_string(),
+                Some(json!({
+                    "session_reminder": two_days, "other_reminder": two_days,
+                    "evening_reminder": { "at": "16:00" },
+                })),
+            )]
+            .into(),
+        },
+    )
+    .await
+    .unwrap();
+    let d = w.k.automations_doc(&ctx).await.unwrap();
+    let burst = |id: &str| d.flows.iter().find(|f| f.id == id).and_then(|f| f.burst);
+    for id in ["session_reminder", "other_reminder"] {
+        let got = burst(id);
+        assert_ne!(got, Some(3), "{id}: A BURST COUNTED JOBS NOT DUE AT ONCE");
+        assert_ne!(got, Some(2), "{id}: A BURST COUNTED ANOTHER FLOW'S JOBS");
+        assert_eq!(got, Some(1), "{id}");
+    }
+    assert_eq!(
+        burst("evening_reminder"),
+        Some(1),
+        "A SCHEDULE'S LATE FIRING IS NOT IN THE BURST"
+    );
+
+    // The plain pack allows none of it, and the platform pauses the evening reminder.
+    let narrow =
+        w.db.kernel_on(w.clock.clone(), manifest::tutoring())
+            .with_platform_setting("automations.paused", json!(["evening_reminder"]))
+            .unwrap();
+    let d = narrow.automations_doc(&ctx).await.unwrap();
+    let flow = |id: &str| d.flows.iter().find(|f| f.id == id).unwrap().clone();
+    let (rel, sch) = (flow("session_reminder"), flow("evening_reminder"));
+    // `off` is what applies: this version cannot be turned off, so it runs, and the stored value shows as ignored.
+    assert!(
+        !rel.off && rel.off_ignored,
+        "AN OFF THIS VERSION CANNOT TAKE IS NOT FLAGGED: {rel:?}"
+    );
+    assert!(
+        sch.timing_ignored,
+        "A TIMING THIS VERSION DOES NOT ALLOW IS NOT FLAGGED: {sch:?}"
+    );
+    assert!(
+        sch.paused.platform && !sch.paused.tenant,
+        "A PLATFORM PAUSE IS NOT SHOWN: {sch:?}"
+    );
+    w.done().await;
+}
+
+/// rev6 #173: a schedule's time or days changed and changed back before the firing (or the setting removed) is the
+/// firing it was: it runs once that day, not never. The replacement finds its key skipped as stale and revives it.
+#[tokio::test]
+async fn a_schedule_moved_and_moved_back_still_fires_once() {
+    let Some(w) = world_on(tuned(REL_TUNED, SCH_TUNED)).await else {
+        return;
+    };
+    use serde_json::json;
+    let runner = Automations::new(w.k.clone());
+    let cases = [
+        // Tuesday: the time moved and moved back.
+        (
+            "2026-12-01",
+            "2026-12-02T09:00:00Z",
+            json!({ "evening_reminder": { "at": "19:00" } }),
+            json!({ "evening_reminder": { "at": "18:00" } }),
+        ),
+        // Wednesday: the days changed to skip today, then the setting removed.
+        (
+            "2026-12-02",
+            "2026-12-03T09:00:00Z",
+            json!({ "evening_reminder": { "days": ["thu"] } }),
+            json!({}),
+        ),
+        // Thursday: the time moved, then the setting removed.
+        (
+            "2026-12-03",
+            "2026-12-04T09:00:00Z",
+            json!({ "evening_reminder": { "at": "19:30" } }),
+            json!({}),
+        ),
+    ];
+    for (day, session, away, back) in cases {
+        w.clock.set(at(&format!("{day}T12:00:00Z")));
+        let occ = w.occurrence(at(session)).await;
+        drain(&runner, w.tenant).await;
+        w.setting("automations.timing", away).await;
+        w.setting("automations.timing", back).await;
+        assert!(
+            pending(&w, "evening_reminder", "fanout")
+                .await
+                .contains(&at(&format!("{day}T18:00:00Z"))),
+            "{day}: THE FIRING MOVED BACK IS NOT PENDING"
+        );
+        w.clock.set(at(&format!("{day}T18:00:00Z")) + SECOND);
+        drain(&runner, w.tenant).await;
+        assert_eq!(
+            w.runs_of(occ, "evening_reminder").await,
+            1,
+            "{day}: A FIRING MOVED AND MOVED BACK LOST ITS DAY"
+        );
+    }
+    w.done().await;
+}
+
+/// The day is taken in the first page's transaction (point 3): a first page that crashes before its commit leaves
+/// the day free, and its retry takes it and runs the firing once.
+#[tokio::test]
+async fn a_crashed_first_page_leaves_the_day_free_and_runs_once() {
+    let Some(w) = world_on(tuned(REL_TUNED, SCH_TUNED)).await else {
+        return;
+    };
+    let id = w.occurrence(at("2026-12-02T09:00:00Z")).await;
+    let a = Automations::new(w.k.clone());
+    a.run_once(w.tenant).await.unwrap();
+    w.clock.set(at("2026-12-01T18:00:00Z") + SECOND);
+    let claimed = a.claim(w.tenant).await.unwrap();
+    let first = claimed
+        .iter()
+        .find(|j| j.flow == "evening_reminder")
+        .unwrap_or_else(|| panic!("{claimed:?}"));
+    a.run_then_crash(w.tenant, first).await.unwrap();
+    assert_eq!(
+        w.db.count(w.tenant, "automation_days").await,
+        0,
+        "A CRASHED FIRING KEPT THE DAY"
+    );
+    w.db.expire_job_leases(w.tenant).await;
+    drain(&a, w.tenant).await;
+    assert_eq!(w.runs_of(id, "evening_reminder").await, 1);
+    assert_eq!(w.db.count(w.tenant, "automation_days").await, 1);
     w.done().await;
 }

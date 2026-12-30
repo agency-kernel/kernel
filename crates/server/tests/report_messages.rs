@@ -748,8 +748,22 @@ async fn nobody_learns_of_a_low_rating_they_may_not_read() {
         all.filter(|x| x.starts_with("automation."))
             .collect::<Vec<_>>()
     };
+    // A run from an automation since taken out of the pack: what its condition read is not known any more.
+    w.db.exec(&format!(
+        "INSERT INTO trail (tenant_id, id, entity, record_id, action, actor_id, subject_id, cause) \
+         VALUES ('{0}', gen_random_uuid(), 'report_sections', '{section}', 'automation.retired_warning@v1', \
+         '{section}', '{section}', 'automation.retired_warning@v1'), \
+         ('{0}', gen_random_uuid(), 'report_sections', '{section}', 'automation.report_validated@v0', \
+         '{section}', '{section}', 'automation.report_validated@v0')",
+        a.tenant.0
+    ))
+    .await;
     let path = format!("/v1/history/report_section/{section}");
     let staff = runs_of(&w, &a, a.admin, &path).await;
+    assert!(
+        runs(&staff).iter().any(|x| x.contains("retired_warning")),
+        "staff read the old run: {staff}"
+    );
     assert!(
         runs(&staff)
             .iter()
@@ -761,6 +775,14 @@ async fn nobody_learns_of_a_low_rating_they_may_not_read() {
     assert!(
         !seen.iter().any(|x| x.contains("low_rating")),
         "THE FAMILY reads that the rating was low: {seen:?}"
+    );
+    assert!(
+        !seen.iter().any(|x| x.contains("retired_warning")),
+        "the family reads the run of a RETIRED automation: {seen:?}"
+    );
+    assert!(
+        !seen.iter().any(|x| x.ends_with("@v0")),
+        "the family reads the run of a RETIRED version: {seen:?}"
     );
     assert!(
         seen.iter().any(|x| x.contains("report_validated")),

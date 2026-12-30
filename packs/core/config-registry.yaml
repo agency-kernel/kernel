@@ -288,8 +288,10 @@ keys:
     consumers: [mod-occurrences]
     label: config.occurrence.provider_plans
   # Who plans, moves and calls off which session (blueprint `access.doers`), as `role:kind:mode` entries. Each list only
-  # narrows what the access policies permit a role. By default it holds what the pack's own policies let a role do; an
-  # agency whose policies let another role do it lists that role. Automations are not held to it.
+  # narrows what the access policies permit a role. By default it holds what each role always did: managers plan and
+  # change nothing, remote coordinators move and call off remote sessions one by one, until the agency adds them. Who
+  # is listed to move but not to plan changes no series as a whole. A role the policies do not let is
+  # listed to no effect; an agency whose policies let another role do it lists that role. Automations are not held to it.
   - key: occurrence.may_plan
     owner: mod-occurrences
     type: text_list
@@ -3122,6 +3124,25 @@ keys:
     scopes: [platform, tenant]
     consumers: [kernel]
     label: config.automations.shadow
+  # Flows a tenant turned off (ADR 008 amendment of 22 Dec): only those whose live version declares
+  # `tenant: can_turn_off`. A due job of an off flow is skipped and never runs later. Tenant scope only: not a
+  # brake, which is automations.paused.
+  - key: automations.off
+    owner: kernel
+    type: flow_set
+    default: []
+    scopes: [tenant]
+    consumers: [kernel]
+    label: config.automations.off
+  # A tenant's timing of flows, per flow id: `{ offset }` or `{ at, days }`, each field one the live version
+  # declares tunable and inside its range. Tenant scope only: the ranges are the pack's, on the version.
+  - key: automations.timing
+    owner: kernel
+    type: flow_timing
+    default: {}
+    scopes: [tenant]
+    consumers: [kernel]
+    label: config.automations.timing
   # The form a pupil's new feedback on a session is written on: the full one, or the short one (nothing asked, on lessons
   # by video only).
   - key: feedback.form
@@ -3843,6 +3864,15 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.site.assign_steps
+  # Who suspends, reopens and closes a site, among those who keep its sheet.
+  - key: site.status_roles
+    owner: packs/tutoring
+    type: text_list
+    default: [manager]
+    allowed: [remote_coordinator, coordinator, manager]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.site.status_roles
   # The roles given at a site only to staff whose record says its department; empty: nobody is asked.
   - key: site.near_roles
     owner: packs/tutoring

@@ -503,6 +503,8 @@ pub struct Table {
     pub update_module_only: bool,
     /// Which roles create which kind of record (`create.by_role`, kernel `creators`).
     pub create_by_role: Option<manifest::CreateByRole>,
+    /// Roles that create one only beside the record it belongs to (`create.beside`, kernel `doers`).
+    pub create_beside: Option<manifest::CreateBeside>,
     /// Who reads a record about a person, as the agency lists it (blueprint `access.readers`, kernel `readers`).
     pub readers: Option<Readers>,
     /// Which roles do what with which kind of record, as the agency lists them (blueprint `access.doers`, kernel `doers`).
@@ -1063,6 +1065,7 @@ fn internal(
         create_module_only: false,
         update_module_only: false,
         create_by_role: None,
+        create_beside: None,
         readers: None,
         doers: None,
         create_copy: vec![],
@@ -2086,6 +2089,25 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 }),
             }],
         ),
+        // One row per flow and local date a schedule fired (ADR 008 amendment of 22 Dec): a timing change cannot
+        // make a flow fire twice the same day, whatever the order of the change and the firing.
+        internal(
+            "automation_days",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("flow", Text, false),
+                col("day", Date, false),
+            ],
+            vec!["tenant_id", "id"],
+            vec![Index {
+                name: "automation_days_once",
+                columns: vec!["tenant_id", "flow", "day"],
+                unique: true,
+                partial: None,
+            }],
+        ),
         // c-training-platform (ADR 044, `crate::training`): one row per person enrolled, or to enrol, on the tenant's
         // training platform. `id` is the person's key there. Nothing of the person.
         internal(
@@ -2686,6 +2708,7 @@ impl Catalog {
                     .flat_map(|a| a.own_only.iter().map(|f| intern(f)))
                     .collect(),
                 create_by_role: b.create.as_ref().and_then(|c| c.by_role.clone()),
+                create_beside: b.create.as_ref().and_then(|c| c.beside.clone()),
                 doers: (b.access.as_ref())
                     .and_then(|a| a.doers.as_ref())
                     .map(|d| crate::doers::Doers::of(d, b)),

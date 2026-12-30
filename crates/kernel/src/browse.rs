@@ -1272,6 +1272,51 @@ impl Kernel {
         Ok(self.finish(s, r).await?)
     }
 
+    /// Whether the caller may change `field` of each of `rows`, visible records of `entity`, by an act the agency lists
+    /// their role for or by a plain edit (`access.doers`): one answer per row. As the flags, on where the write decides.
+    pub async fn records_may_change(
+        &self,
+        ctx: &RequestCtx,
+        entity: &str,
+        rows: &[Record],
+        field: &str,
+    ) -> PortResult<Vec<bool>> {
+        let t = self.exposed(entity)?;
+        if rows.is_empty() {
+            return Ok(vec![]);
+        }
+        let s = self.open(ctx, false).await?;
+        let r = async {
+            self.module_gate(&s.tx, ctx.tenant, t).await?;
+            let id = |r: &Record| match r.get(t.id_column) {
+                Some(Value::Uuid(u)) => Some(*u),
+                _ => None,
+            };
+            let ids: Vec<Uuid> = rows.iter().filter_map(id).collect();
+            let sets = BTreeSet::from([field]);
+            let mut by_kind: BTreeMap<Option<String>, BTreeSet<Uuid>> = BTreeMap::new();
+            let mut out = vec![];
+            for row in rows {
+                let kind = t.doers.as_ref().and_then(|d| d.kind(row));
+                if !by_kind.contains_key(&kind) {
+                    let act = crate::doers::Act::Update(&sets);
+                    let edit = self.edit_residual(&s, ctx, t, act, row)?;
+                    let by =
+                        (t.doers.as_ref()).map_or_else(Default::default, |d| d.of_fields(&sets));
+                    let edit = self.done_by_listed(&s, ctx, t, ("edit", &by), row, edit)?;
+                    let on = Self::ids_allowed(&s, ctx, t, &ids, &edit).await?;
+                    by_kind.insert(kind.clone(), on);
+                }
+                let on = id(row).is_some_and(|id| by_kind[&kind].contains(&id));
+                let mut rel = RowRelations::default();
+                out.push(on && self.update_ok(&s, ctx, t, row, &mut rel).await?);
+            }
+            Ok(out)
+        }
+        .await;
+        Ok(self.finish(s, r).await?)
+    }
+
     /// Action flags of one visible record (detail views), computed exactly like a list row's.
     pub async fn record_permits(
         &self,
@@ -1509,7 +1554,25 @@ impl Kernel {
                         && c.subject_field
                             .as_ref()
                             .is_none_or(|sf| row.get(sf) == Some(&Value::Uuid(ctx.subject.0))));
-                let can_run = can_edit && kept.get(name).is_none_or(|ids| ids.contains(id));
+                // A command the agency lists roles for, per kind of record (`access.doers`): one question for each.
+                let doer = (t.doers.as_ref()).and_then(|d| Some((d, d.commands.get(name)?)));
+                let may = match doer.filter(|_| in_state) {
+                    None => can_edit,
+                    Some((d, key)) => {
+                        let of = (key, d.kind(row));
+                        if !by_kind.contains_key(&of) {
+                            let act = crate::doers::Act::Command(name);
+                            let theirs = self.edit_residual(s, ctx, t, act, row)?;
+                            let by = BTreeSet::from([key]);
+                            let theirs =
+                                self.done_by_listed(s, ctx, t, ("edit", &by), row, theirs)?;
+                            let on = Self::ids_allowed(s, ctx, t, &ids, &theirs).await?;
+                            by_kind.insert(of.clone(), on);
+                        }
+                        by_kind[&of].contains(id)
+                    }
+                };
+                let can_run = may && kept.get(name).is_none_or(|ids| ids.contains(id));
                 let allowed =
                     can_run && in_state && c.by.contains(&cause) && subject_ok && !hidden && {
                         let rh = self
@@ -1530,31 +1593,6 @@ impl Kernel {
                     .roles_key
                     .as_deref()
                     .is_none_or(|k| by_list.get(k).is_some_and(|on| on.contains(id)));
-                let listed = listed
-                    && match t
-                        .doers
-                        .as_ref()
-                        .and_then(|d| Some((d, d.commands.get(name)?)))
-                    {
-                        Some((d, key)) if allowed => {
-                            let of = (key, d.kind(row));
-                            if !by_kind.contains_key(&of) {
-                                let by = BTreeSet::from([key]);
-                                let theirs = self.done_by_listed(
-                                    s,
-                                    ctx,
-                                    t,
-                                    ("edit", &by),
-                                    row,
-                                    edit.clone(),
-                                )?;
-                                let on = Self::ids_allowed(s, ctx, t, &ids, &theirs).await?;
-                                by_kind.insert(of.clone(), on);
-                            }
-                            by_kind[&of].contains(id)
-                        }
-                        _ => true,
-                    };
                 let met = allowed
                     && listed
                     && self

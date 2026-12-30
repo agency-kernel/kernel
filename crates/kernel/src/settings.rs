@@ -253,6 +253,7 @@ impl Kernel {
             KeyType::SpanSet => self.check_span_names(key, v),
             KeyType::ModuleSet => self.check_module_set(v),
             KeyType::FlowSet => self.check_flow_set(key, v),
+            KeyType::FlowTiming => self.check_flow_timing(key, v),
             KeyType::MetricSet => self.check_own_metrics(v),
             KeyType::MetricGoals => self.check_metric_goals(v),
             KeyType::MessageTexts => self.check_message_texts(v),

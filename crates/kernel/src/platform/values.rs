@@ -286,12 +286,17 @@ impl Kernel {
     }
 
     /// What a value may be made of: the declared choices, or the ids the pack declares for a key that names automations
-    /// or modules; an automation that always runs is none of them. The roles of `role:id` entries are no choices of the list itself.
+    /// or modules; an automation that always runs is none of them, nor, for `automations.off`, one its live version
+    /// does not let a tenant turn off (the check a write meets). The roles of `role:id` entries are no choices of the list itself.
     pub(super) fn choices_of(&self, d: &KeyDecl) -> Vec<String> {
         match (d.ty, &self.config) {
             (KeyType::FlowSet, Some(c)) => {
                 let a = &c.automations;
-                a.ids.difference(&a.always).cloned().collect()
+                let mut ids: Vec<String> = a.ids.difference(&a.always).cloned().collect();
+                if d.key == crate::automations::tuning::OFF {
+                    ids.retain(|id| crate::automations::tuning::may_turn_off(&a.tuning, id));
+                }
+                ids
             }
             (KeyType::ModuleSet, Some(c)) => {
                 c.modules.declared.iter().map(|m| m.id.clone()).collect()

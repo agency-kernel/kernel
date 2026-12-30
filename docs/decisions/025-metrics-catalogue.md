@@ -155,7 +155,7 @@ list query instead of by a second compiler, so section 1 changes as follows for 
 | `access` names the roles that may see a metric | No roles. The reader's own list access decides: the same view rule, module switch and field masks | A figure adds nothing to what its reader can list and count already. A role list beside the view rule could only disagree with it. Who may see none of the records gets no figure |
 | Measures, time basis and dimensions are non-null | Nullable fields are allowed; a null, or a value masked from the reader, adds nothing to a sum, an average, a median or a distinct count | No arithmetic is written in a definition, so there is no expression whose null could be read two ways. An average over optional ratings is the average of the ratings given |
 | `count`, `distinct`, `sum`, `ratio` | Also `average` and `median`; `share` is the ratio of two counts and `ratio` that of two sums of whole numbers (`of` over `over`), both parts kept; an average or a median says in `whole` how many records it is taken over, those with a value its reader may see, also per group; `once_per` counts a series once | Asked for by the reports. None of them can be rolled up, like distinct counts: each is computed from the records |
-| `sum {expr, unit}` | A field or a span the blueprint offers in `list.measure` | What may be measured is the entity's own declaration |
+| `sum {expr, unit}` | A field, a span, a count, a ratio or an age the blueprint offers in `list.measure` | What may be measured is the entity's own declaration |
 
 Not built yet: versions and the lock, day, week and month grains, the synthetic flag, and the analytics views. Sections
 2 to 5 stand for them, and they read this catalogue when they come.
@@ -171,6 +171,10 @@ An agency adds its own in the setting `metrics.own` (type `metric_set`, tenant s
 pack measure's id, an entity the lists do not serve and a field its list does not offer are refused (`metric.invalid`, or
 the filter's own refusal). It is checked again when read, so one that a pack update broke is left out of the catalogue
 and never computed. The entity's metadata lists what may be measured (`list.measure`).
+
+A count, a ratio of counts or an age is measured as the list shows it, each related row under the reader's own view, and
+worked out once per record. The number on a hidden row is not in it, so two readers may get two averages, as their lists
+show two numbers. A ratio of counts is a percentage: it has an average and a median, and its sum is refused.
 
 A ratio divides the sums, never averages the records' own ratios: a tutor with ten places weighs ten times one with a
 single place. A record where either number is missing, or masked from the reader, adds to neither sum.

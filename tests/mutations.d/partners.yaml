@@ -1,6 +1,6 @@
 # Mutation checks of area `partners` (format and rules: tests/mutations.d/README.md): back office lane KD5, D9:
-# partners and sport clubs, read by staff only (managers, coordinators, remote coordinators), written by managers
-# only, the contacts internal; their rules hold for every writer. Each entry fails on its own assertion message.
+# partners and sport clubs, read by staff only (managers, coordinators, remote coordinators), written by the
+# same, the contacts internal; their rules hold for every writer. Each entry fails on its own assertion message.
 format: mutations/1
 mutations:
   # Writing partners opened to every member of the agency.
@@ -8,9 +8,9 @@ mutations:
     rule: partners-1
     file: packs/tutoring/access/policies.d/partner.cedar
     search: "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is Partner)"
-    replace: "permit (principal, action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is Partner)"
+    replace: "permit (principal, action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is Partner)\nwhen { !(principal in Role::\"support_reader\") }"
     run: cargo test -p server --all-features --test partners managers_keep_the_partners
-    fails_with: "WRITE: (coord|remote) creates a partner"
+    fails_with: "WRITE: tutor creates a partner"
     needs: [db]
 
   # A subject or a level accepted as a club's sport.

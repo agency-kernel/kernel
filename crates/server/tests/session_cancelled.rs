@@ -15,6 +15,9 @@ use serde_json::{Value as J, json};
 use server::{AppState, DevAuth, Shared, app};
 use tower::ServiceExt;
 
+#[path = "session_messages/reminders.rs"]
+mod reminders;
+
 /// An agency with one school, its coordinator and a school year.
 struct Agency {
     tenant: TenantId,
@@ -38,7 +41,10 @@ async fn world() -> Option<W> {
         kernel: Arc::new(
             server::edge::widest_rates(m)
                 .into_iter()
-                .chain([("messaging.quiet_hours_channels", json!([]))])
+                .chain([
+                    ("messaging.quiet_hours_channels", json!([])),
+                    ("messaging.app_url", json!("https://app.example.test")),
+                ])
                 .fold(db.kernel_on(clock.clone(), m), |k, (key, v)| {
                     k.with_platform_setting(key, v).unwrap()
                 }),

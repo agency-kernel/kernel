@@ -10,7 +10,18 @@ use uuid::Uuid;
 
 use super::fixtures::*;
 use super::harness::TestDb;
-use crate::{KernelError, PrincipalInfo, StaticDirectory};
+use crate::{Kernel, KernelError, PrincipalInfo, StaticDirectory};
+
+/// `k` where coordinators read partners and do not change them (the pack lets them, access/grants.d/partner.yaml).
+fn coordinators_only_read(mut k: Kernel) -> Kernel {
+    let set = format!(
+        "{}\n@id(\"probe-coordinators-only-read-partners\")\nforbid (principal in Role::\"coordinator\", \
+         action == Action::\"edit\", resource is Partner);\n",
+        manifest::tutoring().policies
+    );
+    k.access = Arc::new(k.access.with_policies(&set).expect("policies"));
+    k
+}
 
 #[tokio::test]
 async fn a_file_field_is_written_only_by_a_port_through_the_record_update() {
@@ -41,7 +52,7 @@ async fn a_file_field_is_written_only_by_a_port_through_the_record_update() {
     let manager = person(a.id, "manager");
     let coordinator = person(a.id, "coordinator");
     let other_agency = person(b.id, "manager");
-    let k = db.kernel(dir.clone(), NOW, 4, &[]);
+    let k = coordinators_only_read(db.kernel(dir.clone(), NOW, 4, &[]));
     let partner = Record::from([
         ("kind".to_string(), Value::Text("partner".into())),
         ("name".to_string(), Value::Text("A club".into())),
@@ -80,7 +91,7 @@ async fn a_file_field_is_written_only_by_a_port_through_the_record_update() {
         Err(PortError::Invalid(r)) => assert_eq!(r.code, "field.kernel_owned"),
         other => panic!("ADR 031: a record update wrote a file field: {other:?}"),
     }
-    // The port's write needs the record's edit: a coordinator reads partners but does not change them.
+    // The port's write needs the record's edit: coordinators here read partners and do not change them.
     assert!(
         write(coordinator, file.clone()).await.is_err(),
         "ADR 031: a file written without edit"
@@ -98,38 +109,8 @@ async fn a_file_field_is_written_only_by_a_port_through_the_record_update() {
         ),
         other => panic!("ADR 031: a port wrote a field outside the update fields: {other:?}"),
     }
-    // A writer with edit but not view_internal (a tenant policy lets remote coordinators change partners): the
-    // internal file field is refused as hidden, as a written internal field is, and the row stays as it was.
-    let set = format!(
-        "{}\n@id(\"probe-remote-coordinators-edit-partners\")\npermit (principal in Role::\"remote_coordinator\", \
-         action == Action::\"edit\", resource is Partner)\nwhen {{ resource.tenant == principal.tenant }};\n",
-        manifest::tutoring().policies
-    );
-    // Only an admin whose one membership manages every unit publishes: the network coordinator, seated at the
-    // network.
-    let net = Uuid::new_v4();
-    admin
-        .execute(
-            "INSERT INTO memberships (tenant_id, id, actor_id, org_unit_id, role, scope) \
-             VALUES ($1, $2, $3, $4, 'coordinator', $5)",
-            &[
-                &a.id.0,
-                &Uuid::new_v4(),
-                &net,
-                &a.org.net,
-                &serde_json::json!([a.org.net.to_string()]),
-            ],
-        )
-        .await
-        .expect("seat");
-    let publisher = db
-        .kernel(Arc::new(StaticDirectory::default()), NOW, 4, &[])
-        .roles_from_tenant_data()
-        .expect("roles from tenant data");
-    publisher
-        .publish_policies(&ctx(a.id, net), &set)
-        .await
-        .expect("a network coordinator publishes");
+    // A writer with edit but not view_internal (a remote coordinator keeps partners): the internal file field is
+    // refused as hidden, as a written internal field is, and the row stays as it was.
     let remote = person(a.id, "remote_coordinator");
     let before = version_of(&admin, "partners", id).await;
     let wall = "ADR 031: a file field written by a writer it is masked for";
@@ -197,7 +178,7 @@ async fn a_file_is_put_through_its_records_access() {
     let coordinator = person(a.id, "coordinator");
     let other_agency = person(b.id, "manager");
     let platform = |bytes: i64| {
-        let k = db.kernel(dir.clone(), NOW, 4, &[]);
+        let k = coordinators_only_read(db.kernel(dir.clone(), NOW, 4, &[]));
         k.with_platform_setting("files.max_bytes", serde_json::json!(bytes))
             .expect("files.max_bytes")
     };
@@ -241,7 +222,7 @@ async fn a_file_is_put_through_its_records_access() {
     let big = k.put_file(&manager, &at, "a.pdf", over(10)).await;
     let wall = "ADR 031: a file over its field's max_mb was stored";
     assert_eq!(refusal(big, wall), "file.too_large");
-    // A put is an update: a coordinator reads partners but does not change them; another agency sees none.
+    // A put is an update: coordinators here read partners and do not change them; another agency sees none.
     let by_coordinator = k.put_file(&coordinator, &at, "b.pdf", PDF.to_vec()).await;
     assert!(
         by_coordinator.is_err(),
@@ -331,7 +312,7 @@ async fn a_file_is_read_and_deleted_through_its_records_access() {
     let remote = person(a.id, "remote_coordinator");
     let tutor = person(a.id, "tutor");
     let other_agency = person(b.id, "manager");
-    let k = db.kernel(dir.clone(), NOW, 4, &[]);
+    let k = coordinators_only_read(db.kernel(dir.clone(), NOW, 4, &[]));
     let partner = Record::from([
         ("kind".to_string(), Value::Text("partner".into())),
         ("name".to_string(), Value::Text("A club".into())),
@@ -410,7 +391,8 @@ async fn a_file_is_read_and_deleted_through_its_records_access() {
         "ADR 031: a get returned bytes the field's digest does not name"
     );
     set_sha(second.sha256.clone()).await;
-    // A delete is an update: the coordinator reads the file but does not change partners; another agency sees none.
+    // A delete is an update: coordinators here read the file and do not change partners; another agency sees
+    // none.
     assert!(
         k.delete_file(&coordinator, &at).await.is_err(),
         "ADR 031: a file deleted without edit"

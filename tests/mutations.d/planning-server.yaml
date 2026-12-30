@@ -301,8 +301,8 @@ mutations:
   - id: participation-edge-create-module-only
     rule: a1-3
     file: packs/tutoring/blueprints/participation.yaml
-    search: "create: { module_only: true }\n"
-    replace: "\n"
+    search: "create: { module_only: true, beside:"
+    replace: "create: { beside:"
     run: cargo test -p server --all-features --test planning_server participants_are_read_on_the_records_edge_and_attendance_rules_hold
     fails_with: "the edge offers no participant create"
     needs: [db]

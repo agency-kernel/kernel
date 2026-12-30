@@ -190,7 +190,7 @@ impl Kernel {
     }
 
     /// The draft row, `(id, draft)`.
-    async fn draft_row(
+    pub(crate) async fn draft_row(
         &self,
         s: &Session,
         ctx: &RequestCtx,

@@ -1,0 +1,61 @@
+# The grant table of a pack (access/grants.d, crates/manifest/src/grants.rs): its load checks, what a row compiles to,
+# and the reach of its first rows.
+format: mutations/1
+mutations:
+  - id: kppl-grant-unit
+    rule: ADR-004
+    file: crates/manifest/src/grants.rs
+    search: "format!(\"{has} && resource.{attr} in Role::\\\"{role}\\\".scope\")"
+    replace: "format!(\"{has} && (true || resource.{attr} in Role::\\\"{role}\\\".scope)\")"
+    run: cargo test -p manifest --all-features --lib a_grant_row_is_one_permit_per_role
+    fails_with: "OWN UNITS"
+
+  - id: kppl-grant-optional
+    rule: ADR-004
+    file: crates/manifest/src/grants.rs
+    search: "let has = if nullable {"
+    replace: "let has = if false && nullable {"
+    run: cargo test -p manifest --all-features --lib a_grant_row_asks_for_an_optional_unit
+    fails_with: "MAYBE NO UNIT"
+
+  - id: kppl-grant-role
+    rule: ADR-004
+    file: crates/manifest/src/grants.rs
+    search: "if let Some(r) = g.roles.iter().find(|r| !roles.contains(&r.as_str())) {"
+    replace: "if let Some(r) = g.roles.iter().find(|r| false && !roles.contains(&r.as_str())) {"
+    run: cargo test -p manifest --all-features --lib a_grant_row_is_checked_at_load
+    fails_with: "AN UNKNOWN ROLE"
+
+  - id: kppl-grant-id-twice
+    rule: ADR-004
+    file: crates/manifest/src/grants.rs
+    search: "if !ids.insert(g.id.as_str()) {"
+    replace: "if !ids.insert(g.id.as_str()) && false {"
+    run: cargo test -p manifest --all-features --lib a_grant_row_is_checked_at_load
+    fails_with: "AN ID TWICE"
+
+  - id: kppl-grant-misnamed
+    rule: ADR-004
+    file: crates/manifest/src/pack_files.rs
+    search: "[\"policies.d\", \"grants.d\"]"
+    replace: "[\"policies.d\"]"
+    run: cargo test -p manifest --all-features --lib a_grant_row_is_checked_at_load
+    fails_with: "SKIPPED UNREAD"
+
+  - id: kppl-grant-period-unit
+    rule: ADR-004
+    file: packs/tutoring/access/grants.d/period.yaml
+    search: "records: Period, actions: [edit, create], reach: unit"
+    replace: "records: Period, actions: [edit, create], reach: all"
+    run: cargo test -p server --all-features --test periods who_writes
+    fails_with: "A PERIOD BEYOND THEIR UNITS"
+    needs: [db]
+
+  - id: kppl-grant-class-unit
+    rule: ADR-004
+    file: packs/tutoring/access/grants.d/school_class.yaml
+    search: "actions: [edit, create], reach: unit"
+    replace: "actions: [edit, create], reach: all"
+    run: cargo test -p server --all-features --test sites classes
+    fails_with: "remote ADDED A CLASS"
+    needs: [db]

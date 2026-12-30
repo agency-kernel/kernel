@@ -68,6 +68,7 @@ keys:
   person.postal_code_digits: { group: organisation, order: 128, risk: medium, help: registry.help.person.postal_code_digits, level: advanced }
   site.prospection_moves: { group: organisation, order: 132, risk: medium, help: registry.help.site.prospection_moves, level: advanced }
   site.assign_steps: { group: organisation, order: 133, risk: medium, help: registry.help.site.assign_steps, level: advanced }
+  site.status_roles: { group: organisation, order: 141, risk: high, help: registry.help.site.status_roles, level: advanced }
   site.near_roles: { group: organisation, order: 134, risk: medium, help: registry.help.site.near_roles, level: advanced }
   person.own_answers: { group: organisation, order: 129, risk: medium, help: registry.help.person.own_answers, level: advanced }
   site.department_table: { group: organisation, order: 131, risk: medium, help: registry.help.site.department_table, level: advanced }
@@ -260,6 +261,8 @@ keys:
   messaging.retry_max_seconds: { group: messaging, order: 110, risk: low, help: registry.help.messaging.retry_max_seconds, level: platform }
   automations.paused: { group: automations, order: 10, risk: high, help: registry.help.automations.paused, level: advanced, words: registry.words.automations.paused }
   automations.shadow: { group: automations, order: 20, risk: medium, help: registry.help.automations.shadow, level: advanced }
+  automations.off: { group: automations, order: 22, risk: medium, help: registry.help.automations.off, level: advanced }
+  automations.timing: { group: automations, order: 24, risk: medium, help: registry.help.automations.timing, level: advanced }
   automations.max_chain_depth: { group: automations, order: 30, risk: high, help: registry.help.automations.max_chain_depth, level: advanced }
   automations.max_attempts: { group: automations, order: 40, risk: medium, help: registry.help.automations.max_attempts, level: platform }
   automations.retry_base_seconds: { group: automations, order: 50, risk: low, help: registry.help.automations.retry_base_seconds, level: platform }

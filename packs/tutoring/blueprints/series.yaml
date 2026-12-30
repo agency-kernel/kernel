@@ -107,6 +107,16 @@ access:
     provider: { field: provider_id, ref: User }
     beneficiary: { field: beneficiary_id, ref: User }
     status: { field: status, kind: string }
+    mode: { field: delivery_mode, kind: string }
+  # A manager and a remote coordinator change a series only as its sessions are planned, moved and called off (kernel
+  # `doers`); each of its sessions is held to the same lists.
+  doers:
+    of: [kind, delivery_mode]
+    fields: { starts_at: occurrence.may_move, duration_minutes: occurrence.may_move, until_on: occurrence.may_plan }
+    only: [manager, remote_coordinator]
+    # Changing a series plans: whoever only moves or calls off sessions does so one by one.
+    only_with: occurrence.may_plan
+    along: { fields: [horizon_end, rrule, rules, rdates, exdates], any_of: [occurrence.may_move, occurrence.may_cancel] }
 # When a person is erased (ADR 048): what goes, and what stays with an id that names nobody.
 erase:
   of:

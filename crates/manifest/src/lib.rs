@@ -7,6 +7,7 @@
 //! scope, undeclared reason codes are all load errors.
 pub mod action_inputs;
 pub mod ai_features;
+mod automation_tuning;
 pub mod calendar;
 pub mod cel;
 mod config_unit;
@@ -21,6 +22,7 @@ pub mod follows;
 pub mod form_rules;
 pub mod form_rules_agency;
 pub mod form_rules_inputs;
+pub mod grants;
 pub mod i18n;
 pub mod look;
 pub mod matching;
@@ -99,7 +101,7 @@ impl Manifest {
     /// `packs/core/config-registry.ui.yaml` and its help texts `packs/core/i18n/registry.<lang>.yaml` (ADR 029),
     /// `packs/core/reasons.yaml`, `packs/core/connections.yaml` (ADR 037), `packs/core/ai-features.yaml`, `packs/core/i18n/<lang>.yaml`, `packs/<pack>/pack.yaml`,
     /// `packs/<pack>/blueprints/<entity>.yaml`, `packs/<pack>/config.yaml`, `packs/<pack>/i18n/<lang>.yaml`,
-    /// `packs/<pack>/access/policies.cedar` (then `access/policies.d/*.cedar`, joined by `join_policies`),
+    /// `packs/<pack>/access/policies.cedar` (then `access/policies.d/*.cedar`, joined by `join_policies`, and the permits of `access/grants.d/*.yaml`, `grants`),
     /// `packs/<pack>/messaging.yaml`, `packs/<pack>/targets.yaml`,
     /// `packs/<pack>/ui/screens.yaml`, `packs/<pack>/ui/overlays.yaml`, `packs/<pack>/ui/pages/<page>.yaml`,
     /// `packs/<pack>/modules/<id>.yaml`, `packs/<pack>/matching.yaml`, `packs/<pack>/metrics.yaml`,
@@ -118,6 +120,7 @@ impl Manifest {
         let mut translations: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
         let mut policies = String::new();
         let mut policy_blocks: BTreeMap<String, String> = BTreeMap::new();
+        let mut grant_files: BTreeMap<String, grants::GrantsFile> = BTreeMap::new();
         let mut schemas = BTreeMap::new();
         let mut messaging: Option<MessagingFile> = None;
         let mut modules: BTreeMap<String, Module> = BTreeMap::new();
@@ -188,6 +191,14 @@ impl Manifest {
                 // file another branch also appends to (no merge conflicts between parallel lanes).
                 [_, _, "access", "policies.d", f] if f.ends_with(".cedar") => {
                     policy_blocks.insert((*f).to_string(), text.to_string());
+                }
+                // The rights that need no condition of their own, one file per area.
+                [_, _, "access", "grants.d", f] if f.ends_with(".yaml") => {
+                    let g: grants::GrantsFile = yaml(path, text)?;
+                    if g.format != grants::FORMAT {
+                        return Err(err(path, format!("format {}", g.format)));
+                    }
+                    grant_files.insert((*f).to_string(), g);
                 }
                 [_, _, "schemas.yaml"] => {
                     let f: SchemasFile = yaml(path, text)?;
@@ -354,6 +365,12 @@ impl Manifest {
         let mut m = m;
         m.targets.values = validate::dimension_values(&m)?;
         validate::manifest(&m)?;
+        // After the blueprints are checked: a row stands on their access maps.
+        let roles = m.pack_config.get("access.role_order");
+        let roles = roles.and_then(|v| v.as_array()).into_iter().flatten();
+        let roles: Vec<&str> = roles.filter_map(|r| r.as_str()).collect();
+        let rows = grants::compile(&grant_files, &m.blueprints, &roles)?;
+        m.policies.push_str(&rows);
         crm::check(&m)?;
         calendar::check(&m)?;
         i18n::check(&m)?;

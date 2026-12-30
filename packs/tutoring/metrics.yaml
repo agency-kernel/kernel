@@ -112,3 +112,27 @@ metrics:
         - { field: pairs_received, op: eq, value: 0 }
     part: { field: tutors_free, op: range, from: 1 }
     by: [site_id, department]
+  # Each person's own attendance rate, averaged: everybody weighs the same, whatever their number of sessions. Someone
+  # whose attendance was never taken is left out.
+  - id: attendance_per_person
+    label: metric.attendance_per_person
+    entity: individual
+    measure: average
+    of: attendance_rate
+    filter: { field: status, op: eq, value: active }
+    by: [kind, site_id]
+  # Pupils the open sites have now, out of those they aim for: a site without a target adds to neither.
+  - id: pupils_against_target
+    label: metric.pupils_against_target
+    entity: site_profile
+    measure: ratio
+    of: learners_active
+    over: target_pupils
+    filter: { field: status, op: eq, value: active }
+    by: [school_type]
+  - id: site_meetings
+    label: metric.site_meetings
+    entity: site_profile
+    measure: sum
+    of: meeting_count
+    by: [school_type]

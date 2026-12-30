@@ -1,5 +1,13 @@
 # <automation> <version> <fingerprint>: written once per version, never edited (ADR 008).
 session_reminder 1 fd04e61f31429ce2
+session_reminder_site_first 1 5cd514057cd274ab
+session_reminder_site_second 1 0d3b2799ba5944fa
+session_reminder_volunteers_first 1 1c00ed65dd42b6ae
+session_reminder_volunteers_second 1 13c6e2a565ae9f4d
+session_reminder_remote_tutor_first 1 ef4c9f2b72e7701d
+session_reminder_remote_tutor_second 1 d05980408e1f72f0
+session_reminder_remote_family_first 1 34264a0b2e3f55b7
+session_reminder_remote_family_second 1 669962b9549365c8
 report_nudge 1 6b4490367f17843b
 evening_reminder 1 4f5aec3c36ed0320
 requested_cancellation 2 322ee7c2827f18b6

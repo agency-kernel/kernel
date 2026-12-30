@@ -18,7 +18,13 @@ fields:
   - { name: delivery, type: text, nullable: true, label: field.programme.delivery, rules: { options: [in_person, remote, hybrid] } }
   # The track or stream it belongs to, as the agency names it.
   - { name: track, type: text, nullable: true, label: field.programme.track, rules: { max_len: 80 } }
+  # The course path it belongs to, from the agency's list.
+  - { name: course_path_id, type: uuid, nullable: true, label: field.programme.course_path_id, ref: ref_item, ref_where: { kind: course_path }, source: { live: [active], search: { labels: labels } } }
   - { name: sort_order, type: int, default: 0, label: field.programme.sort_order, rules: { min: 0, max: 100000 } }
+  # Its rank among the programmes of one delivery mode, the first being 1 (none set: after the ranked ones). Two may
+  # share a rank; `sort_order` still orders the whole list.
+  - { name: rank_in_person, type: int, nullable: true, label: field.programme.rank_in_person, rules: { min: 1, max: 1000 } }
+  - { name: rank_remote, type: int, nullable: true, label: field.programme.rank_remote, rules: { min: 1, max: 1000 } }
   - { name: starts_on, type: date, nullable: true, label: field.programme.starts_on }
   - { name: ends_on, type: date, nullable: true, label: field.programme.ends_on }
   # Read only: a list may start with the newest.
@@ -48,13 +54,17 @@ commands:
 rules:
   - { require: "record.starts_on == null || record.ends_on == null || record.starts_on <= record.ends_on", refused: programme.dates, on_set: [starts_on, ends_on] }
 create:
-  fields: [label, code, description, delivery, track, sort_order, starts_on, ends_on, roles]
+  fields: [label, code, description, delivery, track, course_path_id, sort_order, rank_in_person, rank_remote, starts_on, ends_on, roles]
 update:
-  fields: [label, code, description, delivery, track, sort_order, starts_on, ends_on, roles]
+  fields: [label, code, description, delivery, track, course_path_id, sort_order, rank_in_person, rank_remote, starts_on, ends_on, roles]
+read_model:
+  labels:
+    - { name: course_path_label, of: course_path_id, label: field.programme.course_path_label }
+    - { name: course_path_colour, of: course_path_id, field: colour, type: text, label: field.programme.course_path_colour }
 list:
   search: [label, code, description]
-  filter: [status, delivery, track, starts_on, ends_on]
-  sort: [sort_order, label, code, starts_on, ends_on, status, created_at]
+  filter: [status, delivery, track, course_path_id, rank_in_person, rank_remote, starts_on, ends_on]
+  sort: [sort_order, rank_in_person, rank_remote, course_path_label, label, code, starts_on, ends_on, status, created_at]
   default_sort: sort_order
 access:
   entity_type: Programme
@@ -66,4 +76,4 @@ access:
   values_from: { roles: programme.limit_roles }
 # No record here belongs to a person the platform knows (ADR 048).
 erase:
-  stays: [label, code, description, delivery, track, sort_order, starts_on, ends_on, roles, created_at]
+  stays: [label, code, description, delivery, track, course_path_id, sort_order, rank_in_person, rank_remote, starts_on, ends_on, roles, created_at]

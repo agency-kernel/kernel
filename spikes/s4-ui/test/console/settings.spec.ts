@@ -179,6 +179,15 @@ test('product build: a refused read shows the error, never a fixture value', asy
   await expect(page.locator('article.setting')).toHaveCount(0);
 });
 
+// The CI runner has none of this container's fonts: its fallback (DejaVu Sans) is wider, and a sentence's field as wide
+// as its longest option (the time zone) pushed the page past 390 px there only (ds-console-5, run of 30 Dec).
+test('settings at 390 px in a wider font: no sideways scroll', async ({ page }) => {
+  await open(page, FIXTURES, SETTINGS, 390);
+  await page.addStyleTag({ content: '* { font-family: "DejaVu Sans", "Verdana", sans-serif !important; }' });
+  await expect(page.locator('article.setting').first()).toBeVisible();
+  expect(await noSidewaysScroll(page), 'A SENTENCE CARD STAYS INSIDE 390 PX IN A WIDER FONT').toBe(true);
+});
+
 for (const width of WIDTHS)
   test(`settings at ${width} px: no sideways scroll`, async ({ page }) => {
     await open(page, FIXTURES, SETTINGS, width);

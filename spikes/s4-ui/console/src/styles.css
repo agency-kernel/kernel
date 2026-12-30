@@ -26,9 +26,9 @@ a { color: var(--color-link); }
 .layout.agency .nav-link[aria-current='page'] { color: var(--nav-item-current-text); }
 .layout.agency .menu, .layout.agency .sign-out { border-color: var(--line); color: var(--ink); }
 .layout.agency .card a { color: var(--color-brand-text); }
-.tabs { display: flex; flex-wrap: wrap; gap: var(--space-1); border-bottom: 1px solid var(--line); }
-.tabs a { min-height: 44px; display: inline-flex; align-items: center; padding: 0 var(--space-3); font-size: var(--font-size-small); font-weight: 600; text-decoration: none; color: var(--muted); border-bottom: 3px solid transparent; }
-.tabs a[aria-current='page'] { color: var(--ink); border-bottom-color: var(--accent); }
+.tabs { display: flex; flex-wrap: wrap; gap: var(--space-1); border-bottom: 1px solid var(--tab-strip-border); }
+.tabs a { min-height: 44px; display: inline-flex; align-items: center; padding: 0 var(--tab-paddingX); font-size: var(--font-size-small); font-weight: var(--tab-weight); text-decoration: none; color: var(--tab-text); background: var(--tab-background); border-radius: var(--tab-radius) var(--tab-radius) 0 0; border-bottom: var(--tab-active-indicatorWidth) solid transparent; }
+.tabs a[aria-current='page'] { color: var(--tab-active-text); background: var(--tab-active-background); font-weight: var(--tab-active-weight); border-bottom-color: var(--tab-active-indicator); }
 .operator-banner { margin: 0; padding: var(--space-2) var(--space-3); display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); align-items: center; justify-content: space-between; border-radius: var(--radius-md); background: var(--color-neutral-900); color: var(--color-text-inverse); font-size: var(--font-size-small); font-weight: 600; }
 .layout.agency .operator-banner a { color: var(--color-text-inverse); }
 .language { margin-top: auto; display: flex; flex-direction: column; gap: var(--space-1); padding: 0 2px var(--space-2); font-size: var(--font-size-caption); font-weight: 600; color: var(--nav-muted); }
@@ -54,15 +54,27 @@ details.support summary { cursor: pointer; width: fit-content; }
 .fixture-banner { margin: 0; padding: var(--space-2) var(--space-3); border: 1px dashed var(--color-status-warning); border-radius: var(--radius-md); background: var(--color-status-warningSoft); color: var(--color-status-warning); font-size: var(--font-size-caption); }
 .table-box { position: relative; padding: 0; overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: var(--font-size-caption); }
-th, td { text-align: left; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); white-space: nowrap; }
-thead th { font-size: var(--font-size-caption); color: var(--muted); font-weight: 600; }
+th, td { text-align: left; padding: var(--space-2) var(--table-cell-paddingX); border-bottom: 1px solid var(--table-row-divider); white-space: nowrap; }
+thead th { font-size: var(--font-size-caption); color: var(--table-header-text); font-weight: var(--table-header-weight); border-bottom: var(--table-header-ruleWidth) solid var(--table-header-rule); }
 tbody th { font-weight: 600; }
 td.num { text-align: right; }
 .chip { padding: 2px var(--space-2); border-radius: var(--radius-pill); font-size: var(--font-size-caption); background: var(--color-surface-raised); }
 .status-live { background: var(--color-status-successSoft); color: var(--color-status-success); }
 .status-suspended { background: var(--color-status-dangerSoft); color: var(--color-status-danger); }
-.btn { display: inline-flex; align-items: center; min-height: 40px; padding: 0 var(--space-3); border-radius: var(--radius-sm); font-weight: 600; font-size: var(--font-size-caption); text-decoration: none; }
-.btn.primary { background: var(--accent); color: var(--accent-ink); }
+/* every field is the shared field (ds-components), at no specificity: a page's own rule still sets its width or height */
+:where(input:not([type='checkbox'], [type='radio'], [type='color'], [type='range']), select, textarea) { min-height: var(--field-height); box-sizing: border-box; padding: 0 var(--field-paddingX); border: 1px solid var(--field-border); border-radius: var(--field-radius); background: var(--field-background); color: inherit; font: inherit; }
+:where(textarea) { padding-block: var(--space-2); }
+.btn { display: inline-flex; align-items: center; min-height: var(--control-height-md); padding: 0 var(--button-paddingX); border-radius: var(--button-radius); font-weight: var(--button-weight); font-size: var(--font-size-caption); text-decoration: none; }
+.btn.primary { background: var(--button-primary-background); color: var(--button-primary-text); border-radius: var(--button-primary-radius); font-weight: var(--button-primary-weight); box-shadow: var(--button-primary-shadow); }
+.btn.primary:not(:disabled):hover { background: var(--button-primary-hover); }
+.btn.primary:not(:disabled):active { background: var(--button-primary-active); }
+/* the shared controls' answer to the pointer (ds-components): the theme's state colour over the control's own fill,
+   never on one that cannot be used or is chosen */
+@media (hover: hover) { :is(.btn:not(.primary), .tabs a, .pills button):not(:disabled, [aria-pressed='true'], [aria-current]):hover { background-image: linear-gradient(var(--state-hover), var(--state-hover)); } }
+:is(.btn:not(.primary), .tabs a, .pills button):not(:disabled, [aria-pressed='true'], [aria-current]):active { background-image: linear-gradient(var(--state-pressed), var(--state-pressed)); }
+.btn[aria-busy='true']::before { content: ''; box-sizing: border-box; width: var(--state-busy); height: var(--state-busy); margin-inline-end: min(var(--space-2), var(--state-busy)); border-radius: 50%; border: calc(var(--state-busy) / 8) solid currentColor; border-right-color: transparent; animation: console-spin 0.8s linear infinite; }
+@keyframes console-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .btn[aria-busy='true']::before { animation: none; } }
 .signed-out { min-height: 100vh; display: grid; place-items: center; padding: var(--space-4); }
 .signed-out .card { max-width: 380px; display: flex; flex-direction: column; gap: var(--space-3); }
 .signed-out h1 { margin: 0; font-size: var(--font-size-heading); }
@@ -81,7 +93,7 @@ td.num { text-align: right; }
 .toolbar .btn { order: 3; margin-left: auto; }
 .btn.quiet { background: var(--color-surface-border); color: var(--color-text-muted); border: 0; font: inherit; font-size: var(--font-size-caption); font-weight: 600; }
 .search { flex: 0 1 360px; min-width: 0; height: 40px; padding: 0 var(--space-3); border: 1px solid var(--field-border); border-radius: var(--radius-sm); font: inherit; font-size: var(--font-size-caption); }
-.toggle { height: 40px; padding: 0 var(--space-3); border-radius: var(--radius-pill); border: 1px solid var(--button-border); background: var(--color-surface-base); font: inherit; font-size: var(--font-size-caption); font-weight: 500; color: var(--ink); }
+.toggle { height: 40px; padding: 0 var(--space-3); border-radius: var(--radius-pill); border: 1px solid var(--button-border); background: var(--button-background); font: inherit; font-size: var(--font-size-caption); font-weight: 500; color: var(--ink); }
 .toggle[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: var(--color-text-inverse); }
 .note { color: var(--color-status-warning); background: var(--color-status-warningSoft); border-color: var(--color-status-warning); font-size: var(--font-size-caption); margin: 0; }
 .settings-body { display: flex; flex-wrap: wrap; gap: var(--space-6); align-items: flex-start; }
@@ -105,8 +117,9 @@ td.num { text-align: right; }
 .chain b { font-weight: 600; }
 .org { margin: 0; font-size: var(--font-size-caption); color: var(--color-category-2); }
 .control { flex: 0 1 auto; min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); align-items: flex-end; }
-.control input, .control select { height: 38px; padding: 0 var(--space-2); border: 1px solid var(--field-border); border-radius: var(--radius-sm); font: inherit; font-size: var(--font-size-caption); background: var(--color-surface-base); width: 170px; max-width: 100%; }
-.control input[aria-invalid='true'] { border-color: var(--color-status-danger); }
+.control input, .control select { height: var(--field-height); padding: 0 var(--field-paddingX); border: 1px solid var(--field-border); border-radius: var(--field-radius); background: var(--field-background); font: inherit; font-size: var(--font-size-caption); background: var(--color-surface-base); width: 170px; max-width: 100%; }
+.control input[aria-invalid='true'], .setting.sentence .said input[aria-invalid='true'] { border-color: var(--field-invalid-border); }
+@media (hover: hover) { :is(.control, .setting.sentence .said) :is(input, select):not(:disabled, [aria-invalid='true']):hover, .field textarea:not(:disabled, [aria-invalid='true']):hover { border-color: var(--field-hover); } }
 .control .yes-no { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 38px; font-size: var(--font-size-caption); }
 .control .yes-no input { width: 18px; height: 18px; padding: 0; accent-color: var(--accent); }
 .range, .limits-list p { font-size: var(--font-size-caption); }
@@ -192,15 +205,15 @@ fieldset.list-control { border: 0; margin: 0; padding: 0; min-width: 0; }
 .editor-head h2 { margin: 0 auto 0 0; font-size: var(--font-size-body); }
 .pills { display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .pills button { min-height: 34px; padding: 0 var(--space-3); border-radius: var(--radius-pill); border: 1px solid var(--button-border); background: var(--color-surface-base); font: inherit; font-size: var(--font-size-caption); font-weight: 600; color: var(--ink); }
-.pills button[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: var(--color-text-inverse); }
+.pills button[aria-pressed='true'] { background: var(--choice-picked-background); border-color: var(--choice-picked-background); color: var(--choice-picked-text); }
 /* a popup's title is the agency's own words: a long one without a space breaks rather than widen the page, and
    card corners keep every line of it inside the button (a pill's round ends would cut the first and last lines) */
 .popups-page .pills button { max-width: 100%; overflow-wrap: anywhere; border-radius: var(--radius-sm); padding-block: var(--space-1); }
 .field { display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--font-size-caption); font-weight: 500; }
 /* a tick beside its name, not above it */
 .popups-page .field.inline { flex-direction: row; align-items: center; }
-.field textarea { min-height: 110px; padding: var(--space-2) var(--space-3); border: 1px solid var(--field-border); border-radius: var(--radius-sm); font: inherit; font-size: var(--font-size-caption); font-weight: 400; resize: vertical; }
-.field textarea[aria-invalid='true'] { border-color: var(--color-status-danger); }
+.field textarea { min-height: 110px; padding: var(--space-2) var(--field-paddingX); border: 1px solid var(--field-border); border-radius: var(--field-radius); background: var(--field-background); font: inherit; font-size: var(--font-size-caption); font-weight: 400; resize: vertical; }
+.field textarea[aria-invalid='true'] { border-color: var(--field-invalid-border); }
 .messages .error { margin: 0; font-size: var(--font-size-caption); color: var(--color-status-danger); }
 .vars { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center; }
 .var { font-family: ui-monospace, Menlo, monospace; font-size: var(--font-size-caption); min-height: 32px; padding: 3px var(--space-2); border-radius: var(--radius-sm); border: 0; background: var(--color-brand-soft); color: var(--color-link); }
@@ -226,7 +239,7 @@ td.val { white-space: normal; max-width: 220px; overflow-wrap: anywhere; }
 .when { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--font-size-caption); }
 .when legend { font-weight: 500; margin-bottom: var(--space-1); }
 .when label { display: flex; gap: var(--space-2); align-items: center; min-height: 32px; }
-.when input[type='datetime-local'] { height: 38px; padding: 0 var(--space-2); border: 1px solid var(--field-border); border-radius: var(--radius-sm); font: inherit; }
+.when input[type='datetime-local'] { height: var(--field-height); padding: 0 var(--field-paddingX); border: 1px solid var(--field-border); border-radius: var(--field-radius); font: inherit; }
 .btn.big { min-height: 44px; justify-content: center; border: 0; font-size: var(--font-size-small); }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .history { padding: 0; }
@@ -252,6 +265,9 @@ tr[aria-current='true'] th { font-weight: 700; }
 /* a setting read as a sentence (bo-ux-settings-sentences): its value in place, what it does under it */
 .card.setting.sentence { display: flex; flex-direction: column; gap: var(--space-1); }
 .setting.sentence .said { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-2); margin: 0; font-size: var(--font-size-lead); font-weight: 600; }
+/* A sentence card lays its lines out at their content's width (align-items: flex-start): each stays inside the card, so a
+   field as wide as its longest option (a time zone) shrinks to it rather than push the page sideways, with any font. */
+.setting.sentence > * { max-width: 100%; }
 .setting.sentence .said input, .setting.sentence .said select { width: auto; max-width: 100%; }
 .setting.sentence .effect { margin: 0; color: var(--muted); }
 .setting.sentence details.more > summary { cursor: pointer; font-weight: 700; color: var(--accent, inherit); min-height: 32px; }
@@ -277,7 +293,7 @@ tr[aria-current='true'] th { font-weight: 700; }
 .role-list button[aria-pressed='true'] { outline: 2px solid var(--accent); }
 .access-roles > .card { flex: 1 1 380px; min-width: 0; }
 .check-row { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: flex-end; }
-.check-row label { display: flex; flex-direction: column; gap: var(--space-1); font-weight: 600; }
+.check-row label { display: flex; flex-direction: column; gap: var(--space-1); max-width: 100%; font-weight: 600; }
 /* k-client-diagnostics: a report's message and stack wrap, so a narrow screen reads them without scrolling sideways */
 [data-section="support-diagnostics"] td.what { white-space: normal; min-width: 220px; max-width: 520px; overflow-wrap: anywhere; }
 [data-section="support-diagnostics"] pre { white-space: pre-wrap; overflow-wrap: anywhere; }

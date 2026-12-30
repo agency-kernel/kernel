@@ -671,6 +671,11 @@ kernel:
   - { method: GET, path: "/v1/settings/access", action: view, resource: Settings, kind: detail }
   - { method: GET, path: "/v1/settings/access/check", action: view, resource: Settings, kind: detail }
   # end bo-settings access
+  # bo-automations-config (lane BO-K, ADR 008 amendment of 22 Dec, point 5): each live flow, what a tenant may change
+  # and its range, its declared and effective timing, off, paused and shadow, and a drafted timing's burst
+  # (crates/server/src/settings_automations.rs, kernel `automations_doc`); read only, same access as the GET.
+  - { method: GET, path: "/v1/settings/automations", action: view, resource: Settings, kind: detail }
+  # end bo-automations-config
   - { method: PATCH, path: "/v1/settings", action: edit, resource: Settings, kind: write, preview: true, probe_body: { version: 0, values: { tenant.week_starts_on: sunday } } }
   # bo-platform (ADR 029): the tenant's own audit log, for its tenant-wide admins (`crates/server/src/platform/audit.rs`).
   - { method: GET, path: "/v1/audit", action: view, resource: Settings, kind: list }
@@ -824,6 +829,8 @@ health:
 # caller's identity. Only `kind: inbound` entries go here, POST under /v1/inbound/. Walls: `tests/inbound.rs`.
 inbound:
   - { method: POST, path: "/v1/inbound/{tenant}/{source}", kind: inbound }
+  # The video server's events (k-video-webhooks): one address for every tenant, signed with the platform's own secret.
+  - { method: POST, path: "/v1/inbound/livekit", kind: inbound }
 # A guest's join to a session's call with a guest link (row k-call-guests part 2, `crates/server/src/guests.rs`): no
 # token and no action, the link's secret (in the body, never the URL) is the right, and it ends with the link. Counted
 # by the edge's guest class (ADR 026: per link, per client address, per tenant) before any database work; every refusal

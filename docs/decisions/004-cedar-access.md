@@ -75,6 +75,13 @@ is refused as untranslatable; only a concrete decision (the settings check) erro
   this rule is revisited. In the tutoring pack that is the manager and the remote coordinator, so
   a site coordinator cannot make a remote coordinator although it ranks below them.
 
+**Added 29 Dec 2026 (the grant table):** a right that needs no condition of its own is a row, not Cedar text:
+`access/grants.d/<area>.yaml` of a pack, `{ id, roles, records, actions, reach }`, `actions` among `view`, `edit` and
+`create`, `reach` `unit` (the units the role manages) or `all` (the agency). A row is compiled at load to one permit per
+role and joined to the pack's policies, so every check on those holds for it, and the tenant is in each. The kernel's
+own actions, any other condition and every forbid stay Cedar. A row says who may act; what a command also asks
+(`access.doers`, guards, four-eyes) and what a reader may not see hold as before. The rows are what an agency will
+switch off or add to, within a ceiling the pack sets (next branches); the older policies stay where they are.
 **Added 24 Dec 2026 (lists):** an access attribute may be a list of the record: `kind: list` on a multi-select with
 options, `Set<String>` in the schema. A policy asks it `contains("x")` or `isEmpty()`; a comparison, `containsAny`
 or `containsAll` is an unknown shape and denies. An optional list is read under
@@ -104,6 +111,15 @@ every path that writes and for the row flags; automations are not held to it. An
 alone. What a write's cascades do to related records is not asked the lists again: the first record decides (a group
 session and its parts), under the policies. As with `create.by_role`, a tenant's own policy that lets another role do
 such an act now also needs that role listed; the lists take the pack's staff roles and tutors, not every role. The page of what each role may do counts the create's list in; it does not tell commands apart.
+
+**Added 28 Dec 2026 (a role that edits by some acts alone, k-session-planning-rights):** `access.doers.only` names roles
+whose `edit` counts only for the acts a list names them for on that kind of record: every other question of `edit`,
+flags included, is asked as if they did not hold the role. `along` names what such an act writes beside its fields.
+`only_with` names one more list such a role must be on (a series is changed by who plans its sessions). A cascade counts
+the roles listed for the record it starts from, and nobody else.
+`create.beside` names roles that create a record only in the unit of work that creates the one it belongs to. Both hold
+whatever a tenant's own policies permit those roles. The page of what each role may do says "never" for the plain edit
+and create of such a role.
 
 **Added 27 Dec 2026 (a right given to one person, k-tutor-creates-pupil):** a list or a site setting says what a role
 may do; staff also give one holder a right on that person's own record (`access.person_rights` of a blueprint: a

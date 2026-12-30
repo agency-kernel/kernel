@@ -153,7 +153,7 @@ export function shownIds(p: Placement | null): { owners: string[]; cards: string
  *  server that takes fewer values a filter says how many (`filter.too_many_values`, `max`): the parts shrink to it.
  *  Any other failure keeps what was read, and says so (`failed`): the others read "Unnamed". */
 export async function readNames(
-  query: (args: Record<string, string>) => Promise<{ rows?: readonly Row[] | null; error?: { code: string; params?: Record<string, string> } }>,
+  query: (args: Record<string, string>) => Promise<{ rows?: readonly Row[] | null; total?: number; error?: { code: string; params?: Record<string, string> } }>,
   args: Record<string, string>,
   ids: readonly string[],
   key = 'id',
@@ -166,7 +166,11 @@ export async function readNames(
       const part = ids.slice(i, i + size);
       const filter = andFilters(args.filter, JSON.stringify({ field: key, op: 'in', values: part }));
       let smaller = false;
-      for (let offset = 0; offset < part.length; ) {
+      // a key may have more than one row (a person with several accounts): pages are read to the list's end, its
+      // `total` when the answer gives it, else a page that comes back empty; a page that brings no row not read
+      // before (a server that does not move with `offset`) ends the part, said as a failure
+      const seen = new Set<string>();
+      for (let offset = 0; ; ) {
         const r = await query({ ...args, filter, limit: String(part.length), offset: String(offset) });
         if (r.error) {
           const max = Number(r.error.params?.max);
@@ -176,8 +180,15 @@ export async function readNames(
         }
         const rows = r.rows ?? [];
         if (!rows.length) break;
-        out.push(...rows);
+        const fresh = rows.filter((x) => !seen.has(JSON.stringify(x.id ?? x)));
+        if (!fresh.length) {
+          failed = true;
+          break;
+        }
+        for (const x of fresh) seen.add(JSON.stringify(x.id ?? x));
+        out.push(...fresh);
         offset += rows.length;
+        if (typeof r.total === 'number' && offset >= r.total) break;
       }
       if (!smaller) i += part.length;
     }

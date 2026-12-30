@@ -134,10 +134,25 @@ two config keys, so drafts, publish, history, restore and the change log (ADR 02
      A runner that raced the change leaves at most one firing a day, because only one insert of the day's row
      commits. Both orders are tested: the old firing still running when the new one starts (the new one is
      `already_fired_today`), and both due in one round after a pause (the old one is stale, the new one runs).
+     A timing changed and changed back (or removed) before the firing gives back the firing it replaced: its key
+     was skipped as stale, and the replacement makes it pending again (`REVIVE`, as for a record moved away and
+     back), so the day is not lost. A timing change plans the next firing under the new timing for every pending
+     firing, even one still in force: days changed to skip today and then back leave tomorrow's firing in force,
+     and today's comes back beside it. A tenant time is compared with its range as a time, never as text (`1:00` is
+     before `16:00`).
+   - **Accepted:** a relative-time job is keyed by its instant, and a timing change re-plans only pending jobs.
+     A reminder already sent at `-3` days, the offset then set to `-1`, is planned again when its record is next
+     saved: it is sent a second time, at the new instant. The tenant chose the new offset after the first send;
+     no record of sends across timings is kept for one reminder.
 4. **The version still decides.** A job runs the version it was planned with.
    - **Timing:** a tenant value outside that version's range (a newer version narrowed it) is not used for it. The
-     job keeps its declared timing and the trail says why (`automation.timing_ignored`). Publishing a narrower
-     version re-plans with the declared timing where the tenant's value no longer fits.
+     job keeps its declared timing and the trail says why (`automation.timing_ignored`). Once a narrower version
+     is published, the jobs it plans use its declared timing where the tenant's value no longer fits; a job planned
+     before keeps its own version, and so the timing that version allowed.
+   - **Before the upgrade:** a pack upgrade's dry run checks the stored values against the candidate's live
+     versions. A timing outside a candidate's range is its own finding, `upgrade.timing_out_of_range`, with the
+     field and the new range; a flow the candidate no longer lets a tenant turn off is `upgrade.value_refused`
+     with the cause `automations.not_optional`.
    - **Off:** `automation.off` applies to a job only if the job's own version declares `can_turn_off`. A version
      that dropped it (the flow became mandatory) runs, whatever the stored value lists, and the settings page shows
      the value as ignored for that flow.
@@ -146,7 +161,9 @@ two config keys, so drafts, publish, history, restore and the change log (ADR 02
      an off firing never runs later.
 5. **Read for the console.** `GET /v1/settings/automations` (Cedar `view` on `Settings`) lists each flow with
    its label, live version, trigger kind, what is changeable and its range, the declared and effective timing,
-   and whether it is off, paused or in shadow, and at which level. A timing change in a draft also says how many
+   and whether it is off, paused or in shadow, and at which level (paused: platform or tenant; shadow: also the
+   version's own `mode`; an `automations.off` entry the live version ignores is shown as ignored), with the
+   tenant's settings version a write starts from. A timing change in a draft also says how many
    pending jobs would become due at once on publish, so moving a reminder earlier shows its burst before it
    happens. Writes go through `PATCH /v1/settings` and the settings draft like any key. Turning a module off
    (`modules.enabled`) already stops its flows' pages and actions; this amendment does not change that.

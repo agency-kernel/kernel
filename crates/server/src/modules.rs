@@ -144,10 +144,14 @@ impl<'a> EditFlags<'a> {
             .kernel
             .records_permits(self.c, mod_occurrences::ENTITY, &recs)
             .await?;
+        // ... or by an act the agency lists their role for (`access.doers`): each writes this field beside its own.
+        let listed = (self.s.kernel)
+            .records_may_change(self.c, mod_occurrences::ENTITY, &recs, "overridden")
+            .await?;
         let occ_edit: BTreeMap<Uuid, bool> = in_series
             .iter()
-            .zip(&permits)
-            .map(|((o, _), p)| (o.id.0, p.get("edit").copied().unwrap_or(false)))
+            .zip(permits.iter().zip(listed))
+            .map(|((o, _), (p, l))| (o.id.0, l || p.get("edit").copied().unwrap_or(false)))
             .collect();
         let ids: BTreeSet<Uuid> = in_series.iter().filter_map(|(o, _)| o.series_id).collect();
         self.load_series(&ids).await?;
@@ -255,8 +259,11 @@ impl<'a> EditFlags<'a> {
             };
             self.floors.insert(key, floor);
         }
-        for (se, can) in parsed.iter().zip(permits) {
-            let edit = can.get("edit").copied().unwrap_or(false);
+        let listed = (self.s.kernel)
+            .records_may_change(self.c, series::ENTITY, &seen, "horizon_end")
+            .await?;
+        for (se, (can, listed)) in parsed.iter().zip(permits.iter().zip(listed)) {
+            let edit = listed || can.get("edit").copied().unwrap_or(false);
             self.series
                 .insert(se.id.0, Some((edit, self.floors[&floor_key(se)])));
         }

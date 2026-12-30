@@ -1,5 +1,5 @@
 //! Partners (back office lane KD5, D9: `packs/tutoring/blueprints/partner.yaml`) over HTTP on a real database.
-//! Partners and sport clubs are staff-only: managers, coordinators and remote coordinators read them, only managers
+//! Partners and sport clubs are staff-only: managers, coordinators and remote coordinators read them,
 //! create, change, archive and reactivate them, and a tutor, a guardian and a learner get the answer of an unknown id.
 //! Probes per role (coordinator, remote coordinator, tutor, parent, pupil), another agency (an unknown id, its own
 //! list empty of ours, a sport it cannot reference), and the rules: a sport from the sport list, an https website, one
@@ -325,48 +325,40 @@ async fn managers_keep_the_partners() {
             "{who} lists: {j}"
         );
     }
-    // Writes: managers only (the members who are not staff: partners_answer_non_staff_like_an_unknown_id).
+    let mine = json!({ "kind": "partner", "name": "Mine" });
+    let (st, j) = w
+        .call("POST", "/v1/records/partner", "tutor", Some(mine))
+        .await;
+    assert_eq!(
+        (st, W::code(&j)),
+        (StatusCode::FORBIDDEN, Some("access.forbidden")),
+        "WRITE: tutor creates a partner: {j}"
+    );
+    // Coordinators and remote coordinators keep them too (the members who are not staff:
+    // partners_answer_non_staff_like_an_unknown_id), on both command routes.
     for who in READERS {
-        let (st, j) = w
-            .call(
-                "POST",
-                "/v1/records/partner",
-                who,
-                Some(json!({ "kind": "partner", "name": "Mine" })),
-            )
+        let own = w
+            .create(who, "partner", json!({ "kind": "partner", "name": "Mine" }))
             .await;
+        let (st, j) = w.patch(who, &own, json!({ "name": "Ours" })).await;
         assert_eq!(
-            (st, W::code(&j)),
-            (StatusCode::FORBIDDEN, Some("access.forbidden")),
-            "WRITE: {who} creates a partner: {j}"
+            (st, j["name"].as_str()),
+            (StatusCode::OK, Some("Ours")),
+            "A COORDINATOR'S PARTNER: {who} edits: {j}"
         );
-        let (st, j) = w.patch(who, &c, json!({ "name": "Mine" })).await;
-        assert_eq!(
-            (st, W::code(&j)),
-            (StatusCode::FORBIDDEN, Some("access.forbidden")),
-            "{who} edit: {j}"
-        );
-        let (st, j) = w.command(who, &p, "archive").await;
-        assert_eq!(
-            (st, W::code(&j)),
-            (StatusCode::FORBIDDEN, Some("access.forbidden")),
-            "{who} archive: {j}"
-        );
-        // The same command on the commands route.
-        let (st, j) = w
-            .call(
-                "POST",
-                &format!("/v1/commands/partners/{p}/archive"),
-                who,
-                Some(json!({})),
-            )
-            .await;
-        assert_eq!(
-            (st, W::code(&j)),
-            (StatusCode::FORBIDDEN, Some("access.forbidden")),
-            "{who} archives on the commands route: {j}"
-        );
+        let (st, j) = w.command(who, &own, "archive").await;
+        assert_eq!(st, StatusCode::OK, "{who} archives: {j}");
+        let path = format!("/v1/commands/partners/{own}/reactivate");
+        let (st, j) = w.call("POST", &path, who, Some(json!({}))).await;
+        assert_eq!(st, StatusCode::OK, "{who} reactivates: {j}");
     }
+    // The person to call stays hidden from a remote coordinator, who sets none either.
+    let (st, j) = w.patch("remote", &c, json!({ "notes": "x" })).await;
+    assert_eq!(
+        (st, W::code(&j)),
+        (StatusCode::FORBIDDEN, Some("field.hidden")),
+        "A HIDDEN NOTE WRITTEN: {j}"
+    );
     let (st, j) = w.patch("manager", &c, json!({ "city": "Lyon" })).await;
     assert_eq!(
         (st, j["city"].as_str()),
@@ -493,14 +485,6 @@ async fn managers_keep_the_partners() {
     );
     let (st, j) = w.command("manager", &p, "archive").await;
     assert_eq!(st, StatusCode::CONFLICT, "archived twice: {j}");
-    for who in READERS {
-        let (st, j) = w.command(who, &p, "reactivate").await;
-        assert_eq!(
-            (st, W::code(&j)),
-            (StatusCode::FORBIDDEN, Some("access.forbidden")),
-            "{who} reactivate: {j}"
-        );
-    }
     let (st, j) = w.command("manager", &p, "reactivate").await;
     assert_eq!(
         (st, j["status"].as_str()),

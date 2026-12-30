@@ -1579,6 +1579,14 @@ fn flow_steps_and_template_variants() {
             "automation.background_check_moved/v1.tell",
             "automation.session_to_confirm/v1.tell",
             "automation.session_joined_roster/v1.tell",
+            "automation.session_reminder_site_first/v1.tell",
+            "automation.session_reminder_site_second/v1.tell",
+            "automation.session_reminder_volunteers_first/v1.tell",
+            "automation.session_reminder_volunteers_second/v1.tell",
+            "automation.session_reminder_remote_tutor_first/v1.tell",
+            "automation.session_reminder_remote_tutor_second/v1.tell",
+            "automation.session_reminder_remote_family_first/v1.tell",
+            "automation.session_reminder_remote_family_second/v1.tell",
             "automation.background_check_renew_soon/v1.tell_person",
         ]
     );
@@ -2289,6 +2297,11 @@ fn audiences_by_slot_role_sets_and_repeated_keys() {
             "Role::\"manager\"",
             "Role::\"coordinator\"",
         ),
+        (
+            "packs/tutoring/access/policies.d/planning-rights.cedar",
+            "Role::\"manager\"",
+            "Role::\"coordinator\"",
+        ),
     ])
     .unwrap_err();
     assert!(
@@ -2634,6 +2647,12 @@ fn measures_are_checked_at_load() {
         "measure: [summary]",
         "summary cannot be measured",
     );
+    refused(
+        "packs/tutoring/blueprints/individual.yaml",
+        "measure: [engagement_months, attendance_rate]",
+        "measure: [engagement_months, matching_status]",
+        "matching_status cannot be measured",
+    );
     for (from, to, needle) in [
         (
             "- id: hours_done",
@@ -2911,7 +2930,7 @@ fn the_guests_of_an_event_fit_one_read() {
 #[test]
 fn automations_resolve_in_the_pack() {
     let m = tutoring();
-    assert_eq!(m.live_automations().len(), 59);
+    assert_eq!(m.live_automations().len(), 67);
     assert_eq!(m.principal("planning").unwrap().role(), "system_planning");
     refused(
         AUTO,
@@ -3137,6 +3156,13 @@ fn an_automation_that_always_runs_is_live_and_sends_nothing() {
     refused(AUTO, on, &format!("{on}    mode: shadow\n"), WHY);
     let run_as = "    run_as: reminders\n";
     refused(AUTO, run_as, &format!("{run_as}{on}"), WHY);
+    // Nor does an agency turn one off (ADR 008 amendment of 22 Dec): the pack cannot offer it.
+    refused(
+        AUTO,
+        on,
+        &format!("{on}    tenant: {{ can_turn_off: true }}\n"),
+        "always_runs cannot be turned off by an agency",
+    );
 }
 
 /// `mode` is `live` (default) or `shadow`, part of the version (its fingerprint): going live is a new version.
@@ -3175,6 +3201,117 @@ fn automation_commands_need_the_flow_cause() {
         "    to: cancelled\n    by: [user]",
         "cannot be run by a flow",
     );
+}
+
+/// ADR 008 amendment of 22 Dec: a version declares what a tenant may change (`tenant:`), checked at load. The range
+/// suits the trigger, is ordered and holds the version's own timing; nothing declared means nothing changeable.
+#[test]
+fn a_version_declares_what_a_tenant_may_change() {
+    const REL: &str = "  - id: session_reminder\n    version: 1\n";
+    const SCH: &str = "  - id: evening_reminder\n    version: 2\n";
+    const STATE: &str = "  - id: report_nudge\n    version: 1\n";
+    let with = |anchor: &str, block: &str| format!("{anchor}    tenant: {block}\n");
+    // Nothing declared: nothing changeable, and the fingerprint is the one locked.
+    let plain = tutoring();
+    let rel = plain.automation("session_reminder", 1).unwrap();
+    assert!(rel.tenant.is_none() && !rel.tenant.can_turn_off && !rel.tenant.tunable());
+    let m = tutoring_with(
+        AUTO,
+        REL,
+        &with(
+            REL,
+            "{ can_turn_off: true, offset: { days: { min: -3, max: -1 }, minutes: { min: -720, max: -30 } } }",
+        ),
+    )
+    .unwrap();
+    let t = &m.automation("session_reminder", 1).unwrap().tenant;
+    assert!(t.can_turn_off && t.tunable());
+    let r = t.offset.unwrap();
+    assert!(r.holds(&Offset {
+        minutes: Some(-120),
+        days: None,
+        ..Default::default()
+    }));
+    assert!(!r.holds(&Offset {
+        minutes: Some(-10),
+        days: None,
+        ..Default::default()
+    }));
+    assert!(!r.holds(&Offset {
+        minutes: None,
+        days: Some(-4),
+        ..Default::default()
+    }));
+    assert_ne!(
+        m.automation("session_reminder", 1).unwrap().fingerprint(),
+        rel.fingerprint(),
+        "THE TENANT BLOCK IS NOT PART OF THE VERSION"
+    );
+    let sch = tutoring_with(
+        AUTO,
+        SCH,
+        &with(
+            SCH,
+            "{ at: { from: \"06:00\", to: \"21:00\" }, days: true }",
+        ),
+    )
+    .unwrap();
+    let t = &sch.automation("evening_reminder", 2).unwrap().tenant;
+    assert!(t.days && t.at.is_some() && !t.can_turn_off);
+    // A flow without a timing may still be one a tenant turns off.
+    tutoring_with(AUTO, STATE, &with(STATE, "{ can_turn_off: true }")).unwrap();
+    for (anchor, block, needle) in [
+        (
+            REL,
+            "{ offset: { days: { min: -3, max: -2 } } }",
+            "outside the range of its unit",
+        ),
+        (
+            REL,
+            "{ offset: { minutes: { min: -720, max: -30 } } }",
+            "outside the range of its unit",
+        ),
+        (
+            REL,
+            "{ offset: { days: { min: -1, max: -3 } } }",
+            "is above max",
+        ),
+        (REL, "{ offset: {} }", "names no unit"),
+        (
+            REL,
+            "{ at: { from: \"06:00\", to: \"21:00\" } }",
+            "belong to a schedule trigger",
+        ),
+        (REL, "{ days: true }", "belong to a schedule trigger"),
+        (
+            SCH,
+            "{ at: { from: \"19:00\", to: \"21:00\" } }",
+            "outside 19:00 to 21:00",
+        ),
+        (
+            SCH,
+            "{ at: { from: \"21:00\", to: \"06:00\" } }",
+            "is after",
+        ),
+        (
+            SCH,
+            "{ at: { from: \"6am\", to: \"21:00\" } }",
+            "is not HH:MM",
+        ),
+        (
+            SCH,
+            "{ offset: { days: { min: -3, max: 0 } } }",
+            "belongs to a relative_time trigger",
+        ),
+        (
+            STATE,
+            "{ days: true }",
+            "only a relative_time or schedule trigger",
+        ),
+        (STATE, "{ can_turn_of: true }", "unknown field"),
+    ] {
+        refused(AUTO, anchor, &with(anchor, block), needle);
+    }
 }
 
 /// The highest listed version is live; older ones stay for pinned jobs.
@@ -5484,7 +5621,7 @@ fn edge_fields_are_an_update_the_edge_offers() {
     );
     refused(
         PART,
-        "create: { module_only: true }",
+        "create: { module_only: true, beside: { field: occurrence_id, roles: [manager, remote_coordinator] } }",
         "create: { edge_fields: [attendance] }",
         "create: `edge_fields` is an update the edge offers",
     );
@@ -8722,6 +8859,7 @@ fn create_by_role_is_checked() {
 fn doers_are_checked() {
     const MOVE: &str = "    label: command.occurrence.move\n    from: [planned]\n    to: planned\n    by: [user]\n";
     const DOERS: &str = "    create: occurrence.may_plan\n    commands: { move: occurrence.may_move, cancel: occurrence.may_cancel }\n    fields: { starts_at: occurrence.may_move, ends_at: occurrence.may_move }\n";
+    const SERIES: &str = "packs/tutoring/blueprints/series.yaml";
     const OF: &str = "    of: [kind, delivery_mode]\n    create:";
     for (path, from, to, needle) in [
         (OCC, OF, "    of: []\n    create:", "names no kind"),
@@ -8785,6 +8923,42 @@ fn doers_are_checked() {
             MOVE,
             &format!("{MOVE}    roles_key: report.validated_by\n"),
             "or has a roles_key",
+        ),
+        (
+            OCC,
+            "only: [manager]",
+            "only: [managr]",
+            "no list may name managr",
+        ),
+        (
+            OCC,
+            "fields: [overridden,",
+            "fields: [nosuch,",
+            "unknown field nosuch",
+        ),
+        (
+            SERIES,
+            "    of: [kind, delivery_mode]",
+            "    of: [delivery_mode, kind]",
+            "names no kind of",
+        ),
+        (
+            SERIES,
+            "only_with: occurrence.may_plan",
+            "only_with: occurrence.nosuch",
+            "occurrence.nosuch is no text_list key",
+        ),
+        (
+            SERIES,
+            "    only: [manager, remote_coordinator]\n",
+            "",
+            "only_with binds the roles of only",
+        ),
+        (
+            "packs/tutoring/blueprints/participation.yaml",
+            "beside: { field: occurrence_id,",
+            "beside: { field: party_id,",
+            "party_id refers to no record",
         ),
     ] {
         let e = tutoring_with(path, from, to)
@@ -10135,6 +10309,8 @@ fn a_tree_parent_is_a_fixed_ref_to_its_own_entity() {
 #[test]
 fn policy_blocks_follow_policies_cedar_in_file_name_order() {
     let mut files = tutoring_sources().files;
+    // The rows of the grant table come after every block (`tutoring_policies_are_its_policy_files_joined`).
+    files.retain(|(p, _)| !p.starts_with("packs/tutoring/access/grants.d/"));
     let base = files
         .iter()
         .find(|(p, _)| *p == "packs/tutoring/access/policies.cedar")
@@ -10224,17 +10400,13 @@ fn tutoring_policies_are_its_policy_files_joined() {
                 .map(|f| (f.to_string(), t.to_string()))
         })
         .collect();
-    assert_eq!(
-        tutoring().policies,
-        join_policies(base.to_string(), &blocks)
-    );
-    if blocks.is_empty() {
-        assert_eq!(
-            tutoring().policies,
-            base,
-            "no policies.d file: policies.cedar byte for byte"
-        );
+    let joined = join_policies(base.to_string(), &blocks);
+    let table = (tutoring().policies.strip_prefix(joined.as_str()))
+        .expect("the joined files come first, byte for byte");
+    for block in table.split("\n@id(\"").skip(1) {
+        assert!(block.starts_with("grant-"), "NOT A TABLE ROW: {block}");
     }
+    assert!(table.is_empty() || table.starts_with("\n@id(\"grant-"));
 }
 /// G106: `value_labels` names known values of an open text field; never beside a closed list, never on another type
 /// (a uuid field), and each value an identifier listed once (checked at load), each case named.
@@ -15045,6 +15217,14 @@ fn the_reminders_honour_each_persons_settings() {
     let wanted = [
         ("session_reminder", "session_reminders"),
         ("evening_reminder", "session_reminders"),
+        ("session_reminder_site_first", "session_reminders"),
+        ("session_reminder_site_second", "session_reminders"),
+        ("session_reminder_volunteers_first", "session_reminders"),
+        ("session_reminder_volunteers_second", "session_reminders"),
+        ("session_reminder_remote_tutor_first", "session_reminders"),
+        ("session_reminder_remote_tutor_second", "session_reminders"),
+        ("session_reminder_remote_family_first", "session_reminders"),
+        ("session_reminder_remote_family_second", "session_reminders"),
         ("report_nudge", "report_reminders"),
         ("report_reminder_first", "report_reminders"),
         ("report_reminder_second", "report_reminders"),

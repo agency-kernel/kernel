@@ -1,0 +1,22 @@
+# Mutation checks of what a form is told of an agency's rules on its own fields (lane K-FORM, ADR 033 decision 17; format
+# and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # The form's description carries the rules on an added field.
+  - id: kform-agency-form-rules
+    rule: ADR-033-17
+    file: crates/server/src/records.rs
+    search: "for the reader's roles.\n                \"form\": forms.fields.get(&f.name),"
+    replace: "for the reader's roles.\n                \"form\": J::Null,"
+    run: cargo test -p server --all-features --test tenant_fields an_agencys_rule_on_its_own_field
+    fails_with: "OWN RULE TOLD"
+    needs: [db]
+  # And the code by which a condition compares a choice.
+  - id: kform-agency-form-code
+    rule: ADR-033-15
+    file: crates/server/src/records.rs
+    search: "\"code\": o.code, \"label\": o.label"
+    replace: "\"code\": \"\", \"label\": o.label"
+    run: cargo test -p server --all-features --test tenant_fields an_agencys_rule_on_its_own_field
+    fails_with: "OWN CODE TOLD"
+    needs: [db]

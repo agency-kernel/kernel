@@ -209,6 +209,7 @@ pub const KERNEL_TABLES: &[&str] = &[
     "crm_people",
     "crm_runs",
     "erasures",
+    "automation_days",
     "training_people",
 ];
 
@@ -1073,17 +1074,17 @@ fn metrics(
     Ok(())
 }
 
-/// `list.measure`: number fields of the blueprint, and spans between two of its dates, instants (days only between
+/// `list.measure`: number fields of the blueprint, its counts, ratios and ages (never a fill, a level), and spans between two of its dates, instants (days only between
 /// dates) or whole numbers, under a name no field has.
 fn measures(b: &Blueprint) -> Result<(), String> {
     let mut names = BTreeSet::new();
     for x in &b.list.measure {
         let ok = names.insert(x.name())
             && match x {
-                MeasureField::Field(n) => matches!(
-                    b.field(n).map(|fd| fd.ty),
-                    Some(FieldType::Int | FieldType::Decimal)
-                ),
+                MeasureField::Field(n) => match b.field(n) {
+                    Some(fd) => matches!(fd.ty, FieldType::Int | FieldType::Decimal),
+                    None => b.read_model.measured_label(n).is_some(),
+                },
                 MeasureField::Span(s) => {
                     let ty = |n: &str| b.field(n).map(|fd| fd.ty);
                     ident(&s.name)
@@ -1146,6 +1147,15 @@ fn automations(
             return Err(err(
                 f,
                 format!("{what}: always_runs is for a live version that runs commands only"),
+            ));
+        }
+        // A duty no setting stops is none an agency turns off either.
+        if a.always_runs && a.tenant.can_turn_off {
+            return Err(err(
+                f,
+                format!(
+                    "{what}: always_runs cannot be turned off by an agency (tenant.can_turn_off)"
+                ),
             ));
         }
         let entity = a.trigger.entity();
@@ -1262,6 +1272,7 @@ fn automations(
             }
         }
         hidden_run(m, b, a).map_err(|e| err(f, format!("{what}: {e}")))?;
+        crate::automation_tuning::check(a).map_err(|e| err(f, format!("{what}: {e}")))?;
         if let Some(r) = &a.repeated {
             repeated(m, b, r).map_err(|e| err(f, format!("{what}: repeated: {e}")))?;
         }
@@ -2689,8 +2700,20 @@ fn blueprint(
         r.check(m, b)
             .map_err(|e| err(f, format!("access.readers: {e}")))?;
     }
-    if b.update.as_ref().is_some_and(|u| u.by_role.is_some()) {
-        return Err(err(f, "update.by_role: only a create has it"));
+    if b.update
+        .as_ref()
+        .is_some_and(|u| u.by_role.is_some() || u.beside.is_some())
+    {
+        return Err(err(
+            f,
+            "update.by_role, update.beside: only a create has it",
+        ));
+    }
+    if let Some(x) = b.create.as_ref().and_then(|c| c.beside.as_ref())
+        && b.field(&x.field).is_none_or(|d| d.ref_to.is_none())
+    {
+        let e = format!("create.beside: {} refers to no record", x.field);
+        return Err(err(f, e));
     }
     Ok(())
 }

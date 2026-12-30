@@ -1,0 +1,236 @@
+# Mutation checks of lane K-MSG, the reminders before a session (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  - id: reminder-the-packs-time
+    rule: remd-1
+    file: packs/tutoring/automations.yaml
+    search: "  - id: session_reminder_remote_tutor_first\n    version: 1\n    label: automation.session_reminder_remote_tutor_first\n    run_as: reminders\n    tenant: { can_turn_off: true, offset: { days: { min: -14, max: -1 }, minutes: { min: -1440, max: -5 } } }\n    trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { minutes: -60 }, where: { kind: [tutorial], delivery_mode: [remote] } } }\n"
+    replace: "  - id: session_reminder_remote_tutor_first\n    version: 1\n    label: automation.session_reminder_remote_tutor_first\n    run_as: reminders\n    tenant: { can_turn_off: true, offset: { days: { min: -14, max: -1 }, minutes: { min: -1440, max: -5 } } }\n    trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { minutes: -45 }, where: { kind: [tutorial], delivery_mode: [remote] } } }\n"
+    run: cargo test -p server --all-features --test session_cancelled reminders::each_agency_reminds_of_a_remote_session_at_its_own_times
+    fails_with: "THE PACK'S TIMES"
+    needs: [db]
+
+  - id: reminder-the-agency-may-move
+    rule: remd-1
+    file: crates/kernel/src/automations/tuning.rs
+    search: "Some(r) if r.holds(&o) => (o, false),"
+    replace: "Some(r) if r.holds(&o) && false => (o, false),"
+    run: cargo test -p server --all-features --test session_cancelled reminders::each_agency_reminds_of_a_remote_session_at_its_own_times
+    fails_with: "TWO HOURS BEFORE"
+    needs: [db]
+
+  - id: reminder-inside-limits
+    rule: remd-1
+    file: packs/tutoring/automations.yaml
+    search: "  - id: session_reminder_remote_tutor_first\n    version: 1\n    label: automation.session_reminder_remote_tutor_first\n    run_as: reminders\n    tenant: { can_turn_off: true, offset: { days: { min: -14, max: -1 }, minutes: { min: -1440, max: -5 } } }\n    trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { minutes: -60 }, where: { kind: [tutorial], delivery_mode: [remote] } } }\n"
+    replace: "  - id: session_reminder_remote_tutor_first\n    version: 1\n    label: automation.session_reminder_remote_tutor_first\n    run_as: reminders\n    tenant: { can_turn_off: true, offset: { days: { min: -20, max: -1 }, minutes: { min: -2040, max: -5 } } }\n    trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { minutes: -60 }, where: { kind: [tutorial], delivery_mode: [remote] } } }\n"
+    run: cargo test -p server --all-features --test session_cancelled reminders::a_reminder_moves_only_inside_the_packs_limits
+    fails_with: "session_reminder_remote_tutor_first moves OUTSIDE"
+    needs: [db]
+
+  - id: reminder-long-past
+    rule: remd-2
+    file: packs/tutoring/automations.yaml
+    search: "record.status in ['planned', 'in_progress'] && record.starts_at > now && now < timestamp(event.at) + duration('15m')\"\n    actions:\n      - notify:\n          id: tell\n          recipients:\n            - family_of: { except: [provider_id], party: beneficiary_id }\n          while_in: [planned, in_progress]\n          until: starts_at\n          channel: email\n          template: message.occurrence.reminder_family_first"
+    replace: "record.status in ['planned', 'in_progress'] && record.starts_at > now\"\n    actions:\n      - notify:\n          id: tell\n          recipients:\n            - family_of: { except: [provider_id], party: beneficiary_id }\n          while_in: [planned, in_progress]\n          until: starts_at\n          channel: email\n          template: message.occurrence.reminder_family_first"
+    run: cargo test -p server --all-features --test session_cancelled reminders::a_session_planned_late
+    fails_with: "a reminder whose hour is LONG PAST"
+    needs: [db]
+
+  - id: session-reminder-once-the-room-is-open
+    rule: remd-3
+    file: packs/tutoring/automations.yaml
+    search: "record.status in ['planned', 'in_progress'] && record.starts_at > now && now < timestamp(event.at) + duration('15m')\"\n    actions:\n      - notify:\n          id: tell\n          recipients:\n            - family_of: { except: [provider_id], party: beneficiary_id }\n          while_in: [planned, in_progress]\n          until: starts_at\n          channel: email\n          template: message.occurrence.reminder_family_second"
+    replace: "record.status == 'planned' && record.starts_at > now && now < timestamp(event.at) + duration('15m')\"\n    actions:\n      - notify:\n          id: tell\n          recipients:\n            - family_of: { except: [provider_id], party: beneficiary_id }\n          while_in: [planned, in_progress]\n          until: starts_at\n          channel: email\n          template: message.occurrence.reminder_family_second"
+    run: cargo test -p server --all-features --test session_cancelled reminders::each_agency_reminds_of_a_remote_session_at_its_own_times
+    fails_with: "the agency's times: ten minutes"
+    needs: [db]
+
+  - id: retired-run-hidden-from-history
+    rule: remd-4
+    file: crates/kernel/src/history.rs
+    search: "flows.is_some_and(|a| a.internal.contains(flow) || retired(a))"
+    replace: "flows.is_some_and(|a| a.internal.contains(flow) || (retired(a) && false))"
+    run: cargo test -p server --all-features --test report_messages nobody_learns_of_a_low_rating_they_may_not_read
+    fails_with: "the run of a RETIRED automation"
+    needs: [db]
+
+  - id: reminder-day-long-past
+    rule: remd-2
+    file: packs/tutoring/automations.yaml
+    search: " && now < timestamp(event.at) + duration('2h')\"\n    actions:\n      - notify:\n          id: tell\n          recipients:\n            - field: provider_id\n            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [provider], status: [active] } }\n          while_in: [planned]\n          until: starts_at\n          channel: email\n          template: message.occurrence.reminder_day"
+    replace: "\"\n    actions:\n      - notify:\n          id: tell\n          recipients:\n            - field: provider_id\n            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [provider], status: [active] } }\n          while_in: [planned]\n          until: starts_at\n          channel: email\n          template: message.occurrence.reminder_day"
+    run: cargo test -p server --all-features --test session_cancelled reminders::a_session_on_site_planned_late
+    fails_with: "a day before that is FOUR HOURS past"
+    needs: [db]
+
+  - id: reminder-hour-long-past
+    rule: remd-2
+    file: packs/tutoring/automations.yaml
+    search: " && now < timestamp(event.at) + duration('30m')\"\n    actions:\n      - notify:\n          id: tell\n          recipients:\n            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [organiser, observer], status: [active] }, except: [provider_id, beneficiary_id], person: { entity: individual, by: actor_id, where: { volunteer_roles: [civic_service], status: [active] } } }\n          while_in: [planned]\n          until: starts_at\n          channel: email\n          template: message.occurrence.reminder_volunteers_second"
+    replace: "\"\n    actions:\n      - notify:\n          id: tell\n          recipients:\n            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [organiser, observer], status: [active] }, except: [provider_id, beneficiary_id], person: { entity: individual, by: actor_id, where: { volunteer_roles: [civic_service], status: [active] } } }\n          while_in: [planned]\n          until: starts_at\n          channel: email\n          template: message.occurrence.reminder_volunteers_second"
+    run: cargo test -p server --all-features --test session_cancelled reminders::a_session_on_site_planned_late
+    fails_with: "an hour before that is FORTY MINUTES past"
+    needs: [db]
+
+  - id: session-reminder-not-once-begun
+    rule: remd-5
+    file: packs/tutoring/automations.yaml
+    search: "          until: starts_at\n          channel: email\n          template: message.occurrence.reminder_half_hour"
+    replace: "          channel: email\n          template: message.occurrence.reminder_half_hour"
+    run: cargo test -p server --all-features --test session_cancelled reminders::a_reminder_held_overnight
+    fails_with: "a session that HAS BEGUN is announced"
+    needs: [db]
+
+  - id: session-reminder-not-its-old-time
+    rule: remd-5
+    file: packs/tutoring/automations.yaml
+    search: "          until: starts_at\n          channel: email\n          template: message.occurrence.reminder_site_second"
+    replace: "          channel: email\n          template: message.occurrence.reminder_site_second"
+    run: cargo test -p server --all-features --test session_cancelled reminders::a_reminder_held_overnight
+    fails_with: "a moved session on site's OLD TIME"
+    needs: [db]
+
+  - id: reminder-to-tutors-only
+    rule: remd-6
+    file: packs/tutoring/automations.yaml
+    search: "where: { role: [provider], status: [active] } }\n          while_in: [planned, in_progress]\n          until: starts_at\n          channel: email\n          template: message.occurrence.reminder_hour"
+    replace: "where: { status: [active] } }\n          while_in: [planned, in_progress]\n          until: starts_at\n          channel: email\n          template: message.occurrence.reminder_hour"
+    run: cargo test -p server --all-features --test session_cancelled reminders::each_person_is_reminded_once
+    fails_with: "who only WATCHES is told as a tutor"
+    needs: [db]
+
+  - id: reminder-tutor-guardian-once
+    rule: remd-6
+    file: packs/tutoring/automations.yaml
+    search: "{ except: [provider_id], party: beneficiary_id }\n          while_in: [planned, in_progress]\n          until: starts_at\n          channel: email\n          template: message.occurrence.reminder_family_first"
+    replace: "{ party: beneficiary_id }\n          while_in: [planned, in_progress]\n          until: starts_at\n          channel: email\n          template: message.occurrence.reminder_family_first"
+    run: cargo test -p server --all-features --test session_cancelled reminders::each_person_is_reminded_once
+    fails_with: "a tutor who is a GUARDIAN is told twice"
+    needs: [db]
+
+  - id: reminder-volunteer-tutor-once
+    rule: remd-6
+    file: packs/tutoring/automations.yaml
+    search: "where: { role: [organiser, observer], status: [active] }, except: [provider_id, beneficiary_id], person: { entity: individual, by: actor_id, where: { volunteer_roles: [civic_service], status: [active] } } }\n          while_in: [planned]\n          until: starts_at\n          channel: email\n          template: message.occurrence.reminder_volunteers_first"
+    replace: "where: { status: [active] }, except: [provider_id, beneficiary_id], person: { entity: individual, by: actor_id, where: { volunteer_roles: [civic_service], status: [active] } } }\n          while_in: [planned]\n          until: starts_at\n          channel: email\n          template: message.occurrence.reminder_volunteers_first"
+    run: cargo test -p server --all-features --test session_cancelled reminders::each_person_is_reminded_once
+    fails_with: "a volunteer who TUTORS is told twice"
+    needs: [db]
+
+  - id: reminder-back-on-its-old-instant
+    rule: remd-7
+    file: crates/kernel/src/automations/mod.rs
+    search: "            if !new.await?\n"
+    replace: "            if !new.await? && false\n"
+    run: cargo test -p server --all-features --test session_cancelled reminders::a_session_moved_onto
+    fails_with: "a reminder is LOST to its old instant"
+    needs: [db]
+
+  - id: retired-version-hidden-from-history
+    rule: remd-4
+    file: crates/kernel/src/history.rs
+    search: "&& !a.listed.contains(version)"
+    replace: "&& !a.listed.contains(version)\n                        && !a.ids.contains(flow.trim_start_matches(\"automation.\"))"
+    run: cargo test -p server --all-features --test report_messages nobody_learns_of_a_low_rating_they_may_not_read
+    fails_with: "the run of a RETIRED version"
+    needs: [db]
+
+  - id: session-reminder-cancelled-site-first
+    rule: remd-5
+    file: packs/tutoring/automations.yaml
+    search: "  - id: session_reminder_site_first\n    version: 1\n    label: automation.session_reminder_site_first\n    run_as: reminders\n    tenant: { can_turn_off: true, offset: { days: { min: -14, max: -1 }, minutes: { min: -1440, max: -5 } } }\n    trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { days: -1 }, where: { kind: [tutorial], delivery_mode: [in_person] } } }\n    when: \"record.status == 'planned' && record.starts_at > now && now < timestamp(event.at) + duration('2h')\"\n    actions:\n      - notify:\n          id: tell\n          recipients:\n            - field: provider_id\n            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [provider], status: [active] } }\n          while_in: [planned]\n"
+    replace: "  - id: session_reminder_site_first\n    version: 1\n    label: automation.session_reminder_site_first\n    run_as: reminders\n    tenant: { can_turn_off: true, offset: { days: { min: -14, max: -1 }, minutes: { min: -1440, max: -5 } } }\n    trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { days: -1 }, where: { kind: [tutorial], delivery_mode: [in_person] } } }\n    when: \"record.status == 'planned' && record.starts_at > now && now < timestamp(event.at) + duration('2h')\"\n    actions:\n      - notify:\n          id: tell\n          recipients:\n            - field: provider_id\n            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [provider], status: [active] } }\n"
+    run: cargo test -p server --all-features --test session_cancelled reminders::a_reminder_held_overnight_forgets_a_cancelled_session
+    fails_with: "day is sent of a session CANCELLED OVERNIGHT"
+    needs: [db]
+
+  - id: session-reminder-cancelled-volunteers-first
+    rule: remd-5
+    file: packs/tutoring/automations.yaml
+    search: "  - id: session_reminder_volunteers_first\n    version: 1\n    label: automation.session_reminder_volunteers_first\n    run_as: reminders\n    tenant: { can_turn_off: true, offset: { days: { min: -14, max: -1 }, minutes: { min: -1440, max: -5 } } }\n    trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { days: -1 }, where: { kind: [tutorial, joint], delivery_mode: [in_person] } } }\n    when: \"record.status == 'planned' && record.starts_at > now && now < timestamp(event.at) + duration('2h')\"\n    actions:\n      - notify:\n          id: tell\n          recipients:\n            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [organiser, observer], status: [active] }, except: [provider_id, beneficiary_id], person: { entity: individual, by: actor_id, where: { volunteer_roles: [civic_service], status: [active] } } }\n          while_in: [planned]\n"
+    replace: "  - id: session_reminder_volunteers_first\n    version: 1\n    label: automation.session_reminder_volunteers_first\n    run_as: reminders\n    tenant: { can_turn_off: true, offset: { days: { min: -14, max: -1 }, minutes: { min: -1440, max: -5 } } }\n    trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { days: -1 }, where: { kind: [tutorial, joint], delivery_mode: [in_person] } } }\n    when: \"record.status == 'planned' && record.starts_at > now && now < timestamp(event.at) + duration('2h')\"\n    actions:\n      - notify:\n          id: tell\n          recipients:\n            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [organiser, observer], status: [active] }, except: [provider_id, beneficiary_id], person: { entity: individual, by: actor_id, where: { volunteer_roles: [civic_service], status: [active] } } }\n"
+    run: cargo test -p server --all-features --test session_cancelled reminders::a_reminder_held_overnight_forgets_a_cancelled_session
+    fails_with: "volunteers_first is sent of a session CANCELLED OVERNIGHT"
+    needs: [db]
+
+  - id: session-reminder-cancelled-site-second
+    rule: remd-5
+    file: packs/tutoring/automations.yaml
+    search: "  - id: session_reminder_site_second\n    version: 1\n    label: automation.session_reminder_site_second\n    run_as: reminders\n    tenant: { can_turn_off: true, offset: { days: { min: -14, max: -1 }, minutes: { min: -1440, max: -5 } } }\n    trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { minutes: -60 }, where: { kind: [tutorial], delivery_mode: [in_person] } } }\n    when: \"record.status == 'planned' && record.starts_at > now && now < timestamp(event.at) + duration('30m')\"\n    actions:\n      - notify:\n          id: tell\n          recipients:\n            - field: provider_id\n            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [provider], status: [active] } }\n          while_in: [planned]\n"
+    replace: "  - id: session_reminder_site_second\n    version: 1\n    label: automation.session_reminder_site_second\n    run_as: reminders\n    tenant: { can_turn_off: true, offset: { days: { min: -14, max: -1 }, minutes: { min: -1440, max: -5 } } }\n    trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { minutes: -60 }, where: { kind: [tutorial], delivery_mode: [in_person] } } }\n    when: \"record.status == 'planned' && record.starts_at > now && now < timestamp(event.at) + duration('30m')\"\n    actions:\n      - notify:\n          id: tell\n          recipients:\n            - field: provider_id\n            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [provider], status: [active] } }\n"
+    run: cargo test -p server --all-features --test session_cancelled reminders::a_reminder_held_overnight_forgets_a_cancelled_session
+    fails_with: "site_second is sent of a session CANCELLED OVERNIGHT"
+    needs: [db]
+
+  - id: session-reminder-cancelled-remote-tutor-second
+    rule: remd-5
+    file: packs/tutoring/automations.yaml
+    search: "  - id: session_reminder_remote_tutor_second\n    version: 1\n    label: automation.session_reminder_remote_tutor_second\n    run_as: reminders\n    tenant: { can_turn_off: true, offset: { days: { min: -14, max: -1 }, minutes: { min: -1440, max: -5 } } }\n    trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { minutes: -30 }, where: { kind: [tutorial], delivery_mode: [remote] } } }\n    when: \"record.status in ['planned', 'in_progress'] && record.starts_at > now && now < timestamp(event.at) + duration('15m')\"\n    actions:\n      - notify:\n          id: tell\n          recipients:\n            - field: provider_id\n            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [provider], status: [active] } }\n          while_in: [planned, in_progress]\n"
+    replace: "  - id: session_reminder_remote_tutor_second\n    version: 1\n    label: automation.session_reminder_remote_tutor_second\n    run_as: reminders\n    tenant: { can_turn_off: true, offset: { days: { min: -14, max: -1 }, minutes: { min: -1440, max: -5 } } }\n    trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { minutes: -30 }, where: { kind: [tutorial], delivery_mode: [remote] } } }\n    when: \"record.status in ['planned', 'in_progress'] && record.starts_at > now && now < timestamp(event.at) + duration('15m')\"\n    actions:\n      - notify:\n          id: tell\n          recipients:\n            - field: provider_id\n            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [provider], status: [active] } }\n"
+    run: cargo test -p server --all-features --test session_cancelled reminders::a_reminder_held_overnight_forgets_a_cancelled_session
+    fails_with: "half_hour is sent of a session CANCELLED OVERNIGHT"
+    needs: [db]
+
+  - id: session-reminder-cancelled-remote-family-first
+    rule: remd-5
+    file: packs/tutoring/automations.yaml
+    search: "  - id: session_reminder_remote_family_first\n    version: 1\n    label: automation.session_reminder_remote_family_first\n    run_as: reminders\n    tenant: { can_turn_off: true, offset: { days: { min: -14, max: -1 }, minutes: { min: -1440, max: -5 } } }\n    trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { minutes: -60 }, where: { kind: [tutorial], delivery_mode: [remote] } } }\n    when: \"record.status in ['planned', 'in_progress'] && record.starts_at > now && now < timestamp(event.at) + duration('15m')\"\n    actions:\n      - notify:\n          id: tell\n          recipients:\n            - family_of: { except: [provider_id], party: beneficiary_id }\n          while_in: [planned, in_progress]\n"
+    replace: "  - id: session_reminder_remote_family_first\n    version: 1\n    label: automation.session_reminder_remote_family_first\n    run_as: reminders\n    tenant: { can_turn_off: true, offset: { days: { min: -14, max: -1 }, minutes: { min: -1440, max: -5 } } }\n    trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { minutes: -60 }, where: { kind: [tutorial], delivery_mode: [remote] } } }\n    when: \"record.status in ['planned', 'in_progress'] && record.starts_at > now && now < timestamp(event.at) + duration('15m')\"\n    actions:\n      - notify:\n          id: tell\n          recipients:\n            - family_of: { except: [provider_id], party: beneficiary_id }\n"
+    run: cargo test -p server --all-features --test session_cancelled reminders::a_reminder_held_overnight_forgets_a_cancelled_session
+    fails_with: "family_first is sent of a session CANCELLED OVERNIGHT"
+    needs: [db]
+
+  - id: session-reminder-tutor-once-the-room-is-open
+    rule: remd-3
+    file: packs/tutoring/automations.yaml
+    search: "  - id: session_reminder_remote_tutor_second\n    version: 1\n    label: automation.session_reminder_remote_tutor_second\n    run_as: reminders\n    tenant: { can_turn_off: true, offset: { days: { min: -14, max: -1 }, minutes: { min: -1440, max: -5 } } }\n    trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { minutes: -30 }, where: { kind: [tutorial], delivery_mode: [remote] } } }\n    when: \"record.status in ['planned', 'in_progress'] && record.starts_at > now && now < timestamp(event.at) + duration('15m')\"\n"
+    replace: "  - id: session_reminder_remote_tutor_second\n    version: 1\n    label: automation.session_reminder_remote_tutor_second\n    run_as: reminders\n    tenant: { can_turn_off: true, offset: { days: { min: -14, max: -1 }, minutes: { min: -1440, max: -5 } } }\n    trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { minutes: -30 }, where: { kind: [tutorial], delivery_mode: [remote] } } }\n    when: \"record.status == 'planned' && record.starts_at > now && now < timestamp(event.at) + duration('15m')\"\n"
+    run: cargo test -p server --all-features --test session_cancelled reminders::each_agency_reminds_of_a_remote_session_at_its_own_times
+    fails_with: "the agency's times: the pack's own"
+    needs: [db]
+
+  - id: session-reminder-family-once-the-room-is-open
+    rule: remd-3
+    file: packs/tutoring/automations.yaml
+    search: "  - id: session_reminder_remote_family_first\n    version: 1\n    label: automation.session_reminder_remote_family_first\n    run_as: reminders\n    tenant: { can_turn_off: true, offset: { days: { min: -14, max: -1 }, minutes: { min: -1440, max: -5 } } }\n    trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { minutes: -60 }, where: { kind: [tutorial], delivery_mode: [remote] } } }\n    when: \"record.status in ['planned', 'in_progress'] && record.starts_at > now && now < timestamp(event.at) + duration('15m')\"\n"
+    replace: "  - id: session_reminder_remote_family_first\n    version: 1\n    label: automation.session_reminder_remote_family_first\n    run_as: reminders\n    tenant: { can_turn_off: true, offset: { days: { min: -14, max: -1 }, minutes: { min: -1440, max: -5 } } }\n    trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { minutes: -60 }, where: { kind: [tutorial], delivery_mode: [remote] } } }\n    when: \"record.status == 'planned' && record.starts_at > now && now < timestamp(event.at) + duration('15m')\"\n"
+    run: cargo test -p server --all-features --test session_cancelled reminders::an_agency_whose_rooms_open_early_still_reminds_the_family_first
+    fails_with: "ROOMS OPEN EARLY: 2027-01-08T15:00:00Z"
+    needs: [db]
+
+  - id: session-reminder-tutor-first-honours
+    rule: remd-8
+    file: packs/tutoring/automations.yaml
+    search: "          template: message.occurrence.reminder_hour\n          purpose: session_updates\n          honours: { entity: notification_setting, party: actor_id, field: session_reminders }\n"
+    replace: "          template: message.occurrence.reminder_hour\n          purpose: session_updates\n"
+    run: cargo test -p server --all-features --test session_cancelled reminders::who_turned_session_reminders_off_gets_none_by_email
+    fails_with: "THEY TURNED IT OFF: 2027-01-08T15:00:00Z"
+    needs: [db]
+
+  - id: session-reminder-family-second-honours
+    rule: remd-8
+    file: packs/tutoring/automations.yaml
+    search: "          template: message.occurrence.reminder_family_second\n          purpose: session_updates\n          honours: { entity: notification_setting, party: actor_id, field: session_reminders }\n"
+    replace: "          template: message.occurrence.reminder_family_second\n          purpose: session_updates\n"
+    run: cargo test -p server --all-features --test session_cancelled reminders::who_turned_session_reminders_off_gets_none_by_email
+    fails_with: "THEY TURNED IT OFF: 2027-01-08T15:30:00Z"
+    needs: [db]
+
+  - id: session-reminder-site-first-honours
+    rule: remd-8
+    file: packs/tutoring/automations.yaml
+    search: "          template: message.occurrence.reminder_day\n          purpose: session_updates\n          honours: { entity: notification_setting, party: actor_id, field: session_reminders }\n"
+    replace: "          template: message.occurrence.reminder_day\n          purpose: session_updates\n"
+    run: cargo test -p server --all-features --test session_cancelled reminders::who_turned_session_reminders_off_gets_none_by_email
+    fails_with: "THEY TURNED IT OFF: 2027-01-10T16:00:00Z"
+    needs: [db]
+
+  - id: session-reminder-volunteers-second-honours
+    rule: remd-8
+    file: packs/tutoring/automations.yaml
+    search: "          template: message.occurrence.reminder_volunteers_second\n          purpose: session_updates\n          honours: { entity: notification_setting, party: actor_id, field: session_reminders }\n"
+    replace: "          template: message.occurrence.reminder_volunteers_second\n          purpose: session_updates\n"
+    run: cargo test -p server --all-features --test session_cancelled reminders::who_turned_session_reminders_off_gets_none_by_email
+    fails_with: "THEY TURNED IT OFF: 2027-01-11T15:00:00Z"
+    needs: [db]

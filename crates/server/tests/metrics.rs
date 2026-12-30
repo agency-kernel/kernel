@@ -63,8 +63,8 @@ fn pack_with(measures: &str) -> &'static manifest::Manifest {
         ),
         (
             "packs/tutoring/blueprints/individual.yaml",
-            "  default_sort: last_name\n",
-            "  default_sort: last_name\n  measure: [hours_target, engagement_months]\n".to_string(),
+            "  measure: [engagement_months, attendance_rate]\n",
+            "  measure: [hours_target, engagement_months, attendance_rate]\n".to_string(),
         ),
         (
             "packs/tutoring/blueprints/individual.yaml",
@@ -106,7 +106,7 @@ async fn world_on(man: &'static manifest::Manifest) -> Option<W> {
     )
     .await;
     let (m, c, rc) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
-    db.bootstrap_member(tenant, ActorId(m), net, "manager", &[])
+    db.bootstrap_member(tenant, ActorId(m), net, "manager", &[net, site_a, site_b])
         .await;
     db.bootstrap_member(tenant, ActorId(c), site_a, "coordinator", &[site_a])
         .await;
@@ -126,7 +126,7 @@ async fn world_on(man: &'static manifest::Manifest) -> Option<W> {
     db.add_tenant(other, true).await;
     let (other_site, om) = (Uuid::new_v4(), Uuid::new_v4());
     db.add_org(other, &[(other_site, None)]).await;
-    db.bootstrap_member(other, ActorId(om), other_site, "manager", &[])
+    db.bootstrap_member(other, ActorId(om), other_site, "manager", &[other_site])
         .await;
     // the settings are for the roles of `admin.roles`: the pack's coordinators
     let (adm, other_adm) = (Uuid::new_v4(), Uuid::new_v4());
@@ -456,6 +456,147 @@ async fn each_measure_equals_a_hand_count_under_the_readers_view() {
     // a share keeps both its counts
     let j = w.figure(&w.manager, "occurrence/sessions_held_share").await;
     assert_eq!((&j["part"], &j["whole"]), (&json!(4), &json!(6)), "{j}");
+}
+
+/// A figure over numbers worked out per reader (counts, a ratio of two): each is what the reader's own list shows, so an
+/// attendance taken at a site they do not see bends neither the person's rate nor the average.
+#[tokio::test]
+async fn a_figure_over_counts_reads_them_as_its_reader_does() {
+    let Some(w) = world().await else { return };
+    let (t, a, b) = (w.tenant.0, w.site_a, w.site_b);
+    let id = Uuid::new_v4;
+    let (ann, bea, cid, dan, old) = (id(), id(), id(), id(), id());
+    for (who, site, status) in [
+        (ann, a, "active"),
+        (bea, a, "active"),
+        (dan, a, "active"),
+        (old, a, "archived"),
+        (cid, b, "active"),
+    ] {
+        w.db.exec(&format!(
+            "INSERT INTO individuals (tenant_id, id, site_id, actor_id, first_name, last_name, kind, status)
+             VALUES ('{t}', '{}', '{site}', '{who}', 'Ann', 'Doe', 'learner', '{status}')",
+            id()
+        ))
+        .await;
+    }
+    // Ann: 1 of 2 at North, and absent once at South; Bea always came; Cid never; Dan's was never taken.
+    for (who, site, attendance) in [
+        (ann, a, "present"),
+        (ann, a, "absent_excused"),
+        (ann, b, "absent_excused"),
+        (bea, a, "late"),
+        (cid, b, "absent_unexcused"),
+        (old, a, "absent_unexcused"),
+    ] {
+        w.db.exec(&format!(
+            "INSERT INTO participations (tenant_id, id, occurrence_id, site_id, party_id, role, status, attendance)
+             VALUES ('{t}', '{}', '{}', '{site}', '{who}', 'beneficiary', 'active', '{attendance}')",
+            id(),
+            id()
+        ))
+        .await;
+    }
+    for (site, pupils) in [(a, "6"), (b, "NULL")] {
+        w.db.exec(&format!(
+            "INSERT INTO site_profiles (tenant_id, id, org_unit_id, target_pupils)
+             VALUES ('{t}', '{}', '{site}', {pupils})",
+            id()
+        ))
+        .await;
+    }
+    for (site, status) in [(a, "planned"), (a, "done"), (a, "cancelled"), (b, "done")] {
+        w.db.exec(&format!(
+            "INSERT INTO occurrences (tenant_id, id, site_id, provider_id, beneficiary_id, kind, status, delivery_mode,
+               title, starts_at, ends_at)
+             VALUES ('{t}', '{}', '{site}', '{}', '{}', 'meeting', '{status}', 'in_person', 'Visit', now(),
+               now() + interval '1 hour')",
+            id(),
+            id(),
+            id()
+        ))
+        .await;
+    }
+    let none = J::Null;
+    let rate = "individual/attendance_per_person";
+    for (path, who, tok, want, part, whole) in [
+        // 33, 100 and 0; 50 and 100
+        (rate, "manager", &w.manager, json!("44.33"), None, Some(3)),
+        (
+            rate,
+            "North coordinator",
+            &w.coord_a,
+            json!("75.00"),
+            None,
+            Some(2),
+        ),
+        (
+            rate,
+            "other agency",
+            &w.other_manager,
+            none.clone(),
+            None,
+            Some(0),
+        ),
+        // 3 pupils of 6 wanted at North; South has no target, so its pupil is left out too
+        (
+            "site_profile/pupils_against_target",
+            "manager",
+            &w.manager,
+            json!("0.5000"),
+            Some(3),
+            Some(6),
+        ),
+        (
+            "site_profile/pupils_against_target",
+            "other agency",
+            &w.other_manager,
+            none,
+            Some(0),
+            Some(0),
+        ),
+        (
+            "site_profile/site_meetings",
+            "manager",
+            &w.manager,
+            json!(3),
+            None,
+            None,
+        ),
+        (
+            "site_profile/site_meetings",
+            "North coordinator",
+            &w.coord_a,
+            json!(2),
+            None,
+            None,
+        ),
+    ] {
+        let j = w.figure(tok, path).await;
+        assert_eq!(
+            (&j["value"], j["part"].as_i64(), j["whole"].as_i64()),
+            (&want, part, whole),
+            "COUNTED FIGURE {path} as {who}: {j}"
+        );
+    }
+    let j = w.figure(&w.manager, &format!("{rate}?by=site_id")).await;
+    assert_eq!(
+        (
+            &j["by"]["site_id"][a.to_string()]["value"],
+            &j["by"]["site_id"][b.to_string()]["value"]
+        ),
+        (&json!("66.50"), &json!("0.00")),
+        "PER SITE: {j}"
+    );
+    // The sum of percentages says nothing: refused, for the agency's own measures too.
+    let sum = json!({ "id": "rates", "labels": { "en": "Rates" }, "entity": "individual",
+        "measure": "sum", "of": "attendance_rate" });
+    let (st, j) = w.set_own(&w.admin, 0, json!([sum])).await;
+    assert_eq!(
+        st,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "PERCENTAGES SUMMED: {j}"
+    );
 }
 
 /// The list's own filters narrow a measure, beside the definition's filter and never in its place.

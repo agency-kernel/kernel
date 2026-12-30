@@ -13,8 +13,8 @@ mutations:
   - id: metric-ratio-divisor-mask
     rule: S66
     file: crates/kernel/src/metrics.rs
-    search: "                    .sql(t, masks, b)?;\n"
-    replace: "                    .sql(t, &[], b)?;\n"
+    search: "                    .sql(OVER, t, masks, b)?;\n"
+    replace: "                    .sql(OVER, t, &[], b)?;\n"
     run: cargo test -p server --all-features --test metrics a_ratio_leaves_out
     fails_with: "A HIDDEN SIDE IS TOLD \\(turned\\)"
     needs: [db]
@@ -22,8 +22,8 @@ mutations:
   - id: metric-ratio-dividend-mask
     rule: S66
     file: crates/kernel/src/metrics.rs
-    search: "            Some(of) => of.sql(t, masks, b)?,\n"
-    replace: "            Some(of) => of.sql(t, &[], b)?,\n"
+    search: "            Some(of) => of.sql(OF, t, masks, b)?,\n"
+    replace: "            Some(of) => of.sql(OF, t, &[], b)?,\n"
     run: cargo test -p server --all-features --test metrics a_ratio_leaves_out
     fails_with: "A HIDDEN SIDE IS TOLD \\(rated\\)"
     needs: [db]
@@ -67,7 +67,7 @@ mutations:
   - id: metric-ratio-whole
     rule: C99
     file: crates/kernel/src/metrics.rs
-    search: 'measured(t, f).filter(|x| x.is_whole())'
+    search: 'measured(t, f).filter(|x| x.is_whole() && !percent(t, f))'
     replace: 'measured(t, f)'
     run: cargo test -p kernel --all-features --lib a_measure_names_only
     fails_with: '"ratio".* was accepted'

@@ -1,0 +1,4 @@
+# Remote coordinators keep the classes of the units they manage, as coordinators do (policies.d/school_class.cedar).
+format: grants/1
+grants:
+  - { id: remote-coordinators-keep-school-classes, roles: [remote_coordinator], records: SchoolClass, actions: [edit, create], reach: unit }

@@ -94,6 +94,9 @@ the lock with `MANIFEST_WRITE_LOCK=1 cargo test -p manifest lock`, which never r
 the live version (`jobs.spec`) when it is planned and always runs that copy: publishing version 2 changes new jobs
 only. Keep an old version listed until its jobs have run, so its message steps stay declared for the dispatcher.
 
+Once a version is not listed any more, nothing says whether its condition read an internal field: its old runs stay in a
+record's history only for who may `view_internal` the record.
+
 ## The job table
 
 `jobs` is a kernel tenant table (catalog, generated into `crates/kernel/generated/tenant_tables.sql` and created by
