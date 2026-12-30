@@ -781,7 +781,8 @@ timers:
     field: starts_at
     offset_key: occurrence.late_alert_minutes
     listed: { key: occurrence.missing_alerts, value: provider }
-    when: "kind != 'joint' && status in ['planned', 'in_progress'] && !participations.exists(p, p.role == 'provider' && p.joined && p.joined_at <= deadline)"
+    # Nobody joins a session held on site: only a remote one can miss its tutor.
+    when: "kind != 'joint' && delivery_mode == 'remote' && status in ['planned', 'in_progress'] && !participations.exists(p, p.role == 'provider' && p.joined && p.joined_at <= deadline)"
     # Each entry is one flow step (`provider_late.<id>`): sent once per (recipient, channel, occurrence, instant).
     # `payload` maps the template's typed variables to fields (checked against messaging.yaml at load).
     notify:

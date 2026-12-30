@@ -1277,6 +1277,11 @@ async fn module_timers_survive_a_restart_and_fire_once() {
         "the same instants plan nothing new"
     );
 
+    // Only a remote session can miss its tutor.
+    w.db.exec(&format!(
+        "UPDATE occurrences SET delivery_mode = 'remote' WHERE id = '{id}'"
+    ))
+    .await;
     // "Restart": two fresh kernel instances and runners, small batches so their rounds interleave.
     w.clock.set(start + TimeDelta::minutes(6));
     let small = [("automations.batch", serde_json::json!(1))];

@@ -4244,3 +4244,13 @@ mutations:
     run: cargo test -p server --all-features --test reports remote_sessions_closed_before_show_their_outcome_again
     fails_with: "STILL CLOSED in public"
     needs: [db]
+
+  # ---- a late tutor is told of for remote sessions only (docs/lessons.d/kses-alert-remote-only.md) ----
+  - id: late-alert-remote-only
+    rule: late-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "when: \"kind != 'joint' && delivery_mode == 'remote' && status in"
+    replace: "when: \"kind != 'joint' && status in"
+    run: cargo test -p server --all-features --test slice1 a_session_on_site_tells_nobody_the_tutor_is_late
+    fails_with: "AN ON-SITE SESSION SAYS THE TUTOR IS LATE"
+    needs: [db]

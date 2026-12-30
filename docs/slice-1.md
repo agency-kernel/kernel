@@ -47,7 +47,7 @@ lifecycles and the configuration; a module plans series and derives session stat
   clock (`cel-interpreter`), materialised by timer jobs at `starts_at` and `ends_at` through the `Timers` port
   (in-process scheduler). Entering `done` or `beneficiary_absent` drafts the report. The `provider_late` timer
   (start + `occurrence.late_alert_minutes`) alerts the beneficiary (in app), the family (SMS, guardian fallback) and the provider (SMS) when the
-  provider has not joined by the deadline: each is a row of the kernel outbox, sent once by the dispatcher
+  provider of a remote session has not joined by the deadline (nobody joins one held on site): each is a row of the kernel outbox, sent once by the dispatcher
   ([messaging.md](messaging.md)).
 - **Roles and policies as tenant data.** Principals come from the tenant's `memberships` rows (role, managed units,
   children); system principals (`system_timer`, `system_webhook`, `system_flow`) act only with the nil actor. A

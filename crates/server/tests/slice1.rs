@@ -226,6 +226,19 @@ impl W {
         starts_at: &str,
         rrule: &str,
     ) -> (StatusCode, J) {
+        self.series_in("in_person", tutor, child, period, starts_at, rrule)
+            .await
+    }
+
+    async fn series_in(
+        &self,
+        mode: &str,
+        tutor: Uuid,
+        child: Uuid,
+        period: Uuid,
+        starts_at: &str,
+        rrule: &str,
+    ) -> (StatusCode, J) {
         self.call(
             "POST",
             "/v1/series",
@@ -234,7 +247,7 @@ impl W {
             Some(json!({
                 "site_id": self.site, "provider_id": tutor, "beneficiary_id": child, "period_id": period,
                 "title": "Maths", "starts_at": starts_at, "time_zone": "Europe/Paris", "rrule": rrule,
-                "duration_minutes": 60,
+                "duration_minutes": 60, "delivery_mode": mode,
             })),
         )
         .await
@@ -468,7 +481,8 @@ async fn edge_4_derived_status_at_the_boundary() {
     .await;
     let s = at("2026-12-07T16:00:00Z");
     let (_, a) = w
-        .series(
+        .series_in(
+            "remote",
             tutor,
             child,
             period,
@@ -477,7 +491,8 @@ async fn edge_4_derived_status_at_the_boundary() {
         )
         .await;
     let (_, b) = w
-        .series(
+        .series_in(
+            "remote",
             tutor,
             child,
             period,
@@ -590,6 +605,46 @@ async fn edge_4_derived_status_at_the_boundary() {
     );
     let to: BTreeSet<Uuid> = msgs.iter().map(|x| uuid(&x["to"])).collect();
     assert_eq!(to, BTreeSet::from([tutor, child]));
+    w.done().await;
+}
+
+/// Nobody joins a session held on site, so nobody is late to it there: neither the tutor nor the family is told. The
+/// same session held remotely tells the tutor, the pupil and the guardian.
+#[tokio::test]
+async fn a_session_on_site_tells_nobody_the_tutor_is_late() {
+    let Some(w) = world().await else { return };
+    w.clock(at("2026-12-01T08:00:00Z")).await;
+    let period = w.school_year(&[]).await;
+    let mut told = vec![];
+    for (mode, day, phone) in [("in_person", 7, 0), ("remote", 8, 2)] {
+        let (tutor, _) = w.tutor().await;
+        let (parent, child, _) = w.family().await;
+        for (who, n) in [(tutor, phone), (parent, phone + 1)] {
+            let phone = format!("+1555010{n}");
+            w.db.add_contact_point(
+                w.tenant,
+                kernel::testkit::ContactPoint::verified(who, "sms", &phone, &["session_updates"]),
+            )
+            .await;
+        }
+        let start = format!("2026-12-{day:02}T16:00:00Z");
+        let (st, j) = w
+            .series_in(mode, tutor, child, period, &start, "FREQ=WEEKLY;COUNT=1")
+            .await;
+        assert_eq!(st, StatusCode::CREATED, "{j}");
+        w.clock(at(&start) + TimeDelta::minutes(6)).await;
+        w.run_timers().await;
+        let to: BTreeSet<Uuid> = w.alerts().await.iter().map(|x| uuid(&x["to"])).collect();
+        told.push((mode, to, BTreeSet::from([tutor, parent, child])));
+    }
+    let [(_, on_site, _), (_, all, remote)] = &told[..] else {
+        unreachable!()
+    };
+    assert!(
+        on_site.is_empty(),
+        "AN ON-SITE SESSION SAYS THE TUTOR IS LATE: {on_site:?}"
+    );
+    assert_eq!(all, remote, "a remote session tells all three");
     w.done().await;
 }
 
