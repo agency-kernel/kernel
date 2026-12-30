@@ -62,10 +62,7 @@ impl<R: Records, S: Settings> Derivation<R, S> {
             return Err(PortError::NotFound);
         }
         // only a session that has a call: one in person, or online without a room, has none to rate
-        if crate::room_link(&self.records, ctx, occurrence)
-            .await?
-            .is_none()
-        {
+        if self.call_link(ctx, occurrence).await?.is_none() {
             return Err(PortError::NotFound);
         }
         let now = self.clock.now(ctx.tenant);

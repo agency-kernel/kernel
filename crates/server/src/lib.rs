@@ -169,12 +169,17 @@ impl AppState {
     }
     pub fn derivation(&self) -> Result<AppDerivation, PortError> {
         install_checks(&self.kernel);
-        Derivation::new(
+        let d = Derivation::new(
             self.kernel.clone(),
             self.kernel.clone(),
             self.clock.clone(),
             self.manifest,
-        )
+        )?;
+        Ok(if api::video::enabled() {
+            d.with_rooms(adapter_video::livekit::LiveKitRooms::link_of)
+        } else {
+            d
+        })
     }
     /// The email channel: the pack's texts in each agency's own look.
     pub fn email(&self) -> adapter_channels::email::EmailGate<Arc<Kernel>> {

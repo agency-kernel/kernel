@@ -144,6 +144,46 @@ impl Seated {
 }
 
 impl<R: Records, S: Settings> Derivation<R, S> {
+    /// The link of `occurrence`'s call: its stored room, else, for a session held by video (`video.room_modes`) that
+    /// was planned without one (a series, a pair's own session), the room its join opens (k-video-rooms-open).
+    /// `None` for a session that has no call. The one place a session's link is read: the join, the chat, a watch, a
+    /// guest's join and the rating all ask here, so a session that has a call has all of it. Read as the flow
+    /// principal: every caller checked who asks before.
+    pub(crate) async fn call_link(
+        &self,
+        ctx: &RequestCtx,
+        occurrence: RecordId,
+    ) -> PortResult<Option<String>> {
+        let stored = self.stored_room(ctx, occurrence).await?;
+        let Some(room_of) = self.room_of.filter(|_| stored.is_none()) else {
+            return Ok(stored);
+        };
+        let o = self.records.get(&flow(ctx), ENTITY, occurrence).await?;
+        let mode = read::opt_text(&o, "delivery_mode")?;
+        let held_by_video = crate::by_video(&self.settings, ctx, mode.as_deref()).await?;
+        Ok(held_by_video.then(|| room_of(ctx, occurrence)))
+    }
+
+    /// The link of the room stored for `occurrence` when it was planned, read as the flow principal (`None` without
+    /// one). Only [`Self::call_link`] reads it (`only_call_link_reads_the_stored_room`): a session planned without a
+    /// room has its call all the same.
+    pub(crate) async fn stored_room(
+        &self,
+        ctx: &RequestCtx,
+        occurrence: RecordId,
+    ) -> PortResult<Option<String>> {
+        let q = ListQuery::default()
+            .filter("occurrence_id", Op::Eq, Value::Uuid(occurrence.0))
+            .limit(1);
+        Ok(self
+            .records
+            .list(&flow(ctx), crate::ROOMS, q)
+            .await?
+            .first()
+            .and_then(|r| read::text(r, "join_url").ok())
+            .filter(|u| !u.is_empty()))
+    }
+
     /// Who the person signed in behind `ctx` is in the call of `occurrence`, always as themself (`ctx.actor`, `who` as
     /// the kernel knows them), whatever the time: see the module doc. Nobody in it, a timer or a webhook: `NotFound`.
     pub(crate) async fn seated(
@@ -270,7 +310,10 @@ impl<R: Records, S: Settings> Derivation<R, S> {
         }
         // Every check above ran on the caller's own view (or, for an organiser, on their own participation); the link
         // is internal (no person may see it): read as the flow principal, only now.
-        let join_url = crate::room_link(&self.records, ctx, occurrence)
+        // A session held by video has its room even when it was planned without one (a series, a pair's own
+        // session): its join opens it (k-video-rooms-open).
+        let join_url = self
+            .call_link(ctx, occurrence)
             .await?
             .or(no_room)
             .ok_or(PortError::NotFound)?;
@@ -422,5 +465,57 @@ mod tests {
             !staff(Some("beneficiary")).staff_only(),
             "staff with a place get a short pass"
         );
+    }
+}
+
+#[cfg(test)]
+mod one_read_of_the_link {
+    /// Every source file of the crate, by its path under `src`.
+    fn sources() -> Vec<(String, String)> {
+        let mut todo = vec![std::path::PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/src"
+        ))];
+        let mut all = vec![];
+        while let Some(dir) = todo.pop() {
+            for e in std::fs::read_dir(&dir).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    todo.push(p);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    let name = p.file_name().unwrap().to_string_lossy().into_owned();
+                    all.push((name, std::fs::read_to_string(&p).unwrap()));
+                }
+            }
+        }
+        all
+    }
+
+    /// (The needles are cut in two so that this test does not find itself.)
+    /// A read of a session's call link anywhere but [`super::Derivation::call_link`] would miss the room of a session
+    /// planned without one (review rev6 #486): the stored room is read in one place, and only that place asks for it.
+    #[test]
+    fn only_call_link_reads_the_stored_room() {
+        let all = sources();
+        let calls: Vec<&str> = all
+            .iter()
+            .flat_map(|(f, s)| {
+                s.matches(concat!(".stored_", "room(ctx"))
+                    .map(move |_| f.as_str())
+            })
+            .collect();
+        assert_eq!(
+            calls,
+            ["join.rs"],
+            "THE STORED ROOM IS READ OUTSIDE call_link"
+        );
+        let reads: Vec<&str> = all
+            .iter()
+            .flat_map(|(f, s)| {
+                s.matches(concat!(", crate::", "ROOMS, q)"))
+                    .map(move |_| f.as_str())
+            })
+            .collect();
+        assert_eq!(reads, ["join.rs"], "ROOMS ARE READ OUTSIDE stored_room");
     }
 }

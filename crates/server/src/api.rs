@@ -136,6 +136,7 @@ pub(crate) fn occurrences(s: &Shared) -> Occurrences<Arc<Kernel>, video::Wired, 
         s.manifest,
         &s.occurrence_blueprint,
     ))
+    .with_rooms(video::enabled())
 }
 
 /// The video provider wired at the edge (row f-video-livekit): LiveKit when `AP_LIVEKIT_URL`, `AP_LIVEKIT_API_KEY`
@@ -196,6 +197,11 @@ pub mod video {
     /// `main` did not run, as in tests) wires no provider, which offers no room and no join.
     pub fn configured() -> &'static Video {
         VIDEO.get_or_init(|| read_env().unwrap_or(Video::None))
+    }
+
+    /// Whether a provider opens rooms: without one, a session held by video is planned without its room.
+    pub fn enabled() -> bool {
+        matches!(configured(), Video::LiveKit(_))
     }
 
     /// The sources a page that joins a call must reach, for its Content-Security-Policy: none without LiveKit.
@@ -381,6 +387,13 @@ async fn join_occurrence(
         let video::Video::LiveKit(lk) = video::configured() else {
             return Err(Problem(PortError::NotFound));
         };
+        // Opened again at each join (or for the first time, for a session planned without its room): the server
+        // closes a room nobody is in, and a session planned in a series has none yet (k-video-rooms-open).
+        // A server that cannot be reached does not stop the join: it opens the room itself when the first person
+        // connects with their token. (A link of another tenant gets no token below.)
+        if let Err(e) = lk.reopen(&c, &l.join_url).await {
+            eprintln!("video: the room was not opened again before a join: {e:?}");
+        }
         let now = s.clock.now(c.tenant);
         // staff on a meeting they take no part in: a short pass, renewed by the page like any token
         let until = if l.staff_pass {

@@ -76,6 +76,8 @@ values:
   report.scored_roles: [beneficiary]
   # Call controls (row k-call-controls): everything on for the people of a session, a guardian joining for their child
   # and staff on a meeting; no background pictures until the agency names some.
+  # Remote sessions and meetings are held by video: each gets its call room (k-video-rooms-open).
+  video.room_modes: [remote]
   video.controls.raise_hand: [provider, beneficiary, organiser, guardian, staff]
   video.controls.people: [provider, beneficiary, organiser, guardian, staff]
   video.controls.noise_reduction: [provider, beneficiary, organiser, guardian, staff]

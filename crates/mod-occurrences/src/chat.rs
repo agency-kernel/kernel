@@ -107,9 +107,7 @@ impl<R: Records, S: Settings> Derivation<R, S> {
         if let Ok(seat) = self.seated(ctx, occurrence, who).await
             && self.live(&seat.o)?
             && self.in_window(ctx, &seat).await?
-            && crate::room_link(&self.records, ctx, occurrence)
-                .await?
-                .is_some()
+            && self.call_link(ctx, occurrence).await?.is_some()
         {
             return Ok(true);
         }
@@ -241,9 +239,7 @@ impl<R: Records, S: Settings> Derivation<R, S> {
         }
         // the room the call hears in, read before the message is kept: a failed read keeps nothing, so a send
         // tried again never leaves the message twice (review rev9 #236 point 1); a writer is in a call with a room
-        let room_link = crate::room_link(&self.records, ctx, occurrence)
-            .await?
-            .unwrap_or_default();
+        let room_link = self.call_link(ctx, occurrence).await?.unwrap_or_default();
         let now = self.clock.now(ctx.tenant);
         let mut f = Record::new();
         f.insert("id".into(), Value::Uuid(Uuid::now_v7()));

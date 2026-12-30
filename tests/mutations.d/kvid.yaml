@@ -524,8 +524,8 @@ mutations:
   - id: kcr-only-a-session-with-a-call
     rule: kcr-1
     file: crates/mod-occurrences/src/rating.rs
-    search: "        if crate::room_link(&self.records, ctx, occurrence)\n            .await?\n            .is_none()\n"
-    replace: "        if false\n"
+    search: "        if self.call_link(ctx, occurrence).await?.is_none() {\n"
+    replace: "        if false {\n"
     run: cargo test -p server --all-features --test video_rating a_call_is_rated_once_by_the_people_asked
     fails_with: "A SESSION WITHOUT A CALL RATED"
     needs: [db]
@@ -572,7 +572,7 @@ mutations:
   - id: kch-only-a-session-with-a-call
     rule: kch-1
     file: crates/mod-occurrences/src/chat.rs
-    search: "            && crate::room_link(&self.records, ctx, occurrence)\n                .await?\n                .is_some()\n"
+    search: "            && self.call_link(ctx, occurrence).await?.is_some()\n"
     replace: "            && true\n"
     run: cargo test -p server --all-features --test video_chat the_chat_of_a_call_is_read_by_the_people_in_it_and_staff_in_scope_only
     fails_with: "WRITTEN IN A SESSION WITHOUT A CALL"
@@ -1685,3 +1685,89 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/video-call-assistant.test.ts
     fails_with: "A POPUP OPENS WHILE A QUESTION IS ASKED"
+  # kvro-1: a session held by video (`video.room_modes`) gets its room when it is planned (k-video-rooms-open) ...
+  - id: kvro-planned-with-its-room
+    rule: kvro-1
+    file: crates/mod-occurrences/src/lib.rs
+    search: "        let held_by_video = self.rooms && by_video(&self.settings, ctx, mode.as_deref()).await?;"
+    replace: "        let held_by_video = false && by_video(&self.settings, ctx, mode.as_deref()).await?;"
+    run: cargo test -p server --all-features --test video_rooms a_remote_session_has_its_call_when_planned_and_each_join_opens_it_again
+    fails_with: "A REMOTE SESSION IS PLANNED WITHOUT ITS ROOM"
+    needs: [db]
+  # ... and only such a session: an on-site one gets none ...
+  - id: kvro-on-site-has-no-room
+    rule: kvro-1
+    file: crates/mod-occurrences/src/lib.rs
+    search: "        .is_some_and(|l| l.iter().any(|v| v.as_str() == Some(mode))))"
+    replace: "        .is_some_and(|l| !l.is_empty() || mode.is_empty()))"
+    run: cargo test -p server --all-features --test video_rooms a_remote_session_has_its_call_when_planned_and_each_join_opens_it_again
+    fails_with: "AN ON-SITE SESSION GETS A ROOM"
+    needs: [db]
+  # ... a session planned without its room (a series) gets it at its join ...
+  - id: kvro-series-room-at-join
+    rule: kvro-1
+    file: crates/mod-occurrences/src/join.rs
+    search: "        Ok(held_by_video.then(|| room_of(ctx, occurrence)))"
+    replace: "        Ok(held_by_video.then(|| room_of(ctx, occurrence)).filter(|_| false))"
+    run: cargo test -p server --all-features --test video_rooms a_remote_series_has_its_call_at_each_sessions_first_join
+    fails_with: "A SESSION OF A REMOTE SERIES HAS NO CALL"
+    needs: [db]
+  # ... and each join opens the room again, so one the video server closed while empty is there.
+  - id: kvro-join-reopens
+    rule: kvro-1
+    file: crates/server/src/api.rs
+    search: "        if let Err(e) = lk.reopen(&c, &l.join_url).await {"
+    replace: "        if let Err(e) = Ok::<(), PortError>(()) {"
+    run: cargo test -p server --all-features --test video_rooms a_remote_session_has_its_call_when_planned_and_each_join_opens_it_again
+    fails_with: "A JOIN DOES NOT OPEN THE ROOM AGAIN"
+    needs: [db]
+  # ... and all of its call is there: every read of a session's link asks `call_link` (review rev6 #486) ...
+  - id: kvro-chat-reads-the-call
+    rule: kvro-1
+    file: crates/mod-occurrences/src/chat.rs
+    search: "            && self.call_link(ctx, occurrence)"
+    replace: "            && self.stored_room(ctx, occurrence)"
+    run: cargo test -p server --all-features --test video_rooms a_remote_series_has_its_call_at_each_sessions_first_join
+    fails_with: "THE CHAT OF A SERIES SESSION IS NOT READ"
+    needs: [db]
+  - id: kvro-chat-writes-the-call
+    rule: kvro-1
+    file: crates/mod-occurrences/src/chat.rs
+    search: "        let room_link = self.call_link(ctx, occurrence)"
+    replace: "        let room_link = self.stored_room(ctx, occurrence)"
+    run: cargo test -p server --all-features --test video_rooms a_remote_series_has_its_call_at_each_sessions_first_join
+    fails_with: "THE CHAT OF A SERIES SESSION IS NOT WRITTEN TO ITS CALL"
+    needs: [db]
+  - id: kvro-watch-reads-the-call
+    rule: kvro-1
+    file: crates/mod-occurrences/src/watch.rs
+    search: "            .call_link(ctx, occurrence)\n            .await?\n            .or(no_room)\n            .filter(|l| usable(l))"
+    replace: "            .stored_room(ctx, occurrence)\n            .await?\n            .or(no_room)\n            .filter(|l| usable(l))"
+    run: cargo test -p server --all-features --test video_rooms a_remote_series_has_its_call_at_each_sessions_first_join
+    fails_with: "A SERIES SESSION IS NOT WATCHED"
+    needs: [db]
+  - id: kvro-rating-reads-the-call
+    rule: kvro-1
+    file: crates/mod-occurrences/src/rating.rs
+    search: "        if self.call_link(ctx, occurrence)"
+    replace: "        if self.stored_room(ctx, occurrence)"
+    run: cargo test -p server --all-features --test video_rooms a_remote_series_has_its_call_at_each_sessions_first_join
+    fails_with: "A SERIES SESSION IS NOT RATED"
+    needs: [db]
+  - id: kvro-guest-reads-the-call
+    rule: kvro-1
+    file: crates/mod-occurrences/src/guests.rs
+    search: "            .call_link(ctx, occurrence)\n            .await?\n            .or(no_room)\n            .filter(|u| usable(u))"
+    replace: "            .stored_room(ctx, occurrence)\n            .await?\n            .or(no_room)\n            .filter(|u| usable(u))"
+    run: cargo test -p server --all-features --test video_rooms a_remote_series_has_its_call_at_each_sessions_first_join
+    fails_with: "A GUEST DOES NOT JOIN A SERIES SESSION"
+    needs: [db]
+  # ... and a session held by video is planned while the video server does not answer.
+  - id: kvro-planned-while-down
+    rule: kvro-1
+    file: crates/mod-occurrences/src/lib.rs
+    search: "                Err(_) if held_by_video && !new.online => None,"
+    replace: "                Err(_) if false => None,"
+    run: cargo test -p server --all-features --test video_rooms a_remote_session_is_planned_while_the_video_server_does_not_answer
+    fails_with: "A REMOTE SESSION IS NOT PLANNED WHILE THE VIDEO SERVER IS DOWN"
+    needs: [db]
