@@ -119,8 +119,9 @@ test('G79: pick three subjects as chips, remove one, save the ids; reloaded, the
   await expect(page).not.toHaveURL(/new=1/);
   // Reloaded as an edit of the saved record: the ids come back as chips with their labels.
   await page.goto(`${WEB}/?tenant=${TENANT}&roles=manager&client=web-1&locale=en#/page.learners?edit=l9`);
-  await page.reload();
   const edit = page.locator('[data-node="edit_form"]');
+  await expect(edit).toBeVisible(); // reloaded sooner, the browser may still take the address before it
+  await page.reload();
   await expect(edit.locator('.mp-chip > span')).toHaveText(['Maths', 'History', 'French']);
   expect(errors).toEqual([]);
 });

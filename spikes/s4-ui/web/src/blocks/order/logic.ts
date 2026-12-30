@@ -77,6 +77,11 @@ export function plan(after: Item[], moved: string, range: Range = DEFAULT_RANGE)
 
 const change = (x: Item, order: number): Change => ({ id: x.id, order, ...(x.version !== undefined ? { version: x.version } : {}) });
 
+/** The list with what a move wrote in its rows: the next move starts from it, before the list is read again. */
+export function written(list: Item[], changes: Change[]): Item[] {
+  return list.map((x) => ({ ...x, ...changes.find((c) => c.id === x.id) }));
+}
+
 /** The update body of one change: the order field and, when the row carried one, its version (optimistic check). */
 export function editBody(f: OrderFields, c: Change): Record<string, unknown> {
   return { [orderField(f)]: c.order, ...(c.version !== undefined ? { version: c.version } : {}) };

@@ -1,0 +1,53 @@
+# Mutation checks of the order block's focus (spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kds-order-focus.md.
+format: mutations/1
+mutations:
+  # The focus is given back only when the order is drawn, when the handle is still off for the save.
+  - id: kds-of-saved
+    rule: kds-of-1
+    file: spikes/s4-ui/web/src/blocks/order/web.tsx
+    search: "  }, [busy]);"
+    replace: "  }, [o.items.map((it) => it.id).join()]);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off order.spec.ts -g "however slow the page"'
+    fails_with: "THE MOVED ROW KEEPS THE FOCUS"
+
+  # A move leaves its rows as they were read: the next one sends the version from before it, and is refused.
+  - id: kds-of-written
+    rule: kds-of-4
+    file: spikes/s4-ui/web/src/blocks/order/hooks.ts
+    search: "    setShown(written(after, now));"
+    replace: "    void written;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off order.spec.ts -g "a second move before"'
+    fails_with: "THE NEXT MOVE STARTS FROM WHAT WAS WRITTEN"
+
+  # The moved row takes the focus from whatever has it.
+  - id: kds-of-taken
+    rule: kds-of-1
+    file: spikes/s4-ui/web/src/blocks/order/web.tsx
+    search: "if (moved.current && document.activeElement === document.body)"
+    replace: "if (moved.current)"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off order.spec.ts -g "however slow the page"'
+    fails_with: "NO FOCUS IS TAKEN FROM WHAT WAS CHOSEN SINCE"
+
+  # Any new order gives the focus to the row moved last, long after its move.
+  - id: kds-of-later
+    rule: kds-of-1
+    file: spikes/s4-ui/web/src/blocks/order/web.tsx
+    search: "  }, [busy]);"
+    replace: "  }, [busy, o.items.map((it) => it.id).join()]);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off order.spec.ts -g "read later with another"'
+    fails_with: "AN ORDER READ LATER TAKES THE FOCUS"
+
+  # The read after the first move replaces the list while the second move is being saved.
+  - id: kds-of-behind
+    rule: kds-of-4
+    file: spikes/s4-ui/web/src/blocks/order/hooks.ts
+    search: "(saving.current ? undefined : setShown(null))"
+    replace: "setShown(null)"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off order.spec.ts -g "answered while the second"'
+    fails_with: "A READ FROM BEFORE THE MOVE BEING SAVED REPLACES IT"

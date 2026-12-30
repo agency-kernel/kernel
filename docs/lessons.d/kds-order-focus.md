@@ -1,0 +1,10 @@
+# Findings: lane K-DS (kds/bundle-5, the order block's focus)
+
+Same columns as docs/lessons.md; folded there at merge.
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| kds-of-1 | A row moved with the arrow keys lost the keyboard focus on a busy machine (5 of 60 runs on main): it was given back on the next frame, when the handle could still be off for the save | Focus is given back in an effect, once what holds it is drawn and on, never after a frame or a time; never taken from what the person chose since, and only once: an order read later does not move it | `test/e2e/order.spec.ts` "THE MOVED ROW KEEPS THE FOCUS", "NO FOCUS IS TAKEN FROM WHAT WAS CHOSEN SINCE", "AN ORDER READ LATER TAKES THE FOCUS" | 012 | enforced |
+| kds-of-2 | `multi-picker.spec.ts` was red 4 of 60 runs on main: it went to another address and loaded again within some ten milliseconds, and the browser loaded the address before it | A test that goes to an address and then loads the page again waits for what that address shows in between | `test/e2e/multi-picker.spec.ts` "pick three subjects" (120 of 120) | 012 | enforced |
+| kds-of-3 | `overlay-in-apps.spec.ts` was red 2 of 40 runs on main: it read the columns once, as soon as the list was there, before they were drawn (in two tests; one of them then found no hidden column, as there was none at all) | What is drawn after its block is waited for (`expect.poll`), never read once | `test/e2e/overlay-in-apps.spec.ts` (both widths and "cannot be read", 80 of 80 each) | 012 | enforced |
+| kds-of-4 | With the focus back at once, a second key press moved a row again before the list was read: it sent the version from before the first move and was refused (seen once in a whole run) | A list shown ahead of its re-read holds what was written, versions too; a read from before the last write never replaces it | `test/e2e/order.spec.ts` "THE NEXT MOVE STARTS FROM WHAT WAS WRITTEN", "A READ FROM BEFORE THE MOVE BEING SAVED REPLACES IT" | 012 | enforced |

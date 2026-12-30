@@ -117,6 +117,108 @@ test('web: the arrow keys on a focused handle move the row; the new position is 
   expect(errors).toEqual([]);
 });
 
+// rev6: the focus was given back on the next frame, which on a busy machine came before the handle was on again
+test('web: the handle has the focus back once its move is saved, however slow the page; what was chosen since keeps it', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await setUp(page);
+  // the next frame comes at once, before anything is drawn
+  await page.addInitScript(() => void (window.requestAnimationFrame = (f) => (f(0), 0)));
+  await open(page, WEB);
+  const list = page.getByRole('region', { name: 'Programmes' });
+  const handle = (n: string) => list.getByRole('button', { name: new RegExp(`^Reorder ${n}:`) });
+  await handle('Alpha').focus();
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(() => labels(page)).toEqual(['Bravo', 'Alpha', 'Charlie', 'Delta']);
+  await expect(handle('Alpha'), 'THE MOVED ROW KEEPS THE FOCUS').toBeFocused();
+  let save = () => {};
+  const held = new Promise<void>((ok) => (save = ok));
+  await page.route('**/v1/records/programme/*', async (route) => (await held, route.fallback()));
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(() => labels(page)).toEqual(['Bravo', 'Charlie', 'Alpha', 'Delta']);
+  const link = page.getByRole('link').first();
+  await link.focus();
+  save();
+  await expect(handle('Alpha')).toBeEnabled();
+  await expect(link, 'NO FOCUS IS TAKEN FROM WHAT WAS CHOSEN SINCE').toBeFocused();
+});
+
+test('web: a second move before the list is read again starts from what the first wrote', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 900 });
+  const api = await setUp(page);
+  await open(page, WEB);
+  const list = page.getByRole('region', { name: 'Programmes' });
+  await expect.poll(() => labels(page)).toEqual(['Alpha', 'Bravo', 'Charlie', 'Delta']);
+  let read = () => {};
+  const held = new Promise<void>((ok) => (read = ok));
+  await page.route(/\/v1\/records\/programme\?/, async (route) => (await held, route.fallback()));
+  const alpha = list.getByRole('button', { name: /^Reorder Alpha:/ });
+  await alpha.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(() => labels(page)).toEqual(['Bravo', 'Alpha', 'Charlie', 'Delta']);
+  await expect(alpha).toBeFocused();
+  await page.keyboard.press('End');
+  await expect.poll(() => api.writes.map((w) => w.body), 'THE NEXT MOVE STARTS FROM WHAT WAS WRITTEN').toEqual([{ sort_order: 25, version: 1 }, { sort_order: 50, version: 2 }]);
+  read();
+  await expect.poll(() => labels(page)).toEqual(['Bravo', 'Charlie', 'Delta', 'Alpha']);
+  await expect(list.getByRole('alert')).toHaveCount(0);
+});
+
+// rev8: the row moved last took the focus at any later new order, as long as the page was open
+test('web: an order read later with another person\'s move in it leaves the focus where the person put it', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 900 });
+  const api = await setUp(page);
+  await open(page, WEB);
+  const list = page.getByRole('region', { name: 'Programmes' });
+  await expect.poll(() => labels(page)).toEqual(['Alpha', 'Bravo', 'Charlie', 'Delta']);
+  let read = () => {};
+  const held = new Promise<void>((ok) => (read = ok));
+  await page.route(/\/v1\/records\/programme\?/, async (route) => (await held, route.fallback()));
+  await list.getByRole('button', { name: /^Reorder Alpha:/ }).dragTo(list.locator('li[data-id="p2"]'));
+  await expect.poll(() => api.writes.length).toBe(1);
+  await expect(list.getByRole('button', { name: /^Reorder Alpha:/ })).toBeEnabled();
+  await list.getByRole('heading').click();
+  await expect(page.locator('body')).toBeFocused();
+  // someone else sends Bravo last before the list is read again
+  Object.assign(api.rows.find((r) => r.id === 'p2')!, { sort_order: 60, version: 2 });
+  read();
+  await expect.poll(() => labels(page)).toEqual(['Alpha', 'Charlie', 'Delta', 'Bravo']);
+  await expect(page.locator('body'), 'AN ORDER READ LATER TAKES THE FOCUS').toBeFocused();
+});
+
+test('web: the read after the first move, answered while the second is being saved, does not put the list back', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await setUp(page);
+  await open(page, WEB);
+  const list = page.getByRole('region', { name: 'Programmes' });
+  await expect.poll(() => labels(page)).toEqual(['Alpha', 'Bravo', 'Charlie', 'Delta']);
+  const gate = () => {
+    let go = () => {};
+    return { held: new Promise<void>((ok) => (go = ok)), go: () => go() };
+  };
+  const read = gate();
+  const save = gate();
+  await page.route(/\/v1\/records\/programme\?/, async (route) => (await read.held, route.fallback()));
+  const alpha = list.getByRole('button', { name: /^Reorder Alpha:/ });
+  await alpha.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(() => labels(page)).toEqual(['Bravo', 'Alpha', 'Charlie', 'Delta']);
+  await expect(alpha).toBeFocused();
+  await page.route('**/v1/records/programme/*', async (route) => (await save.held, route.fallback()));
+  await page.keyboard.press('End');
+  const moved = ['Bravo', 'Charlie', 'Delta', 'Alpha'];
+  await expect.poll(() => labels(page)).toEqual(moved);
+  const answered = page.waitForResponse((r) => /\/v1\/records\/programme\?/.test(r.url()));
+  read.go();
+  await (await answered).finished();
+  // long enough for the answer to be drawn, were it taken
+  await page.waitForTimeout(300);
+  expect(await labels(page), 'A READ FROM BEFORE THE MOVE BEING SAVED REPLACES IT').toEqual(moved);
+  save.go();
+  await expect(alpha).toBeEnabled();
+  await expect.poll(() => labels(page)).toEqual(moved);
+  await expect(list.getByRole('alert')).toHaveCount(0);
+});
+
 test('web: a refused write shows its reason and the list goes back to the stored order', async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 900 });
   await setUp(page, undefined, true);
