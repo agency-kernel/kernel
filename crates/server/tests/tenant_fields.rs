@@ -2089,7 +2089,9 @@ async fn a_published_filter_enables_its_field_for_that_agency_only() {
     let view = json!({ "name": "Ada", "definition": { "filter": { "field": "notes", "op": "contains", "value": "ada" } } });
     let views = "/v1/views/learner";
     let refused = async |who: &str, when: &str| {
-        for p in &reads {
+        // Who may publish the filters chooses from the values before a publish: see `values_to_choose_from`.
+        let drafts = who == "other";
+        for p in reads.iter().filter(|p| !drafts || !p.contains("/values?")) {
             let (st, j) = w.call("GET", p, who, None).await;
             let code = match p.contains("contains") {
                 true => "filter.not_searchable",
@@ -2182,6 +2184,98 @@ async fn a_published_filter_enables_its_field_for_that_agency_only() {
         kept["degraded"][0]["code"], "view.filter_dropped",
         "{after}"
     );
+}
+
+/// Who may publish the agency's filters reads the values of a field no filter shows yet, to choose from them; the list
+/// itself stays closed, and nobody else is told a value.
+#[tokio::test]
+async fn values_to_choose_from_before_a_filter_is_published() {
+    let Some(w) = world().await else { return };
+    let n = |site, note: &str| json!({ "site_id": site, "first_name": "Ann", "last_name": "Low", "level": "middle", "notes": note });
+    w.create("manager", "learner", n(w.site, "Red")).await;
+    w.create("other", "learner", n(w.other_site, "Blue")).await;
+    let ask = async |who: &str, q: &str| {
+        let path = format!("/v1/records/learner/values?{q}");
+        let (st, j) = w.call("GET", &path, who, None).await;
+        let values = j["values"].as_array().into_iter().flatten();
+        let values: Vec<J> = values.map(|v| v["value"].clone()).collect();
+        (st.as_u16(), values, j["code"].clone())
+    };
+    let given = |v: &str| (200, vec![json!(v)], J::Null);
+    let refused = (422, vec![], json!("list.not_filterable"));
+    assert_eq!(
+        ask("other", "field=notes").await,
+        given("Blue"),
+        "TO CHOOSE FROM"
+    );
+    assert_eq!(ask("other", "field=notes&find=blu").await, given("Blue"));
+    assert_eq!(ask("other", "field=notes&find=red").await.1, [] as [J; 0]);
+    for who in ["manager", "coord", "tutor", "both"] {
+        assert_eq!(
+            ask(who, "field=notes").await,
+            refused,
+            "{who} IS TOLD VALUES"
+        );
+    }
+    for f in ["tenant_id", "id", "nothing", "site_id.name"] {
+        let got = ask("other", &format!("field={f}")).await;
+        assert_eq!(got, refused, "NOT OFFERED: {f}");
+    }
+    let path = "/v1/records/learner?f.notes=Blue";
+    let (st, j) = w.call("GET", path, "other", None).await;
+    let got = (st.as_u16(), &j["code"]);
+    assert_eq!(got, (422, &refused.2), "THE LIST OPENED: {j}");
+}
+
+/// A field no filter may show gives no value beside a published filter either, and an admin whose agency took the
+/// settings away from them is told none.
+#[tokio::test]
+async fn values_to_choose_from_keep_the_catalogue_and_the_settings() {
+    let refused = (422, json!("list.not_filterable"));
+    let ask = async |w: &W, q: &str| {
+        let path = format!("/v1/records/learner/values?{q}");
+        let (st, j) = w.call("GET", &path, "other", None).await;
+        (st.as_u16(), j["code"].clone())
+    };
+    let ann = |w: &W| json!({ "site_id": w.other_site, "first_name": "Ann", "last_name": "Low", "level": "middle", "notes": "Blue", "email": "ann@example.test" });
+
+    let mut man = manifest::tutoring().clone();
+    let b = man.blueprints.iter_mut().find(|b| b.entity == "learner");
+    b.unwrap()
+        .access
+        .as_mut()
+        .unwrap()
+        .sensitive
+        .push("email".into());
+    let Some(w) = world_of(Box::leak(Box::new(man))).await else {
+        return;
+    };
+    w.create("other", "learner", ann(&w)).await;
+    let notes = json!([{ "id": "f_notes", "field": "notes", "look": "text", "op": "eq" }]);
+    let f = json!({ "page": "page.learners", "node": "filters", "items": notes });
+    let doc = json!({ "format": "screen-overlays/1", "filters": [f] });
+    let (st, j) = w.publish(doc).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(ask(&w, "field=notes&f.notes=Blue").await, (200, J::Null));
+    let got = ask(&w, "field=email&f.notes=Blue").await;
+    assert_eq!(got, refused, "A FIELD NOT OFFERED, BESIDE ONE THAT IS");
+
+    // The agency's own access rules leave its admin the reading of the settings alone.
+    let pack = &manifest::tutoring().policies;
+    let edit = "@id(\"admins-edit-settings\")\npermit (principal, action in [Action::\"view\", Action::\"edit\"],";
+    assert!(pack.contains(edit));
+    let set = pack.replace(edit, &edit.replace(", Action::\"edit\"", ""));
+    let Some(w) = world().await else { return };
+    w.create("other", "learner", ann(&w)).await;
+    assert_eq!(ask(&w, "field=notes").await, (200, J::Null));
+    let admin = RequestCtx::user(w.other_tenant, ActorId(w.id["other"]));
+    w.s.kernel.publish_policies(&admin, &set).await.unwrap();
+    let body = json!({ "version": 0, "draft": { "format": "screen-overlays/1", "filters": [] } });
+    let path = "/v1/screen-overlays/draft";
+    let (st, j) = w.call("PUT", path, "other", Some(body)).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "{j}");
+    let got = ask(&w, "field=notes").await;
+    assert_eq!(got, refused, "WHO MAY NOT EDIT THE SETTINGS");
 }
 
 /// A looked-up name may be looked inside once it is published, also where the pack filters by it already, and a figure

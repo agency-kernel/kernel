@@ -1,0 +1,43 @@
+# The values offered to whoever sets an agency's filters, before a filter is published (docs/filters.md).
+format: mutations/1
+mutations:
+  - id: draft-values-whom
+    rule: S66
+    file: crates/kernel/src/ui_overlays/enabled.rs
+    search: 'Some(v) if self.may_publish_overlays(s, ctx).await? => {'
+    replace: 'Some(v) if self.may_publish_overlays(s, ctx).await? || true => {'
+    run: cargo test -p server --all-features --test tenant_fields values_to_choose_from
+    fails_with: "IS TOLD VALUES"
+    needs: [db]
+  - id: draft-values-offered
+    rule: S66
+    file: crates/kernel/src/ui_overlays/enabled.rs
+    search: 'let values = values.filter(|v| fields.contains(*v));'
+    replace: 'let values = values.filter(|v| fields.contains(*v) || t.column(v).is_some());'
+    run: cargo test -p server --all-features --test tenant_fields values_to_choose_from
+    fails_with: "A FIELD NOT OFFERED, BESIDE"
+    needs: [db]
+  - id: draft-values-settings
+    rule: S66
+    file: crates/kernel/src/ui_overlays/mod.rs
+    search: "        if !self.settings_allowed(s, ctx, \"edit\")? {\n            return Ok(false);"
+    replace: "        if !self.settings_allowed(s, ctx, \"edit\")? && false {\n            return Ok(false);"
+    run: cargo test -p server --all-features --test tenant_fields values_to_choose_from
+    fails_with: "WHO MAY NOT EDIT THE SETTINGS"
+    needs: [db]
+  - id: draft-values-one-site
+    rule: S66
+    file: crates/kernel/src/ui_overlays/mod.rs
+    search: "Err(KernelError::Refused(_)) => Ok(false),"
+    replace: "Err(KernelError::Refused(_)) => Ok(true),"
+    run: cargo test -p server --all-features --test tenant_fields values_to_choose_from
+    fails_with: "coord IS TOLD VALUES"
+    needs: [db]
+  - id: draft-values-only
+    rule: S66
+    file: crates/kernel/src/browse.rs
+    search: 'let values = b.values.as_ref().map(|v| v.field.as_str());'
+    replace: 'let values = asked.first().copied();'
+    run: cargo test -p server --all-features --test tenant_fields values_to_choose_from_before
+    fails_with: "THE LIST OPENED"
+    needs: [db]

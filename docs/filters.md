@@ -146,6 +146,9 @@ first: `{ "values": [{ "value", "label", "count" }], "more": bool }`. It takes t
 itself, or only the chosen values come back.
 
 - The field is one of `list.filter` that holds a text, an option, a yes or no, a reference or a list of references.
+  Who may publish the agency's filters also reads the values of a field the catalogue offers and no filter shows yet, on
+  an entity with a page of filters, to choose from them before a publish; as any reader, only those of the rows they see. Everybody else is refused
+  (`list.not_filterable`) until it is published.
 - `label` is a referenced record's display. An option's words are in `/v1/meta`.
 - `find` searches a text, or a reference's display, from `filters.values_find_min` letters.
 - `offset` and `limit` page them, at most `filters.values_page_max`. A read longer than `filters.values_ms` is stopped

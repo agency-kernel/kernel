@@ -2,7 +2,7 @@
 //! records list, its count, its values and its export, and in saved views. They are read from the live document in the
 //! caller's own tenant, so another agency's request on the same field is refused as before. A field is one for every
 //! reader of the agency; what a reader gets is still cut by their rights, and the roles a filter names decide only who
-//! is offered the control.
+//! is offered the control. Whoever may publish them reads the values of a field before that, to choose from.
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -108,26 +108,47 @@ impl Kernel {
     }
 
     /// [`Kernel::as_filtered`] when one of `asked` is a field only an agency's filter could allow, for a list the pack's
-    /// contract refuses; the list's own checks then refuse as they always did. Read in the session of the list when it
-    /// has one: a support read has no other, any other reads the same live document in its own.
+    /// contract refuses; the list's own checks then refuse as they always did. `values`: the field whose values are
+    /// asked, which who may publish the agency's filters reads before one is published, to choose from. Read in the
+    /// session of the list when it has one: a support read has no other, any other reads the same live document in its
+    /// own.
     pub(crate) async fn as_filtered_for<'a>(
         &self,
         on: Option<&Session>,
         ctx: &RequestCtx,
         t: &'a Table,
         asked: &[&str],
+        values: Option<&str>,
     ) -> Result<Cow<'a, Table>, KernelError> {
         let addable = self.config.as_ref().map(|c| &c.addable.0);
         let fields = addable.and_then(|a| a.get(t.name)).map(|(_, f)| f);
-        if !fields.is_some_and(|f| asked.iter().any(|x| f.contains(*x))) {
+        let Some(fields) = fields.filter(|f| asked.iter().any(|x| f.contains(*x))) else {
             return Ok(Cow::Borrowed(t));
-        }
+        };
+        let values = values.filter(|v| fields.contains(*v));
         if let Some(s) = on {
-            return self.as_filtered(s, ctx, t).await;
+            return self.as_filtered_or_drafted(s, ctx, t, values).await;
         }
         let s = self.open(ctx, false).await?;
-        let r = self.as_filtered(&s, ctx, t).await;
+        let r = self.as_filtered_or_drafted(&s, ctx, t, values).await;
         self.finish(s, r).await
+    }
+
+    async fn as_filtered_or_drafted<'a>(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &'a Table,
+        values: Option<&str>,
+    ) -> Result<Cow<'a, Table>, KernelError> {
+        let t = self.as_filtered(s, ctx, t).await?;
+        let new = values.filter(|v| !t.list.filter.iter().any(|f| f == v));
+        match new {
+            Some(v) if self.may_publish_overlays(s, ctx).await? => {
+                Ok(Cow::Owned(opened(&t, [v.to_string()])))
+            }
+            _ => Ok(t),
+        }
     }
 
     /// Types the terms of `p` on a field of a linked record. One of a module that is off is refused as unknown.

@@ -249,7 +249,11 @@ impl Kernel {
         parts.iter().for_each(|f| filter::fields(f, &mut asked));
         asked.extend(b.values.iter().map(|v| v.field.as_str()));
         let taken = match b.measure.is_none() && refused(t) {
-            true => self.as_filtered_for(on.as_ref(), ctx, t, &asked).await?,
+            true => {
+                let values = b.values.as_ref().map(|v| v.field.as_str());
+                self.as_filtered_for(on.as_ref(), ctx, t, &asked, values)
+                    .await?
+            }
             false => std::borrow::Cow::Borrowed(t),
         };
         if let Some(v) = &b.values {
