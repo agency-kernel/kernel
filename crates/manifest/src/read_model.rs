@@ -102,6 +102,9 @@ pub struct CountDecl {
     /// Only the rows whose person has a window that holds one of this record's person (a tutor free when the pupil is).
     #[serde(default)]
     pub meets: Option<CountMeets>,
+    /// Only the rows of a record that is as this says (attendances at sessions that were held).
+    #[serde(default)]
+    pub belongs_to: Option<CountBelongsTo>,
     /// Counted through a list (G24): the counted rows are those whose `by` is one of the items of `through.list` on
     /// the rows of `through.entity` whose `through.by` holds this record's `on`, each distinct `by` counted once.
     /// Both reads are under the caller's own view: a list on a row the caller cannot see counts nothing.
@@ -117,6 +120,17 @@ pub struct CountDecl {
     #[serde(default)]
     pub distinct: Option<CountDistinct>,
     pub label: String,
+}
+
+/// The record a counted row belongs to: the one its `on` names, which the caller sees and whose fields hold one of the
+/// listed values (as `where` of the count).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CountBelongsTo {
+    /// A reference of the counted entity to one record, never internal.
+    pub on: String,
+    #[serde(rename = "where")]
+    pub where_in: BTreeMap<String, Vec<Option<String>>>,
 }
 
 /// What a distinct count counts (G-PCB-19): `of` on the counted rows (a participation's party) and the values of

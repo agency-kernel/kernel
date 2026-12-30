@@ -454,9 +454,9 @@ async fn schedules_and_offsets_follow_the_tenant_zone_across_dst() {
     assert_eq!(reminder[0].next_at, at("2026-03-28T15:00:00Z"));
 
     let runner = Automations::new(w.k.clone());
-    // One firing planned per schedule of the pack (the evening reminder, the daily staff notice and the
-    // erasing of guests).
-    assert_eq!(runner.run_once(w.tenant).await.unwrap().planned, 3);
+    // One firing planned per schedule of the pack (the evening reminder, the daily staff notice, the
+    // erasing of guests and the pupils who came to enough sessions).
+    assert_eq!(runner.run_once(w.tenant).await.unwrap().planned, 4);
     // The planned instant of each firing (`next_at` of a finished job is when it finished).
     let firings = |jobs: Vec<JobEntry>| -> Vec<DateTime<Utc>> {
         jobs.iter()

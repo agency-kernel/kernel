@@ -2911,7 +2911,7 @@ fn the_guests_of_an_event_fit_one_read() {
 #[test]
 fn automations_resolve_in_the_pack() {
     let m = tutoring();
-    assert_eq!(m.live_automations().len(), 58);
+    assert_eq!(m.live_automations().len(), 59);
     assert_eq!(m.principal("planning").unwrap().role(), "system_planning");
     refused(
         AUTO,
@@ -3080,6 +3080,41 @@ fn fanout_filters_are_checked_at_load() {
     ] {
         refused(AUTO, f, to, why);
     }
+}
+
+/// The settings of a schedule's filter: whole numbers a tenant may set, each read by the filter.
+#[test]
+fn schedule_settings_are_checked() {
+    let on = "settings: { sessions: person.sessions_to_active }";
+    let with = |to: &str| tutoring_with(AUTO, on, to).err().map(|e| e.to_string());
+    let says = |to: &str, needle: &str, why: &str| {
+        let e = with(to).unwrap_or_default();
+        assert!(e.contains(needle), "{why}: {e}");
+    };
+    let text = "settings: { sessions: person.exit_required }";
+    says(text, "is no int key of a tenant", "A TEXT KEY IS TAKEN");
+    let platform = "settings: { sessions: automations.batch }";
+    says(
+        platform,
+        "is no int key of a tenant",
+        "A PLATFORM KEY IS TAKEN",
+    );
+    let more = "settings: { sessions: person.sessions_to_active, other: person.teaching_min_age }";
+    says(
+        more,
+        "the filter does not read it",
+        "AN UNREAD SETTING IS TAKEN",
+    );
+    assert!(with("settings: {}").is_some(), "A SETTING NOT GIVEN");
+    refused(
+        AUTO,
+        "record.tutorials_attended >= settings.sessions",
+        "record.attendance_recorded >= settings.sessions",
+        "not in the list.filter",
+    );
+    // Only a filter reads them.
+    let filter = "        filter: \"record.kind == 'learner' && record.status == 'pre_registered' && record.tutorials_attended >= settings.sessions\"\n";
+    refused(AUTO, filter, "", "settings are read by a filter");
 }
 
 /// `always_runs` is for a duty: live, and commands only, since a person may always refuse a message.
@@ -10923,6 +10958,37 @@ fn sums_ratios_and_ages_read_only_what_they_may() {
         "where: { status: [done] }, from_today: title, label: field.individual.sessions_given",
         "count sessions_given: from_today: title is not a visible date or timestamp field of occurrence",
     );
+    const HELD: &str =
+        "belongs_to: { on: occurrence_id, where: { kind: [tutorial], status: [done, archived] } }";
+    for (what, to, needle) in [
+        (
+            "within a field that is no reference",
+            "belongs_to: { on: party_id, where: { status: [done] } }",
+            "belongs_to: party_id is not a visible reference of participation",
+        ),
+        (
+            "within nothing said",
+            "belongs_to: { on: occurrence_id, where: {} }",
+            "or no where",
+        ),
+        (
+            "within a state that is none",
+            "belongs_to: { on: occurrence_id, where: { status: [someday] } }",
+            "where status: not a field with declared values of occurrence",
+        ),
+    ] {
+        refused_as(what, HELD, to, needle);
+    }
+    // Why someone left is internal: how many left for one kind of reason would tell it.
+    const COUNT: &str = "    - { name: tutorials_attended,";
+    refused_as(
+        "within an internal reference",
+        COUNT,
+        &format!(
+            "    - {{ name: left_for, entity: individual, by: managed_by, belongs_to: {{ on: exit_reason_id, where: {{ status: [active] }} }}, label: field.individual.tutorials_attended }}\n{COUNT}"
+        ),
+        "count left_for: belongs_to: exit_reason_id is not a visible reference of individual",
+    );
     // A birth date is a date, and internal: the count would tell it.
     let count = "by: group_id, label: field.cohort.learner_count";
     match tutoring_with(COHORT, count, &format!("from_today: birth_date, {count}")) {
@@ -13435,6 +13501,7 @@ fn follows_are_checked_at_load() {
     // Coming back empties the exit reason, which some readers do not see: the status then moves in a hidden write.
     b.update.as_mut().unwrap().fields = Some(vec!["status".into()]);
     b.form_rules.clear();
+    b.commands = Default::default();
     let writer = |n: &str| crate::validate::hidden_writer(&b, n);
     assert_eq!(
         writer("status").as_deref(),

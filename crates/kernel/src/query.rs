@@ -289,6 +289,8 @@ pub(crate) struct Count<'a> {
     pub at_least: &'a [(&'static str, i64)],
     pub meets: Option<Meets<'a>>,
     pub view: Residual,
+    /// The record each row belongs to, read under the caller's view of its table.
+    pub belongs_to: Option<BelongsTo<'a>>,
     /// Counted through a list (G24), read under the caller's view of the list's table.
     pub through: Option<Through<'a>>,
     /// What the column reads (G-PCA2-1).
@@ -300,6 +302,15 @@ pub(crate) struct Count<'a> {
 pub(crate) struct Days {
     pub from: (chrono::NaiveDate, DateTime<Utc>),
     pub to: (chrono::NaiveDate, DateTime<Utc>),
+}
+
+/// See `manifest::CountBelongsTo`.
+#[derive(Clone)]
+pub(crate) struct BelongsTo<'a> {
+    pub table: &'a Table,
+    pub on: &'static str,
+    pub where_in: &'a [(&'static str, Vec<Option<String>>)],
+    pub view: Residual,
 }
 
 /// The value of a count column: the rows' number, a sum over them, a ratio or a fill of two counts of the same row
@@ -623,6 +634,40 @@ pub(crate) fn count_expr(c: &Count, outer: &Table, b: &mut Binder) -> Result<Str
             )
         }
     };
+    if let Some(w) = &c.belongs_to {
+        // The view's columns are unqualified and resolve to `_in`, the innermost table.
+        let mut holds = String::new();
+        for (f, vals) in w.where_in {
+            let col = (w.table.column(f))
+                .ok_or_else(|| KernelError::Config(format!("count {}: no column {f}", c.name)))?
+                .name;
+            let ph = b.bind(Param::TextArray(vals.iter().flatten().cloned().collect()));
+            let none = if vals.contains(&None) {
+                format!(" OR _in.{col} IS NULL")
+            } else {
+                String::new()
+            };
+            holds.push_str(&format!(" AND (_in.{col} = ANY({ph}){none})"));
+        }
+        match &w.view {
+            Residual::Never => holds.push_str(" AND false"),
+            Residual::Always => {}
+            Residual::Conditional(r) => {
+                w.table.access.as_ref().ok_or(KernelError::Forbidden)?;
+                holds.push_str(&format!(" AND ({})", render(r, b)?));
+            }
+        }
+        let on = (c.table.column(w.on))
+            .ok_or_else(|| KernelError::Config(format!("count {}: no column {}", c.name, w.on)))?
+            .name;
+        narrow.push_str(&format!(
+            " AND EXISTS (SELECT 1 FROM {of} AS _in WHERE _in.{tc} = {t1} AND _in.{id} = _rel.{on}{holds})",
+            of = w.table.name,
+            tc = w.table.tenant_column,
+            t1 = Binder::TENANT,
+            id = w.table.id_column,
+        ));
+    }
     if let Some(th) = &c.through {
         // `_rel.by` among the items of the list on the caller's visible `_th` rows that hold the listed row's `on`,
         // each distinct `by` once. The list's view columns are unqualified and resolve to `_th` (its own columns).
@@ -769,6 +814,13 @@ impl Count<'_> {
             m.view != Residual::Never && people.is_none_or(|(_, view)| *view != Residual::Never)
         });
         if !met {
+            return false;
+        }
+        if self
+            .belongs_to
+            .as_ref()
+            .is_some_and(|w| w.view == Residual::Never)
+        {
             return false;
         }
         through.is_none_or(|t| t.view != Residual::Never) && made_of && self.view != Residual::Never
@@ -2818,6 +2870,7 @@ mod has_tests {
             at_least: &[],
             meets: None,
             measure: Measure::Rows,
+            belongs_to: None,
         };
         let asked = |op| {
             let q = ListQuery::default().filter("children_count", op, Value::Int(1));
@@ -3136,8 +3189,8 @@ pub(crate) fn calendar_span(
 mod read_tests {
     use super::*;
 
-    /// A count is read where its records are, and where all it is made of is: the list it goes through, both parts of a
-    /// ratio. A lookup, also where a row may name the reader.
+    /// A count is read where its records are, and where all it is made of is: the list it goes through, what its
+    /// records belong to, both parts of a ratio. A lookup, also where a row may name the reader.
     #[test]
     fn a_figure_is_read_where_all_it_is_made_of_is() {
         let cat = crate::catalog::Catalog::builtin();
@@ -3161,6 +3214,7 @@ mod read_tests {
             within: None,
             at_least: &[],
             meets: None,
+            belongs_to: None,
         };
         let (yes, no) = (Residual::Always, Residual::Never);
         let rows = |view: &Residual| Box::new(count(view.clone(), None, Measure::Rows));
@@ -3169,6 +3223,24 @@ mod read_tests {
         assert!(!rows(&no).read(), "RECORDS NEVER READ");
         let through = count(yes.clone(), Some(no.clone()), Measure::Rows);
         assert!(!through.read(), "A LIST NEVER READ");
+        let inside = |view| Count {
+            belongs_to: Some(BelongsTo {
+                table: t,
+                on: t.id_column,
+                where_in: &[],
+                view,
+            }),
+            ..count(yes.clone(), None, Measure::Rows)
+        };
+        assert!(inside(yes.clone()).read());
+        assert!(!inside(no.clone()).read(), "WHAT ITS RECORDS BELONG TO");
+        // Asked all the same, it counts nothing.
+        let sql = |view| {
+            let b = &mut Binder::new(TenantId(Uuid::nil()));
+            count_expr(&inside(view), t, b).unwrap()
+        };
+        assert!(!sql(yes.clone()).contains("false"));
+        assert!(sql(no.clone()).contains(" AND false)"), "COUNTED UNREAD");
         assert!(ratio(&yes, &yes).read());
         assert!(!ratio(&no, &yes).read(), "THE UPPER PART OF A RATIO");
         assert!(!ratio(&yes, &no).read(), "THE LOWER PART OF A RATIO");

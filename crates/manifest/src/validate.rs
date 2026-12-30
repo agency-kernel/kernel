@@ -1239,7 +1239,11 @@ fn automations(
                 }
             }
             Trigger::Schedule {
-                at, days, filter, ..
+                at,
+                days,
+                filter,
+                settings,
+                ..
             } => {
                 if chrono::NaiveTime::parse_from_str(at, "%H:%M").is_err() {
                     return Err(err(f, format!("{what}: at {at} is not HH:MM")));
@@ -1248,8 +1252,12 @@ fn automations(
                 if uniq.len() != days.len() {
                     return Err(err(f, format!("{what}: repeated day")));
                 }
+                if filter.is_none() && !settings.is_empty() {
+                    return Err(err(f, format!("{what}: settings are read by a filter")));
+                }
                 if let Some(src) = filter {
-                    fanout_filter(b, src).map_err(|e| err(f, format!("{what}: filter: {e}")))?;
+                    fanout_filter(m, b, src, settings)
+                        .map_err(|e| err(f, format!("{what}: filter: {e}")))?;
                 }
             }
         }
@@ -1326,16 +1334,43 @@ fn repeated(m: &Manifest, b: &Blueprint, r: &crate::model::Repeated) -> Result<(
     Ok(())
 }
 
-/// A schedule's fan-out filter: a boolean over `record` and `now` (type-checked like every expression), in the
+/// A schedule's fan-out filter: a boolean over `record`, `now` and the declared `settings` (type-checked like every expression), in the
 /// subset that compiles to a list filter, on fields the entity's `list.filter` declares. Value kinds (closed lists,
 /// references) are checked again by the kernel's filter checker at start (`Kernel::check_fanout_filters`).
-fn fanout_filter(b: &Blueprint, src: &str) -> Result<(), String> {
+fn fanout_filter(
+    m: &Manifest,
+    b: &Blueprint,
+    src: &str,
+    settings: &BTreeMap<String, String>,
+) -> Result<(), String> {
+    use crate::cel::Ty;
+    // A list filters on its counts too (attendances, open pairs): under the principal's own view of what is counted.
+    let mut fields = crate::cel::record_fields(b);
+    fields.extend(
+        b.read_model
+            .counts
+            .iter()
+            .map(|c| (c.name.clone(), Ty::Int)),
+    );
+    let mut given = BTreeMap::new();
+    for (name, key) in settings {
+        let int = |d: &&KeyDecl| d.ty == KeyType::Int && d.scopes.contains(&crate::Scope::Tenant);
+        let Some(d) = m.key(key).filter(int) else {
+            return Err(format!("settings.{name}: {key} is no int key of a tenant"));
+        };
+        if !crate::cel::selected(src, "settings").contains(name) {
+            return Err(format!("settings.{name}: the filter does not read it"));
+        }
+        given.insert(name.clone(), d.min.unwrap_or_default());
+    }
+    let read = given.keys().map(|n| (n.clone(), Ty::Int)).collect();
     let env = crate::cel::Env::from([
-        ("record".to_string(), crate::cel::record_ty("record", b)),
-        ("now".to_string(), crate::cel::Ty::Timestamp),
+        ("record".to_string(), Ty::Object("record".into(), fields)),
+        ("now".to_string(), Ty::Timestamp),
+        ("settings".to_string(), Ty::Object("settings".into(), read)),
     ]);
     crate::cel::check_bool(src, &env)?;
-    crate::fanout::to_filter(src, chrono::DateTime::UNIX_EPOCH)?;
+    crate::fanout::to_filter(src, chrono::DateTime::UNIX_EPOCH, &given)?;
     let list = b.list.filter.as_slice();
     match crate::fanout::fields(src)
         .into_iter()
@@ -2911,11 +2946,30 @@ fn read_model(
                 ),
             ));
         }
+        // `belongs_to`: a visible reference of the counted entity to one record of an entity with access.
+        let inside = match (&c.belongs_to, target) {
+            (Some(w), Some(x)) => {
+                let one = x.field(&w.on).and_then(|fd| fd.single_ref());
+                let of = m.blueprints.iter().find(|y| Some(y.entity.as_str()) == one);
+                let of = of.filter(|y| y.access.is_some() && !internal(x, &w.on));
+                if of.is_none() || w.where_in.is_empty() {
+                    return Err(err(
+                        f,
+                        format!(
+                            "count {}: belongs_to: {} is not a visible reference of {} to one record with access, or no where",
+                            c.name, w.on, c.entity
+                        ),
+                    ));
+                }
+                of.map(|y| (y, &w.where_in))
+            }
+            _ => None,
+        };
         // `where`: a field of the target with declared values (options or the lifecycle's states), each listed value
         // one of them or `null` (no value: only on a field that may hold none), never internal. A field that holds
         // several counts the rows that hold one of them.
-        if let Some(x) = target {
-            for (wf, listed) in &c.where_in {
+        for (x, listed_in) in target.map(|x| (x, &c.where_in)).into_iter().chain(inside) {
+            for (wf, listed) in listed_in {
                 let vals: Vec<&String> = listed.iter().flatten().collect();
                 let declared: Vec<&str> = match x.field(wf) {
                     Some(fd) if !fd.rules.options.is_empty() => {
@@ -2937,7 +2991,7 @@ fn read_model(
                         f,
                         format!(
                             "count {}: where {wf}: not a field with declared values of {} (or a value is not one of them, or it is internal)",
-                            c.name, c.entity
+                            c.name, x.entity
                         ),
                     ));
                 }
@@ -2948,7 +3002,7 @@ fn read_model(
                         f,
                         format!(
                             "count {}: where {wf}: null on a field of {} that always holds a value, or holds several",
-                            c.name, c.entity
+                            c.name, x.entity
                         ),
                     ));
                 }

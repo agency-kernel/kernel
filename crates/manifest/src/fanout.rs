@@ -11,17 +11,28 @@
 //! - `record.f == null`, `record.f != null`;
 //! - `&&`, `||` and parentheses.
 //!
-//! `v` is a literal; `x` is a literal, `now`, or `now + duration('..')` / `now - duration('..')`. Anything else
+//! `v` is a literal; `x` is a literal, `settings.<name>` (an int the agency chose, `Trigger::Schedule`), `now`, or `now + duration('..')` / `now - duration('..')`. Anything else
 //! (a function, a field on the right, a comparison of two fields) is refused: it would have to be evaluated per
 //! row, which is what the job's `when` is for.
 use cel_parser::ast::{Expr, IdedExpr};
 use cel_parser::reference::Val;
 use chrono::{DateTime, TimeDelta, Utc};
 use serde_json::{Value as J, json};
+use std::collections::BTreeMap;
 
-/// The filter's wire form (docs/filters.md) with `now` set to `now`. The error says what is outside the subset.
-pub fn to_filter(src: &str, now: DateTime<Utc>) -> Result<J, String> {
-    node(&crate::cel::parse(src)?, now)
+/// What a filter's right side may name.
+struct Given<'a> {
+    now: DateTime<Utc>,
+    settings: &'a BTreeMap<String, i64>,
+}
+
+/// The filter's wire form (docs/filters.md) with `now` and `settings` set to these values. The error says what is outside the subset.
+pub fn to_filter(
+    src: &str,
+    now: DateTime<Utc>,
+    settings: &BTreeMap<String, i64>,
+) -> Result<J, String> {
+    node(&crate::cel::parse(src)?, &Given { now, settings })
 }
 
 /// Fields of `record` the filter reads (each must be in the entity's `list.filter`).
@@ -29,7 +40,7 @@ pub fn fields(src: &str) -> std::collections::BTreeSet<String> {
     crate::cel::selected(src, "record")
 }
 
-fn node(e: &IdedExpr, now: DateTime<Utc>) -> Result<J, String> {
+fn node(e: &IdedExpr, given: &Given) -> Result<J, String> {
     let Expr::Call(c) = &e.expr else {
         return Err("a filter is a comparison of a record field, or && / || of them".into());
     };
@@ -49,7 +60,7 @@ fn node(e: &IdedExpr, now: DateTime<Utc>) -> Result<J, String> {
             let (a, b) = two()?;
             let mut kids = vec![];
             for x in [a, b] {
-                let j = node(x, now)?;
+                let j = node(x, given)?;
                 // `a && b && c` parses as `(a && b) && c`: flatten groups of the same kind.
                 match j.get(key).and_then(J::as_array) {
                     Some(inner) => kids.extend(inner.iter().cloned()),
@@ -75,7 +86,7 @@ fn node(e: &IdedExpr, now: DateTime<Utc>) -> Result<J, String> {
         op @ ("_==_" | "_!=_" | "_>=_" | "_<_" | "_>_" | "_<=_") => {
             let (a, b) = two()?;
             let field = field_of(a)?;
-            let v = operand(b, now)?;
+            let v = operand(b, given)?;
             Ok(match (op, &v) {
                 ("_==_", J::Null) => json!({ "field": field, "op": "is_empty" }),
                 ("_!=_", J::Null) => json!({ "field": field, "op": "is_not_empty" }),
@@ -142,11 +153,19 @@ fn literal(v: &Val) -> Result<J, String> {
     })
 }
 
-/// A literal, `now`, or `now ± duration('..')`.
-fn operand(e: &IdedExpr, now: DateTime<Utc>) -> Result<J, String> {
+/// A literal, `settings.<name>`, `now`, or `now ± duration('..')`.
+fn operand(e: &IdedExpr, given: &Given) -> Result<J, String> {
+    let now = given.now;
     let instant = |t: DateTime<Utc>| J::String(t.to_rfc3339());
     match &e.expr {
         Expr::Literal(v) => literal(v),
+        Expr::Select(s)
+            if !s.test && matches!(&s.operand.expr, Expr::Ident(n) if n == "settings") =>
+        {
+            let v = given.settings.get(&s.field);
+            v.map(|v| json!(v))
+                .ok_or_else(|| format!("settings.{}: not in the schedule's settings", s.field))
+        }
         Expr::Ident(n) if n == "now" => Ok(instant(now)),
         Expr::Call(c) if c.target.is_none() && (c.func_name == "_+_" || c.func_name == "_-_") => {
             let [a, b] = c.args.as_slice() else {
@@ -177,7 +196,7 @@ fn operand(e: &IdedExpr, now: DateTime<Utc>) -> Result<J, String> {
             t.map(instant)
                 .ok_or_else(|| "the instant is out of range".into())
         }
-        _ => Err("a value must be a literal, now, or now ± duration('..')".into()),
+        _ => Err("a value must be a literal, a setting, now, or now ± duration('..')".into()),
     }
 }
 
@@ -212,6 +231,10 @@ fn duration(s: &str) -> Result<TimeDelta, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn to_filter(src: &str, now: DateTime<Utc>) -> Result<J, String> {
+        super::to_filter(src, now, &BTreeMap::from([("least".to_string(), 3)]))
+    }
 
     fn at() -> DateTime<Utc> {
         DateTime::parse_from_rfc3339("2026-03-02T18:00:00Z")
@@ -261,6 +284,10 @@ mod tests {
             .unwrap()["and"][1]["to"],
             json!("2026-03-02T16:30:00+00:00")
         );
+        assert_eq!(
+            to_filter("record.n >= settings.least", at()).unwrap(),
+            json!({ "field": "n", "op": "range", "from": 3 }),
+        );
     }
 
     #[test]
@@ -275,6 +302,10 @@ mod tests {
             ("record.status == 'a' ? true : false", "not allowed"),
             ("has(record.data.x)", "a filter is"),
             ("!(record.a == 1)", "! applies only"),
+            (
+                "record.a >= settings.other",
+                "not in the schedule's settings",
+            ),
             ("record.a in [record.b]", "list of literals"),
             ("record.a < now + duration('1d')", "duration"),
             ("record.a < 1.5", "doubles"),

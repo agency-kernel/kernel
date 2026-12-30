@@ -3,7 +3,7 @@
 //! condition, actions through the command door as the declared principal, guarded completion), and settle
 //! failures: a refusal (access, state, validation) is a dead letter with its reason; an outage is retried with
 //! backoff and dead after `automations.max_attempts`.
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use chrono::{DateTime, NaiveTime, Utc};
@@ -229,12 +229,13 @@ enum Finish {
     Continue,
 }
 
-/// The checked fan-out filter of a schedule at `now` (`None` without one). The error is why it does not check.
+/// The checked fan-out filter of a schedule at `now`, with the agency's `settings` (`None` without one). The error is why it does not check.
 pub(crate) fn fanout_plan(
     k: &Kernel,
     t: &crate::catalog::Table,
     spec: &AutomationDecl,
     now: DateTime<Utc>,
+    settings: &BTreeMap<String, i64>,
 ) -> Result<Option<crate::filter::Plan>, String> {
     let Trigger::Schedule {
         filter: Some(src), ..
@@ -242,7 +243,7 @@ pub(crate) fn fanout_plan(
     else {
         return Ok(None);
     };
-    let wire = manifest::fanout::to_filter(src, now)?;
+    let wire = manifest::fanout::to_filter(src, now, settings)?;
     let f = crate::filter::parse(&wire).map_err(|e| format!("{e:?}"))?;
     crate::filter::check(t, &f, &k.limits.filter)
         .map(Some)
@@ -920,7 +921,8 @@ impl<H: TimerHandler> Automations<H> {
         }
         // The declared filter selects in SQL, with `now` at the firing's instant (the same for every page), so only
         // matching rows are read and counted against the cap. One that no longer checks is a dead letter.
-        let compiled = match fanout_plan(k, t, spec, firing) {
+        let settings = k.schedule_settings(&s.tx, ctx.tenant, spec).await?;
+        let compiled = match fanout_plan(k, t, spec, firing, &settings) {
             Ok(None) => None,
             Ok(Some(plan)) => Some(k.compile_filter(s, ctx, t, plan).await?),
             Err(detail) => {

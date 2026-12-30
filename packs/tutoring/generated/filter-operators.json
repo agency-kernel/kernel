@@ -838,6 +838,10 @@
       "eq",
       "range"
     ],
+    "tutorials_attended": [
+      "eq",
+      "range"
+    ],
     "children_count": [
       "eq",
       "range"

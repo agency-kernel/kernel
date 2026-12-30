@@ -271,6 +271,17 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                     );
                 }
             }
+            // The record a row belongs to: its residuals, paired in the same way.
+            let inside = c.belongs_to.as_ref().map(|w| cat.table(w.table).unwrap());
+            let mut ins = vec![Residual::Always, Residual::Never];
+            if let Some(of) = inside {
+                for p in principals() {
+                    ins.push(
+                        eng.residual(of.access.as_ref().unwrap(), tenant, actor, &p, "view", NOW)
+                            .unwrap(),
+                    );
+                }
+            }
             for (i, r) in rs.into_iter().enumerate() {
                 let count = query::Count {
                     name: c.name,
@@ -310,6 +321,12 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                         }
                     }),
                     view: r,
+                    belongs_to: c.belongs_to.as_ref().map(|w| query::BelongsTo {
+                        table: inside.unwrap(),
+                        on: w.on,
+                        where_in: &w.where_in,
+                        view: ins[i % ins.len()].clone(),
+                    }),
                     through: c.through.as_ref().map(|th| query::Through {
                         table: via.unwrap(),
                         by: th.by,
@@ -1063,6 +1080,7 @@ fn a_distinct_count_under_never_reads_only_the_rows_own_people() {
             at_least: &[],
             meets: None,
             view: Residual::Never,
+            belongs_to: None,
             through: None,
             measure,
         };

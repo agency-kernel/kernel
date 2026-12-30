@@ -1856,8 +1856,8 @@ mutations:
   - id: pair-quiet-archived
     rule: quiet-1
     file: packs/tutoring/access/policies.cedar
-    search: "unless { principal in Role::\"coordinator\" || principal in Role::\"system_pair_quiet\" };"
-    replace: "unless { principal in Role::\"coordinator\" };"
+    search: "unless { principal in Role::\"coordinator\" || principal in Role::\"system_pair_quiet\" || principal in Role::\"system_pupil_starter\" };"
+    replace: "unless { principal in Role::\"coordinator\" || principal in Role::\"system_pupil_starter\" };"
     run: cargo test -p server --all-features --test pair_quiet a_pair_with_no_session_for_the_days_set_is_paused
     fails_with: "PAUSED ALL THE SAME: an archived session"
     needs: [db]

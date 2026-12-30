@@ -148,10 +148,22 @@ pub enum Trigger {
         /// ([`crate::fanout`]): the fan-out reads only matching rows, and its cap counts only them.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         filter: Option<String>,
+        /// The agency's values the filter compares with, as `settings.<name>`: name to `int` key, read when the
+        /// firing reads its records.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        settings: BTreeMap<String, String>,
     },
 }
 
 impl Trigger {
+    /// The settings a schedule's filter reads, name to key.
+    pub fn settings(&self) -> &BTreeMap<String, String> {
+        static NONE: BTreeMap<String, String> = BTreeMap::new();
+        match self {
+            Trigger::Schedule { settings, .. } => settings,
+            _ => &NONE,
+        }
+    }
     pub fn entity(&self) -> &str {
         match self {
             Trigger::RecordCreated { entity }

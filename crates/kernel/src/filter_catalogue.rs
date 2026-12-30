@@ -211,6 +211,7 @@ fn counted_by<'a>(
         within,
         at_least,
         meets,
+        belongs_to,
         through,
         sum,
         distinct,
@@ -234,6 +235,11 @@ fn counted_by<'a>(
         }
     }
     out.extend(on.iter().map(|f| (b, f.as_str())));
+    if let Some(w) = belongs_to {
+        let of = m.blueprint(far.field(&w.on)?.single_ref()?)?;
+        out.push((far, w.on.as_str()));
+        out.extend(w.where_in.keys().map(|f| (of, f.as_str())));
+    }
     if let Some(t) = through {
         let link = m.blueprint(&t.entity)?;
         out.extend([(link, t.by.as_str()), (link, t.list.as_str())]);
@@ -923,6 +929,34 @@ mod tests {
             if filtered != without {
                 assert_eq!(refused(&[mark]), None, "the pack filters by {count}");
             }
+        }
+    }
+
+    /// A count limited to the records its rows belong to tells what those records hold, and which one a row names.
+    #[test]
+    fn a_count_within_a_record_is_judged_by_that_record_too() {
+        const AT: &str = "    - { name: tutorials_attended,";
+        let seen = format!(
+            "    - {{ name: seen, entity: participation, by: party_id, on: actor_id, belongs_to: {{ on: occurrence_id, where: {{ kind: [tutorial] }} }}, label: field.individual.tutorials_attended }}\n{AT}"
+        );
+        let refused = |edits: &[(&str, &str, &str)]| {
+            let (c, m) = edited(edits);
+            let b = m.blueprint("individual").unwrap();
+            named(&declared(&c, &m, b, |_| true), "seen")
+                .expect("seen")
+                .refused
+        };
+        let count = ("blueprints/individual.yaml", AT, seen.as_str());
+        assert_eq!(refused(&[count]), None);
+        for (holder, field) in [("Occurrence", "kind"), ("Participation", "occurrence_id")] {
+            let file = format!("blueprints/{}.yaml", holder.to_lowercase());
+            let ty = format!("  entity_type: {holder}\n");
+            let marked = format!("{ty}  sensitive: [{field}]\n");
+            assert_eq!(
+                refused(&[count, (&file, &ty, &marked)]),
+                Some(Refused::Sensitive),
+                "A COUNT WITHIN TELLS {field}"
+            );
         }
     }
 
