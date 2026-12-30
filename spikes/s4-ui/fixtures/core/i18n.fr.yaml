@@ -174,6 +174,17 @@ onboarding.state.completed: Fait
 onboarding.state.available: À faire
 onboarding.state.locked: Verrouillé
 onboarding.empty: Aucune étape d'inscription
+contact.title: "Vérifier : {field}"
+contact.none: Rien à vérifier pour l'instant
+contact.proved: Vérifié
+contact.unproved: Non vérifié
+contact.send: Envoyer un code
+contact.sent: "Un code a été envoyé à {address}"
+contact.code: Code
+contact.check: Vérifier
+contact.resend: Envoyer un nouveau code
+contact.resend_in: "Nouveau code dans {n} s"
+contact.kept: "Il reste enregistré, sans être vérifié."
 history.title: Historique
 history.empty: Aucune modification
 history.by_me: Vous
@@ -739,6 +750,10 @@ reason.field.locked: "Ceci ne peut plus être modifié"
 reason.booking.full: "Cette réunion est complète"
 reason.booking.not_bookable: "Cette séance n'est pas une réunion à réserver"
 reason.booking.already_booked: "Vous avez déjà une réunion de ce type à venir : libérez-la d'abord"
+reason.identity.code_address_invalid: "Ce n'est pas une adresse e-mail ou un numéro auquel envoyer un code"
+reason.identity.code_invalid: "Ce code est faux, déjà utilisé ou périmé ; demandez-en un nouveau"
+reason.identity.code_limit: "Trop de codes ont été envoyés à cette adresse ; réessayez plus tard"
+reason.edge.rate_limited: "Trop de requêtes : réessayez dans {retry_after} secondes"
 reason.identity.not_guardian: "Seul un responsable légal ajoute un enfant, pour lui-même, par sa propre adhésion de responsable"
 reason.identity.not_member: "Vous n'êtes pas membre de cette organisation"
 reason.membership.too_many_children: "Un rattachement peut lister au plus {max} enfants"

@@ -20,6 +20,7 @@ import { SavedViewsProps } from './saved-views.ts';
 import { HistoryProps } from './history.ts';
 import { InboxProps } from './inbox.ts';
 import { OnboardingProps } from './onboarding.ts';
+import { ContactProofProps } from './contact-proof.ts';
 import { SettingsProps } from './settings.ts';
 import { RouteForm2Props, RouteFormProps } from './route-form.ts';
 import { DirectoryProps } from './directory.ts';
@@ -49,6 +50,7 @@ export * from './timeframe.ts';
 export * from './saved-views.ts';
 export * from './inbox.ts';
 export * from './onboarding.ts';
+export * from './contact-proof.ts';
 export * from './settings.ts';
 export * from './route-form.ts';
 export * from './directory.ts';
@@ -118,6 +120,7 @@ export const BLOCK_PROPS: Record<string, z.ZodTypeAny> = {
   'route-form@2': RouteForm2Props,
   'inbox@1': InboxProps,
   'onboarding@1': OnboardingProps,
+  'contact-proof@1': ContactProofProps,
   'route-form@1': RouteFormProps,
   'directory@1': DirectoryProps,
   'page-header@1': PageHeaderProps,

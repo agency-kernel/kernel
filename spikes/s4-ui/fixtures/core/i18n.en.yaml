@@ -175,6 +175,17 @@ onboarding.state.completed: Completed
 onboarding.state.available: To do
 onboarding.state.locked: Locked
 onboarding.empty: No onboarding steps
+contact.title: "Check your {field}"
+contact.none: Nothing to check yet
+contact.proved: Checked
+contact.unproved: Not checked
+contact.send: Send a code
+contact.sent: "A code was sent to {address}"
+contact.code: Code
+contact.check: Check
+contact.resend: Send a new code
+contact.resend_in: "New code in {n} s"
+contact.kept: "It stays saved, not checked."
 history.title: History
 history.empty: No changes yet
 history.by_me: You
@@ -734,6 +745,10 @@ reason.field.locked: "This can no longer be changed"
 reason.booking.full: "This meeting has no place left"
 reason.booking.not_bookable: "This session is not a meeting people book"
 reason.booking.already_booked: "You already have a meeting of this kind to come: give it back first"
+reason.identity.code_address_invalid: "This is not an email address or a phone number we can send a code to"
+reason.identity.code_invalid: "This code is wrong, used or expired; ask for a new one"
+reason.identity.code_limit: "Too many codes were sent to this address; try again later"
+reason.edge.rate_limited: "Too many requests: try again in {retry_after} seconds"
 reason.identity.not_guardian: "Only a guardian adds a child, for themself, through their own guardian membership"
 reason.identity.not_member: "You are not a member of this organisation"
 reason.membership.too_many_children: "A membership can list at most {max} children"

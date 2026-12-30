@@ -1,0 +1,11 @@
+# contact-proof@1 catalogue cases (k-contact-verify-screen): the reader's own record, one of its unique contacts.
+cases:
+  - id: email
+    title: A person checks their own email with a code
+    node:
+      type: block
+      id: contact
+      block: contact-proof@1
+      props:
+        query: q.individual.mine
+        field: email

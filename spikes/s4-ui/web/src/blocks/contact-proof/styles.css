@@ -1,0 +1,7 @@
+.contact-proof .contact-value { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.contact-proof .contact-badge:empty { display: none; }
+.contact-proof .contact-badge { border-radius: var(--radius-pill); padding: 0 var(--space-2); border: var(--border-width-thin) solid currentColor; font-size: var(--font-size-small); color: var(--color-text-muted); }
+.contact-proof .contact-badge[data-proved] { color: var(--color-text-default); }
+.contact-proof .contact-check { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.contact-proof .contact-check p { flex-basis: 100%; margin: 0; }
+.contact-proof .contact-error { color: var(--color-status-danger); }
