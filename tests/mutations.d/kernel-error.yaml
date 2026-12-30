@@ -10,3 +10,37 @@ mutations:
     run: cargo test -p kernel --all-features --lib tests::commands::cross_entity_guards_that_deadlock_are_retried
     fails_with: "Internal\\(\"db error"
     needs: [db]
+  # Postgres has one code for a NUL in a text and another for one in jsonb: each is the caller's mistake, no fault.
+  # Both codes cover other faults, which stay the server's.
+  - id: null-character-text
+    rule: R2
+    file: crates/kernel/src/error.rs
+    search: '(*c == SqlState::CHARACTER_NOT_IN_REPERTOIRE && e.message()'
+    replace: '(false && *c == SqlState::CHARACTER_NOT_IN_REPERTOIRE && e.message()'
+    run: cargo test -p server --all-features --test records null_character
+    fails_with: "NULL CHARACTER in a create"
+    needs: [db]
+  - id: null-character-json
+    rule: R2
+    file: crates/kernel/src/error.rs
+    search: '|| (*c == SqlState::UNTRANSLATABLE_CHARACTER'
+    replace: '|| (false && *c == SqlState::UNTRANSLATABLE_CHARACTER'
+    run: cargo test -p server --all-features --test records null_character
+    fails_with: "NULL CHARACTER in a stored document"
+    needs: [db]
+  - id: null-character-text-only
+    rule: R2
+    file: crates/kernel/src/error.rs
+    search: '&& e.message().ends_with(": 0x00"))'
+    replace: '&& e.message().ends_with("0x00"))'
+    run: cargo test -p kernel --all-features --lib only_a_null_character
+    fails_with: "A FAULT IS THE CALLER'S: .*xc300"
+    needs: [db]
+  - id: null-character-json-only
+    rule: R2
+    file: crates/kernel/src/error.rs
+    search: '&& e.detail().is_some_and(|d| d.contains("\\u0000")))'
+    replace: '&& e.detail().is_none_or(|d| d.contains("\\u0000")))'
+    run: cargo test -p kernel --all-features --lib only_a_null_character
+    fails_with: "A FAULT IS THE CALLER'S: .*LATIN1"
+    needs: [db]

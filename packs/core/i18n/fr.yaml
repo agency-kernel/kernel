@@ -575,6 +575,7 @@ reason.erase.not_asked: "Aucun effacement n'a été demandé pour cette personne
 reason.erase.not_held: "L'effacement de cette personne n'est pas suspendu"
 reason.erase.only_guardian: "Un enfant encore actif n'a pas d'autre responsable légal"
 reason.record.forgotten: "La fiche a été effacée"
+reason.text.null_character: "Le texte contient un caractère qui ne peut pas être enregistré. Retirez-le et réessayez"
 reason.record.constraint: "Ce changement enfreint une règle des données"
 reason.record.duplicate: "Cet enregistrement existe déjà"
 reason.record.stale: "Quelqu'un d'autre a modifié cet enregistrement depuis que vous l'avez ouvert ; rechargez-le et refaites votre modification"

@@ -2885,3 +2885,55 @@ async fn a_learner_record_links_the_person_it_is_about() {
         .await;
     assert_eq!((st, &j["person_id"]), (StatusCode::OK, &J::Null), "{j}");
 }
+
+/// A character the database cannot store is the caller's mistake, wherever the text goes: a field, a change of one,
+/// a filter, a search, or a document kept as JSON.
+#[tokio::test]
+async fn a_null_character_is_refused_in_words() {
+    let Some(w) = world().await else { return };
+    let m = w.manager.clone();
+    let j = w.learner(&m, w.site_a, "Ada", "Brook", "high").await;
+    let one = format!("/v1/records/learner/{}", j["id"].as_str().unwrap());
+    let nul = "Bro\u{0}ok";
+    let term = json!({"field": "last_name", "op": "contains", "value": nul});
+    let cases = [
+        (
+            "a create",
+            "POST",
+            "/v1/records/learner".to_string(),
+            Some(
+                json!({ "site_id": w.site_a, "first_name": "Ben", "last_name": nul, "level": "high" }),
+            ),
+        ),
+        ("an update", "PATCH", one, Some(json!({ "last_name": nul }))),
+        (
+            "a filter",
+            "GET",
+            format!("/v1/records/learner?{}", fq(&term)),
+            None,
+        ),
+        (
+            "a search",
+            "GET",
+            "/v1/records/learner?q=Bro%00ok".to_string(),
+            None,
+        ),
+        (
+            "a stored document",
+            "POST",
+            "/v1/views/learner".to_string(),
+            Some(json!({ "name": "High", "definition": { "filter": term } })),
+        ),
+    ];
+    for (what, method, path, body) in cases {
+        let (st, e, _) = w.call(method, &path, &m, body).await;
+        assert_eq!(
+            (st, e["code"].as_str()),
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Some("text.null_character")
+            ),
+            "NULL CHARACTER in {what}: {e}"
+        );
+    }
+}

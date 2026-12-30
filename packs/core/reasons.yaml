@@ -27,6 +27,7 @@ reasons:
   - { code: field.decimal_invalid, status: 422, params: [field] }
   - { code: field.decimal_scale, status: 422, params: [field, scale] }
   - { code: field.too_large, status: 422, params: [field, max] }
+  - { code: text.null_character, status: 422 }
   - { code: field.repeated_option, status: 422, params: [field, value] }
   - { code: field.too_many, status: 422, params: [field, max] }
   - { code: list.not_filterable, status: 422, params: [field] }
