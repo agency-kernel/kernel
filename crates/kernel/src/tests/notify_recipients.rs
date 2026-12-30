@@ -1034,3 +1034,77 @@ async fn a_message_prepared_before_a_cancel_is_not_sent_after_it() {
     assert_eq!(end[&s.provider], refused("messaging.no_longer_due"));
     w.db.drop_db().await;
 }
+
+/// A person's own settings row (G35): `session_reminders` and `report_reminders` as given.
+async fn settings(w: &W, a: &Agency, who: Uuid, on: bool) {
+    w.db.exec(&format!(
+        "INSERT INTO notification_settings (tenant_id, id, actor_id, session_reminders, report_reminders) \
+         VALUES ('{}', '{}', '{who}', {on}, {on})",
+        a.id.0,
+        Uuid::now_v7(),
+    ))
+    .await;
+}
+
+const HONOURS: &str = "          honours: { entity: notification_setting, party: actor_id, field: report_reminders }\n";
+
+/// G35, f-support-notifs: a step that honours a choice leaves out whoever turned it off in their own settings row; a
+/// person with no row gets the field's default (true here), one who left it on is told as before.
+#[tokio::test]
+async fn a_person_who_turned_a_message_off_is_left_out() {
+    let set = "[{ staff: { roles: [coordinator], at: site_id } }]";
+    let Some(w) = world_on(telling_on(set, "in_app", HONOURS)).await else {
+        return;
+    };
+    let a = w.agency().await;
+    let off = w.member(&a, "coordinator", a.here, &[a.here]).await;
+    let on = w.member(&a, "coordinator", a.here, &[a.here]).await;
+    let none = w.member(&a, "coordinator", a.here, &[a.here]).await;
+    settings(&w, &a, off, false).await;
+    settings(&w, &a, on, true).await;
+    w.session(&a).await;
+    let told = w.told(&a).await;
+    assert!(
+        !told.contains(&off),
+        "A PERSON WHO TURNED A MESSAGE OFF IS LEFT OUT"
+    );
+    assert!(
+        told.contains(&on) && told.contains(&none),
+        "one who left it on, or has no settings, is told: {told:?}"
+    );
+    w.db.drop_db().await;
+}
+
+/// The same choice with a default of false: only a person who turned it on is told.
+#[tokio::test]
+async fn a_choice_off_by_default_tells_only_who_turned_it_on() {
+    let m = pack_with(&[
+        (
+            "packs/tutoring/blueprints/notification_setting.yaml",
+            "name: report_reminders, type: bool, default: true",
+            "name: report_reminders, type: bool, default: false",
+        ),
+        (
+            "packs/tutoring/automations.yaml",
+            "automations:\n",
+            &format!(
+                "automations:\n  - id: told\n    version: 1\n    label: automation.report_nudge\n    run_as: reminders\n    \
+                 trigger: {{ record_created: {{ entity: occurrence }} }}\n    actions:\n      - notify:\n          id: tell\n          \
+                 recipients: [{{ staff: {{ roles: [coordinator], at: site_id }} }}]\n          channel: in_app\n{HONOURS}          \
+                 template: message.report.write_now\n          purpose: session_updates\n          payload: {{ title: title }}\n"
+            ),
+        ),
+    ]);
+    let Some(w) = world_on(m).await else { return };
+    let a = w.agency().await;
+    let on = w.member(&a, "coordinator", a.here, &[a.here]).await;
+    let none = w.member(&a, "coordinator", a.here, &[a.here]).await;
+    settings(&w, &a, on, true).await;
+    w.session(&a).await;
+    assert_eq!(
+        w.told(&a).await,
+        vec![on],
+        "A CHOICE OFF BY DEFAULT TELLS ONLY WHO TURNED IT ON (not {none}, nor the admin)"
+    );
+    w.db.drop_db().await;
+}

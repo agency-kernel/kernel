@@ -14848,3 +14848,79 @@ fn clears_are_checked() {
         );
     }
 }
+
+/// f-support-notifs (G35): a message step may honour a bool field of the recipient's own settings record; load refuses
+/// one it cannot read that way, on a blueprint timer's step (which never reads it) and with a guardian fallback (the
+/// guardian is somebody else).
+#[test]
+fn a_step_honouring_a_choice_is_checked() {
+    const SETTING: &str = "packs/tutoring/blueprints/notification_setting.yaml";
+    let good = "{ entity: notification_setting, party: actor_id, field: session_reminders }";
+    let created = Trigger::RecordCreated {
+        entity: "occurrence".into(),
+    };
+    let on = |m: &Manifest, honours: &str, rest: &str, trigger: Option<&Trigger>| {
+        let n: Notify = serde_yaml_ng::from_str(&format!(
+            "{{ id: tell, to: provider_id, channel: in_app, template: t, purpose: session_updates, honours: {honours}{rest} }}"
+        ))
+        .unwrap();
+        crate::recipients::check(m, m.blueprint("occurrence").unwrap(), &n, trigger)
+    };
+    let m = tutoring();
+    assert_eq!(
+        on(m, good, "", Some(&created)),
+        Ok(()),
+        "HONOURS: a declared choice loads"
+    );
+    for (honours, rest, trigger, needle) in [
+        (
+            "{ entity: nobody, party: actor_id, field: session_reminders }",
+            "",
+            Some(&created),
+            "honours: unknown entity nobody",
+        ),
+        (
+            "{ entity: notification_setting, party: session_reminders, field: session_reminders }",
+            "",
+            Some(&created),
+            "honours: session_reminders of notification_setting is Bool, not Uuid",
+        ),
+        (
+            "{ entity: notification_setting, party: actor_id, field: session_reminder_hours }",
+            "",
+            Some(&created),
+            "honours: session_reminder_hours of notification_setting is Int, not Bool",
+        ),
+        (
+            good,
+            ", fallback: guardian",
+            Some(&created),
+            "honours with a guardian fallback",
+        ),
+    ] {
+        let e = on(m, honours, rest, trigger).expect_err(&format!("HONOURS: no refusal: {needle}"));
+        assert!(e.contains(needle), "HONOURS: {e} lacks {needle}");
+    }
+    let e = on(m, good, "", None).expect_err("HONOURS ON A TIMER'S STEP IS REFUSED");
+    assert!(
+        e.contains("honours is for an automation's step"),
+        "HONOURS ON A TIMER'S STEP IS REFUSED: {e}"
+    );
+    // Without a default the pack's own reminders (where they honour it) already fail to load; else the step does.
+    let e = match tutoring_with(
+        SETTING,
+        "name: session_reminders, type: bool, default: true,",
+        "name: session_reminders, type: bool,",
+    ) {
+        Err(e) => e.to_string(),
+        Ok(bare) => {
+            on(&bare, good, "", Some(&created)).expect_err("HONOURS: a choice without a default")
+        }
+    };
+    assert!(
+        e.contains(
+            "honours: session_reminders of notification_setting has no true or false default"
+        ),
+        "HONOURS: {e}"
+    );
+}
