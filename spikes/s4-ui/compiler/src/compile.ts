@@ -464,9 +464,12 @@ export class Compiler {
         return nodes.length ? [{ ...a, nodes }] : [];
       });
     });
+    // a period may target an entry of the page's data: held while a block that is sent reads it
+    const read = new Set<string>();
+    walkDoc(tree, (n) => void (n.type === 'block' && typeof n.props.source === 'string' && read.add(n.props.source)));
     const keep = (n: DocNode): boolean => {
       if (n.type !== 'block' || !this.b.core.blocks[n.block]?.bound_to_targets) return true;
-      const targets = (n.props.targets ?? []).filter((t: string) => bound.has(t));
+      const targets = (n.props.targets ?? []).filter((t: string) => bound.has(t) || (n.block === 'timeframe@1' && read.has(t)));
       if (!targets.length) return (this.prune(n.id, 'no_target'), false);
       n.props.targets = targets;
       return true;

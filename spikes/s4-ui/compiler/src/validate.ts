@@ -597,7 +597,8 @@ export function validateBundle(b: Bundle): ReasonCode[] {
     /**
      * `timeframe@1` (f-stats-period): each target is a count tile, a chart or a records list of this page, of any
      * entity; the date field it narrows on (`fields`, else `field`) takes `relative` for that entity (for a chart,
-     * the entity of every series). A tile that compares is the target of a period.
+     * the entity of every series). A tile that compares is the target of a period. A target that names no block is a
+     * count or a figure of the page's data, which every block that reads it follows.
      */
     const timeframeTargets = new Set<string>();
     const timeframe = (where: string, props: any) => {
@@ -606,21 +607,24 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         const tn = blocksById.get(t);
         const kind = (q: string | undefined) => (q && queries[q] ? (queries[q].kind ?? 'list') : undefined);
         const block = String(tn?.block);
+        const entry: string | undefined = tn ? undefined : page.data?.[t]?.query;
         const field = String(props.fields?.[t] ?? props.field);
         // a chart: its query and every series' (G-PCL-33: `counts`), each on its own date field when the series maps
         // the period's field to one of its entity
         // (the chart's own query is a count, as a target's; its date is checked only where a series reads it)
         const reads: { q: string; field: string; out?: boolean }[] = !tn
-          ? []
+          ? entry ? [{ q: entry, field }] : []
           : block.startsWith('chart@')
             ? ((tn.props.counts ?? []) as any[]).map((s) => ({ q: s?.query ?? tn.props.query, field: String(s?.fields?.[field] ?? field), out: s?.fields?.[field] === null }))
             : [{ q: tn.props?.query, field }];
         const qs = block.startsWith('chart@') ? [tn.props.query, ...reads.map((r) => r.q)] : reads.map((r) => r.q);
-        const ok = (block.startsWith('tile@') && FIGURE_KINDS.has(kind(qs[0]))) || (block.startsWith('chart@') && qs.every((q) => kind(q) === 'count')) || (block.startsWith('table@') && kind(qs[0]) === 'list');
+        const ok = (entry !== undefined && FIGURE_KINDS.has(kind(entry))) || (block.startsWith('tile@') && FIGURE_KINDS.has(kind(qs[0]))) || (block.startsWith('chart@') && qs.every((q) => kind(q) === 'count')) || (block.startsWith('table@') && kind(qs[0]) === 'list');
         if (!ok) {
           out.push({ code: 'ui.filter.unknown_target', params: { node: where, target: String(t) } });
           continue;
         }
+        // the period would narrow both
+        if (tn && page.data && Object.hasOwn(page.data, t)) out.push({ code: 'ui.timeframe.two_targets', params: { node: where, target: String(t) } });
         // one period per target: a second would silently win over the first (rev8 #528)
         if (timeframeTargets.has(t)) out.push({ code: 'ui.timeframe.two_periods', params: { node: where, target: String(t) } });
         timeframeTargets.add(t);

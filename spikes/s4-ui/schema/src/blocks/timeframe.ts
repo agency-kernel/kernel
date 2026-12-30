@@ -8,17 +8,21 @@ import { SEGMENTED_MAX_OPTIONS } from './segmented.ts';
 
 /** Calendar spans: a tile can compare each with the one before it. */
 export const TIMEFRAME_CALENDAR_SPANS = ['today', 'this_week', 'this_month', 'last_3_months', 'this_year'] as const;
+/** The agency's own calendar, for a pack that declares one (docs/filters.md): no previous period to compare. */
+export const TIMEFRAME_AGENCY_SPANS = ['this_term', 'this_school_year'] as const;
 /** The choice that narrows nothing (every record). */
 export const TIMEFRAME_ALL = 'all';
 /** A choice: a calendar span, a counted one (`last_days` / `next_days` with `n`: no previous period to compare), or all. */
 export const TimeframeSpan = z.union([
   z.enum(TIMEFRAME_CALENDAR_SPANS),
+  z.enum(TIMEFRAME_AGENCY_SPANS),
   z.literal(TIMEFRAME_ALL),
   z.object({ span: z.enum(['last_days', 'next_days']), n: z.number().int().min(1).max(366) }).strict(),
 ]);
 export const TimeframeProps = z
   .object({
-    /** Count tiles, charts and records lists of the page; any entity. */
+    /** Count tiles, charts and records lists of the page; any entity. Or a count or a figure of the page's `data`: every
+     *  tile that reads it (`source`) follows. */
     targets: z.array(NodeId).min(1).max(8),
     /** The date field each target narrows on; `fields` names another one for a target. */
     field: z.string(),

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pageQueries } from '@s4/compiler';
 import { BLOCK_PROPS } from '@s4/schema';
-import { timeframeChoice, timeframeState, previousFilter, previousTerm, stateKey, tableFilter, trend } from '@s4/runtime';
+import { entryArgs, timeframeChoice, timeframeState, previousFilter, previousTerm, stateKey, tableFilter, trend } from '@s4/runtime';
 import { choiceOptions, trendText } from '../../web/src/blocks/timeframe/logic.ts';
 import { bundleFor } from './helpers.ts';
 
@@ -86,4 +86,29 @@ test('the compiler: targets of any entity on a field that takes relative; a tile
   assert.ok(twice.some((e) => e.code === 'ui.timeframe.two_periods' && e.params.target === 'kpi_active'), `PERIOD: A SECOND PERIOD SILENTLY WINS ${JSON.stringify(twice)}`);
   const alone = bundleFor(t, page(null)).errors;
   assert.ok(alone.some((e) => e.code === 'ui.tile.compare_without_period' && e.params.node === 'kpi_active'), `PERIOD: COMPARE NEEDS A PERIOD ${JSON.stringify(alone)}`);
+});
+
+test('a shared count follows the period: every tile that reads it, beside the filter of its own', () => {
+  const t = 'oakridge-tutoring';
+  const at = (field: string, kind = 'count') => (f: any) => {
+    f.tenant.queries['q.sessions.count'] = { entity: 'occurrence', kind, fields: [kind === 'count' ? 'count' : 'id'] };
+    const page = f.pages['page.learners'];
+    (page.data ??= {}).held = { query: 'q.sessions.count' };
+    const kpis = page.layout.children.find((n: any) => n.id === 'kpis');
+    page.layout.children = [{ type: 'block', id: 'period', block: 'timeframe@1', props: { targets: ['held'], field, spans: ['this_term', 'this_school_year'] } }, kpis];
+    for (const id of ['one', 'two']) kpis.children.push({ type: 'block', id, block: 'tile@1', props: { source: 'held', label: 'Sessions', value: 'count' } });
+  };
+  assert.deepEqual(bundleFor(t, at('starts_at')).errors, [], 'SHARED: A PERIOD OVER A COUNT OF THE PAGE');
+  assert.ok(bundleFor(t, at('title')).errors.some((e) => e.code === 'ui.timeframe.bad_field' && e.params.entity === 'occurrence'), 'SHARED: THE FIELD IS CHECKED');
+  assert.ok(bundleFor(t, at('starts_at', 'list')).errors.some((e) => e.code === 'ui.filter.unknown_target'), 'SHARED: A LIST IS NO FIGURE');
+  const both = bundleFor(t, (f) => (at('starts_at')(f), Object.assign(f.pages['page.learners'].layout.children[1].children.at(-1), { id: 'held', props: { query: 'q.sessions.count', label: 'Sessions', value: 'count' } }))).errors;
+  assert.ok(both.some((e) => e.code === 'ui.timeframe.two_targets' && e.params.target === 'held'), `SHARED: ONE NAME, TWO THINGS NARROWED ${JSON.stringify(both)}`);
+  const st = timeframeState(doc({ targets: ['held'], field: 'starts_at', spans: ['this_term', 'all'] }), {});
+  const term = { field: 'starts_at', op: 'relative' as const, span: 'this_term' };
+  assert.equal(entryArgs({ by: 'kind' }, st, 'held').filter, JSON.stringify(term), 'SHARED: THE TERM IS SENT');
+  assert.equal(entryArgs({ by: 'kind' }, st, 'held').by, 'kind');
+  assert.deepEqual(entryArgs({ by: 'kind' }, st, 'other'), { by: 'kind' }, 'SHARED: ANOTHER COUNT IS LEFT ALONE');
+  const own = { field: 'status', op: 'eq', value: 'done' };
+  assert.deepEqual(JSON.parse(entryArgs({ filter: JSON.stringify(own) }, st, 'held').filter), { and: [own, term] }, 'SHARED: ITS OWN FILTER HOLDS');
+  assert.equal(previousTerm(term), null, 'the agency\u2019s term has no period before');
 });

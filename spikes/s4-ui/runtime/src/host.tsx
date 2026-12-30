@@ -15,7 +15,7 @@ import { createMockApi, type MockApi, type QueryResult, type TenantData } from '
 import { agencyTimes, createRecordsApi, relabelMeta, type AgencyTimes, type EntityMeta, type RecordsApi } from './records.ts';
 import { contextMode } from './mode.ts';
 import { evalArgs, interpolate, sizeClassFor, withTimes } from './core.ts';
-import { narrowArgs, timeframeState, withControls } from './filters.ts';
+import { entryArgs, narrowArgs, timeframeState, withControls } from './filters.ts';
 import { idleEntries, openerWording, type ValueWording } from './drawers.ts';
 import { useLiveDoc } from './overlay-live.ts';
 import { listParams, splitLists, typedState, withTyped, type AddressLists, type ListAddress } from './list-address.ts';
@@ -373,6 +373,8 @@ export function useScreenHost(opts: {
     if (!api || !doc || doc.kind !== 'screen' || !theme) return null;
     const scope = pageScope(doc, shown.args, api.principal, sel.client);
     const dataKey = JSON.stringify([doc.key, doc.page, shown.args, scope.context, tick]);
+    // f-stats-period: a `timeframe@1`'s choice is in the address; its targets' terms join the page state
+    const periods = timeframeState(doc.root, shown.args);
     let data: Record<string, QueryResult> = {};
     const pageLoading = api.kind === 'records' && pageData?.key !== dataKey && Object.keys(doc.data).length > 0;
     if (api.kind === 'records') {
@@ -380,13 +382,12 @@ export function useScreenHost(opts: {
     } else {
       const idle = idleEntries(doc.root, doc.data, shown.args);
       for (const [name, b] of Object.entries(doc.data)) {
-        data[name] = idle.has(name) ? EMPTY : (api as MockApi).query(b.query, evalArgs(b.args, scope));
+        data[name] = idle.has(name) ? EMPTY : (api as MockApi).query(b.query, entryArgs(evalArgs(b.args, scope), periods, name));
       }
     }
     for (const name of Object.keys(doc.data)) scope[name] = data[name]?.rows[0] ?? {};
     const s = (key: string, fallback?: string) => doc.strings[key] ?? fallback ?? key;
-    // f-stats-period: a `timeframe@1`'s choice is in the address; its targets' terms join the page state
-    const state = { ...(pageState.page === shown.page ? pageState.vals : {}), ...timeframeState(doc.root, shown.args) };
+    const state = { ...(pageState.page === shown.page ? pageState.vals : {}), ...periods };
     const ctx: RenderCtx = {
       doc: withTimes(doc, times),
       api: writer ?? api,
@@ -464,7 +465,8 @@ export function useScreenHost(opts: {
     let on = true;
     // G9: an entry that waits on a closed drawer is not fetched (`idleEntries`).
     const idle = idleEntries(doc.root, doc.data, shown.args);
-    Promise.all(Object.entries(doc.data).map(async ([n, b]) => [n, idle.has(n) ? EMPTY : await api.query(b.query, evalArgs(b.args, scope))] as const)).then(
+    const periods = timeframeState(doc.root, shown.args);
+    Promise.all(Object.entries(doc.data).map(async ([n, b]) => [n, idle.has(n) ? EMPTY : await api.query(b.query, entryArgs(evalArgs(b.args, scope), periods, n))] as const)).then(
       (es) => on && setPageData({ key, data: Object.fromEntries(es) }),
     );
     return () => {

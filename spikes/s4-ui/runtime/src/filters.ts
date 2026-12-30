@@ -264,6 +264,11 @@ export function timeframeState(root: unknown, params: Record<string, unknown> | 
   visit(root);
   return out;
 }
+/** The args a page data entry is read with: its own, narrowed by the period that targets it. */
+export function entryArgs(args: Record<string, string>, periods: Record<string, string>, name: string): Record<string, string> {
+  const filter = periods[stateKey.timeframe(name)];
+  return filter ? withControls(args, { filter }) : args;
+}
 /** A compared tile's filter one period back: its preset and controls as they are, its period moved back; null
  * without a calendar period. */
 export function previousFilter(state: Record<string, string> | undefined, tile: string): string | null {

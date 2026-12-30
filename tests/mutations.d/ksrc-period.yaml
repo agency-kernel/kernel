@@ -1,0 +1,32 @@
+# One period over a count several tiles share (docs/ui-config.md, `timeframe@1`).
+format: mutations/1
+mutations:
+  # The page reads the shared count for all time under a period that says otherwise.
+  - id: shared-count-in-the-period
+    rule: C99
+    file: spikes/s4-ui/runtime/src/filters.ts
+    search: "  return filter ? withControls(args, { filter }) : args;"
+    replace: "  return filter && name === null ? withControls(args, { filter }) : args;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/timeframe.test.ts
+    fails_with: "SHARED: THE TERM IS SENT"
+
+  # The served page drops the period, as no block has the count's name.
+  - id: shared-count-target-kept
+    rule: C99
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: " || (n.block === 'timeframe@1' && read.has(t))"
+    replace: " || false"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off timeframe.spec.ts -g "web: two tiles on one count"'
+    fails_with: "SHARED E2E: THE TERM IS ASKED"
+
+  # One name for a tile and a count of the page: the period would narrow both without a word.
+  - id: shared-count-one-name
+    rule: C99
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "        if (tn && page.data && Object.hasOwn(page.data, t)) out.push"
+    replace: "        if (false) out.push"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/timeframe.test.ts
+    fails_with: "SHARED: ONE NAME, TWO THINGS NARROWED"
