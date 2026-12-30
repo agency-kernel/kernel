@@ -1346,3 +1346,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-30 05:52 | `approved/kses/landing-inbox/7953075e9add` | 1 | landed | in a batch of 6; main is now 8063e3270382; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52685010735 |
 | 2026-12-30 05:52 | `approved/kresp/k-table-fit-race/4514b35e552e` | 1 | landed | in a batch of 6; main is now 8063e3270382; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52685010735 |
 | 2026-12-30 05:53 | `approved/kid/notif-honours-1/08f9f67d5267` | 1 | conflict | kid/notif-honours-1 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52685010735 |
+| 2026-12-30 05:55 | `approved/kses/landing-lease/0db113b9be97` | 1 | conflict | kses/landing-lease does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52686961413 |
