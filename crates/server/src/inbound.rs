@@ -12,6 +12,7 @@ use std::collections::BTreeSet;
 use std::time::Instant;
 
 use adapter_inbound::{Denied, Entry, InboundRequest, check_size, refused, simulator::Simulator};
+use adapter_video::livekit::webhook::{NotGenuine, Presence};
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
@@ -33,11 +34,17 @@ const REFUSED_PER_MINUTE: ConfigKey = ConfigKey("inbound.refused_per_minute_addr
 
 /// A person entered a session's room.
 const JOINED: &str = "participant.joined";
+/// A person left a session's room.
+const LEFT: &str = "participant.left";
+/// The provider name a video server's events are kept under (their ids are unique per provider).
+const VIDEO: &str = "livekit";
 /// Someone completed their training on the agency's platform (ADR 044).
 const TRAINED: &str = "training.completed";
 
 pub fn routes() -> Router<Shared> {
-    Router::new().route("/v1/inbound/{tenant}/{source}", post(receive))
+    Router::new()
+        .route("/v1/inbound/{tenant}/{source}", post(receive))
+        .route("/v1/inbound/livekit", post(video_event))
 }
 
 /// Every provider this server can hear. A tenant hears only those it switched on.
@@ -89,6 +96,86 @@ async fn receive(
     let done = s
         .kernel
         .receive_inbound(&ctx, &provider, &message, &handler)
+        .await?;
+    Ok(Json(json!({ "status": done.as_str() })))
+}
+
+/// `POST /v1/inbound/livekit`: the events of this deployment's LiveKit server (k-video-webhooks). LiveKit has one
+/// address for every tenant and signs with the platform's own secret, so the token is checked before anything else and
+/// the room's name says whose session it is. A participant who joined or left is kept on their participation; every
+/// other event is ignored. Anything not signed for these bytes is `inbound.refused`, counted per address as above.
+async fn video_event(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    body: Bytes,
+) -> Result<Json<J>, Problem> {
+    let per_minute = platform_int(&s, REFUSED_PER_MINUTE)?;
+    let address = s.auth.client_address(&h)?;
+    if let Some(a) = &address
+        && let Some(wait) = s.edge.refusals_over(a, per_minute, Instant::now())
+    {
+        return Err(Problem(limited(wait)));
+    }
+    let max = platform_int(&s, BODY_MAX_BYTES)?;
+    check_size(body.len(), i64::from(max))?;
+    let mut auth = h.get_all("authorization").iter();
+    let token = match (auth.next(), auth.next()) {
+        (Some(v), None) => v.to_str().ok(),
+        _ => None,
+    };
+    let checked = match crate::api::video::configured() {
+        crate::api::video::Video::LiveKit(lk) => lk.webhook(token, &body, Utc::now()),
+        crate::api::video::Video::None => Err(NotGenuine::Unsigned),
+    };
+    let event = match checked {
+        Ok(e) => e,
+        Err(NotGenuine::Malformed) => return Err(Problem(PortError::invalid("inbound.malformed"))),
+        Err(why) => {
+            eprintln!("video event refused: {why:?}");
+            if let Some(a) = address {
+                s.edge.refusal(
+                    a,
+                    per_minute,
+                    crate::auth::keys_max(&s.kernel)?,
+                    Instant::now(),
+                );
+            }
+            return Err(Problem(refused()));
+        }
+    };
+    let kind = match event.presence() {
+        Some(Presence::Joined) => JOINED,
+        Some(Presence::Left) => LEFT,
+        None => return Ok(Json(json!({ "status": "ignored" }))),
+    };
+    let (Some((tenant, occurrence)), Some(party)) = (
+        event.session,
+        event
+            .identity
+            .as_deref()
+            .and_then(|i| Uuid::parse_str(i).ok()),
+    ) else {
+        return Ok(Json(json!({ "status": "ignored" })));
+    };
+    let ctx = RequestCtx::system(tenant, Cause::Webhook);
+    let message = InboundMessage {
+        id: event.id,
+        kind: kind.to_string(),
+        signed_at: event.at,
+        data: json!({ "occurrence_id": occurrence, "party_id": party, "at": event.at }),
+    };
+    let theirs = if kind == JOINED {
+        children(&s, tenant, party).await?
+    } else {
+        BTreeSet::new()
+    };
+    let handler = Handler {
+        s: &s,
+        children: theirs,
+    };
+    let done = s
+        .kernel
+        .receive_inbound(&ctx, VIDEO, &message, &handler)
         .await?;
     Ok(Json(json!({ "status": done.as_str() })))
 }
@@ -218,7 +305,9 @@ pub(crate) async fn children(
 
 impl InboundHandler for Handler<'_> {
     fn handles(&self, kind: &str) -> bool {
-        kind == JOINED || (kind == TRAINED && !self.s.manifest.training.entity.is_empty())
+        kind == JOINED
+            || kind == LEFT
+            || (kind == TRAINED && !self.s.manifest.training.entity.is_empty())
     }
 
     async fn run<U: Records + Settings>(
@@ -232,6 +321,11 @@ impl InboundHandler for Handler<'_> {
         }
         let j: Joined = data(message)?;
         let s = self.s;
+        if message.kind == LEFT {
+            return Derivation::new(unit, unit, s.clock.clone(), s.manifest)?
+                .left(ctx, RecordId(j.occurrence_id), j.party_id, j.at)
+                .await;
+        }
         Derivation::new(unit, unit, s.clock.clone(), s.manifest)?
             .joined(
                 ctx,

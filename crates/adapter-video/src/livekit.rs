@@ -17,6 +17,8 @@ use base64::Engine as _;
 use chrono::{DateTime, Utc};
 use jsonwebtoken::{EncodingKey, Header, encode};
 use kernel_api::{PortError, PortResult, Reason, RequestCtx, Room, RoomRequest, VideoRooms};
+pub mod webhook;
+
 use serde::Serialize;
 use serde_json::json;
 
@@ -26,6 +28,8 @@ pub const LINK_PREFIX: &str = "livekit:";
 pub const MAX_TOKEN_TTL: chrono::TimeDelta = chrono::TimeDelta::hours(4);
 /// An admin token for one server call.
 const ADMIN_TTL_SECS: i64 = 60;
+/// How long after its expiry a webhook's token is still taken (seconds): the clocks of two servers differ a little.
+const WEBHOOK_LEEWAY_SECS: i64 = 60;
 /// How long the server keeps a room no one is in (seconds): a day, so a room opened when a session is planned the day
 /// before is still there; a join opens it again in any case ([`LiveKitRooms::reopen`]).
 pub const EMPTY_TIMEOUT_SECS: u32 = 86_400;
