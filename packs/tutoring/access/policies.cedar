@@ -138,7 +138,7 @@ when { resource.tenant == principal.tenant };
 @id("hide-archived")
 forbid (principal, action == Action::"view", resource is Occurrence)
 when { resource.status == "archived" }
-unless { principal in Role::"coordinator" || principal in Role::"system_pair_quiet" };
+unless { principal in Role::"coordinator" || principal in Role::"system_pair_quiet" || principal in Role::"system_pupil_starter" };
 
 @id("archived-read-only")
 forbid (principal, action == Action::"edit", resource is Occurrence)

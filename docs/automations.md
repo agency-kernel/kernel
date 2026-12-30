@@ -26,7 +26,7 @@ automations:
 
 - **Triggers** (closed list): `record_created { entity }`, `record_changed { entity, fields? }`,
   `state_entered { entity, states }`, `relative_time { entity, field, offset: { minutes | days | before | after }, where? }`,
-  `schedule { at: "HH:MM", days?, for_each: entity, filter? }`. Anything else is a load error.
+  `schedule { at: "HH:MM", days?, for_each: entity, filter?, settings? }`. Anything else is a load error.
 - **Delay as a setting** (`before: <key>`, `after: <key>`): the minutes an `int` key with a `min` of 0 or more gives, so
   each agency chooses how long before or after, inside the key's limits, and never on which side. Changing the setting
   re-plans every pending job in the same transaction; what already ran is not run again.
@@ -41,7 +41,10 @@ automations:
   `now ± duration('..')`. Checked at load: type-checked against the entity's fields (ADR 015), inside the subset,
   fields in the entity's `list.filter`; then the kernel checks it against the table's filter contract (closed
   lists, references, value types, `records.filter_max_*`) when the host starts (`Kernel::check_fanout_filters`).
-  The `when` condition still runs per record.
+  The `when` condition still runs per record. A count the list filters on (`record.tutorials_attended`) may be compared,
+  under the principal's own view of what is counted: one that may not read those records counts 0, and nothing says so,
+  so test the rule with its principal. **`settings`** (`{ sessions: person.sessions_to_active }`) names
+  `int` keys a tenant may set; the filter reads them as `settings.<name>`, at each page of the firing.
 - **Mode** (`mode`, optional): `live` (default) or `shadow`. Part of the version, so going live is a new version.
 - **Condition** (`when`, optional): CEL over `record` (the record's fields), `related` (a parent of the record through a
   `read: kernel` relation of its blueprint, `related.occurrence.status`; never a list, never an internal field), `event` (`kind`, `fields`, `from`,

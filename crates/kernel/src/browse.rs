@@ -916,6 +916,25 @@ impl Kernel {
             };
             // No pack counts such records today, so no test covers this line; the lookup's call below has its own.
             let view = self.on_lists(s, rel, view)?;
+            // The record a row belongs to, under the caller's own view, and none with its module off.
+            let belongs_to = match &c.belongs_to {
+                None => None,
+                Some(w) => {
+                    let of = self.exposed(w.table)?;
+                    let view = if self.module_on(&s.tx, ctx.tenant, of).await? {
+                        self.residual(s, ctx, of, "view")?
+                    } else {
+                        Residual::Never
+                    };
+                    let view = self.on_lists(s, of, view)?;
+                    Some(query::BelongsTo {
+                        table: of,
+                        on: w.on,
+                        where_in: &w.where_in,
+                        view,
+                    })
+                }
+            };
             // Through a list (G24): the list's rows are read under the caller's own view too.
             let through = match &c.through {
                 None => None,
@@ -970,6 +989,7 @@ impl Kernel {
                 at_least: &c.at_least,
                 meets,
                 view,
+                belongs_to,
                 through,
                 measure,
             });

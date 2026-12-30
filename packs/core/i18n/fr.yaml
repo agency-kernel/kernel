@@ -188,6 +188,7 @@ config.person.situations_other_work: "Situations des tuteurs avec une autre acti
 config.person.situations_studying: "Situations des étudiants et des élèves"
 config.person.situation_required_kinds: "Types de personne qui doivent indiquer leur situation"
 config.person.exit_required: "Ce qui est demandé quand une personne part"
+config.person.sessions_to_active: "Séances avant qu'un élève devienne actif"
 config.people.create_teaching_roles: "Rôles qui ajoutent des tuteurs"
 config.people.create_pupil_roles: "Rôles qui ajoutent des élèves"
 config.people.create_family_roles: "Rôles qui ajoutent des familles"

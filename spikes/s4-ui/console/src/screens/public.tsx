@@ -103,7 +103,7 @@ function Words({ p, o, lang, setLang, locale, t, save }: { p: PublicDecl; o: Ove
   const reset = () => {
     const l = lang;
     setTyped((x) => Object.fromEntries(Object.entries(x).filter(([k]) => !k.startsWith(`${l} `))));
-    sending.current += 1; // a reset waits like any save: words typed back meanwhile are saved after it (review #122)
+    sending.current += 1; // a reset waits like any save: words typed back meanwhile are saved after it (review 122)
     void save((d) => p.parts.reduce((acc, x) => setLabel(acc, l, x.key, undefined), d)).then(() => (sending.current -= 1));
   };
   const part = (name: string) => p.parts.find((x) => x.part === name);

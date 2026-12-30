@@ -65,6 +65,25 @@ impl Kernel {
         })
     }
 
+    /// The agency's values a schedule's filter compares with, as `settings.<name>`: a value just saved counts at the
+    /// next page read.
+    pub(crate) async fn schedule_settings(
+        &self,
+        tx: &crate::db::tx::TenantTx,
+        tenant: kernel_api::TenantId,
+        spec: &AutomationDecl,
+    ) -> Result<std::collections::BTreeMap<String, i64>, KernelError> {
+        let mut out = std::collections::BTreeMap::new();
+        for (name, key) in spec.trigger.settings() {
+            let v = self.setting_in_str(tx, tenant, key).await?;
+            let v = v
+                .as_i64()
+                .ok_or_else(|| KernelError::Config(format!("{key} is not an int")))?;
+            out.insert(name.clone(), v);
+        }
+        Ok(out)
+    }
+
     /// Plans the relative-time job of `record` at `at` (pinned to `spec`), in the caller's transaction: inserted,
     /// or an earlier skipped job with the same key made pending again. `true` when a live job (pending, running
     /// or done) of that key exists afterwards; only then may the job it replaces be skipped.

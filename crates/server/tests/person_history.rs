@@ -11,7 +11,7 @@ use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use kernel::SystemClock;
 use kernel::testkit::TestDb;
-use kernel_api::{ActorId, Clock, RequestCtx, TenantId, Uuid};
+use kernel_api::{ActorId, Clock, Records, RequestCtx, TenantId, Uuid};
 use serde_json::{Value as J, json};
 use server::{AppState, DevAuth, Shared, app};
 use tower::ServiceExt;
@@ -36,7 +36,8 @@ async fn world() -> Option<W> {
     let (net, near, far) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
     db.add_org(tenant, &[(net, None), (near, Some(net)), (far, Some(net))])
         .await;
-    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
+    let clock: Arc<dyn Clock> = test_clock.clone();
     let kernel = server::edge::widest_rates(man).into_iter().fold(
         db.kernel(clock.clone()).with_manifest(man),
         |k, (key, v)| k.with_platform_setting(key, v).unwrap(),
@@ -44,12 +45,12 @@ async fn world() -> Option<W> {
     let s = Arc::new(AppState {
         kernel: Arc::new(kernel),
         channels: Arc::new(CaptureChannels::new()),
-        clock: clock.clone(),
+        clock,
         manifest: man,
         occurrence_blueprint: Arc::new(man.blueprint("occurrence").cloned().unwrap()),
         auth: DevAuth::generate().into(),
         edge: Default::default(),
-        test_clock: Arc::new(testkit::ControlledClock::new(clock)),
+        test_clock,
     });
     let [admin, manager] = [(); 2].map(|_| ActorId(Uuid::new_v4()));
     db.bootstrap_member(tenant, admin, net, "coordinator", &[net])
@@ -475,6 +476,335 @@ async fn leaving_gives_what_is_asked_and_coming_back_empties_it() {
         .call("GET", &format!("{PEOPLE}/{id}"), &w.manager, None)
         .await;
     assert_eq!(j["exited_on"], "2027-06-30", "A PLANNED EXIT EMPTIED");
+}
+
+/// A pre-registered pupil becomes active the night after they were present, or late, at the agency's number of sessions
+/// (`person.sessions_to_active`); nobody else's status moves, and nobody goes back.
+#[tokio::test]
+async fn a_pupil_becomes_active_after_enough_sessions() {
+    let Some(w) = world().await else { return };
+    let jobs = kernel::Automations::new(w.s.kernel.clone());
+    let night = async || {
+        w.s.test_clock
+            .advance(w.admin.tenant, chrono::TimeDelta::days(1));
+        jobs.drain(w.admin.tenant).await.unwrap();
+    };
+    let came = async |who: Uuid, how: &str| {
+        let (t, o) = (w.admin.tenant.0, Uuid::new_v4());
+        let near = w.near;
+        w.db.exec(&format!(
+            "INSERT INTO occurrences (tenant_id, id, site_id, provider_id, beneficiary_id, status, title, starts_at, ends_at) \
+             VALUES ('{t}', '{o}', '{near}', '{}', '{who}', 'done', 'Session', now(), now() + interval '1 hour'); \
+             INSERT INTO participations (tenant_id, id, occurrence_id, site_id, party_id, role, attendance) \
+             VALUES ('{t}', '{}', '{o}', '{near}', '{who}', 'beneficiary', {how})",
+            Uuid::new_v4(),
+            Uuid::new_v4()
+        ))
+        .await;
+    };
+    let status = async |id: &str| {
+        let path = format!("{PEOPLE}/{id}");
+        let (_, j) = w.call("GET", &path, &w.manager, None).await;
+        j["status"].as_str().unwrap_or_default().to_string()
+    };
+    let mut who = std::collections::BTreeMap::new();
+    for (name, kind, state) in [
+        ("pupil", "learner", "pre_registered"),
+        ("absent", "learner", "pre_registered"),
+        ("suspended", "learner", "suspended"),
+        ("tutor", "tutor", "pre_registered"),
+    ] {
+        let (actor, _) = w.seated(&[(kind, w.near)]).await;
+        let id = w.person(w.near, kind, json!({ "status": state })).await;
+        // A manager does not see a pupil's membership, so they link no account: the invitation does.
+        w.db.exec(&format!(
+            "UPDATE individuals SET actor_id = '{actor}' WHERE id = '{id}'"
+        ))
+        .await;
+        who.insert(name, (id, actor));
+    }
+    // The first firing is planned for the coming night.
+    jobs.drain(w.admin.tenant).await.unwrap();
+    for name in ["pupil", "suspended", "tutor"] {
+        came(who[name].1, "'present'").await;
+        came(who[name].1, "'late'").await;
+    }
+    for how in [
+        "'absent_excused'",
+        "'absent_unexcused'",
+        "NULL",
+        "'present'",
+    ] {
+        came(who["absent"].1, how).await;
+    }
+    night().await;
+    assert_eq!(status(&who["pupil"].0).await, "pre_registered", "TOO EARLY");
+    came(who["pupil"].1, "'present'").await;
+    came(who["suspended"].1, "'present'").await;
+    came(who["tutor"].1, "'present'").await;
+    night().await;
+    assert_eq!(status(&who["pupil"].0).await, "active", "NOT ACTIVE");
+    assert_eq!(
+        status(&who["absent"].0).await,
+        "pre_registered",
+        "AN ABSENCE COUNTS"
+    );
+    assert_eq!(
+        status(&who["suspended"].0).await,
+        "suspended",
+        "A SUSPENDED PUPIL MOVED"
+    );
+    assert_eq!(
+        status(&who["tutor"].0).await,
+        "pre_registered",
+        "A TUTOR MOVED"
+    );
+    // The rule's own line, and the command's with what changed.
+    let all = w.history(&who["pupil"].0, &w.manager).await;
+    let moved = all.iter().find(|l| l["action"] == "mark_active");
+    assert!(
+        moved.is_some_and(|l| l["changes"].to_string().contains("pre_registered")),
+        "NO HISTORY: {all:?}"
+    );
+
+    // The agency's own number, from the next night; whoever is active stays so.
+    let more = |n: i64| {
+        w.s.kernel
+            .set_tenant_setting(&w.admin, "person.sessions_to_active", json!(n))
+    };
+    more(1).await.unwrap();
+    night().await;
+    assert_eq!(
+        status(&who["absent"].0).await,
+        "active",
+        "THE AGENCY'S NUMBER IS NOT READ"
+    );
+    more(9).await.unwrap();
+    night().await;
+    assert_eq!(status(&who["pupil"].0).await, "active", "WENT BACK");
+
+    // Someone who comes back as pre-registered is counted with the sessions they came to before.
+    w.change(&who["pupil"].0, json!({ "status": "archived" }))
+        .await;
+    more(3).await.unwrap();
+    night().await;
+    assert_eq!(
+        status(&who["pupil"].0).await,
+        "archived",
+        "AN ARCHIVED PUPIL MOVED"
+    );
+}
+
+/// What counts towards `person.sessions_to_active`: a tutoring session that was held, once, for the pupil who had it.
+#[tokio::test]
+async fn only_tutoring_sessions_held_make_a_pupil_active() {
+    let Some(w) = world().await else { return };
+    let jobs = kernel::Automations::new(w.s.kernel.clone());
+    let night = async || {
+        w.s.test_clock
+            .advance(w.admin.tenant, chrono::TimeDelta::days(1));
+        jobs.drain(w.admin.tenant).await.unwrap();
+    };
+    let mut who = vec![];
+    for (name, kind, state, role, times, becomes) in [
+        ("done", "tutorial", "done", "beneficiary", 3, "active"),
+        (
+            "archived",
+            "tutorial",
+            "archived",
+            "beneficiary",
+            3,
+            "active",
+        ),
+        ("one more", "tutorial", "done", "beneficiary", 4, "active"),
+        (
+            "cancelled",
+            "tutorial",
+            "cancelled",
+            "beneficiary",
+            3,
+            "pre_registered",
+        ),
+        (
+            "to come",
+            "tutorial",
+            "planned",
+            "beneficiary",
+            3,
+            "pre_registered",
+        ),
+        (
+            "meeting",
+            "meeting",
+            "done",
+            "beneficiary",
+            3,
+            "pre_registered",
+        ),
+        (
+            "field event",
+            "field_event",
+            "done",
+            "beneficiary",
+            3,
+            "pre_registered",
+        ),
+        ("joint", "joint", "done", "beneficiary", 3, "pre_registered"),
+        (
+            "observer",
+            "tutorial",
+            "done",
+            "observer",
+            3,
+            "pre_registered",
+        ),
+    ] {
+        let (actor, _) = w.seated(&[("learner", w.near)]).await;
+        let id = w
+            .person(w.near, "learner", json!({ "status": "pre_registered" }))
+            .await;
+        w.db.exec(&format!(
+            "UPDATE individuals SET actor_id = '{actor}' WHERE id = '{id}'"
+        ))
+        .await;
+        for _ in 0..times {
+            let (t, o, near) = (w.admin.tenant.0, Uuid::new_v4(), w.near);
+            w.db.exec(&format!(
+                "INSERT INTO occurrences (tenant_id, id, site_id, provider_id, beneficiary_id, kind, status, title, starts_at, ends_at) \
+                 VALUES ('{t}', '{o}', '{near}', '{}', '{actor}', '{kind}', '{state}', 'Session', now(), now() + interval '1 hour'); \
+                 INSERT INTO participations (tenant_id, id, occurrence_id, site_id, party_id, role, attendance) \
+                 VALUES ('{t}', '{}', '{o}', '{near}', '{actor}', '{role}', 'present')",
+                Uuid::new_v4(),
+                Uuid::new_v4()
+            ))
+            .await;
+        }
+        who.push((name, id, becomes));
+    }
+    let status = async |id: &str| {
+        let path = format!("{PEOPLE}/{id}");
+        let (_, j) = w.call("GET", &path, &w.manager, None).await;
+        j["status"].as_str().unwrap_or_default().to_string()
+    };
+    // A higher number holds back whoever came less often.
+    let number = async |n: i64| {
+        w.s.kernel
+            .set_tenant_setting(&w.admin, "person.sessions_to_active", json!(n))
+            .await
+            .unwrap();
+    };
+    number(4).await;
+    jobs.drain(w.admin.tenant).await.unwrap();
+    night().await;
+    for (name, id, _) in &who {
+        let now = if *name == "one more" {
+            "active"
+        } else {
+            "pre_registered"
+        };
+        assert_eq!(status(id).await, now, "FOUR ASKED: {name}");
+    }
+    number(3).await;
+    night().await;
+    for (name, id, becomes) in &who {
+        assert_eq!(status(id).await, *becomes, "THREE ASKED: {name}");
+    }
+}
+
+/// How many sessions a pupil had is read as far as the reader sees the sessions themselves: an archived one is the
+/// coordinators' to see, one held at another site is not this site's, even with the pupil's presence noted here.
+#[tokio::test]
+async fn each_reader_counts_the_sessions_they_see() {
+    let Some(w) = world().await else { return };
+    let (actor, _) = w.seated(&[("learner", w.near)]).await;
+    let id = w.person(w.near, "learner", json!({})).await;
+    w.db.exec(&format!(
+        "UPDATE individuals SET actor_id = '{actor}' WHERE id = '{id}'"
+    ))
+    .await;
+    let (tenant, near) = (w.admin.tenant.0, w.near);
+    for (site, state, times) in [
+        (w.near, "done", 1),
+        (w.near, "archived", 2),
+        (w.far, "done", 4),
+    ] {
+        for _ in 0..times {
+            let [session, provider, presence] = [(); 3].map(|_| Uuid::new_v4());
+            w.db.exec(&format!(
+                "INSERT INTO occurrences (tenant_id, id, site_id, provider_id, beneficiary_id, kind, status, title, starts_at, ends_at) \
+                 VALUES ('{tenant}', '{session}', '{site}', '{provider}', '{actor}', 'tutorial', '{state}', 'Session', now(), now() + interval '1 hour'); \
+                 INSERT INTO participations (tenant_id, id, occurrence_id, site_id, party_id, role, attendance) \
+                 VALUES ('{tenant}', '{presence}', '{session}', '{near}', '{actor}', 'beneficiary', 'present')"
+            ))
+            .await;
+        }
+    }
+    let network = w.s.auth.issue(w.admin.tenant, w.admin.actor, 3600).unwrap();
+    let (_, here) = w.seated(&[("coordinator", w.near)]).await;
+    for (reader, sees, who) in [
+        (&network, 7, "THE NETWORK'S COORDINATOR"),
+        (&w.manager, 5, "A MANAGER, NO ARCHIVED SESSION"),
+        (&here, 3, "THE SITE'S COORDINATOR, NO OTHER SITE"),
+    ] {
+        let (_, j) = w.call("GET", &format!("{PEOPLE}/{id}"), reader, None).await;
+        assert_eq!(j["tutorials_attended"], sees, "{who}: {j}");
+    }
+}
+
+/// `mark_active` is the nightly rule's alone, and takes a waiting pupil only: each layer by itself, whatever the
+/// rule's filter let through.
+#[tokio::test]
+async fn the_rule_alone_marks_a_waiting_pupil() {
+    let Some(w) = world().await else { return };
+    let rule = kernel::automations::principal_ctx(w.admin.tenant, "pupil_starter");
+    let mark = async |ctx: &kernel_api::RequestCtx, id: &str| {
+        let id = kernel_api::RecordId(id.parse().unwrap());
+        let none = kernel_api::Record::new;
+        w.s.kernel
+            .command(ctx, "individuals", id, "mark_active", none(), none())
+            .await
+            .map_or_else(|e| e.reason().code, |_| "marked".into())
+    };
+    let one =
+        async |kind: &str, state: &str| w.person(w.near, kind, json!({ "status": state })).await;
+    let waiting = one("learner", "pre_registered").await;
+    // A person: refused by the command, and no route leads to it.
+    assert_eq!(
+        mark(&w.admin, &waiting).await,
+        "command.cause_not_allowed",
+        "A PERSON RAN IT"
+    );
+    let path = format!("/v1/commands/individuals/{waiting}/mark_active");
+    let (st, j) = w.call("POST", &path, &w.manager, Some(json!({}))).await;
+    assert_eq!(
+        (st, &j["code"]),
+        (StatusCode::UNPROCESSABLE_ENTITY, &json!("command.unknown")),
+        "A ROUTE RUNS IT: {j}"
+    );
+    // The guard: someone the rule reads, and who waits no more.
+    assert_eq!(
+        mark(&rule, &one("learner", "active").await).await,
+        "lifecycle.transition_not_allowed",
+        "THE GUARD"
+    );
+    // The policy: nobody else is there for it.
+    for (kind, state) in [
+        ("learner", "suspended"),
+        ("learner", "archived"),
+        ("tutor", "pre_registered"),
+    ] {
+        let id = one(kind, state).await;
+        assert_eq!(
+            mark(&rule, &id).await,
+            "record.not_found",
+            "THE POLICY: {kind} {state}"
+        );
+    }
+    // It has no inbox, and marks who waits.
+    let own = kernel_api::ListQuery::default();
+    let inbox = w.s.kernel.list(&rule, "inbox", own).await;
+    assert!(inbox.map_or(true, |p| p.is_empty()), "AN INBOX");
+    assert_eq!(mark(&rule, &waiting).await, "marked");
 }
 
 /// A reference is left out when the reader cannot see what it named before or after; the other fields stay.

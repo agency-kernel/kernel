@@ -34,6 +34,8 @@ principals:
   - { id: document_cleaner, label: principal.document_cleaner }
   # Reminds a tutor of their next background check and ends the last one.
   - { id: check_keeper, label: principal.check_keeper }
+  # Marks the enrolled pupils who came to enough sessions as active (blueprints/individual.yaml `mark_active`).
+  - { id: pupil_starter, label: principal.pupil_starter }
   # Opens the assessments of the people who serve a commitment (crates/mod-reports/src/moments.rs).
   - { id: commitment_moments, label: principal.commitment_moments }
   # Opens the daily report of each school (crates/mod-reports/src/daily.rs).
@@ -1624,3 +1626,21 @@ automations:
     when: "record.status == 'to_check' && record.in_force == true"
     actions:
       - command: { name: lapse_waiting }
+
+  # k-person-status: a pre-registered pupil becomes active once they were present (or late) at the agency's number of
+  # sessions. Each night, on every pupil who waits: a corrected attendance or a changed number counts the next night.
+  # Nobody goes back: fewer attendances later leave an active pupil as they are.
+  - id: pupil_becomes_active
+    version: 1
+    label: automation.pupil_becomes_active
+    run_as: pupil_starter
+    trigger:
+      schedule:
+        at: "00:20"
+        for_each: individual
+        filter: "record.kind == 'learner' && record.status == 'pre_registered' && record.tutorials_attended >= settings.sessions"
+        settings: { sessions: person.sessions_to_active }
+    # Changed by someone since the night's list was read: left as they decided.
+    when: "record.status == 'pre_registered'"
+    actions:
+      - command: { name: mark_active }

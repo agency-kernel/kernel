@@ -3621,6 +3621,16 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.person.exit_required
+  # How many sessions a pre-registered pupil comes to before they are active (automation `pupil_becomes_active`).
+  - key: person.sessions_to_active
+    owner: kernel
+    type: int
+    default: 3
+    min: 1
+    max: 100
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.person.sessions_to_active
   # Whose name a record shows to the people it names (`shown_to`, ADR 004), only ever on a record they may open.
   # Days after a session or a pair ends that its tutor still reads the pupil's name on it: -1 no limit, 0 hidden at
   # the end. The session's participant list is not covered (`participation.party_label`).

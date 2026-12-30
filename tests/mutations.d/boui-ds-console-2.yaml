@@ -11,3 +11,12 @@ mutations:
     dir: spikes/s4-ui/console
     run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off console-look.spec.ts -g "shared scale"'
     fails_with: "A NEW SCALE REACHES THE MENU ITEM"
+  # ds-console-shared part 3: a screen page's part that writes its colours and sizes by hand again.
+  - id: boui-ds-screens-on-tokens
+    rule: boui-62
+    file: spikes/s4-ui/console/src/screens/screens.css
+    search: "min-height: 48px; padding: var(--space-2) var(--space-3); border: 2px solid var(--color-surface-border); border-radius: var(--radius-md); background: var(--color-surface-base);"
+    replace: "min-height: 48px; padding: 8px 12px; border: 2px solid #eef0f3; border-radius: 10px; background: #fff;"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off console-look.spec.ts -g "screen pages take"'
+    fails_with: "A SCREEN PAGE'S QUESTION FOLLOWS THE TOKENS"

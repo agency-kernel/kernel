@@ -1,0 +1,176 @@
+format: mutations/1
+# A pupil becomes active after enough sessions (k-person-status, part 2): who, when, and by whom.
+mutations:
+  - id: kppl-start-count
+    rule: ADR-008
+    file: crates/kernel/src/automations/replan.rs
+    search: "            out.insert(name.clone(), v);"
+    replace: "            out.insert(name.clone(), v - 1);"
+    run: cargo test -p server --all-features --test person_history a_pupil_becomes_active
+    fails_with: "TOO EARLY"
+    needs: [db]
+
+  - id: kppl-start-setting
+    rule: ADR-008
+    file: crates/kernel/src/automations/replan.rs
+    search: "            out.insert(name.clone(), v);"
+    replace: "            out.insert(name.clone(), v.max(3));"
+    run: cargo test -p server --all-features --test person_history a_pupil_becomes_active
+    fails_with: "THE AGENCY'S NUMBER IS NOT READ"
+    needs: [db]
+
+  - id: kppl-start-present
+    rule: ADR-008
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "attendance: [present, late] }, belongs_to"
+    replace: "attendance: [present, late, absent_excused, absent_unexcused] }, belongs_to"
+    run: cargo test -p server --all-features --test person_history a_pupil_becomes_active
+    fails_with: "AN ABSENCE COUNTS"
+    needs: [db]
+
+  - id: kppl-start-kind-load
+    rule: ADR-008
+    file: crates/manifest/src/validate.rs
+    search: "d.ty == KeyType::Int && d.scopes"
+    replace: "d.scopes"
+    run: cargo test -p manifest --all-features --lib schedule_settings_are_checked
+    fails_with: "A TEXT KEY IS TAKEN"
+
+  - id: kppl-start-unread
+    rule: ADR-008
+    file: crates/manifest/src/validate.rs
+    search: "        if !crate::cel::selected(src, \"settings\").contains(name) {"
+    replace: "        if false {"
+    run: cargo test -p manifest --all-features --lib schedule_settings_are_checked
+    fails_with: "AN UNREAD SETTING IS TAKEN"
+
+  - id: kppl-start-held
+    rule: ADR-008
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "where: { kind: [tutorial], status: [done, archived] }"
+    replace: "where: { kind: [tutorial] }"
+    run: cargo test -p server --all-features --test person_history only_tutoring_sessions_held
+    fails_with: "THREE ASKED: cancelled"
+    needs: [db]
+
+  - id: kppl-start-kind
+    rule: ADR-008
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "where: { kind: [tutorial], status: [done, archived] }"
+    replace: "where: { status: [done, archived] }"
+    run: cargo test -p server --all-features --test person_history only_tutoring_sessions_held
+    fails_with: "THREE ASKED: meeting"
+    needs: [db]
+
+  - id: kppl-start-role
+    rule: ADR-008
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "role: [beneficiary], attendance: [present, late] }, belongs_to"
+    replace: "attendance: [present, late] }, belongs_to"
+    run: cargo test -p server --all-features --test person_history only_tutoring_sessions_held
+    fails_with: "THREE ASKED: observer"
+    needs: [db]
+
+  - id: kppl-start-within
+    rule: ADR-008
+    file: crates/kernel/src/query.rs
+    search: "_in.{id} = _rel.{on}{holds})"
+    replace: "_in.{id} = _rel.{on})"
+    run: cargo test -p server --all-features --test person_history only_tutoring_sessions_held
+    fails_with: "FOUR ASKED: "
+    needs: [db]
+
+  - id: kppl-start-guard
+    rule: ADR-008
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "record.kind == 'learner' && record.status == 'pre_registered'\", refused: lifecycle"
+    replace: "record.kind == 'learner'\", refused: lifecycle"
+    run: cargo test -p server --all-features --test person_history the_rule_alone_marks
+    fails_with: "THE GUARD"
+    needs: [db]
+
+  - id: kppl-start-by
+    rule: ADR-008
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "by: [flow]\n    module_only: true\n    guards:\n      - { require: \"record.kind == 'learner'"
+    replace: "by: [flow, user]\n    module_only: true\n    guards:\n      - { require: \"record.kind == 'learner'"
+    run: cargo test -p server --all-features --test person_history the_rule_alone_marks
+    fails_with: "A PERSON RAN IT"
+    needs: [db]
+
+  - id: kppl-start-policy
+    rule: ADR-008
+    file: packs/tutoring/access/policies.d/pupil_start.cedar
+    search: " && resource.kind == \"learner\" && (resource.status == \"pre_registered\" || resource.status == \"active\")"
+    replace: " "
+    run: cargo test -p server --all-features --test person_history the_rule_alone_marks
+    fails_with: "THE POLICY: "
+    needs: [db]
+
+  - id: kppl-start-ref-load
+    rule: ADR-008
+    file: crates/manifest/src/validate.rs
+    search: "if of.is_none() || w.where_in.is_empty() {"
+    replace: "if of.is_none() && w.where_in.is_empty() {"
+    run: cargo test -p manifest --all-features --lib sums_ratios_and_ages
+    fails_with: "within a field that is no reference: |within nothing said: loaded"
+
+  - id: kppl-start-archived
+    rule: ADR-008
+    file: packs/tutoring/access/policies.cedar
+    search: " || principal in Role::\"system_pupil_starter\" };"
+    replace: " };"
+    run: cargo test -p server --all-features --test person_history only_tutoring_sessions_held
+    fails_with: "THREE ASKED: archived"
+    needs: [db]
+
+  # A filter on a count is offered only to who reads all the count is made of.
+  - id: kppl-start-given
+    rule: S67
+    file: crates/kernel/src/query.rs
+    search: ".is_some_and(|w| w.view == Residual::Never)"
+    replace: ".is_some_and(|w| w.on.is_empty())"
+    run: cargo test -p kernel --all-features --lib a_figure_is_read
+    fails_with: "WHAT ITS RECORDS BELONG TO"
+
+  # A count limited to the sessions its rows belong to reads those sessions under the reader's own view.
+  - id: kppl-start-within-seen
+    rule: ADR-008
+    file: crates/kernel/src/query.rs
+    search: "                holds.push_str(&format!(\" AND ({})\", render(r, b)?));"
+    replace: "                holds.push_str(&format!(\" AND ({} OR true)\", render(r, b)?));"
+    run: cargo test -p server --all-features --test person_history each_reader_counts
+    fails_with: "A MANAGER, NO ARCHIVED SESSION"
+    needs: [db]
+
+  - id: kppl-start-within-never
+    rule: ADR-008
+    file: crates/kernel/src/query.rs
+    search: "Residual::Never => holds.push_str(\" AND false\"),"
+    replace: "Residual::Never => {}"
+    run: cargo test -p kernel --all-features --lib a_figure_is_read
+    fails_with: "COUNTED UNREAD"
+
+  - id: kppl-start-ref-internal
+    rule: ADR-008
+    file: crates/manifest/src/validate.rs
+    search: "y.access.is_some() && !internal(x, &w.on)"
+    replace: "y.access.is_some()"
+    run: cargo test -p manifest --all-features --lib sums_ratios_and_ages
+    fails_with: "within an internal reference: loaded"
+
+  - id: kppl-start-filter-where
+    rule: ADR-008
+    file: crates/kernel/src/filter_catalogue.rs
+    search: "        out.extend(w.where_in.keys().map(|f| (of, f.as_str())));"
+    replace: "        let _ = of;"
+    run: cargo test -p kernel --all-features --lib a_count_within
+    fails_with: "A COUNT WITHIN TELLS kind"
+
+  - id: kppl-start-filter-on
+    rule: ADR-008
+    file: crates/kernel/src/filter_catalogue.rs
+    search: "        out.push((far, w.on.as_str()));"
+    replace: "        // told by nothing"
+    run: cargo test -p kernel --all-features --lib a_count_within
+    fails_with: "A COUNT WITHIN TELLS occurrence_id"

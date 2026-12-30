@@ -723,10 +723,20 @@ pub struct CountCol {
     /// Whole-number columns of `table` and the least each may hold.
     pub at_least: Vec<(&'static str, i64)>,
     pub meets: Option<MeetsCol>,
+    /// The table of the record each counted row belongs to, the column that names it, and what it must hold.
+    pub belongs_to: Option<BelongsToCol>,
     /// Counted through a list (G24): `by` holds an item of `list` on the rows of `table` whose `by` holds `on`.
     pub through: Option<ThroughCol>,
     /// What the column reads (G-PCA2-1): the rows' number, a sum over them, a ratio of two counts, an age.
     pub measure: Measure,
+}
+
+/// See `manifest::CountBelongsTo`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BelongsToCol {
+    pub table: &'static str,
+    pub on: &'static str,
+    pub where_in: Vec<(&'static str, Vec<Option<String>>)>,
 }
 
 /// The value of a read-model count column. A ratio, a fill or an age has no related table of its own: its `table` is the
@@ -2809,6 +2819,18 @@ impl Catalog {
                                     },
                                 }),
                             },
+                            belongs_to: match &c.belongs_to {
+                                None => None,
+                                Some(w) => Some(BelongsToCol {
+                                    table: table_of(
+                                        m.blueprint(&c.entity)?.field(&w.on)?.single_ref()?,
+                                    )?,
+                                    on: intern(&w.on),
+                                    where_in: (w.where_in.iter())
+                                        .map(|(k, v)| (intern(k), v.clone()))
+                                        .collect(),
+                                }),
+                            },
                             through: match &c.through {
                                 None => None,
                                 Some(th) => Some(ThroughCol {
@@ -2853,6 +2875,7 @@ impl Catalog {
                             within: None,
                             at_least: vec![],
                             meets: None,
+                            belongs_to: None,
                             through: None,
                             measure: Measure::Ratio {
                                 of: intern(&c.of),
@@ -2872,6 +2895,7 @@ impl Catalog {
                             meets: None,
                             in_span: None,
                             within: None,
+                            belongs_to: None,
                             through: None,
                             measure: Measure::Fill {
                                 of: intern(&c.of),
@@ -2893,6 +2917,7 @@ impl Catalog {
                             within: None,
                             at_least: vec![],
                             meets: None,
+                            belongs_to: None,
                             through: None,
                             measure: Measure::MonthsSince { of: intern(&c.of) },
                         })

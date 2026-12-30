@@ -199,6 +199,15 @@ commands:
     by: [timer]
     module_only: true
     fields: [training_since, training_reminded_on, training_reminders]
+  # The agency's nightly rule only: an enrolled pupil who came to enough sessions is followed from then on
+  # (`person.sessions_to_active`, automations.yaml `pupil_becomes_active`). Any other status is left alone.
+  mark_active:
+    label: command.individual.mark_active
+    by: [flow]
+    module_only: true
+    guards:
+      - { require: "record.kind == 'learner' && record.status == 'pre_registered'", refused: lifecycle.transition_not_allowed }
+    set: { status: "'active'" }
 # The linked user holds a membership at this individual's site in the role that goes with its kind: a tutor
 # individual a tutor membership, a learner a learner one, a guardian a parent one, staff a staff role. The relation
 # reads only the memberships the writer sees at that site (`also`, `read: visible`), and the rule only asks whether
@@ -330,6 +339,9 @@ read_model:
     # Presence: attendances recorded present or late, out of every recorded attendance.
     - { name: attendance_present, entity: participation, by: party_id, on: actor_id, where: { status: [active], attendance: [present, late] }, label: field.individual.attendance_present }
     - { name: attendance_recorded, entity: participation, by: party_id, on: actor_id, where: { status: [active], attendance: [present, late, absent_excused, absent_unexcused] }, label: field.individual.attendance_recorded }
+    # Tutoring sessions held that the pupil came to: no meeting, no field event, a joint session by its own part only,
+    # none called off or still to come (`person.sessions_to_active`).
+    - { name: tutorials_attended, entity: participation, by: party_id, on: actor_id, where: { status: [active], role: [beneficiary], attendance: [present, late] }, belongs_to: { on: occurrence_id, where: { kind: [tutorial], status: [done, archived] } }, label: field.individual.tutorials_attended }
     # A guardian's children (G24): the people whose user id is listed in `children` on the guardian's memberships,
     # each counted once. Both reads are under the reader's own view: a membership the reader cannot see (a family's,
     # for a remote coordinator) counts nothing, nor does a child the reader cannot see.
@@ -390,7 +402,7 @@ read_model:
     - { name: months_since_entry, of: entered_on, unit: months, label: field.individual.months_since_entry }
 list:
   search: [first_name, last_name]
-  filter: [kind, site_id, status, created_at, site_region, actor_id, city, postal_code, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, exit_reason_id, engagement_starts_on, engagement_ends_on, hours_target, onboarding_steps, pairs_provided, pairs_received, sessions_given, sessions_attended, children_count, minutes_given, attendance_rate, months_since_entry, level_id, profile_flags, support_kind, programme_id, legacy_id, situation_id, employer_id, sector_id, establishment_id, establishment_department, curriculum_id, wish_site_ids, specialty_ids, partner_id, club_id, pupils_wanted, programme_ids, places_offered, places_left, matching_status, tutors_free]
+  filter: [kind, site_id, status, created_at, site_region, actor_id, city, postal_code, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, exit_reason_id, engagement_starts_on, engagement_ends_on, hours_target, onboarding_steps, pairs_provided, pairs_received, sessions_given, sessions_attended, children_count, minutes_given, attendance_rate, months_since_entry, level_id, profile_flags, support_kind, programme_id, legacy_id, situation_id, employer_id, sector_id, establishment_id, establishment_department, curriculum_id, wish_site_ids, specialty_ids, partner_id, club_id, pupils_wanted, programme_ids, places_offered, places_left, matching_status, tutors_free, tutorials_attended]
   sort: [last_name, first_name, display_name, site_label, level_label, programme_label, site_region, kind, created_at, entered_on, engagement_ends_on, onboarding_steps, managed_by_label, pairs_provided, pairs_received, sessions_given, sessions_attended, attendance_present, attendance_recorded, children_count, minutes_given, attendance_rate, months_since_entry, places_offered, places_left, matching_status, tutors_free]
   default_sort: last_name
   # People by their weekly availability (G-PCW-18): `{ field: availability, op: exists, where: <conditions> }` keeps

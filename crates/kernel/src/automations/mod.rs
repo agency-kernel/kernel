@@ -467,7 +467,17 @@ impl Kernel {
                 .tables
                 .get(a.trigger.entity())
                 .ok_or_else(|| KernelError::Config(format!("{}: no table", a.id)))?;
-            run::fanout_plan(self, self.exposed(table)?, a, DateTime::UNIX_EPOCH).map_err(|e| {
+            // Any int stands for a setting here: what is checked is the filter's shape.
+            let some = |n: &String| (n.clone(), 0);
+            let settings = a.trigger.settings().keys().map(some).collect();
+            run::fanout_plan(
+                self,
+                self.exposed(table)?,
+                a,
+                DateTime::UNIX_EPOCH,
+                &settings,
+            )
+            .map_err(|e| {
                 KernelError::Config(format!("automation {} v{}: filter: {e}", a.id, a.version))
             })?;
         }
