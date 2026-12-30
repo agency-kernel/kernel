@@ -6,7 +6,7 @@ import { Label, NodeId } from '../common.ts';
 import { QueryRef } from '../refs.ts';
 
 /** Widget kinds and the one operator each emits. */
-export const FILTER_PANEL_KINDS = ['chips', 'date_range', 'presets', 'ref', 'yes_no', 'text', 'ranges'] as const;
+export const FILTER_PANEL_KINDS = ['chips', 'date_range', 'presets', 'ref', 'yes_no', 'text', 'ranges', 'values'] as const;
 export type FilterPanelKind = (typeof FILTER_PANEL_KINDS)[number];
 export const FILTER_PANEL_OP: Record<FilterPanelKind, 'in' | 'range' | 'relative' | 'eq' | 'contains'> = {
   chips: 'in',
@@ -18,6 +18,8 @@ export const FILTER_PANEL_OP: Record<FilterPanelKind, 'in' | 'range' | 'relative
   text: 'contains',
   // G-PCW-19: named ranges of a number (a count: « waiting » at 0, « paired » at 1 or more), one pressed at a time
   ranges: 'range',
+  // the values the list's own rows hold, read when the reader opens it (docs/filters.md, `/values`)
+  values: 'in',
 };
 /** The operators a `text` widget may emit (`op`; default `contains`). */
 export const FILTER_PANEL_TEXT_OPS = ['contains', 'eq'] as const;
@@ -57,7 +59,8 @@ const FilterPanelField = z
     ranges: z.array(NumberRange).min(1).max(FILTER_PANEL_MAX_RANGES).optional(),
   })
   .strict()
-  .refine((f) => (f.kind === 'ranges') === (f.ranges !== undefined), { message: 'a ranges widget lists its ranges, and only it does', path: ['ranges'] });
+  .refine((f) => (f.kind === 'ranges') === (f.ranges !== undefined), { message: 'a ranges widget lists its ranges, and only it does', path: ['ranges'] })
+  .refine((f) => f.kind !== 'values' || (f.query === undefined && f.value === undefined && f.option_label === undefined), { message: 'a values widget reads its choices from the list itself: it takes no query', path: ['query'] });
 /** Typed filter widgets over target tables, count tiles or charts over count queries (G-PCL-18). */
 export const FilterPanelProps = z
   .object({

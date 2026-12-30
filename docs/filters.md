@@ -156,6 +156,10 @@ itself, or only the chosen values come back.
   `filters.busy` (503) at once, and the client asks again.
 - Only rows the reader sees count. A value held by hidden rows alone, and a reference to a hidden record, are absent. An
   internal field answers the values of the rows on which the reader reads it, and nothing of the others.
+- On a page: `filter-panel@1`, `{ field: <field>, kind: values }`. It reads when the reader opens it, so it costs the
+  page nothing; it asks for the list as it stands (its own filter, its tab, the panel's other fields, not the words typed
+  in the list's search), asks again up to three times while the server answers `filters.busy`, and sends the chosen
+  values as `in`. A stored text, a closed list or a reference; `ui.filter.values_not_listed` refuses any other field.
 - Not yet: a field the agency added (`x.<code>`), a field of a linked record, a looked-up text (`site_region`) and an id
   with no declared reference (`actor_id`).
 

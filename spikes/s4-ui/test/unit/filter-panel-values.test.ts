@@ -1,0 +1,109 @@
+// filter-panel@1's `values` widget offers the values a list's own rows hold in a field (docs/filters.md, `/values`),
+// read when the reader opens it: what it sends, what it lists, how it asks the server, and what the compiler refuses.
+process.env.TZ = 'Europe/Paris';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { BLOCK_PROPS } from '@s4/schema';
+import { createRecordsApi, type EntityMeta, type FieldMeta } from '@s4/runtime';
+import { besides, fieldOf, filterOf, findable, shown, stateOf, valueChoices, wireType, type PanelField } from '../../web/src/blocks/filter-panel/logic.ts';
+import { bundleFor } from './helpers.ts';
+
+const field = (name: string, type: string, x: Partial<FieldMeta> = {}): FieldMeta => ({ name, type, nullable: true, required: false, label: name, rules: {}, options: [], ...x });
+const meta: EntityMeta = {
+  entity: 'learner', label: 'Learner', states: [{ value: 'active', label: 'Active' }], status_field: 'status', commands: {},
+  fields: [field('city', 'text'), field('level', 'text', { options: [{ value: 'high', label: 'High school' }] }), field('status', 'text'), field('group_id', 'uuid', { ref: 'cohort' }), field('born', 'date'), field('flag', 'bool')],
+  list: { search: [], filter: [], sort: [], operators: { city: ['eq', 'in', 'contains'], level: ['eq', 'in'], status: ['eq', 'in'], group_id: ['eq', 'in'], born: ['range'], flag: ['eq'] } },
+};
+const CITY: PanelField = { field: 'city', kind: 'values' };
+const GROUP: PanelField = { field: 'group_id', kind: 'values' };
+const typeOf = (n: string) => wireType(fieldOf(meta, n));
+
+test('VALUES: the chosen ones are sent as one of them, and read back', () => {
+  assert.ok(shown(CITY, meta) && shown(GROUP, meta));
+  assert.equal(shown({ field: 'born', kind: 'values' }, meta), null);
+  assert.equal(shown({ field: 'flag', kind: 'values' }, meta), null);
+  const f = filterOf([CITY], { city: { values: ['Lyon', 'Lille'] } }, typeOf);
+  assert.deepEqual(f, { field: 'city', op: 'in', values: ['Lyon', 'Lille'] });
+  assert.deepEqual(stateOf([CITY], f), { city: { values: ['Lyon', 'Lille'] } });
+  assert.equal(filterOf([CITY], { city: { values: [] } }, typeOf), null);
+});
+
+test('VALUES: ITS OWN CHOICE DOES NOT NARROW ITS CHOICES, the other fields do', () => {
+  const state = { city: { values: ['Lyon'] }, group_id: { values: ['g1'] } };
+  assert.equal(besides([CITY, GROUP], state, 'city', typeOf), JSON.stringify({ field: 'group_id', op: 'in', values: ['g1'] }));
+  assert.equal(besides([CITY], state, 'city', typeOf), '');
+});
+
+test('VALUES: a chosen value the read left out stays, to be taken off; NO ID IS EVER SHOWN', () => {
+  const group = fieldOf(meta, 'group_id')!;
+  const read = [{ value: 'g1', label: 'Tuesday', count: 4 }];
+  assert.deepEqual(valueChoices(group, meta, read, ['g1', 'g2', 'g3'], { g2: 'Thursday' }, 'Chosen earlier'), [
+    { value: 'g2', label: 'Thursday', count: null },
+    { value: 'g3', label: 'Chosen earlier', count: null },
+    { value: 'g1', label: 'Tuesday', count: 4 },
+  ]);
+  // a closed list and a status are worded by the metadata, a text by itself
+  const one = (f: string, value: string) => valueChoices(fieldOf(meta, f)!, meta, [{ value, label: null, count: 1 }], [], {}, '?')[0].label;
+  assert.deepEqual([one('level', 'high'), one('status', 'active'), one('city', 'Lyon')], ['High school', 'Active', 'Lyon']);
+});
+
+test('VALUES: a closed list has no search, which the server refuses on it', () => {
+  assert.deepEqual(['city', 'group_id', 'level', 'status'].map((f) => findable(fieldOf(meta, f)!, meta)), [true, true, false, false]);
+});
+
+const T = { tenant: 't', commands: [], queries: { 'q.l': { entity: 'learner', kind: 'list' as const, fields: ['id'], args: { filter: '{"field":"status","op":"eq","value":"active"}', limit: '20', sort: 'city' } }, 'q.n': { entity: 'learner', kind: 'count' as const, fields: ['count'] } }, cedar: { roles: { m: { attributes: {}, queries: ['q.l', 'q.n'], commands: [] } } } };
+/** Runs `f` with the server answering `answers` in turn (the last one again); returns every address asked. */
+async function asked(answers: [number, unknown][], f: (api: any) => Promise<void>, roles = ['m']) {
+  const urls: URL[] = [];
+  const was = globalThis.fetch;
+  globalThis.fetch = (async (u: string) => {
+    const [status, body] = answers[Math.min(urls.length, answers.length - 1)];
+    urls.push(new URL(u));
+    return new Response(JSON.stringify(body), { status });
+  }) as typeof fetch;
+  try {
+    await f(createRecordsApi(T as any, roles, 'http://api.test', 'tok', { valuesWaitMs: 1 }));
+  } finally {
+    globalThis.fetch = was;
+  }
+  return urls;
+}
+const OK: [number, unknown] = [200, { values: [{ value: 'Lyon', label: null, count: 3 }], more: true }];
+
+test("VALUES: THE LIST'S OWN FILTER HOLDS, the filter beside it is added, and the search and page are the widget's", async () => {
+  const beside = '{"field":"level","op":"in","values":["high"]}';
+  const [u] = await asked([OK], async (api) => assert.deepEqual(await api.valuesInUse('q.l', 'city', { filter: beside }, { find: 'ly', offset: 20 }), { ok: true, items: [{ value: 'Lyon', label: null, count: 3 }], more: true }));
+  assert.equal(u.pathname, '/v1/records/learner/values');
+  assert.deepEqual(JSON.parse(u.searchParams.get('filter')!), { and: [JSON.parse(T.queries['q.l'].args.filter), JSON.parse(beside)] });
+  assert.deepEqual(['field', 'find', 'offset', 'limit', 'sort'].map((k) => u.searchParams.get(k)), ['city', 'ly', '20', null, null]);
+});
+
+test('VALUES: A BUSY SERVER IS ASKED AGAIN, three times at most; any other refusal is said at once', async () => {
+  const busy: [number, unknown] = [503, { code: 'filters.busy' }];
+  const twice = await asked([busy, busy, OK], async (api) => assert.equal((await api.valuesInUse('q.l', 'city', {})).ok, true));
+  assert.equal(twice.length, 3);
+  const never = await asked([busy], async (api) => assert.equal((await api.valuesInUse('q.l', 'city', {})).error.code, 'filters.busy'));
+  assert.equal(never.length, 4);
+  const slow = await asked([[503, { code: 'filter.values_too_slow' }]], async (api) => assert.equal((await api.valuesInUse('q.l', 'city', {})).error.code, 'filter.values_too_slow'));
+  assert.equal(slow.length, 1);
+});
+
+test('VALUES: nothing is asked for a query the reader may not run, nor for one that is no list', async () => {
+  const none = await asked([OK], async (api) => assert.equal((await api.valuesInUse('q.l', 'city', {})).ok, false), ['other']);
+  const count = await asked([OK], async (api) => assert.equal((await api.valuesInUse('q.n', 'city', {})).ok, false));
+  assert.equal(none.length + count.length, 0);
+});
+
+test('VALUES: the schema takes no query on it', () => {
+  const ok = (fl: unknown) => BLOCK_PROPS['filter-panel@1'].safeParse({ targets: ['list'], fields: [fl] }).success;
+  assert.ok(ok(CITY));
+  assert.ok(!ok({ ...GROUP, query: 'q.cohorts.list' }));
+});
+
+test('VALUES: THE COMPILER REFUSES A FIELD WHOSE VALUES THE SERVER DOES NOT LIST', () => {
+  const errors = (fl: any) =>
+    bundleFor('oakridge-tutoring', (f: any) => f.pages['page.learners'].layout.children.unshift({ type: 'block', id: 'panel', block: 'filter-panel@1', props: { targets: ['list'], fields: [fl] } })).errors;
+  assert.deepEqual(errors({ field: 'group_id', kind: 'values' }), []);
+  assert.deepEqual(errors({ field: 'level', kind: 'values' }), []);
+  assert.ok(errors({ field: 'birth_date', kind: 'values' }).some((e) => e.code === 'ui.filter.values_not_listed' && e.params.field === 'birth_date'));
+});
