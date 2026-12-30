@@ -1372,3 +1372,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-30 12:41 | `approved/kmod/agency-rules-form/f6e5c6b21185` | 1 | landed | in a batch of 10; main is now 0f6944bceb9c; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52746254633 |
 | 2026-12-30 12:41 | `approved/kmsg/reminder-delays-2/babb4877fec9` | 1 | landed | in a batch of 10; main is now 0f6944bceb9c; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52746254633 |
 | 2026-12-30 12:41 | `approved/boui/ds-console-4/c02b3fcb580f` | 1 | landed | in a batch of 10; main is now 0f6944bceb9c; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52746254633 |
+| 2026-12-30 12:45 | `approved/boui/ds-console-5/a2c898aef75b` | 1 | stale | boui/ds-console-5 moved to b23a2746b2a4 after the approval of a2c898aef75b: a new approval is needed; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52746254633 |
