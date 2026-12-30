@@ -1355,3 +1355,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-30 08:40 | `approved/boui/ds-console-3/ccb51e4738b2` | 1 | landed | in a batch of 3; main is now 436ed3d8c8de; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52700302791 |
 | 2026-12-30 08:40 | `approved/kses/landing-lease/11e82df7c001` | 1 | landed | in a batch of 3; main is now 436ed3d8c8de; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52700302791 |
 | 2026-12-30 09:14 | `approved/kconn/erase-routes/968e7b4c14b8` | 1 | incomplete | not passed: ci=cancelled | https://github.com/agency-kernel/kernel/actions/runs/52700302791 |
+| 2026-12-30 09:16 | `approved/krpt/report-form/a7c4e7cd0ee2` | 1 | conflict | krpt/report-form does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52700302791 |
