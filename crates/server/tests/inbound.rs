@@ -148,9 +148,12 @@ impl W {
         headers: &[(&str, String)],
         body: Vec<u8>,
     ) -> (u16, J) {
-        let mut b = Request::builder()
-            .method("POST")
-            .uri(format!("/v1/inbound/{tenant}/{provider}"));
+        self.post_to(&format!("/v1/inbound/{tenant}/{provider}"), headers, body)
+            .await
+    }
+
+    async fn post_to(&self, path: &str, headers: &[(&str, String)], body: Vec<u8>) -> (u16, J) {
+        let mut b = Request::builder().method("POST").uri(path);
         for (n, v) in headers {
             b = b.header(*n, v);
         }
@@ -652,4 +655,57 @@ async fn refused_messages_are_limited_per_client_address() {
             .0;
     }
     assert_eq!(last, 429, "UNCHECKED MESSAGES ARE NOT LIMITED");
+}
+
+/// The video server's address counts refusals per client address like the entry of every other provider
+/// (k-video-webhooks, review rev7 #487). No video server is needed: without one, every event is refused all the same.
+#[tokio::test]
+async fn refused_video_events_are_limited_per_client_address() {
+    let sign_in = SignIn::new(
+        OidcConfig {
+            issuer: "https://id.example.test".into(),
+            audience: "platform".into(),
+            jwks_url: "https://id.example.test/keys".into(),
+            cache: Duration::from_secs(600),
+            refetch: Duration::from_secs(30),
+            leeway_seconds: 30,
+            max_bytes: 65536,
+            fetch_timeout: Duration::from_secs(5),
+        },
+        "https://id.example.test/userinfo".into(),
+        RedeemLimits {
+            per_subject: 1,
+            per_address: 1,
+            keys_max: 100,
+        },
+        Some(ADDRESS),
+    )
+    .unwrap();
+    let limit = [("inbound.refused_per_minute_address", json!(3))];
+    let Some(w) = world_with(Auth::Oidc(Box::new(sign_in)), &limit).await else {
+        return;
+    };
+    let event = |ip: &str| {
+        let headers = vec![
+            (ADDRESS, ip.to_string()),
+            ("authorization", "not-a-token".into()),
+        ];
+        let w = &w;
+        async move {
+            w.post_to("/v1/inbound/livekit", &headers, b"{}".to_vec())
+                .await
+        }
+    };
+    for _ in 0..3 {
+        let r = event("192.0.2.1").await;
+        assert!(is_refused(&r), "{r:?}");
+    }
+    let r = event("192.0.2.1").await;
+    assert_eq!(
+        (r.0, &r.1["params"]["scope"]),
+        (429, &json!("address")),
+        "REFUSED VIDEO EVENTS ARE NOT LIMITED"
+    );
+    let r = event("192.0.2.2").await;
+    assert!(is_refused(&r), "another address is stopped too: {r:?}");
 }

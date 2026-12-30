@@ -817,6 +817,8 @@ health:
 # caller's identity. Only `kind: inbound` entries go here, POST under /v1/inbound/. Walls: `tests/inbound.rs`.
 inbound:
   - { method: POST, path: "/v1/inbound/{tenant}/{source}", kind: inbound }
+  # The video server's events (k-video-webhooks): one address for every tenant, signed with the platform's own secret.
+  - { method: POST, path: "/v1/inbound/livekit", kind: inbound }
 # A guest's join to a session's call with a guest link (row k-call-guests part 2, `crates/server/src/guests.rs`): no
 # token and no action, the link's secret (in the body, never the URL) is the right, and it ends with the link. Counted
 # by the edge's guest class (ADR 026: per link, per client address, per tenant) before any database work; every refusal

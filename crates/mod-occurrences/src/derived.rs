@@ -165,9 +165,20 @@ pub struct Derivation<R, S> {
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) manifest: &'static Manifest,
     pub(crate) blueprint: Arc<Blueprint>,
+    /// The room link of a session held by video that has none stored (planned in a series, or by a pair), which its
+    /// join opens: given by the host whose video provider opens rooms ([`Derivation::with_rooms`]).
+    pub(crate) room_of: Option<fn(&RequestCtx, RecordId) -> String>,
 }
 
 impl<R: Records, S: Settings> Derivation<R, S> {
+    /// The same derivation, with the room link a video provider gives a session planned without one.
+    pub fn with_rooms(self, room_of: fn(&RequestCtx, RecordId) -> String) -> Self {
+        Self {
+            room_of: Some(room_of),
+            ..self
+        }
+    }
+
     pub fn new(
         records: R,
         settings: S,
@@ -183,6 +194,7 @@ impl<R: Records, S: Settings> Derivation<R, S> {
             clock,
             manifest,
             blueprint: Arc::new(blueprint.clone()),
+            room_of: None,
         })
     }
 
@@ -711,7 +723,26 @@ impl<R: Records, S: Settings> Derivation<R, S> {
             }
         }
         match &row {
-            Some(p) if read::opt_time(p, "joined_at")?.is_some() => Ok(()),
+            // Someone back after they left is in the call again: no time they left until they leave again (review
+            // rev7 #487), so nothing reads them as gone. A join older than the leave changes nothing.
+            Some(p) if read::opt_time(p, "joined_at")?.is_some() => {
+                match read::opt_time(p, "left_at")? {
+                    Some(left) if at > left => {
+                        let set = Record::from([
+                            ("left_at".to_string(), Value::Null),
+                            (
+                                manifest::VERSION.to_string(),
+                                Value::Int(read::int(p, manifest::VERSION)?),
+                            ),
+                        ]);
+                        self.records
+                            .update(ctx, PARTICIPATIONS, RecordId(read::uuid(p, "id")?), set)
+                            .await
+                            .map(|_| ())
+                    }
+                    _ => Ok(()),
+                }
+            }
             Some(p) => {
                 let set = Record::from([
                     ("joined_at".to_string(), Value::Time(at)),
@@ -748,6 +779,61 @@ impl<R: Records, S: Settings> Derivation<R, S> {
                     .map(|_| ())
             }
         }
+    }
+}
+
+impl<R: Records, S: Settings> Derivation<R, S> {
+    /// A participant left the call (provider webhook, normalised): their participation keeps when they last left
+    /// (`left_at`), never before they joined. Someone with no participation, or one who never joined, leaves nothing.
+    /// A concurrent write is read again (`RECOMPUTE_ATTEMPTS`), like [`Self::joined`].
+    pub async fn left(
+        &self,
+        ctx: &RequestCtx,
+        occurrence: RecordId,
+        party: Uuid,
+        at: DateTime<Utc>,
+    ) -> PortResult<()> {
+        let mut attempt = 1;
+        loop {
+            match self.left_once(ctx, occurrence, party, at).await {
+                Err(e) if e.is_recomputable() && attempt < RECOMPUTE_ATTEMPTS => attempt += 1,
+                other => return other,
+            }
+        }
+    }
+
+    async fn left_once(
+        &self,
+        ctx: &RequestCtx,
+        occurrence: RecordId,
+        party: Uuid,
+        at: DateTime<Utc>,
+    ) -> PortResult<()> {
+        let q = ListQuery::default()
+            .filter("occurrence_id", Op::Eq, Value::Uuid(occurrence.0))
+            .filter("party_id", Op::Eq, Value::Uuid(party))
+            .limit(1);
+        let Some(p) = self.records.list(ctx, PARTICIPATIONS, q).await?.pop() else {
+            return Ok(());
+        };
+        let Some(joined) = read::opt_time(&p, "joined_at")? else {
+            return Ok(());
+        };
+        let last = read::opt_time(&p, "left_at")?;
+        if at < joined || last.is_some_and(|l| l >= at) {
+            return Ok(());
+        }
+        let set = Record::from([
+            ("left_at".to_string(), Value::Time(at)),
+            (
+                manifest::VERSION.to_string(),
+                Value::Int(read::int(&p, manifest::VERSION)?),
+            ),
+        ]);
+        self.records
+            .update(ctx, PARTICIPATIONS, RecordId(read::uuid(&p, "id")?), set)
+            .await
+            .map(|_| ())
     }
 }
 

@@ -524,8 +524,8 @@ mutations:
   - id: kcr-only-a-session-with-a-call
     rule: kcr-1
     file: crates/mod-occurrences/src/rating.rs
-    search: "        if crate::room_link(&self.records, ctx, occurrence)\n            .await?\n            .is_none()\n"
-    replace: "        if false\n"
+    search: "        if self.call_link(ctx, occurrence).await?.is_none() {\n"
+    replace: "        if false {\n"
     run: cargo test -p server --all-features --test video_rating a_call_is_rated_once_by_the_people_asked
     fails_with: "A SESSION WITHOUT A CALL RATED"
     needs: [db]
@@ -572,7 +572,7 @@ mutations:
   - id: kch-only-a-session-with-a-call
     rule: kch-1
     file: crates/mod-occurrences/src/chat.rs
-    search: "            && crate::room_link(&self.records, ctx, occurrence)\n                .await?\n                .is_some()\n"
+    search: "            && self.call_link(ctx, occurrence).await?.is_some()\n"
     replace: "            && true\n"
     run: cargo test -p server --all-features --test video_chat the_chat_of_a_call_is_read_by_the_people_in_it_and_staff_in_scope_only
     fails_with: "WRITTEN IN A SESSION WITHOUT A CALL"
@@ -1685,3 +1685,168 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/video-call-assistant.test.ts
     fails_with: "A POPUP OPENS WHILE A QUESTION IS ASKED"
+  # kvro-1: a session held by video (`video.room_modes`) gets its room when it is planned (k-video-rooms-open) ...
+  - id: kvro-planned-with-its-room
+    rule: kvro-1
+    file: crates/mod-occurrences/src/lib.rs
+    search: "        let held_by_video = self.rooms && by_video(&self.settings, ctx, mode.as_deref()).await?;"
+    replace: "        let held_by_video = false && by_video(&self.settings, ctx, mode.as_deref()).await?;"
+    run: cargo test -p server --all-features --test video_rooms a_remote_session_has_its_call_when_planned_and_each_join_opens_it_again
+    fails_with: "A REMOTE SESSION IS PLANNED WITHOUT ITS ROOM"
+    needs: [db]
+  # ... and only such a session: an on-site one gets none ...
+  - id: kvro-on-site-has-no-room
+    rule: kvro-1
+    file: crates/mod-occurrences/src/lib.rs
+    search: "        .is_some_and(|l| l.iter().any(|v| v.as_str() == Some(mode))))"
+    replace: "        .is_some_and(|l| !l.is_empty() || mode.is_empty()))"
+    run: cargo test -p server --all-features --test video_rooms a_remote_session_has_its_call_when_planned_and_each_join_opens_it_again
+    fails_with: "AN ON-SITE SESSION GETS A ROOM"
+    needs: [db]
+  # ... a session planned without its room (a series) gets it at its join ...
+  - id: kvro-series-room-at-join
+    rule: kvro-1
+    file: crates/mod-occurrences/src/join.rs
+    search: "        Ok(held_by_video.then(|| room_of(ctx, occurrence)))"
+    replace: "        Ok(held_by_video.then(|| room_of(ctx, occurrence)).filter(|_| false))"
+    run: cargo test -p server --all-features --test video_rooms a_remote_series_has_its_call_at_each_sessions_first_join
+    fails_with: "A SESSION OF A REMOTE SERIES HAS NO CALL"
+    needs: [db]
+  # ... and each join opens the room again, so one the video server closed while empty is there.
+  - id: kvro-join-reopens
+    rule: kvro-1
+    file: crates/server/src/api.rs
+    search: "        if let Err(e) = lk.reopen(&c, &l.join_url).await {"
+    replace: "        if let Err(e) = Ok::<(), PortError>(()) {"
+    run: cargo test -p server --all-features --test video_rooms a_remote_session_has_its_call_when_planned_and_each_join_opens_it_again
+    fails_with: "A JOIN DOES NOT OPEN THE ROOM AGAIN"
+    needs: [db]
+  # ... and all of its call is there: every read of a session's link asks `call_link` (review rev6 #486) ...
+  - id: kvro-chat-reads-the-call
+    rule: kvro-1
+    file: crates/mod-occurrences/src/chat.rs
+    search: "            && self.call_link(ctx, occurrence)"
+    replace: "            && self.stored_room(ctx, occurrence)"
+    run: cargo test -p server --all-features --test video_rooms a_remote_series_has_its_call_at_each_sessions_first_join
+    fails_with: "THE CHAT OF A SERIES SESSION IS NOT READ"
+    needs: [db]
+  - id: kvro-chat-writes-the-call
+    rule: kvro-1
+    file: crates/mod-occurrences/src/chat.rs
+    search: "        let room_link = self.call_link(ctx, occurrence)"
+    replace: "        let room_link = self.stored_room(ctx, occurrence)"
+    run: cargo test -p server --all-features --test video_rooms a_remote_series_has_its_call_at_each_sessions_first_join
+    fails_with: "THE CHAT OF A SERIES SESSION IS NOT WRITTEN TO ITS CALL"
+    needs: [db]
+  - id: kvro-watch-reads-the-call
+    rule: kvro-1
+    file: crates/mod-occurrences/src/watch.rs
+    search: "            .call_link(ctx, occurrence)\n            .await?\n            .or(no_room)\n            .filter(|l| usable(l))"
+    replace: "            .stored_room(ctx, occurrence)\n            .await?\n            .or(no_room)\n            .filter(|l| usable(l))"
+    run: cargo test -p server --all-features --test video_rooms a_remote_series_has_its_call_at_each_sessions_first_join
+    fails_with: "A SERIES SESSION IS NOT WATCHED"
+    needs: [db]
+  - id: kvro-rating-reads-the-call
+    rule: kvro-1
+    file: crates/mod-occurrences/src/rating.rs
+    search: "        if self.call_link(ctx, occurrence)"
+    replace: "        if self.stored_room(ctx, occurrence)"
+    run: cargo test -p server --all-features --test video_rooms a_remote_series_has_its_call_at_each_sessions_first_join
+    fails_with: "A SERIES SESSION IS NOT RATED"
+    needs: [db]
+  - id: kvro-guest-reads-the-call
+    rule: kvro-1
+    file: crates/mod-occurrences/src/guests.rs
+    search: "            .call_link(ctx, occurrence)\n            .await?\n            .or(no_room)\n            .filter(|u| usable(u))"
+    replace: "            .stored_room(ctx, occurrence)\n            .await?\n            .or(no_room)\n            .filter(|u| usable(u))"
+    run: cargo test -p server --all-features --test video_rooms a_remote_series_has_its_call_at_each_sessions_first_join
+    fails_with: "A GUEST DOES NOT JOIN A SERIES SESSION"
+    needs: [db]
+  # ... and a session held by video is planned while the video server does not answer.
+  - id: kvro-planned-while-down
+    rule: kvro-1
+    file: crates/mod-occurrences/src/lib.rs
+    search: "                Err(_) if held_by_video && !new.online => None,"
+    replace: "                Err(_) if false => None,"
+    run: cargo test -p server --all-features --test video_rooms a_remote_session_is_planned_while_the_video_server_does_not_answer
+    fails_with: "A REMOTE SESSION IS NOT PLANNED WHILE THE VIDEO SERVER IS DOWN"
+  # Row k-video-webhooks: a video server event is taken only when its token names the SHA-256 of these exact bytes ...
+  - id: kvw-body-hash
+    rule: kvw-1
+    file: crates/adapter-video/src/livekit/webhook.rs
+    search: "        if claims.sha256 != ours {"
+    replace: "        if claims.sha256 != ours && false {"
+    run: cargo test -p server --all-features --test video_webhooks
+    fails_with: "AN EVENT WITH OTHER BYTES IS TAKEN"
+    needs: [db]
+  # ... who left is kept on their participation ...
+  - id: kvw-leave-kept
+    rule: kvw-1
+    file: crates/server/src/inbound.rs
+    search: "            || kind == LEFT"
+    replace: "            || false"
+    run: cargo test -p server --all-features --test video_webhooks
+    fails_with: "A SIGNED LEAVE IS NOT TAKEN"
+    needs: [db]
+  # ... and a leave delivered late never moves the last one back.
+  - id: kvw-last-leave-stays
+    rule: kvw-1
+    file: crates/mod-occurrences/src/derived.rs
+    search: "        if at < joined || last.is_some_and(|l| l >= at) {"
+    replace: "        if at < joined {"
+    run: cargo test -p server --all-features --test video_webhooks
+    fails_with: "A LATE LEAVE MOVES THE LAST ONE"
+    needs: [db]
+  # ... signed by this deployment's key ...
+  - id: kvw-own-key
+    rule: kvw-1
+    file: crates/adapter-video/src/livekit/webhook.rs
+    search: "        v.set_issuer(&[self.cfg.api_key.as_str()]);"
+    replace: "        // the issuer is not checked"
+    run: cargo test -p server --all-features --test video_webhooks
+    fails_with: "AN EVENT WITH ANOTHER KEY'S TOKEN IS TAKEN"
+    needs: [db]
+  # ... and not out of date.
+  - id: kvw-not-expired
+    rule: kvw-1
+    file: crates/adapter-video/src/livekit/webhook.rs
+    search: "        if exp + super::WEBHOOK_LEEWAY_SECS < now.timestamp() {"
+    replace: "        if exp + super::WEBHOOK_LEEWAY_SECS < now.timestamp() && false {"
+    run: cargo test -p server --all-features --test video_webhooks
+    fails_with: "AN EVENT WITH AN OLD TOKEN IS TAKEN"
+    needs: [db]
+  # ... its refusals are counted per client address ...
+  - id: kvw-refusals-counted
+    rule: kvw-1
+    file: crates/server/src/inbound.rs
+    search: "            eprintln!(\"video event refused: {why:?}\");\n            if let Some(a) = address {"
+    replace: "            eprintln!(\"video event refused: {why:?}\");\n            if let Some(a) = address.filter(|_| false) {"
+    run: cargo test -p server --all-features --test inbound refused_video_events_are_limited_per_client_address
+    fails_with: "REFUSED VIDEO EVENTS ARE NOT LIMITED"
+    needs: [db]
+  # ... a body over the platform's limit is refused ...
+  - id: kvw-body-limit
+    rule: kvw-1
+    file: crates/server/src/inbound.rs
+    search: "    let max = platform_int(&s, BODY_MAX_BYTES)?;\n    check_size(body.len(), i64::from(max))?;"
+    replace: "    let max = platform_int(&s, BODY_MAX_BYTES)?;"
+    run: cargo test -p server --all-features --test video_webhooks
+    fails_with: "A BODY OVER THE LIMIT IS TAKEN"
+    needs: [db]
+  # ... a leave older than the join is not kept, and someone back in the call is not gone.
+  - id: kvw-never-before-the-join
+    rule: kvw-1
+    file: crates/mod-occurrences/src/derived.rs
+    search: "        if at < joined || last.is_some_and(|l| l >= at) {"
+    replace: "        if last.is_some_and(|l| l >= at) {"
+    run: cargo test -p server --all-features --test video_webhooks
+    fails_with: "A LEAVE BEFORE THE JOIN IS KEPT"
+    needs: [db]
+  - id: kvw-back-in-the-call
+    rule: kvw-1
+    file: crates/mod-occurrences/src/derived.rs
+    search: "                    Some(left) if at > left => {"
+    replace: "                    Some(left) if at > left && false => {"
+    run: cargo test -p server --all-features --test video_webhooks
+    fails_with: "SOMEONE BACK IN THE CALL IS STILL GONE"
+    needs: [db]

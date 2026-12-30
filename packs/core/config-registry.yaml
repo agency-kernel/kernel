@@ -783,6 +783,16 @@ keys:
   # says who. The watcher sees and hears the call and publishes nothing; each watch is recorded before the token is
   # given. Whether the people in the call are shown the watcher: on by default (an agency may hide them, the watch is
   # recorded either way).
+  # The delivery modes whose sessions are held by video: each gets a room, opened when it is planned and again at each
+  # join (k-video-rooms-open). Empty: no session gets a room.
+  - key: video.room_modes
+    owner: mod-occurrences
+    type: text_list
+    default: []
+    allowed: [in_person, remote]
+    scopes: [platform, pack]
+    consumers: [mod-occurrences]
+    label: config.video.room_modes
   - key: video.watch.roles
     owner: mod-occurrences
     type: text_list
