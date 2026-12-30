@@ -23,7 +23,7 @@ const hold = (when: (f: any) => boolean): Hold => {
   return { when, release: () => release(), done };
 };
 
-async function setUp(page: Page, opts: { list?: boolean; hold?: Hold; yearBefore?: number } = {}) {
+async function setUp(page: Page, opts: { list?: boolean; shared?: boolean; hold?: Hold; yearBefore?: number } = {}) {
   const files: any = structuredClone(loadTenant(TENANT));
   files.tenant.queries['q.sessions.count'] = { entity: 'occurrence', kind: 'count', fields: ['count'] };
   files.cedar.roles.manager.queries.push('q.sessions.count');
@@ -36,6 +36,13 @@ async function setUp(page: Page, opts: { list?: boolean; hold?: Hold; yearBefore
   kpis.children.push({ type: 'block', id: 'kpi_sessions', block: 'tile@1', props: { query: 'q.sessions.count', label: 'Sessions', value: 'count' } });
   const period = structuredClone(PERIOD);
   if (opts.list) period.props.targets.push('list');
+  if (opts.shared) {
+    // two tiles read one count of the page's data, which the period targets by its name
+    (files.pages['page.learners'].data ??= {}).held = { query: 'q.sessions.count' };
+    Object.assign(period.props, { targets: ['kpi_active', 'held'], fields: { held: 'starts_at' }, spans: ['this_term', 'this_school_year', 'all'] });
+    const tile = kpis.children.pop();
+    for (const id of ['held_a', 'held_b']) kpis.children.push({ ...tile, id, props: { source: 'held', label: id, value: 'count' } });
+  }
   layout.children.unshift(period);
   const { bundle, errors } = buildBundle(core, files);
   expect(errors).toEqual([]);
@@ -126,6 +133,21 @@ test('native: the same period and change', async ({ page }) => {
 });
 
 for (const [name, base] of [['web', WEB], ['native', NATIVE]] as const) {
+  test(`${name}: two tiles on one count of the page follow the period, read once`, async ({ page }) => {
+    await page.setViewportSize({ width: 1400, height: 900 });
+    const api = await setUp(page, { shared: true });
+    await signIn(page, 't');
+    await page.goto(`${base}/?tenant=${TENANT}&roles=manager&client=web-1&locale=en#/page.learners`);
+    const tile = (id: string) => (name === 'web' ? page.locator(`[data-node="${id}"]`) : page.getByTestId(`node-${id}`));
+    const asked = () => api.counts.filter((c) => c.entity === 'occurrence').map((c) => c.filter?.span ?? 'all');
+    for (const id of ['held_a', 'held_b']) await expect(tile(id)).toContainText('7');
+    expect(new Set(asked()), 'SHARED E2E: THE TERM IS ASKED').toEqual(new Set(['this_term']));
+    api.counts.length = 0;
+    await page.getByRole('radio', { name: 'This school year' }).click();
+    await expect.poll(asked, 'SHARED E2E: ONE READ FOR BOTH TILES').toEqual(['this_school_year']);
+    await page.getByRole('radio', { name: 'All time' }).click();
+    for (const id of ['held_a', 'held_b']) await expect(tile(id)).toContainText('70');
+  });
   // rev8 #528 MUST 1: while the period before is still being read, its old count is of another period
   test(`${name}: the change waits for the count of the period before`, async ({ page }) => {
     await page.setViewportSize({ width: 1400, height: 900 });
