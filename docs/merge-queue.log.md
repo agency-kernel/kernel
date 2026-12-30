@@ -1344,3 +1344,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-30 05:52 | `approved/kppl/remote-coordinator-creates/65126a48308f` | 1 | landed | in a batch of 6; main is now 8063e3270382; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52685010735 |
 | 2026-12-30 05:52 | `approved/ksrc/label-views/d3de5668615a` | 1 | landed | in a batch of 6; main is now 8063e3270382; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52685010735 |
 | 2026-12-30 05:52 | `approved/kses/landing-inbox/7953075e9add` | 1 | landed | in a batch of 6; main is now 8063e3270382; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52685010735 |
+| 2026-12-30 05:52 | `approved/kresp/k-table-fit-race/4514b35e552e` | 1 | landed | in a batch of 6; main is now 8063e3270382; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52685010735 |
