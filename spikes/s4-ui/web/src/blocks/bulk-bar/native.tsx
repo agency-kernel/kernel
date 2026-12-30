@@ -91,6 +91,11 @@ export function NativeBulkBar({ node, ctx }: NodeProps) {
               {b.reason(r.code, r.params)}
             </Text>
           ))}
+          {s.skipped.map((r) => (
+            <Text key={`left-${r.id}`} style={t}>
+              {b.leftOut(r.at)}
+            </Text>
+          ))}
         </View>
       ) : null}
     </View>

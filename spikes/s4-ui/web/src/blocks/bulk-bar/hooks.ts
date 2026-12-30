@@ -1,11 +1,11 @@
 // `bulk-bar@1` state shared by both renderers: the target's entity (from its query), the selection, running an
 // action as a bulk job and its summary. After a job the selection is cleared and the page re-reads.
 import { useEffect, useRef, useState } from 'react';
-import { celBool, commandOf, evalArgs, formFieldMeta, interpolate, localDay, type BulkJob, type EntityMeta, type FieldMeta, type RecordsApi } from '@s4/runtime';
+import { bothTimes, celBool, commandOf, evalArgs, formFieldMeta, interpolate, localDay, type BulkJob, type EntityMeta, type FieldMeta, type RecordsApi } from '@s4/runtime';
 import type { RenderCtx } from '@s4/runtime/host';
 import { rowsKey, selectionKey, versionsKey } from '@s4/schema';
 import { runJob } from './client.ts';
-import { actionItems, actionKeys, callAsked, callJob, callValues, bulkRowRules, bulkTargeted, concerned, rowsOf, rowsValue, type PickedRow, fixedValues, itemsOf, pageState, readPicked, selectionOf, selectionValue, summary, toggle, toggleAll, versionsOf, versionsValue } from './logic.ts';
+import { actionItems, actionKeys, callAsked, callJob, callValues, bulkRowRules, bulkTargeted, concerned, leftOutText, rowsOf, rowsValue, type PickedRow, fixedValues, itemsOf, pageState, readPicked, selectionOf, selectionValue, summary, toggle, toggleAll, versionsOf, versionsValue } from './logic.ts';
 
 /** One value an action asks for, as its form draws it: a command's input or a field of the entity (G-PCW-40). */
 /** G-PCW-50: `picker` chooses a reference as a form's ref-picker does (`m`, the field as the form describes it);
@@ -102,7 +102,9 @@ export function useBulkBar(node: any, ctx: RenderCtx) {
     setResult({ command: keyOf(a), job: callJob(of.run, a.call, r.body), left: of.left });
     done();
   };
-  return { entity, ids, busy, result, run, labelOf, keyOf, asks, fixed, readRows, meta, reason, concernedOf, summary: result?.job ? summary(result.job) : null, tooMany: itemsOf(ids) === null };
+  /** G-PCW-33: what a row's call left out (the dates whose slot was taken), in the reader's words. */
+  const leftOut = (at: readonly string[]) => leftOutText(at, ctx.locale, bothTimes(ctx.doc), ctx.s);
+  return { entity, ids, busy, result, run, labelOf, keyOf, asks, fixed, readRows, meta, reason, concernedOf, leftOut, summary: result?.job ? summary(result.job) : null, tooMany: itemsOf(ids) === null };
 }
 
 /** G-PCW-57: while action `a` is open and asks a list by row, the picked rows it depends on, read again whenever the

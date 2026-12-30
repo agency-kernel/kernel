@@ -122,11 +122,16 @@ export function BulkBar({ node, ctx }: NodeProps) {
               </ul>
             </>
           )}
-          {s.refused.length > 0 && (
+          {s.refused.length + s.skipped.length > 0 && (
             <ul>
               {s.refused.map((r) => (
                 <li key={r.id} data-id={r.id} data-reason={r.code}>
                   {b.reason(r.code, r.params)}
+                </li>
+              ))}
+              {s.skipped.map((r) => (
+                <li key={`left-${r.id}`} data-id={r.id} data-left-out={r.at.length}>
+                  {b.leftOut(r.at)}
                 </li>
               ))}
             </ul>

@@ -831,7 +831,8 @@ export type BulkJob = {
   state: string;
   total: number;
   processed: number;
-  results: { item: number; id?: string; outcome: 'ok' | 'refused'; code?: string; params?: Record<string, string>; errors?: ReasonCode[] }[];
+  /** `blocked`: of a call's ok item, what it left out (G-PCW-33: the dates whose slot was taken). */
+  results: { item: number; id?: string; outcome: 'ok' | 'refused'; code?: string; params?: Record<string, string>; errors?: ReasonCode[]; blocked?: { starts_at: string }[] }[];
 };
 
 /** The format a list card draws one of its fields in (G48), as the table draws that field: the format of the column
