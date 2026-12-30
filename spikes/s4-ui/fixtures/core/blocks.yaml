@@ -7,6 +7,9 @@ form@1:     {}
 tile@1:     {}
 calendar@1: { two_dimensional: true }
 notice@1:   {}
+# A banner bound to a field and a time of one record. An older app shows nothing: a banner without its condition would
+# always be there, and an update notice in its place too.
+notice@2:   { silent: true }
 map@1:      { two_dimensional: true }
 # Controls bound to tables of the page (`targets`): sent only with at least one target that reads data.
 filter-bar@1:  { bound_to_targets: true }

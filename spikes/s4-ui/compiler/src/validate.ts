@@ -829,6 +829,30 @@ export function validateBundle(b: Bundle): ReasonCode[] {
           for (const text of texts)
             if (names([...text.matchAll(/\{(\w+)\}/g)].map((x) => x[1])) !== names(props.caption_values ?? [])) out.push({ code: 'ui.tile.caption_values', params: { node: where, text } });
         }
+        // a banner bound to a record (notice@2): one record, a condition at least, and a text that names, in every
+        // language, only fields its query returns (`{left}` counts down to `until`)
+        if (blockRef === 'notice@2') {
+          const nq = queries[props.query ?? page.data?.[props.source]?.query];
+          const nf = nq ? core.records?.[nq.entity]?.fields : undefined;
+          if (nq?.kind !== 'one') out.push({ code: 'ui.notice.not_one_record', params: { node: where } });
+          if (!props.when && !props.from && !props.until) out.push({ code: 'ui.notice.no_condition', params: { node: where } });
+          for (const at of [props.from, props.until]) {
+            if (!at) continue;
+            fieldRefs.push(at.field);
+            if (nf?.[at.field] && nf[at.field].type !== 'timestamp') out.push({ code: 'ui.notice.not_a_time', params: { node: where, field: at.field } });
+          }
+          if (props.when) {
+            const wf = nf?.[props.when.field];
+            const rc = nq ? core.records?.[nq.entity] : undefined;
+            const values: string[] = rc?.status_field === props.when.field ? rc!.states : (wf?.options ?? []);
+            fieldRefs.push(props.when.field);
+            if (values.length) for (const v of props.when.is) if (!values.includes(String(v))) out.push({ code: 'ui.notice.value_not_option', params: { node: where, field: props.when.field, value: String(v) } });
+          }
+          const texts: string[] = typeof props.label === 'string' ? [props.label] : (f.tenant.locales as string[]).map((l) => b.strings[l]?.[props.label?.t] ?? '');
+          for (const text of texts) for (const [, name] of text.matchAll(/\{(\w+)\}/g)) if (name !== 'left') fieldRefs.push(name);
+          if (texts.some((x) => x.includes('{left}')) && !props.until) out.push({ code: 'ui.notice.left_without_until', params: { node: where } });
+          for (const k of Object.keys(props.formats ?? {})) fieldRefs.push(k);
+        }
         // G40: a page header's title placeholders read fields of the row `title_from` binds (a query or a page data
         // entry, never neither), and a fallback title shows while that row is absent, refused or missing a value
         // a fallback without `title_from` would replace the written title for everyone: the author meant a binding

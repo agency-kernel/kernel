@@ -18,6 +18,7 @@ layout:
         - { command: learner.archive, args: { id: '"l-1"' }, label: Danger, confirm: { t: confirm.archive, danger: true } }
     - { type: block, id: info, block: notice@1, props: { label: Something to know, tone: info } }
     - { type: block, id: warn, block: notice@1, props: { label: Something to watch, tone: warning } }
+    - { type: block, id: bound, block: notice@2, props: { query: q.learner.one, args: { id: '"l-1"' }, label: '{first_name} is {status}', tone: info, when: { field: status, is: [active] } } }
     - type: block
       id: modes
       block: mode-switch@1

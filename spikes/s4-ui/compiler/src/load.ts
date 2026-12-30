@@ -14,7 +14,7 @@ const j = (p: string) => JSON.parse(readFileSync(p, 'utf8'));
 export type Core = {
   tokens: any;
   resolver: any;
-  blocks: Record<string, { downgrade?: string; two_dimensional?: boolean; bound_to_targets?: boolean }>;
+  blocks: Record<string, { downgrade?: string; two_dimensional?: boolean; bound_to_targets?: boolean; silent?: boolean }>;
   clients: ClientManifest[];
   entities: Record<string, Record<string, { type: string; options?: string[] }>>;
   presets: Record<string, any>;

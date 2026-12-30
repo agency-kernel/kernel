@@ -23,6 +23,7 @@ import { WeeklyGrid } from './blocks/weekly-grid/web.tsx';
 import { OrderBlock } from './blocks/order/web.tsx';
 import { CompareBlock } from './blocks/compare/web.tsx';
 import { QuizBlock } from './blocks/quiz/web.tsx';
+import { timed } from './blocks/notice/timed.tsx';
 import { BoardBlock } from './blocks/board/web.tsx';
 import { MediaCards } from './blocks/media-card/web.tsx';
 import { VideoCall } from './blocks/video-call/web.tsx';
@@ -30,7 +31,7 @@ import { Chooser } from './blocks/chooser/web.tsx';
 import { InboxBlock } from './blocks/inbox/web.tsx';
 import { OnboardingBlock } from './blocks/onboarding/web.tsx';
 import { Media } from './blocks/media/web.tsx';
-import { Drawer, FilterBar, RecordsDetail, RecordsForm, RecordsTable, RecordsTile, SavedViews } from './records-blocks.tsx';
+import { Drawer, FilterBar, RecordsDetail, RecordsForm, RecordsTable, RecordsTile, SavedViews, useMeta } from './records-blocks.tsx';
 import { HistoryBlock } from './history-block.tsx';
 import { SettingsBlock } from './settings-block.tsx';
 import { RouteFormBlock } from './route-form-block.tsx';
@@ -611,8 +612,9 @@ const Calendar = ({ node, ctx }: NodeProps) => {
 };
 
 // G-PCA-10: a notice's actions (a dashboard's "see the charts") are drawn after its text, as page-header draws its own.
+// a countdown changes every minute: read when reached, not said each time (`still`)
 const Notice = ({ node, ctx }: NodeProps) => (
-  <div role="status" className="block notice" data-node={node.id} data-reason={node.props.reason?.code} data-tone={node.props.tone === 'info' || node.props.tone === 'warning' ? node.props.tone : undefined}>
+  <div role={node.props.still ? 'note' : 'status'} className="block notice" data-node={node.id} data-reason={node.props.reason?.code} data-tone={node.props.tone === 'info' || node.props.tone === 'warning' ? node.props.tone : undefined}>
     {node.props.label}
     {(node.actions ?? []).length > 0 && (
       <div className="row-actions">
@@ -640,6 +642,7 @@ const ALL_BLOCKS: Registry['blocks'] = {
   'form@1': Form,
   'tile@1': Tile,
   'calendar@1': (props: NodeProps) => (props.ctx.api.kind === 'records' ? <RecordsCalendar {...props} /> : <Calendar {...props} />),
+  'notice@2': recordsOnly(timed(Notice, useMeta)),
   'notice@1': Notice,
   'filter-bar@1': recordsOnly(foldOnPhone(FilterBar)),
   'filter-panel@1': recordsOnly(FilterPanel),
