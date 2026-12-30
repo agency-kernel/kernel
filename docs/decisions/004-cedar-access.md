@@ -136,8 +136,8 @@ anyone who exists to every tutor of the site; it still holds for that add.
   read-only. The row's `source` stays empty, so a binary that predates `kind` reads an empty set and refuses that
   tenant everything rather than apply the grants without the pack's forbids. Cedar text itself
   stays the pack's, written by its authors and reviewed with it. A grant naming a kernel-granted action
-  (`view_internal`, `view_self`, `self_update`, `view_guardian`, `guardian_update`, `view_contact`) is refused
-  (`access.overlay_kernel_action`): those come from the pack's own policies only, as said above. The first code (`kernel::policy_overlay`)
+  (`view_internal`, `view_self`, `self_update`, `view_guardian`, `guardian_update`, `view_contact`, `erase`) is
+  refused (`access.overlay_kernel_action`): those come from the pack's own policies only, as said above. The first code (`kernel::policy_overlay`)
   takes grants without `fields`, on whole records; `fields` follows in a later branch.
 - *What an overlay may hold.* Permits and forbids. A forbid only narrows, so it needs no reach check of its own, but
   it passes the residual check too (a forbid Cedar cannot translate would make the role's lists unanswerable). A

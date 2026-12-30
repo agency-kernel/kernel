@@ -29,13 +29,18 @@ macro_rules! columns {
 pub(super) use columns;
 
 /// A new request, or the open one as it is. One that only holds a stop becomes a request, and keeps the stop and the ids
-/// it was put on.
+/// it was put on. One that did not start because whoever asked may no longer erase the person is now asked by whoever
+/// asks again, and is due at the next round.
 const ASK: &str = concat!(
     "INSERT INTO erasures AS e (tenant_id, id, person_id, record_id, known_as, asked_by, asked_at, due_at) \
      VALUES ($1, $2, $3, $4, to_jsonb($5::uuid[]), $6, $7, $8) \
      ON CONFLICT (tenant_id, person_id) WHERE ended_at IS NULL DO UPDATE SET \
      record_id = coalesce(e.record_id, excluded.record_id), \
-     known_as = CASE WHEN e.asked_at IS NULL THEN e.known_as || excluded.known_as ELSE e.known_as END, asked_by = coalesce(e.asked_by, excluded.asked_by), \
+     known_as = CASE WHEN e.asked_at IS NULL THEN e.known_as || excluded.known_as ELSE e.known_as END, \
+     asked_by = CASE WHEN e.refused = 'erase.asked_beyond' THEN excluded.asked_by ELSE coalesce(e.asked_by, excluded.asked_by) END, \
+     next_at = CASE WHEN e.refused = 'erase.asked_beyond' THEN NULL ELSE e.next_at END, \
+     refused = nullif(e.refused, 'erase.asked_beyond'), \
+     refused_at = CASE WHEN e.refused = 'erase.asked_beyond' THEN NULL ELSE e.refused_at END, \
      asked_at = coalesce(e.asked_at, excluded.asked_at), due_at = coalesce(e.due_at, excluded.due_at) RETURNING ",
     columns!()
 );
@@ -69,7 +74,16 @@ const OPEN: &str = concat!(
     " FROM erasures WHERE tenant_id = $1 AND person_id = $2 AND ended_at IS NULL"
 );
 
-pub(super) const SQL: [&str; 5] = [ASK, CALL_OFF, HOLD, LET_GO, OPEN];
+/// Of all the ids a person goes by: a request made before their record was linked to an account is under the record. The
+/// open one, else the one that ended last.
+const LAST: &str = concat!(
+    "SELECT ",
+    columns!(),
+    " FROM erasures WHERE tenant_id = $1 AND person_id = ANY($2) \
+     ORDER BY ended_at DESC NULLS FIRST, asked_at NULLS LAST, id LIMIT 1"
+);
+
+pub(super) const SQL: [&str; 6] = [ASK, CALL_OFF, HOLD, LET_GO, OPEN, LAST];
 
 /// Whom a request is about: their actor when they have one, for it covers all their records, else their one record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -230,6 +244,15 @@ impl Kernel {
         person: Uuid,
     ) -> Result<Option<Erasure>, KernelError> {
         one(s, OPEN, tenant, vec![Param::Uuid(person)]).await
+    }
+
+    pub(super) async fn erase_last(
+        &self,
+        s: &Session,
+        tenant: TenantId,
+        ids: &[Uuid],
+    ) -> Result<Option<Erasure>, KernelError> {
+        one(s, LAST, tenant, vec![Param::UuidArray(ids.to_vec())]).await
     }
 
     async fn why_not(

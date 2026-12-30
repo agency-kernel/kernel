@@ -6,14 +6,14 @@
 //! - The work is a list of parts, each walked in the order of its ids, a page per transaction ([`Kernel::erase_step`]).
 //!   Everything that hangs on a record goes in the transaction that empties it. A step can run again: a second pass
 //!   changes nothing, and that is how the end is known.
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the request (part 3b) drives it")
-)]
+mod ask;
 mod close;
 mod gone;
 pub(crate) mod request;
 mod round;
+
+pub(crate) use ask::TOLD;
+pub use ask::{EraseAct, EraseStatus};
 
 use chrono::{DateTime, Utc};
 use kernel_api::{Record, RequestCtx, TenantId, Value};

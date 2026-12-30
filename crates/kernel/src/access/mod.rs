@@ -54,7 +54,9 @@ use crate::catalog::{AccessMap, Catalog};
 /// as themself, by the kernel, and only for an update that sets nothing else.
 /// `view_contact`: may read the record's `access.contact_view` fields (how to reach its person) and nothing else of what is
 /// internal (k-read-scopes).
-pub const ACTIONS: [&str; 10] = [
+/// `erase`: may ask that the record's person is erased, hold that and call it off (ADR 048); a pack gives it to its
+/// administrators only.
+pub const ACTIONS: [&str; 11] = [
     "view",
     "edit",
     "create",
@@ -65,6 +67,7 @@ pub const ACTIONS: [&str; 10] = [
     "view_guardian",
     "guardian_update",
     "view_contact",
+    "erase",
 ];
 
 /// The kernel entity type of a tenant's agency settings (not a record: the tenant-level config values).

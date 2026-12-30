@@ -856,7 +856,7 @@ async fn a_support_role_that_does_more_than_read_stops_start_up() {
              when {{ resource.tenant == principal.tenant }};"
         )
     };
-    for action in ["edit", "create", "view_internal", "self_update"] {
+    for action in ["edit", "create", "view_internal", "self_update", "erase"] {
         let e = with("support_reader", &grant(action))
             .err()
             .unwrap_or_default();

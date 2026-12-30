@@ -481,6 +481,12 @@ when { resource.tenant == principal.tenant };
 permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Individual)
 when { resource.tenant == principal.tenant && Role::"coordinator".reads.contains("site") && resource.site in Role::"coordinator".scope };
 
+// An administrator asks for the erase of a person of their sites (ADR 048); the kernel asks the same of every record and
+// role of that person.
+@id("coordinator-erases-people")
+permit (principal in Role::"coordinator", action == Action::"erase", resource is Individual)
+when { resource.tenant == principal.tenant && Role::"coordinator".reads.contains("site") && resource.site in Role::"coordinator".scope };
+
 @id("remote-coordinator-sees-people")
 permit (principal in Role::"remote_coordinator", action == Action::"view", resource is Individual)
 when { resource.tenant == principal.tenant && Role::"remote_coordinator".reads.contains("agency") };

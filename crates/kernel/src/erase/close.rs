@@ -4,7 +4,7 @@
 //! Every refusal of point 9 is asked again here, on what the transaction holds, so a pair opened during the wait is seen.
 //! What the queue then empties is found by ids that stay; what is found by a login goes here, before the link to it.
 use chrono::{DateTime, Utc};
-use kernel_api::{Reason, Record, RequestCtx, TenantId, Value};
+use kernel_api::{ActorId, Reason, Record, RequestCtx, TenantId, Value};
 use uuid::Uuid;
 
 use super::request::{Erasure, columns, no, one};
@@ -199,7 +199,13 @@ impl Kernel {
         ctx: &RequestCtx,
         person: Uuid,
     ) -> Result<Option<Erasure>, KernelError> {
-        let r = unit!(self, ctx, true, |s| self.erase_close(s, ctx, person).await);
+        let mut retries = 0;
+        let r = loop {
+            match self.erase_start_once(ctx, person).await {
+                Err(KernelError::Contended(_)) if retries < CONTENDED_RETRIES => retries += 1,
+                r => break r,
+            }
+        };
         if let Err(KernelError::Refused(why) | KernelError::Invalid(why)) = &r {
             let now = self.clock.now(ctx.tenant);
             unit!(self, ctx, true, |s| not_yet(s, ctx, person, why, now).await)?;
@@ -207,12 +213,54 @@ impl Kernel {
         r
     }
 
-    async fn erase_close(
+    /// One transaction, all or nothing: the request is taken, whoever asked is judged again, everything closes.
+    async fn erase_start_once(
+        &self,
+        ctx: &RequestCtx,
+        person: Uuid,
+    ) -> Result<Option<Erasure>, KernelError> {
+        let s = self.open(ctx, true).await?;
+        let (ids, started) = match self.erase_take(&s, ctx, person).await {
+            Ok(Some(taken)) => taken,
+            r => return self.finish(s, r.map(|_| None)).await,
+        };
+        let s = self.asked_rightly(s, ctx, &started, &ids).await?;
+        let r = self.erase_close(&s, ctx, started, &ids).await;
+        self.finish(s, r.map(Some)).await
+    }
+
+    /// Whoever asked may still erase all there is of the person: in the wait they may have a role elsewhere, or a record
+    /// that moved. Asked under the locks of the start, in its transaction. What someone asked for themself is all of them.
+    async fn asked_rightly(
+        &self,
+        s: Session,
+        ctx: &RequestCtx,
+        started: &Erasure,
+        ids: &[Uuid],
+    ) -> Result<Session, KernelError> {
+        let by = match started.asked {
+            Some((by, _)) if by != started.whom.person => by,
+            _ => return Ok(s),
+        };
+        let beyond = |e| match e {
+            KernelError::Forbidden | KernelError::Refused(_) => no("erase.asked_beyond"),
+            e => e,
+        };
+        let asker = RequestCtx::user(ctx.tenant, ActorId(by));
+        let s = self.session_on(s.tx, &asker, true).await.map_err(beyond)?;
+        if let Err(e) = self.may_erase_all(&s, &asker, ids).await {
+            return self.finish(s, Err(beyond(e))).await;
+        }
+        self.session_on(s.tx, ctx, true).await
+    }
+
+    /// The request, taken for the start under the locks of everything the person goes by, and those ids.
+    async fn erase_take(
         &self,
         s: &Session,
         ctx: &RequestCtx,
         person: Uuid,
-    ) -> Result<Option<Erasure>, KernelError> {
+    ) -> Result<Option<(Vec<Uuid>, Erasure)>, KernelError> {
         let now = self.clock.now(ctx.tenant);
         // Whoever writes about the person holds the same lock until they commit (`erase/gone.rs`): what they wrote is
         // read below, or they come after and are refused.
@@ -225,7 +273,7 @@ impl Kernel {
         }
         // The row is held until the end: whoever calls the request off comes before this, or too late.
         let due = vec![Param::Uuid(person), Param::Time(now)];
-        let Some(mut started) = one(s, START, ctx.tenant, due).await? else {
+        let Some(started) = one(s, START, ctx.tenant, due).await? else {
             return Ok(None);
         };
         // A record of theirs that leads elsewhere since, or nowhere, would stay whole while the request reads as done. It
@@ -234,11 +282,33 @@ impl Kernel {
             return Err(no("erase.record_moved"));
         }
         // A stop put on a record of theirs, whoever it was linked to then, is a stop on them.
-        let any = vec![Param::UuidArray(ids.clone())];
-        if one(s, HELD_ELSEWHERE, ctx.tenant, any).await?.is_some() {
+        if self.erase_stop(s, ctx.tenant, &ids).await?.is_some() {
             return Err(no("erase.asked_twice"));
         }
-        let records = self.closing_records(s, ctx, &ids).await?;
+        Ok(Some((ids, started)))
+    }
+
+    /// A stop on any of `ids`, in whichever row.
+    pub(super) async fn erase_stop(
+        &self,
+        s: &Session,
+        tenant: TenantId,
+        ids: &[Uuid],
+    ) -> Result<Option<Erasure>, KernelError> {
+        let any = vec![Param::UuidArray(ids.to_vec())];
+        one(s, HELD_ELSEWHERE, tenant, any).await
+    }
+
+    async fn erase_close(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        mut started: Erasure,
+        ids: &[Uuid],
+    ) -> Result<Erasure, KernelError> {
+        let now = self.clock.now(ctx.tenant);
+        let person = started.whom.person;
+        let records = self.closing_records(s, ctx, ids).await?;
         if let Some(actor) = records.iter().find_map(Closing::actor)
             && actor != person
         {
@@ -249,23 +319,53 @@ impl Kernel {
             let moved = one(s, IS_NOW, ctx.tenant, is_now).await?;
             started = moved.ok_or(KernelError::NotFound)?;
         }
-        let them = || Param::UuidArray(ids.clone());
+        self.close_everything(s, ctx, person, ids, &records, now)
+            .await?;
+        Ok(started)
+    }
+
+    /// Closes the person as an erase does, for a caller who undoes it: what refuses it is refused.
+    pub(super) async fn erase_try(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        person: Uuid,
+    ) -> Result<(), KernelError> {
+        let ids = self.everyone_they_are(s, ctx.tenant, person).await?;
+        super::gone::lock_alone(s, ctx.tenant, &ids).await?;
+        let records = self.closing_records(s, ctx, &ids).await?;
+        let now = self.clock.now(ctx.tenant);
+        self.close_everything(s, ctx, person, &ids, &records, now)
+            .await
+    }
+
+    /// Every refusal, then all that closes at once.
+    async fn close_everything(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        person: Uuid,
+        ids: &[Uuid],
+        records: &[Closing<'_>],
+        now: DateTime<Utc>,
+    ) -> Result<(), KernelError> {
+        let them = || Param::UuidArray(ids.to_vec());
         let at = || Param::Time(now);
         // The memberships before the lock, as the end of one takes them.
         let mine = read(s, MINE, ctx.tenant, vec![them(), at()]).await?;
         read(s, ADMIN_END_LOCK, ctx.tenant, vec![]).await?;
-        self.check_nothing_open(s, ctx, person, &ids, &records)
+        self.check_nothing_open(s, ctx, person, ids, records)
             .await?;
-        self.check_children_kept(s, ctx.tenant, &ids, now).await?;
+        self.check_children_kept(s, ctx.tenant, ids, now).await?;
         self.end_all(s, ctx, &mine, now).await?;
         let words = Param::TextArray(ids.iter().map(Uuid::to_string).collect());
         let left = read(s, NO_CHILD, ctx.tenant, vec![words, at()]).await?;
         self.told(s, ctx, MEMBERSHIPS, &left).await?;
         let ended = read(s, DELEGATIONS_END, ctx.tenant, vec![them(), at()]).await?;
         self.told(s, ctx, DELEGATIONS, &ended).await?;
-        self.leave_popups(s, ctx, &ids).await?;
-        self.forget_login(s, ctx, &ids, &records).await?;
-        for r in &records {
+        self.leave_popups(s, ctx, ids).await?;
+        self.forget_login(s, ctx, ids, records).await?;
+        for r in records {
             let to = (r.ps.field, r.ps.erase_to.as_str());
             let by = [r.t.id_column];
             s.tx.query(&close(r.t, ctx.tenant, &by, &[r.id], to, now))
@@ -283,12 +383,12 @@ impl Kernel {
                     _ => None,
                 });
                 let by: Vec<&str> = by.collect();
-                let q = close(t, ctx.tenant, &by, &ids, (field, to), now);
+                let q = close(t, ctx.tenant, &by, ids, (field, to), now);
                 let shut = s.tx.query(&q).await?;
                 self.told(s, ctx, t.name, &shut).await?;
             }
         }
-        Ok(Some(started))
+        Ok(())
     }
 
     /// The trail of the rows an erase closed, by the ids it answered.

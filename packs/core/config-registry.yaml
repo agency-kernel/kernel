@@ -3552,6 +3552,15 @@ keys:
     scopes: [platform, tenant]
     consumers: [kernel]
     label: config.people.erase_wait_days
+  - key: people.erase_reason_max
+    owner: kernel
+    type: int
+    default: 500
+    min: 50
+    max: 5000
+    scopes: [platform, tenant]
+    consumers: [kernel]
+    label: config.people.erase_reason_max
   # A pupil's surname (blueprint `shorten`, kernel `shorten`): the delivery modes it is stored short for (none: every
   # surname is kept whole), the letters kept, and what a pupil in a listed mode and another one does. Read on each
   # write: a name already stored stays as it is. At least two letters: a name takes two (`individual.name_too_short`).
