@@ -1774,6 +1774,28 @@ pub(crate) fn related_parties(
     )))
 }
 
+/// Of `parties`, those who turned a message off (`manifest::Honours`): a row of `t` whose `party` names them holds false
+/// in the bool `field`, or they have no row and `default` is false. The columns were checked at load.
+pub(crate) fn turned_off(
+    t: &Table,
+    tenant: TenantId,
+    (party, field): (&str, &str),
+    parties: Vec<Uuid>,
+    default: bool,
+) -> Result<Built, KernelError> {
+    let mut b = Binder::new(tenant);
+    let (party, field) = (readable_field(t, party)?, readable_field(t, field)?);
+    let ids = b.bind(Param::UuidArray(parties));
+    let default = b.bind(Param::Bool(default));
+    Ok(b.finish(format!(
+        "SELECT p FROM unnest({ids}::uuid[]) AS p WHERE NOT COALESCE((SELECT bool_and(s.{field}) FROM {} s \
+         WHERE s.{} = {} AND s.{party} = p), {default}::bool)",
+        t.name,
+        t.tenant_column,
+        Binder::TENANT,
+    )))
+}
+
 /// What [`count_holding`] looks for in a column.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Holds {

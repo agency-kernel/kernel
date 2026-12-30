@@ -6,8 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::Manifest;
 use crate::model::{
-    AlreadyDone, Blueprint, Fallback, FieldType, KeyDecl, KeyType, Notify, PersonIs, PersonNames,
-    RecipientSet, RelationDecl, TemplateDecl, Trigger, VarType,
+    AlreadyDone, Blueprint, Fallback, FieldType, Honours, KeyDecl, KeyType, Notify, PersonIs,
+    PersonNames, RecipientSet, RelationDecl, TemplateDecl, Trigger, VarType,
 };
 
 /// A field of `b` of type `ty`.
@@ -84,6 +84,21 @@ fn unless(m: &Manifest, b: &Blueprint, d: &AlreadyDone) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// A settings record: its `party` a uuid field, its `field` a bool with a declared default, which holds for a person
+/// with no row.
+fn honours(m: &Manifest, h: &Honours) -> Result<(), String> {
+    let of = (m.blueprint(&h.entity)).ok_or_else(|| format!("unknown entity {}", h.entity))?;
+    typed(of, &h.party, FieldType::Uuid)?;
+    typed(of, &h.field, FieldType::Bool)?;
+    match of.field(&h.field).and_then(|f| f.default.as_ref()) {
+        Some(serde_yaml_ng::Value::Bool(_)) => Ok(()),
+        _ => Err(format!(
+            "{} of {} has no true or false default",
+            h.field, h.entity
+        )),
+    }
 }
 
 fn set(m: &Manifest, b: &Blueprint, s: &RecipientSet) -> Result<(), String> {
@@ -231,6 +246,16 @@ pub(crate) fn check(
         }
         let each = |d| unless(m, b, d).map_err(|e| format!("unless: {e}"));
         n.unless.iter().try_for_each(each)?;
+    }
+    if let Some(h) = &n.honours {
+        if trigger.is_none() {
+            return Err("honours is for an automation's step".into());
+        }
+        // A guardian reached instead is somebody else, whose own choice is not the one read.
+        if matches!(n.fallback, Fallback::Guardian) {
+            return Err("honours with a guardian fallback: name guardians_of instead".into());
+        }
+        honours(m, h).map_err(|e| format!("honours: {e}"))?;
     }
     match &n.reply_to {
         None => {}
