@@ -22,8 +22,8 @@ use tower::ServiceExt;
 
 /// `coord_a`, `tutor`, `parent` and `child` are at site A, `coord_b` manages site B, `coord_n` coordinates the
 /// whole network, the manager the network; `other` manages another agency.
-const PEOPLE: [&str; 8] = [
-    "manager", "coord_a", "coord_b", "coord_n", "tutor", "parent", "child", "other",
+const PEOPLE: [&str; 9] = [
+    "manager", "coord_a", "coord_b", "coord_n", "remote_a", "tutor", "parent", "child", "other",
 ];
 const READERS: [&str; 3] = ["tutor", "parent", "child"];
 
@@ -85,6 +85,7 @@ async fn world_on(man: &'static manifest::Manifest) -> Option<W> {
         ("manager", net, "manager", vec![]),
         ("coord_a", site_a, "coordinator", vec![site_a]),
         ("coord_b", site_b, "coordinator", vec![site_b]),
+        ("remote_a", net, "remote_coordinator", vec![site_a]),
         ("coord_n", net, "coordinator", vec![net]),
         ("tutor", site_a, "tutor", vec![]),
         ("parent", site_a, "parent", vec![]),
@@ -311,6 +312,27 @@ async fn who_writes_periods_and_holidays() {
         w.holiday(w.site_b, "South fair", "B", "2027-05-01", "2027-05-01"),
     )
     .await;
+    // A remote coordinator keeps those of the units they manage, and no others (access/grants.d/period.yaml).
+    let theirs = w
+        .create(
+            "remote_a",
+            w.holiday(w.site_a, "Remote fair", "A", "2027-05-03", "2027-05-03"),
+        )
+        .await;
+    let (st, j) = w
+        .patch("remote_a", &theirs, json!({ "name": "Renamed" }))
+        .await;
+    assert_eq!(st, StatusCode::OK, "A REMOTE COORDINATOR'S PERIOD: {j}");
+    let body = w.holiday(w.site_b, "Not theirs", "B", "2027-05-04", "2027-05-04");
+    let (st, j) = w
+        .call("POST", "/v1/records/period", "remote_a", Some(body))
+        .await;
+    assert!(
+        st.is_client_error(),
+        "A PERIOD BEYOND THEIR UNITS: {st} {j}"
+    );
+    let (st, j) = w.patch("remote_a", &year, json!({ "name": "Mine" })).await;
+    assert!(st.is_client_error(), "THE AGENCY'S YEAR CHANGED: {st} {j}");
     // The writers' own edits and delete pass; an archived period is read-only and keeps its row.
     let (st, j) = w
         .patch(

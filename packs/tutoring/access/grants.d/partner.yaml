@@ -1,0 +1,5 @@
+# Who else keeps partners and sport clubs, beside the managers (policies.d/partner.cedar). A partner sits in no site, so
+# the right is the agency's; the person to call and the notes stay hidden from a remote coordinator, who sets none.
+format: grants/1
+grants:
+  - { id: coordinators-keep-partners, roles: [coordinator, remote_coordinator], records: Partner, actions: [edit, create], reach: all }

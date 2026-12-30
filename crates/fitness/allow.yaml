@@ -97,6 +97,7 @@ allow:
   - { rule: H1, file: crates/manifest/src/model/config.rs, what: org_unit, reason: "the config scope level org_unit (ADR 011, 024: Scope::as_str, the registry's spelling), core, not the pack entity" }
   - { rule: H1, file: crates/kernel-api/src/lib.rs, what: org_unit, reason: "the targeting dimension org_unit of the closed applies_when vocabulary (ADR 011, H10), core, not the pack entity" }
   - { rule: H1, file: crates/manifest/src/validate.rs, what: org_unit, reason: "REF_TYPES: the core Cedar reference types an access attribute may name (ADR 004)" }
+  - { rule: H1, file: crates/manifest/src/grants.rs, what: org_unit, max: 1, reason: "the core Cedar reference type OrgUnit that places a record in the org tree (ADR 004), not the pack entity" }
   - { rule: H1, file: crates/kernel/src/access/mod.rs, what: parents, max: 5, reason: "Cedar entity JSON field `parents` (the entity hierarchy in Cedar's wire format), not the role `parent`" }
   # H1: words the platform operator's tenants page shares with a pack (ADR 029).
   - { rule: H1, file: crates/kernel/src/platform/tenants.rs, what: suspended, max: 2, reason: "a tenant suspended by the platform operator (ADR 029 item 2), the same word as the pack's site lifecycle but not the pack's" }

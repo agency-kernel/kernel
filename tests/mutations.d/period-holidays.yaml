@@ -7,7 +7,7 @@ mutations:
     rule: period-1
     file: packs/tutoring/access/policies.cedar
     search: "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is Period)"
-    replace: "permit (principal, action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is Period)"
+    replace: "permit (principal, action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is Period)\nwhen { !(principal in Role::\"support_reader\") }"
     run: cargo test -p server --all-features --test periods who_writes_periods_and_holidays
     fails_with: "period: tutor create"
     needs: [db]

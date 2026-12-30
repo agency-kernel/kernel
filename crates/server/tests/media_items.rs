@@ -23,6 +23,8 @@ use tower::ServiceExt;
 const PEOPLE: [&str; 6] = ["manager", "coord", "tutor", "parent", "child", "other"];
 /// Every member who may read but not write.
 const READERS: [&str; 4] = ["coord", "tutor", "parent", "child"];
+/// Who reads them and keeps none.
+const MEMBERS: [&str; 3] = ["tutor", "parent", "child"];
 
 struct W {
     s: Shared,
@@ -203,7 +205,22 @@ async fn who_keeps_media_items() {
             "{who}: {j}"
         );
     }
-    for who in READERS {
+    // A coordinator keeps them too (access/grants.d/media_item.yaml).
+    let own = w
+        .create(
+            "coord",
+            "media_item",
+            json!({ "kind": "video", "name": "Ours", "url": "https://example.org/o.mp4" }),
+        )
+        .await;
+    let (st, j) = w
+        .patch("coord", "media_item", &own, json!({ "name": "Ours too" }))
+        .await;
+    assert_eq!(st, StatusCode::OK, "A COORDINATOR'S MEDIA ITEM: {j}");
+    let path = format!("/v1/commands/media_items/{own}/archive");
+    let (st, j) = w.call("POST", &path, "coord", Some(json!({}))).await;
+    assert_eq!(st, StatusCode::OK, "a coordinator archives: {j}");
+    for who in MEMBERS {
         let (st, j) = w
             .call(
                 "POST",
@@ -301,7 +318,7 @@ async fn who_keeps_media_items() {
         .patch("manager", "media_item", &bg, json!({ "name": "Night" }))
         .await;
     assert!(st.is_client_error(), "an archived item is read-only: {st}");
-    for who in READERS {
+    for who in MEMBERS {
         let (st, j) = w
             .call(
                 "POST",

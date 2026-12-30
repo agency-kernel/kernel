@@ -1,0 +1,7 @@
+# Coordinators and remote coordinators keep the sheet and the contacts of the sites they manage, and rename them. A new
+# site is a unit first, added under a unit they manage (policies.cedar, `*-creates-org-units`); who suspends, reopens or closes one is the agency's (`site.status_roles`).
+format: grants/1
+grants:
+  - { id: coordinators-rename-sites, roles: [coordinator, remote_coordinator], records: OrgUnitRecord, actions: [edit], reach: unit }
+  - { id: coordinators-keep-site-profiles, roles: [coordinator, remote_coordinator], records: SiteProfile, actions: [edit, create], reach: unit }
+  - { id: coordinators-keep-site-contacts, roles: [coordinator, remote_coordinator], records: SiteContact, actions: [edit, create], reach: unit }

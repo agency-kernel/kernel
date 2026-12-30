@@ -1,9 +1,9 @@
 //! File fields over HTTP (ADR 031): `/v1/files/{entity}/{id}/{field}` on a real database, with the tutoring pack's
 //! partner `agreement` (a PDF, internal, staff only). Upload and delete are the record's edit, download its view:
-//! a manager writes, a coordinator reads, a tutor and another agency get the answer of an unknown file. A download is
-//! an attachment, never sniffed, under a sandboxing CSP. The upload's body limit is `files.max_bytes`, not
-//! `edge.body_max_bytes` (which stays for JSON bodies), and a declared length over it is refused before the body is
-//! read.
+//! managers and coordinators keep the partner and its file, a remote coordinator keeps the partner without its internal
+//! file, a tutor and another agency get the answer of an unknown file. A download is an attachment, never sniffed,
+//! under a sandboxing CSP. The upload's body limit is `files.max_bytes`, not `edge.body_max_bytes` (which stays for
+//! JSON bodies), and a declared length over it is refused before the body is read.
 #![cfg(feature = "testkit")]
 
 use std::collections::BTreeMap;
@@ -23,7 +23,7 @@ use serde_json::{Value as J, json};
 use server::{AppState, DevAuth, Shared, app};
 use tower::ServiceExt;
 
-const PEOPLE: [&str; 4] = ["manager", "coord", "tutor", "other"];
+const PEOPLE: [&str; 5] = ["manager", "coord", "remote", "tutor", "other"];
 /// The platform's limits here: a JSON body of at most 1 KiB, a file of at most 4 KiB.
 const EDGE_MAX: u64 = 1024;
 const FILE_MAX: u64 = 4096;
@@ -82,6 +82,7 @@ async fn world_with(man: &'static manifest::Manifest) -> Option<W> {
     for (who, unit, role, scope) in [
         ("manager", net, "manager", vec![]),
         ("coord", site, "coordinator", vec![site]),
+        ("remote", site, "remote_coordinator", vec![site]),
         ("tutor", site, "tutor", vec![]),
     ] {
         db.bootstrap_member(tenant, ActorId(id[who]), unit, role, &scope)
@@ -204,19 +205,20 @@ async fn a_file_goes_up_and_down_through_its_records_access() {
     let path = format!("/v1/files/partner/{id}/agreement");
     let up = format!("{path}?name=signed%20agreement.pdf");
 
-    // Only the record's editors upload; a reader, a tutor and another agency change nothing.
-    for who in ["coord", "tutor", "other"] {
+    // Only who edits the record and reads the file uploads; a remote coordinator (the file is hidden from them), a tutor
+    // and another agency change nothing.
+    for who in ["remote", "tutor", "other"] {
         let a = w.call("PUT", &up, who, pdf(2000)).await;
         assert!(!a.status.is_success(), "{who} uploads: {}", a.status);
     }
-    let a = w.call("PUT", &up, "manager", pdf(2000)).await;
+    let a = w.call("PUT", &up, "coord", pdf(2000)).await;
     assert_eq!(a.status, StatusCode::OK, "{}", a.json());
     let meta = a.json();
     assert_eq!(meta["type"], "pdf");
     assert_eq!(meta["size"], 2000);
     assert_eq!(meta["name"], "signed agreement.pdf");
 
-    // A reader downloads it, as an attachment that is never sniffed or run.
+    // They download it, as an attachment that is never sniffed or run.
     let a = w.call("GET", &path, "coord", vec![]).await;
     assert_eq!(a.status, StatusCode::OK);
     assert_eq!(a.body, pdf(2000));
@@ -255,9 +257,9 @@ async fn a_file_goes_up_and_down_through_its_records_access() {
     let a = w.call("GET", &path, "", vec![]).await;
     assert_eq!(a.status, StatusCode::UNAUTHORIZED, "no one signed in");
 
-    // A reader cannot delete; the manager can, and the file is gone.
-    let a = w.call("DELETE", &path, "coord", vec![]).await;
-    assert!(!a.status.is_success(), "a reader deletes: {}", a.status);
+    // Who does not read the file cannot delete it; the manager can, and the file is gone.
+    let a = w.call("DELETE", &path, "remote", vec![]).await;
+    assert!(!a.status.is_success(), "deleted unseen: {}", a.status);
     let a = w.call("DELETE", &path, "manager", vec![]).await;
     assert_eq!(a.status, StatusCode::NO_CONTENT);
     let a = w.call("GET", &path, "manager", vec![]).await;
@@ -341,7 +343,7 @@ async fn a_file_written_once_is_never_replaced_or_deleted() {
     // Who may not see or edit the record learns nothing of its file: the same answer with a file or without one.
     let bare = w.partner().await;
     let bare_up = format!("/v1/files/partner/{bare}/agreement?name=signed.pdf");
-    for who in ["coord", "tutor", "other"] {
+    for who in ["remote", "tutor", "other"] {
         let held = w.call("PUT", &up, who, pdf(1500)).await.status;
         let none = w.call("PUT", &bare_up, who, pdf(1500)).await.status;
         assert_eq!(
@@ -476,8 +478,9 @@ async fn a_file_in_a_batch_commits_with_its_records_or_not_at_all() {
         "BATCH FILE: a file over files.max_bytes was stored: {r:?}"
     );
 
-    // The record's access: who may not edit it writes no file, and another agency learns nothing.
-    for who in ["coord", "tutor", "other"] {
+    // The record's access: who edits the partner but does not read its file writes none, nor does who may not edit it,
+    // and another agency learns nothing.
+    for who in ["remote", "tutor", "other"] {
         let id: Uuid = w.partner().await.parse().unwrap();
         let r = k.batch(&as_(who), vec![file(id, pdf(1000))]).await;
         assert!(r.is_err(), "BATCH FILE: {who} wrote a partner's file");

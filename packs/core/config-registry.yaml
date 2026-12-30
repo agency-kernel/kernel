@@ -3824,6 +3824,15 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.site.assign_steps
+  # Who suspends, reopens and closes a site, among those who keep its sheet.
+  - key: site.status_roles
+    owner: packs/tutoring
+    type: text_list
+    default: [manager]
+    allowed: [remote_coordinator, coordinator, manager]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.site.status_roles
   # The roles given at a site only to staff whose record says its department; empty: nobody is asked.
   - key: site.near_roles
     owner: packs/tutoring

@@ -10100,6 +10100,8 @@ fn a_tree_parent_is_a_fixed_ref_to_its_own_entity() {
 #[test]
 fn policy_blocks_follow_policies_cedar_in_file_name_order() {
     let mut files = tutoring_sources().files;
+    // The rows of the grant table come after every block (`tutoring_policies_are_its_policy_files_joined`).
+    files.retain(|(p, _)| !p.starts_with("packs/tutoring/access/grants.d/"));
     let base = files
         .iter()
         .find(|(p, _)| *p == "packs/tutoring/access/policies.cedar")
@@ -10189,17 +10191,13 @@ fn tutoring_policies_are_its_policy_files_joined() {
                 .map(|f| (f.to_string(), t.to_string()))
         })
         .collect();
-    assert_eq!(
-        tutoring().policies,
-        join_policies(base.to_string(), &blocks)
-    );
-    if blocks.is_empty() {
-        assert_eq!(
-            tutoring().policies,
-            base,
-            "no policies.d file: policies.cedar byte for byte"
-        );
+    let joined = join_policies(base.to_string(), &blocks);
+    let table = (tutoring().policies.strip_prefix(joined.as_str()))
+        .expect("the joined files come first, byte for byte");
+    for block in table.split("\n@id(\"").skip(1) {
+        assert!(block.starts_with("grant-"), "NOT A TABLE ROW: {block}");
     }
+    assert!(table.is_empty() || table.starts_with("\n@id(\"grant-"));
 }
 /// G106: `value_labels` names known values of an open text field; never beside a closed list, never on another type
 /// (a uuid field), and each value an identifier listed once (checked at load), each case named.

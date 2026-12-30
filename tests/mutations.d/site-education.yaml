@@ -114,12 +114,12 @@ mutations:
     fails_with: "LIFECYCLE SCOPE: narrow runs"
     needs: [db]
 
-  # A coordinator who reads a profile also runs its commands.
+  # A coordinator who keeps a profile also closes it.
   - id: site-lifecycle-coordinator-reads-only
     rule: site-education-2
-    file: packs/tutoring/access/policies.cedar
-    search: "permit (principal in Role::\"coordinator\", action == Action::\"view\", resource is SiteProfile)"
-    replace: "permit (principal in Role::\"coordinator\", action in [Action::\"view\", Action::\"edit\"], resource is SiteProfile)"
+    file: packs/tutoring/blueprints/site_profile.yaml
+    search: "from: [active], to: suspended, by: [user], roles_key: site.status_roles }"
+    replace: "from: [active], to: suspended, by: [user] }"
     run: cargo test -p server --all-features --test sites site_profiles_suspend_reactivate_and_close
     fails_with: "LIFECYCLE WRITE: coord runs"
     needs: [db]

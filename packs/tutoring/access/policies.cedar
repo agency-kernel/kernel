@@ -808,7 +808,8 @@ when { resource.tenant == principal.tenant && resource has actor && resource.act
 // ---- end: self profile ----
 // ---- begin: media items (back office D11, lane KD2 fallback for KD5) ----
 // Backgrounds and videos the pages show: every member of the agency reads them (none is private; `mode` and `roles`
-// only narrow which pages show one); managers create, change and archive them. Nobody else writes them.
+// only narrow which pages show one); managers create, change and archive them, with those of
+// grants.d/media_item.yaml. Nobody else writes them.
 @id("members-see-media-items")
 permit (principal, action == Action::"view", resource is MediaItem)
 when { resource.tenant == principal.tenant };
@@ -890,6 +891,15 @@ when {
 @id("manager-creates-org-units")
 permit (principal in Role::"manager", action == Action::"create", resource is OrgUnitRecord)
 when { resource.tenant == principal.tenant && resource has parent && resource.parent in Role::"manager".scope };
+
+// Coordinators and remote coordinators do so under the units they manage; who renames one is a row of grants.d/site.yaml.
+@id("coordinator-creates-org-units")
+permit (principal in Role::"coordinator", action == Action::"create", resource is OrgUnitRecord)
+when { resource.tenant == principal.tenant && resource has parent && resource.parent in Role::"coordinator".scope };
+
+@id("remote-coordinator-creates-org-units")
+permit (principal in Role::"remote_coordinator", action == Action::"create", resource is OrgUnitRecord)
+when { resource.tenant == principal.tenant && resource has parent && resource.parent in Role::"remote_coordinator".scope };
 
 @id("manager-renames-org-units")
 permit (principal in Role::"manager", action == Action::"edit", resource is OrgUnitRecord)

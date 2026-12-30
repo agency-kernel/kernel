@@ -1,0 +1,4 @@
+# Who else keeps the backgrounds and videos, beside the managers. Every member reads them.
+format: grants/1
+grants:
+  - { id: coordinators-keep-media-items, roles: [coordinator, remote_coordinator], records: MediaItem, actions: [edit, create], reach: all }

@@ -113,9 +113,9 @@ lifecycle:
   transitions: []
   read_only: [suspended, closed]
 commands:
-  suspend: { label: command.site_profile.suspend, from: [active], to: suspended, by: [user] }
-  reactivate: { label: command.site_profile.reactivate, from: [suspended], to: active, by: [user] }
-  close: { label: command.site_profile.close, from: [active, suspended], to: closed, by: [user] }
+  suspend: { label: command.site_profile.suspend, from: [active], to: suspended, by: [user], roles_key: site.status_roles }
+  reactivate: { label: command.site_profile.reactivate, from: [suspended], to: active, by: [user], roles_key: site.status_roles }
+  close: { label: command.site_profile.close, from: [active, suspended], to: closed, by: [user], roles_key: site.status_roles }
   # The next prospection step, as the agency's moves allow (`site.prospection_moves`, see the rules). The dates keep the
   # first time: a site refused, then won, opened after all the days since the talks began.
   # Whole days: the time between the two, counted from the first day of 2001 (every fourth year is long until 2100).

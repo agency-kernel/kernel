@@ -1,0 +1,4 @@
+# Remote coordinators keep the periods of the units they manage, as coordinators do. Every member reads them.
+format: grants/1
+grants:
+  - { id: remote-coordinators-keep-periods, roles: [remote_coordinator], records: Period, actions: [edit, create], reach: unit }

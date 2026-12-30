@@ -23,8 +23,9 @@ use tower::ServiceExt;
 /// `manager` manages the whole network (scope: the root), `narrow` the north site only, `scopeless` nothing; `coord`
 /// coordinates the north site; `admin` is a tenant-wide coordinator (the pack's admin role, publishes policies);
 /// `other` manages another agency.
-const PEOPLE: [&str; 11] = [
+const PEOPLE: [&str; 12] = [
     "manager",
+    "remote_n",
     "narrow",
     "scopeless",
     "coord",
@@ -40,7 +41,7 @@ const PEOPLE: [&str; 11] = [
 /// own (G41: a parent sees the unit of their parent membership, view only).
 const UNREACHED: [&str; 3] = ["tutor", "parent", "child"];
 /// Members who are not managers: no unit, profile or contact write.
-const NOT_MANAGERS: [&str; 5] = ["coord", "remote", "tutor", "parent", "child"];
+const NOT_KEEPERS: [&str; 4] = ["remote", "tutor", "parent", "child"];
 
 struct W {
     s: Shared,
@@ -76,6 +77,7 @@ async fn world() -> Option<W> {
         ("scopeless", net, "manager", vec![]),
         ("coord", north, "coordinator", vec![north]),
         ("remote", net, "remote_coordinator", vec![]),
+        ("remote_n", net, "remote_coordinator", vec![north]),
         ("tutor", north, "tutor", vec![]),
         ("parent", north, "parent", vec![]),
         ("child", north, "learner", vec![]),
@@ -326,7 +328,7 @@ async fn managers_create_units_inside_their_scope() {
         .await;
     assert_eq!(st, StatusCode::FORBIDDEN, "a manager without a scope: {j}");
     // Every other role is refused, its own site included.
-    for who in NOT_MANAGERS {
+    for who in NOT_KEEPERS {
         let (st, j) = w.post(who, "org_unit", unit(Some(w.north), "Mine")).await;
         assert_eq!(
             (st, W::code(&j)),
@@ -347,8 +349,8 @@ async fn managers_create_units_inside_their_scope() {
         (st_unknown, W::code(&j_unknown)),
         "another agency's unit as a parent answers like an unknown one: {j_other}"
     );
-    // Another agency's manager cannot hang a unit under ours: the same 404 as an unknown parent. Their coordinator
-    // creates no unit in any agency (403 before any reference is read).
+    // Another agency's manager cannot hang a unit under ours: the same 404 as an unknown parent. So does their
+    // coordinator.
     let (st, j) = w
         .post("other", "org_unit", unit(Some(w.north), "Intruder"))
         .await;
@@ -361,8 +363,8 @@ async fn managers_create_units_inside_their_scope() {
         .post("other_coord", "org_unit", unit(Some(w.north), "Intruder"))
         .await;
     assert_eq!(
-        st,
-        StatusCode::FORBIDDEN,
+        (st, W::code(&j)),
+        (st_unknown, W::code(&j_unknown)),
         "another agency's coordinator: {j}"
     );
     // Nothing was created by any refusal: the units are as the successes left them (their closure rows are read
@@ -450,7 +452,7 @@ async fn nobody_moves_a_unit_and_managers_rename_inside_their_scope() {
         Some(w.north.to_string().as_str()),
         "{st} {j}"
     );
-    // Renames outside the narrow manager's scope; by a coordinator (who sees north but may not edit it).
+    // Renames outside the narrow manager's scope; by a coordinator (north, which they manage, and no other).
     let (st, j) = w
         .patch(
             "narrow",
@@ -465,10 +467,33 @@ async fn nobody_moves_a_unit_and_managers_rename_inside_their_scope() {
             "coord",
             "org_unit",
             &w.north.to_string(),
-            json!({ "name": "Mine now" }),
+            json!({ "name": "North site" }),
         )
         .await;
-    assert_eq!(st, StatusCode::FORBIDDEN, "coordinator renames north: {j}");
+    assert_eq!(st, StatusCode::OK, "A COORDINATOR NAMES THEIR SITE: {j}");
+    let south = w.south.to_string();
+    for who in ["coord", "remote_n", "remote"] {
+        let body = json!({ "name": "Mine now" });
+        let (st, j) = w.patch(who, "org_unit", &south, body).await;
+        assert!(st.is_client_error(), "{who} RENAMES ANOTHER SITE: {st} {j}");
+        let under = unit(Some(w.south), "Not here");
+        let (st, j) = w.post(who, "org_unit", under).await;
+        assert!(
+            st.is_client_error(),
+            "{who} ADDS A SITE BEYOND THEIR UNITS: {st} {j}"
+        );
+        let (st, j) = w.post(who, "org_unit", unit(None, "A root")).await;
+        assert!(st.is_client_error(), "{who} ADDS A ROOT: {st} {j}");
+    }
+    for who in ["coord", "remote_n"] {
+        let under = unit(Some(w.north), &format!("Annex of {who}"));
+        let (st, j) = w.post(who, "org_unit", under).await;
+        assert_eq!(
+            st,
+            StatusCode::CREATED,
+            "A COORDINATOR ADDS A SITE: {who} {j}"
+        );
+    }
     for who in UNREACHED.iter().chain(["other"].iter()) {
         let (st, j) = w
             .patch(
@@ -595,12 +620,12 @@ async fn site_records_follow_the_unit_reach() {
         assert_eq!(&j[k], v, "{k}: {j}");
     }
     assert_eq!(j["org_unit_label"], "North site", "{j}");
-    // Writes first (so a write policy opened to everyone fails here, on its own message): only managers create a
-    // profile or a contact, even for a unit they see.
+    // Writes first (so a write policy opened to everyone fails here, on its own message): nobody creates a
+    // profile or a contact for a unit they see and do not manage.
     let annex = w
         .create("manager", "org_unit", unit(Some(w.north), "North annex"))
         .await;
-    for who in NOT_MANAGERS {
+    for who in NOT_KEEPERS {
         let (st, j) = w
             .post(who, "site_profile", json!({ "org_unit_id": annex }))
             .await;
@@ -610,7 +635,7 @@ async fn site_records_follow_the_unit_reach() {
             "WRITE: {who} creates a site_profile: {j}"
         );
     }
-    for who in NOT_MANAGERS {
+    for who in NOT_KEEPERS {
         let (st, j) = w
             .post(
                 who,
@@ -875,15 +900,30 @@ async fn site_records_follow_the_unit_reach() {
         )
         .await;
     assert_eq!(st, StatusCode::OK, "narrow edits a north contact: {j}");
-    for who in ["coord", "remote"] {
-        for (entity, id) in [("site_profile", &north), ("site_contact", &contact)] {
+    // So do the coordinators of north, on north only (access/grants.d/site.yaml); `remote` manages no unit.
+    for (entity, id, beyond) in [
+        ("site_profile", &north, &south),
+        ("site_contact", &contact, &south_contact),
+    ] {
+        for who in ["coord", "remote_n"] {
             let (st, j) = w.patch(who, entity, id, json!({ "notes": "x" })).await;
             assert_eq!(
-                (st, W::code(&j)),
-                (StatusCode::FORBIDDEN, Some("access.forbidden")),
-                "{who} edits {entity}: {j}"
+                st,
+                StatusCode::OK,
+                "A COORDINATOR'S SITE: {who} {entity}: {j}"
+            );
+            let (st, j) = w.patch(who, entity, beyond, json!({ "notes": "x" })).await;
+            assert!(
+                st.is_client_error(),
+                "{who} CHANGED ANOTHER SITE: {entity} {st} {j}"
             );
         }
+        let (st, j) = w.patch("remote", entity, id, json!({ "notes": "x" })).await;
+        assert_eq!(
+            (st, W::code(&j)),
+            (StatusCode::FORBIDDEN, Some("access.forbidden")),
+            "remote edits {entity}: {j}"
+        );
     }
     // A minimal profile: every field but the unit is optional.
     let annex_profile = w
@@ -1273,7 +1313,7 @@ async fn site_profiles_suspend_reactivate_and_close() {
         };
         r["status"].as_str().map(str::to_string)
     };
-    // Who may not: a coordinator and a remote coordinator read north but run nothing on it; the narrow manager (north
+    // Who may not: a coordinator keeps north, and a remote one reads it, but neither closes it; the narrow manager (north
     // only) gets the unknown id's answer on south, and so do a tutor, a parent and another agency's manager on north.
     // Each command is tried where it is a valid transition (the state check comes first for a reader of the record,
     // who sees the state anyway): suspend and close on active north, reactivate once north is suspended.
@@ -1287,6 +1327,9 @@ async fn site_profiles_suspend_reactivate_and_close() {
                         _ => json!({}),
                     };
                     for who in ["coord", "remote"] {
+                        if (who, name) == ("coord", "prospection_step") {
+                            continue;
+                        }
                         let (st, j) = w
                             .call("POST", &cmd(route, &north, name), who, Some(body.clone()))
                             .await;
@@ -1635,7 +1678,7 @@ async fn a_unit_and_its_profile_are_created_in_one_step_or_not_at_all() {
         "one step: nothing kept"
     );
     // Refused the unit: the same answer as without the profile, and nothing kept.
-    for (who, parent) in [("coord", w.north), ("narrow", w.south), ("other", w.north)] {
+    for (who, parent) in [("remote", w.north), ("narrow", w.south), ("other", w.north)] {
         let alone = w.post(who, "org_unit", unit(Some(parent), "Alone")).await;
         let both = w
             .post(
@@ -1894,12 +1937,10 @@ async fn prospection_goes_by_the_agencys_steps() {
     let answer = |(st, j): (StatusCode, J)| (st, W::code(&j).map(str::to_string));
     let moved = (StatusCode::OK, None);
     // The staff who only read it run no step.
-    for who in ["coord", "remote"] {
-        assert_eq!(
-            step(&north, who, "contacted").await.0,
-            StatusCode::FORBIDDEN
-        );
-    }
+    assert_eq!(
+        step(&north, "remote", "contacted").await.0,
+        StatusCode::FORBIDDEN
+    );
     let (st, j) = step(&north, "manager", "won").await;
     assert_eq!(
         (st, W::code(&j)),
@@ -2688,6 +2729,7 @@ async fn classes_filter_by_level_and_stay_with_the_staff_of_the_school() {
         ("narrow", w.south),
         ("scopeless", w.north),
         ("remote", w.north),
+        ("remote_n", w.south),
         ("tutor", w.north),
         ("other", w.north),
     ] {
@@ -2706,6 +2748,16 @@ async fn classes_filter_by_level_and_stay_with_the_staff_of_the_school() {
     }
     w.create("narrow", "school_class", class(w.north, "6B", &l6))
         .await;
+    // A remote coordinator keeps the classes of the units they manage (access/grants.d/school_class.yaml).
+    let own = w
+        .create("remote_n", "school_class", class(w.north, "6C", &l6))
+        .await;
+    let body = json!({ "name": "6D" });
+    let (st, j) = w.patch("remote_n", "school_class", &own, body).await;
+    assert_eq!(st, StatusCode::OK, "A REMOTE COORDINATOR'S CLASS: {j}");
+    let body = json!({ "name": "6Z" });
+    let (st, j) = w.patch("remote_n", "school_class", &c, body).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "A CLASS BEYOND THEIR UNITS: {j}");
     let mut none = class(w.north, "9A", &l6);
     none.as_object_mut().unwrap().remove("level_id");
     let (st, j) = w.post("manager", "school_class", none).await;

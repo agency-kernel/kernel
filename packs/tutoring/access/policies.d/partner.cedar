@@ -1,7 +1,8 @@
 // ---- begin: partners (back office lane KD5, D9 partner) ----
 // Partners and sport clubs are staff-only (owner decision, inbox kd5 #9): managers, coordinators and remote
 // coordinators read them; tutors, guardians and learners get nothing (deny by default), so a partner answers them like
-// an unknown id. Managers create, change, archive and reactivate them; nobody else writes them.
+// an unknown id. Managers create, change, archive and reactivate them, and who else does is in
+// grants.d/partner.yaml; nobody else writes them.
 @id("coordinator-sees-partners")
 permit (principal in Role::"coordinator", action == Action::"view", resource is Partner)
 when { resource.tenant == principal.tenant };

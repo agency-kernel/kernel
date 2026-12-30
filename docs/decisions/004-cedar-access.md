@@ -75,6 +75,13 @@ is refused as untranslatable; only a concrete decision (the settings check) erro
   this rule is revisited. In the tutoring pack that is the manager and the remote coordinator, so
   a site coordinator cannot make a remote coordinator although it ranks below them.
 
+**Added 29 Dec 2026 (the grant table):** a right that needs no condition of its own is a row, not Cedar text:
+`access/grants.d/<area>.yaml` of a pack, `{ id, roles, records, actions, reach }`, `actions` among `view`, `edit` and
+`create`, `reach` `unit` (the units the role manages) or `all` (the agency). A row is compiled at load to one permit per
+role and joined to the pack's policies, so every check on those holds for it, and the tenant is in each. The kernel's
+own actions, any other condition and every forbid stay Cedar. A row says who may act; what a command also asks
+(`access.doers`, guards, four-eyes) and what a reader may not see hold as before. The rows are what an agency will
+switch off or add to, within a ceiling the pack sets (next branches); the older policies stay where they are.
 **Added 24 Dec 2026 (lists):** an access attribute may be a list of the record: `kind: list` on a multi-select with
 options, `Set<String>` in the schema. A policy asks it `contains("x")` or `isEmpty()`; a comparison, `containsAny`
 or `containsAll` is an unknown shape and denies. An optional list is read under

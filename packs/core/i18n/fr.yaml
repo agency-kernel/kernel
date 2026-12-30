@@ -207,6 +207,7 @@ config.person.own_answers: "Réponses qu'une personne donne elle-même avant la 
 config.site.department_table: "D'où vient le département d'un site"
 config.site.prospection_moves: "Étapes de prospection permises"
 config.site.assign_steps: "Qui peut être affecté à chaque étape de prospection"
+config.site.status_roles: "Qui suspend, rouvre et ferme un site"
 config.site.near_roles: "Rôles réservés à l'équipe du département du site"
 config.person.department_roles: "Rôles dont les personnes doivent avoir un département"
 config.people.history_roles: "Qui lit ce qui a été modifié sur une personne"

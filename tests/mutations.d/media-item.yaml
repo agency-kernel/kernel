@@ -1,5 +1,5 @@
 # Mutation checks of area `media-item` (format and rules: tests/mutations.d/README.md): back office D11, media items:
-# members read, managers write; only https or pack-asset addresses; archived is read-only.
+# members read, managers and coordinators write; only https or pack-asset addresses; archived is read-only.
 format: mutations/1
 mutations:
   # Writing media items opened to every member of the agency.
@@ -7,9 +7,9 @@ mutations:
     rule: media-1
     file: packs/tutoring/access/policies.cedar
     search: "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is MediaItem)"
-    replace: "permit (principal, action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is MediaItem)"
+    replace: "permit (principal, action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is MediaItem)\nwhen { !(principal in Role::\"support_reader\") }"
     run: cargo test -p server --all-features --test media_items who_keeps_media_items
-    fails_with: "media item: coord create"
+    fails_with: "media item: tutor create"
     needs: [db]
 
   # The address format dropped from the field: any address accepted (http, javascript:, data:, a relative path).
