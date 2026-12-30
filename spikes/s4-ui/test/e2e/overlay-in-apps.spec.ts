@@ -64,6 +64,7 @@ for (const width of [375, 1440] as const)
     await expect(list).toBeVisible();
     await expect(page.locator('[data-node="kpi_active"]'), 'OVERLAY: A HIDDEN NODE IS NOT SHOWN').toHaveCount(0);
     if (width === 1440) {
+      await expect(list.locator('thead th').first()).toBeVisible(); // the list is there before its columns
       const h = (await headers(page)).map((t) => t.trim()).filter(Boolean);
       expect(h.join('|'), 'OVERLAY: A HIDDEN COLUMN IS NOT SHOWN').not.toMatch(/Mode/i);
       expect(h[0], 'OVERLAY: THE COLUMN ORDER HOLDS').toMatch(/First name/i);
@@ -80,8 +81,7 @@ test('overlay-in-apps web: when the live changes cannot be read the page shows a
   await setUp(page, null);
   await expect(page.locator('[data-node="list"]')).toBeVisible();
   await expect(page.locator('[data-node="kpi_active"]'), 'OVERLAY: A FAILED READ SHOWS THE COMPILED PAGE').toHaveCount(1);
-  const h = (await headers(page)).join('|');
-  expect(h).toMatch(/Mode/i);
+  await expect.poll(async () => (await headers(page)).join('|')).toMatch(/Mode/i); // the list is there before its columns
 });
 
 test('overlay-in-apps native: the same changes apply in the native renderer', async ({ page }) => {

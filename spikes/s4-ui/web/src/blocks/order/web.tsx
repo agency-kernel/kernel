@@ -2,7 +2,7 @@
 // onto another row to move the row there; or focus a handle and press ArrowUp / ArrowDown (Home / End: first, last)
 // to move the row one place. The new position is announced; a refusal shows. Without the edit command, or for a row
 // the reader may not edit, no handles: a plain ordered list. The highlighted row (the one just created) is marked.
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { NodeProps } from '@s4/runtime/host';
 import { useOrder } from './hooks.ts';
 import './styles.css';
@@ -15,6 +15,12 @@ export function OrderBlock({ node, ctx }: NodeProps) {
   const [over, setOver] = useState<number | null>(null);
   const dragged = useRef<number | null>(null);
   const handles = useRef<Record<string, HTMLButtonElement | null>>({});
+  // A handle loses the focus while its move is saved: the row moved takes it back when that ends, unless the person has
+  // gone on to something else. Only then: an order read later never moves the focus.
+  const moved = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (moved.current && document.activeElement === document.body) handles.current[moved.current]?.focus();
+  }, [busy]);
   if (!o.ok) return null;
   const title: string = node.props.title ?? ctx.s('order.title', 'Order');
   const n = o.items.length;
@@ -27,11 +33,10 @@ export function OrderBlock({ node, ctx }: NodeProps) {
     setBusy(true);
     setError('');
     setSaid(position(item.label, t));
+    moved.current = item.id;
     const e = await o.moveTo(from, t);
     setBusy(false);
     setError(e ?? '');
-    // the handle keeps the focus as its row moves
-    requestAnimationFrame(() => handles.current[item.id]?.focus());
   };
   const key = (e: React.KeyboardEvent, k: number) => {
     const to = e.key === 'ArrowUp' ? k - 1 : e.key === 'ArrowDown' ? k + 1 : e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : null;
