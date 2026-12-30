@@ -42,6 +42,12 @@ async fn world() -> Option<W> {
 }
 
 async fn world_of(man: &'static manifest::Manifest) -> Option<W> {
+    world_with(man, |db, clock, _| db.kernel(clock)).await
+}
+
+type Start = fn(&TestDb, Arc<dyn Clock>, &manifest::Manifest) -> kernel::Kernel;
+/// `world_of`, on the kernel `start` makes: one test needs its catalogue from its own pack, too.
+async fn world_with(man: &'static manifest::Manifest, start: Start) -> Option<W> {
     let db = TestDb::new().await?;
     let tenant = TenantId(Uuid::new_v4());
     db.add_tenant(tenant, true).await;
@@ -85,7 +91,7 @@ async fn world_of(man: &'static manifest::Manifest) -> Option<W> {
     let s = Arc::new(AppState {
         // These tests are not about the edge: its rate keys at their declared maximum.
         kernel: Arc::new(server::edge::widest_rates(man).into_iter().fold(
-            db.kernel(clock.clone()).with_manifest(man),
+            start(&db, clock.clone(), man).with_manifest(man),
             |k, (key, v)| k.with_platform_setting(key, v).unwrap(),
         )),
         channels: Arc::new(CaptureChannels::new()),
@@ -2996,4 +3002,49 @@ when { resource.tenant == principal.tenant };
     let got = ids(&w.given("coord", "individual").await);
     assert_eq!(got, ["kind"], "A FILTER THE SUMMARY REFUSES");
     assert_eq!(ids(&w.given("manager", "individual").await), both);
+}
+
+/// An agency's rules on its own fields, end to end (ADR 033 decision 17): saved with the settings, told in the form's
+/// description with the code each choice is compared by, and held on a write.
+#[tokio::test]
+async fn an_agencys_rule_on_its_own_field_is_saved_told_and_held() {
+    let mut man = manifest::tutoring().clone();
+    let person = man.blueprints.iter_mut().find(|b| b.entity == "individual");
+    person.unwrap().agency_rules = Some(manifest::form_rules_agency::AgencyRules::Open);
+    let man = Box::leak(Box::new(man));
+    let start: Start = |db, clock, m| db.kernel_on(clock, m);
+    let Some(w) = world_with(man, start).await else {
+        return;
+    };
+    let add = async |entity: &str, body: J| w.create("other", entity, body).await;
+    let list = add("option_list", json!({ "code": "size", "label": "Size" })).await;
+    let large = json!({ "list_id": list, "code": "large", "label": "Grande" });
+    let large = add("option_value", large).await;
+    let size = def("size", "choice", json!({ "list_id": list }));
+    add("tenant_field", size).await;
+    add("tenant_field", def("badge", "text", json!({}))).await;
+    let (_, settings) = w.call("GET", "/v1/settings", "other", None).await;
+    let ask = "record.x.size == 'large'";
+    let rule = json!({ "id": "a", "entity": "individual", "fields": ["x.badge"], "required": ask });
+    let change = json!({ "version": settings["version"], "reason": "asked by the agency", "values": { "forms.agency_rules": [rule] } });
+    let (st, j) = w.call("PATCH", "/v1/settings", "other", Some(change)).await;
+    assert_eq!(st, StatusCode::OK, "OWN RULE SAVED {j}");
+
+    let (_, meta) = w.call("GET", "/v1/meta/individual", "other", None).await;
+    let of = |name: &str| {
+        let all = meta["own_fields"].as_array().unwrap();
+        all.iter().find(|f| f["name"] == name).unwrap().clone()
+    };
+    assert_eq!(of("x.badge")["form"]["required"], ask, "OWN RULE TOLD");
+    assert_eq!(of("x.size")["options"][0]["code"], "large", "OWN CODE TOLD");
+
+    let mut new = w.person("learner", "nobody", json!({ "size": large }));
+    new["site_id"] = json!(w.other_site);
+    let path = "/v1/records/individual";
+    let r = w.call("POST", path, "other", Some(new.clone())).await;
+    assert_eq!(refused(&r), (422, "form.field_required"), "{}", r.1);
+    assert_eq!(r.1["params"]["field"], "x.badge", "{}", r.1);
+    new["x"]["badge"] = json!("First");
+    let r = w.call("POST", path, "other", Some(new)).await;
+    assert!(r.0.is_success(), "OWN RULE HELD {}", r.1);
 }

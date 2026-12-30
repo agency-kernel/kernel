@@ -33,6 +33,8 @@ pub struct TenantField {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TenantOption {
     pub value: Uuid,
+    /// What a condition compares: it never changes, unlike the label.
+    pub code: String,
     pub label: String,
     /// Shown where a record still holds it, never taken anew.
     pub retired: bool,
@@ -147,6 +149,7 @@ impl Kernel {
                 };
                 Some(TenantOption {
                     value: *value,
+                    code: text_of(r, "code").unwrap_or_default(),
                     label: own.or_else(|| text_of(r, "label")).unwrap_or_default(),
                     retired: lc
                         .is_some_and(|lc| text_of(r, &lc.field).as_ref() != Some(&lc.initial)),
