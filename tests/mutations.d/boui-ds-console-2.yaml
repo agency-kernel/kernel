@@ -1,0 +1,13 @@
+# Mutation checks of ds-console-shared part 2 (lane BO-UI): the console's spacing, corners and text sizes read the
+# shared scale (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # A part of the console that writes its sizes by hand again no longer follows the scale.
+  - id: boui-ds-sizes-on-scale
+    rule: boui-61
+    file: spikes/s4-ui/console/src/styles.css
+    search: "min-height: 36px; padding: 0 var(--space-2); border-radius: var(--radius-sm); color: var(--nav-ink); text-decoration: none; font-size: var(--font-size-caption);"
+    replace: "min-height: 36px; padding: 0 8px; border-radius: 6px; color: var(--nav-ink); text-decoration: none; font-size: 13px;"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off console-look.spec.ts -g "shared scale"'
+    fails_with: "A NEW SCALE REACHES THE MENU ITEM"

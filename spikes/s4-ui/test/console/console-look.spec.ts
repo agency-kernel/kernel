@@ -104,3 +104,20 @@ test("the agency menu's current item is drawn in the pair publish checks for con
   expect(await current.evaluate((e) => getComputedStyle(e).color), 'THE CURRENT ITEM READS nav.item.current.text').toBe(await asDrawn(page, '--nav-item-current-text'));
   expect(await current.evaluate((e) => getComputedStyle(e).backgroundColor), 'ON nav.item.current.background').toBe(await asDrawn(page, '--nav-item-current-background'));
 });
+
+// ds-console-shared part 2: spacing, corners and text sizes read the shared scale, so a pack that changes the scale
+// changes the console. Each part below takes a new value of its token, set on the page as a theme sets it.
+test('the console takes its spacing, corners and text sizes from the shared scale', async ({ page }) => {
+  await open(page, FIXTURES, '#/platform/home', 1280);
+  await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
+  const sized = (sel: string) =>
+    page.locator(sel).first().evaluate((e) => {
+      const s = getComputedStyle(e);
+      return [s.paddingLeft, s.borderTopLeftRadius, s.fontSize].join(' ');
+    });
+  expect(await sized('.nav-link'), 'THE MENU ITEM IS ON THE SCALE').toBe('8px 6px 13px');
+  await page.locator('html').evaluate((e) => {
+    for (const [k, v] of [['--space-2', '11px'], ['--radius-sm', '3px'], ['--font-size-caption', '15px']]) (e as HTMLElement).style.setProperty(k, v);
+  });
+  expect(await sized('.nav-link'), "A NEW SCALE REACHES THE MENU ITEM: ITS PADDING, CORNER AND TEXT SIZE").toBe('11px 3px 15px');
+});
