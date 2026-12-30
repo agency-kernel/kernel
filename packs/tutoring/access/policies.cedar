@@ -361,7 +361,7 @@ when { resource.tenant == principal.tenant && resource.party == principal };
 // reports, which a section's rule reads); a tutor reads and writes their own. Nobody validates, returns or reopens their own section (a
 // blueprint guard, four eyes), so staff validate even though an author may edit their section. Staff and the
 // module's principals also `view_internal` (who wrote it, why it was returned). A parent reads a validated section
-// of a child they have legal authority for, without those fields (no `view_internal`), and no score row yet. Sections and score rows are opened by the module as the flow principal, from the report's participations.
+// of a child they have legal authority for, without those fields (no `view_internal`), and no score row yet. Sections and score rows are opened by the module as the flow or the timer principal, from the people of the report's session.
 @id("coordinator-report-sections")
 permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"view_internal"], resource is ReportSection)
 when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope };
@@ -384,7 +384,7 @@ when { resource.status == "deleted" && Role::"parent".children.contains(resource
 // While nobody can say a session took place, its report is out of sight for everyone but the principals that keep it
 // (`report.withheld_in`): its answers wait, and come back with the session. One already validated stays. Who is taken off the session
 // meanwhile is taken off its report too (`session_roster`), and whether the whole report is validated still counts every
-// section (`timer`: the marks of the session).
+// section (`timer`: the marks of the session, and the job that opens its sections).
 @id("withheld-report-sections-hidden")
 forbid (principal, action == Action::"view", resource is ReportSection)
 when { resource has session_report && resource.session_report == "withheld" && resource.status != "validated" }
@@ -399,7 +399,7 @@ when {
   resource has session_report && resource.session_report == "withheld" &&
   !(resource has section_status && resource.section_status == "validated")
 }
-unless { principal in Role::"system_flow" || principal in Role::"system_session_roster" };
+unless { principal in Role::"system_flow" || principal in Role::"system_timer" || principal in Role::"system_session_roster" };
 
 @id("deleted-report-scores-hidden")
 forbid (principal in Role::"tutor", action == Action::"view", resource is ReportScore)
@@ -420,6 +420,16 @@ when { resource.tenant == principal.tenant && resource.author == principal && re
 @id("tutor-own-report-scores")
 permit (principal in Role::"tutor", action in [Action::"view", Action::"edit"], resource is ReportScore)
 when { resource.tenant == principal.tenant && resource.author == principal };
+
+// A session's report opens its sections by itself once the session is settled (`on_enter` of occurrence.yaml): the timer
+// principal opens them, as the flow principal does for whoever asks, and reads who wrote those that are there.
+@id("system-timer-reportsection")
+permit (principal in Role::"system_timer", action in [Action::"create", Action::"view_internal"], resource is ReportSection)
+when { resource.tenant == principal.tenant };
+
+@id("system-timer-reportscore")
+permit (principal in Role::"system_timer", action == Action::"create", resource is ReportScore)
+when { resource.tenant == principal.tenant };
 
 @id("system-flow-reportsection")
 permit (principal in Role::"system_flow", action in [Action::"view", Action::"create", Action::"view_internal"], resource is ReportSection)

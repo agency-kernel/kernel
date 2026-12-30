@@ -1586,6 +1586,7 @@ CREATE TABLE IF NOT EXISTS report_sections (
   validated_at timestamptz,
   returned_reason text CHECK (returned_reason IN ('incomplete', 'inaccurate', 'correction', 'other')),
   returned_at timestamptz,
+  reminded_at timestamptz,
   occurrence_title text,
   occurrence_starts_at timestamptz,
   occurrence_status text,
@@ -1607,7 +1608,7 @@ CREATE TABLE IF NOT EXISTS report_scores (
   id uuid NOT NULL,
   section_id uuid NOT NULL,
   report_id uuid NOT NULL,
-  participation_id uuid NOT NULL,
+  participation_id uuid,
   occurrence_id uuid,
   site_id uuid NOT NULL,
   author_id uuid NOT NULL,
@@ -1623,6 +1624,7 @@ CREATE TABLE IF NOT EXISTS report_scores (
   PRIMARY KEY (tenant_id, id)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS report_scores_once ON report_scores (tenant_id, section_id, participation_id);
+CREATE UNIQUE INDEX IF NOT EXISTS report_scores_person ON report_scores (tenant_id, section_id, beneficiary_id);
 SELECT kernel_protect('report_scores');
 
 CREATE TABLE IF NOT EXISTS session_feedback (
@@ -2601,6 +2603,7 @@ BEGIN
     PERFORM kernel_protect(format('%I.report_scores', s)::regclass);
   END IF;
   EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS report_scores_once ON %I.report_scores (tenant_id, section_id, participation_id)', s);
+  EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS report_scores_person ON %I.report_scores (tenant_id, section_id, beneficiary_id)', s);
   IF to_regclass(format('%I.session_feedback', s)) IS NULL THEN
     EXECUTE format('CREATE TABLE %I.session_feedback (LIKE public.session_feedback INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
     EXECUTE format('ALTER TABLE %I.session_feedback ADD PRIMARY KEY (tenant_id, id)', s);

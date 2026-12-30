@@ -1580,6 +1580,7 @@ fn flow_steps_and_template_variants() {
             "automation.session_to_confirm/v1.tell",
             "automation.session_joined_roster/v1.tell",
             "automation.background_check_renew_soon/v1.tell_person",
+            "automation.report_section_asked/v1.tell_author",
         ]
     );
     let t = m.template("message.occurrence.provider_late").unwrap();
@@ -2911,7 +2912,7 @@ fn the_guests_of_an_event_fit_one_read() {
 #[test]
 fn automations_resolve_in_the_pack() {
     let m = tutoring();
-    assert_eq!(m.live_automations().len(), 58);
+    assert_eq!(m.live_automations().len(), 59);
     assert_eq!(m.principal("planning").unwrap().role(), "system_planning");
     refused(
         AUTO,
@@ -4952,6 +4953,50 @@ fn an_automation_condition_reads_a_fixed_parent_only() {
     );
 }
 
+/// A command's pause on a record is counted from the instant the command itself stamps, by a declared number of minutes.
+#[test]
+fn a_commands_pause_is_its_own_stamp_and_a_declared_number() {
+    let since = "since: reminded_at,";
+    let key = "within_key: report.remind_pause_minutes,";
+    let code = "refused: report_section.reminded_lately }";
+    for (from, to, needle) in [
+        (
+            since,
+            "since: due_at,",
+            "not_again: due_at is not set to now by it",
+        ),
+        (
+            key,
+            "within_key: report.reminded_by,",
+            "report.reminded_by is no key of 0 minutes or more",
+        ),
+        (
+            key,
+            "within_key: report.nope,",
+            "report.nope is no key of 0 minutes or more",
+        ),
+        (
+            key,
+            "within_key: report.section_due_days,",
+            "report.section_due_days is no key of 0 minutes or more",
+        ),
+        (
+            code,
+            "refused: report_section.nope }",
+            "reason report_section.nope is not declared",
+        ),
+    ] {
+        refused(SECTION, from, to, needle);
+    }
+    // Below 0 the pause would be over before it began.
+    refused(
+        "packs/core/config-registry.yaml",
+        "    default: 1440\n    min: 60\n    max: 43200\n    scopes: [platform, pack, tenant]\n    consumers: [kernel]\n    label: config.report.remind_pause_minutes\n",
+        "    default: 1440\n    min: -60\n    max: 43200\n    scopes: [platform, pack, tenant]\n    consumers: [kernel]\n    label: config.report.remind_pause_minutes\n",
+        "report.remind_pause_minutes is no key of 0 minutes or more",
+    );
+}
+
 /// A command's list of roles is a declared list, on a command only people run: a flow holds no role an agency lists.
 #[test]
 fn a_command_names_its_roles_by_a_declared_list() {
@@ -4999,6 +5044,48 @@ fn an_effect_follows_only_a_list_that_may_ask_for_it() {
     ] {
         refused(OCC, from, to, "is no text_list key that may list");
     }
+}
+
+/// An effect may name what another module opens after it, where that module declares the job and has the entity.
+#[test]
+fn an_effect_names_only_what_a_module_says_it_opens() {
+    const MODULE: &str = "packs/tutoring/modules/reporting.yaml";
+    const JOB: &str = "  jobs: [occurrence.starts.report_section]\n";
+    let m = tutoring();
+    let of = |kind: &str| m.module_of_job(kind).map(|x| x.id.as_str());
+    assert_eq!(
+        of("occurrence.starts.report_section"),
+        Some("reporting"),
+        "THE MODULE THAT NAMES IT"
+    );
+    assert_eq!(of("occurrence.starts.session_feedback"), Some("scheduling"));
+    let bad = "on_enter: report_section needs the effect record.open";
+    refused(MODULE, JOB, "", bad);
+    let other = "  jobs: [occurrence.starts.report_score]\n";
+    refused(MODULE, JOB, other, bad);
+    // One of a module whose prefix takes every such job, and that says nothing of this one.
+    const DRAFTS: &str = "value: remote_meeting }, effect: report.draft, opens: report_section }";
+    refused(
+        OCC,
+        DRAFTS,
+        "value: remote_meeting }, effect: report.draft, opens: participation }",
+        "on_enter: participation needs the effect record.open",
+    );
+    // An effect that plans no such job, and a job another effect runs by itself.
+    const WITHHELD: &str =
+        "states_key: report.withheld_in, effect: report.withhold }\n# Alerts at known";
+    refused(
+        OCC,
+        WITHHELD,
+        "states_key: report.withheld_in, effect: report.withhold, opens: report_section }\n# Alerts at known",
+        bad,
+    );
+    refused(
+        MODULE,
+        JOB,
+        "  jobs: [occurrence.starts.report_section, occurrence.starts.session_feedback]\n",
+        "jobs: occurrence.starts.session_feedback: no on_enter of occurrence leaves it to a module",
+    );
 }
 
 /// An effect that opens a record names an entity one session alone can open, once; a setting it waits for is one that
@@ -6193,10 +6280,6 @@ fn automations_follow_no_internal_field() {
             "when reads internal field returned_reason",
         ),
         (
-            "    trigger: { command_run: { entity: report_section, commands: [send_back] } }\n",
-            "command_run on send_back, which may set an internal field",
-        ),
-        (
             "    trigger: { record_changed: { entity: report_section, fields: [returned_reason] } }\n",
             "record_changed on internal field returned_reason",
         ),
@@ -6336,14 +6419,48 @@ fn an_internal_condition_is_declared_and_runs_no_command() {
     );
 }
 
+/// A run after a hidden command loads only when all it does is tell people the record itself hides (its author): its
+/// entries are then kept from who may not see the command ran. Whoever else it told would learn that it did.
+#[test]
+fn a_run_after_a_hidden_command_only_tells_people_the_record_hides() {
+    const AUTO: &str = "packs/tutoring/automations.yaml";
+    let step = "          to: author_id\n          channel: in_app\n          template: message.report.section_asked\n";
+    let hidden = "command_run on remind, which may set an internal field";
+    for to in [
+        step.replace("to: author_id", "to: beneficiary_id"),
+        step.replace(
+            "to: author_id",
+            "recipients: [{ guardians_of: beneficiary_id }]",
+        ),
+        step.replace("to: author_id", "recipients: [{ field: author_id }]"),
+        step.replace(
+            "to: author_id",
+            "to: author_id\n          reply_to: { field: author_id }",
+        ),
+    ] {
+        refused(AUTO, step, &to, hidden);
+    }
+    let acts = "    when: \"record.status == 'draft'\"\n    actions:\n      - notify:\n          id: tell_author\n          to: author_id\n          channel: in_app\n          template: message.report.section_asked\n";
+    let more = acts.replace(
+        "actions:\n",
+        "actions:\n      - command: { name: approve }\n",
+    );
+    refused(AUTO, acts, &more, hidden);
+}
+
 /// ... and so is a write a form rule (ADR 033) clears an internal field with, and whatever else it clears.
 #[test]
 fn a_run_follows_no_write_that_a_form_rule_hides() {
     const AUTO: &str = "packs/tutoring/automations.yaml";
     const SECTION: &str = "packs/tutoring/blueprints/report_section.yaml";
     const REPORT: &str = "packs/tutoring/blueprints/report.yaml";
-    let run = "    trigger: { relative_time: { entity: report_section, field: due_at, offset: { minutes: 0 } } }\n    when: \"record.status == 'draft'\"\n";
-    let on = |t: &str| format!("    trigger: {{ {t} }}\n");
+    let run = "    trigger: { relative_time: { entity: report_section, field: due_at, offset: { minutes: 0 } } }\n    when: \"record.status == 'draft'\"\n    actions:\n      - notify:\n          id: tell_author\n          to: author_id\n";
+    // Told to the pupil: a run that tells its author alone may follow a hidden command.
+    let on = |t: &str| {
+        format!(
+            "    trigger: {{ {t} }}\n    actions:\n      - notify:\n          id: tell_author\n          to: beneficiary_id\n"
+        )
+    };
     let rule = |field: &str, cel: &str| {
         format!(
             "\nform_rules:\n  - {{ id: a, fields: [{field}], visible: \"{cel}\" }}\nrelations:\n"
@@ -6842,7 +6959,7 @@ fn cascades_write_no_hidden_field_of_their_target() {
             files: files.iter().map(|(p, t)| (*p, t.as_str())).collect(),
         })
     };
-    let internal = "  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, feeling_label, feeling_code, activity_ids, activity_labels, comment, occurrence_kind, occurrence_mode]\n";
+    let internal = "  internal: [author_id, returned_reason, returned_at, reminded_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, feeling_label, feeling_code, activity_ids, activity_labels, comment, occurrence_kind, occurrence_mode]\n";
     for (cascade, section, needle) in [
         (
             "  - { relation: sections, command: sign, run: send_back }\n",
@@ -6853,7 +6970,7 @@ fn cascades_write_no_hidden_field_of_their_target() {
             "  - { relation: sections, fields: [message_to_pupil] }\n",
             vec![(
                 internal,
-                "  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, feeling_label, feeling_code, activity_ids, activity_labels, comment, occurrence_kind, message_to_pupil]\n",
+                "  internal: [author_id, returned_reason, returned_at, reminded_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, feeling_label, feeling_code, activity_ids, activity_labels, comment, occurrence_kind, message_to_pupil]\n",
             )],
             "cascade over sections: message_to_pupil is internal on report_section",
         ),

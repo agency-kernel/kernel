@@ -536,6 +536,7 @@ routes:
       report_section.hand_in: {}
       report_section.observe: { inputs: { text: probe } }
       report_section.discard: {}
+      report_section.remind: {}
       report_section.approve: {}
       report_section.reopen_for_roster: {}
       session_feedback.complete: {}

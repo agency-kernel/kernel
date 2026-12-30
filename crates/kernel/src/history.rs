@@ -174,6 +174,17 @@ impl Kernel {
             } else {
                 crate::masks::actions_setting_internal(t)
             };
+            // ... nor the runs that follow one: they come later, in a transaction of their own.
+            let declared = self.config.as_ref().map(|c| &c.automations.after);
+            let after: Vec<String> = (declared.into_iter().flatten())
+                .filter(|(_, table, cmds)| {
+                    *table == t.name && cmds.iter().any(|c| hidden.contains(c.as_str()))
+                })
+                .map(|(flow, _, _)| format!("{flow}@"))
+                .collect();
+            let is_hidden = |action: &str| {
+                hidden.contains(action) || after.iter().any(|f| action.starts_with(f))
+            };
             // Nor that an automation judged an internal field: its run is there only when the field said so.
             let told = |action: &str| {
                 let flows = self.config.as_ref().map(|c| &c.automations.internal);
@@ -193,7 +204,7 @@ impl Kernel {
                 }
                 let hidden_at: BTreeSet<DateTime<Utc>> = all
                     .iter()
-                    .filter(|e| hidden.contains(e.action.as_str()))
+                    .filter(|e| is_hidden(&e.action))
                     .map(|e| e.at)
                     .collect();
                 // With more rows unread, the oldest time read may have more entries of its transaction there.

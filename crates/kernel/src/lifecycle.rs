@@ -413,8 +413,8 @@ impl Kernel {
         Ok(command::Env::new(t, cur, ctx, self.clock.now(ctx.tenant)).with("related", related))
     }
 
-    /// The setting of each instant of `t` the guards of `cmds` name, as this transaction sees it: read once for a
-    /// command, once for a page of rows. A value that is no int is left out.
+    /// The setting of each instant of `t` the guards of `cmds` name, and of their pauses (`not_again`), as this
+    /// transaction sees it: read once for a command, once for a page of rows. A value that is no int is left out.
     pub(crate) async fn instant_offsets<'a>(
         &self,
         s: &Session,
@@ -422,15 +422,18 @@ impl Kernel {
         t: &Table,
         cmds: impl Iterator<Item = &'a manifest::CommandDecl>,
     ) -> Result<command::Offsets, KernelError> {
-        let named: std::collections::BTreeSet<String> = cmds
-            .flat_map(|c| &c.guards)
-            .flat_map(|g| manifest::cel::selected(&g.require, "instants"))
-            .collect();
+        let (mut named, mut keys) = (std::collections::BTreeSet::new(), vec![]);
+        for c in cmds {
+            let guards = c.guards.iter();
+            named.extend(guards.flat_map(|g| manifest::cel::selected(&g.require, "instants")));
+            keys.extend(c.not_again.iter().map(|p| (&p.within_key, &p.within_key)));
+        }
+        let instants = t.instants.iter().filter(|i| named.contains(&i.name));
+        keys.extend(instants.map(|i| (&i.name, &i.offset_key)));
         let mut out = command::Offsets::new();
-        for i in t.instants.iter().filter(|i| named.contains(&i.name)) {
-            let v = self.setting_in_str(&s.tx, ctx.tenant, &i.offset_key);
-            if let Some(v) = v.await?.as_i64() {
-                out.insert(i.name.clone(), v);
+        for (name, key) in keys {
+            if let Some(v) = self.setting_in_str(&s.tx, ctx.tenant, key).await?.as_i64() {
+                out.insert(name.clone(), v);
             }
         }
         Ok(out)
@@ -604,6 +607,13 @@ impl Kernel {
         command::ask_fields(self, &s.tx, ctx.tenant, cmd, &mut asked).await?;
         command::check_requires(name, cmd, &asked, &given, &env)?;
         command::check_guards(name, cmd, &env)?;
+        if let Some(p) = &cmd.not_again
+            && !command::rested(cmd, &cur, &offsets, self.clock.now(ctx.tenant))
+        {
+            return Err(KernelError::Refused(
+                refused(&p.refused).with("command", name),
+            ));
+        }
         let caller = fields.clone();
         fields.extend(command::set_fields(t, cmd, &env)?);
         // Every value written, the caller's and the command's own, points at a record the caller may see.

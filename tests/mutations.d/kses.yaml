@@ -1026,8 +1026,8 @@ mutations:
   - id: instant-own-setting
     rule: absj-8
     file: crates/kernel/src/lifecycle.rs
-    search: "            let v = self.setting_in_str(&s.tx, ctx.tenant, &i.offset_key);\n            if let Some(v) = v.await?.as_i64() {"
-    replace: "            let v = self.base_setting(&i.offset_key);\n            if let Some(v) = v?.as_i64() {"
+    search: "if let Some(v) = self.setting_in_str(&s.tx, ctx.tenant, key).await?.as_i64() {"
+    replace: "if let Some(v) = self.base_setting(key)?.as_i64() {"
     run: cargo test -p server --all-features --test absence each_agency_sets_its_own_window
     fails_with: "a shorter window: "
     needs: [db]

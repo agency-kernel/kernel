@@ -7,7 +7,9 @@ version: 1.0.0
 label: module.reporting
 provides:
   entities: [report_section, report_score, session_feedback, volunteer_assessment, daily_report]
-  commands: [report_section.hand_in, report_section.observe, report_section.approve, report_section.send_back, report_section.reopen, report_section.reopen_for_roster, session_feedback.complete, session_feedback.correct, report_section.discard, volunteer_assessment.fill_in, volunteer_assessment.hand_in, volunteer_assessment.write_up, volunteer_assessment.hand_over, volunteer_assessment.turn_in, volunteer_assessment.approve, volunteer_assessment.send_back, volunteer_assessment.discard, volunteer_assessment.reinstate, daily_report.complete, daily_report.correct]
+  commands: [report_section.hand_in, report_section.observe, report_section.approve, report_section.send_back, report_section.reopen, report_section.reopen_for_roster, session_feedback.complete, session_feedback.correct, report_section.discard, report_section.remind, volunteer_assessment.fill_in, volunteer_assessment.hand_in, volunteer_assessment.write_up, volunteer_assessment.hand_over, volunteer_assessment.turn_in, volunteer_assessment.approve, volunteer_assessment.send_back, volunteer_assessment.discard, volunteer_assessment.reinstate, daily_report.complete, daily_report.correct]
+  # A session's report opens its sections (`on_enter` of occurrence.yaml, `opens`).
+  jobs: [occurrence.starts.report_section]
   routes:
     - { method: POST, path: "/v1/reports/{id}/sections" }
     - { method: GET, path: "/v1/report-digest" }
@@ -22,6 +24,8 @@ provides:
     - report.validated_by
     - report.corrected_by
     - report.deleted_by
+    - report.reminded_by
+    - report.remind_pause_minutes
     - report.sections_read_max
     - report.digest_read_max
     - report.period_batch_max
@@ -52,6 +56,7 @@ provides:
   reasons:
     - report_section.incomplete
     - report_section.own_section
+    - report_section.reminded_lately
     - report_section.subject_invalid
     - report_section.locked
     - report_section.not_open

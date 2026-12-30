@@ -114,8 +114,8 @@ mutations:
   - id: report-withheld-meeting-in-person
     rule: rpr-12
     file: packs/tutoring/blueprints/occurrence.yaml
-    search: "value: in_person_meeting }, effect: report.draft }\n          - { states: [missed], states_key: report.withheld_in, effect: report.withhold }"
-    replace: "value: in_person_meeting }, effect: report.draft }"
+    search: "value: in_person_meeting }, effect: report.draft, opens: report_section }\n          - { states: [missed], states_key: report.withheld_in, effect: report.withhold }"
+    replace: "value: in_person_meeting }, effect: report.draft, opens: report_section }"
     run: cargo test -p server --all-features --test report_rules a_report_is_out_of_sight_for_every_kind_of_session
     fails_with: "WITHHELD: in_person meeting"
     needs: [db]
@@ -124,8 +124,8 @@ mutations:
   - id: report-withheld-meeting-remote
     rule: rpr-12
     file: packs/tutoring/blueprints/occurrence.yaml
-    search: "value: remote_meeting }, effect: report.draft }\n          - { states: [missed], states_key: report.withheld_in, effect: report.withhold }"
-    replace: "value: remote_meeting }, effect: report.draft }"
+    search: "value: remote_meeting }, effect: report.draft, opens: report_section }\n          - { states: [missed], states_key: report.withheld_in, effect: report.withhold }"
+    replace: "value: remote_meeting }, effect: report.draft, opens: report_section }"
     run: cargo test -p server --all-features --test report_rules a_report_is_out_of_sight_for_every_kind_of_session
     fails_with: "WITHHELD: remote meeting"
     needs: [db]
@@ -134,8 +134,8 @@ mutations:
   - id: report-withheld-fallback
     rule: rpr-12
     file: packs/tutoring/blueprints/occurrence.yaml
-    search: "  on_enter:\n    - { states: [in_progress, done, beneficiary_absent, provider_absent], states_key: report.opens_in, effect: report.draft }\n    - { states: [provider_absent, missed]"
-    replace: "  on_enter:\n    - { states: [in_progress, done, beneficiary_absent, provider_absent], states_key: report.opens_in, effect: report.draft }\n    - { states: [missed]"
+    search: "  on_enter:\n    - { states: [in_progress, done, beneficiary_absent, provider_absent], states_key: report.opens_in, effect: report.draft, opens: report_section }\n    - { states: [provider_absent, missed]"
+    replace: "  on_enter:\n    - { states: [in_progress, done, beneficiary_absent, provider_absent], states_key: report.opens_in, effect: report.draft, opens: report_section }\n    - { states: [missed]"
     run: cargo test -p manifest --lib every_status_that_opens_a_report_may_withhold_it
     fails_with: "WITHHOLDS where it opens"
 
@@ -153,8 +153,8 @@ mutations:
   - id: report-withheld-roster-scores
     rule: rpr-12
     file: packs/tutoring/access/policies.cedar
-    search: "\"validated\")\n}\nunless { principal in Role::\"system_flow\" || principal in Role::\"system_session_roster\" };"
-    replace: "\"validated\")\n}\nunless { principal in Role::\"system_flow\" };"
+    search: "\"validated\")\n}\nunless { principal in Role::\"system_flow\" || principal in Role::\"system_timer\" || principal in Role::\"system_session_roster\" };"
+    replace: "\"validated\")\n}\nunless { principal in Role::\"system_flow\" || principal in Role::\"system_timer\" };"
     run: cargo test -p server --all-features --test report_rules people_are_taken_off_a_session_whose_report_is_out_of_sight
     fails_with: "TAKEN OFF.*scores"
     needs: [db]
