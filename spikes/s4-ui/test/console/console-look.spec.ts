@@ -121,3 +121,19 @@ test('the console takes its spacing, corners and text sizes from the shared scal
   });
   expect(await sized('.nav-link'), "A NEW SCALE REACHES THE MENU ITEM: ITS PADDING, CORNER AND TEXT SIZE").toBe('11px 3px 15px');
 });
+
+// ds-console-shared part 3: the screen pages (screens.css) read the same tokens: a form's question: its line, ground and
+// padding follow them, on an agency's console where its theme sits on the layout.
+test('the screen pages take their colours and sizes from the tokens', async ({ page }) => {
+  await open(page, FIXTURES, `#/agency/${T1}/forms`, 1280);
+  const row = page.locator('.question[aria-pressed="false"]').first();
+  await expect(row).toBeVisible();
+  const look = () => row.evaluate((e) => {
+    const s = getComputedStyle(e);
+    return [s.borderTopColor, s.backgroundColor, s.paddingLeft].join(' ');
+  });
+  await page.locator('.layout').evaluate((e) => {
+    for (const [k, v] of [['--color-surface-border', 'rgb(1, 2, 3)'], ['--color-surface-base', 'rgb(4, 5, 6)'], ['--space-3', '9px']]) (e as HTMLElement).style.setProperty(k, v);
+  });
+  expect(await look(), "A SCREEN PAGE'S QUESTION FOLLOWS THE TOKENS: ITS LINE, GROUND AND PADDING").toBe('rgb(1, 2, 3) rgb(4, 5, 6) 9px');
+});

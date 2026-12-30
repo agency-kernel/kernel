@@ -71,7 +71,7 @@ export function Preview({ theme, sample, locale, label }: { theme: Record<string
       <iframe ref={frame} className="preview-frame" title={label} data-testid="theme-preview" />
       {body &&
         createPortal(
-          <div className="app" data-state="ready" data-scheme={theme['mode.scheme']} style={{ ...(vars as object), padding: 20, display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div className="app" data-state="ready" data-scheme={theme['mode.scheme']} style={{ ...(vars as object), padding: 'var(--space-5)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
             {nodes.map((n) => renderNode(reg, n as never, ctx))}
           </div>,
           body,
