@@ -5,7 +5,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from '
 import type { DocAction, DocNode } from '@s4/schema';
 import { actionOffered, tableFilterControl, activeFilters, breaksAnywhere, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, celBool, detailSubtitle, columnFor, columnValue, createPreview, DEFAULT_SPANS, formFieldMeta, tenantDetail, changedOwn, savedOver, tenantForm, formWrite, sentBody, describedIds, fieldHelp, drawnValues, shownFields, undrawn, shutFields, savedAsIs, unanswered, writeFields, type FieldState, hiddenFields, sentFields, requiredIf, formKey, formValues, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, countText, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig, displayOf, createLocked, domId, repeatItem, savedText, type OnceWrite } from '@s4/runtime';
 import { cardColumns, tenantTable } from '@s4/runtime';
-import { captionText } from '@s4/runtime';
+import { captionText, exportName } from '@s4/runtime';
 import { NumberedPager } from './pager.tsx';
 import { bindingArgs, bindingQuery, drawerWording, toHash, useBinding, useFormRules, useHoldPopups, useTaken, useToldValues, useWordedMeta, withRoom, WordedBy, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { keptOptions, keptSave, sameAsKept, type KeptForm } from '@s4/runtime';
@@ -599,7 +599,7 @@ const TableBody = ({ node, ctx, memKey, moved, at, write }: NodeProps & Kept) =>
     const blob = got.file;
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `${node.id}.csv`;
+    a.download = exportName(p.title || ctx.doc.title, ctx.state?.[stateKey.tab(node.id)], new Date());
     a.dataset.export = 'ready';
     document.body.appendChild(a);
     a.click();

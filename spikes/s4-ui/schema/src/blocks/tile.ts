@@ -10,7 +10,7 @@ export const TileProps = z
     /** In a `repeat`, take the label from the item instead. */
     label_field: z.string().optional(),
     value: z.string(),
-    format: role(z.enum(['integer', 'hours', 'currency', 'percent']), 'format').optional(),
+    format: role(z.enum(['integer', 'hours', 'duration', 'currency', 'percent']), 'format').optional(),
     threshold: z.object({ warn: Cel.optional(), danger: Cel.optional() }).strict().optional(),
     route: RouteAction.optional(),
     /** Tiles (Phase 1): an icon registry name, a tone registry name for the tile's accent (a threshold that holds

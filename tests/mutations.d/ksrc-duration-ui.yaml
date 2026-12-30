@@ -1,0 +1,30 @@
+# Factory "figures": hours and minutes, and the name of an exported list.
+format: mutations/1
+mutations:
+  - id: duration-to-the-minute
+    rule: C99
+    file: spikes/s4-ui/runtime/src/durations.ts
+    search: "const all = Math.round(Math.abs(hours) * 60);"
+    replace: "const all = Math.floor(Math.abs(hours) * 60);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/formats.test.ts
+    fails_with: "HOURS AND MINUTES of 1.9999"
+
+  - id: export-named-after-tab
+    rule: C99
+    file: spikes/s4-ui/runtime/src/filters.ts
+    search: "  out[stateKey.tab(presets.target)] = active.label;\n"
+    replace: "\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/tab-presets.test.ts
+    fails_with: "THE TAB IS NAMED for the exported file"
+
+  # The list no longer says which tab it is on.
+  - id: export-asks-for-its-tab
+    rule: C99
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "exportName(p.title || ctx.doc.title, ctx.state?.[stateKey.tab(node.id)], new Date())"
+    replace: "exportName(p.title || ctx.doc.title, undefined, new Date())"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off export-refused
+    fails_with: "THE FILE CARRIES THE TAB"
