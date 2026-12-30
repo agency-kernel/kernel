@@ -124,7 +124,7 @@ impl World {
         self.k
             .request_signup(t, ISS, sub, email, fields)
             .await
-            .map(|r| r.0)
+            .map(|r| r.0.0)
             .map_err(code)
     }
     async fn accept(&self, c: &RequestCtx, signup: Uuid, actor: Uuid) -> Result<ActorId, String> {
@@ -920,5 +920,475 @@ async fn an_accept_for_a_tenant_wide_admin_needs_a_tenant_wide_admin_acting_for_
     assert_eq!(
         w.accept(&ctx(w.a.id, coord2), id, admin2).await,
         Ok(ActorId(admin2))
+    );
+}
+
+/// A request a parent or tutor files with their names, of `kind`, accepting the current terms.
+fn opening(kind: &str, track: Option<&str>) -> Record {
+    let mut r = with("Ada Lovelace", "account_type", kind);
+    r.insert("first_name".into(), Value::Text("Ada".into()));
+    r.insert("last_name".into(), Value::Text("Lovelace".into()));
+    if let Some(t) = track {
+        r.insert("track".into(), Value::Text(t.into()));
+    }
+    r
+}
+
+impl World {
+    /// The requester's person in tenant A: kind, status, names, email, site and modes, by their user id.
+    async fn person_of(
+        &self,
+        actor: Uuid,
+    ) -> Option<(
+        String,
+        String,
+        String,
+        String,
+        String,
+        Uuid,
+        Option<serde_json::Value>,
+    )> {
+        self.admin
+            .query_opt(
+                "SELECT kind, status, first_name, last_name, email, site_id, modes FROM individuals WHERE actor_id = $1",
+                &[&actor],
+            )
+            .await
+            .unwrap()
+            .map(|r| (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4), r.get(5), r.get(6)))
+    }
+    /// The memberships of `actor`: their unit and role.
+    async fn memberships_of(&self, actor: Uuid) -> Vec<(Uuid, String)> {
+        self.admin
+            .query(
+                "SELECT org_unit_id, role FROM memberships WHERE actor_id = $1",
+                &[&actor],
+            )
+            .await
+            .unwrap()
+            .iter()
+            .map(|r| (r.get(0), r.get(1)))
+            .collect()
+    }
+}
+
+/// f-self-signup, opened at once (`identity.signup_opens`, kernel `identity::signup_open`): a request of a type the
+/// agency opens lets its requester in now, as the pack's `open` declares: their own pre-registered person (so their
+/// onboarding starts), a membership in the type's role at the agency's top unit, their sign-in linked, and the request
+/// approved for them. A type the agency does not open waits for a coordinator as before.
+#[tokio::test]
+async fn a_request_of_a_type_the_agency_opens_lets_its_requester_in_at_once() {
+    let Some(w) = world().await else { return };
+    let email = Some("ada@example.test");
+    w.open(w.a.id).await;
+    // Not opened (the default): the request waits, nobody is in.
+    let waits = w
+        .request(w.a.id, "sub-w", email, opening("parent", None))
+        .await
+        .unwrap();
+    assert_eq!(
+        w.row(waits).await.0,
+        "requested",
+        "A TYPE THE AGENCY DOES NOT OPEN WAITS FOR AN ACCEPT"
+    );
+    assert_eq!(
+        w.sign_in(w.a.id, "sub-w").await,
+        Err("identity.unknown_account".into())
+    );
+    w.set(w.a.id, "identity.signup_opens", "[\"tutor\"]").await;
+    let still = w
+        .request(w.a.id, "sub-x", email, opening("parent", None))
+        .await
+        .unwrap();
+    assert_eq!(
+        w.row(still).await.0,
+        "requested",
+        "A TYPE THE AGENCY DOES NOT OPEN WAITS FOR AN ACCEPT"
+    );
+    assert_eq!(w.one("SELECT count(*) FROM account_links").await, 0);
+    // A tutor's track is their mode, a list of one.
+    let id = w
+        .request(
+            w.a.id,
+            "sub-2",
+            Some("tut@example.test"),
+            opening("tutor", Some("remote")),
+        )
+        .await
+        .expect("AN OPENED TUTOR IS IN AT ONCE, AS THE OPENING'S OWN PRINCIPAL");
+    let (status, _, _, _, _, actor) = w.row(id).await;
+    assert_eq!(
+        status, "approved",
+        "AN OPENED REQUEST READS AS APPROVED FOR ITS REQUESTER"
+    );
+    let actor = actor.unwrap();
+    let p = w.person_of(actor).await.unwrap();
+    assert_eq!(
+        (p.0.as_str(), p.1.as_str(), p.6),
+        (
+            "tutor",
+            "pre_registered",
+            Some(serde_json::json!(["remote"]))
+        )
+    );
+    assert_eq!(
+        w.memberships_of(actor).await,
+        vec![(w.a.org.net, "tutor".to_string())]
+    );
+    // The opening's own principal wrote the membership and the person, never the identity callback.
+    let by = crate::automations::principal_actor("signup_open").0;
+    assert_eq!(
+        w.one(&format!(
+            "SELECT count(*) FROM trail WHERE action = 'create' AND actor_id = '{by}'"
+        ))
+        .await,
+        2,
+        "AN OPENING RUNS AS ITS OWN PRINCIPAL"
+    );
+    // Parents opened too: in at once.
+    w.set(w.a.id, "identity.signup_opens", "[\"parent\", \"tutor\"]")
+        .await;
+    let id = w
+        .request(w.a.id, "sub-1", email, opening("parent", None))
+        .await
+        .expect("A REQUEST OF AN OPENED TYPE LETS ITS REQUESTER IN AT ONCE");
+    let (status, unit, _, _, _, actor) = w.row(id).await;
+    assert_eq!(
+        status, "approved",
+        "AN OPENED REQUEST READS AS APPROVED FOR ITS REQUESTER"
+    );
+    let actor = actor.expect("the request names the requester's person");
+    assert_eq!(
+        w.sign_in(w.a.id, "sub-1").await,
+        Ok(ActorId(actor)),
+        "A REQUEST OF AN OPENED TYPE LETS ITS REQUESTER IN AT ONCE"
+    );
+    assert_eq!(
+        w.person_of(actor).await,
+        Some((
+            "guardian".into(),
+            "pre_registered".into(),
+            "Ada".into(),
+            "Lovelace".into(),
+            "ada@example.test".into(),
+            unit,
+            None
+        )),
+        "AN OPENED REQUESTER STARTS PRE-REGISTERED, AS THEIR TYPE SAYS"
+    );
+    assert_eq!(
+        w.memberships_of(actor).await,
+        vec![(w.a.org.net, "parent".to_string())],
+        "AN OPENED REQUESTER HOLDS THEIR TYPE'S ROLE AT THE REQUEST'S UNIT"
+    );
+    // Tenant B opens nothing.
+    assert_eq!(w.one("SELECT count(*) FROM account_links").await, 2);
+}
+
+/// rev9 MUST: someone the agency has on file with the request's email (here a guardian staff pre-registered) waits for a
+/// coordinator, who links the request to them: never refused, so nobody hears of it, and never made a second person
+/// without their pairs or children. So whether the agency keeps emails unique or not, and whatever the record's status.
+#[tokio::test]
+async fn a_requester_the_agency_has_on_file_waits_for_a_coordinator() {
+    let Some(w) = world().await else { return };
+    w.open(w.a.id).await;
+    w.set(w.a.id, "identity.signup_opens", "[\"parent\"]").await;
+    w.admin
+        .execute(
+            "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, email)
+             VALUES ($1, gen_random_uuid(), $2, 'Ada', 'Lovelace', 'guardian', 'ada@example.test')",
+            &[&w.a.id.0, &w.a.org.net],
+        )
+        .await
+        .unwrap();
+    let on_file = "SELECT count(*) FROM individuals WHERE lower(email) = 'ada@example.test'";
+    for (i, (unique, status)) in [
+        ("[\"email\", \"phone\"]", None),
+        ("[\"email\"]", Some("active")),
+        ("[]", None),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        w.set(w.a.id, "person.unique_contacts", unique).await;
+        if let Some(st) = status {
+            w.admin
+                .execute(
+                    "UPDATE individuals SET status = $1 WHERE email = 'ada@example.test'",
+                    &[&st],
+                )
+                .await
+                .unwrap();
+        }
+        let sub = format!("sub-{i}");
+        let id = w
+            .request(
+                w.a.id,
+                &sub,
+                Some("Ada@Example.test"),
+                opening("parent", None),
+            )
+            .await
+            .expect("A REQUESTER THE AGENCY HAS ON FILE WAITS FOR A COORDINATOR: never refused");
+        assert_eq!(
+            (w.row(id).await.0.as_str(), w.one(on_file).await),
+            ("requested", 1),
+            "A REQUESTER THE AGENCY HAS ON FILE WAITS FOR A COORDINATOR ({unique}, {status:?})"
+        );
+        assert_eq!(
+            w.sign_in(w.a.id, &sub).await,
+            Err("identity.unknown_account".into())
+        );
+    }
+    assert_eq!(w.one("SELECT count(*) FROM account_links").await, 0);
+    // Someone else's email still opens at once.
+    let id = w
+        .request(
+            w.a.id,
+            "sub-new",
+            Some("grace@example.test"),
+            opening("parent", None),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        w.row(id).await.0,
+        "approved",
+        "a contact nobody holds opens"
+    );
+}
+
+/// An opening the person's own rules refuse (no first name here) leaves nothing: no request, person, membership, link
+/// or account; the same request with the name then opens.
+#[tokio::test]
+async fn a_refused_opening_leaves_nothing_the_request_included() {
+    let Some(w) = world().await else { return };
+    w.open(w.a.id).await;
+    w.set(w.a.id, "identity.signup_opens", "[\"parent\"]").await;
+    let before = (
+        w.one("SELECT count(*) FROM individuals").await,
+        w.one("SELECT count(*) FROM memberships").await,
+    );
+    let mut nameless = opening("parent", None);
+    nameless.remove("first_name");
+    let e = w
+        .request(w.a.id, "sub-1", Some("ada@example.test"), nameless)
+        .await;
+    assert!(
+        e.is_err(),
+        "A REFUSED OPENING LEAVES NOTHING, THE REQUEST INCLUDED: a person without a first name is refused: {e:?}"
+    );
+    assert_eq!(
+        (
+            w.one("SELECT count(*) FROM signups").await,
+            w.one("SELECT count(*) FROM individuals").await,
+            w.one("SELECT count(*) FROM memberships").await,
+            w.one("SELECT count(*) FROM account_links").await,
+            w.one("SELECT count(*) FROM accounts").await,
+        ),
+        (0, before.0, before.1, 0, 0),
+        "A REFUSED OPENING LEAVES NOTHING, THE REQUEST INCLUDED"
+    );
+    let id = w
+        .request(
+            w.a.id,
+            "sub-1",
+            Some("ada@example.test"),
+            opening("parent", None),
+        )
+        .await;
+    assert!(id.is_ok(), "the same request with the name opens: {id:?}");
+}
+
+/// The load check of `open` (`check_signup_open`): a type's role is a role of the role order ranked below every admin
+/// role, and only the sign-up table opens; the membership is the kernel's own write, so this is its wall.
+#[tokio::test]
+async fn a_pack_whose_requests_open_as_staff_does_not_load() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let load = |edit: &dyn Fn(&mut manifest::Manifest)| {
+        let mut m = manifest::tutoring().clone();
+        edit(&mut m);
+        db.kernel_for(Arc::new(StaticDirectory::default()), NOW, &m)
+            .roles_from_tenant_data()
+            .err()
+            .map(|e| e.to_string())
+    };
+    let signup = |m: &mut manifest::Manifest| -> manifest::SignupOpenDecl {
+        m.blueprints
+            .iter()
+            .find(|b| b.entity == "signup")
+            .unwrap()
+            .open
+            .clone()
+            .unwrap()
+    };
+    let role = |r: &'static str| {
+        move |m: &mut manifest::Manifest| {
+            let mut o = signup(m);
+            o.types.get_mut("parent").unwrap().role = r.into();
+            m.blueprints
+                .iter_mut()
+                .find(|b| b.entity == "signup")
+                .unwrap()
+                .open = Some(o);
+        }
+    };
+    assert_eq!(load(&|_| {}), None, "the pack as it is loads");
+    // Roles the pack does not list as grantable (`identity.signup_roles`), staff ones ranked below an admin included.
+    for r in [
+        "referent",
+        "remote_coordinator",
+        "coordinator",
+        "manager",
+        "learner",
+    ] {
+        let e = load(&role(r));
+        assert!(
+            e.as_deref()
+                .is_some_and(|e| e.contains(&format!("{r} is not a role sign-ups may grant"))),
+            "A REQUEST NEVER OPENS AS STAFF: {r}: {e:?}"
+        );
+    }
+    // A pack that lists a role anyway: it must still be in the order and rank below every admin role.
+    for (r, needle) in [
+        (
+            "coordinator",
+            "does not rank below the admin role coordinator",
+        ),
+        ("manager", "does not rank below the admin role coordinator"),
+        ("robot", "robot is no role of access.role_order"),
+    ] {
+        let e = load(&|m: &mut manifest::Manifest| {
+            role(r)(m);
+            m.pack_config.insert(
+                "identity.signup_roles".into(),
+                serde_json::json!(["parent", "tutor", r]),
+            );
+        });
+        assert!(
+            e.as_deref().is_some_and(|e| e.contains(needle)),
+            "A LISTED ROLE STILL RANKS BELOW EVERY ADMIN ROLE: {r}: {e:?}"
+        );
+    }
+    let elsewhere = load(&|m| {
+        let o = signup(m);
+        m.blueprints
+            .iter_mut()
+            .find(|b| b.entity == "individual")
+            .unwrap()
+            .open = Some(o);
+    });
+    assert!(
+        elsewhere
+            .as_deref()
+            .is_some_and(|e| e.contains("only the signups table lets a request in at once")),
+        "only the sign-up table opens: {elsewhere:?}"
+    );
+}
+
+/// The pack's own wall on an opened person (`signup-opens-person`): a pack whose `open` would create an active person,
+/// or a staff one, is refused at the create by the access rules, and nothing is left; the kernel is not the only wall.
+#[tokio::test]
+async fn the_identity_callback_creates_only_a_pre_registered_guardian_or_tutor() {
+    let Some(w) = world().await else { return };
+    w.open(w.a.id).await;
+    w.set(w.a.id, "identity.signup_opens", "[\"parent\"]").await;
+    for (field, value) in [("status", "active"), ("kind", "staff")] {
+        let mut m = manifest::tutoring().clone();
+        let b = m
+            .blueprints
+            .iter_mut()
+            .find(|b| b.entity == "signup")
+            .unwrap();
+        let o = b.open.as_mut().unwrap();
+        o.types.get_mut("parent").unwrap().set.remove(field);
+        o.set.remove(field);
+        o.set.insert(field.into(), value.into());
+        let k = w
+            ._db
+            .kernel_for(Arc::new(StaticDirectory::default()), NOW, &m)
+            .roles_from_tenant_data()
+            .unwrap();
+        let sub = format!("sub-{field}");
+        let r = k
+            .request_signup(
+                w.a.id,
+                ISS,
+                &sub,
+                Some("x@example.test"),
+                opening("parent", None),
+            )
+            .await
+            .map_err(code);
+        assert_eq!(
+            r.map(|_| ()),
+            Err("access.forbidden".into()),
+            "THE IDENTITY CALLBACK CREATES ONLY A PRE-REGISTERED GUARDIAN OR TUTOR: {field} {value}"
+        );
+    }
+    assert_eq!(
+        (
+            w.one("SELECT count(*) FROM signups").await,
+            w.one("SELECT count(*) FROM account_links").await
+        ),
+        (0, 0)
+    );
+}
+
+/// The admin roles and the role order keep a platform level, so an operator may move them on a running server: the
+/// opening checks its roles again every time, and a parent ranked at an admin role by a later platform value is no
+/// longer let in.
+#[tokio::test]
+async fn a_later_platform_admin_role_is_checked_on_every_opening() {
+    let Some(w) = world().await else { return };
+    const ADMINS: &str = "admin.roles";
+    w.open(w.a.id).await;
+    w.set(w.a.id, "identity.signup_opens", "[\"parent\"]").await;
+    let mut m = manifest::tutoring().clone();
+    m.pack_config.remove(ADMINS);
+    let k = w
+        ._db
+        .kernel_for(Arc::new(StaticDirectory::default()), NOW, &m)
+        .roles_from_tenant_data()
+        .unwrap();
+    w.admin
+        .batch_execute(&format!(
+            "INSERT INTO platform_operators (id, issuer, subject, email, role)
+             VALUES (gen_random_uuid(), '{ISS}', 'op', 'op@example.test', 'platform_admin')"
+        ))
+        .await
+        .unwrap();
+    let by = k.operator_sign_in(ISS, "op").await.expect("operator");
+    let admins = |v: i64, roles: &[&str]| crate::platform::values::PlatformValuesChange {
+        version: v,
+        values: [(ADMINS.to_string(), Some(serde_json::json!(roles)))].into(),
+        reason: "x".into(),
+    };
+    k.set_platform_values(&by, &admins(0, &["coordinator"]))
+        .await
+        .expect("set");
+    let ask = |sub: &'static str| {
+        k.request_signup(
+            w.a.id,
+            ISS,
+            sub,
+            Some("x@example.test"),
+            opening("parent", None),
+        )
+    };
+    assert!(
+        ask("sub-1").await.is_ok_and(|(_, opened)| opened),
+        "opened under the pack's own ranks"
+    );
+    k.set_platform_values(&by, &admins(1, &["parent"]))
+        .await
+        .expect("set");
+    let got = ask("sub-2").await.err().map(|e| e.to_string());
+    assert!(
+        got.as_deref()
+            .is_some_and(|e| e.contains("parent does not rank below the admin role parent")),
+        "A LATER PLATFORM ADMIN ROLE IS CHECKED ON EVERY OPENING: {got:?}"
     );
 }

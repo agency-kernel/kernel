@@ -1351,7 +1351,8 @@ keys:
     consumers: [server]
     label: config.identity.redeem_per_minute_address
   # Self sign-up (f-self-signup, kernel `identity::signup`): whether a signed-in person may ask to join this agency.
-  # Off unless the pack or the tenant turns it on; a request still waits for a coordinator's accept.
+  # Off unless the pack or the tenant turns it on; a request waits for a coordinator's accept unless its type opens at
+  # once (`identity.signup_opens`).
   - key: identity.self_signup
     owner: kernel
     type: bool
@@ -1359,6 +1360,25 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.identity.self_signup
+  # Sign-up opened at once (f-self-signup, kernel `identity::signup_open`): the request types (values of the sign-up
+  # blueprint's `open.by` field) that let the requester in without a coordinator's accept, as `open` declares. Empty:
+  # every request waits for an accept.
+  - key: identity.signup_opens
+    owner: kernel
+    type: text_list
+    default: []
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.identity.signup_opens
+  # The roles a request opened at once may get (`open.types.<t>.role`): the pack's list of roles nobody's accept may
+  # grant, never a staff role. Pack only: the kernel checks it while it loads the pack and on every open.
+  - key: identity.signup_roles
+    owner: kernel
+    type: text_list
+    default: []
+    scopes: [pack]
+    consumers: [kernel]
+    label: config.identity.signup_roles
   - key: identity.terms_version
     owner: kernel
     type: text
@@ -3731,6 +3751,15 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.person.unique_contacts
+  # The statuses of people whose contacts are free for others (`unique_contacts.free`). An empty list: none.
+  - key: person.contacts_free_when
+    owner: kernel
+    type: text_list
+    default: []
+    allowed: [suspended, archived]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.person.contacts_free_when
   # An import of people (blueprint `import`, kernel `bulk`): the file's columns, in order (empty: the page's own), and
   # the fields that make a row a duplicate when all are equal (empty: none is).
   - key: person.import_columns

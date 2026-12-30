@@ -1215,6 +1215,41 @@ async fn a_valid_token_signs_in_whatever_the_schemes_letter_case() {
     assert!(w.logs.lock().unwrap().is_empty(), "nothing was refused");
 }
 
+/// A sign-up opened at once over HTTP (f-self-signup, `identity.signup_opens`): the answer says the requester is in,
+/// and their token reads as a member at once, with no coordinator.
+#[tokio::test]
+async fn a_request_the_agency_opens_signs_its_requester_in_at_once_over_http() {
+    let Some(w) = world().await else { return };
+    let tok = TRUSTED.token("new-2");
+    w.user("new-2", "grace@example.test", true);
+    w.db.exec(&format!(
+        "INSERT INTO config_values (tenant_id, id, key, value) VALUES ('{}', '{}', 'identity.self_signup', 'true'), \
+         ('{}', '{}', 'identity.terms_version', '\"v1\"'), ('{}', '{}', 'identity.terms_url', '\"https://example.test/terms\"'), \
+         ('{}', '{}', 'identity.signup_opens', '[\"tutor\"]')",
+        w.a.0, Uuid::new_v4(), w.a.0, Uuid::new_v4(), w.a.0, Uuid::new_v4(), w.a.0, Uuid::new_v4()
+    ))
+    .await;
+    assert_eq!(
+        w.list(&tok, Some(w.a)).await,
+        (StatusCode::FORBIDDEN, "identity.unknown_account".into())
+    );
+    let body = json!({ "name": "Grace Hopper", "first_name": "Grace", "last_name": "Hopper", "account_type": "tutor", "track": "in_person", "terms_version": "v1" });
+    let (st, j) = w
+        .req("POST", "/v1/sign-up", &tok, Some(w.a), Some(body))
+        .await;
+    assert_eq!(
+        (st, &j["opened"]),
+        (StatusCode::OK, &json!(true)),
+        "A REQUEST OF AN OPENED TYPE SAYS ITS REQUESTER IS IN: {j}"
+    );
+    let (st, j) = w.req("GET", "/v1/occurrences", &tok, Some(w.a), None).await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "AN OPENED REQUESTER SIGNS IN AT ONCE: {j}"
+    );
+}
+
 /// Self sign-up over HTTP (f-self-signup, `server::signup`): the provider's token files a request only where
 /// the agency takes them, nobody makes or accepts one through the generic routes, and a coordinator's accept makes
 /// the requester sign in as the chosen person.
@@ -1277,7 +1312,11 @@ async fn a_signed_in_person_asks_to_join_and_a_coordinator_accepts_over_http() {
     );
     w.user("new-1", "ada@example.test", true);
     let (st, j) = ask(w.a).await;
-    assert_eq!((st, j["id"].is_string()), (StatusCode::OK, true), "{j}");
+    assert_eq!(
+        (st, j["id"].is_string(), &j["opened"]),
+        (StatusCode::OK, true, &json!(false)),
+        "A REQUEST THE AGENCY DOES NOT OPEN SAYS SO: {j}"
+    );
     let id = j["id"].as_str().unwrap().to_string();
     assert_eq!(
         code(ask(w.a).await),

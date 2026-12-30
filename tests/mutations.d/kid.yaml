@@ -1390,3 +1390,111 @@ mutations:
     run: cargo test -p server --all-features --test guardian_view a_guardian_leaves_a_validated_files_answers_to_staff
     fails_with: "A GUARDIAN CHANGES AN ANSWER OF A VALIDATED FILE"
     needs: [db]
+
+  # f-self-signup, opened at once (kernel `identity::signup_open`).
+  - id: kid-signup-open-admin-rank
+    rule: kid-so-1
+    file: crates/kernel/src/identity/signup_open.rs
+    search: "                    if !self.role_rank(a)?.is_some_and(|ar| rank < ar) {\n"
+    replace: "                    if !self.role_rank(a)?.is_some_and(|_| true) {\n"
+    run: cargo test -p kernel --features testkit --lib tests::signup::a_pack_whose_requests_open_as_staff_does_not_load
+    fails_with: "A LISTED ROLE STILL RANKS BELOW EVERY ADMIN ROLE: coordinator"
+    needs: [db]
+
+  - id: kid-signup-open-granted
+    rule: kid-so-1
+    file: crates/kernel/src/identity/signup_open.rs
+    search: "                if !listed {\n"
+    replace: "                if !listed && false {\n"
+    run: cargo test -p kernel --features testkit --lib tests::signup::a_pack_whose_requests_open_as_staff_does_not_load
+    fails_with: "A REQUEST NEVER OPENS AS STAFF: referent"
+    needs: [db]
+
+  - id: kid-signup-open-recheck
+    rule: kid-so-1
+    file: crates/kernel/src/identity/signup_open.rs
+    search: "        self.check_signup_open()?;\n        let Some(Value::Uuid(unit))"
+    replace: "        let Some(Value::Uuid(unit))"
+    run: cargo test -p kernel --features testkit --lib tests::signup::a_later_platform_admin_role_is_checked_on_every_opening
+    fails_with: "A LATER PLATFORM ADMIN ROLE IS CHECKED ON EVERY OPENING"
+    needs: [db]
+
+  - id: kid-signup-open-run-as
+    rule: kid-so-1
+    file: crates/kernel/src/identity/signup_open.rs
+    search: "        let me = &crate::automations::principal_ctx(sys.tenant, &o.run_as);\n"
+    replace: "        let me = sys;\n"
+    run: cargo test -p kernel --features testkit --lib tests::signup::a_request_of_a_type_the_agency_opens_lets_its_requester_in_at_once
+    fails_with: "AN OPENED TUTOR IS IN AT ONCE, AS THE OPENING'S OWN PRINCIPAL"
+    needs: [db]
+
+  - id: kid-signup-open-listed
+    rule: kid-so-1
+    file: crates/kernel/src/identity/signup_open.rs
+    search: "        let Some(ty) = o.types.get(kind).filter(|_| listed) else {\n"
+    replace: "        let Some(ty) = o.types.get(kind).filter(|_| listed || true) else {\n"
+    run: cargo test -p kernel --features testkit --lib tests::signup::a_request_of_a_type_the_agency_opens_lets_its_requester_in_at_once
+    fails_with: "A TYPE THE AGENCY DOES NOT OPEN WAITS FOR AN ACCEPT"
+    needs: [db]
+
+  - id: kid-signup-open-approves
+    rule: kid-so-1
+    file: crates/kernel/src/identity/signup_open.rs
+    search: "        let accept = self.accept_command(t)?;\n        self.s_command(\n"
+    replace: "        let accept = self.accept_command(t)?;\n        let _ = accept;\n        return Ok(Some(actor));\n        #[allow(unreachable_code)]\n        self.s_command(\n"
+    run: cargo test -p kernel --features testkit --lib tests::signup::a_request_of_a_type_the_agency_opens_lets_its_requester_in_at_once
+    fails_with: "AN OPENED REQUEST READS AS APPROVED FOR ITS REQUESTER"
+    needs: [db]
+
+  - id: kid-signup-open-one-unit
+    rule: kid-so-2
+    file: crates/kernel/src/identity/signup.rs
+    search: "                            s, &sys, t, id, &fields, issuer, subject, existing, shared_db,\n                        )\n                        .await?;\n"
+    replace: "                            s, &sys, t, id, &fields, issuer, subject, existing, shared_db,\n                        )\n                        .await\n                        .unwrap_or(None);\n"
+    run: cargo test -p kernel --features testkit --lib tests::signup::a_refused_opening_leaves_nothing_the_request_included
+    fails_with: "A REFUSED OPENING LEAVES NOTHING, THE REQUEST INCLUDED"
+    needs: [db]
+
+  - id: kid-signup-open-no-staff-person
+    rule: kid-so-1
+    file: packs/tutoring/blueprints/signup.yaml
+    search: "    parent: { role: parent, set: { kind: guardian } }\n"
+    replace: "    parent: { role: parent, set: { kind: staff } }\n"
+    run: cargo test -p kernel --features testkit --lib tests::signup::a_request_of_a_type_the_agency_opens_lets_its_requester_in_at_once
+    fails_with: "A REQUEST OF AN OPENED TYPE LETS ITS REQUESTER IN AT ONCE"
+    needs: [db]
+
+  - id: kid-signup-open-pre-registered
+    rule: kid-so-1
+    file: packs/tutoring/access/policies.d/signup.cedar
+    search: "  resource.tenant == principal.tenant && resource.status == \"pre_registered\" &&\n"
+    replace: "  resource.tenant == principal.tenant &&\n"
+    run: cargo test -p kernel --features testkit --lib tests::signup::the_identity_callback_creates_only_a_pre_registered_guardian_or_tutor
+    fails_with: "THE IDENTITY CALLBACK CREATES ONLY A PRE-REGISTERED GUARDIAN OR TUTOR: status active"
+    needs: [db]
+
+  - id: kid-signup-open-guardian-or-tutor
+    rule: kid-so-1
+    file: packs/tutoring/access/policies.d/signup.cedar
+    search: "  (resource.kind == \"guardian\" || resource.kind == \"tutor\")\n};\n\n// The person's rules"
+    replace: "  (resource.kind == \"guardian\" || resource.kind == \"tutor\" || resource.kind == \"staff\")\n};\n\n// The person's rules"
+    run: cargo test -p kernel --features testkit --lib tests::signup::the_identity_callback_creates_only_a_pre_registered_guardian_or_tutor
+    fails_with: "THE IDENTITY CALLBACK CREATES ONLY A PRE-REGISTERED GUARDIAN OR TUTOR: kind staff"
+    needs: [db]
+
+  - id: kid-signup-open-answer
+    rule: kid-so-1
+    file: crates/server/src/signup.rs
+    search: "    Ok(Json(json!({ \"id\": id.0, \"opened\": opened })))\n"
+    replace: "    Ok(Json(json!({ \"id\": id.0, \"opened\": !opened })))\n"
+    run: cargo test -p server --all-features --test signin a_request_the_agency_opens_signs_its_requester_in_at_once_over_http
+    fails_with: "A REQUEST OF AN OPENED TYPE SAYS ITS REQUESTER IS IN"
+    needs: [db]
+  - id: kid-signup-open-on-file
+    rule: kid-so-3
+    file: crates/kernel/src/identity/signup_open.rs
+    search: "        if self.on_file(s, sys, target, &record).await? {\n"
+    replace: "        if false && self.on_file(s, sys, target, &record).await? {\n"
+    run: cargo test -p kernel --all-features --lib tests::signup::a_requester_the_agency_has_on_file_waits_for_a_coordinator
+    fails_with: "A REQUESTER THE AGENCY HAS ON FILE WAITS FOR A COORDINATOR"
+    needs: [db]

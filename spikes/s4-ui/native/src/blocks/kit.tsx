@@ -7,7 +7,7 @@ import { ActivityIndicator, Pressable, View } from 'react-native';
 import { Text } from '../text.tsx';
 import { actionOffered, celBool, evalArgs, formatHref, formatOf, formatValue, iconFor, pillTone, toneValue, withControls, type EntityMeta, type QueryResult, type RecordsApi, type Row } from '@s4/runtime';
 import type { ReasonCode } from '@s4/schema';
-import { bindingArgs, useWordedMeta, type RenderCtx } from '@s4/runtime/host';
+import { bindingArgs, readTick, useWordedMeta, type RenderCtx } from '@s4/runtime/host';
 import { Btn, Icon, Link, Txt, useT, WithIcon } from '../registry.tsx';
 import { pillBox } from '../button-shape.ts';
 import { formatOptions, reasonText, unavailableText } from './records/logic.ts';
@@ -41,7 +41,7 @@ export function recordsRequest(props: Record<string, any>, ctx: RenderCtx, extra
  */
 export function useRecords(props: Record<string, any>, ctx: RenderCtx, extra?: Record<string, string>, query?: string): Records {
   const req = recordsRequest(props, ctx, extra, query);
-  const key = JSON.stringify([req, ctx.tick]);
+  const key = JSON.stringify([req, readTick(ctx)]);
   const [st, setSt] = useState<{ key: string; res: Records['res']; error: ReasonCode | null } | null>(null);
   useEffect(() => {
     if (!req) return;

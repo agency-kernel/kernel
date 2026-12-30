@@ -15,7 +15,7 @@ VERSION = "7.4.0"
 MAP = {
     "route": "navigate", "home-heart": "home", "calendar": "calendar", "chart": "bar-chart", "user": "person",
     "users": "people", "help": "help-circle", "layers": "layers", "receipt": "receipt", "chat": "chatbubble",
-    "settings": "settings", "plus": "add", "home": "home", "search": "search", "filter": "filter",
+    "settings": "settings", "refresh": "refresh", "plus": "add", "home": "home", "search": "search", "filter": "filter",
     "bell": "notifications", "mail": "mail", "phone": "call", "map-pin": "location", "clock": "time",
     "check": "checkmark", "x": "close", "chevron-left": "chevron-back", "chevron-right": "chevron-forward",
     "chevron-up": "chevron-up", "chevron-down": "chevron-down", "arrow-left": "arrow-back",

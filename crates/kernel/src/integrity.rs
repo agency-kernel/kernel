@@ -290,6 +290,7 @@ impl Kernel {
         derived.extend(crate::files::stamps(t, port, self.clock.now(ctx.tenant)));
         // A changed contact is to be proved again (kernel `contacts`).
         derived.extend(crate::contacts::unproved(t, cur, fields));
+        derived.extend(self.unproved_on_return(s, ctx, t, cur, fields).await?);
         // A change is stamped with the request's time, as its create was: `updated_at` never goes before
         // `created_at` when the tenant's clock is not the database's (G33).
         if let Some(c) = t.column("updated_at").filter(|c| c.stamped_now()) {

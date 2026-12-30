@@ -8,7 +8,7 @@ import {
   FileText, Filter, Gauge, GraduationCap, Handshake, House, IdCard, Info, Layers, Link, Lock, LogOut, Mail, MapPin,
   Mars, Menu, MessageCircle, Monitor, Moon, Network, Pencil, Phone, Plane, Plus, Receipt, Route, School, Search, Settings,
   Shield, ShieldCheck, Star, Sun, Tag, Trash2, TrendingUp, TriangleAlert, Trophy, Upload, User, UserCheck, UserCog,
-  UserMinus, UserPlus, UserSearch, UserX, Users, Venus, Video, X, type LucideIcon,
+  UserMinus, UserPlus, UserSearch, UserX, Users, Venus, RefreshCw, Video, X, type LucideIcon,
 } from 'lucide-react-native';
 import { isIconName, type IconName } from './icon-names.ts';
 import { ThemeCtx } from '../text.tsx';
@@ -88,6 +88,7 @@ const ICONS: Record<IconName, LucideIcon> = {
   'trending-up': TrendingUp,
   'mars': Mars,
   'venus': Venus,
+  'refresh': RefreshCw,
 };
 
 export function Icon({ name, size = 20, color, label }: { name: string | undefined; size?: number; color?: string; label?: string }): ReactNode {

@@ -4,7 +4,7 @@
 // shown at its key. The block holds no rule, bound or role of its own: the API decides all of it.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPreview, formatValue, interpolate, isDurationUnit, readable, stored, storedText, unitName, unitsFrom, type DurationUnit, type PreviewState, type RecordsApi, type SettingItem, type Settings, type WriteOutcome } from '@s4/runtime';
-import { useHoldPopups, type NodeProps, type RenderCtx } from '@s4/runtime/host';
+import { readTick, useHoldPopups, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import type { ReasonCode } from '@s4/schema';
 
 /** An allowed value's label: the API sends the values only; their labels are platform strings, else the value. */
@@ -219,7 +219,7 @@ export const SettingsBlock = ({ node, ctx }: NodeProps) => {
     setSettings(r.settings);
     setLoadError(null);
   };
-  useEffect(() => void load(), [p.query, ctx.tick]);
+  useEffect(() => void load(), [p.query, readTick(ctx)]);
 
   const preview = useMemo(
     () =>

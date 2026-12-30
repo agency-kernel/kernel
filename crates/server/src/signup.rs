@@ -50,8 +50,9 @@ async fn sign_up(
         Some(Json(j)) if !j.is_null() => j,
         _ => json!({}),
     };
-    let id = sign_in.sign_up(&s.kernel, &h, &body).await?;
-    Ok(Json(json!({ "id": id.0 })))
+    // `opened`: the agency let the requester in at once (`identity.signup_opens`); they sign in now.
+    let (id, opened) = sign_in.sign_up(&s.kernel, &h, &body).await?;
+    Ok(Json(json!({ "id": id.0, "opened": opened })))
 }
 
 async fn status(State(s): State<Shared>, h: HeaderMap) -> Result<Json<J>, Problem> {

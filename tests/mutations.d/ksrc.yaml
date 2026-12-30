@@ -991,7 +991,7 @@ mutations:
     rule: S66
     file: crates/kernel/src/browse.rs
     search: "            q.search = Some((l.search.clone(), s));"
-    replace: "            let l = &self.as_filtered_for(None, ctx, t, &[\"notes\"]).await?.list;\n            q.search = Some((l.search.clone(), s));"
+    replace: "            let l = &self.as_filtered_for(None, ctx, t, &[\"notes\"], None).await?.list;\n            q.search = Some((l.search.clone(), s));"
     run: cargo test -p server --all-features --test tenant_fields a_published_filter_enables
     fails_with: "the free search keeps the pack's fields"
     needs: [db]
@@ -1008,7 +1008,7 @@ mutations:
     rule: S66
     file: crates/kernel/src/browse.rs
     search: "        for g in &b.group_by {\n            // A text field"
-    replace: "        let t = &*self.as_filtered_for(None, ctx, t, &b.group_by.iter().map(String::as_str).collect::<Vec<_>>()).await?;\n        for g in &b.group_by {\n            // A text field"
+    replace: "        let t = &*self.as_filtered_for(None, ctx, t, &b.group_by.iter().map(String::as_str).collect::<Vec<_>>(), None).await?;\n        for g in &b.group_by {\n            // A text field"
     run: cargo test -p server --all-features --test tenant_fields a_published_filter_enables
     fails_with: "a filter opens grouping"
     needs: [db]

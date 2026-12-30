@@ -198,6 +198,67 @@ async fn a_contact_the_writer_sees_on_someone_is_refused() {
     kept(st, &j, "the holder writes it another way");
 }
 
+/// Someone archived no longer holds their contacts: another person takes them. Whoever comes back answers for them again,
+/// and is refused while someone else holds them. The agency says at which statuses, or at none.
+#[tokio::test]
+async fn who_left_holds_no_contact() {
+    let Some(w) = world().await else { return };
+    let m = w.manager.clone();
+    let both = json!({ "email": MAIL, "phone": PHONE });
+    let (st, j) = w.make(&m, 0, "tutor", both.clone()).await;
+    let gone = kept(st, &j, "the first");
+    let at = async |status: &str| {
+        w.patch("individual", &gone, json!({ "status": status }))
+            .await
+    };
+    let (st, j) = at("suspended").await;
+    kept(st, &j, "suspended");
+    let (st, j) = w.make(&m, 0, "tutor", both.clone()).await;
+    taken(st, &j, "email", "someone suspended still holds them");
+    let (st, j) = at("archived").await;
+    kept(st, &j, "archived");
+    let (st, j) = w.make(&m, 0, "tutor", both).await;
+    assert_eq!(st, StatusCode::CREATED, "WHO LEFT STILL HOLDS THEM: {j}");
+    let next = kept(st, &j, "the next one");
+    // Archived, they hold nothing, so an edit of their record asks nothing.
+    let (st, j) = w
+        .patch("individual", &gone, json!({ "phone": "+33600000001" }))
+        .await;
+    assert_eq!(st, StatusCode::OK, "ASKED OF WHO LEFT: {j}");
+    let (st, j) = at("active").await;
+    assert_eq!(
+        (st, &j["code"]),
+        (StatusCode::CONFLICT, &json!("individual.contact_taken")),
+        "BACK WITH SOMEONE ELSE'S CONTACTS: {j}"
+    );
+    // With contacts of their own in the same write, or once the other gives them up.
+    let own = json!({ "status": "active", "email": "back@example.test", "phone": "+33600000008" });
+    let (st, j) = w.patch("individual", &gone, own).await;
+    kept(st, &j, "back with their own");
+    // An agency that frees none, and one that frees earlier.
+    let (st, j) = w
+        .patch("individual", &next, json!({ "status": "archived" }))
+        .await;
+    kept(st, &j, "archived too");
+    let again = async || w.make(&m, 0, "tutor", json!({ "email": MAIL })).await;
+    w.set("person.contacts_free_when", json!([])).await;
+    let (st, j) = again().await;
+    taken(st, &j, "email", "FREED WHERE THE AGENCY FREES NONE");
+    w.set(
+        "person.contacts_free_when",
+        json!(["archived", "suspended"]),
+    )
+    .await;
+    let (st, j) = again().await;
+    let third = kept(st, &j, "freed once archived");
+    let (st, j) = w
+        .patch("individual", &third, json!({ "status": "suspended" }))
+        .await;
+    kept(st, &j, "suspended");
+    let (st, j) = again().await;
+    kept(st, &j, "freed once suspended");
+}
+
 /// Held by someone the writer does not see: kept, and the answer is the one a free contact gets, field by field.
 #[tokio::test]
 async fn a_contact_of_someone_hidden_is_kept_and_not_told() {
@@ -563,6 +624,35 @@ async fn a_contact_counts_once_its_person_proves_it() {
     let now = json!({ "email_proven_at": "2026-12-24T10:00:00Z" });
     let (st, j) = w.patch("individual", &id, now).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "TYPED: {j}");
+}
+
+/// Whoever comes back proves their contacts again, taken meanwhile or not; and a contact that someone archived had
+/// proved is another's to prove.
+#[tokio::test]
+async fn who_comes_back_proves_their_contacts_again() {
+    let Some(w) = world().await else { return };
+    let (id, tok) = w.tutor(0, json!({ "email": MAIL })).await;
+    let code = w.code(&id, &tok, "email", MAIL).await;
+    let (st, _) = w.check(&id, &tok, "email", &code).await;
+    assert_eq!(st, StatusCode::OK);
+    let at = async |id: &str, status: &str| {
+        let (st, j) = w.patch("individual", id, json!({ "status": status })).await;
+        kept(st, &j, status);
+    };
+    at(&id, "suspended").await;
+    at(&id, "active").await;
+    assert!(w.proven(&id, "email").await, "THEY NEVER LEFT");
+    at(&id, "archived").await;
+    assert!(w.proven(&id, "email").await, "what they proved is kept");
+    let (other, other_tok) = w.tutor(1, json!({ "email": MAIL })).await;
+    let code = w.code(&other, &other_tok, "email", MAIL).await;
+    let (st, j) = w.check(&other, &other_tok, "email", &code).await;
+    assert_eq!(st, StatusCode::OK, "PROVED BY SOMEONE WHO LEFT: {j}");
+    let free = json!({ "email": "other@example.test" });
+    let (st, j) = w.patch("individual", &other, free).await;
+    kept(st, &j, "given up");
+    at(&id, "active").await;
+    assert!(!w.proven(&id, "email").await, "BACK: still proved");
 }
 
 /// A proof is the account's: a record taken from it, or given to another, has its contacts to prove again.

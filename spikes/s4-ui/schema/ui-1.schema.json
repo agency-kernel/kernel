@@ -1938,6 +1938,55 @@
              "form"
             ],
             "additionalProperties": false
+           },
+           {
+            "type": "object",
+            "properties": {
+             "refresh": {
+              "minItems": 1,
+              "maxItems": 6,
+              "type": "array",
+              "items": {
+               "type": "string",
+               "pattern": "^[a-z][a-z0-9_]*$"
+              }
+             },
+             "label": {
+              "anyOf": [
+               {
+                "type": "string"
+               },
+               {
+                "type": "object",
+                "properties": {
+                 "t": {
+                  "type": "string"
+                 }
+                },
+                "required": [
+                 "t"
+                ],
+                "additionalProperties": false
+               }
+              ],
+              "is": "label"
+             },
+             "icon": {
+              "type": "string",
+              "maxLength": 48,
+              "is": "icon"
+             },
+             "show_if": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+             }
+            },
+            "required": [
+             "refresh",
+             "label"
+            ],
+            "additionalProperties": false
            }
           ]
          }

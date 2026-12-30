@@ -65,6 +65,8 @@ a pack upgrade removes its field; and a second filter language beside the kernel
    document inside the request's own tenant, and keeps of it only what the catalogue of the running release still
    allows: a field a release marks sensitive, internal on a hop, or removes is not enabled from that release on,
    whatever was published before. The same request from another agency gets `list.not_filterable`, as today.
+   Before a publish, one read alone is open, to whoever may publish the filters: the values of a field the catalogue
+   offers on a page with filters, among the rows they see, so that they choose from them.
    Saved views and `f.<field>` follow the same set. It opens filtering and nothing else: `group_by`, distinct counts
    and metrics keep the pack's `list.filter`, as the list's free search keeps the pack's fields. A field in the
    pack's list needs nothing.

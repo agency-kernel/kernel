@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react';
 import { evalArgs, tableFilter, type RecordsApi } from '@s4/runtime';
 import type { ReasonCode } from '@s4/schema';
-import type { RenderCtx } from '@s4/runtime/host';
+import { readTick, type RenderCtx } from '@s4/runtime/host';
 import { chartOf, namesFilter, seriesReads, type Chart, type ChartProp, type SeriesRead } from './logic.ts';
 
 /** Ready: the chart, and what it was drawn from (the reads, their counts, the category names and keys), so the
@@ -18,7 +18,7 @@ export function useChart(p: ChartProp, nodeId: string, ctx: RenderCtx): ChartDat
   // a filter bar or panel over the chart, and a `timeframe@1` (f-stats-period): every series follows them
   const filter: string = tableFilter(ctx.state, nodeId);
   const reads = seriesReads(p, (a) => evalArgs(a, ctx.scope), filter);
-  const key = JSON.stringify([reads, p.top, p.categories, ctx.tick, ctx.locale]);
+  const key = JSON.stringify([reads, p.top, p.categories, readTick(ctx), ctx.locale]);
   const [st, setSt] = useState<{ key: string; data: ChartData } | null>(null);
   useEffect(() => {
     let on = true;

@@ -1,0 +1,100 @@
+# Mutation checks of row k-list-refresh: a block header's action that reads named blocks of the page again
+# (format and rules: tests/mutations.d/README.md; rules: docs/lessons.d/bok-list-refresh.md).
+format: mutations/1
+mutations:
+  # A read reads again when its block's own count moves (readTick): one press shows a row added elsewhere.
+  - id: bok-lr-binding-reads-node-count
+    rule: bok-lr-1
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "  return `${ctx.tick}:${ctx.nodeTick ?? 0}`;"
+    replace: "  return `${ctx.tick}`;"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-refresh
+    fails_with: "k-list-refresh: THE ROW ADDED ELSEWHERE SHOWS AFTER ONE PRESS"
+
+  # Only the named blocks read again, not the whole page.
+  - id: bok-lr-only-named-blocks
+    rule: bok-lr-1
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "          return setTicks((t) => Object.fromEntries([...Object.entries(t), ...action.nodes.map((id) => [id, (t[id] ?? 0) + 1] as const)]));"
+    replace: "          return setTick((t) => t + 1);"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-refresh
+    fails_with: "NO OTHER BLOCK READ AGAIN"
+
+  # A target the page does not declare, or a block reading no query, is refused when the config loads.
+  - id: bok-lr-unknown-target-refused
+    rule: bok-lr-2
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "          if (!tn || !readsQuery(tn.props, queries)) out.push("
+    replace: "          if (false) out.push("
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/refresh-action.test.ts
+    fails_with: "AN UNKNOWN NODE ID IS REFUSED"
+
+  # A target this principal does not get is left out of the action sent to them.
+  - id: bok-lr-denied-target-left-out
+    rule: bok-lr-2
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "        const nodes = a.nodes.filter((t) => reads.has(t));"
+    replace: "        const nodes = a.nodes;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/refresh-action.test.ts
+    fails_with: "A TARGET THE PRINCIPAL DOES NOT GET IS LEFT OUT"
+
+  # Native records blocks read through their own hook: it keys on the block's count too.
+  - id: bok-lr-native-reads-node-count
+    rule: bok-lr-1
+    file: spikes/s4-ui/native/src/blocks/kit.tsx
+    search: "  const key = JSON.stringify([req, readTick(ctx)]);"
+    replace: "  const key = JSON.stringify([req, ctx.tick]);"
+    dir: spikes/s4-ui
+    run: npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-refresh -g native
+    fails_with: "k-list-refresh native: THE ROW ADDED ELSEWHERE SHOWS AFTER ONE PRESS"
+
+  # A block's own read hook (here the chart's) keyed on the page tick alone is refused by the source check.
+  - id: bok-lr-no-page-tick-only-read
+    rule: bok-lr-1
+    file: spikes/s4-ui/web/src/blocks/chart/hooks.ts
+    search: "  const key = JSON.stringify([reads, p.top, p.categories, readTick(ctx), ctx.locale]);"
+    replace: "  const key = JSON.stringify([reads, p.top, p.categories, ctx.tick, ctx.locale]);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/refresh-action.test.ts
+    fails_with: "A DATA READ KEYED ON THE PAGE TICK ALONE"
+
+  # rev6 #360 MUST 1: the board's names lists key on readTick, so a refresh that names the board reads them again.
+  - id: bok-lr-board-names-tick
+    rule: bok-lr-1
+    file: spikes/s4-ui/web/src/blocks/board/hooks.ts
+    search: "  const key = JSON.stringify([spec.query, args, ids, readTick(ctx)]);"
+    replace: "  const key = JSON.stringify([spec.query, args, ids, ctx.tick]);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off board.spec -g "never drops a move"'
+    fails_with: "BOARD: A REFRESH READS THE NAMES OF A BOARD WITH MOVES NOT SAVED"
+  # rev6 #360 MUST 1, the choice: a refresh reads a board with no move waiting to be saved again.
+  - id: bok-lr-board-reads-stored
+    rule: bok-lr-1
+    file: spikes/s4-ui/web/src/blocks/board/hooks.ts
+    search: "    if (held.read && !held.unread && held.work && differs(held.work, held.read.stored)) return;"
+    replace: "    if (held.read && !held.unread) return;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off board.spec -g "reads what is stored again"'
+    fails_with: "BOARD: A REFRESH READS THE STORED BOARD AGAIN"
+  # ... and never drops a move not saved.
+  - id: bok-lr-board-keeps-moves
+    rule: bok-lr-1
+    file: spikes/s4-ui/web/src/blocks/board/hooks.ts
+    search: "    if (held.read && !held.unread && held.work && differs(held.work, held.read.stored)) return;"
+    replace: "    void differs;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off board.spec -g "never drops a move"'
+    fails_with: "BOARD: A BOARD WITH A MOVE NOT SAVED IS NOT READ AGAIN"
+  # ... and locks the board while it reads, so a move made meanwhile is not replaced by the answer.
+  - id: bok-lr-board-locked-while-refresh
+    rule: bok-lr-1
+    file: spikes/s4-ui/web/src/blocks/board/hooks.ts
+    search: "    change(id, (x) => ({ ...x, asking: true }));\n    void ask(id, 'stored');\n  }, [t]);"
+    replace: "    void ask(id, 'stored');\n  }, [t]);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off board.spec -g "locked while a refresh"'
+    fails_with: "BOARD: NO MOVE WHILE A REFRESH READS THE BOARD"

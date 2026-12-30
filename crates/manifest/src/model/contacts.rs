@@ -23,10 +23,23 @@ pub struct UniqueContactsDecl {
     pub proven: BTreeMap<String, String>,
     /// The `text_list` key naming the fields that are unique now; its `allowed` values are exactly `fields`.
     pub setting: String,
+    /// Whose contacts are free for others, by what a field of theirs holds. Absent: nobody's.
+    #[serde(default)]
+    pub free: Option<FreeContactsDecl>,
     /// Who may hold the same contact: a guardian and their children.
     pub shared_by: FamilyDecl,
     /// The reason (409) of a write that gives a person a contact the writer sees on someone else.
     pub refused: String,
+}
+
+/// People whose contacts anyone may take: those whose `field` holds a value the setting lists.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FreeContactsDecl {
+    /// A text field with declared options.
+    pub field: String,
+    /// The `text_list` key naming its values; it allows none that is not an option.
+    pub setting: String,
 }
 
 /// The links of a family: a record of `entity` says that the person `by` is the guardian of the people in `list`.
@@ -73,6 +86,23 @@ impl UniqueContactsDecl {
                 "{} does not allow exactly the fields",
                 self.setting
             ));
+        }
+        if let Some(x) = &self.free {
+            let options = b
+                .field(&x.field)
+                .filter(|f| f.ty == FieldType::Text)
+                .map(|f| &f.rules.options)
+                .filter(|o| !o.is_empty())
+                .ok_or_else(|| format!("free: {} is no text field with options", x.field))?;
+            m.key(&x.setting)
+                .filter(|k| k.ty == KeyType::TextList && !k.allowed.is_empty())
+                .filter(|k| k.allowed.iter().all(|v| options.contains(v)))
+                .ok_or_else(|| {
+                    format!(
+                        "free: {} is no text_list key of values of {}",
+                        x.setting, x.field
+                    )
+                })?;
         }
         let of = &self.shared_by;
         let uuid = |b: &Blueprint, f: &str| b.field(f).is_some_and(|f| f.ty == FieldType::Uuid);

@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import { At, Args, BlockRef, Cel, essential, IconName, Label, map, NodeId, PageId, PerClass } from './common.ts';
 import { QueryRef, SourceRef } from './refs.ts';
-import { Action, RouteAction } from './actions.ts';
+import { NodeAction, RouteAction } from './actions.ts';
 import { FILTER_OPS } from './blocks/filter-bar.ts';
 import { Personal } from './personal.ts';
 
@@ -55,7 +55,7 @@ export type ConfigNode =
   | { type: 'tabs'; id: string; tabs: { id: string; label: Label; show_if?: string; children: ConfigNode[] }[]; presets?: z.infer<typeof TabPresets>; [k: string]: unknown }
   | { type: 'region'; id: string; label: Label; children: ConfigNode[]; [k: string]: unknown }
   | { type: 'repeat'; id: string; source: string; max?: number; template: ConfigNode; [k: string]: unknown }
-  | { type: 'block'; id: string; block: string; props: Record<string, unknown>; actions?: Action[]; requires?: { client: string[] }; fallback?: { block: string; props: Record<string, unknown> }; [k: string]: unknown };
+  | { type: 'block'; id: string; block: string; props: Record<string, unknown>; actions?: NodeAction[]; requires?: { client: string[] }; fallback?: { block: string; props: Record<string, unknown> }; [k: string]: unknown };
 
 export const Node: z.ZodType<ConfigNode> = z.lazy(() =>
   z.discriminatedUnion('type', [
@@ -118,7 +118,7 @@ export const Node: z.ZodType<ConfigNode> = z.lazy(() =>
         ...NodeCommon,
         block: BlockRef,
         props: z.record(z.string(), z.unknown()),
-        actions: z.array(Action).max(6).optional(),
+        actions: z.array(NodeAction).max(6).optional(),
         requires: z.object({ client: z.array(BlockRef) }).strict().optional(),
         fallback: z.object({ block: BlockRef, props: z.record(z.string(), z.unknown()) }).strict().optional(),
       })

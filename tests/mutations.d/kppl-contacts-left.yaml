@@ -1,0 +1,55 @@
+# K-PPL, k-people-rules-2: someone who left holds no contact (blueprint `unique_contacts.free`, kernel `contacts`).
+format: mutations/1
+mutations:
+  - id: kppl-left-free
+    rule: ADR-006
+    file: crates/kernel/src/contacts.rs
+    search: "sql.push_str(&format!(\" AND (p.{out} = ANY({freed})) IS NOT TRUE\"));"
+    replace: "sql.push_str(&format!(\" AND (p.{out} = ANY({freed}) OR true)\"));"
+    run: cargo test -p server --all-features --test contacts who_left_holds
+    fails_with: "WHO LEFT STILL HOLDS"
+    needs: [db]
+
+  - id: kppl-left-back
+    rule: ADR-006
+    file: crates/kernel/src/contacts.rs
+    search: "let left = back || matches!"
+    replace: "let _ = back; let left = matches!"
+    run: cargo test -p server --all-features --test contacts who_left_holds
+    fails_with: "BACK WITH SOMEONE ELSE'S CONTACTS"
+    needs: [db]
+
+  - id: kppl-left-gone
+    rule: ADR-006
+    file: crates/kernel/src/contacts.rs
+    search: "if counted_out(rec, field, &freed) {"
+    replace: "if false {"
+    run: cargo test -p server --all-features --test contacts who_left_holds
+    fails_with: "ASKED OF WHO LEFT"
+    needs: [db]
+
+  - id: kppl-left-setting
+    rule: ADR-006
+    file: crates/kernel/src/contacts.rs
+    search: "Ok((field, crate::readers::words(&listed)))"
+    replace: "{ let _ = listed; Ok((field, vec![String::from(\"archived\")])) }"
+    run: cargo test -p server --all-features --test contacts who_left_holds
+    fails_with: "FREED WHERE THE AGENCY FREES NONE"
+    needs: [db]
+
+  - id: kppl-left-unproved
+    rule: ADR-006
+    file: crates/kernel/src/contacts.rs
+    search: "if !counted_out(cur, field, &freed) || counted_out(fields, field, &freed) {"
+    replace: "if true {"
+    run: cargo test -p server --all-features --test contacts who_comes_back
+    fails_with: "BACK: still proved"
+    needs: [db]
+
+  - id: kppl-left-load
+    rule: ADR-008
+    file: crates/manifest/src/model/contacts.rs
+    search: ".filter(|k| k.allowed.iter().all(|v| options.contains(v)))"
+    replace: "  "
+    run: cargo test -p manifest --all-features --lib unique_contacts_are_checked
+    fails_with: "free: person.unique_contacts is no text_list key"

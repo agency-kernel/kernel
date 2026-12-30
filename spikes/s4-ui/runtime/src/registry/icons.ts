@@ -99,6 +99,7 @@ export const ICON_SHAPES: Readonly<Record<string, readonly IconNode[]>> = {
   'trending-up': [['polyline', {'points': '22 7 13.5 15.5 8.5 10.5 2 17'}], ['polyline', {'points': '16 7 22 7 22 13'}]], // trending-up
   'mars': [['path', {'d': 'M16 3h5v5'}], ['path', {'d': 'm21 3-6.75 6.75'}], ['circle', {'cx': '10', 'cy': '14', 'r': '6'}]], // mars
   'venus': [['path', {'d': 'M12 15v7'}], ['path', {'d': 'M9 19h6'}], ['circle', {'cx': '12', 'cy': '9', 'r': '6'}]], // venus
+  'refresh': [['path', {'d': 'M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8'}], ['path', {'d': 'M21 3v5h-5'}], ['path', {'d': 'M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16'}], ['path', {'d': 'M8 16H3v5'}]], // refresh-cw
 };
 
 /** The shape of a registry icon, or null for a name outside the registry (a renderer then draws nothing). */

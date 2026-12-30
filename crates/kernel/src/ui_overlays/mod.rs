@@ -190,6 +190,22 @@ impl Kernel {
         Ok(o)
     }
 
+    /// Whether the caller may save and publish the agency's documents, as [`Kernel::overlay_write`] judges it.
+    pub(crate) async fn may_publish_overlays(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+    ) -> Result<bool, KernelError> {
+        if !self.settings_allowed(s, ctx, "edit")? {
+            return Ok(false);
+        }
+        match self.require_tenant_wide(s, ctx).await {
+            Ok(()) => Ok(true),
+            Err(KernelError::Refused(_)) => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
     /// Access, then the version, on the row (locked for a write): nothing about the documents is told to a caller who
     /// may not edit them.
     async fn overlay_write(

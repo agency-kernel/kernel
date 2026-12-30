@@ -1,0 +1,106 @@
+import { readFileSync } from 'node:fs';
+import { expect, test, type Page } from '@playwright/test';
+import { FIXTURES, LIVE, open } from './console.ts';
+
+// ds-console-shared: the console's styles read only the shared tokens. The platform console draws in the platform's
+// theme; an agency's console in that agency's live theme (GET /v1/config/theme), and in the platform's while that is
+// not read or refused. The fixture's pack is the tutoring one, whose primary colour is not the platform's.
+const T1 = '00000000-0000-4000-8000-00000000a001';
+const THEME = JSON.parse(readFileSync(new URL('../../console/fixtures/config-theme.json', import.meta.url), 'utf8'));
+const own = (page: Page, name: string) => page.locator('.layout').evaluate((e, n) => (e as HTMLElement).style.getPropertyValue(n), name);
+const page_ = (page: Page, name: string) => page.locator('html').evaluate((e, n) => (e as HTMLElement).style.getPropertyValue(n), name);
+const drawn = (page: Page, sel: string, prop: 'color' | 'backgroundColor') => page.locator(sel).first().evaluate((e, p) => getComputedStyle(e)[p], prop);
+/** A token's value as the browser draws it (`rgb(...)`), read through a probe under the layout. */
+const asDrawn = (page: Page, name: string) =>
+  page.locator('.layout').evaluate((l, n) => {
+    const probe = document.createElement('i');
+    probe.style.color = `var(${n})`;
+    l.appendChild(probe);
+    const c = getComputedStyle(probe).color;
+    probe.remove();
+    return c;
+  }, name);
+
+test("the agency's console draws in its own theme; the page keeps the platform's", async ({ page }) => {
+  await open(page, FIXTURES, `#/agency/${T1}/settings`, 1280);
+  await expect.poll(() => own(page, '--color-brand-primary'), 'THE AGENCY THEME IS ON ITS CONSOLE').not.toBe('');
+  const agency = await own(page, '--color-brand-primary');
+  expect(agency, "THE AGENCY'S PRIMARY IS ITS PACK'S, NOT THE PLATFORM'S").not.toBe(await page_(page, '--color-brand-primary'));
+  // the parts read it: the page under the menu, the current tab's line, the link colour
+  expect(await drawn(page, '.tabs a[aria-current="page"]', 'color')).toBe(await asDrawn(page, '--color-text-default'));
+  expect(await drawn(page, '.layout', 'backgroundColor')).toBe(await asDrawn(page, '--color-surface-raised'));
+  expect(await page.locator('.tabs a[aria-current="page"]').evaluate((e) => getComputedStyle(e).borderBottomColor), "THE CURRENT TAB'S LINE IS THE AGENCY'S PRIMARY").toBe(await asDrawn(page, '--color-brand-primary'));
+});
+
+test("the platform console draws in the platform's theme, and an agency's tokens do not follow it there", async ({ page }) => {
+  await open(page, FIXTURES, `#/agency/${T1}/settings`, 1280);
+  await expect.poll(() => own(page, '--color-brand-primary')).not.toBe('');
+  await page.goto(`${FIXTURES}#/platform/home`);
+  await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
+  expect(await own(page, '--color-brand-primary'), 'NO AGENCY TOKEN LEFT ON THE PLATFORM CONSOLE').toBe('');
+  expect(await drawn(page, '.btn.primary', 'backgroundColor')).toBe(await asDrawn(page, '--color-brand-primary'));
+});
+
+test("product build: the theme as the server answers it is drawn; refused, the platform's stays", async ({ page }) => {
+  let answer = 200;
+  await page.route('**/v1/config/theme', (r) => (answer === 200 ? r.fulfill({ json: THEME }) : r.fulfill({ status: answer, json: { code: 'access.denied' } })));
+  await open(page, LIVE, `#/agency/${T1}/settings`, 1280);
+  await expect.poll(() => own(page, '--color-brand-primary'), 'THE SERVED THEME IS DRAWN').not.toBe('');
+  answer = 403;
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(await own(page, '--color-brand-primary'), 'A REFUSED THEME LEAVES THE PLATFORM TOKENS').toBe('');
+  expect(await page_(page, '--color-brand-primary')).not.toBe('');
+});
+
+test('a pressed choice draws its own fill and text, readable in the agency theme', async ({ page }) => {
+  await open(page, FIXTURES, `#/agency/${T1}/theme`, 1280);
+  await expect.poll(() => own(page, '--color-brand-primary')).not.toBe('');
+  const on = page.locator('.segmented button[aria-pressed="true"]').first();
+  expect(await on.evaluate((e) => getComputedStyle(e).backgroundColor)).toBe(await asDrawn(page, '--choice-current-background'));
+  expect(await on.evaluate((e) => getComputedStyle(e).color), 'THE TEXT ON A PRESSED CHOICE IS ITS OWN TOKEN').toBe(await asDrawn(page, '--choice-current-text'));
+});
+
+const EXPLAIN = JSON.parse(readFileSync(new URL('../../console/fixtures/settings-explain.json', import.meta.url), 'utf8'));
+/** The agency's theme as the server answers it, with its primary shade set to `primary`. */
+const themeWith = (primary: string) => ({ ...THEME, overlay: { ...THEME.overlay, set: { ...THEME.overlay.set, 'ref.color.primary.600': primary } } });
+
+test("product build: the agency's own colours, asked for that agency, and its new ones once a publish is done", async ({ page }) => {
+  const asked: (string | undefined)[] = [];
+  let primary = THEME.overlay.set['ref.color.primary.600'];
+  await page.route('**/v1/config/theme', (r) => {
+    asked.push(r.request().headers()['x-tenant']);
+    return r.fulfill({ json: themeWith(primary) });
+  });
+  await page.route('**/v1/settings/explain*', (r) => r.fulfill({ json: EXPLAIN }));
+  await page.route('**/v1/settings/versions*', (r) => r.fulfill({ json: { items: [{ version: 7, reason: 'Start', published_by: null, published_at: '2026-12-20T10:00:00Z', restored_from: null, overlay: {} }], version: 7 } }));
+  await page.route('**/v1/settings/draft', (r) => r.fulfill({ json: { draft: { base_version: 7, changes: { 'occurrence.late_alert_minutes': 7 } }, version: 7 } }));
+  await page.route('**/v1/settings/draft/publish', (r) => {
+    primary = '#1f5f23';
+    return r.fulfill({ json: { version: 8 } });
+  });
+  await open(page, LIVE, '#/agency/a-1/publish', 1280);
+  await expect.poll(() => own(page, '--color-brand-primary'), "THE AGENCY'S OWN PRIMARY, FROM ITS OVERLAY").toBe('#9c3a1a');
+  expect(asked.length).toBeGreaterThan(0);
+  expect(new Set(asked), 'THE THEME IS ASKED FOR THIS AGENCY').toEqual(new Set(['a-1']));
+  await page.getByRole('textbox', { name: /^Reason/ }).fill('New colour');
+  await page.getByRole('button', { name: /^Publish version \d+$/ }).click();
+  await expect.poll(() => own(page, '--color-brand-primary'), 'A PUBLISH BRINGS THE NEW COLOURS WITHOUT A RELOAD').toBe('#1f5f23');
+});
+
+test("at the phone's width the agency's tokens are its compact ones", async ({ page }) => {
+  await open(page, FIXTURES, `#/agency/${T1}/settings`, 1280);
+  // the tutoring pack sets its sizes for both classes: the class itself is what tells them apart
+  await expect.poll(() => own(page, '--mode-size')).toBe('expanded');
+  await page.setViewportSize({ width: 390, height: 900 });
+  await expect.poll(() => own(page, '--mode-size'), 'THE PHONE TAKES THE COMPACT SIZE CLASS').toBe('compact');
+});
+
+test("the agency menu's current item is drawn in the pair publish checks for contrast", async ({ page }) => {
+  await open(page, FIXTURES, `#/agency/${T1}/settings`, 1280);
+  await expect.poll(() => own(page, '--color-brand-primary')).not.toBe('');
+  const current = page.locator('.nav-link[aria-current="page"]');
+  expect(await current.evaluate((e) => getComputedStyle(e).color), 'THE CURRENT ITEM READS nav.item.current.text').toBe(await asDrawn(page, '--nav-item-current-text'));
+  expect(await current.evaluate((e) => getComputedStyle(e).backgroundColor), 'ON nav.item.current.background').toBe(await asDrawn(page, '--nav-item-current-background'));
+});

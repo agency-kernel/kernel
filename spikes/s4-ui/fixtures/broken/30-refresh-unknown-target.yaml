@@ -1,0 +1,4 @@
+# k-list-refresh: a refresh action names a block the page does not declare.
+base: oakridge-tutoring
+expect: ui.refresh.unknown_target
+page_patch: { page: page.learners, ops: [ { set: { node: views, actions: [ { refresh: [ list, no_such_list ], label: Read again, icon: refresh } ] } } ] }

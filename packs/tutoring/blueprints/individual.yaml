@@ -157,6 +157,8 @@ unique_contacts:
   fields: { email: email, phone: phone }
   proven: { email: email_proven_at, phone: phone_proven_at }
   setting: person.unique_contacts
+  # Whoever left holds none: the agency says at which statuses.
+  free: { field: status, setting: person.contacts_free_when }
   shared_by: { on: actor_id, entity: membership, by: actor_id, list: children, where: { role: parent } }
   refused: individual.contact_taken
 # What a change of a person leaves in their history: the old and the new value of these fields, for the roles the agency

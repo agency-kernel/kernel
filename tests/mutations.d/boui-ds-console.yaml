@@ -1,0 +1,86 @@
+# Mutation checks of ds-console-shared part 1 (lane BO-UI): the console's styles read only the shared tokens; the
+# platform console draws in the platform's theme, an agency's console in that agency's live theme (format and rules:
+# tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # The agency's theme is put on its console.
+  - id: boui-ds-agency-look-on
+    rule: boui-59
+    file: spikes/s4-ui/console/src/main.tsx
+    search: "  useAgencyLook(layout, where.console === 'agency' && look.state === 'ok' ? look.data : null);"
+    replace: "  void look;"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off console-look.spec.ts -g "draws in its own theme"'
+    fails_with: "THE AGENCY THEME IS ON ITS CONSOLE"
+  # An agency's tokens are taken off when its console is left.
+  - id: boui-ds-agency-look-off
+    rule: boui-59
+    file: spikes/s4-ui/console/src/tokens.ts
+    search: "    for (const k of on) root.style.removeProperty(k);"
+    replace: "    void on;"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off console-look.spec.ts -g "do not follow it there"'
+    fails_with: "NO AGENCY TOKEN LEFT ON THE PLATFORM CONSOLE"
+  # A part of the console that drew a colour by hand no longer follows the agency's theme.
+  - id: boui-ds-tab-line-token
+    rule: boui-59
+    file: spikes/s4-ui/console/src/styles.css
+    search: "border-bottom-color: var(--accent); }"
+    replace: "border-bottom-color: #3b5bdb; }"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off console-look.spec.ts -g "draws in its own theme"'
+    fails_with: "THE CURRENT TAB'S LINE IS THE AGENCY'S PRIMARY"
+  # A pressed choice's text is the token made for it.
+  - id: boui-ds-pressed-choice-text
+    rule: boui-60
+    file: spikes/s4-ui/console/src/styles.css
+    search: " color: var(--choice-current-text); }"
+    replace: " }"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off console-look.spec.ts -g "pressed choice"'
+    fails_with: "THE TEXT ON A PRESSED CHOICE IS ITS OWN TOKEN"
+  # rev6 #328: the current menu item reads the pair publish checks.
+  - id: boui-ds-nav-current-pair
+    rule: boui-60
+    file: spikes/s4-ui/console/src/styles.css
+    search: ".layout.agency .nav-link[aria-current='page'] { color: var(--nav-item-current-text); }"
+    replace: ".layout.agency .nav-link[aria-current='page'] { color: var(--color-brand-text); }"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off console-look.spec.ts -g "current item"'
+    fails_with: "THE CURRENT ITEM READS nav.item.current.text"
+  # rev6 #328 MUST: the theme is read again after a publish.
+  - id: boui-ds-theme-after-publish
+    rule: boui-59
+    file: spikes/s4-ui/console/src/main.tsx
+    search: "  const look = useResource<ThemeConfig>('theme', token, agency, locale, where.console === 'agency', draft.published);"
+    replace: "  const look = useResource<ThemeConfig>('theme', token, agency, locale, where.console === 'agency', 0);"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off console-look.spec.ts -g "once a publish is done"'
+    fails_with: "A PUBLISH BRINGS THE NEW COLOURS WITHOUT A RELOAD"
+  # rev6 #328 MUST: the theme is asked for this agency.
+  - id: boui-ds-theme-this-agency
+    rule: boui-59
+    file: spikes/s4-ui/console/src/main.tsx
+    search: "  const look = useResource<ThemeConfig>('theme', token, agency, locale, where.console === 'agency', draft.published);"
+    replace: "  const look = useResource<ThemeConfig>('theme', token, '', locale, where.console === 'agency', draft.published);"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off console-look.spec.ts -g "once a publish is done"'
+    fails_with: "THE THEME IS ASKED FOR THIS AGENCY"
+  # rev6 #328 MUST: the agency's own colours, not only its pack's.
+  - id: boui-ds-agency-overlay
+    rule: boui-59
+    file: spikes/s4-ui/console/src/tokens.ts
+    search: "  return vars(compileTheme(core, resolver, theme.overlay, 'light', 'comfortable', drawnPack(theme.pack), size));"
+    replace: "  return vars(compileTheme(core, resolver, {}, 'light', 'comfortable', drawnPack(theme.pack), size));"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off console-look.spec.ts -g "once a publish is done"'
+    fails_with: "THE AGENCY'S OWN PRIMARY, FROM ITS OVERLAY"
+  # rev6 #328 NIT: at the phone's width, the compact size class.
+  - id: boui-ds-agency-compact
+    rule: boui-59
+    file: spikes/s4-ui/console/src/tokens.ts
+    search: "    const t = tokens(phone.matches ? 'compact' : 'expanded');"
+    replace: "    const t = tokens('expanded');"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off console-look.spec.ts -g "phone"'
+    fails_with: "THE PHONE TAKES THE COMPACT SIZE CLASS"

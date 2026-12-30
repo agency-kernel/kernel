@@ -267,6 +267,8 @@ fn config_keys_are_declared_and_consumed() {
             let i = b.import.as_ref();
             [
                 b.unique_contacts.as_ref().map(|u| u.setting.as_str()),
+                (b.unique_contacts.as_ref())
+                    .and_then(|u| u.free.as_ref().map(|x| x.setting.as_str())),
                 b.history.as_ref().map(|h| h.roles_key.as_str()),
                 i.map(|i| i.columns.as_str()),
                 i.map(|i| i.duplicates.as_str()),
@@ -388,6 +390,7 @@ fn config_keys_are_declared_and_consumed() {
                 hand_in_keys.contains(k.key.as_str()) && src.contains("&h.in_person_hours");
             let via_person = person_keys.contains(k.key.as_str())
                 && src.contains("&u.setting")
+                && src.contains("&u.free")
                 && src.contains("&i.duplicates");
             let via_options =
                 option_keys.contains(k.key.as_str()) && src.contains("&t.values_from");

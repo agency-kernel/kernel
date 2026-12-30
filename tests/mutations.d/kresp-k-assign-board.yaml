@@ -150,8 +150,8 @@ mutations:
   - id: kresp-board-retry
     rule: kresp-k-assign-board-1
     file: spikes/s4-ui/web/src/blocks/board/hooks.ts
-    search: "    if (id && held?.id === id && (!held.read || held.unread)) void ask(id, 'stored');"
-    replace: "    void held;"
+    search: "    if (held.read && !held.unread && held.work && differs(held.work, held.read.stored)) return;"
+    replace: "    return;"
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off board.spec -g "a read that fails"'
     fails_with: "BOARD: TRY AGAIN READS AGAIN"
@@ -276,8 +276,8 @@ mutations:
   - id: kresp-board-tick-unread
     rule: kresp-k-assign-board-3
     file: spikes/s4-ui/web/src/blocks/board/hooks.ts
-    search: "    if (id && held?.id === id && (!held.read || held.unread)) void ask(id, 'stored');"
-    replace: "    if (id && held?.id === id && !held.read) void ask(id, 'stored');"
+    search: "    if (held.read && !held.unread && held.work && differs(held.work, held.read.stored)) return;"
+    replace: "    if (held.read && held.work && differs(held.work, held.read.stored)) return;"
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 board.spec -g "page.s Retry"'
     fails_with: "BOARD: THE PAGE'S RETRY READS AN UNREAD BOARD"

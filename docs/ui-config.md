@@ -599,6 +599,15 @@ action:                       # union type; nothing else is allowed
 Enabled state = `row.can[command]` (or `page.can[command]` for create), computed by the same Cedar decision the
 command will use. A config can hide an allowed action; it can never enable a denied one.
 
+A block node's own `actions` may also hold `refresh: [<node id>, ...]` (with `label` and an optional `icon`, at most
+6 ids; k-list-refresh): pressing it reads the named blocks again, keeping what the reader set on them (search, filters,
+sort, page), and reads nothing else. Each id must be a block of the same page whose props name a declared query
+(`ui.refresh.unknown_target` otherwise). The compiler leaves out a target the principal does not get, and drops the
+action when none is left, so it never reads more than a page load would. On a widget card's header, an `icon` draws it
+as an icon button whose `label` names it for a screen reader. A tile over the page's own data (`source:`) names no query and
+is refused as a target: a refresh never reaches the page's data. A board is read again whole (what is stored and the
+names it shows) when no move waits to be saved; while one does, only its names are read again, and the moves stay.
+
 ---
 
 ## 3. Two agencies, same block library

@@ -9088,6 +9088,18 @@ fn unique_contacts_are_checked() {
         ),
         (
             PERSON,
+            "free: { field: status, ",
+            "free: { field: city, ",
+            "free: city is no text field with options",
+        ),
+        (
+            PERSON,
+            "setting: person.contacts_free_when",
+            "setting: person.unique_contacts",
+            "free: person.unique_contacts is no text_list key of values of status",
+        ),
+        (
+            PERSON,
             "by: actor_id, list: children, where: { role: parent } }\n  refused",
             "by: role, list: children, where: { role: parent } }\n  refused",
             "shared_by",
@@ -9191,6 +9203,26 @@ fn a_signup_open_is_checked() {
             fields,
             "fields: { birth_date: name }",
             "fields birth_date: name is not of its type",
+        ),
+        // rev8: a type list that opens nothing, a fixed text on a field that is no text, a text into a json field
+        // that is no list
+        (
+            SIGNUP,
+            "  types:\n    parent: { role: parent, set: { kind: guardian } }\n    tutor: { role: tutor, set: { kind: tutor } }\n",
+            "  types: {}\n",
+            "types names at least one type",
+        ),
+        (
+            SIGNUP,
+            "set: { status: pre_registered }",
+            "set: { status: pre_registered, birth_date: x }",
+            "set birth_date: x is not one of its text values",
+        ),
+        (
+            PERSON,
+            "label: field.individual.modes, rules: { multiple: true, options: [in_person, remote] }",
+            "label: field.individual.modes, rules: { options: [in_person, remote] }",
+            "fields modes: track is not of its type",
         ),
         (
             PERSON,

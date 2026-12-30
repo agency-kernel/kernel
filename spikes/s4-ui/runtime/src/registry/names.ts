@@ -14,6 +14,8 @@ export const ICON_NAMES = [
   'user-plus', 'user-x', 'user-minus', 'user-search', 'user-cog', 'shield-check', 'gauge', 'trending-up',
   // G-PCA-18: gender pills (`icon_map` male: mars, female: venus)
   'mars', 'venus',
+  // k-list-refresh: a header's "read again" button
+  'refresh',
 ] as const satisfies readonly string[];
 
 /** Tone names: the meaning a pill or badge carries; each maps to colour tokens, never to a value-named class. */
