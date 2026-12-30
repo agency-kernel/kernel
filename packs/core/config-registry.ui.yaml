@@ -103,6 +103,7 @@ keys:
   video.controls.background: { group: sessions, order: 48, risk: low, help: registry.help.video.controls.background, level: advanced }
   video.controls.mic_boost: { group: sessions, order: 49, risk: low, help: registry.help.video.controls.mic_boost, level: advanced }
   video.backgrounds: { group: sessions, order: 51, risk: low, help: registry.help.video.backgrounds, level: advanced }
+  video.room_modes: { group: sessions, order: 130, risk: high, help: registry.help.video.room_modes, level: advanced }
   video.watch.roles: { group: sessions, order: 52, risk: high, help: registry.help.video.watch.roles, level: advanced }
   video.watch.shown: { group: sessions, order: 53, risk: high, help: registry.help.video.watch.shown, level: advanced }
   video.guests.enabled: { group: sessions, order: 59, risk: high, help: registry.help.video.guests.enabled, level: advanced }

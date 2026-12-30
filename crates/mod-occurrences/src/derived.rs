@@ -165,9 +165,20 @@ pub struct Derivation<R, S> {
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) manifest: &'static Manifest,
     pub(crate) blueprint: Arc<Blueprint>,
+    /// The room link of a session held by video that has none stored (planned in a series, or by a pair), which its
+    /// join opens: given by the host whose video provider opens rooms ([`Derivation::with_rooms`]).
+    pub(crate) room_of: Option<fn(&RequestCtx, RecordId) -> String>,
 }
 
 impl<R: Records, S: Settings> Derivation<R, S> {
+    /// The same derivation, with the room link a video provider gives a session planned without one.
+    pub fn with_rooms(self, room_of: fn(&RequestCtx, RecordId) -> String) -> Self {
+        Self {
+            room_of: Some(room_of),
+            ..self
+        }
+    }
+
     pub fn new(
         records: R,
         settings: S,
@@ -183,6 +194,7 @@ impl<R: Records, S: Settings> Derivation<R, S> {
             clock,
             manifest,
             blueprint: Arc::new(blueprint.clone()),
+            room_of: None,
         })
     }
 

@@ -26,8 +26,9 @@ pub const LINK_PREFIX: &str = "livekit:";
 pub const MAX_TOKEN_TTL: chrono::TimeDelta = chrono::TimeDelta::hours(4);
 /// An admin token for one server call.
 const ADMIN_TTL_SECS: i64 = 60;
-/// How long the server keeps a room no one joined (seconds).
-const EMPTY_TIMEOUT_SECS: u32 = 600;
+/// How long the server keeps a room no one is in (seconds): a day, so a room opened when a session is planned the day
+/// before is still there; a join opens it again in any case ([`LiveKitRooms::reopen`]).
+pub const EMPTY_TIMEOUT_SECS: u32 = 86_400;
 
 /// Where the LiveKit server is and the key pair the platform signs with.
 #[derive(Clone)]
@@ -160,11 +161,35 @@ impl LiveKitRooms {
 
     /// The room name of an occurrence: the tenant first, so a room id names its tenant.
     pub fn room_name(ctx: &RequestCtx, request: &RoomRequest) -> String {
-        format!(
-            "{}_{}",
-            ctx.tenant.0.simple(),
-            request.occurrence.0.simple()
+        Self::name_of(ctx, request.occurrence)
+    }
+
+    fn name_of(ctx: &RequestCtx, occurrence: kernel_api::RecordId) -> String {
+        format!("{}_{}", ctx.tenant.0.simple(), occurrence.0.simple())
+    }
+
+    /// The stored link of `occurrence`'s room, as [`VideoRooms::open_room`] makes it: for a session planned without
+    /// one (a series, a pair's own session), which its first join opens.
+    pub fn link_of(ctx: &RequestCtx, occurrence: kernel_api::RecordId) -> String {
+        format!("{LINK_PREFIX}{}", Self::name_of(ctx, occurrence))
+    }
+
+    /// Opens the room of `link` again, or for the first time (the server answers the same for a room that is open):
+    /// called at each join, so a room the server closed while empty is there when someone joins. A link of another
+    /// tenant or another provider is `NotFound`, and the server is not asked.
+    pub async fn reopen(&self, ctx: &RequestCtx, link: &str) -> PortResult<()> {
+        let room = Self::room_of_link(ctx, link).ok_or(PortError::NotFound)?;
+        self.call(
+            "CreateRoom",
+            json!({ "name": room, "empty_timeout": EMPTY_TIMEOUT_SECS }),
         )
+        .await
+    }
+
+    /// The room a `livekit:` link names, when it is a room of the caller's tenant.
+    fn room_of_link<'a>(ctx: &RequestCtx, link: &'a str) -> Option<&'a str> {
+        link.strip_prefix(LINK_PREFIX)
+            .and_then(|r| Self::own_room(ctx, r))
     }
 
     fn own_room<'a>(ctx: &RequestCtx, room: &'a str) -> Option<&'a str> {
@@ -214,10 +239,7 @@ impl LiveKitRooms {
         now: DateTime<Utc>,
         until: DateTime<Utc>,
     ) -> PortResult<(&'a str, DateTime<Utc>)> {
-        let room = link
-            .strip_prefix(LINK_PREFIX)
-            .and_then(|r| Self::own_room(ctx, r))
-            .ok_or(PortError::NotFound)?;
+        let room = Self::room_of_link(ctx, link).ok_or(PortError::NotFound)?;
         let exp = until.min(now + MAX_TOKEN_TTL);
         if exp <= now || identity.is_empty() {
             return Err(PortError::NotFound);

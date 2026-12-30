@@ -58,9 +58,9 @@ mutations:
   # participant gets nothing.
   - id: join-link-room-flow-read
     rule: ujl-1
-    file: crates/mod-occurrences/src/lib.rs
-    search: ".list(&flow(ctx), ROOMS, q)"
-    replace: ".list(ctx, ROOMS, q)"
+    file: crates/mod-occurrences/src/join.rs
+    search: ".list(&flow(ctx), crate::ROOMS, q)"
+    replace: ".list(ctx, crate::ROOMS, q)"
     run: cargo test -p server --all-features --test planning_server join_link_only_for_a_participant_inside_the_window
     fails_with: "a participant inside the window gets the link"
     needs: [db]

@@ -235,7 +235,8 @@ impl<R: Records, S: Settings> Derivation<R, S> {
         if now < opens {
             return Ok(GuestAnswer::Opens(opens));
         }
-        let join_url = crate::room_link(&self.records, ctx, occurrence)
+        let join_url = self
+            .call_link(ctx, occurrence)
             .await?
             .or(no_room)
             .filter(|u| usable(u))

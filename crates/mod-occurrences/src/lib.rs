@@ -59,22 +59,25 @@ pub(crate) fn flow(ctx: &RequestCtx) -> RequestCtx {
     RequestCtx::system(ctx.tenant, Cause::Flow)
 }
 
-/// The join link of `occurrence`'s room, read as the flow principal (`None` without a room).
-pub(crate) async fn room_link<R: Records>(
-    records: &R,
+/// The ways of holding a session that take place by video (k-video-rooms-open): a session of one of them gets its call
+/// room when it is planned, and the room is opened again at each join.
+pub(crate) const ROOM_MODES: ConfigKey = ConfigKey("video.room_modes");
+
+/// Whether a session held in `mode` takes place by video (`video.room_modes`).
+pub(crate) async fn by_video<S: Settings>(
+    settings: &S,
     ctx: &RequestCtx,
-    occurrence: RecordId,
-) -> PortResult<Option<String>> {
-    let q = ListQuery::default()
-        .filter("occurrence_id", Op::Eq, Value::Uuid(occurrence.0))
-        .limit(1);
-    Ok(records
-        .list(&flow(ctx), ROOMS, q)
-        .await?
-        .first()
-        .and_then(|r| read::text(r, "join_url").ok())
-        .filter(|u| !u.is_empty()))
+    mode: Option<&str>,
+) -> PortResult<bool> {
+    let Some(mode) = mode else {
+        return Ok(false);
+    };
+    let listed = settings.setting(ctx, ROOM_MODES).await?;
+    Ok(listed
+        .as_array()
+        .is_some_and(|l| l.iter().any(|v| v.as_str() == Some(mode))))
 }
+
 /// This module's id in the pack's module manifests (`packs/<pack>/modules/<id>.yaml`): which tenants have it on is
 /// config (`modules.enabled`), and the blueprint commands it runs are bound there (`bindings`), never named here.
 pub const MODULE: &str = "scheduling";
@@ -401,6 +404,9 @@ pub struct Occurrences<R, V, S> {
     pairs: Option<String>,
     /// Where a tutor's commitment dates are read; a host that names no person record bounds nothing.
     people: Option<commitment::People>,
+    /// Whether a video provider opens rooms: without one, a session held by video is planned without its room (the
+    /// join then offers none), never refused.
+    rooms: bool,
 }
 
 /// How a module write ends: committed, or run with every check and rolled back (a preview). A preview gives the
@@ -451,6 +457,7 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
             pairs: None,
             people: None,
             roster: None,
+            rooms: true,
         }
     }
 
@@ -480,6 +487,11 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
         let day = recurrence::local(at, recurrence::zone(&zone)?).date();
         let with = (&self.records, &self.settings);
         people.check(with, ctx, whose, &BTreeSet::from([day])).await
+    }
+
+    /// The same module, with a video provider that opens rooms or without one.
+    pub fn with_rooms(self, rooms: bool) -> Self {
+        Self { rooms, ..self }
     }
 
     /// The same module reading pairs from `pairs` ([`pair_table`]).
@@ -616,8 +628,8 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
         if let Some(e) = new.more.engagement_id {
             r.insert(PAIR_FIELD.into(), Value::Uuid(e));
         }
-        if let Some(m) = mode {
-            r.insert("delivery_mode".into(), Value::Text(m));
+        if let Some(m) = &mode {
+            r.insert("delivery_mode".into(), Value::Text(m.clone()));
         }
         // The occurrence and its organisers are one unit of work.
         let mut writes = vec![Write::Create {
@@ -644,19 +656,26 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
         }
         // A preview opens no room: the capability is an outside effect a rollback cannot undo. Opened before the
         // create, so an adapter that cannot open one refuses the occurrence.
-        let room = if new.online && self.run == Run::Commit {
-            Some(
-                self.video
-                    .open_room(
-                        ctx,
-                        RoomRequest {
-                            occurrence: RecordId(id),
-                            starts_at: new.starts_at,
-                            ends_at: new.ends_at,
-                        },
-                    )
-                    .await?,
-            )
+        let held_by_video = self.rooms && by_video(&self.settings, ctx, mode.as_deref()).await?;
+        let room = if (new.online || held_by_video) && self.run == Run::Commit {
+            let opened = self
+                .video
+                .open_room(
+                    ctx,
+                    RoomRequest {
+                        occurrence: RecordId(id),
+                        starts_at: new.starts_at,
+                        ends_at: new.ends_at,
+                    },
+                )
+                .await;
+            match opened {
+                Ok(room) => Some(room),
+                // A session held by video has its call from its first join all the same (`Derivation::call_link`,
+                // the join opens its room): a video server that does not answer now does not stop the planning.
+                Err(_) if held_by_video && !new.online => None,
+                Err(e) => return Err(e),
+            }
         } else {
             None
         };
