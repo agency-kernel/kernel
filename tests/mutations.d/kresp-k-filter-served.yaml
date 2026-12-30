@@ -351,8 +351,9 @@ mutations:
     search: "      const opts = optionsOf(f, fm, meta, rows, read, held(v));\n      const values = v.values ?? [];\n      if (!opts.length) return null;"
     replace: "      const opts = optionsOf(f, fm, meta, rows, read);\n      const values = v.values ?? [];\n      if (!opts.length) return null;"
     dir: spikes/s4-ui
-    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "SERVED native 375: a read-model"'
-    fails_with: "SERVED NATIVE: A DEFAULT NO ROW HOLDS IS DRAWN"
+    # follow-up of rev5: the read-model test drew the default from the field's closed list, so it passed without held(v)
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "SERVED native 375: a default that no row holds"'
+    fails_with: "SERVED NATIVE: A HELD DEFAULT NO ROW HOLDS IS DRAWN"
   # Review round 1: a locked filter's terms are sent with a filter the panel cannot show.
   - id: kresp-fs-outside
     rule: kresp-k-filter-served-1
