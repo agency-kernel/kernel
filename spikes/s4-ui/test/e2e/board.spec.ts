@@ -38,7 +38,7 @@ const STORED = () => ({ o1: ['p5', 'p1'], o2: ['p3', 'p2'], o3: ['p4'] }) as Rec
  *  group session, for the roles that read the proposal. */
 const SAVE = { method: 'PUT', path: '/v1/occurrences/{id}/assignment', input: [], at: {}, preview: true, action: 'edit', entity: 'occurrence', declared: true };
 
-type Opts = { base?: string; client?: string; locale?: string; save?: number; saveMs?: number; readOnly?: boolean; slowRead?: number; failRead?: number[]; cutRead?: number[]; cutSave?: boolean; truncated?: boolean; pageOf?: number; side?: boolean; namesMs?: number; namesFail?: boolean; refresh?: boolean };
+type Opts = { base?: string; client?: string; locale?: string; save?: number; saveMs?: number; readOnly?: boolean; slowRead?: number; failRead?: number[]; cutRead?: number[]; cutSave?: boolean; truncated?: boolean; pageOf?: number; side?: boolean; namesMs?: number; namesFail?: boolean; columnNamesFail?: boolean; newcomer?: boolean; refresh?: boolean };
 
 async function setUp(page: Page, o: Opts = {}) {
   const files: any = structuredClone(loadTenant(TENANT));
@@ -74,7 +74,8 @@ async function setUp(page: Page, o: Opts = {}) {
   const kept: Record<string, { version: number; now: Record<string, string[]> }> = { g1: { version: 3, now: STORED() }, g2: { version: 1, now: STORED() } };
   const answer = (g: string) => ({
     version: kept[g].version,
-    parts: Object.keys(PROPOSED).map((o) => ({ occurrence_id: g === 'g2' ? `${o}b` : o, provider_id: OWNER[o], frozen: o === 'o3', now: kept[g].now[o], pupils: PROPOSED[o] })),
+    // `newcomer`: from the second read on, Una's part holds a person not shown before
+    parts: Object.keys(PROPOSED).map((x) => ({ occurrence_id: g === 'g2' ? `${x}b` : x, provider_id: OWNER[x], frozen: x === 'o3', now: o.newcomer && reads.length > 1 && x === 'o2' ? [...kept[g].now[x], 'p6'] : kept[g].now[x], pupils: PROPOSED[x] })),
     left: [],
     truncated: !!o.truncated,
   });
@@ -116,8 +117,10 @@ async function setUp(page: Page, o: Opts = {}) {
       if (o.side && !ids && !sideRead++) return json(route, 500, { code: 'internal.error', params: {} });
       if (ids) namesReads++;
       if (ids && o.namesFail) return json(route, 500, { code: 'internal.error', params: {} });
+      // the columns' names alone (the tutors, t…) cannot be read
+      if (ids && o.columnNamesFail && ids.every((x) => x.startsWith('t'))) return json(route, 500, { code: 'internal.error', params: {} });
       if (ids && o.namesMs) await new Promise((res) => setTimeout(res, o.namesMs));
-      const all = ids ? PEOPLE.filter((p) => ids.includes(p.id)) : PEOPLE;
+      const all = ids ? [...PEOPLE, { id: 'p6', first_name: 'Fay', last_name: 'Ott' }].filter((p) => ids.includes(p.id)) : PEOPLE;
       const offset = Number(u.searchParams.get('offset') ?? 0);
       const size = Math.min(Number(u.searchParams.get('limit') ?? 50), o.pageOf ?? 50);
       return json(route, 200, { items: all.slice(offset, offset + size), total: all.length, can: {} });
@@ -129,7 +132,7 @@ async function setUp(page: Page, o: Opts = {}) {
   page.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && errs.push(m.text()));
   await page.goto(`${o.base ?? WEB}/?tenant=${TENANT}&roles=coordinator&client=${client.id}&locale=${locale}#/page.split?id=g1`);
   const block = o.base ? page.getByTestId('node-board') : page.locator('[data-node="board"]');
-  if (!o.failRead?.includes(1) && !o.cutRead?.includes(1) && !o.namesMs && !o.namesFail) await expect(block.getByText('Tom Reed').first(), 'BOARD: THE BOARD IS SHOWN').toBeVisible();
+  if (!o.failRead?.includes(1) && !o.cutRead?.includes(1) && !o.namesMs && !o.namesFail && !o.columnNamesFail) await expect(block.getByText('Tom Reed').first(), 'BOARD: THE BOARD IS SHOWN').toBeVisible();
   return { block, reads, saves, errs, kept, names: () => namesReads };
 }
 
@@ -389,6 +392,34 @@ test('BOARD web 768: names that could not be read are said', async ({ page }) =>
   const { block } = await setUp(page, { namesFail: true });
   await expect(block.getByText('Some names could not be read.'), 'BOARD: NAMES NOT READ ARE SAID').toBeVisible();
   await expect(block).toContainText('Unnamed');
+});
+
+test('BOARD web 768: the columns\' names alone not read are said', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 900 });
+  const { block } = await setUp(page, { columnNamesFail: true });
+  await expect(block).toContainText('Ana Martin');
+  await expect(block.getByText('Some names could not be read.'), 'BOARD: THE COLUMNS\' NAMES NOT READ ARE SAID').toBeVisible();
+});
+
+test('BOARD native 375: names that could not be read are said', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 900 });
+  const { block } = await setUp(page, { base: NATIVE, client: 'native-1.4', namesFail: true });
+  await expect(block.getByText('Some names could not be read.'), 'BOARD NATIVE: NAMES NOT READ ARE SAID').toBeVisible();
+  const o = await horizontalOverflow(page);
+  expect(o.scroll).toBe(o.client);
+});
+
+test('BOARD web 768: the names read stay while the board reads them again', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 900 });
+  const { block } = await setUp(page, { namesMs: 1200, newcomer: true });
+  await expect(block).toContainText('Ana Martin');
+  // a save reads the board again, which now holds a person not shown before: their name is read, and those read so far
+  // stay meanwhile
+  await block.getByRole('combobox', { name: 'Ben Cole: put in' }).selectOption({ label: 'Tom Reed' });
+  await block.getByRole('button', { name: 'Save' }).click();
+  await expect(block.locator('[data-card="p6"]').first()).toBeVisible();
+  expect(await block.textContent(), 'BOARD: THE NAMES READ STAY WHILE READ AGAIN').toContain('Ana Martin');
+  await expect(block, 'BOARD: A NEWCOMER IS NAMED').toContainText('Fay Ott');
 });
 
 test('BOARD native 375: a cut save is not certain, never unsaved', async ({ page }) => {

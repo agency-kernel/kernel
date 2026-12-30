@@ -1,0 +1,55 @@
+# Mutation checks of K-RESP's k-board-names, review #447 follow-up (lane K-RESP; spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rule: docs/lessons.d/kresp-k-board-names.md. Browser checks run through test/e2e/serial.mjs.
+format: mutations/1
+mutations:
+  # Review #447, 1: a key with more than one row is read to the end of the list.
+  - id: kresp-bn-every-row
+    rule: kresp-k-board-names-1
+    file: spikes/s4-ui/web/src/blocks/board/logic.ts
+    search: "      for (let offset = 0; ; ) {"
+    replace: "      for (let offset = 0; offset < part.length; ) {"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/board.test.ts'
+    fails_with: "BOARD NAMES: EVERY ROW OF A KEY IS READ"
+  # Review #447, 2: the three lines no test held.
+  - id: kresp-bn-columns-failed
+    rule: kresp-k-board-names-1
+    file: spikes/s4-ui/web/src/blocks/board/hooks.ts
+    search: "    namesFailed: columnNames.failed || cardNames.failed,"
+    replace: "    namesFailed: cardNames.failed,"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 board.spec -g "alone not read"'
+    fails_with: "BOARD: THE COLUMNS' NAMES NOT READ ARE SAID"
+  - id: kresp-bn-native-said
+    rule: kresp-k-board-names-1
+    file: spikes/s4-ui/web/src/blocks/board/native.tsx
+    search: "      {view.namesFailed ? <Txt style={small}>{ctx.s('board.names_unread', 'Some names could not be read.')}</Txt> : null}"
+    replace: "      {null}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 board.spec -g "BOARD native 375: names that"'
+    fails_with: "BOARD NATIVE: NAMES NOT READ ARE SAID"
+  - id: kresp-bn-rows-stay
+    rule: kresp-k-board-names-1
+    file: spikes/s4-ui/web/src/blocks/board/hooks.ts
+    search: "  return { rows: names?.rows ?? [], arrived:"
+    replace: "  return { rows: names?.key === key ? names.rows : [], arrived:"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 board.spec -g "names read stay"'
+    fails_with: "BOARD: THE NAMES READ STAY WHILE READ AGAIN"
+  # Pre-review: the read stops at the total, and a server that does not move with offset ends it.
+  - id: kresp-bn-total
+    rule: kresp-k-board-names-1
+    file: spikes/s4-ui/web/src/blocks/board/logic.ts
+    search: "        if (typeof r.total === 'number' && offset >= r.total) break;"
+    replace: "        void 0;"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/board.test.ts'
+    fails_with: "BOARD NAMES: NO READ PAST THE TOTAL"
+  - id: kresp-bn-stuck
+    rule: kresp-k-board-names-1
+    file: spikes/s4-ui/web/src/blocks/board/logic.ts
+    search: "        if (!fresh.length) {\n          failed = true;\n          break;\n        }"
+    replace: "        if (!fresh.length && rows.length < 0) {\n          failed = true;\n          break;\n        }"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/board.test.ts'
+    fails_with: "BOARD NAMES: A SERVER THAT DOES NOT MOVE IS NOT READ ON"

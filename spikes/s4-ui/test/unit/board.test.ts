@@ -123,7 +123,7 @@ const served = (rows: any[], page: number, cap = 50, asked: Args[] = []) => asyn
   if (term.values.length > cap) return { rows: [], error: { code: 'filter.too_many_values', params: { field: term.field, max: String(cap) } } };
   const hit = rows.filter((r) => term.values.includes((r as any)[term.field]));
   const offset = Number(a.offset);
-  return { rows: hit.slice(offset, offset + Math.min(Number(a.limit), page)) };
+  return { rows: hit.slice(offset, offset + Math.min(Number(a.limit), page)), total: hit.length };
 };
 const people = Array.from({ length: 120 }, (_, i) => ({ id: `p${i}`, code: `c${i}`, can: {} }));
 
@@ -135,6 +135,32 @@ test('names: every id shown is read, by parts of 50, each page by page', async (
   assert.equal(r.failed, false);
   const parts = new Set(asked.map((a) => a.filter));
   assert.equal(parts.size, 3, 'BOARD NAMES: PARTS OF 50, 50 AND 20');
+});
+
+test('names: a key with more than one row is read to the end of the list, not to as many rows as ids', async () => {
+  // review #447, 1: 10 people, 3 accounts each, read by `actor_id`
+  // in the list's order, each person's accounts side by side
+  const accounts = Array.from({ length: 30 }, (_, i) => ({ id: `a${i}`, actor_id: `p${Math.floor(i / 3)}`, can: {} }));
+  const ids = Array.from({ length: 10 }, (_, i) => `p${i}`);
+  const r = await readNames(served(accounts, 4), {}, ids, 'actor_id');
+  assert.equal(new Set(r.rows.map((x: any) => x.actor_id)).size, 10, 'BOARD NAMES: EVERY ROW OF A KEY IS READ');
+  assert.equal(r.rows.length, 30);
+  assert.equal(r.failed, false);
+});
+
+test('names: read to the total the answer gives, with no read past it; a server that does not move with offset ends', async () => {
+  const asked: Args[] = [];
+  const ids = people.slice(0, 10).map((p) => p.id);
+  const r = await readNames(served(people, 50, 50, asked), {}, ids);
+  assert.equal(r.rows.length, 10);
+  assert.equal(asked.length, 1, 'BOARD NAMES: NO READ PAST THE TOTAL');
+  // the same page whatever the offset, and no total: ended, said, never endless
+  let n = 0;
+  const stuck = async () => (n++ > 50 ? Promise.reject(new Error('endless')) : { rows: people.slice(0, 3) });
+  const s = await readNames(stuck, {}, ids);
+  assert.equal(s.failed, true, 'BOARD NAMES: A SERVER THAT DOES NOT MOVE ENDS THE READ');
+  assert.ok(n <= 2, 'BOARD NAMES: A SERVER THAT DOES NOT MOVE IS NOT READ ON');
+  assert.equal(s.rows.length, 3);
 });
 
 test("names: under the list's own filter, by the list's key", async () => {
