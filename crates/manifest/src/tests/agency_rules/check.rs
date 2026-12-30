@@ -673,8 +673,10 @@ fn whatever_else_writes_a_field_keeps_its_value() {
         [Why::Fate],
         "AGENCY FATE CODED"
     );
-    let made = "create: { module_only: true, fields: [occurrence_id] }\n";
-    let made = ("create: { module_only: true }\n", made);
+    let made = (
+        "create: { module_only: true, beside: { field: occurrence_id, roles: [manager, remote_coordinator] } }\n",
+        "create: { module_only: true, fields: [occurrence_id] }\n",
+    );
     let presence = opened("participation", &[made]);
     assert_eq!(
         cleared(&presence, "participation", "joined_at"),

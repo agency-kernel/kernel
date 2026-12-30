@@ -62,7 +62,7 @@ pub(crate) struct Session {
     pub(crate) cascade_of: std::sync::Mutex<Option<String>>,
     /// The settings of `access.doers` the write now cascading was held to: what follows from it is not asked them again
     /// (`doers.rs`).
-    pub(crate) cascade_lists: std::sync::Mutex<std::collections::BTreeSet<String>>,
+    pub(crate) cascade_lists: std::sync::Mutex<crate::doers::Led>,
     /// Set while a followed record's write moves its followers (`follows.rs`): their events are one level deeper.
     pub(crate) following: std::sync::atomic::AtomicBool,
     /// The choices (target table, id) of the record whose command is cascading, while a cascaded command runs: they
@@ -70,6 +70,8 @@ pub(crate) struct Session {
     pub(crate) handed: std::sync::Mutex<Vec<(&'static str, uuid::Uuid)>>,
     /// A platform operator's read under a support grant (ADR 029): every action but reading is `Never`.
     pub(crate) support: bool,
+    /// The records this unit of work created (`create.beside`, kernel `doers`).
+    pub(crate) created: std::sync::Mutex<std::collections::BTreeSet<uuid::Uuid>>,
     /// A look at what another member sees (kernel `assisted`): the tables it shows. Every other table and every action but
     /// reading is `Never`.
     pub(crate) look: Option<std::collections::BTreeSet<String>>,
@@ -78,6 +80,11 @@ pub(crate) struct Session {
 }
 
 impl Session {
+    /// What the write now cascading was held to (`doers.rs`); nothing outside a cascade.
+    pub(crate) fn led(&self) -> crate::doers::Led {
+        (self.cascade_lists.lock()).map_or_else(|_| Default::default(), |l| l.clone())
+    }
+
     /// The chain depth of the jobs a write plans now.
     pub(crate) fn job_depth(&self) -> i64 {
         self.depth + i64::from(self.following.load(std::sync::atomic::Ordering::SeqCst))
@@ -168,6 +175,7 @@ impl Kernel {
                 following: Default::default(),
                 handed: Default::default(),
                 support: false,
+                created: Default::default(),
                 look: None,
                 agency_rules: Default::default(),
             }),
@@ -203,7 +211,9 @@ impl Kernel {
         t: &Table,
         action: &str,
     ) -> Result<Residual, KernelError> {
-        let own = self.residual_as(s, ctx, t, None, action)?;
+        // A role that edits by listed acts alone (`access.doers.only`) edits nothing here, where none is named.
+        let roles = self.counted_roles(s, ctx, t, action, None);
+        let own = self.residual_as(s, ctx, t, roles.as_deref(), action)?;
         self.as_reader(s, ctx, t, own)
     }
 

@@ -130,6 +130,7 @@ impl Kernel {
                     let r = eng.residual(map, tenant, actor, &who, action, now)?;
                     let r = self.explained_reader(t, role, r, readers)?;
                     let mut x = p.explain(&r, tenant);
+                    x = crate::doers::explain_only(t, role, action, x);
                     if *action == "create" {
                         x = explain_kinds(t, role, creators, x);
                         x = crate::doers::explain_create(t, role, readers, x);

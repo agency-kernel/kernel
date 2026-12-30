@@ -2189,6 +2189,114 @@ mutations:
     fails_with: "THE PAGE HIDES THE LIST"
     needs: [db]
 
+  - id: ceil-manager-edit
+    rule: plc-1
+    file: crates/kernel/src/doers.rs
+    search: "let counts = |r: &&String| !d.only.contains(r) || named.contains(r);"
+    replace: "let counts = |r: &&String| !d.only.contains(r) || !named.contains(r) || true;"
+    run: cargo test -p server --all-features --test planning_rights a_manager_plans_only_what_the_agency_lists
+    fails_with: "A MANAGER RENAMES A SESSION"
+    needs: [db]
+
+  - id: ceil-beside
+    rule: plc-2
+    file: crates/kernel/src/doers.rs
+    search: "s.created.lock().is_ok_and(|c| c.contains(id))"
+    replace: "s.created.lock().is_ok_and(|c| c.contains(id) || !id.is_nil())"
+    run: cargo test -p server --all-features --test planning_rights a_manager_plans_only_what_the_agency_lists
+    fails_with: "PEOPLE ADDED LATER"
+    needs: [db]
+
+  - id: ceil-manager-site
+    rule: plc-3
+    file: packs/tutoring/access/policies.d/planning-rights.cedar
+    search: "action in [Action::\"edit\", Action::\"create\"], resource is Occurrence)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"manager\".scope };"
+    replace: "action in [Action::\"edit\", Action::\"create\"], resource is Occurrence)\nwhen { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test planning_rights a_manager_plans_only_what_the_agency_lists
+    fails_with: "A MANAGER OF ANOTHER SITE"
+    needs: [db]
+
+  - id: ceil-remote-only
+    rule: plc-4
+    file: packs/tutoring/blueprints/series.yaml
+    search: "only: [manager, remote_coordinator]"
+    replace: "only: [manager]"
+    run: cargo test -p server --all-features --test planning_rights a_series_changes_only_by_who_plans_it
+    fails_with: "SCOPES SHOWN, remote_coordinator"
+    needs: [db]
+
+  - id: ceil-series-site
+    rule: plc-3
+    file: packs/tutoring/access/policies.d/planning-rights.cedar
+    search: "action in [Action::\"edit\", Action::\"create\"], resource is Series)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"manager\".scope };"
+    replace: "action in [Action::\"edit\", Action::\"create\"], resource is Series)\nwhen { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test planning_rights a_series_changes_only_by_who_plans_it
+    fails_with: "A SERIES OF ANOTHER SITE"
+    needs: [db]
+
+  - id: ceil-page
+    rule: plc-7
+    file: crates/kernel/src/access_explain.rs
+    search: "x = crate::doers::explain_only(t, role, action, x);"
+    replace: "if x.decision.is_empty() {\n                        x = crate::doers::explain_only(t, role, action, x);\n                    }"
+    run: cargo test -p server --all-features --test planning_rights the_page_of_rights_says_what_a_listed_role_has
+    fails_with: "THE PAGE SAYS TOO MUCH"
+    needs: [db]
+
+  - id: ceil-only-with
+    rule: plc-4
+    file: crates/kernel/src/doers.rs
+    search: "self.only_with.as_deref().is_none_or(on)"
+    replace: "self.only_with.as_deref().is_none_or(on) || !role.is_empty()"
+    run: cargo test -p server --all-features --test planning_rights a_series_changes_only_by_who_plans_it
+    fails_with: "SCOPES SHOWN, manager"
+    needs: [db]
+
+  - id: ceil-split-right
+    rule: plc-5
+    file: crates/mod-occurrences/src/series.rs
+    search: "if !differs.is_empty() {"
+    replace: "if !differs.is_empty() && s.title.is_empty() {"
+    run: cargo test -p server --all-features --test planning_rights a_series_changes_only_by_who_plans_it
+    fails_with: "A SERIES RENAMED, manager following"
+    needs: [db]
+
+  - id: ceil-cascade-kind
+    rule: plc-6
+    file: crates/kernel/src/doers.rs
+    search: "(k == kind || Some(k) == first)"
+    replace: "(k == kind || Some(k) == first && k.is_empty())"
+    run: cargo test -p server --all-features --test planning_rights a_listed_manager_takes_a_group_with_its_parts
+    fails_with: "A MANAGER LEAVES THE PARTS, move"
+    needs: [db]
+
+  - id: ceil-attach
+    rule: plc-6
+    file: crates/kernel/src/doers.rs
+    search: "Some(row) => self.edit_residual(s, ctx, t, Act::Attach, &db::decode(t, row)?),"
+    replace: "Some(_) => Ok(view),"
+    run: cargo test -p server --all-features --test planning_rights a_listed_manager_takes_a_group_with_its_parts
+    fails_with: "A PART IS ADDED TO A GROUP"
+    needs: [db]
+
+  - id: ceil-nothing-sent
+    rule: plc-1
+    file: crates/kernel/src/records.rs
+    search: "let sends: std::collections::BTreeSet<&str> = match changed.is_empty() {"
+    replace: "let sends: std::collections::BTreeSet<&str> = match changed.is_empty() && t.name.is_empty() {"
+    run: cargo test -p server --all-features --test planning_rights a_listed_manager_takes_a_group_with_its_parts
+    fails_with: "WHO WORKS WITH WHOM, BY A MANAGER"
+    needs: [db]
+
+  - id: ceil-remote-mode
+    rule: plc-3
+    file: packs/tutoring/access/policies.d/planning-rights.cedar
+    search: "action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is Series)\nwhen { resource.tenant == principal.tenant && resource.mode == \"remote\" };"
+    replace: "action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is Series)\nwhen { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test planning_rights a_remote_coordinator_reads_remote_series_only
+    fails_with: "A SERIES IN PERSON IS READ"
+    needs: [db]
+
   - id: pair-quiet-one-fails
     rule: quiet-4
     file: crates/mod-occurrences/src/idle.rs

@@ -581,6 +581,7 @@ impl Kernel {
         let r = self.create_residual(s, ctx, t, &fields).await?;
         let by = t.doers.iter().flat_map(|d| &d.create).collect();
         let r = self.done_by_listed(s, ctx, t, ("create", &by), &fields, r)?;
+        let r = self.created_beside(s, ctx, t, &fields, r)?;
         if r == Residual::Never {
             return Err(KernelError::Forbidden);
         }
@@ -614,6 +615,9 @@ impl Kernel {
         self.check_membership_write(s, ctx, t, &fields).await?;
         // The insert, the create condition and the record rules on the row as stored (GD15, steps 3b and 4).
         let (rec, id) = self.insert_record(s, ctx, t, &fields, &r).await?;
+        if let Ok(mut c) = s.created.lock() {
+            c.insert(id);
+        }
         if let Some(refused) = form {
             let Some(before) = before else {
                 return Err(refused);
@@ -905,7 +909,15 @@ impl Kernel {
         self.check_children_count(t, &after)?;
         crate::identity::ends_at_unchanged(t, &cur, &after)?;
         self.check_membership_write(s, ctx, t, &after).await?;
-        let edit = self.residual(s, ctx, t, "edit")?;
+        // A write that changes nothing is judged by what it sends.
+        let sends: std::collections::BTreeSet<&str> = match changed.is_empty() {
+            true => (fields_all.keys().map(String::as_str))
+                .filter(|f| *f != manifest::VERSION)
+                .collect(),
+            false => changed.clone(),
+        };
+        let act = crate::doers::Act::Update(&sends);
+        let edit = self.edit_residual(s, ctx, t, act, &cur)?;
         // G6 self edit: the row's own person may set its `self_update` fields (and only those) without `edit`.
         // A tenant's field is never one of them.
         let edit = match &beside {

@@ -237,13 +237,13 @@ impl Kernel {
             let tt = self.exposed(target).map_err(|_| {
                 KernelError::Config(format!("ref {f}: {target} is not an exposed table"))
             })?;
-            // A `ref_edit` field links only a target the writer may change (attaching to a group changes it).
-            let action = if t.ref_edit.contains(f) {
-                "edit"
-            } else {
-                "view"
+            // A `ref_edit` field links only a target the writer may change (attaching to a group changes it); a link
+            // kept as it was attaches nothing.
+            let kept = held.is_some_and(|h| h.get(*f) == Some(&Value::Uuid(*id)));
+            let view = match t.ref_edit.contains(f) && !kept {
+                true => self.attach_residual(s, ctx, tt, *id).await?,
+                false => self.residual(s, ctx, tt, "view")?,
             };
-            let view = self.residual(s, ctx, tt, action)?;
             // With `ref_where` (G88) the target must also hold the fixed values: anything else reads as unknown.
             let built = match t.ref_where.get(f) {
                 Some(eq) => {

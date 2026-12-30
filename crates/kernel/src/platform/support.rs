@@ -571,6 +571,7 @@ impl Kernel {
             following: Default::default(),
             handed: Default::default(),
             support: true,
+            created: Default::default(),
             look: None,
             agency_rules: Default::default(),
         };

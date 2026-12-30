@@ -2289,6 +2289,11 @@ fn audiences_by_slot_role_sets_and_repeated_keys() {
             "Role::\"manager\"",
             "Role::\"coordinator\"",
         ),
+        (
+            "packs/tutoring/access/policies.d/planning-rights.cedar",
+            "Role::\"manager\"",
+            "Role::\"coordinator\"",
+        ),
     ])
     .unwrap_err();
     assert!(
@@ -5484,7 +5489,7 @@ fn edge_fields_are_an_update_the_edge_offers() {
     );
     refused(
         PART,
-        "create: { module_only: true }",
+        "create: { module_only: true, beside: { field: occurrence_id, roles: [manager, remote_coordinator] } }",
         "create: { edge_fields: [attendance] }",
         "create: `edge_fields` is an update the edge offers",
     );
@@ -8722,6 +8727,7 @@ fn create_by_role_is_checked() {
 fn doers_are_checked() {
     const MOVE: &str = "    label: command.occurrence.move\n    from: [planned]\n    to: planned\n    by: [user]\n";
     const DOERS: &str = "    create: occurrence.may_plan\n    commands: { move: occurrence.may_move, cancel: occurrence.may_cancel }\n    fields: { starts_at: occurrence.may_move, ends_at: occurrence.may_move }\n";
+    const SERIES: &str = "packs/tutoring/blueprints/series.yaml";
     const OF: &str = "    of: [kind, delivery_mode]\n    create:";
     for (path, from, to, needle) in [
         (OCC, OF, "    of: []\n    create:", "names no kind"),
@@ -8785,6 +8791,42 @@ fn doers_are_checked() {
             MOVE,
             &format!("{MOVE}    roles_key: report.validated_by\n"),
             "or has a roles_key",
+        ),
+        (
+            OCC,
+            "only: [manager]",
+            "only: [managr]",
+            "no list may name managr",
+        ),
+        (
+            OCC,
+            "fields: [overridden,",
+            "fields: [nosuch,",
+            "unknown field nosuch",
+        ),
+        (
+            SERIES,
+            "    of: [kind, delivery_mode]",
+            "    of: [delivery_mode, kind]",
+            "names no kind of",
+        ),
+        (
+            SERIES,
+            "only_with: occurrence.may_plan",
+            "only_with: occurrence.nosuch",
+            "occurrence.nosuch is no text_list key",
+        ),
+        (
+            SERIES,
+            "    only: [manager, remote_coordinator]\n",
+            "",
+            "only_with binds the roles of only",
+        ),
+        (
+            "packs/tutoring/blueprints/participation.yaml",
+            "beside: { field: occurrence_id,",
+            "beside: { field: party_id,",
+            "party_id refers to no record",
         ),
     ] {
         let e = tutoring_with(path, from, to)

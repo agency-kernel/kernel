@@ -57,7 +57,7 @@ impl Drop for Level<'_> {
             *of = None;
         }
         if let Ok(mut l) = self.0.cascade_lists.lock() {
-            l.clear();
+            *l = Default::default();
         }
         if let Ok(mut h) = self.0.handed.lock() {
             h.clear();

@@ -503,6 +503,8 @@ pub struct Table {
     pub update_module_only: bool,
     /// Which roles create which kind of record (`create.by_role`, kernel `creators`).
     pub create_by_role: Option<manifest::CreateByRole>,
+    /// Roles that create one only beside the record it belongs to (`create.beside`, kernel `doers`).
+    pub create_beside: Option<manifest::CreateBeside>,
     /// Who reads a record about a person, as the agency lists it (blueprint `access.readers`, kernel `readers`).
     pub readers: Option<Readers>,
     /// Which roles do what with which kind of record, as the agency lists them (blueprint `access.doers`, kernel `doers`).
@@ -1063,6 +1065,7 @@ fn internal(
         create_module_only: false,
         update_module_only: false,
         create_by_role: None,
+        create_beside: None,
         readers: None,
         doers: None,
         create_copy: vec![],
@@ -2686,6 +2689,7 @@ impl Catalog {
                     .flat_map(|a| a.own_only.iter().map(|f| intern(f)))
                     .collect(),
                 create_by_role: b.create.as_ref().and_then(|c| c.by_role.clone()),
+                create_beside: b.create.as_ref().and_then(|c| c.beside.clone()),
                 doers: (b.access.as_ref())
                     .and_then(|a| a.doers.as_ref())
                     .map(|d| crate::doers::Doers::of(d, b)),

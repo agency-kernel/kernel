@@ -105,6 +105,15 @@ alone. What a write's cascades do to related records is not asked the lists agai
 session and its parts), under the policies. As with `create.by_role`, a tenant's own policy that lets another role do
 such an act now also needs that role listed; the lists take the pack's staff roles and tutors, not every role. The page of what each role may do counts the create's list in; it does not tell commands apart.
 
+**Added 28 Dec 2026 (a role that edits by some acts alone, k-session-planning-rights):** `access.doers.only` names roles
+whose `edit` counts only for the acts a list names them for on that kind of record: every other question of `edit`,
+flags included, is asked as if they did not hold the role. `along` names what such an act writes beside its fields.
+`only_with` names one more list such a role must be on (a series is changed by who plans its sessions). A cascade counts
+the roles listed for the record it starts from, and nobody else.
+`create.beside` names roles that create a record only in the unit of work that creates the one it belongs to. Both hold
+whatever a tenant's own policies permit those roles. The page of what each role may do says "never" for the plain edit
+and create of such a role.
+
 **Added 27 Dec 2026 (a right given to one person, k-tutor-creates-pupil):** a list or a site setting says what a role
 may do; staff also give one holder a right on that person's own record (`access.person_rights` of a blueprint: a
 `bool` field per right, the kinds of record that give it and the roles that carry it). A caller holds the right in

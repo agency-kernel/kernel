@@ -1098,7 +1098,8 @@ impl<R: Records, S: Settings> Planner<R, S> {
         // where the edit would write nothing to the row (a title from a past row). Never a write of the edit's own
         // unit of work: a kept no-op update would add a history entry, bump the row's version and re-plan its timers.
         let probe = (scope != EditScope::This).then(|| {
-            let same = Record::from([("title".to_string(), Value::Text(o.title.clone()))]);
+            // Written beside every act on a session of a series: whoever is listed for one starts from the row too.
+            let same = Record::from([("overridden".to_string(), Value::Bool(o.overridden))]);
             update(crate::ENTITY, o.id, o.version, same)
         });
         if let Some(p) = probe {
@@ -1234,6 +1235,29 @@ impl<R: Records, S: Settings> Planner<R, S> {
                     rdates: s.rdates.range(anchor_day..).copied().collect(),
                     ..s.clone()
                 };
+                // The series split off is this one from here on: what differs in it takes the right to change it here,
+                // as "all" does.
+                let start = at(day_of(s.starts_at), s.starts_at)?;
+                let minutes = new.duration_minutes;
+                let differs = [
+                    ("starts_at", start != s.starts_at, Value::Time(start)),
+                    (
+                        "duration_minutes",
+                        minutes != s.duration_minutes,
+                        Value::Int(minutes),
+                    ),
+                    (
+                        "title",
+                        new.title != s.title,
+                        Value::Text(new.title.clone()),
+                    ),
+                ];
+                let differs = differs.into_iter().filter(|(_, d, _)| *d);
+                let differs: Record = differs.map(|(f, _, v)| (f.to_string(), v)).collect();
+                if !differs.is_empty() {
+                    let here = vec![update(ENTITY, s.id, s.version, differs)];
+                    self.records.dry_run(ctx, here).await?;
+                }
                 let occ = of_series(&self.records, &self.settings, ctx, s.id.0).await?;
                 let kept = occ
                     .iter()

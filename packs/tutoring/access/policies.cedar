@@ -495,8 +495,8 @@ when { resource.tenant == principal.tenant && Role::"remote_coordinator".reads.c
 // ---- begin: network managers see sessions (demo lane A1, U4) ----
 // Managers oversee the whole agency: they see every session that is not archived (`hide-archived` still applies),
 // its series and its participants, at every site, read-only (periods every member sees: `members-see-periods`).
-// Planning and every change (edit, commands, create) stay with coordinators and providers, so no edit or create is
-// granted here.
+// What they may plan and move where their agency lists them is in policies.d/planning-rights.cedar; every other change
+// stays with coordinators and providers.
 @id("manager-sees-occurrences")
 permit (principal in Role::"manager", action == Action::"view", resource is Occurrence)
 when { resource.tenant == principal.tenant };

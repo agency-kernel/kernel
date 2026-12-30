@@ -18,6 +18,36 @@ pub struct DoersDecl {
     /// Fields an update may change, each with the key of who changes it (moving a session, whatever the path).
     #[serde(default)]
     pub fields: BTreeMap<String, String>,
+    /// Roles whose `edit` is these acts alone: where the policies let one edit such a record, it runs the commands and
+    /// changes the fields a list names it for, and nothing else of the record.
+    #[serde(default)]
+    pub only: Vec<String>,
+    /// The `text_list` key that must also name an `only` role for any of these acts, and for creating such a record: a
+    /// series changes only by who plans its sessions.
+    #[serde(default)]
+    pub only_with: Option<String>,
+    /// What an act of an `only` role writes beside its fields.
+    #[serde(default)]
+    pub along: Option<AlongDecl>,
+}
+
+/// See [`DoersDecl::along`].
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AlongDecl {
+    pub fields: Vec<String>,
+    /// Written on their own, they take a role that one of these keys lists.
+    pub any_of: Vec<String>,
+}
+
+/// `create.beside`: roles that create such a record in the unit of work that creates the record it belongs to, and not
+/// later (the people of a session its planner names).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateBeside {
+    /// The `ref` field that holds the record it belongs to.
+    pub field: String,
+    pub roles: Vec<String>,
 }
 
 impl DoersDecl {
@@ -25,11 +55,14 @@ impl DoersDecl {
     pub fn keys(&self) -> impl Iterator<Item = &String> {
         let some = self.create.iter().chain(self.commands.values());
         some.chain(self.fields.values())
+            .chain(&self.only_with)
+            .chain(self.along.iter().flat_map(|a| &a.any_of))
     }
 
     /// Checks the declaration against its blueprint and the registry; the message names what is wrong.
     pub fn check(&self, m: &Manifest, b: &Blueprint) -> Result<(), String> {
-        if self.of.is_empty() || self.keys().next().is_none() {
+        let acts = self.create.is_some() || !self.commands.is_empty() || !self.fields.is_empty();
+        if self.of.is_empty() || !acts {
             return Err("names no kind or no setting".into());
         }
         let internal = |f: &String| b.access.iter().any(|a| a.internal.contains(f));
@@ -56,8 +89,26 @@ impl DoersDecl {
                 return Err(format!("{c} is not run by users, or has a roles_key"));
             }
         }
-        if let Some(f) = self.fields.keys().find(|f| b.field(f).is_none()) {
+        let along = self.along.iter().flat_map(|a| &a.fields);
+        if let Some(f) = self
+            .fields
+            .keys()
+            .chain(along)
+            .find(|f| b.field(f).is_none())
+        {
             return Err(format!("unknown field {f}"));
+        }
+        // A role misspelt here would keep all of its `edit`.
+        let listed = |r: &String| {
+            let keys = self.keys().filter_map(|k| m.key(k));
+            let mut all = keys.flat_map(|k| &k.allowed);
+            all.any(|a| a.split(':').next() == Some(r))
+        };
+        if let Some(r) = self.only.iter().find(|r| !listed(r)) {
+            return Err(format!("only: no list may name {r}"));
+        }
+        if self.only_with.is_some() && self.only.is_empty() {
+            return Err("only_with binds the roles of only, and there is none".into());
         }
         // An entry that names no kind of this record would let nobody do anything, and say nothing.
         for key in self.keys() {
@@ -69,7 +120,9 @@ impl DoersDecl {
                 a.split_once(':')
                     .is_some_and(|(_, kind)| kinds.contains(&format!(":{kind}")))
             };
-            if let Some(a) = k.allowed.iter().find(|a| !known(a)) {
+            // A record that is made by no list (a series) shares those of the one that is, whose kinds may be more.
+            let some = self.create.is_none() && k.allowed.iter().any(|a| known(&a));
+            if let Some(a) = k.allowed.iter().find(|a| !some && !known(a)) {
                 return Err(format!("{key}: {a} names no kind of {}", b.entity));
             }
         }

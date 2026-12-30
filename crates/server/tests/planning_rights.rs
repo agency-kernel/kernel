@@ -544,19 +544,25 @@ async fn an_agency_with_its_own_policies_lists_the_role_they_name() {
     let Some(w) = world().await else { return };
     let a = &w.a;
     let boss = Uuid::new_v4();
-    w.db.bootstrap_member(a.tenant, ActorId(boss), a.site, "manager", &[a.site])
-        .await;
+    w.db.bootstrap_member(
+        a.tenant,
+        ActorId(boss),
+        a.site,
+        "remote_coordinator",
+        &[a.site],
+    )
+    .await;
     let boss = w.token(a, boss);
-    let entry = ["manager:tutorial:in_person"];
+    let entry = ["remote_coordinator:tutorial:in_person"];
     w.list(a, "occurrence.may_plan", &entry).await;
     let (st, j, _) = w
         .plan(a, &boss, "2027-02-08", "tutorial", "in_person")
         .await;
     assert_eq!(st, 403, "A LIST OPENS THE POLICIES: {j}");
     let own = format!(
-        "{}\n@id(\"own-managers-plan\") permit (principal in Role::\"manager\", action in [Action::\"create\", \
+        "{}\n@id(\"own-remote-plan\") permit (principal in Role::\"remote_coordinator\", action in [Action::\"create\", \
          Action::\"view\"], resource is Occurrence) when {{ resource.tenant == principal.tenant }};\n\
-         @id(\"own-managers-place\") permit (principal in Role::\"manager\", action == Action::\"create\", \
+         @id(\"own-remote-place\") permit (principal in Role::\"remote_coordinator\", action == Action::\"create\", \
          resource is Participation) when {{ resource.tenant == principal.tenant }};",
         w.s.manifest.policies
     );
@@ -579,5 +585,460 @@ async fn an_agency_with_its_own_policies_lists_the_role_they_name() {
         .plan(a, &boss, "2027-02-09", "tutorial", "in_person")
         .await;
     assert_eq!(st, 403, "AN UNLISTED ROLE PLANS: {j}");
+    w.done().await;
+}
+
+/// What `role` may do, once its agency lists it: a session of each kind, by the row of [`KINDS`] and the day.
+struct Tried {
+    plan: u16,
+    moved: u16,
+    off: u16,
+    can: (bool, bool),
+}
+
+impl W {
+    /// Plans a session of each kind as `tok`, and moves and calls off one the staff planned; two weeks from `month`.
+    async fn try_all(&self, tok: &str, month: &str) -> Vec<Tried> {
+        let a = &self.a;
+        let mut out = vec![];
+        for (i, (kind, mode)) in KINDS.iter().enumerate() {
+            let day = format!("{month}-{:02}", i + 1);
+            let (st, held, _) = self.plan(a, &a.staff, &day, kind, mode).await;
+            assert_eq!(st, 201, "{held}");
+            let can = self.can(tok, &held["id"]).await;
+            let (plan, _, _) = self.plan(a, tok, &day, kind, mode).await;
+            let moved = self.run(tok, &held["id"], "move", &day).await.0;
+            let off = self.run(tok, &held["id"], "cancel", &day).await.0;
+            out.push(Tried {
+                plan,
+                moved,
+                off,
+                can,
+            });
+        }
+        out
+    }
+
+    /// Names `role` for every kind of these modes on the three lists.
+    async fn name(&self, role: &str, modes: &[&str]) {
+        let on = KINDS.iter().filter(|(_, m)| modes.contains(m));
+        let entries: Vec<String> = on.map(|(k, m)| format!("{role}:{k}:{m}")).collect();
+        let entries: Vec<&str> = entries.iter().map(String::as_str).collect();
+        for key in ["may_plan", "may_move", "may_cancel"] {
+            self.list(&self.a, &format!("occurrence.{key}"), &entries)
+                .await;
+        }
+        // The staff who set each session up keep planning.
+        let mut plan: Vec<String> = KINDS
+            .iter()
+            .map(|(k, m)| format!("coordinator:{k}:{m}"))
+            .collect();
+        plan.extend(entries.iter().map(|e| e.to_string()));
+        let plan: Vec<&str> = plan.iter().map(String::as_str).collect();
+        self.list(&self.a, "occurrence.may_plan", &plan).await;
+    }
+
+    async fn member(&self, role: &str, scope: Uuid) -> String {
+        let who = Uuid::new_v4();
+        let at = self.a.site;
+        self.db
+            .bootstrap_member(self.a.tenant, ActorId(who), at, role, &[scope])
+            .await;
+        self.token(&self.a, who)
+    }
+}
+
+/// A manager plans, moves and calls off what the agency lists them for, nothing before, and changes nothing else of a
+/// session.
+#[tokio::test]
+async fn a_manager_plans_only_what_the_agency_lists() {
+    let Some(w) = world().await else { return };
+    let boss = w.member("manager", w.a.site).await;
+    for (t, (kind, mode)) in w.try_all(&boss, "2027-02").await.iter().zip(KINDS) {
+        let got = (t.plan, t.moved, t.off, t.can);
+        assert_eq!(
+            got,
+            (403, 403, 403, (false, false)),
+            "BEFORE ANY LIST, {kind} {mode}"
+        );
+    }
+    w.name("manager", &["in_person", "remote"]).await;
+    for (t, (kind, mode)) in w.try_all(&boss, "2027-03").await.iter().zip(KINDS) {
+        let got = (t.plan, t.moved, t.off, t.can);
+        assert_eq!(
+            got,
+            (201, 200, 200, (true, true)),
+            "A MANAGER ON THE LISTS, {kind} {mode}"
+        );
+    }
+    // A series, its new time from one session on, and its last day.
+    let (tutor, child) = w.people(&w.a).await;
+    let series = json!({ "site_id": w.a.site, "provider_id": tutor, "beneficiary_id": child, "period_id": w.a.period,
+        "title": "Maths", "starts_at": "2027-04-05T10:00:00Z", "time_zone": "Europe/Paris", "duration_minutes": 60,
+        "repeat": "weekly", "until_on": "2027-05-03" });
+    let (st, j) = send(&w.s, "POST", "/v1/series", &boss, Some(series)).await;
+    assert_eq!(st, 201, "{j}");
+    let held = |i: usize| j["occurrences"][i]["id"].as_str().unwrap().to_string();
+    let edit = |i: usize, b: J| {
+        let path = format!("/v1/occurrences/{}/edit", held(i));
+        let (s, boss) = (&w.s, &boss);
+        async move { send(s, "POST", &path, boss, Some(b)).await }
+    };
+    for (i, scope) in [(0, "this"), (1, "all"), (2, "following")] {
+        let (st, j) = edit(i, json!({ "scope": scope, "local_time": "15:00:00" })).await;
+        assert_eq!(st, 200, "{scope}: {j}");
+        let (st, j) = edit(i, json!({ "scope": scope, "title": "Algebra" })).await;
+        assert_eq!(st, 403, "A MANAGER RENAMES A SESSION, {scope}: {j}");
+    }
+    // Neither its people, nor another command.
+    let (other, _) = w.people(&w.a).await;
+    let path = format!("/v1/occurrences/{}/participants", held(3));
+    let b = json!({ "party_id": other, "role": "organiser" });
+    let (st, j) = send(&w.s, "POST", &path, &boss, Some(b.clone())).await;
+    assert_eq!(st, 403, "PEOPLE ADDED LATER: {j}");
+    let (st, j) = send(&w.s, "POST", &path, &w.a.staff, Some(b)).await;
+    assert_eq!(st, 201, "{j}");
+    let (st, done, _) = w
+        .plan(&w.a, &w.a.staff, "2027-05-20", "tutorial", "remote")
+        .await;
+    assert_eq!(st, 201, "{done}");
+    let done = done["id"].as_str().unwrap();
+    w.db.exec(&format!(
+        "UPDATE occurrences SET status = 'done' WHERE id = '{done}'"
+    ))
+    .await;
+    let path = format!("/v1/commands/occurrences/{done}/confirm_held");
+    let b = json!({ "inputs": {} });
+    let (st, j) = send(&w.s, "POST", &path, &boss, Some(b.clone())).await;
+    assert_eq!(st, 403, "ANOTHER COMMAND: {j}");
+    let (st, j) = send(&w.s, "POST", &path, &w.a.staff, Some(b)).await;
+    assert_eq!(st, 200, "{j}");
+    // A manager of another site, on the same lists.
+    let other = Uuid::new_v4();
+    w.db.add_org(w.a.tenant, &[(other, None)]).await;
+    let far = w.member("manager", other).await;
+    for t in w.try_all(&far, "2027-06").await {
+        assert_eq!(
+            (t.plan, t.moved, t.off, t.can),
+            (403, 403, 403, (false, false)),
+            "A MANAGER OF ANOTHER SITE"
+        );
+    }
+    w.done().await;
+}
+
+/// A remote coordinator plans remote sessions and series where the agency lists them, and never one in person.
+#[tokio::test]
+async fn a_remote_coordinator_plans_remote_sessions_only() {
+    let Some(w) = world().await else { return };
+    let far = w.member("remote_coordinator", w.a.site).await;
+    for (t, (kind, mode)) in w.try_all_remote(&far, "2027-02").await.iter().zip(REMOTE) {
+        assert_eq!((t.0, t.1), (403, 200), "BEFORE ANY LIST, {kind} {mode}");
+    }
+    w.name("remote_coordinator", &["remote"]).await;
+    for (t, (kind, mode)) in w.try_all_remote(&far, "2027-03").await.iter().zip(REMOTE) {
+        assert_eq!(
+            (t.0, t.1),
+            (201, 200),
+            "A REMOTE COORDINATOR ON THE LISTS, {kind} {mode}"
+        );
+    }
+    let (st, j, _) = w
+        .plan(&w.a, &far, "2027-04-01", "tutorial", "in_person")
+        .await;
+    assert_eq!(st, 403, "A SESSION IN PERSON: {j}");
+    let (tutor, child) = w.people(&w.a).await;
+    for (mode, want) in [("in_person", 403), ("remote", 201)] {
+        let b = json!({ "site_id": w.a.site, "provider_id": tutor, "beneficiary_id": child, "period_id": w.a.period,
+            "title": "Maths", "starts_at": "2027-04-05T10:00:00Z", "time_zone": "Europe/Paris",
+            "duration_minutes": 60, "repeat": "weekly", "until_on": "2027-05-03", "delivery_mode": mode });
+        let (st, j) = send(&w.s, "POST", "/v1/series", &far, Some(b)).await;
+        assert_eq!(st, want, "A SERIES {mode}: {j}");
+        if st == 201 {
+            let one = j["occurrences"][0]["id"].as_str().unwrap();
+            let (other, _) = w.people(&w.a).await;
+            let path = format!("/v1/occurrences/{one}/participants");
+            let b = json!({ "party_id": other, "role": "organiser" });
+            let (st, j) = send(&w.s, "POST", &path, &far, Some(b)).await;
+            assert_eq!(st, 403, "PEOPLE ADDED LATER: {j}");
+        }
+    }
+    w.done().await;
+}
+
+const REMOTE: [(&str, &str); 4] = [
+    ("tutorial", "remote"),
+    ("meeting", "remote"),
+    ("field_event", "remote"),
+    ("joint", "remote"),
+];
+
+impl W {
+    /// Plans a remote session of each kind as `tok`, and moves one the staff planned.
+    async fn try_all_remote(&self, tok: &str, month: &str) -> Vec<(u16, u16)> {
+        let mut out = vec![];
+        for (i, (kind, mode)) in REMOTE.iter().enumerate() {
+            let day = format!("{month}-{:02}", i + 1);
+            let (st, held, _) = self.plan(&self.a, &self.a.staff, &day, kind, mode).await;
+            assert_eq!(st, 201, "{held}");
+            let (plan, _, _) = self.plan(&self.a, tok, &day, kind, mode).await;
+            out.push((plan, self.run(tok, &held["id"], "move", &day).await.0));
+        }
+        out
+    }
+}
+
+/// A remote coordinator finds the remote series, and no other.
+#[tokio::test]
+async fn a_remote_coordinator_reads_remote_series_only() {
+    let Some(w) = world().await else { return };
+    let far = w.member("remote_coordinator", w.a.site).await;
+    let (tutor, child) = w.people(&w.a).await;
+    for (mode, hour, want) in [("in_person", 10, 404), ("remote", 14, 200)] {
+        let b = json!({ "site_id": w.a.site, "provider_id": tutor, "beneficiary_id": child, "period_id": w.a.period,
+            "title": "Maths", "starts_at": format!("2027-04-05T{hour}:00:00Z"), "time_zone": "Europe/Paris",
+            "duration_minutes": 60, "repeat": "weekly", "until_on": "2027-04-19", "delivery_mode": mode });
+        let made = w.ok(&w.a, "POST", "/v1/series", Some(b)).await;
+        let path = format!("/v1/series/{}", made["series"]["id"].as_str().unwrap());
+        let (st, j) = send(&w.s, "GET", &path, &far, None).await;
+        assert_eq!(st, want, "A SERIES IN PERSON IS READ, {mode}: {j}");
+        let (st, _) = send(&w.s, "GET", &path, &w.b.staff, None).await;
+        assert_eq!(st, 404, "another agency");
+    }
+    w.done().await;
+}
+
+impl W {
+    /// Lists the staff for every kind, and `more`, on one of the three lists.
+    async fn also(&self, key: &str, more: &[&str]) {
+        let mut all: Vec<String> = KINDS
+            .iter()
+            .map(|(k, m)| format!("coordinator:{k}:{m}"))
+            .collect();
+        all.extend(more.iter().map(|e| e.to_string()));
+        let all: Vec<&str> = all.iter().map(String::as_str).collect();
+        self.list(&self.a, &format!("occurrence.{key}"), &all).await;
+    }
+
+    /// Six weekly sessions the staff planned from 5 April 2027 at `hour`: the series and the ids of its sessions.
+    async fn weekly(&self, mode: &str, hour: u32) -> (String, Vec<String>) {
+        let (tutor, child) = self.people(&self.a).await;
+        let b = json!({ "site_id": self.a.site, "provider_id": tutor, "beneficiary_id": child,
+            "period_id": self.a.period, "title": "Maths", "starts_at": format!("2027-04-05T{hour:02}:00:00Z"),
+            "time_zone": "Europe/Paris", "duration_minutes": 60, "repeat": "weekly", "until_on": "2027-05-10",
+            "delivery_mode": mode });
+        let j = self.ok(&self.a, "POST", "/v1/series", Some(b)).await;
+        let all = j["occurrences"].as_array().unwrap().iter();
+        let ids = all.map(|o| o["id"].as_str().unwrap().to_string()).collect();
+        (j["series"]["id"].as_str().unwrap().to_string(), ids)
+    }
+
+    async fn edit(&self, tok: &str, o: &str, b: J) -> (u16, J) {
+        let path = format!("/v1/occurrences/{o}/edit");
+        send(&self.s, "POST", &path, tok, Some(b)).await
+    }
+
+    /// The scopes a member is shown for the sessions of a series, each session's by its id.
+    async fn scopes(&self, tok: &str, o: &str) -> J {
+        let path = "/v1/occurrences?from=2027-04-01T00:00:00Z&to=2027-05-20T00:00:00Z&limit=100";
+        let (st, j) = send(&self.s, "GET", path, tok, None).await;
+        assert_eq!(st, 200, "{j}");
+        let all = j["items"].as_array().unwrap();
+        let row = all
+            .iter()
+            .find(|r| r["id"] == json!(o))
+            .expect("the session is listed");
+        row["can"]["occurrences.edit"].clone()
+    }
+
+    /// A group of the staff, or of `tok`, and one part of it.
+    async fn group(&self, tok: &str, day: &str) -> (J, (u16, J)) {
+        let (lead, child) = self.people(&self.a).await;
+        let session = |more: (&str, J)| {
+            let mut b = json!({ "site_id": self.a.site, "provider_id": lead, "beneficiary_id": child, "title": "Club",
+                "starts_at": format!("{day}T10:00:00Z"), "ends_at": format!("{day}T11:00:00Z"),
+                "delivery_mode": "in_person" });
+            b[more.0] = more.1;
+            Some(b)
+        };
+        let path = "/v1/occurrences";
+        let (st, group) = send(
+            &self.s,
+            "POST",
+            path,
+            tok,
+            session(("kind", json!("joint"))),
+        )
+        .await;
+        assert_eq!(st, 201, "{group}");
+        let part = session(("parent_id", group["id"].clone()));
+        let part = send(&self.s, "POST", path, tok, part).await;
+        (group["id"].clone(), part)
+    }
+}
+
+/// A manager listed for groups alone moves and calls off a group with its parts, and none of the parts by itself; a part
+/// is planned by whoever plans groups too.
+#[tokio::test]
+async fn a_listed_manager_takes_a_group_with_its_parts() {
+    let Some(w) = world().await else { return };
+    let boss = w.member("manager", w.a.site).await;
+    for key in ["may_move", "may_cancel"] {
+        w.also(key, &["manager:joint:in_person"]).await;
+    }
+    for (command, day) in [("move", "2027-02-10"), ("cancel", "2027-02-17")] {
+        let (group, part) = w.group(&w.a.staff, day).await;
+        assert_eq!(part.0, 201, "{}", part.1);
+        let (st, j) = w.run(&boss, &part.1["id"], command, day).await;
+        assert_eq!(st, 403, "A PART GOES ALONE, {command}: {j}");
+        let (st, j) = w.run(&boss, &group, command, day).await;
+        assert_eq!(st, 200, "A MANAGER LEAVES THE PARTS, {command}: {j}");
+        let (st, j) = w.run(&boss, &part.1["id"], command, day).await;
+        assert_ne!(st, 200, "A PART GOES ALONE, {command}: {j}");
+    }
+    let (joint, one) = ("manager:joint:in_person", "manager:tutorial:in_person");
+    w.also("may_plan", &[joint, one]).await;
+    let (_, part) = w.group(&boss, "2027-03-10").await;
+    assert_eq!(part.0, 201, "A PART OF THEIR OWN GROUP: {}", part.1);
+    // Who plans single sessions alone adds none to a group.
+    let (group, _) = w.group(&w.a.staff, "2027-03-17").await;
+    w.also("may_plan", &[one]).await;
+    let (lead, child) = w.people(&w.a).await;
+    let b = json!({ "site_id": w.a.site, "provider_id": lead, "beneficiary_id": child, "title": "Club",
+        "starts_at": "2027-03-17T10:00:00Z", "ends_at": "2027-03-17T11:00:00Z", "delivery_mode": "in_person",
+        "parent_id": group });
+    let (st, j) = send(&w.s, "POST", "/v1/occurrences", &boss, Some(b)).await;
+    assert_eq!(
+        (st, &j["code"]),
+        (404, &json!("field.ref_not_found")),
+        "A PART IS ADDED TO A GROUP: {j}"
+    );
+    // Nothing sent, nothing done: no listed act.
+    let path = format!("/v1/occurrences/{}/assignment", group.as_str().unwrap());
+    let (st, j) = send(&w.s, "GET", &path, &w.a.staff, None).await;
+    assert_eq!(st, 200, "{j}");
+    let b = json!({ "version": j["version"], "parts": [] });
+    let (st, j) = send(&w.s, "PUT", &path, &boss, Some(b)).await;
+    assert_ne!(st, 200, "WHO WORKS WITH WHOM, BY A MANAGER: {j}");
+    w.done().await;
+}
+
+/// A series as a whole is changed by a listed role that plans such sessions too; whatever the scope, it gets a new time
+/// and no other title. The scopes shown are those that work.
+#[tokio::test]
+async fn a_series_changes_only_by_who_plans_it() {
+    let Some(w) = world().await else { return };
+    let boss = w.member("manager", w.a.site).await;
+    let far = w.member("remote_coordinator", w.a.site).await;
+    let time = |scope: &str| json!({ "scope": scope, "local_time": "17:00:00" });
+    let title = |scope: &str| json!({ "scope": scope, "title": "Algebra" });
+    for (tok, role, mode, hour) in [
+        (&boss, "manager", "in_person", 9),
+        (&far, "remote_coordinator", "remote", 11),
+    ] {
+        let kind = format!("{role}:tutorial:{mode}");
+        let (series, all) = w.weekly(mode, hour).await;
+        for key in ["may_move", "may_cancel"] {
+            w.also(key, &[&kind]).await;
+        }
+        w.also("may_plan", &[]).await;
+        // Moves single sessions, as a remote coordinator does by default.
+        assert_eq!(
+            w.scopes(tok, &all[1]).await,
+            json!(["this"]),
+            "SCOPES SHOWN, {role}"
+        );
+        for scope in ["following", "all"] {
+            for b in [time(scope), title(scope)] {
+                let (st, j) = w.edit(tok, &all[1], b).await;
+                assert_eq!(
+                    st, 403,
+                    "A SERIES MOVED BY WHO DOES NOT PLAN, {role} {scope}: {j}"
+                );
+            }
+        }
+        // The last one moved on its own: the split that follows writes no session.
+        let last = all.last().unwrap();
+        let (st, j) = w.edit(tok, last, time("this")).await;
+        assert_eq!(st, 200, "{role}: {j}");
+        w.also("may_plan", &[&kind]).await;
+        assert_eq!(
+            w.scopes(tok, &all[1]).await,
+            json!(["this", "following", "all"]),
+            "SCOPES HIDDEN, {role}"
+        );
+        for (o, scope) in [
+            (last, "following"),
+            (&all[1], "following"),
+            (&all[1], "all"),
+        ] {
+            let (st, j) = w.edit(tok, o, title(scope)).await;
+            assert_eq!(st, 403, "A SERIES RENAMED, {role} {scope}: {j}");
+        }
+        if role == "manager" {
+            let other = Uuid::new_v4();
+            w.db.add_org(w.a.tenant, &[(other, None)]).await;
+            // The series' own tutor, who reads it, manages another site; the new last day adds no session.
+            let get = format!("/v1/series/{series}");
+            let row = w.ok(&w.a, "GET", &get, None).await;
+            let tutor = id(row
+                .pointer("/series/provider_id")
+                .unwrap_or(&row["provider_id"]));
+            w.db.bootstrap_member(w.a.tenant, ActorId(tutor), w.a.site, "manager", &[other])
+                .await;
+            let away = w.token(&w.a, tutor);
+            let path = format!("/v1/series/{series}/extend");
+            let b = json!({ "until_on": "2027-05-12" });
+            let (st, j) = send(&w.s, "POST", &path, &away, Some(b)).await;
+            assert_eq!(st, 403, "A SERIES OF ANOTHER SITE: {j}");
+            let b = json!({ "until_on": "2027-05-24" });
+            let (st, j) = send(&w.s, "POST", &path, &boss, Some(b)).await;
+            assert_eq!(st, 200, "{j}");
+        }
+        for (o, scope) in [(&all[0], "all"), (&all[2], "following")] {
+            let mut b = time(scope);
+            b["local_time"] = json!(if scope == "all" {
+                "18:00:00"
+            } else {
+                "19:00:00"
+            });
+            let (st, j) = w.edit(tok, o, b).await;
+            assert_eq!(st, 200, "{role} {scope}: {j}");
+        }
+    }
+    w.done().await;
+}
+
+/// The page of what each role may do gives a listed role no plain edit and no plain naming of people, and a series only
+/// for the kinds it plans.
+#[tokio::test]
+async fn the_page_of_rights_says_what_a_listed_role_has() {
+    let Some(w) = world().await else { return };
+    let boss = w.member("manager", w.a.site).await;
+    let ask = async |role: &str, entity: &str, action: &str| {
+        let path = format!("/v1/settings/access?role={role}&entity={entity}&action={action}");
+        let (st, j) = send(&w.s, "GET", &path, &boss, None).await;
+        assert_eq!(st, 200, "{j}");
+        j["items"][0]["decision"].clone()
+    };
+    for (role, entity, action) in [
+        ("manager", "Occurrence", "edit"),
+        ("manager", "Series", "edit"),
+        ("manager", "Participation", "create"),
+        ("manager", "Series", "create"),
+        ("remote_coordinator", "Series", "edit"),
+        ("remote_coordinator", "Series", "create"),
+    ] {
+        let got = ask(role, entity, action).await;
+        assert_eq!(
+            got,
+            json!("never"),
+            "THE PAGE SAYS TOO MUCH: {role} {entity} {action}"
+        );
+    }
+    assert_ne!(ask("coordinator", "Series", "create").await, json!("never"));
+    w.also("may_plan", &["manager:tutorial:in_person"]).await;
+    let got = ask("manager", "Series", "create").await;
+    assert_eq!(got, json!("when"), "the list names them");
     w.done().await;
 }

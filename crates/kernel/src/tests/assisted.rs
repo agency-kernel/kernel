@@ -705,7 +705,8 @@ impl W {
     }
 
     async fn sees(&self, by: &RequestCtx, id: Uuid) -> String {
-        match self.look(by, id, "individuals").await {
+        // On the heap: a test that asks twenty times would hold twenty whole calls on its stack of 2 MiB.
+        match Box::pin(self.look(by, id, "individuals")).await {
             Ok(_) => "opens".into(),
             Err(e) => e.reason().code,
         }

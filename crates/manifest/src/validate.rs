@@ -2689,8 +2689,20 @@ fn blueprint(
         r.check(m, b)
             .map_err(|e| err(f, format!("access.readers: {e}")))?;
     }
-    if b.update.as_ref().is_some_and(|u| u.by_role.is_some()) {
-        return Err(err(f, "update.by_role: only a create has it"));
+    if b.update
+        .as_ref()
+        .is_some_and(|u| u.by_role.is_some() || u.beside.is_some())
+    {
+        return Err(err(
+            f,
+            "update.by_role, update.beside: only a create has it",
+        ));
+    }
+    if let Some(x) = b.create.as_ref().and_then(|c| c.beside.as_ref())
+        && b.field(&x.field).is_none_or(|d| d.ref_to.is_none())
+    {
+        let e = format!("create.beside: {} refers to no record", x.field);
+        return Err(err(f, e));
     }
     Ok(())
 }

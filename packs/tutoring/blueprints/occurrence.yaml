@@ -833,6 +833,9 @@ access:
     create: occurrence.may_plan
     commands: { move: occurrence.may_move, cancel: occurrence.may_cancel }
     fields: { starts_at: occurrence.may_move, ends_at: occurrence.may_move }
+    # A manager changes a session by these acts alone: never its people, its title, its state or its report.
+    only: [manager]
+    along: { fields: [overridden, series_id, original_start], any_of: [occurrence.may_move, occurrence.may_cancel] }
 # When a person is erased (ADR 048): what goes, and what stays with an id that names nobody.
 erase:
   of:

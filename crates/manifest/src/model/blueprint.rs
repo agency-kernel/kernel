@@ -1199,6 +1199,9 @@ pub struct UpdateDecl {
     /// Create only: which roles create which kind of record, as the agency's settings say. See [`CreateByRole`].
     #[serde(default)]
     pub by_role: Option<CreateByRole>,
+    /// Create only: roles that create one only beside the record it belongs to. See [`CreateBeside`].
+    #[serde(default)]
+    pub beside: Option<CreateBeside>,
 }
 
 /// See [`UpdateDecl::with`].
