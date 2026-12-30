@@ -2062,6 +2062,8 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 col("ended_by", Uuid, true),
                 col("refused", Text, true),
                 col("refused_at", Timestamptz, true),
+                col("next_at", Timestamptz, true),
+                col("emptied", Int8, true),
             ],
             vec!["tenant_id", "id"],
             vec![Index {

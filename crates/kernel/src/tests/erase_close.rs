@@ -13,17 +13,17 @@ use crate::erase::request::{Erasure, Whom};
 use crate::identity::codes::digest;
 use crate::{Kernel, KernelError, PrincipalInfo, StaticDirectory};
 
-const DAY: i64 = 86_400;
+pub(super) const DAY: i64 = 86_400;
 /// After the wait of 14 days.
-const DUE: i64 = NOW + 15 * DAY;
-const ISSUER: &str = "https://id.example.test";
+pub(super) const DUE: i64 = NOW + 15 * DAY;
+pub(super) const ISSUER: &str = "https://id.example.test";
 
-struct World {
-    db: TestDb,
-    sql: Client,
+pub(super) struct World {
+    pub(super) db: TestDb,
+    pub(super) sql: Client,
     /// The kernel on the day the wait is over.
-    k: Arc<Kernel>,
-    a: TenantFx,
+    pub(super) k: Arc<Kernel>,
+    pub(super) a: TenantFx,
 }
 
 /// One transaction as the kernel: `$do` with a session and its context.
@@ -36,7 +36,7 @@ macro_rules! unit {
     }};
 }
 
-async fn world() -> Option<World> {
+pub(super) async fn world() -> Option<World> {
     let db = TestDb::new().await?;
     let sql = db.admin().await;
     let a = seed_tenant(&sql, "public").await;
@@ -52,18 +52,18 @@ async fn world() -> Option<World> {
 }
 
 impl World {
-    async fn run(&self, sql: &str) {
+    pub(super) async fn run(&self, sql: &str) {
         let r = self.sql.batch_execute(sql).await;
         r.unwrap_or_else(|e| panic!("{:?}\n{sql}", e.as_db_error()));
     }
 
-    async fn count(&self, sql: &str) -> i64 {
+    pub(super) async fn count(&self, sql: &str) -> i64 {
         let r = self.sql.query_one(sql, &[]).await;
         r.unwrap_or_else(|e| panic!("{:?}\n{sql}", e.as_db_error()))
             .get(0)
     }
 
-    async fn seat(
+    pub(super) async fn seat(
         &self,
         t: TenantId,
         who: Uuid,
@@ -83,7 +83,7 @@ impl World {
         id
     }
 
-    async fn person(&self, t: TenantId, who: Uuid, kind: &str) -> Uuid {
+    pub(super) async fn person(&self, t: TenantId, who: Uuid, kind: &str) -> Uuid {
         let (id, site) = (Uuid::new_v4(), self.a.org.sites[0][0]);
         self.run(&format!(
             "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id) \
@@ -95,14 +95,14 @@ impl World {
     }
 
     /// A tutor whose erase was asked and is due.
-    async fn due(&self, who: Uuid) -> Uuid {
+    pub(super) async fn due(&self, who: Uuid) -> Uuid {
         self.seat(self.a.id, who, "tutor", &[], &[]).await;
         let record = self.person(self.a.id, who, "tutor").await;
         self.ask(who).await;
         record
     }
 
-    async fn ask(&self, who: Uuid) {
+    pub(super) async fn ask(&self, who: Uuid) {
         let early = self
             .db
             .kernel(Arc::new(StaticDirectory::default()), NOW, 2, &[]);
@@ -114,12 +114,12 @@ impl World {
         unit!(early, self.a.id, |s, _c| early.erase_ask(&s, &ctx, whom)).expect("ask");
     }
 
-    async fn start(&self, who: Uuid) -> Result<Option<Erasure>, KernelError> {
+    pub(super) async fn start(&self, who: Uuid) -> Result<Option<Erasure>, KernelError> {
         let ctx = RequestCtx::system(self.a.id, Cause::Timer);
         self.k.erase_start(&ctx, who).await
     }
 
-    async fn open(&self, who: Uuid) -> Erasure {
+    pub(super) async fn open(&self, who: Uuid) -> Erasure {
         let e = unit!(self.k, self.a.id, |s, _c| self
             .k
             .erase_open(&s, self.a.id, who));
@@ -611,7 +611,12 @@ impl World {
         RequestCtx::system(self.a.id, Cause::Timer)
     }
 
-    async fn session(&self, provider: Uuid, substitute: Option<Uuid>, starts_at: i64) -> Uuid {
+    pub(super) async fn session(
+        &self,
+        provider: Uuid,
+        substitute: Option<Uuid>,
+        starts_at: i64,
+    ) -> Uuid {
         let o = Occ {
             site: self.a.org.sites[0][0],
             provider,
@@ -647,14 +652,33 @@ impl World {
         .await;
     }
 
-    async fn of(&self, table: &str, field: &str, who: Uuid) -> i64 {
+    pub(super) async fn of(&self, table: &str, field: &str, who: Uuid) -> i64 {
         self.count(&format!(
             "SELECT count(*) FROM {table} WHERE {field} = '{who}'"
         ))
         .await
     }
 
-    async fn login(&self, who: Uuid, subject: &str) {
+    /// A worker holds a message to the sign-up of `who`.
+    pub(super) async fn writes_to_a_sign_up(&self, who: Uuid) {
+        let (t, unit) = (self.a.id, self.a.org.sites[0][0]);
+        self.login(who, "writes").await;
+        let signup = Uuid::new_v4();
+        self.run(&format!(
+        "INSERT INTO signups (tenant_id, id, org_unit_id, issuer, subject, email, name, account_type, \
+         terms_version, terms_accepted_at, status) VALUES ('{}', '{signup}', '{unit}', '{ISSUER}', 'writes', \
+         'ann@example.test', 'Ann', 'parent', '1', now(), 'requested'); \
+         INSERT INTO deliveries (tenant_id, id, flow, step, recipient_id, channel, record_id, occurrence_key, template, \
+         params, targets, state, next_at, lease_owner, lease_until) VALUES ('{}', '{}', 'f', 's', '{who}', 'email', '{signup}', 'k', 'x', \
+         '{{}}', '[]', 'sending', now(), '{who}', now())",
+        t.0,
+        t.0,
+        Uuid::new_v4()
+    ))
+    .await;
+    }
+
+    pub(super) async fn login(&self, who: Uuid, subject: &str) {
         let account = Uuid::new_v4();
         self.run(&format!(
             "INSERT INTO accounts (id, issuer, subject) VALUES ('{account}', '{ISSUER}', '{subject}'); \
@@ -1087,23 +1111,9 @@ async fn a_guardian_about_to_leave_is_none_and_a_child_without_a_role_is_one() {
 #[tokio::test]
 async fn an_erase_waits_for_a_message_to_a_sign_up_and_never_takes_a_part() {
     let Some(mut w) = world().await else { return };
-    let (t, unit) = (w.a.id, w.a.org.sites[0][0]);
     let who = Uuid::new_v4();
     w.due(who).await;
-    w.login(who, "writes").await;
-    let signup = Uuid::new_v4();
-    w.run(&format!(
-        "INSERT INTO signups (tenant_id, id, org_unit_id, issuer, subject, email, name, account_type, \
-         terms_version, terms_accepted_at, status) VALUES ('{}', '{signup}', '{unit}', '{ISSUER}', 'writes', \
-         'ann@example.test', 'Ann', 'parent', '1', now(), 'requested'); \
-         INSERT INTO deliveries (tenant_id, id, flow, step, recipient_id, channel, record_id, occurrence_key, template, \
-         params, targets, state, next_at, lease_owner, lease_until) VALUES ('{}', '{}', 'f', 's', '{who}', 'email', '{signup}', 'k', 'x', \
-         '{{}}', '[]', 'sending', now(), '{who}', now())",
-        t.0,
-        t.0,
-        Uuid::new_v4()
-    ))
-    .await;
+    w.writes_to_a_sign_up(who).await;
     let r = w.start(who).await;
     assert!(
         matches!(r, Err(KernelError::Contended(_))),

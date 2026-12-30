@@ -752,6 +752,8 @@ CREATE TABLE IF NOT EXISTS erasures (
   ended_by uuid,
   refused text,
   refused_at timestamptz,
+  next_at timestamptz,
+  emptied int8,
   PRIMARY KEY (tenant_id, id)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS erasures_open ON erasures (tenant_id, person_id) WHERE ended_at IS NULL;
