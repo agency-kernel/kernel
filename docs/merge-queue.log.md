@@ -1319,3 +1319,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-30 00:34 | `approved/kresp/k-membership-period/03ff0bb7afd3` | 1 | landed | in a batch of 2; main is now db7f23d843a8; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52641235591 |
 | 2026-12-30 00:34 | `approved/bos/fixture-filter-keys/d06665f171b9` | 1 | landed | in a batch of 2; main is now db7f23d843a8; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52641235591 |
 | 2026-12-30 01:07 | `approved/kid/signup-open/6851a0f40e78` | 1 | landed | in a batch of 5; main is now 39b7efa3b02a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52645490783 |
+| 2026-12-30 01:07 | `approved/boui/ds-console-1/d6c9ca9e0228` | 1 | landed | in a batch of 5; main is now 39b7efa3b02a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52645490783 |
