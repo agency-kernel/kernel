@@ -2,7 +2,7 @@
 // API's filter (docs/filters.md), the whole panel ↔ an AND of terms, and which widgets a field may show (the operator
 // its kind emits must be one the server serves for the field; anything else renders nothing).
 import { FILTER_PANEL_KINDS, FILTER_PANEL_OP, type FilterPanelKind } from '@s4/schema';
-import type { EntityMeta, FieldMeta, FilterNode, Term } from '@s4/runtime';
+import type { EntityMeta, FieldMeta, FilterNode, Term, ValueInUse } from '@s4/runtime';
 
 export type Preset = string | { span: string; n: number };
 /** A named range of a number (G-PCW-19): `from` inclusive, `to` exclusive, as the records API's `range`. */
@@ -58,6 +58,8 @@ const FITS: Record<FilterPanelKind, (t: string) => boolean> = {
   text: (t) => t !== 'bool' && t !== 'date' && t !== 'timestamp' && t !== 'ref',
   // G-PCW-19: named ranges of a number (a stored int or decimal, a count)
   ranges: (t) => t === 'int' || t === 'decimal',
+  // the values in use: a text, a closed list, a reference (its records' names)
+  values: (t) => t === 'text' || t === 'ref',
 };
 
 /** The operators a kind emits over a field shape: the kind's one operator, except yes/no over a reference
@@ -211,6 +213,7 @@ export function termOf(f: PanelField, v: PanelValue | undefined, type: string): 
   const conv = (s: string): unknown => (type === 'int' ? Number(s) : s);
   switch (f.kind) {
     case 'chips':
+    case 'values':
       return v.values?.length ? { field: f.field, op: type === 'many' ? 'contains_any' : 'in', values: v.values.map(conv) } : null;
     case 'ref':
       return v.value ? { field: f.field, op: 'eq', value: conv(v.value) } : null;
@@ -266,6 +269,7 @@ const READS: Record<FilterPanelKind, string[]> = {
   yes_no: ['eq', 'is_not_empty', 'is_empty'],
   text: ['contains', 'eq'],
   ranges: ['range'],
+  values: ['in'],
 };
 
 /** A wire filter back into the panel's state when every term is one widget's (its field and operator, once each);
@@ -285,6 +289,7 @@ export function stateOf(fields: PanelField[], filter: unknown): PanelState | nul
     if (!presence && Object.keys(out[f.field] ?? {}).some((k) => k !== 'present')) return null;
     switch (f.kind) {
       case 'chips':
+      case 'values':
         if (!Array.isArray(t.values) || !t.values.length) return null;
         out[f.field] = { ...out[f.field], values: t.values.map(String) };
         break;
@@ -370,3 +375,32 @@ export function optionsOf(f: PanelField, fm: FieldMeta, meta: EntityMeta, rows: 
   if (!f.options) return all;
   return f.options.flatMap((v) => all.filter((o) => o.value === v));
 }
+
+/** One choice of a `values` widget: its words, and how many rows of the list hold it (null when not read). */
+export type ValueChoice = { value: string; label: string; count: number | null };
+
+/** What a `values` widget lists: first the chosen values the read did not answer (a search left them out, a filter
+ * beside this one hides them), so each can be taken off, then the values read. A closed list's words come from the
+ * metadata, a reference's from the server; `known` holds the names seen before. A chosen record whose name was never
+ * read (a saved view just opened) shows `unnamed`, never its id. */
+export function valueChoices(fm: FieldMeta, meta: EntityMeta, read: ValueInUse[], chosen: string[], known: Record<string, string>, unnamed: string): ValueChoice[] {
+  const words = meta.status_field === fm.name ? meta.states : (fm.options ?? []);
+  const label = (value: string, own: string | null | undefined) => own ?? words.find((o) => o.value === value)?.label ?? known[value] ?? (fm.ref ? unnamed : value);
+  const missing = chosen.filter((v) => !read.some((r) => r.value === v));
+  return [...missing.map((value) => ({ value, label: label(value, null), count: null })), ...read.map((r) => ({ value: r.value, label: label(r.value, r.label), count: r.count }))];
+}
+
+/** Whether a `values` widget has a search box: the server searches what it words itself (a text, a record's name),
+ * never a closed list. */
+export const findable = (fm: FieldMeta, meta: EntityMeta): boolean => meta.status_field !== fm.name && !(fm.options ?? []).length;
+
+/** The panel's filter without one field: what narrows that field's own choices (its chosen values must not, or only
+ * they would come back). */
+export const besides = (fields: PanelField[], state: PanelState, field: string, typeOf: (field: string) => string): string => {
+  const f = filterOf(
+    fields.filter((x) => x.field !== field),
+    state,
+    typeOf,
+  );
+  return f ? JSON.stringify(f) : '';
+};

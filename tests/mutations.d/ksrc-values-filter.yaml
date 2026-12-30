@@ -1,0 +1,52 @@
+# The filter that offers the values a list holds (docs/filters.md, `filter-panel@1` kind `values`).
+format: mutations/1
+mutations:
+  # The widget would offer values of records the page's own list leaves out.
+  - id: values-under-the-lists-filter
+    rule: C99
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "      const p = listParams(withControls(q.args ?? {}, args));\n"
+    replace: "      const p = listParams(args);\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/filter-panel-values.test.ts
+    fails_with: "not ok .* VALUES: THE LIST'S OWN FILTER HOLDS"
+
+  # Once one value is chosen, only it would be offered.
+  - id: values-not-narrowed-by-themselves
+    rule: C99
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "    fields.filter((x) => x.field !== field),\n"
+    replace: "    fields,\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/filter-panel-values.test.ts
+    fails_with: "not ok .* VALUES: ITS OWN CHOICE DOES NOT NARROW ITS CHOICES"
+
+  # A saved view would show a record's id to its reader.
+  - id: values-name-no-id
+    rule: C99
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "(fm.ref ? unnamed : value)"
+    replace: "value"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/filter-panel-values.test.ts
+    fails_with: "not ok .* NO ID IS EVER SHOWN"
+
+  # A server busy for a moment would show an error.
+  - id: values-busy-asked-again
+    rule: C99
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "error.code !== 'filters.busy' || again >= VALUES_TRIES"
+    replace: "true"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/filter-panel-values.test.ts
+    fails_with: "not ok .* VALUES: A BUSY SERVER IS ASKED AGAIN"
+
+  # A page would publish with a filter whose every read is refused.
+  - id: values-of-a-listed-field
+    rule: C99
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "        if (fl.kind === 'values' && !("
+    replace: "        if (false && !("
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/filter-panel-values.test.ts
+    fails_with: "not ok .* VALUES: THE COMPILER REFUSES A FIELD"

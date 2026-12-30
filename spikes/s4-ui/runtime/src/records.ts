@@ -197,6 +197,11 @@ export type ViewInput = { name?: string; role?: string | null; definition?: Save
 /** Args with these names are list controls (`filter`: the typed filter, JSON; `self`: `true` for the caller's own
  * records only, G89 "my profile"); `f.<field>` are equality filters; everything else is ignored by lists. */
 // `distinct` (G-PCA2-7): a count of the distinct values of a field instead of rows (a chart series' args)
+/** One value the rows of a list hold in a field: `label` is a referenced record's display (else null). */
+export type ValueInUse = { value: string; label: string | null; count: number };
+/** Further tries of a values read the server is too busy for, each after one wait more than the last. */
+const VALUES_TRIES = 3;
+const VALUES_WAIT_MS = 400;
 const LIST_KEYS = new Set(['q', 'sort', 'offset', 'limit', 'by', 'distinct', 'filter', 'self']);
 // `audience` (`me`) and `audience_mode` (G108): only the rows meant for the reader (the blueprint's `list.audience`)
 for (const k of ['audience', 'audience_mode']) LIST_KEYS.add(k);
@@ -214,6 +219,8 @@ export type RecordsApiOptions = {
   directoryTransport?: DirectoryTransport;
   locale?: string;
   liveWaitMs?: number;
+  /** The first wait before a values read the server was too busy for is asked again (tests shorten it). */
+  valuesWaitMs?: number;
   onAccessClosed?: () => void;
   retry?: RetryOptions;
   targets?: Record<string, string | undefined>;
@@ -470,6 +477,31 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
       if (!r.ok) return undefined;
       const j = await r.json();
       return byId ? j : (j.items?.[0] ?? null);
+    },
+    /** The values the rows of a list hold in `field`, the most used first (docs/filters.md, `/values`): the list as query
+     *  `id` and `args` ask for it, so a filter among `args` narrows them. At most three more tries when the server is
+     *  busy with other such reads (`filters.busy`). */
+    async valuesInUse(id: string, field: string, args: Record<string, string>, o: { find?: string; offset?: number } = {}): Promise<{ ok: true; items: ValueInUse[]; more: boolean } | { ok: false; error: ReasonCode }> {
+      const q = t.queries[id];
+      if (!q || (q.kind ?? 'list') !== 'list' || !decide(t.cedar, roles, 'query', id)) return { ok: false, error: { code: 'access.query_denied', params: { query: id } } };
+      const p = listParams(withControls(q.args ?? {}, args));
+      for (const k of ['sort', 'offset', 'limit', 'by', 'distinct']) p.delete(k);
+      p.set('field', field);
+      if (o.find) p.set('find', o.find);
+      if (o.offset) p.set('offset', String(o.offset));
+      for (let again = 0; ; again++) {
+        const r = await fetch(`${base}/v1/records/${encodeURIComponent(q.entity)}/values?${p}`, { headers: headers() }).catch(() => null);
+        if (!r) return { ok: false, error: { code: 'network.unreachable', params: {} } };
+        if (!r.ok) {
+          const error = await problem(r);
+          if (error.code !== 'filters.busy' || again >= VALUES_TRIES) return { ok: false, error };
+          await new Promise((done) => setTimeout(done, (opts.valuesWaitMs ?? VALUES_WAIT_MS) * (again + 1)));
+          continue;
+        }
+        const j = await r.json().catch(() => null);
+        const items = (Array.isArray(j?.values) ? j.values : []).map((x: any) => ({ value: String(x?.value ?? ''), label: typeof x?.label === 'string' ? x.label : null, count: Number(x?.count) || 0 }));
+        return { ok: true, items, more: j?.more === true };
+      }
     },
     exportUrl(id: string, args: Record<string, string>, fields?: string[]): { url: string; headers: Record<string, string> } {
       const q = t.queries[id];
