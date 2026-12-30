@@ -1,0 +1,21 @@
+# The dashboard's figures (ADR 025): what each leaves out is part of its meaning.
+format: mutations/1
+mutations:
+  # A percentage has an average, never a sum.
+  - id: percentages-not-summed
+    rule: C99
+    file: crates/kernel/src/metrics.rs
+    search: "(Sum, Some(f)) if percent(t, f) =>"
+    replace: "(Sum, Some(f)) if percent(t, f) && f.is_empty() =>"
+    run: cargo test -p server --all-features --test metrics a_figure_over_counts
+    fails_with: "PERCENTAGES SUMMED"
+    needs: [db]
+
+  # A level is no number to add up.
+  - id: levels-not-measured
+    rule: C99
+    file: crates/manifest/src/read_model.rs
+    search: "let mut all = counts.chain(ratios).chain(ages);"
+    replace: "let mut all = counts.chain(ratios).chain(ages).chain(self.fills.iter().map(|c| (&c.name, &c.label)));"
+    run: cargo test -p manifest --lib measures_are_checked_at_load
+    fails_with: "matching_status cannot be measured"

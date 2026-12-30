@@ -1553,9 +1553,10 @@ pub(crate) fn measured(
         None => ("NULL::text".to_string(), ""),
     };
     let n = m.select(t, masks, part, &mut b)?;
+    let of = m.join(t, counts, &mut b)?;
     let extra = list_conditions(t, &mut b, q, counts, masks, filter)?;
     let w = where_clause(t, &mut b, extra, access)?;
-    Ok(b.finish(format!("SELECT {g}, {n} FROM {} {w}{group}", t.name)))
+    Ok(b.finish(format!("SELECT {g}, {n} FROM {}{of} {w}{group}", t.name)))
 }
 
 /// The values the visible rows hold in `field`, each with its rows and, for a reference, its target's display: the most

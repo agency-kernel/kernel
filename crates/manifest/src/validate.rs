@@ -1073,17 +1073,17 @@ fn metrics(
     Ok(())
 }
 
-/// `list.measure`: number fields of the blueprint, and spans between two of its dates, instants (days only between
+/// `list.measure`: number fields of the blueprint, its counts, ratios and ages (never a fill, a level), and spans between two of its dates, instants (days only between
 /// dates) or whole numbers, under a name no field has.
 fn measures(b: &Blueprint) -> Result<(), String> {
     let mut names = BTreeSet::new();
     for x in &b.list.measure {
         let ok = names.insert(x.name())
             && match x {
-                MeasureField::Field(n) => matches!(
-                    b.field(n).map(|fd| fd.ty),
-                    Some(FieldType::Int | FieldType::Decimal)
-                ),
+                MeasureField::Field(n) => match b.field(n) {
+                    Some(fd) => matches!(fd.ty, FieldType::Int | FieldType::Decimal),
+                    None => b.read_model.measured_label(n).is_some(),
+                },
                 MeasureField::Span(s) => {
                     let ty = |n: &str| b.field(n).map(|fd| fd.ty);
                     ident(&s.name)

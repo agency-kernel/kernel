@@ -11,12 +11,15 @@ use crate::access::Residual;
 use crate::browse::Browse;
 use crate::catalog::{SqlType, Table};
 use crate::filter::{self, Compiled, Filter};
-use crate::query::{Binder, LabelMask, cond_col};
+use crate::query::{Binder, Count, LabelMask, cond_col, count_expr};
 use crate::{Kernel, KernelError};
 
 /// Decimals of an average, a median or a span; of a share.
 const PLACES: u8 = 2;
 const SHARE_PLACES: u8 = 4;
+/// The columns [`Measure::join`] adds.
+const OF: &str = "_of";
+const OVER: &str = "_over";
 /// The agency's own measures.
 const OWN_METRICS: ConfigKey = ConfigKey("metrics.own");
 /// What the agency wants the pack's measures to reach.
@@ -40,6 +43,8 @@ pub struct Measure {
 #[derive(Debug, Clone, Copy)]
 enum Of {
     Column(&'static str, SqlType),
+    /// A count column of the read model, as the list shows it: each related row under the reader's own view.
+    Count(&'static str),
     Span {
         from: &'static str,
         to: &'static str,
@@ -115,6 +120,8 @@ impl Measure {
                 let c = filterable(t, f, id_or_text).ok_or_else(|| bad(d, "of"))?;
                 Some(Of::Column(c, SqlType::Text))
             }
+            // Percentages have an average; their sum says nothing.
+            (Sum, Some(f)) if percent(t, f) => return Err(bad(d, "of")),
             (Sum | Average | Median, Some(f)) => Some(measured(t, f).ok_or_else(|| bad(d, "of"))?),
             (Ratio, Some(f)) => Some(whole(t, f).ok_or_else(|| bad(d, "of"))?),
         };
@@ -150,7 +157,7 @@ impl Measure {
     pub(crate) fn fields(&self) -> impl Iterator<Item = &str> {
         let read = [self.of, self.over].into_iter().flatten();
         read.flat_map(|x| match x {
-            Of::Column(c, _) => [Some(c), None],
+            Of::Column(c, _) | Of::Count(c) => [Some(c), None],
             Of::Span { from, to, .. } => [Some(from), Some(to)],
         })
         .chain([self.once_per])
@@ -190,6 +197,31 @@ impl Measure {
         }
     }
 
+    /// What the counts it measures are read from, after the table: each worked out once per listed row (`OFFSET 0` keeps
+    /// the planner from writing it into every place [`Measure::select`] names it).
+    pub(crate) fn join(
+        &self,
+        t: &Table,
+        counts: &[Count],
+        b: &mut Binder,
+    ) -> Result<String, KernelError> {
+        let mut columns = vec![];
+        for (of, name) in [(self.of, OF), (self.over, OVER)] {
+            if let Some(Of::Count(n)) = of {
+                let c = (counts.iter().find(|c| c.name == n))
+                    .ok_or_else(|| KernelError::Config(format!("{}: no count {n}", t.name)))?;
+                columns.push(format!("{} AS {name}", count_expr(c, t, b)?));
+            }
+        }
+        Ok(match columns.is_empty() {
+            true => String::new(),
+            false => format!(
+                " CROSS JOIN LATERAL (SELECT {} OFFSET 0) AS _m",
+                columns.join(", ")
+            ),
+        })
+    }
+
     /// The select list over the rows of `t`: the number as text (null: nothing to compute), the part and the whole.
     /// Every column is read as the reader may (`cond_col`): a value masked from them reads null and adds nothing.
     pub(crate) fn select(
@@ -211,7 +243,7 @@ impl Measure {
         };
         let x = match self.of {
             None => String::new(),
-            Some(of) => of.sql(t, masks, b)?,
+            Some(of) => of.sql(OF, t, masks, b)?,
         };
         let p = self.places();
         Ok(match self.kind {
@@ -239,7 +271,7 @@ impl Measure {
                 let y = self
                     .over
                     .ok_or_else(|| KernelError::Config("ratio without its divisor".into()))?
-                    .sql(t, masks, b)?;
+                    .sql(OVER, t, masks, b)?;
                 let sum = |a: &str| {
                     format!(
                         "coalesce(sum({a}) FILTER (WHERE {x} IS NOT NULL AND {y} IS NOT NULL), 0)"
@@ -281,6 +313,7 @@ impl Of {
         matches!(
             self,
             Of::Column(_, SqlType::Int8)
+                | Of::Count(_)
                 | Of::Span {
                     step: Step::One,
                     ..
@@ -288,9 +321,16 @@ impl Of {
         )
     }
 
-    /// The number of one row, each column read as the reader may.
-    fn sql(self, t: &Table, masks: &[LabelMask], b: &mut Binder) -> Result<String, KernelError> {
+    /// The number of one row, each column read as the reader may; a count's is `at`, in what [`Measure::join`] adds.
+    fn sql(
+        self,
+        at: &str,
+        t: &Table,
+        masks: &[LabelMask],
+        b: &mut Binder,
+    ) -> Result<String, KernelError> {
         Ok(match self {
+            Of::Count(_) => format!("_m.{at}"),
             Of::Column(c, _) => cond_col(t, c, masks, b)?,
             Of::Span { from, to, step } => {
                 let (to, from) = (cond_col(t, to, masks, b)?, cond_col(t, from, masks, b)?);
@@ -307,13 +347,22 @@ impl Of {
 
 /// A [`measured`] whole number.
 fn whole(t: &Table, f: &str) -> Option<Of> {
-    measured(t, f).filter(|x| x.is_whole())
+    measured(t, f).filter(|x| x.is_whole() && !percent(t, f))
+}
+
+/// The ratio column `f`: a percentage.
+fn percent(t: &Table, f: &str) -> bool {
+    (t.counts.iter())
+        .any(|c| c.name == f && matches!(c.measure, crate::catalog::Measure::Ratio { .. }))
 }
 
 /// The number `list.measure` offers under the name `f`.
 fn measured(t: &Table, f: &str) -> Option<Of> {
     match t.list.measure.iter().find(|m| m.name() == f)? {
-        MeasureField::Field(n) => t.column(n).map(|c| Of::Column(c.name, c.ty)),
+        MeasureField::Field(n) => match t.counts.iter().find(|c| c.name == n) {
+            Some(c) => Some(Of::Count(c.name)),
+            None => t.column(n).map(|c| Of::Column(c.name, c.ty)),
+        },
         MeasureField::Span(s) => {
             let (from, to) = (t.column(&s.from)?, t.column(&s.to)?);
             Some(Of::Span {

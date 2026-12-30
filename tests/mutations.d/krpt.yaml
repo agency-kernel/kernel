@@ -7,10 +7,12 @@ mutations:
     file: crates/kernel/src/query.rs
     search: |2
           let n = m.select(t, masks, part, &mut b)?;
+          let of = m.join(t, counts, &mut b)?;
           let extra = list_conditions(t, &mut b, q, counts, masks, filter)?;
           let w = where_clause(t, &mut b, extra, access)?;
     replace: |2
           let n = m.select(t, masks, part, &mut b)?;
+          let of = m.join(t, counts, &mut b)?;
           let extra = list_conditions(t, &mut b, q, counts, masks, filter)?;
           let _ = access;
           let w = where_clause(t, &mut b, extra, &Residual::Always)?;

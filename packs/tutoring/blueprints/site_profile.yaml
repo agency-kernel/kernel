@@ -205,7 +205,7 @@ list:
   filter: [org_unit_id, status, category, city, postal_code, department, region, zone, priority_area, accessible, capacity, agreement_ends_on, school_type, prospection_status, partner_at, opening_delay_days, renewal_next_year, involvement_level, relationship_quality, relationship_id, priority_network_id, sector_id, specialty_ids, calendar_type, social_index, priority_neighbourhood, managed_by]
   sort: [org_unit_label, managed_by_label, code, city, postal_code, department, capacity, pupils_count, agreement_ends_on, social_index, partner_at, opening_delay_days, learners_active, tutors_active, service_volunteers_active, meeting_count]
   default_sort: org_unit_label
-  measure: [opening_delay_days]
+  measure: [target_volunteers, target_pupils, target_service_volunteers, opening_delay_days, learners_active, meeting_count]
 access:
   entity_type: SiteProfile
   attrs:

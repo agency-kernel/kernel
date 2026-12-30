@@ -2634,6 +2634,12 @@ fn measures_are_checked_at_load() {
         "measure: [summary]",
         "summary cannot be measured",
     );
+    refused(
+        "packs/tutoring/blueprints/individual.yaml",
+        "measure: [engagement_months, attendance_rate]",
+        "measure: [engagement_months, matching_status]",
+        "matching_status cannot be measured",
+    );
     for (from, to, needle) in [
         (
             "- id: hours_done",

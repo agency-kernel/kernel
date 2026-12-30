@@ -27,6 +27,18 @@ pub struct ReadModel {
     pub fills: Vec<FillDecl>,
 }
 
+impl ReadModel {
+    /// The label of the count, ratio or age `name`: the numbers worked out per reader that a measure takes. Never a
+    /// fill: its number is a level.
+    pub fn measured_label(&self, name: &str) -> Option<&str> {
+        let counts = self.counts.iter().map(|c| (&c.name, &c.label));
+        let ratios = self.ratios.iter().map(|c| (&c.name, &c.label));
+        let ages = self.ages.iter().map(|c| (&c.name, &c.label));
+        let mut all = counts.chain(ratios).chain(ages);
+        all.find(|(n, _)| *n == name).map(|(_, l)| l.as_str())
+    }
+}
+
 /// A stored copy of the `display` of the record a `ref` field points at, or of one `field` of it. The kernel sets
 /// it on every write of the reference and rewrites it when the target changes (its display, or that field: a
 /// moved session's start, G61).

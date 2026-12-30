@@ -1000,7 +1000,7 @@ async fn meta(
             "spans": s.kernel.filter_spans(),
             // What a measure may sum, average or take the median of (ADR 025).
             "measure": b.list.measure.iter().map(|m| match m {
-                manifest::MeasureField::Field(n) => json!({ "name": n, "label": b.field(n).map(|f| label(&f.label)) }),
+                manifest::MeasureField::Field(n) => json!({ "name": n, "label": b.field(n).map(|f| f.label.as_str()).or_else(|| b.read_model.measured_label(n)).map(label) }),
                 manifest::MeasureField::Span(s) => json!({ "name": s.name, "label": label(&s.label), "unit": s.unit.as_str() }),
             }).collect::<Vec<_>>(),
         },
