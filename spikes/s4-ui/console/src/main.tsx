@@ -29,7 +29,7 @@ import { AgencySupportPage, type AgencyGrants } from './pages/agency-support';
 import { ConnectionsPage, type Connections, type Secrets } from './pages/connections';
 import type { Grants } from './pages/access';
 import { useDraft } from './draft';
-import { applyTokens } from './tokens';
+import { applyTokens, useAgencyLook } from './tokens';
 import { ChangeBar } from './changebar';
 import { PAGES, route, type Where } from './routes';
 import { ScreensPage } from './screens/page';
@@ -107,11 +107,15 @@ function Console({ token }: { token: string }) {
   const name = (list.state === 'ok' && list.data.items.find((r) => r.id === agency)?.name) || agency;
   useEffect(() => setOpen(false), [where]);
   const draft = useDraft(agency, token);
+  // the agency's console draws in its live theme, read again after each publish
+  const look = useResource<ThemeConfig>('theme', token, agency, locale, where.console === 'agency', draft.published);
+  const layout = useRef<HTMLDivElement>(null);
+  useAgencyLook(layout, where.console === 'agency' && look.state === 'ok' ? look.data : null);
 
   const page = PAGES.find((p) => p.console === where.console && p.id === where.page) ?? PAGES[0];
   const title = where.console === 'platform' ? t('console.platform') : where.operator ? name : t('console.agency');
   return (
-    <div className={`layout ${where.console}`}>
+    <div ref={layout} className={`layout ${where.console}`}>
       <header className="brand">
         <span className="logo" aria-hidden="true" />
         <span className="name">{title}</span>

@@ -3,7 +3,7 @@
   "console/src/pages/theme.tsx": { "colours": 1, "sizes": 0 },
   "console/src/screens/public.tsx": { "colours": 1, "sizes": 0 },
   "console/src/screens/screens.css": { "colours": 38, "sizes": 125 },
-  "console/src/styles.css": { "colours": 118, "sizes": 230 },
+  "console/src/styles.css": { "colours": 0, "sizes": 230 },
   "native/src/NativeApp.tsx": { "colours": 0, "sizes": 33 },
   "native/src/blocks/kit.tsx": { "colours": 0, "sizes": 3 },
   "native/src/blocks/records/calendar.tsx": { "colours": 0, "sizes": 1 },
