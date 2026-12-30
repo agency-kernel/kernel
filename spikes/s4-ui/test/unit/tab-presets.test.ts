@@ -56,5 +56,6 @@ test('G64: the active preset comes from the address and is ANDed with the bar, n
   assert.equal(s[key], bar, 'G64: the bar keeps its own filter (a bar in the tab never reads the preset back)');
   assert.deepEqual(JSON.parse(tableFilter(s, 'list')), { and: [{ field: 'kind', op: 'eq', value: 'meeting' }, { field: 'status', op: 'eq', value: 'planned' }] }, 'G64: the table sends the preset ANDed with the bar filter');
   assert.equal(s.other, 'x');
+  assert.equal(s[stateKey.tab('list')], presets.items[2].label, 'THE TAB IS NAMED for the exported file');
   assert.equal(tableFilter(presetState(presets, presets.items[0], s), 'list'), bar, 'G64: the all tab leaves the bar filter alone');
 });

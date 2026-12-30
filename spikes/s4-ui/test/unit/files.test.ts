@@ -3,7 +3,7 @@
 // name travels in the query, encoded.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createRecordsApi, fileOf, fileSize, fileText } from '@s4/runtime';
+import { createRecordsApi, fileOf, fileSize, fileText, exportName } from '@s4/runtime';
 import { display } from '../../native/src/blocks/records/logic.ts';
 
 const tenant = { tenant: 't', commands: [], queries: {} } as any;
@@ -88,4 +88,11 @@ test('ADR 031: a download is written to the cache under its own name, never outs
   assert.equal(cacheName('a\\b/c\u0000d.pdf'), 'a_b_c_d.pdf');
   assert.equal(cacheName('.hidden'), '_hidden');
   assert.equal(cacheName('   '), 'file');
+});
+
+test('an exported list is named after its title, its tab and the day, with no character a file system refuses', () => {
+  const now = new Date(2027, 0, 4, 23, 30);
+  assert.equal(exportName('Learners', 'Active', now), 'Learners - Active - 2027-01-04.csv');
+  assert.equal(exportName('Learners', undefined, now), 'Learners - 2027-01-04.csv');
+  assert.equal(exportName('Pairs: 2026/2027', '../on "hold"', now), 'Pairs- 2026-2027 - ..-on -hold- - 2027-01-04.csv');
 });

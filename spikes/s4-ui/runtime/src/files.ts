@@ -31,3 +31,12 @@ export function fileText(v: unknown, locale: string): string | null {
 export function filePath(entity: string, id: string, field: string): string {
   return `/v1/files/${encodeURIComponent(entity)}/${encodeURIComponent(id)}/${encodeURIComponent(field)}`;
 }
+
+/** The name of a list's exported file: what it lists, the tab it is on and the reader's day, `Learners - Active -
+ *  2027-01-04.csv`. A character a file system refuses reads as a dash. */
+export function exportName(title: string, tab: string | undefined, now: Date): string {
+  const two = (n: number) => String(n).padStart(2, '0');
+  const day = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+  const safe = (s: string) => s.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').trim().slice(0, 80);
+  return `${[title, tab ?? '', day].map(safe).filter(Boolean).join(' - ')}.csv`;
+}

@@ -11,8 +11,9 @@ const TENANT = 'oakridge-tutoring';
 const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
 /** The learners page; each export is answered by the next of `answers`. */
-async function open(page: Page, locale: string, answers: ((route: Route) => Promise<void>)[]) {
+async function open(page: Page, locale: string, answers: ((route: Route) => Promise<void>)[], edit: (files: any) => void = () => {}) {
   const files: any = structuredClone(loadTenant(TENANT));
+  edit(files);
   const { bundle, errors } = buildBundle(core, files);
   expect(errors).toEqual([]);
   const client = core.clients.find((c) => c.id === 'web-1')!;
@@ -32,6 +33,7 @@ async function open(page: Page, locale: string, answers: ((route: Route) => Prom
     if (kind === 'records' && entity === 'learner' && !id) return json(route, 200, { items: [{ id: 'l-1', last_name: 'Wei', first_name: 'Sam', level: 'middle', mode: 'remote', status: 'active', _can: {} }], total: 1, can: {} });
     return json(route, 200, { items: [], total: 0, can: {} });
   });
+  await page.clock.setFixedTime(new Date(2027, 0, 4, 12));
   const saved: string[] = [];
   page.on('download', (d) => saved.push(d.suggestedFilename()));
   await page.goto(`${WEB}/?tenant=${TENANT}&roles=manager&client=web-1&locale=${locale}#/page.learners`);
@@ -52,7 +54,8 @@ test('G-PCW-38: a refused export says why and saves no file; the next one that w
   await button.click();
   await download;
   await expect(alert, 'the message leaves with the next export').toHaveCount(0);
-  expect(saved, 'G-PCW-38: ONLY THE FILE IS SAVED').toEqual(['list.csv']);
+  expect(saved, 'G-PCW-38: ONLY THE FILE IS SAVED').toHaveLength(1);
+  expect(saved[0], 'THE FILE IS NAMED AFTER THE LIST').toBe('Learners - 2027-01-04.csv');
 });
 
 test('G-PCW-38: an export with no answer says so, in the reader language', async ({ page }) => {
@@ -60,4 +63,25 @@ test('G-PCW-38: an export with no answer says so, in the reader language', async
   await list.getByRole('button', { name: 'Exporter en CSV' }).click();
   await expect(list.locator('[data-export-error]'), 'G-PCW-38: NO ANSWER SAYS SO').toContainText("Le fichier n'a pas été exporté.");
   expect(saved).toEqual([]);
+});
+
+test('an exported file carries the tab its list is on, and the page of a list without a title', async ({ page }) => {
+  const { saved, list } = await open(page, 'en', [file, file], (files) => {
+    const kids = files.pages['page.learners'].layout.children;
+    const at = kids.findIndex((n: any) => n.id === 'list');
+    const [table] = kids.splice(at, 1);
+    delete table.props.title;
+    const items = [{ id: 'all', label: 'All' }, { id: 'active', label: 'Active', where: { field: 'status', op: 'eq', value: 'active' } }];
+    kids.splice(at, 0, { type: 'tabs', id: 'states', tabs: [{ id: 'states_list', label: 'Learners', children: [table] }], presets: { target: 'list', items } });
+    files.pages['page.learners'].title = 'Everyone';
+  });
+  const save = async () => {
+    const download = page.waitForEvent('download');
+    await list.getByRole('button', { name: 'Export CSV' }).click();
+    await download;
+  };
+  await save();
+  await page.getByRole('tab', { name: 'Active' }).click();
+  await save();
+  expect(saved, 'THE FILE CARRIES THE TAB').toEqual(['Everyone - All - 2027-01-04.csv', 'Everyone - Active - 2027-01-04.csv']);
 });

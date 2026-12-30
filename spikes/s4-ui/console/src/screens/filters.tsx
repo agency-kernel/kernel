@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { agencyHash } from '../routes';
-import { CATALOGUE, loadCatalogue, loadOverlays, loadScreen, OVERLAYS, type Got } from './api';
+import { CATALOGUE, loadCatalogue, loadOverlays, loadScreen, loadValues, OVERLAYS, type Got } from './api';
 import { addTo, blockOf, setItems, type Catalogue, type FilterItem, type Offer } from './filters-model';
 import { Adder, OwnBar } from './filters-own';
 import { useDraftSave } from './draft';
@@ -127,6 +127,7 @@ function Bar(p: BarProps) {
       if (!blockOf(d, s.page, bar.id)) setLeft(got.left.map((f) => draftWord(f) ?? packWord(f)));
       return got.doc;
     });
+  const ask = useMemo(() => (field: string) => loadValues(p.token, p.tenant, s.entity, field), [p.token, p.tenant, s.entity]);
   const adder = (taken: string[]) =>
     cat.state === 'ok' ? (
       <Adder offers={offers} taken={taken} token={p.token} tenant={p.tenant} entity={s.entity} t={t} add={add} />
@@ -141,7 +142,7 @@ function Bar(p: BarProps) {
     return (
       <>
         {left.length > 0 && <p className="card note" role="status">{t('filters.not_copied', { names: left.join(', ') })}</p>}
-        <OwnBar items={own.items} offers={offers} loaded={cat.state === 'ok'} named={draftWord} packed={packWord} languages={o.languages} platforms={o.platforms ?? []} roles={o.roles ?? []} name={p.name} locale={locale} t={t} save={plan} back={back} adder={adder(own.items.map((x) => x.field))} />
+        <OwnBar items={own.items} offers={offers} loaded={cat.state === 'ok'} named={draftWord} packed={packWord} languages={o.languages} platforms={o.platforms ?? []} roles={o.roles ?? []} name={p.name} locale={locale} t={t} save={plan} back={back} adder={adder(own.items.map((x) => x.field))} ask={ask} />
       </>
     );
   return <PackBar {...p} adder={(shown) => adder(shown.map((f) => f.name))} />;

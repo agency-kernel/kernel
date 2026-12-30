@@ -51,3 +51,12 @@ export function unitName(unit: DurationUnit, locale: string): string {
     return unit;
   }
 }
+
+/** A number of hours to the minute, in the locale's short words: "12 h 30 min", "45 min", "2 h"; none is "0 min". */
+export function hoursText(hours: number, locale: string): string {
+  const all = Math.round(Math.abs(hours) * 60);
+  const [h, m] = [Math.floor(all / 60), all % 60];
+  const part = (n: number, unit: 'hour' | 'minute') => new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'short' }).format(n);
+  const words = [h > 0 && part(h, 'hour'), (m > 0 || h === 0) && part(m, 'minute')].filter(Boolean).join(' ');
+  return hours < 0 && all > 0 ? `-${words}` : words;
+}

@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { loadCost } from './api';
-import { looksOf, opsFor, setItem, shift, type Cost, type FilterItem, type Offer } from './filters-model';
+import { looksOf, opsFor, relook, reop, setItem, shift, type Cost, type FilterItem, type Offer } from './filters-model';
+import { Values, type Ask } from './filters-values';
 import type { SKey, ST } from './i18n';
 import { SupportDetails } from './support';
 
@@ -76,10 +77,11 @@ type OwnProps = {
   save: Save;
   back: () => void;
   adder: ReactNode;
+  ask: Ask;
 };
 /** A list whose filters the agency chose: they replace the pack's, in this order, shown or under More filters.
  * `back`: the pack's filters again. */
-export function OwnBar({ items, offers, loaded, named, packed, languages, platforms, roles, name, locale, t, save, back, adder }: OwnProps) {
+export function OwnBar({ items, offers, loaded, named, packed, languages, platforms, roles, name, locale, t, save, back, adder, ask }: OwnProps) {
   const [pick, setPick] = useState(items[0]?.id ?? '');
   const cur = items.find((x) => x.id === pick) ?? items[0];
   const offer = (x: FilterItem) => offers.find((o) => o.field === x.field);
@@ -112,7 +114,7 @@ export function OwnBar({ items, offers, loaded, named, packed, languages, platfo
         </button>
       </section>
       {cur && (
-        <Item key={cur.id} x={cur} o={offer(cur)} loaded={loaded} only={items.length === 1} first={items[0].id === cur.id} last={items[items.length - 1].id === cur.id} languages={languages} platforms={platforms} roles={roles} word={word} locale={locale} t={t}
+        <Item key={cur.id} x={cur} o={offer(cur)} loaded={loaded} only={items.length === 1} first={items[0].id === cur.id} last={items[items.length - 1].id === cur.id} languages={languages} platforms={platforms} roles={roles} word={word} locale={locale} t={t} ask={ask}
           set={(change) => save((now) => setItem(now, cur.id, change))}
           move={(by) => save((now) => shift(now, cur.id, by))}
           remove={() => save((now) => (now.length > 1 ? now.filter((x) => x.id !== cur.id) : now))}
@@ -122,8 +124,8 @@ export function OwnBar({ items, offers, loaded, named, packed, languages, platfo
   );
 }
 
-type ItemProps = { x: FilterItem; o: Offer | undefined; loaded: boolean; only: boolean; first: boolean; last: boolean; languages: string[]; platforms: string[]; roles: string[]; word: (x: FilterItem) => string; locale: string; t: ST };
-function Item({ x, o, loaded, only, first, last, languages, platforms, roles, word, locale, t, set, move, remove }: ItemProps & { set: (c: (x: FilterItem) => FilterItem) => Promise<boolean>; move: (by: -1 | 1) => void; remove: () => void }) {
+type ItemProps = { x: FilterItem; o: Offer | undefined; loaded: boolean; only: boolean; first: boolean; last: boolean; languages: string[]; platforms: string[]; roles: string[]; word: (x: FilterItem) => string; locale: string; t: ST; ask: Ask };
+function Item({ x, o, loaded, only, first, last, languages, platforms, roles, word, locale, t, ask, set, move, remove }: ItemProps & { set: (c: (x: FilterItem) => FilterItem) => Promise<boolean>; move: (by: -1 | 1) => void; remove: () => void }) {
   const [lang, setLang] = useState(languages.includes(locale) ? locale : languages[0]);
   const [typed, setTyped] = useState<Record<string, string | undefined>>({});
   const commit = () => {
@@ -139,8 +141,8 @@ function Item({ x, o, loaded, only, first, last, languages, platforms, roles, wo
     }).then((ok) => ok && setTyped((y) => (y[l] === sent ? { ...y, [l]: undefined } : y)));
   };
   // what the control says is read now: the change is planned later, on the newest draft, when the control is reset
-  const look = (l: string) => set((y) => ({ ...y, look: l, op: o ? opsFor(o, l)[0] : y.op }));
-  const op = (v: string) => set((y) => ({ ...y, op: v }));
+  const look = (l: string) => set((y) => (o ? relook(y, o, l) : { ...y, look: l }));
+  const op = (v: string) => set((y) => reop(y, v));
   const place = (p: 'more' | 'shown') => set((y) => ({ ...y, place: p }));
   const looks = o ? looksOf(o) : [x.look];
   const ops = o ? opsFor(o, x.look) : [x.op];
@@ -190,6 +192,7 @@ function Item({ x, o, loaded, only, first, last, languages, platforms, roles, wo
           </select>
         </label>
       )}
+      {o && <Values key={`${x.look}.${x.op}`} x={x} o={o} ask={ask} t={t} set={set} />}
       <label className="check">
         <input type="checkbox" checked={x.place === 'more'} onChange={(e) => place(e.target.checked ? 'more' : 'shown')} />
         {t('filters.under_more')}

@@ -3,6 +3,7 @@
 // catalogue example. An unknown format, or a value a format cannot read, shows as plain text: never an error.
 import type { FormatName, ToneName } from './names.ts';
 import { toneFor } from './tones.ts';
+import { hoursText } from '../durations.ts';
 import { minutesText } from '../minutes.ts';
 import { scaledNumber } from '../scaled.ts';
 
@@ -192,6 +193,8 @@ export const FORMATS: Readonly<Record<FormatName, FormatEntry>> = {
   // A share from 0 to 1, clamped.
   progress: { render: 'progress', text: numeric((n, l) => new Intl.NumberFormat(l, { style: 'percent' }).format(Math.min(1, Math.max(0, n)))), example: 0.6 },
   hours: { render: 'text', text: numeric((n, l) => `${new Intl.NumberFormat(l, { maximumFractionDigits: 1 }).format(n)} h`), example: 1.5 },
+  /** A number of hours in hours and minutes, in the locale's words (12.5 reads `12 h 30 min`), to the minute. */
+  duration: { render: 'text', text: numeric((n, l) => hoursText(n, l)), example: 12.5 },
   // The tenant's declared currency; with none declared, a plain number (never a guessed symbol).
   currency: {
     render: 'text',

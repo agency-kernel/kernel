@@ -91,7 +91,7 @@ export function viewSort(param: string): ViewSort | null {
 }
 
 /** Page state keys a control block shares with its target table. */
-export const stateKey = { filter: (t: string) => `filter:${t}`, columns: (t: string) => `columns:${t}`, sort: (t: string) => `sort:${t}`, preset: (t: string) => `preset:${t}`, timeframe: (t: string) => `timeframe:${t}` };
+export const stateKey = { filter: (t: string) => `filter:${t}`, columns: (t: string) => `columns:${t}`, sort: (t: string) => `sort:${t}`, preset: (t: string) => `preset:${t}`, tab: (t: string) => `tab:${t}`, timeframe: (t: string) => `timeframe:${t}` };
 
 /**
  * A wire filter with each term's `field` renamed by `fields` (G-PCL-33: a chart series of another entity than its
@@ -188,10 +188,12 @@ export function activePreset(presets: TabPresets, nodeId: string, params: Record
 
 /** The page state under the tabs: the active preset's `where` under the table's own key (`preset:<table>`), which no
  * control writes. The filter its controls set (a filter bar, a saved view) stays as they wrote it, so a bar inside
- * the tab never reads the preset back as its own. */
+ * the tab never reads the preset back as its own. The tab's name goes with it (`tab:<table>`), for the file the table
+ * exports. */
 export function presetState(presets: TabPresets, active: TabPresets['items'][number], state: Record<string, string>): Record<string, string> {
   const out = { ...state };
   delete out[stateKey.preset(presets.target)];
+  out[stateKey.tab(presets.target)] = active.label;
   if (active.where) out[stateKey.preset(presets.target)] = JSON.stringify(active.where);
   return out;
 }

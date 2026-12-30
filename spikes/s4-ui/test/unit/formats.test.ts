@@ -20,7 +20,7 @@ test('empty values, unknown formats and unreadable values show plain text, never
   assert.equal(formatOf('toString'), null);
   assert.equal(formatValue('x', 'nope', 'en'), 'x');
   assert.equal(formatValue(['a', 'b'], undefined, 'en'), 'a, b');
-  for (const n of ['number', 'integer', 'count', 'percent', 'progress', 'hours', 'currency', 'ratio']) assert.equal(formatValue('abc', n, 'en'), 'abc', n);
+  for (const n of ['number', 'integer', 'count', 'percent', 'progress', 'hours', 'duration', 'currency', 'ratio']) assert.equal(formatValue('abc', n, 'en'), 'abc', n);
   for (const n of ['date', 'datetime', 'datetime-short', 'time', 'when', 'date-numeric', 'datetime-numeric']) assert.equal(formatValue('not a date', n, 'en'), 'not a date', n);
   assert.equal(formatValue({ a: 1 }, 'text', 'en'), '', 'an object never reads [object Object]');
   assert.equal(formatValue(5, 'integer', 'not a locale!'), '5', 'a locale Intl refuses falls back to plain text');
@@ -28,6 +28,12 @@ test('empty values, unknown formats and unreadable values show plain text, never
 
 test('the existing formats keep their output', () => {
   assert.equal(formatValue(1.25, 'hours', 'en'), '1.3 h');
+  // French keeps a number and its unit on one line with a no-break space
+  for (const [n, en, fr] of [[12.5, '12 hr 30 min', '12 h 30 min'], [2, '2 hr', '2 h'], [0.75, '45 min', '45 min'], [0, '0 min', '0 min'], [1.9999, '2 hr', '2 h'], [-1.5, '-1 hr 30 min', '-1 h 30 min']] as const) {
+    assert.equal(formatValue(n, 'duration', 'en'), en, `HOURS AND MINUTES of ${n}`);
+    assert.equal(formatValue(n, 'duration', 'fr').replace(/\s/g, ' '), fr, `HOURS AND MINUTES of ${n}`);
+  }
+  assert.equal(formatValue('12.5', 'duration', 'en'), '12 hr 30 min', 'a decimal sent as text');
   assert.equal(formatValue(0.25, 'percent', 'en'), '25%');
   assert.equal(formatValue(1234.4, 'integer', 'en'), '1,234');
   assert.equal(formatValue('2026-12-01T09:30:00Z', 'time', 'en-GB', 'UTC'), '09:30');
