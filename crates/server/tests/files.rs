@@ -15,7 +15,10 @@ use axum::http::{HeaderMap, Request, StatusCode};
 use http_body_util::BodyExt;
 use kernel::SystemClock;
 use kernel::testkit::TestDb;
-use kernel_api::{ActorId, Clock, TenantId, Uuid};
+use kernel_api::{
+    ActorId, Clock, FileAt, Files, PortError, Record, RecordId, Records, RequestCtx, TenantId,
+    Uuid, Value, Write,
+};
 use serde_json::{Value as J, json};
 use server::{AppState, DevAuth, Shared, app};
 use tower::ServiceExt;
@@ -29,6 +32,9 @@ struct W {
     s: Shared,
     _db: TestDb,
     tok: BTreeMap<&'static str, String>,
+    tenant: TenantId,
+    other_tenant: TenantId,
+    id: BTreeMap<&'static str, Uuid>,
 }
 
 async fn world() -> Option<W> {
@@ -116,7 +122,14 @@ async fn world_with(man: &'static manifest::Manifest) -> Option<W> {
         let t = if who == "other" { other_tenant } else { tenant };
         tok.insert(who, s.auth.issue(t, ActorId(id[who]), 3600).unwrap());
     }
-    Some(W { s, _db: db, tok })
+    Some(W {
+        s,
+        _db: db,
+        tok,
+        tenant,
+        other_tenant,
+        id,
+    })
 }
 
 struct Answer {
@@ -368,4 +381,140 @@ async fn a_file_written_once_is_never_replaced_or_deleted() {
     }
     let a = w.call("GET", &path, "manager", vec![]).await;
     assert_eq!(a.body, pdf(ok[0]), "the kept upload's bytes");
+}
+
+/// A file in a batch (`Write::File`): it commits with the batch's other writes or not at all, under every check of an
+/// upload, the field written once included. The batch names a record it creates first by the id it gives the create.
+#[tokio::test]
+async fn a_file_in_a_batch_commits_with_its_records_or_not_at_all() {
+    let Some(w) = world_with(agreement_once()).await else {
+        return;
+    };
+    let k = &*w.s.kernel;
+    let as_ = |who: &str| {
+        let t = if who == "other" {
+            w.other_tenant
+        } else {
+            w.tenant
+        };
+        RequestCtx::user(t, ActorId(w.id[who]))
+    };
+    let manager = as_("manager");
+    let at = |id: Uuid| FileAt {
+        entity: "partners".into(),
+        id: RecordId(id),
+        field: "agreement".into(),
+    };
+    let partner = |id: Uuid| Write::Create {
+        entity: "partners".into(),
+        fields: Record::from([
+            ("id".to_string(), Value::Uuid(id)),
+            ("kind".to_string(), Value::Text("partner".into())),
+            ("name".to_string(), Value::Text("North club".into())),
+        ]),
+    };
+    let file = |id: Uuid, bytes: Vec<u8>| Write::File {
+        at: at(id),
+        name: "signed.pdf".into(),
+        bytes,
+    };
+
+    // The record and its file in one unit of work: both are there, and the answer is the file's metadata.
+    let one = Uuid::now_v7();
+    let out = k
+        .batch(&manager, vec![partner(one), file(one, pdf(2000))])
+        .await
+        .expect("BATCH FILE: a partner and its signed copy in one unit");
+    assert_eq!(out[1].get("type"), Some(&Value::Text("pdf".into())));
+    let held = k.get_file(&manager, &at(one)).await.expect("the copy");
+    assert_eq!(held.bytes, pdf(2000), "the batch's bytes");
+
+    // A refused file undoes the record before it; a refused write after a file takes the file with it.
+    let two = Uuid::now_v7();
+    let r = k
+        .batch(
+            &manager,
+            vec![partner(two), file(two, b"not a pdf".to_vec())],
+        )
+        .await;
+    assert!(r.is_err(), "a text file taken as a PDF");
+    let left = Records::get(k, &manager, "partners", RecordId(two)).await;
+    assert!(
+        matches!(left, Err(PortError::NotFound)),
+        "BATCH FILE: a refused file left its record: {left:?}"
+    );
+    let three = Uuid::now_v7();
+    let bad = Write::Create {
+        entity: "partners".into(),
+        fields: Record::from([("kind".to_string(), Value::Text("no such kind".into()))]),
+    };
+    let r = k
+        .batch(&manager, vec![partner(three), file(three, pdf(1000)), bad])
+        .await;
+    assert!(r.is_err(), "a partner of no kind");
+    let left = Records::get(k, &manager, "partners", RecordId(three)).await;
+    assert!(
+        matches!(left, Err(PortError::NotFound)),
+        "BATCH FILE: a refused write kept the file's record: {left:?}"
+    );
+
+    // Every check of an upload: the field written once keeps its first file, and the size limit holds.
+    let again = k.batch(&manager, vec![file(one, pdf(1500))]).await;
+    assert!(
+        matches!(&again, Err(PortError::Refused(r)) if r.code == "file.written_once"),
+        "BATCH FILE: a batch replaced a file written once: {again:?}"
+    );
+    let held = k.get_file(&manager, &at(one)).await.expect("the copy");
+    assert_eq!(held.bytes, pdf(2000), "the first copy, unchanged");
+    let four = Uuid::now_v7();
+    let big = pdf(usize::try_from(FILE_MAX).unwrap() + 1);
+    let r = k
+        .batch(&manager, vec![partner(four), file(four, big)])
+        .await;
+    assert!(
+        matches!(&r, Err(PortError::Invalid(x)) if x.clone().each().iter().any(|x| x.code == "file.too_large")),
+        "BATCH FILE: a file over files.max_bytes was stored: {r:?}"
+    );
+
+    // The record's access: who may not edit it writes no file, and another agency learns nothing.
+    for who in ["coord", "tutor", "other"] {
+        let id: Uuid = w.partner().await.parse().unwrap();
+        let r = k.batch(&as_(who), vec![file(id, pdf(1000))]).await;
+        assert!(r.is_err(), "BATCH FILE: {who} wrote a partner's file");
+        if who == "other" {
+            assert!(matches!(r, Err(PortError::NotFound)), "{r:?}");
+        }
+        let none = k.get_file(&manager, &at(id)).await;
+        assert!(matches!(none, Err(PortError::NotFound)), "{who}: {none:?}");
+    }
+
+    // The tenant's total holds over a batch: with 1 MiB in all, two partners and a 600 kB copy each in one batch are
+    // refused whole, and one of them alone passes after.
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let k = w
+        ._db
+        .kernel_on(clock, agreement_once())
+        .with_platform_setting("files.max_bytes", json!(1 << 20))
+        .unwrap()
+        .with_platform_setting("files.tenant_max_bytes", json!(1 << 20))
+        .unwrap();
+    let (five, six) = (Uuid::now_v7(), Uuid::now_v7());
+    let both = vec![
+        partner(five),
+        file(five, pdf(600_000)),
+        partner(six),
+        file(six, pdf(600_000)),
+    ];
+    let r = k.batch(&manager, both).await;
+    assert!(
+        matches!(&r, Err(PortError::Refused(x)) if x.clone().each().iter().any(|x| x.code == "file.tenant_full")),
+        "BATCH FILE: a batch went past the tenant's total: {r:?}"
+    );
+    for id in [five, six] {
+        let left = Records::get(&k, &manager, "partners", RecordId(id)).await;
+        assert!(matches!(left, Err(PortError::NotFound)), "{left:?}");
+    }
+    k.batch(&manager, vec![partner(five), file(five, pdf(600_000))])
+        .await
+        .expect("one copy fits the tenant's total");
 }

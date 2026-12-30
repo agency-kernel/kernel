@@ -290,6 +290,80 @@ impl Kernel {
     }
 }
 
+/// What a put is held to, from the tenant's settings: the largest file one upload may hold, and the tenant's total.
+struct Limits {
+    max: i64,
+    tenant_max: i64,
+}
+
+/// A put's checks before any write: the field's declaration, its size (`file.max_mb` only lowers the tenant's
+/// largest), its type told by the content. The same for a put on its own and for one in a batch.
+fn prepare(
+    k: &Kernel,
+    at: &FileAt,
+    name: &str,
+    bytes: &[u8],
+    limits: Limits,
+) -> Result<(FileMeta, PutRule), KernelError> {
+    let (_, decl) = file_field(k, at)?;
+    let mut max = limits.max;
+    if let Some(mb) = decl.max_mb {
+        max = max.min(i64::from(mb) << 20);
+    }
+    let size = i64::try_from(bytes.len()).unwrap_or(i64::MAX);
+    if size > max {
+        return Err(KernelError::Invalid(
+            Reason::new("file.too_large").with("max", max),
+        ));
+    }
+    let kind =
+        sniff::kind_of(bytes, &decl.types).ok_or_else(|| refused("file.type_refused", at))?;
+    let meta = FileMeta {
+        // Capped like every label a screen shows (`screens.label_max_length`).
+        name: sniff::display_name(name, k.limits.overlay.label_chars),
+        kind: sniff::kind_name(kind).to_string(),
+        size,
+        sha256: sha256(bytes),
+    };
+    let rule = PutRule {
+        tenant_max: limits.tenant_max,
+        once: decl.once,
+    };
+    Ok((meta, rule))
+}
+
+impl Kernel {
+    /// A file a batch writes ([`kernel_api::Write::File`]): a put with every check of [`Files::put_file`], in the
+    /// batch's unit of work, so the file commits with the batch's records or not at all. The settings are read in that
+    /// unit's transaction: a job's unit holds rows a second connection could wait on.
+    pub(crate) async fn s_put_file(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        at: &FileAt,
+        name: &str,
+        bytes: &[u8],
+    ) -> Result<FileMeta, KernelError> {
+        let int = |v: serde_json::Value, key: ConfigKey| {
+            v.as_i64()
+                .ok_or_else(|| KernelError::Db(format!("config {}: not an integer", key.0)))
+        };
+        let limits = Limits {
+            max: int(
+                self.setting_in(&s.tx, ctx.tenant, MAX_BYTES).await?,
+                MAX_BYTES,
+            )?,
+            tenant_max: int(
+                self.setting_in(&s.tx, ctx.tenant, TENANT_MAX_BYTES).await?,
+                TENANT_MAX_BYTES,
+            )?,
+        };
+        let (meta, rule) = prepare(self, at, name, bytes, limits)?;
+        self.s_file_put(s, ctx, at, &meta, bytes, rule).await?;
+        Ok(meta)
+    }
+}
+
 impl Files for Kernel {
     async fn put_file(
         &self,
@@ -298,30 +372,12 @@ impl Files for Kernel {
         name: &str,
         bytes: Vec<u8>,
     ) -> PortResult<FileMeta> {
-        let (_, decl) = file_field(self, at)?;
-        let mut max = settings::int(self, ctx, MAX_BYTES).await?;
-        if let Some(mb) = decl.max_mb {
-            max = max.min(i64::from(mb) << 20);
-        }
-        let size = i64::try_from(bytes.len()).unwrap_or(i64::MAX);
-        if size > max {
-            return Err(
-                KernelError::Invalid(Reason::new("file.too_large").with("max", max)).into(),
-            );
-        }
-        let kind =
-            sniff::kind_of(&bytes, &decl.types).ok_or_else(|| refused("file.type_refused", at))?;
-        let meta = FileMeta {
-            // Capped like every label a screen shows (`screens.label_max_length`).
-            name: sniff::display_name(name, self.limits.overlay.label_chars),
-            kind: sniff::kind_name(kind).to_string(),
-            size,
-            sha256: sha256(&bytes),
-        };
-        let rule = PutRule {
+        file_field(self, at)?;
+        let limits = Limits {
+            max: settings::int(self, ctx, MAX_BYTES).await?,
             tenant_max: settings::int(self, ctx, TENANT_MAX_BYTES).await?,
-            once: decl.once,
         };
+        let (meta, rule) = prepare(self, at, name, &bytes, limits)?;
         unit!(self, ctx, true, |s| self
             .s_file_put(s, ctx, at, &meta, &bytes, rule)
             .await)?;

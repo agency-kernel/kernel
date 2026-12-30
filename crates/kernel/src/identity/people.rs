@@ -185,7 +185,7 @@ pub(crate) fn name_people(w: &mut kernel_api::Write, people: &[(Uuid, Uuid)]) {
             swap(inputs);
             swap(fields);
         }
-        Write::Deliver(_) | Write::Timer(_) => {}
+        Write::Deliver(_) | Write::Timer(_) | Write::File { .. } => {}
     }
 }
 

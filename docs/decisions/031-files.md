@@ -65,7 +65,6 @@ none is used without the owner's yes.
    its 404 or 403 whether a file is there or not. Of two first uploads at once, the update's version check sends
    the second back (409); a later one finds the first's bytes. A command naming the field in `clears_files` is refused at load. Only erasing the person
    (ADR 048) or removing the tenant takes it away.
-
 7. **An agency's logos** (amendment, 26 Dec). Its logos and tab icon belong to no record: they are kept in the same
    table under an owner no entity can be named (`brand.pictures`), within the same tenant total, uploaded by whoever
    may set the setting `brand.pictures` (`PUT /v1/config/theme/pictures`, at most `brand.picture_max_bytes`; PNG,
@@ -74,6 +73,12 @@ none is used without the owner's yes.
    decision 5's "no public URL": a **published** logo is shown before sign-in, so anyone reads it with the app's own
    files; any other picture is read by those who see the settings. A picture that nothing names (no published value,
    draft or version) is deleted `brand.unused_picture_days` after it was last uploaded, at the next upload.
+9. **A file in a unit of work** (29 Dec, kmod-batch-write-file). A module writes a file in a batch
+   (`Write::File { at, name, bytes }` in `Records::batch`), so a record, the writes that go with it and its file
+   commit together or not at all: a signed copy is never missing from the signature it copies. The write takes every
+   check of a put (decisions 2 to 5 and 8: size, type by content, the tenant's total, the record's `edit` through
+   its update path, a field written once), with the settings read in the batch's own transaction. A record the
+   batch creates before it is named by the id its create gives it. It answers the file's metadata.
 
 ## Alternatives considered
 
