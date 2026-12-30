@@ -1317,3 +1317,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-29 23:56 | `approved/kform/agency-rules-own/d02e56f5262c` | 1 | landed | in a batch of 6; main is now 498c9fa31d2b; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52621079504 |
 | 2026-12-29 23:57 | `approved/kform/agency-rules-own/c1a29f8b0997` | 1 | stale | branch kform/agency-rules-own no longer exists; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52621079504 |
 | 2026-12-30 00:34 | `approved/kresp/k-membership-period/03ff0bb7afd3` | 1 | landed | in a batch of 2; main is now db7f23d843a8; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52641235591 |
+| 2026-12-30 00:34 | `approved/bos/fixture-filter-keys/d06665f171b9` | 1 | landed | in a batch of 2; main is now db7f23d843a8; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52641235591 |
