@@ -2,7 +2,7 @@
 // all of them again after a command or a pull to refresh, the rows staying on the screen meanwhile.
 import { useEffect, useRef, useState } from 'react';
 import type { RecordsApi } from '@s4/runtime';
-import type { RenderCtx } from '@s4/runtime/host';
+import { readTick, type RenderCtx } from '@s4/runtime/host';
 import { recordsRequest, UNREACHABLE } from '../blocks/kit.tsx';
 import { NONE, passing, readOn, type Rows } from './long-list.ts';
 import type { Left } from './NearRows.tsx';
@@ -66,7 +66,7 @@ export function useLongList(p: Record<string, any>, ctx: RenderCtx, extra: Recor
       turn.current += 1;
       now.current = null;
     };
-  }, [key, ctx.tick]);
+  }, [key, readTick(ctx)]);
   return {
     ...held,
     loading: !!req && (busy || st.key !== key),
