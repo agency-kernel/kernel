@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0160_level_school_type.sql
+-- Newest migration when written: 0161_erasures_work.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -752,6 +752,8 @@ CREATE TABLE IF NOT EXISTS erasures (
   ended_by uuid,
   refused text,
   refused_at timestamptz,
+  next_at timestamptz,
+  emptied int8,
   PRIMARY KEY (tenant_id, id)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS erasures_open ON erasures (tenant_id, person_id) WHERE ended_at IS NULL;

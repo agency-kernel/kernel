@@ -1167,3 +1167,57 @@ async fn programmes_already_there_take_the_moment_their_id_was_made() {
         .await;
     }
 }
+
+impl W {
+    /// GET of a CSV export as `who`: its status and its text.
+    async fn csv(&self, path: &str, who: &str) -> (StatusCode, String) {
+        let req = Request::builder()
+            .method("GET")
+            .uri(path)
+            .header("authorization", format!("Bearer {}", self.tok[who]))
+            .body(Body::empty())
+            .unwrap();
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        let st = resp.status();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        (st, String::from_utf8_lossy(&bytes).into_owned())
+    }
+}
+
+/// PERM-0084, 0090 (scr-console-tick): the activity types and activities pages export what their list shows. Every
+/// role of the agency that reads the lists exports them; another agency's export holds none of ours.
+#[tokio::test]
+async fn each_role_exports_the_activity_lists_and_another_agency_none_of_them() {
+    let Some(w) = world().await else { return };
+    w.create(
+        "manager",
+        "ref_item",
+        json!({ "kind": "activity_type", "code": "ART", "label": "Arts and crafts" }),
+    )
+    .await;
+    w.create(
+        "manager",
+        "ref_item",
+        json!({ "kind": "activity", "code": "CLAY", "label": "Clay modelling" }),
+    )
+    .await;
+    for (kind, label) in [
+        ("activity_type", "Arts and crafts"),
+        ("activity", "Clay modelling"),
+    ] {
+        let path = format!("/v1/records/ref_item/export.csv?f.kind={kind}");
+        for who in ["manager", "admin", "coord", "tutor", "parent", "child"] {
+            let (st, csv) = w.csv(&path, who).await;
+            assert_eq!(st, StatusCode::OK, "{who} exports {kind}: {csv}");
+            assert!(
+                csv.contains(label),
+                "EXPORT: {who}'S {kind} EXPORT HOLDS THE AGENCY'S LIST: {csv}"
+            );
+        }
+        let (st, csv) = w.csv(&path, "other").await;
+        assert!(
+            st != StatusCode::OK || !csv.contains(label),
+            "EXPORT: ANOTHER AGENCY'S {kind} EXPORT HOLDS NONE OF OURS: {st} {csv}"
+        );
+    }
+}

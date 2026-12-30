@@ -349,6 +349,7 @@ impl Rounds for Jobs {
         out.extend(failures("outbox", self.dispatcher.dispatch_all().await));
         out.extend(failures("crm", self.crm.run_all().await));
         out.extend(failures("training", self.training.run_all().await));
+        out.extend(failures("erase", self.kernel.erase_all(&self.stop).await));
         out.extend(self.purge(Instant::now()).await);
         out.extend(self.sweep_quiet_pairs(Instant::now()).await);
         out.extend(self.open_moments(Instant::now()).await);

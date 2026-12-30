@@ -20,10 +20,10 @@ use crate::session::{CONTENDED_RETRIES, Session, unit};
 use crate::{Kernel, KernelError, text_of};
 
 /// The trail action of every row this closes.
-const ERASE: &str = "erase";
+pub(super) const ERASE: &str = "erase";
 
 const START: &str = concat!(
-    "UPDATE erasures SET started_at = $3, refused = NULL, refused_at = NULL \
+    "UPDATE erasures SET started_at = $3, next_at = NULL, refused = NULL, refused_at = NULL \
      WHERE tenant_id = $1 AND person_id = $2 AND ended_at IS NULL \
      AND held_at IS NULL AND started_at IS NULL AND due_at <= $3 RETURNING ",
     columns!()

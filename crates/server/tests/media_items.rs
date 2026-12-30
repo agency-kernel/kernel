@@ -863,3 +863,58 @@ async fn a_mode_without_an_audience_mode_is_refused() {
         "a mode asked of an audience without one is refused: {j}"
     );
 }
+
+/// RULE-GAP-057 (scr-console-tick): the agency reorders its media items. A manager changes `sort_order`, and every
+/// list of them, read by staff or a family, follows the new order (the list's `default_sort`).
+#[tokio::test]
+async fn a_manager_reorders_media_items_and_every_list_follows() {
+    let Some(w) = world().await else { return };
+    let mut ids = Vec::new();
+    for (name, at) in [("Sky", 1), ("Sea", 2), ("Hill", 3)] {
+        ids.push(
+            w.create("manager", "media_item", json!({ "kind": "background", "name": name, "url": format!("https://example.org/{name}.jpg"), "sort_order": at }))
+                .await,
+        );
+    }
+    let names = |j: &J| -> Vec<String> {
+        j["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let (_, j) = w
+        .call(
+            "GET",
+            "/v1/records/media_item?f.kind=background",
+            "parent",
+            None,
+        )
+        .await;
+    assert_eq!(
+        names(&j),
+        ["Sky", "Sea", "Hill"],
+        "the order first set: {j}"
+    );
+    // Hill to the front, Sky to the back
+    for (id, at) in [(&ids[2], 0), (&ids[0], 9)] {
+        let (st, j) = w
+            .patch("manager", "media_item", id, json!({ "sort_order": at }))
+            .await;
+        assert_eq!(st, StatusCode::OK, "the manager reorders: {j}");
+    }
+    for who in READERS.iter().chain(["manager"].iter()) {
+        let (st, j) = w
+            .call("GET", "/v1/records/media_item?f.kind=background", who, None)
+            .await;
+        assert_eq!(
+            (st, names(&j)),
+            (
+                StatusCode::OK,
+                vec!["Hill".to_string(), "Sea".into(), "Sky".into()]
+            ),
+            "MEDIA: A NEW ORDER IS WHAT {who} LISTS: {j}"
+        );
+    }
+}

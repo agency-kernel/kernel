@@ -74,7 +74,8 @@ A read of the whole schema (26 December) shows why this needs a decision and not
    So does the whole of `changes` (ADR 018), whatever the type of the field: an old birth date, gender or choice is the
    person's own, and "inputs of a closed type" above speaks of what a command was given, not of these values.
    Of a record that is not the person's file and only loses some fields, the values of those fields go.
-   The erase writes one entry of its own: who asked, when, for which record, and how many rows.
+   The erase writes one entry of its own, at its end, on the request: that row says who asked, when, for which record
+   and how many rows were emptied.
    `audit_log` is not emptied: the application cannot change it, by design. So it must hold no person of an agency. It
    holds settings, the emails of operators, and today also the email of an agency's first administrator, in the row of
    its creation. Part 2 stops writing that email (the invitation holds it, and an erase deletes invitations), and a
@@ -126,6 +127,14 @@ A read of the whole schema (26 December) shows why this needs a decision and not
    every stored label that copies a cleared field (`managed_by_label`); which ones, it reads from the entity's
    `read_model.labels`, so no pack lists them. No route, module or
    pack can call it. It is `done` when a last look over every table finds nothing left and the removals were accepted.
+   The worker does it in its rounds: the row of the request is locked for each step, so two workers never empty one person
+   together. Where a pass stands is not stored: a second one changes nothing, so another worker begins again. What has to
+   wait is looked at again after a minute (a message on its way) or an hour (a refusal, a removal elsewhere, an error).
+   The last look comes an hour after the start at the earliest: a device registered or a preference saved by a request let
+   in just before the start does not ask the lock of point 7, and is found then. A table that refuses the emptying is an
+   error the worker reports, not a refusal.
+   Not built yet: the state `blocked`, and the owner's functions of point 3 (`accounts`, `assisted_requests`). Requests
+   that ended before those exist left these two behind, so the functions come with a pass over the ended ones.
 9. **Who may ask.** For themself: whoever has a role in `people.erase_self_roles` (none by default), signed in as
    themself, never while acting for someone. For someone else: the action `erase` on the record, which a pack gives to
    its administrators only, within their reach. Staff cannot use it on themself.

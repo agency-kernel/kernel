@@ -756,3 +756,36 @@ async fn setting_a_tenant_value_locks_the_version_row_first() {
         "the setter lands once the version row is free"
     );
 }
+
+/// PERM-0014, 0016 (scr-console-tick): a manager is staff, so the agency's settings page opens for them
+/// (policies.cedar `manager-sees-settings`): the same document an admin reads, every key and its value.
+#[tokio::test]
+async fn a_manager_reads_the_agencys_settings() {
+    let Some(w) = world().await else { return };
+    let net = Uuid::new_v4();
+    w.db.add_org(w.tenant, &[(net, None)]).await;
+    let m = ActorId(Uuid::new_v4());
+    w.db.bootstrap_member(w.tenant, m, net, "manager", &[])
+        .await;
+    let manager = RequestCtx::user(w.tenant, m);
+    let seen =
+        w.k.settings(&manager)
+            .await
+            .expect("SETTINGS: A MANAGER READS THE AGENCY'S SETTINGS");
+    let admin = w.k.settings(&w.admin).await.unwrap();
+    let keys = |d: &SettingsDoc| {
+        d.items
+            .iter()
+            .map(|i| (i.key.clone(), i.value.clone()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        keys(&seen),
+        keys(&admin),
+        "a manager reads the same keys and values as an admin"
+    );
+    assert!(
+        seen.items.iter().any(|i| i.key == PACKED),
+        "the pack's keys are among them"
+    );
+}

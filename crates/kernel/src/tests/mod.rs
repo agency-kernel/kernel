@@ -20,6 +20,7 @@ mod diagnostics;
 mod erase;
 mod erase_close;
 mod erase_request;
+mod erase_round;
 mod files;
 mod filter_cost;
 mod filters;

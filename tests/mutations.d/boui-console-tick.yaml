@@ -1,0 +1,31 @@
+# Mutation checks of scr-console-tick (lane BO-UI): the tests that prove console items the audit found built
+# (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # RULE-GAP-057: the manager's reorder is not kept.
+  - id: boui-tick-media-reorder
+    rule: boui-64
+    file: packs/tutoring/blueprints/media_item.yaml
+    search: "  fields: [name, url, mode, roles, subject_id, level_id, sort_order]"
+    replace: "  fields: [name, url, mode, roles, subject_id, level_id]"
+    run: cargo test -p server --all-features --test media_items a_manager_reorders_media_items_and_every_list_follows
+    fails_with: "the manager reorders"
+    needs: [db]
+  # PERM-0014, 0016: a manager no longer sees the settings.
+  - id: boui-tick-manager-settings
+    rule: boui-64
+    file: packs/tutoring/access/policies.cedar
+    search: "@id(\"manager-sees-settings\")\npermit (principal in Role::\"manager\", action == Action::\"view\", resource is Settings)"
+    replace: "@id(\"manager-sees-settings\")\nforbid (principal in Role::\"manager\", action == Action::\"view\", resource is Settings)"
+    run: cargo test -p kernel --all-features --lib a_manager_reads_the_agencys_settings
+    fails_with: "SETTINGS: A MANAGER READS THE AGENCY'S SETTINGS"
+    needs: [db]
+  # PERM-0084, 0090: only managers read, so only they export, the activity lists.
+  - id: boui-tick-activity-export
+    rule: boui-64
+    file: packs/tutoring/access/policies.cedar
+    search: "@id(\"members-see-ref-items\")\npermit (principal, action == Action::\"view\", resource is RefItem)"
+    replace: "@id(\"members-see-ref-items\")\npermit (principal in Role::\"manager\", action == Action::\"view\", resource is RefItem)"
+    run: cargo test -p server --all-features --test reference_data each_role_exports_the_activity_lists_and_another_agency_none_of_them
+    fails_with: "EXPORT HOLDS THE AGENCY'S LIST"
+    needs: [db]

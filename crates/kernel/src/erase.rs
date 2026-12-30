@@ -13,6 +13,7 @@
 mod close;
 mod gone;
 pub(crate) mod request;
+mod round;
 
 use chrono::{DateTime, Utc};
 use kernel_api::{Record, RequestCtx, TenantId, Value};
@@ -49,6 +50,7 @@ pub(crate) fn static_sql() -> Vec<&'static str> {
         .chain(request::SQL)
         .chain(close::SQL)
         .chain(gone::SQL)
+        .chain(round::SQL)
         .collect()
 }
 

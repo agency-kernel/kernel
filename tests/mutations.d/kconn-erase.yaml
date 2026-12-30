@@ -699,6 +699,159 @@ mutations:
     run: cargo test -p manifest --lib an_erase_puts_a_person_in_a_closed_state
     fails_with: 'WHAT IS STILL TO COME NAMES NOTHING AND LOADS'
 
+  - id: erase-round-later
+    rule: ADR 048
+    file: crates/kernel/src/erase/round.rs
+    search: 'let at = Param::Time(self.clock.now(tenant) + wait);'
+    replace: 'let at = Param::Time(self.clock.now(tenant) + wait - wait);'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_round
+    fails_with: 'ASKED AGAIN AT ONCE|A REFUSED ERASE IS ASKED AT EVERY ROUND'
+
+  - id: erase-round-one-worker
+    rule: ADR 048
+    file: crates/kernel/src/erase/round.rs
+    search: 'if on(s, TAKE, ctx.tenant, id, vec![]).await? == 0 {'
+    replace: 'if TAKE.is_empty() {'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_round
+    fails_with: 'TWO WORKERS AT ONE PERSON'
+
+  - id: erase-round-stop
+    rule: ADR 048
+    file: crates/kernel/src/erase/round.rs
+    search: "while let Some(here) = at {\n                if stop.requested() {"
+    replace: "while let Some(here) = at {\n                if stop.requested() && person.is_nil() {"
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_round
+    fails_with: 'A STOPPED WORKER WENT ON'
+
+  - id: erase-round-stop-start
+    rule: ADR 048
+    file: crates/kernel/src/erase/round.rs
+    search: "for (id, person, started) in due {\n            if stop.requested() {"
+    replace: "for (id, person, started) in due {\n            if stop.requested() && id.is_nil() {"
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_round
+    fails_with: 'A STOPPED WORKER STARTED ANOTHER'
+
+  - id: erase-round-crm
+    rule: ADR 048
+    file: crates/kernel/src/erase/round.rs
+    search: 'AND NOT EXISTS (SELECT 1 FROM crm_people c WHERE'
+    replace: 'AND NOT EXISTS (SELECT 1 FROM crm_people c WHERE false AND'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_round
+    fails_with: 'OVER WHILE crm_people STILL HAS THEM'
+
+  - id: erase-round-training
+    rule: ADR 048
+    file: crates/kernel/src/erase/round.rs
+    search: 'AND NOT EXISTS (SELECT 1 FROM training_people p WHERE'
+    replace: 'AND NOT EXISTS (SELECT 1 FROM training_people p WHERE false AND'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_round
+    fails_with: 'OVER WHILE training_people STILL HAS THEM'
+
+  - id: erase-round-last-look
+    rule: ADR 048
+    file: crates/kernel/src/erase/round.rs
+    search: 'if changed == 0 {'
+    replace: 'if changed < usize::MAX {'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_round
+    fails_with: 'OVER WITHOUT A LAST LOOK'
+
+  - id: erase-round-refused-alone
+    rule: ADR 048
+    file: crates/kernel/src/erase/round.rs
+    search: 'Err(KernelError::Refused(_) | KernelError::Invalid(_)) => Left::For(LATER),'
+    replace: 'Err(e @ (KernelError::Refused(_) | KernelError::Invalid(_))) => return Err(e),'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_round
+    fails_with: 'a round: Refused'
+
+  - id: erase-round-trail
+    rule: ADR 048
+    file: crates/kernel/src/erase/round.rs
+    search: "self.trail(&s.tx, ctx, t, id, super::close::ERASE, None, None, None)\n            .await?;"
+    replace: 'let _ = (t, super::close::ERASE);'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_round
+    fails_with: 'THE END OF AN ERASE LEFT NO TRACE'
+
+  - id: erase-round-busy
+    rule: ADR 048
+    file: crates/kernel/src/erase/round.rs
+    search: 'return Ok((false, Left::For(SOON)));'
+    replace: 'break;'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_round
+    fails_with: 'OVER WITH A MESSAGE ON ITS WAY'
+
+  - id: erase-round-worker
+    rule: ADR 048
+    file: crates/server/src/worker.rs
+    search: 'self.kernel.erase_all(&self.stop).await'
+    replace: 'Vec::<(TenantId, Result<usize, PortError>)>::new()'
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'THE WORKER ERASES NOBODY'
+
+  - id: erase-round-settled
+    rule: ADR 048
+    file: crates/kernel/src/erase/round.rs
+    search: '.is_some_and(|at| at + LATER <= self.clock.now(ctx.tenant))'
+    replace: '.is_none_or(|at| at <= self.clock.now(ctx.tenant))'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_round
+    fails_with: 'OVER THE MOMENT IT BEGAN'
+
+  - id: erase-round-error-told
+    rule: ADR 048
+    file: crates/kernel/src/erase/round.rs
+    search: 'KernelError::Db(format!("erase {id}: {}", r.code))'
+    replace: 'KernelError::Refused(r)'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_round
+    fails_with: 'A STARTED ERASE FAILED AND NOBODY KNOWS'
+
+  - id: erase-round-error-alone
+    rule: ADR 048
+    file: crates/kernel/src/erase/round.rs
+    search: 'failed = Some(e);'
+    replace: 'return Err(e);'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_round
+    fails_with: 'ONE ERROR KEPT THE OTHERS BACK'
+
+  - id: erase-round-count
+    rule: ADR 048
+    file: crates/kernel/src/erase/round.rs
+    search: 'emptied = coalesce(emptied, 0) + $3'
+    replace: 'emptied = $3'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_round
+    fails_with: 'ONLY THE LAST ROWS ARE COUNTED'
+
+  - id: erase-round-oldest
+    rule: ADR 048
+    file: crates/kernel/src/erase/round.rs
+    search: 'ORDER BY coalesce(next_at, due_at), id LIMIT $3'
+    replace: 'ORDER BY coalesce(next_at, due_at) DESC, id LIMIT $3'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_round
+    fails_with: 'THE LONGEST WAITING IS NOT FIRST'
+
+  - id: erase-round-stop-agency
+    rule: ADR 048
+    file: crates/kernel/src/erase/round.rs
+    search: "for t in tenants {\n            if stop.requested() {"
+    replace: "for t in tenants {\n            if false && stop.requested() {"
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_round
+    fails_with: 'A STOPPED WORKER WENT TO ANOTHER AGENCY'
+
   - id: erase-door-by-person-leaves-a-workers
     rule: ADR 048
     file: crates/kernel/src/erase.rs
@@ -826,3 +979,12 @@ mutations:
     needs: [db]
     run: cargo test -p kernel --lib --all-features tests::erase_close
     fails_with: 'ERASED BEHIND A STOP, ASKED, LINKED, THEN STOPPED'
+
+  - id: erase-round-message-on-its-way
+    rule: ADR 048
+    file: crates/kernel/src/erase/round.rs
+    search: 'Err(KernelError::Contended(_)) => Left::For(SOON),'
+    replace: 'Err(KernelError::Contended(_)) if stop.requested() => Left::For(SOON),'
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features tests::erase_round
+    fails_with: 'A MESSAGE ON ITS WAY IS TOLD AS AN ERROR'
