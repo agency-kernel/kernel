@@ -11,7 +11,8 @@ fields:
   - { name: id, type: uuid, label: field.common.id }
   - { name: section_id, type: uuid, label: field.report_score.section, ref: report_section }
   - { name: report_id, type: uuid, label: field.report_section.report, ref: report }
-  - { name: participation_id, type: uuid, label: field.report_score.participation, ref: participation }
+  # Empty for the session's own pupil when nothing says who came (a lesson held outside the video room).
+  - { name: participation_id, type: uuid, nullable: true, label: field.report_score.participation, ref: participation }
   # Copied from the section when the row is opened (rows opened before the copy hold none), for the lock below.
   - { name: occurrence_id, type: uuid, nullable: true, label: field.report.occurrence, ref: occurrence }
   - { name: site_id, type: uuid, label: field.common.site }
@@ -24,6 +25,8 @@ fields:
   - { name: removed_at, type: timestamp, nullable: true, label: field.participation.removed_at }
 indexes:
   - { name: report_scores_once, columns: [tenant_id, section_id, participation_id], unique: true }
+  # Nobody twice in a section, with or without a participation.
+  - { name: report_scores_person, columns: [tenant_id, section_id, beneficiary_id], unique: true }
 # Rules read the section and the report, both fixed parent links read with the kernel's rights, never the pupils'
 # participations, which the author cannot see (a hidden related record refuses the write, lesson S22). The
 # participation is a `ref` checked when the flow principal creates the row; it and the beneficiary are fixed after.

@@ -2377,6 +2377,26 @@ fn blueprint(
                 ));
             }
         }
+        if let Some(p) = &c.not_again {
+            let what = format!("command {name}: not_again");
+            conflict_code(m, f, &what, &p.refused)?;
+            // Its own stamp, or the pause would follow another write; `now` in it is checked with `set`.
+            if c.set.get(&p.since).map(String::as_str) != Some("now") {
+                return Err(err(
+                    f,
+                    format!("{what}: {} is not set to now by it", p.since),
+                ));
+            }
+            if !m.key(&p.within_key).is_some_and(|k| {
+                (k.ty, k.unit) == (KeyType::Int, Some(DurationUnit::Minutes))
+                    && k.min >= Some(0.into())
+            }) {
+                return Err(err(
+                    f,
+                    format!("{what}: {} is no key of 0 minutes or more", p.within_key),
+                ));
+            }
+        }
     }
     for (name, c) in &b.commands {
         for x in &c.fields {
@@ -4424,8 +4444,9 @@ fn setting_read(m: &Manifest, name: &str, key: &str) -> Result<crate::cel::Ty, S
 /// ADR 004 field masks: an automation's run is on its record's trail (`<flow>@v<n>`), read by anyone who may see the
 /// record. A run that follows an internal field (fires on its change, at an instant from it, after a write that may
 /// set one, or by a condition or a fan-out filter reading it) would time or reveal what a reader without
-/// `view_internal` may not see, so such a shape is refused at load (as a payload carrying one is). Only an `internal`
-/// automation's condition may read its record's own: its runs are hidden from that reader (`Kernel::history`), its
+/// `view_internal` may not see, so such a shape is refused at load (as a payload carrying one is). Two shapes are kept
+/// off that reader's trail instead (`Kernel::history`): a run that follows a hidden command and only tells people the
+/// record itself hides; and an `internal` automation, whose condition may read its record's own internal fields: its
 /// messages reach only who may read the field, and it runs no command, whose write everyone would see.
 fn hidden_run(m: &Manifest, b: &Blueprint, a: &crate::model::AutomationDecl) -> Result<(), String> {
     // A condition may read a parent of the record through a fixed link only (`read: kernel`), so its answer never
@@ -4531,6 +4552,7 @@ fn hidden_run(m: &Manifest, b: &Blueprint, a: &crate::model::AutomationDecl) -> 
                 None => Ok(()),
             }
         }
+        Trigger::CommandRun { .. } if only_tells_hidden_people(a, internal) => Ok(()),
         Trigger::CommandRun { commands, .. } => {
             match commands
                 .iter()
@@ -4556,6 +4578,19 @@ fn hidden_run(m: &Manifest, b: &Blueprint, a: &crate::model::AutomationDecl) -> 
         },
         _ => Ok(()),
     }
+}
+
+/// Does the automation only send messages, each to one person named by an internal field of the record?
+fn only_tells_hidden_people(a: &crate::model::AutomationDecl, internal: &[String]) -> bool {
+    a.actions.iter().all(|x| match x {
+        Action::Notify(n) => {
+            n.to.as_ref().is_some_and(|to| internal.contains(to))
+                && n.recipients.is_empty()
+                && n.reply_to.is_none()
+                && n.address.is_none()
+        }
+        Action::Command(_) => false,
+    })
 }
 
 /// A sending step: declared channel, purpose and template, and a payload whose types equal the template's

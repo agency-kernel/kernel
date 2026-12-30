@@ -10,6 +10,7 @@ pub mod daily;
 pub mod digest;
 pub mod moments;
 pub mod periodic;
+pub mod settled;
 pub mod time;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -33,6 +34,10 @@ pub(crate) const HANDOVER: Slot = Slot("handover");
 /// The command staff validate a section with.
 pub(crate) const CLEARANCE: Slot = Slot("clearance");
 
+/// Someone else wrote the same row first.
+const DUPLICATE: &str = "record.duplicate";
+/// The attendances of someone who came.
+const CAME: [&str; 2] = ["present", "late"];
 pub(crate) const BAD_DAY: &str = "report_digest.bad_day";
 const NOT_OPEN: &str = "report_section.not_open";
 const NO_PARTICIPANT: &str = "report_section.no_participant";
@@ -59,9 +64,13 @@ pub(crate) mod f {
     pub const VALIDATED: &str = "validated_at";
     pub const SECTION: &str = "section_id";
     pub const PARTICIPATION: &str = "participation_id";
+    pub const JOINED: &str = "joined_at";
+    pub const ATTENDANCE: &str = "attendance";
     /// The session's kind, copied onto each section it opens (summaries list event reports apart).
     pub const OCCURRENCE_KIND: &str = "occurrence_kind";
     pub const KIND: &str = "kind";
+    /// A meeting's type: none on a lesson.
+    pub const MEETING_TYPE: &str = "meeting_type";
     /// The session's state, a label the kernel keeps in step.
     pub const OCCURRENCE_STATUS: &str = "occurrence_status";
     /// The session's delivery mode, copied onto each section it opens: it chooses the form the hand-in requires.
@@ -85,6 +94,13 @@ pub struct Tables {
     /// The report's lifecycle field and initial state: sections open only while the report is in it.
     pub report_status: String,
     pub report_initial: String,
+    /// A section's lifecycle field and initial state: score rows are added only while it is in it.
+    pub section_draft: (String, String),
+    /// The session's lifecycle field, and its states no report is written in (called off, put away).
+    pub session_status: String,
+    pub session_closed: Vec<String>,
+    /// Which participation role the session's own fields stand for.
+    pub party_fields: BTreeMap<String, Vec<String>>,
 }
 
 pub(crate) fn wiring(msg: String) -> PortError {
@@ -146,18 +162,29 @@ impl Tables {
         let sections = section_blueprint(m)?;
         let scores = score_blueprint(m, sections)?;
         let report = ref_of(m, sections, f::REPORT)?;
-        let lc = report
-            .lifecycle
-            .as_ref()
-            .ok_or_else(|| wiring(format!("{} has no lifecycle", report.entity)))?;
+        let lifecycle = |b: &Blueprint| {
+            let lc = b.lifecycle.as_ref();
+            lc.map(|l| (l.field.clone(), l.initial.clone()))
+                .ok_or_else(|| wiring(format!("{} has no lifecycle", b.entity)))
+        };
+        let (report_status, report_initial) = lifecycle(report)?;
+        let occurrence = ref_of(m, sections, f::OCCURRENCE)?;
+        let participation = ref_of(m, scores, f::PARTICIPATION)?;
         Ok(Self {
             sections: sections.table.clone(),
             scores: scores.table.clone(),
             reports: report.table.clone(),
-            occurrences: ref_of(m, sections, f::OCCURRENCE)?.table.clone(),
-            participations: ref_of(m, scores, f::PARTICIPATION)?.table.clone(),
-            report_status: lc.field.clone(),
-            report_initial: lc.initial.clone(),
+            occurrences: occurrence.table.clone(),
+            participations: participation.table.clone(),
+            report_status,
+            report_initial,
+            section_draft: lifecycle(sections)?,
+            session_status: lifecycle(occurrence)?.0,
+            session_closed: occurrence
+                .conflicts
+                .as_ref()
+                .map_or_else(Vec::new, |c| c.ignore_states.clone()),
+            party_fields: occurrence.participants.clone().into_iter().collect(),
         })
     }
 }
@@ -221,7 +248,7 @@ impl<R: Records, S: Settings, C: kernel_api::Clock> Reporting<R, S, C> {
     }
 
     /// Opens the sections of a report: one per party of the occurrence in a section role, and in each one score
-    /// row per party in a scored role. Idempotent: rows that exist are kept, only missing ones are added, so a
+    /// row per party in a scored role ([`Self::parties`]). Idempotent: rows that exist are kept, only missing ones are added, so a
     /// party added to the roster later gets theirs on the next call.
     ///
     /// The caller must see the report (404 otherwise, before anything is read for them), and the report must still
@@ -241,7 +268,7 @@ impl<R: Records, S: Settings, C: kernel_api::Clock> Reporting<R, S, C> {
         // A concurrent open of the same report adds the same rows: the unique indexes refuse the later one, which
         // then finds them in place.
         match self.add_missing(&sys, &rep).await {
-            Err(PortError::Refused(r)) if r.code == "record.duplicate" => {
+            Err(PortError::Refused(r)) if r.code == DUPLICATE => {
                 self.add_missing(&sys, &rep).await?
             }
             other => other?,
@@ -274,39 +301,53 @@ impl<R: Records, S: Settings, C: kernel_api::Clock> Reporting<R, S, C> {
         }
         let section_roles = roles(&self.settings, sys, SECTION_ROLES).await?;
         let scored_roles = roles(&self.settings, sys, SCORED_ROLES).await?;
+        let occ = self
+            .records
+            .get(sys, &t.occurrences, RecordId(occurrence))
+            .await?;
+        // Until a lesson is over, its pupil may still come, and be scored by the place they took in it. A meeting scores
+        // only who has one.
+        let now = self.clock.now(sys.tenant);
+        let over = read::time(&occ, f::ENDS)? <= now;
+        let expected = over && read::opt_text(&occ, f::MEETING_TYPE)?.is_none();
         let mut writers: BTreeMap<Uuid, String> = BTreeMap::new();
-        let mut scored: Vec<(Uuid, Uuid)> = vec![];
-        for p in &parts {
-            let role = read::text(p, f::ROLE)?;
-            let party = read::uuid(p, f::PARTY)?;
-            if section_roles.contains(&role) {
-                writers.entry(party).or_insert(role.clone());
+        let mut scored: Vec<(Option<Uuid>, Uuid)> = vec![];
+        for p in self.parties(&occ, &parts)? {
+            if section_roles.contains(&p.role) {
+                writers.entry(p.person).or_insert(p.role.clone());
             }
-            if scored_roles.contains(&role) {
-                scored.push((read::uuid(p, f::ID)?, party));
+            if scored_roles.contains(&p.role) && (p.participation.is_some() || expected) {
+                scored.push((p.participation, p.person));
             }
         }
         if writers.is_empty() {
             return Err(PortError::Refused(Reason::new(NO_PARTICIPANT)));
         }
-        let occ = self
-            .records
-            .get(sys, &t.occurrences, RecordId(occurrence))
-            .await?;
         let zone = match read::opt_text(&occ, f::ZONE)? {
             Some(z) => z,
             None => settings::text(&self.settings, sys, TIME_ZONE).await?,
         };
         let days = settings::int(&self.settings, sys, DUE_DAYS).await?;
-        let due = time::days_after(read::time(&occ, f::ENDS)?, time::zone(&zone)?, days);
+        let zone = time::zone(&zone)?;
+        let due = match time::days_after(read::time(&occ, f::ENDS)?, zone, days) {
+            // Opened late (someone said long after that the session took place), it is not late from its first minute.
+            past if past <= now => time::days_after(now, zone, days),
+            due => due,
+        };
 
         let existing = self
             .records
             .list(sys, &t.sections, list(f::REPORT, report))
             .await?;
         let mut sections: BTreeMap<Uuid, Uuid> = BTreeMap::new(); // author -> section
+        // Handed in, a section is as its author left it: nothing is added to it.
+        let mut closed: BTreeSet<Uuid> = BTreeSet::new();
         for s in &existing {
-            sections.insert(read::uuid(s, f::AUTHOR)?, read::uuid(s, f::ID)?);
+            let author = read::uuid(s, f::AUTHOR)?;
+            sections.insert(author, read::uuid(s, f::ID)?);
+            if read::text(s, &t.section_draft.0)? != t.section_draft.1 {
+                closed.insert(author);
+            }
         }
         let mut writes = vec![];
         for (author, role) in &writers {
@@ -338,7 +379,7 @@ impl<R: Records, S: Settings, C: kernel_api::Clock> Reporting<R, S, C> {
             });
         }
         for (author, section) in &sections {
-            if !writers.contains_key(author) {
+            if !writers.contains_key(author) || closed.contains(author) {
                 // A section whose author left the roster keeps its rows; nothing is added to it.
                 continue;
             }
@@ -347,10 +388,10 @@ impl<R: Records, S: Settings, C: kernel_api::Clock> Reporting<R, S, C> {
                 .list(sys, &t.scores, list(f::SECTION, *section))
                 .await?
                 .iter()
-                .map(|r| read::uuid(r, f::PARTICIPATION))
+                .map(|r| read::uuid(r, f::BENEFICIARY))
                 .collect::<PortResult<_>>()?;
             for (participation, party) in &scored {
-                if have.contains(participation) {
+                if have.contains(party) {
                     continue;
                 }
                 writes.push(Write::Create {
@@ -359,7 +400,10 @@ impl<R: Records, S: Settings, C: kernel_api::Clock> Reporting<R, S, C> {
                         (f::SECTION.into(), Value::Uuid(*section)),
                         (f::OCCURRENCE.into(), Value::Uuid(occurrence)),
                         (f::REPORT.into(), Value::Uuid(report)),
-                        (f::PARTICIPATION.into(), Value::Uuid(*participation)),
+                        (
+                            f::PARTICIPATION.into(),
+                            participation.map_or(Value::Null, Value::Uuid),
+                        ),
                         (f::SITE.into(), Value::Uuid(site)),
                         (f::AUTHOR.into(), Value::Uuid(*author)),
                         (f::BENEFICIARY.into(), Value::Uuid(*party)),
@@ -372,6 +416,53 @@ impl<R: Records, S: Settings, C: kernel_api::Clock> Reporting<R, S, C> {
         }
         Ok(())
     }
+
+    /// Who the session is of: everyone on it by a participation, then, for a role nobody is known to have come in, the
+    /// person the session's own field names (a lesson held outside the video room, a pupil who never joined it). Nobody
+    /// taken off a session comes back this way: those its own fields name are never taken off it
+    /// (`occurrence.participant_fixed`).
+    fn parties(&self, occ: &Record, parts: &[Record]) -> PortResult<Vec<Party>> {
+        let (mut out, mut came) = (vec![], BTreeSet::new());
+        for p in parts {
+            let role = read::text(p, f::ROLE)?;
+            let attendance = read::opt_text(p, f::ATTENDANCE)?;
+            if read::opt_time(p, f::JOINED)?.is_some()
+                || attendance.is_some_and(|a| CAME.contains(&a.as_str()))
+            {
+                came.insert(role.clone());
+            }
+            out.push(Party {
+                role,
+                person: read::uuid(p, f::PARTY)?,
+                participation: Some(read::uuid(p, f::ID)?),
+            });
+        }
+        for (role, fields) in &self.tables.party_fields {
+            // The last field set names who has the role: a stand-in, once there is one.
+            let mut own = None;
+            for field in fields {
+                own = read::opt_uuid(occ, field)?.or(own);
+            }
+            if let Some(person) = own
+                && !came.contains(role)
+                && !out.iter().any(|p| p.person == person)
+            {
+                out.push(Party {
+                    role: role.clone(),
+                    person,
+                    participation: None,
+                });
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// Someone a session is of, in a participation role.
+struct Party {
+    role: String,
+    person: Uuid,
+    participation: Option<Uuid>,
 }
 
 #[cfg(test)]

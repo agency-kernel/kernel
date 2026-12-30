@@ -274,7 +274,7 @@ variants:
           - state: in_progress
             when: "now >= starts_at && (status == 'planned' || status == 'in_progress')"
         on_enter:
-          - { states: [in_progress, done, beneficiary_absent, provider_absent], states_key: report.opens_in, listed: { key: report.opens_for, value: tutorial }, effect: report.draft }
+          - { states: [in_progress, done, beneficiary_absent, provider_absent], states_key: report.opens_in, listed: { key: report.opens_for, value: tutorial }, effect: report.draft, opens: report_section }
           # The pupil's feedback, on the agency's form, once the lesson was held. The short form is for lessons by video.
           - { states: [done], listed: { key: feedback.opens_for, value: in_person }, setting: { key: feedback.form, value: full }, effect: record.open, opens: session_feedback }
           - { states: [provider_absent, missed], states_key: report.withheld_in, effect: report.withhold }
@@ -305,7 +305,7 @@ variants:
           - state: in_progress
             when: "now >= opens_at"
         on_enter:
-          - { states: [in_progress, done, beneficiary_absent, provider_absent], states_key: report.opens_in, listed: { key: report.opens_for, value: tutorial }, effect: report.draft }
+          - { states: [in_progress, done, beneficiary_absent, provider_absent], states_key: report.opens_in, listed: { key: report.opens_for, value: tutorial }, effect: report.draft, opens: report_section }
           - { states: [done], listed: { key: feedback.opens_for, value: remote }, effect: record.open, opens: session_feedback }
           - { states: [provider_absent, missed], states_key: report.withheld_in, effect: report.withhold }
     # In-person meeting: held if anyone is recorded present (or joined, with no attendance recorded), settled after the
@@ -331,7 +331,7 @@ variants:
           - state: in_progress
             when: "now >= starts_at && (status == 'planned' || status == 'in_progress')"
         on_enter:
-          - { states: [in_progress, done], states_key: report.opens_in, listed: { key: report.opens_for, value: in_person_meeting }, effect: report.draft }
+          - { states: [in_progress, done], states_key: report.opens_in, listed: { key: report.opens_for, value: in_person_meeting }, effect: report.draft, opens: report_section }
           - { states: [missed], states_key: report.withheld_in, effect: report.withhold }
     # Remote meeting: under way once the join window opens, held if anyone joined; a report where the agency asks. A
     # collective one is held when someone who animates it and someone with a place both connected.
@@ -353,7 +353,7 @@ variants:
           - state: in_progress
             when: "now >= opens_at"
         on_enter:
-          - { states: [in_progress, done], states_key: report.opens_in, listed: { key: report.opens_for, value: remote_meeting }, effect: report.draft }
+          - { states: [in_progress, done], states_key: report.opens_in, listed: { key: report.opens_for, value: remote_meeting }, effect: report.draft, opens: report_section }
           - { states: [missed], states_key: report.withheld_in, effect: report.withhold }
     # Joint session, in either mode (the parent of one child occurrence per provider): its status follows its children,
     # derived again whenever a child is created, changes state or leaves (cascade `rederive` below) and at its own
@@ -771,7 +771,7 @@ derived:
     - state: in_progress
       when: "now >= starts_at"
   on_enter:
-    - { states: [in_progress, done, beneficiary_absent, provider_absent], states_key: report.opens_in, effect: report.draft }
+    - { states: [in_progress, done, beneficiary_absent, provider_absent], states_key: report.opens_in, effect: report.draft, opens: report_section }
     - { states: [provider_absent, missed], states_key: report.withheld_in, effect: report.withhold }
 # Alerts at known instants. `offset_key` is a declared config key (minutes after `field`). `when` sees the same
 # variables as the derived rules plus `deadline` (the timer's instant); a participant counts as on time if they

@@ -275,14 +275,14 @@ impl Manifest {
             .find(|m| m.provides.blocks.iter().any(|b| b == block))
     }
 
-    /// The module whose code schedules timer jobs of `kind` (an exact kind, or a declared prefix ending in `.`).
+    /// The module whose code runs timer jobs of `kind`: the one that declares that very kind, else a prefix of it ending
+    /// in `.`.
     pub fn module_of_job(&self, kind: &str) -> Option<&Module> {
-        self.modules.iter().find(|m| {
-            m.provides
-                .jobs
-                .iter()
-                .any(|j| j == kind || (j.ends_with('.') && kind.starts_with(j.as_str())))
-        })
+        let by = |fits: &dyn Fn(&str) -> bool| {
+            let mut all = self.modules.iter();
+            all.find(|m| m.provides.jobs.iter().any(|j| fits(j)))
+        };
+        by(&|j| j == kind).or_else(|| by(&|j| j.ends_with('.') && kind.starts_with(j)))
     }
 
     /// Resolves a module set against this pack's modules and the kernel's capabilities: dependencies first.

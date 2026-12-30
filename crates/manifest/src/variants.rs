@@ -183,6 +183,10 @@ pub(crate) fn opens(m: &Manifest) -> Result<(), ManifestError> {
         let f = b.entity.as_str();
         for o in b.all_derived().flat_map(|d| &d.on_enter) {
             match &o.opens {
+                // Opened by the entity's own module, whose code runs the job.
+                Some(e)
+                    if OnEnter::BEFORE_OTHERS.contains(&o.effect.as_str())
+                        && opened_by_module(m, b, e) => {}
                 Some(e) => {
                     if o.effect != OnEnter::OPEN || opened_by(m, b, e).is_none() {
                         return Err(err(
@@ -200,8 +204,33 @@ pub(crate) fn opens(m: &Manifest) -> Result<(), ManifestError> {
                 None => {}
             }
         }
+        // The other way round: a module that declares such a job is the one it is planned for.
+        for md in &m.modules {
+            for o in &m.blueprints {
+                let job = b.open_job(&o.entity);
+                let planned = |x: &OnEnter| {
+                    x.effect != OnEnter::OPEN && x.opens.as_deref() == Some(o.entity.as_str())
+                };
+                if md.provides.jobs.contains(&job)
+                    && !b.all_derived().flat_map(|d| &d.on_enter).any(planned)
+                {
+                    return Err(err(
+                        &md.id,
+                        format!("jobs: {job}: no on_enter of {f} leaves it to a module"),
+                    ));
+                }
+            }
+        }
     }
     Ok(())
+}
+
+/// Does the module that provides `entity` declare the job that opens its records for `b`?
+fn opened_by_module(m: &Manifest, b: &Blueprint, entity: &str) -> bool {
+    let job = b.open_job(entity);
+    m.module_of_job(&job).is_some_and(|x| {
+        x.provides.jobs.contains(&job) && x.provides.entities.iter().any(|e| e == entity)
+    })
 }
 
 /// The blueprint of `entity` and its field that names a record of `b`, when that alone creates one, once: the only
