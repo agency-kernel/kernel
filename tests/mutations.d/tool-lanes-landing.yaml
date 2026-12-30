@@ -13,47 +13,23 @@ mutations:
   - id: ll-stale
     rule: proc-ll-1
     file: tools/lanes-landing/land.py
-    search: "        if head != sha:\n"
-    replace: "        if False:\n"
+    search: "        if not sha or not inbox.same(sha, v.sha):\n"
+    replace: "        if not sha:\n"
     run: python3 tools/lanes-landing/selftest.py
     fails_with: "FAIL gate stale: refused as"
-
-  - id: ll-annotated
-    rule: proc-ll-1
-    file: tools/lanes-landing/land.py
-    search: '        if kind != "tag":'
-    replace: '        if False:'
-    run: python3 tools/lanes-landing/selftest.py
-    fails_with: "FAIL gate invalid-light: refused as"
-
-  - id: ll-verdict
-    rule: proc-ll-1
-    file: tools/lanes-landing/land.py
-    search: '        if f.get("verdict") != "APPROVE" or'
-    replace: '        if'
-    run: python3 tools/lanes-landing/selftest.py
-    fails_with: "FAIL gate invalid-verdict: refused as"
 
   - id: ll-self-review
     rule: proc-ll-1
     file: tools/lanes-landing/land.py
-    search: '        if reviewer == lane["key"]:'
+    search: '        if v.reviewer == branch.split("/", 1)[0]:'
     replace: '        if False:'
     run: python3 tools/lanes-landing/selftest.py
     fails_with: "FAIL gate self-review: refused as"
 
-  - id: ll-reviewer
-    rule: proc-ll-1
-    file: tools/lanes-landing/land.py
-    search: '        if reviewer not in cfg["reviewers"]:'
-    replace: '        if False:'
-    run: python3 tools/lanes-landing/selftest.py
-    fails_with: "FAIL gate unknown-reviewer: refused as"
-
   - id: ll-tier
     rule: proc-ll-1
     file: tools/lanes-landing/land.py
-    search: '        if tier not in cfg["tiers"]:'
+    search: '        if v.tier not in cfg["tiers"]:'
     replace: '        if False:'
     run: python3 tools/lanes-landing/selftest.py
     fails_with: "FAIL gate tier: refused as"
@@ -65,14 +41,6 @@ mutations:
     replace: '        bad = []'
     run: python3 tools/lanes-landing/selftest.py
     fails_with: "FAIL gate protected: refused as"
-
-  - id: ll-owns
-    rule: proc-ll-2
-    file: tools/lanes-landing/land.py
-    search: '        bad = [p for p in changed if not matches(p, lane["owns"])]'
-    replace: '        bad = []'
-    run: python3 tools/lanes-landing/selftest.py
-    fails_with: "FAIL gate unowned: refused as"
 
   - id: ll-leak-message
     rule: proc-ll-2
@@ -93,10 +61,10 @@ mutations:
   - id: ll-in-flight
     rule: proc-ll-2
     file: tools/lanes-landing/land.py
-    search: '        if self.in_flight() >= cfg["max_in_flight"]:'
+    search: '        if self.in_flight() >= cfg["max_in_flight"] and branch not in self.holds.priority:'
     replace: '        if False:'
     run: python3 tools/lanes-landing/selftest.py
-    fails_with: "FAIL in flight: the first ports, the second waits"
+    fails_with: "FAIL in flight: the first ports, the others wait"
 
   - id: ll-author-bot
     rule: proc-ll-1
@@ -125,7 +93,127 @@ mutations:
   - id: ll-foreign
     rule: proc-ll-2
     file: tools/lanes-landing/land.py
-    search: '            if not any(line.startswith("Lanes-Approval: ") for line in body):'
-    replace: '            if False:'
+    search: '        if old and git.out("log", "-1", "--format=%ae", old) != cfg["bot_email"]:'
+    replace: '        if False:'
     run: python3 tools/lanes-landing/selftest.py
     fails_with: "FAIL gate foreign: refused as"
+
+  - id: ll-old
+    rule: ll-inbox-1
+    file: tools/lanes-landing/land.py
+    search: '        if self.now - v.at > dt.timedelta(hours=cfg["max_age_hours"]):'
+    replace: '        if False:'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL gate old: refused as"
+
+  - id: ll-landed
+    rule: ll-inbox-1
+    file: tools/lanes-landing/land.py
+    search: '        if branch in self.landed:'
+    replace: '        if False:'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL gate landed: refused as"
+
+  - id: ll-held-by-lane
+    rule: ll-inbox-1
+    file: tools/lanes-landing/land.py
+    search: '"the lane asked not to land it" if branch in self.told else self.holds.reason(v)'
+    replace: 'self.holds.reason(v)'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL gate held-lane: refused as"
+
+  - id: ll-parked
+    rule: ll-inbox-1
+    file: tools/lanes-landing/inbox.py
+    search: '        if any(b == v.branch and same(sha, v.sha) for b, sha in self.parked):'
+    replace: '        if False:'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL gate held-parked: refused as"
+
+  - id: ll-excluded-number
+    rule: ll-inbox-1
+    file: tools/lanes-landing/inbox.py
+    search: 'sha == "*" and stem(b) == stem(v.branch)'
+    replace: 'sha == "*" and b == v.branch'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL gate held-excluded-2: refused as"
+
+  - id: ll-stacked
+    rule: ll-inbox-1
+    file: tools/lanes-landing/land.py
+    search: '        if base:'
+    replace: '        if False:'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL gate stacked: refused as"
+
+  - id: ll-refusal-aside
+    rule: ll-inbox-2
+    file: tools/lanes-landing/inbox.py
+    search: 'REFUSED = re.compile(r"\bVERDICT '
+    replace: 'REFUSED = re.compile(r"(?m)^\W{0,3}VERDICT '
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL inbox: a refusal inside a sentence is read"
+
+  - id: ll-refusal-quoted
+    rule: ll-inbox-2
+    file: tools/lanes-landing/inbox.py
+    search: '            if v.aside and not same(heads.get(v.branch, ""), v.sha):'
+    replace: '            if False:'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL inbox: a quoted refusal of another commit"
+
+  - id: ll-refusal
+    rule: ll-inbox-1
+    file: tools/lanes-landing/inbox.py
+    search: '            v = max(vs, key=lambda v: (v.at, not v.ok))'
+    replace: '            v = max((x for x in vs if x.ok), key=lambda v: v.at, default=vs[0])'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL gate refused: a later CHANGES NEEDED"
+
+  - id: ll-reviewer-inbox
+    rule: ll-inbox-1
+    file: tools/lanes-landing/inbox.py
+    search: '        self.review = {k: posts(t, now) for k, t in texts.items() if rx.fullmatch(k)}'
+    replace: '        self.review = {k: posts(t, now) for k, t in texts.items()}'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL gate copied: a verdict in a lane"
+
+  - id: ll-priority
+    rule: ll-inbox-1
+    file: tools/lanes-landing/inbox.py
+    search: '(v.branch not in holds.priority, v.at, v.branch)'
+    replace: '(v.at, v.branch)'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL order: a landing blocker first"
+
+  - id: ll-other-port
+    rule: ll-inbox-1
+    file: tools/lanes-landing/land.py
+    search: '        if old and self.port_of(old, sha):'
+    replace: '        if False:'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL other lander: its port of this approval"
+
+  - id: ll-log-names
+    rule: ll-inbox-1
+    file: tools/lanes-landing/land.py
+    search: '    shown = [r for r in results if r.outcome in PUBLIC]'
+    replace: '    shown = [r for r in results if r.outcome in PUBLIC or r.outcome == "held"]'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL public log: a branch that is not ported"
+
+  - id: ll-log-error
+    rule: ll-inbox-1
+    file: tools/lanes-landing/land.py
+    search: '        failed = f"lanes-landing: stopped by {type(e).__name__};'
+    replace: '        failed = f"lanes-landing: stopped by {type(e).__name__} {traceback.format_exc()};'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL public log: an error shows its kind only"
+
+  - id: ll-leak-branch
+    rule: ll-inbox-1
+    file: tools/lanes-landing/land.py
+    search: 'f"{message}{branch}\n"'
+    replace: 'message'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL leak in the branch name: refused"

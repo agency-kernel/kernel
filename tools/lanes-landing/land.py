@@ -2,43 +2,43 @@
 """Lanes landing (tools/lanes-landing/README.md): ports reviewed lane branches to kernel pull requests and approves
 them for the kernel merge queue, with no orchestrator turn.
 
-A lane pushes its branch to the transport repository. An independent reviewer (config.toml `reviewers`) approves
-exactly one commit with an annotated tag on transport, the same name the kernel queue uses:
-
-    approved/<branch>/<first 12 hex digits>      message lines:  reviewer: rev2 / tier: 2 / verdict: APPROVE
-
-For each such tag, oldest first, `run` checks the gates and, when every one passes, builds ONE commit on kernel main
-(the tree of main merged with the branch, author and committer the kernel bot), pushes it as <branch> to the kernel
-repository, opens the pull request and pushes the kernel approval tag approved/<branch>/<ported sha12>. The kernel
-merge queue then tests and lands it as for any other approval. Nothing is pushed unless --live is given AND the
+A lane pushes its branch to the transport repository and posts it for review; a reviewer lane answers in its inbox
+(`VERDICT <branch> <sha>: APPROVE (tier N, ...)`, transport branch `inbox_ref`). For each approved branch, landing
+blockers first, then the oldest approval, `run` checks the gates and, when every one passes, builds ONE commit on
+kernel main (the tree of main merged with the branch, author and committer the kernel bot), pushes it as <branch> to
+the kernel repository, opens the pull request and pushes the kernel approval tag approved/<branch>/<ported sha12>. The
+kernel merge queue then tests and lands it as for any other approval. Nothing is pushed unless --live is given AND the
 environment says LANES_LANDING=on (the kill switch, a repository variable in the workflow).
 
-Outcomes, one per approval tag (none of them deletes the transport tag; the next run decides again):
+Outcomes, one per approved branch (the next run decides again):
   ported         pushed branch, pull request and kernel approval tag          (would-port without --live)
   already        the kernel branch already holds this approval's port
-  foreign        a kernel branch of that name exists and the landing never wrote it (no Lanes-Approval trailer)
-  merged         main already contains the branch's changes
-  full           max_in_flight kernel approvals are waiting; retried next run
-  invalid        tag name, a lightweight tag, a sha that does not match, or missing reviewer / tier / verdict
-  stale          the branch head is no longer the approved commit
-  no-lane        no lane in config.toml owns the branch's prefix
-  unknown-reviewer, self-review, tier
+  landed, merged the queue merged this branch, or main already contains its changes
+  old            the approval is older than max_age_hours
+  full           max_in_flight kernel approvals are waiting (a landing blocker does not wait); retried next run
+  held           the lane asked not to land it, or the orchestrator holds, parks or excludes it
+  stacked        it contains a branch that is in review or refused
+  foreign        a kernel branch of that name exists and the bot never wrote it
+  invalid, stale, no-lane, self-review, tier
   conflict       the branch does not merge cleanly into kernel main
   protected      the change touches a protected path (config.toml `protected`): the orchestrator lands it
-  unowned        the change touches a path outside the lane's `owns`
-  leak           the leak check refuses the ported commit (text or message)
+  leak           the leak check refuses the ported commit (text, message or branch name)
+The log of a public workflow names only branches that are ported or would be; the others are counts. --details FILE
+writes every branch with its reason, for a run on a machine of ours.
 Tokens arrive in the environment (LANDING_TRANSPORT_TOKEN, LANDING_KERNEL_TOKEN), never on a command line.
 """
 from __future__ import annotations
 
 import argparse
 import base64
+import datetime as dt
 import json
 import os
 import re
 import subprocess
 import sys
 import tomllib
+import traceback
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
@@ -46,7 +46,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "leak-check"))
+sys.path.insert(0, str(HERE))
 import check as leak_check  # noqa: E402
+import inbox  # noqa: E402
 
 
 class LandingError(Exception):
@@ -122,48 +124,16 @@ def valid_branch(git: Git, branch: str, cfg: dict) -> bool:
             and ".." not in branch and git.run("check-ref-format", f"refs/heads/{branch}", check=False).returncode == 0)
 
 
-def parse_name(git: Git, tag: str, cfg: dict) -> tuple[str, str]:
-    prefix, n = cfg["tag_prefix"], cfg["short_sha_len"]
-    if not tag.startswith(prefix):
-        raise LandingError(f"does not start with {prefix}")
-    branch, _, short = tag[len(prefix):].rpartition("/")
-    if not re.fullmatch(rf"[0-9a-f]{{{n}}}", short):
-        raise LandingError(f"the last part must be {n} lowercase hex digits")
-    if not valid_branch(git, branch, cfg):
-        raise LandingError("not a branch name the landing accepts")
-    return branch, short
-
-
-FIELD = re.compile(r"^(reviewer|tier|verdict|title):[ \t]*(.*?)[ \t]*$", re.M)
-
-
-def tag_fields(message: str) -> dict:
-    fields: dict = {}
-    for k, v in FIELD.findall(message):
-        fields.setdefault(k, v)  # the first line of each name counts
-    return fields
-
-
-def lane_of(branch: str, cfg: dict) -> dict | None:
-    best, size = None, -1
-    for lane in cfg.get("lane", []):
-        for p in lane["prefixes"]:
-            if branch.startswith(p) and len(p) > size:
-                best, size = lane, len(p)
-    return best
-
-
 @dataclass
 class Result:
-    tag: str
+    branch: str
     outcome: str
     reason: str = ""
-    branch: str = ""
     kernel_sha: str = ""
     extra: dict = field(default_factory=dict)
 
     def row(self) -> str:
-        return f"| `{self.tag}` | {self.outcome} | {self.reason} | {self.kernel_sha[:12]} |"
+        return f"| `{self.branch}` | {self.outcome} | {self.extra.get('title', '')} | {self.kernel_sha[:12]} |"
 
 
 # ---- the run -----------------------------------------------------------------------------------------------------
@@ -172,69 +142,79 @@ T, K = "refs/lanes-landing/transport", "refs/lanes-landing/kernel"
 
 
 class Landing:
-    def __init__(self, git: Git, cfg: dict, transport: str, kernel: str, live: bool, api=None):
+    def __init__(self, git: Git, cfg: dict, transport: str, kernel: str, live: bool, api=None,
+                 now: dt.datetime | None = None):
         self.git, self.cfg, self.transport, self.kernel, self.live, self.api = git, cfg, transport, kernel, live, api
+        self.now = now or dt.datetime.now(dt.timezone.utc)
         self.results: list[Result] = []
 
     def fetch(self) -> None:
         p = self.cfg["tag_prefix"]
         self.git.run("fetch", "--quiet", "--no-tags", "--prune", "--force", self.transport,
-                     f"+refs/heads/*:{T}/heads/*", f"+refs/tags/{p}*:{T}/tags/{p}*")
+                     f"+refs/heads/*:{T}/heads/*")
         self.git.run("fetch", "--quiet", "--no-tags", "--prune", "--force", self.kernel,
                      f"+refs/heads/*:{K}/heads/*", f"+refs/tags/{p}*:{K}/tags/{p}*")
 
-    def approvals(self) -> list[tuple[str, str]]:
-        """(tag name, object type), oldest tag first (tagger date; a lightweight tag sorts by its commit's date)."""
-        out = self.git.out("for-each-ref", "--sort=creatordate", "--format=%(refname)%09%(objecttype)",
-                           f"{T}/tags/")
-        rows = []
-        for line in out.splitlines():
-            ref, kind = line.split("\t")
-            rows.append((ref[len(f"{T}/tags/"):], kind))
-        return rows
+    def file(self, ref: str, path: str) -> str:
+        """A coordination file of transport. A missing one stops the run: without its holds nothing may land."""
+        return self.git.out("show", f"{T}/heads/{ref}:{path}")
+
+    def read(self) -> None:
+        cfg, git = self.cfg, self.git
+        paths = git.out("ls-tree", "--name-only", f"{T}/heads/{cfg['inbox_ref']}", "inbox/").splitlines()
+        texts = {Path(p).stem: self.file(cfg["inbox_ref"], p) for p in paths if p.endswith(".md")}
+        self.box = inbox.Inboxes(texts, cfg["reviewers"], self.now)
+        self.holds = inbox.Holds.read(*(self.file(cfg["holds_ref"], cfg[k]) for k in
+                                        ("priority_file", "parked_file", "excluded_file", "review_queue_file")))
+        heads = dict(ln.split("\t") for ln in git.out(
+            "for-each-ref", "--format=%(refname:lstrip=4)%09%(objectname)", f"{T}/heads/").splitlines())
+        log = git.out("log", "--first-parent", "--format=%B", f"{K}/heads/{cfg['target']}")
+        self.landed = set(re.findall(r"(?m)^Merge (\S+) \([0-9a-f]+\) via merge queue$", log))
+        self.verdicts = self.box.verdicts()
+        self.approved = self.box.approved(heads)
+        self.told = self.box.held_by_lane(self.approved)
+        self.bases = inbox.unapproved_bases(self.verdicts, self.approved, self.holds, self.landed)
 
     def in_flight(self) -> int:
         return len(self.git.out("for-each-ref", "--format=%(refname)", f"{K}/tags/").splitlines())
 
-    def decide(self, tag: str, kind: str) -> Result:
-        cfg, git = self.cfg, self.git
-        try:
-            branch, short = parse_name(git, tag, cfg)
-        except LandingError as e:
-            return Result(tag, "invalid", str(e))
-        r = Result(tag, "", branch=branch)
-        if kind != "tag":
-            r.outcome, r.reason = "invalid", "a lightweight tag: approvals are annotated (reviewer, tier, verdict)"
+    def decide(self, v: inbox.Verdict) -> Result:
+        cfg, git, branch = self.cfg, self.git, v.branch
+        r = Result(branch, "")
+        if not valid_branch(git, branch, cfg):
+            r.outcome, r.reason = "invalid", "not a branch name the landing accepts"
             return r
-        sha = git.ref(f"{T}/tags/{tag}")
-        if not sha or not sha.startswith(short):
-            r.outcome, r.reason = "invalid", "the tag does not point at the commit its name says"
+        if branch in self.landed:
+            r.outcome, r.reason = "landed", "the merge queue merged it"
             return r
-        f = tag_fields(git.out("for-each-ref", "--format=%(contents)", f"{T}/tags/{tag}"))
-        if f.get("verdict") != "APPROVE" or not f.get("reviewer") or not re.fullmatch(r"[0-9]+", f.get("tier", "")):
-            r.outcome, r.reason = "invalid", "the tag message needs reviewer:, tier: and verdict: APPROVE"
+        if self.now - v.at > dt.timedelta(hours=cfg["max_age_hours"]):
+            r.outcome, r.reason = "old", f"approved more than {cfg['max_age_hours']} hours ago"
             return r
-        lane = lane_of(branch, cfg)
-        if lane is None:
-            r.outcome, r.reason = "no-lane", "no lane in config.toml owns this branch prefix"
+        sha = git.ref(f"{T}/heads/{branch}")
+        if not sha or not inbox.same(sha, v.sha):
+            r.outcome, r.reason = "stale", "the branch head is not the approved commit"
             return r
-        reviewer, tier = f["reviewer"], int(f["tier"])
-        if reviewer == lane["key"]:
-            r.outcome, r.reason = "self-review", f"lane {lane['key']} approved its own branch"
+        if v.reviewer == branch.split("/", 1)[0]:
+            r.outcome, r.reason = "self-review", f"{v.reviewer} approved its own branch"
             return r
-        if reviewer not in cfg["reviewers"]:
-            r.outcome, r.reason = "unknown-reviewer", f"{reviewer!r} is not a reviewer in config.toml"
+        if v.lane is None:
+            r.outcome, r.reason = "no-lane", "no lane's inbox owns this branch"
             return r
-        if tier not in cfg["tiers"]:
-            r.outcome, r.reason = "tier", f"tier {tier} does not land without the orchestrator"
-            return r
-        head = git.ref(f"{T}/heads/{branch}")
-        if head != sha:
-            r.outcome, r.reason = "stale", "the branch head is no longer the approved commit"
+        why = "the lane asked not to land it" if branch in self.told else self.holds.reason(v)
+        if why:
+            r.outcome, r.reason = "held", why
             return r
         main = git.ref(f"{K}/heads/{cfg['target']}")
         if not main:
             raise LandingError(f"kernel has no {cfg['target']}")
+        base = inbox.stacked_on(v, git.out("rev-list", "--topo-order", f"{main}..{sha}").splitlines(), self.bases,
+                                self.verdicts)
+        if base:
+            r.outcome, r.reason = "stacked", f"it contains {base}, which is not approved"
+            return r
+        if v.tier not in cfg["tiers"]:
+            r.outcome, r.reason = "tier", f"tier {v.tier} does not land without the orchestrator"
+            return r
         merged = git.run("merge-tree", "--write-tree", "--no-messages", main, sha, check=False)
         if merged.returncode != 0:
             r.outcome, r.reason = "conflict", "the branch does not merge cleanly into kernel main"
@@ -248,44 +228,47 @@ class Landing:
         if bad:
             r.outcome, r.reason = "protected", f"changes {', '.join(bad[:5])}: the orchestrator lands it"
             return r
-        bad = [p for p in changed if not matches(p, lane["owns"])]
-        if bad:
-            r.outcome, r.reason = "unowned", f"lane {lane['key']} does not own {', '.join(bad[:5])}"
-            return r
         old = git.ref(f"{K}/heads/{branch}")
-        trailer = f"Lanes-Approval: {short}"
-        if old:
-            body = git.out("log", "-1", "--format=%B", old).splitlines()
-            if trailer in body:
-                r.outcome, r.reason, r.kernel_sha = "already", "the kernel branch holds this approval's port", old
-                return r
-            if not any(line.startswith("Lanes-Approval: ") for line in body):
-                r.outcome, r.reason = "foreign", "a kernel branch of that name exists that the landing did not write"
-                return r
-        if self.in_flight() >= cfg["max_in_flight"]:
+        if old and self.port_of(old, sha):
+            r.outcome, r.reason, r.kernel_sha = "already", "the kernel branch holds this approval's port", old
+            return r
+        if old and git.out("log", "-1", "--format=%ae", old) != cfg["bot_email"]:
+            r.outcome, r.reason = "foreign", "a kernel branch of that name exists that the bot did not write"
+            return r
+        if self.in_flight() >= cfg["max_in_flight"] and branch not in self.holds.priority:
             r.outcome, r.reason = "full", f"{cfg['max_in_flight']} kernel approvals are waiting; retried next run"
             return r
-        message = self.message(main, sha, f, trailer)
+        message = self.message(main, sha, self.box.title(branch, sha), branch)
         commit = self.commit(tree, main, message)
-        hits = self.leaks(main, commit, message)
+        hits = self.leaks(main, commit, f"{message}{branch}\n")
         if hits:
             r.outcome, r.reason = "leak", f"the leak check refuses {hits}"
             return r
         r.kernel_sha = commit
-        r.extra = {"reviewer": reviewer, "tier": tier, "title": message.splitlines()[0], "old": old or ""}
+        r.extra = {"reviewer": v.reviewer, "tier": v.tier, "title": message.splitlines()[0], "old": old or "", "sha": sha}
         r.outcome, r.reason = ("ported", "") if self.live else ("would-port", "the switch is off (dry run)")
         return r
 
-    def message(self, main: str, sha: str, fields: dict, trailer: str) -> str:
-        log = self.git.out("log", "--reverse", "--no-merges", "--format=%H", f"{main}..{sha}").splitlines()
-        title = fields.get("title") or (self.git.out("log", "-1", "--format=%s", log[0]) if log else "")
-        title = title.strip() or "Lane change"
+    def port_of(self, old: str, sha: str) -> bool:
+        """The kernel branch is this commit's port, whoever made it: the bot's one commit whose tree is its parent
+        merged with the approved commit."""
+        if self.git.out("log", "-1", "--format=%ae %P", old).split()[0] != self.cfg["bot_email"]:
+            return False
+        parents = self.git.out("log", "-1", "--format=%P", old).split()
+        if len(parents) != 1:
+            return False
+        p = self.git.run("merge-tree", "--write-tree", "--no-messages", parents[0], sha, check=False)
+        return p.returncode == 0 and p.stdout.split()[0] == self.git.out("rev-parse", f"{old}^{{tree}}")
+
+    def message(self, main: str, sha: str, title: str, branch: str) -> str:
+        log = self.git.out("log", "--topo-order", "--no-merges", "--format=%H", f"{main}..{sha}").splitlines()
+        title = title or (self.git.out("log", "-1", "--format=%s", log[0])[:120] if log else "") or branch
         co: list[str] = []
         for c in log:
             for line in self.git.out("log", "-1", "--format=%B", c).splitlines():
                 if line.startswith("Co-Authored-By:") and line not in co:
                     co.append(line)
-        return "\n".join([title, "", trailer, *co]) + "\n"
+        return "\n".join([title, "", *co]).rstrip() + "\n"
 
     def commit(self, tree: str, parent: str, message: str) -> str:
         env = dict(self.git.env)
@@ -326,8 +309,8 @@ class Landing:
         git.run("push", "--quiet", "--no-verify", lease, self.kernel, f"{r.kernel_sha}:refs/heads/{r.branch}")
         if self.api:
             self.api.open_pr(r.branch, cfg["target"], r.extra["title"],
-                             f"Tier {r.extra['tier']}, approved by lane {r.extra['reviewer']} (independent review). "
-                             "Ported by tools/lanes-landing; it lands through the merge queue.")
+                             f"Ported from lane head {r.extra['sha']}. Tier {r.extra['tier']}, approved by an "
+                             "independent review. Ported by tools/lanes-landing; it lands through the merge queue.")
         git.run("push", "--quiet", "--no-verify", self.kernel,
                 f"refs/tags/lanes-landing/{new_tag}:refs/tags/{new_tag}")
         git.run("tag", "-d", f"lanes-landing/{new_tag}")
@@ -335,8 +318,9 @@ class Landing:
 
     def run(self) -> list[Result]:
         self.fetch()
-        for tag, kind in self.approvals():
-            r = self.decide(tag, kind)
+        self.read()
+        for v in inbox.order(self.approved, self.holds):
+            r = self.decide(v)
             if r.outcome == "ported":
                 self.push(r)
                 self.fetch()  # in_flight counts the tag just pushed
@@ -365,6 +349,20 @@ class Api:
         self.call("POST", "/pulls", {"head": branch, "base": base, "title": title, "body": body})
 
 
+PUBLIC = ("ported", "would-port")  # their branch and title are on the kernel pull request, or will be
+
+
+def report(results: list[Result]) -> list[str]:
+    """What the log of a public workflow may show: the ported branches by name, every other one only in a count."""
+    shown = [r for r in results if r.outcome in PUBLIC]
+    counts: dict[str, int] = {}
+    for r in results:
+        if r not in shown:
+            counts[r.outcome] = counts.get(r.outcome, 0) + 1
+    out = ["| branch | outcome | title | kernel commit |", "|---|---|---|---|", *[r.row() for r in shown]] if shown else []
+    return [*out, "", "Not ported: " + (", ".join(f"{n} {o}" for o, n in sorted(counts.items())) or "none")]
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("command", choices=["run"])
@@ -373,28 +371,35 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--repo", default=".", help="local git repository to work in (refs under refs/lanes-landing/)")
     ap.add_argument("--live", action="store_true", help="push; also needs LANES_LANDING=on in the environment")
     ap.add_argument("--kernel-api-repo", default="", help="owner/name for pull requests; empty = open none")
+    ap.add_argument("--details", default="", help="file for every branch, its reason and any error: private")
     a = ap.parse_args(argv)
     live = a.live and os.environ.get("LANES_LANDING") == "on"
     if a.live and not live:
         print("lanes-landing: --live without LANES_LANDING=on: dry run (the switch is off)")
-    cfg = load_config()
-    env = auth_env([(a.transport, os.environ.get("LANDING_TRANSPORT_TOKEN", "")),
-                    (a.kernel, os.environ.get("LANDING_KERNEL_TOKEN", ""))])
-    api = Api(a.kernel_api_repo, os.environ.get("LANDING_KERNEL_TOKEN", "")) if a.kernel_api_repo and live else None
-    results = Landing(Git(Path(a.repo), env), cfg, a.transport, a.kernel, live, api).run()
-    lines = ["| approval | outcome | reason | kernel commit |", "|---|---|---|---|", *[r.row() for r in results]]
-    print("\n".join(lines) if results else "lanes-landing: no approval tags")
+    details = lambda text: Path(a.details).write_text(text) if a.details else None  # noqa: E731
+    landing = None
+    try:
+        cfg = load_config()
+        env = auth_env([(a.transport, os.environ.get("LANDING_TRANSPORT_TOKEN", "")),
+                        (a.kernel, os.environ.get("LANDING_KERNEL_TOKEN", ""))])
+        api = Api(a.kernel_api_repo, os.environ.get("LANDING_KERNEL_TOKEN", "")) if a.kernel_api_repo and live else None
+        landing = Landing(Git(Path(a.repo), env), cfg, a.transport, a.kernel, live, api)
+        landing.run()
+        failed = ""
+    except Exception as e:  # its text can quote a private branch, file or line: the log gets the kind of error only
+        failed = f"lanes-landing: stopped by {type(e).__name__}; run it with --details on our own machine to see why"
+        details(traceback.format_exc())
+    results = landing.results if landing else []
+    lines = report(results) + ([failed] if failed else [])
+    print("\n".join(lines))
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
             f.write("## Lanes landing" + (" (dry run)" if not live else "") + "\n\n" + "\n".join(lines) + "\n")
-    for r in results:
-        print(json.dumps({"tag": r.tag, "outcome": r.outcome, "reason": r.reason, "kernel_sha": r.kernel_sha}))
-    return 0
+    if not failed:
+        details("".join(json.dumps({"branch": r.branch, "outcome": r.outcome, "reason": r.reason, **r.extra,
+                                    "kernel_sha": r.kernel_sha}) + "\n" for r in results))
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":
-    try:
-        sys.exit(main(sys.argv[1:]))
-    except LandingError as e:
-        print(f"lanes-landing: {e}", file=sys.stderr)
-        sys.exit(1)
+    sys.exit(main(sys.argv[1:]))

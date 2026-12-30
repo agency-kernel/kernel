@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Self-test of tools/lanes-landing/land.py: local bare repositories stand in for transport and the kernel.
 
-Every gate gets a planted approval that must be refused with its own outcome, and nothing may reach the kernel
+Verdicts are posted in inbox files on transport, as the reviewer lanes do. Every gate gets a planted approval that must be refused with its own outcome, and nothing may reach the kernel
 repository unless the switch is on. Seconds, no network. Run: python3 tools/lanes-landing/selftest.py
 """
 from __future__ import annotations
 
 import copy
+import datetime as dt
 import hashlib
+import json
 import os
 import subprocess
 import sys
@@ -16,10 +18,14 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import inbox  # noqa: E402
 import land  # noqa: E402
 
 FAILS: list[str] = []
 BOT = "agency-kernel-bot[bot]"
+NOW = dt.datetime.now(dt.timezone.utc)
+HOLD_FILES = {"priority-branches.txt": "", "port-failed-parked.txt": "", "queue-exclude.txt": "",
+              "review-queue.json": '{"items": []}'}
 
 
 def expect(ok: bool, what: str) -> None:
@@ -30,8 +36,8 @@ def expect(ok: bool, what: str) -> None:
 
 def sh(cwd: Path, *args: str, input: str | None = None, env: dict | None = None) -> str:
     e = dict(os.environ, GIT_AUTHOR_NAME="lane", GIT_AUTHOR_EMAIL="lane@example.test", GIT_COMMITTER_NAME="lane",
-             GIT_COMMITTER_EMAIL="lane@example.test", GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1",
-             **(env or {}))
+             GIT_COMMITTER_EMAIL="lane@example.test", GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1")
+    e.update(env or {})
     p = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, input=input, env=e)
     if p.returncode != 0:
         raise RuntimeError(f"git {' '.join(args)}: {p.stderr}")
@@ -56,6 +62,10 @@ class World:
             sh(self.lane, "push", "-q", str(bare), "main")
         self.work = root / "work"
         sh(root, "init", "-q", str(self.work))
+        self.boxes: dict[str, str] = {k: "" for k in ("rev1", "rev2", "proc", "kd1")}
+        self.files = dict(HOLD_FILES)
+        self.minute = 0
+        self.publish()
 
     def write(self, files: dict) -> None:
         for p, text in files.items():
@@ -71,18 +81,33 @@ class World:
         sh(self.lane, "push", "-q", "-f", str(self.transport), f"{name}:{name}")
         return sh(self.lane, "rev-parse", "HEAD")
 
-    def approve(self, branch: str, sha: str, body: str = "reviewer: rev1\ntier: 2\nverdict: APPROVE\n",
-                lightweight: bool = False, name: str | None = None) -> str:
-        tag = name or f"approved/{branch}/{sha[:12]}"
-        if lightweight:
-            sh(self.lane, "tag", "-f", tag, sha)
-        else:
-            sh(self.lane, "tag", "-f", "-a", "-F", "-", tag, sha, input=body)
-        sh(self.lane, "push", "-q", "-f", str(self.transport), f"refs/tags/{tag}")
-        return tag
+    def coordination(self, branch: str, files: dict) -> None:
+        """Write an orphan coordination branch of transport (no checkout)."""
+        rows = []
+        for path, text in sorted(files.items()):
+            blob = sh(self.lane, "hash-object", "-w", "--stdin", input=text)
+            rows.append((path, blob))
+        idx = {"GIT_INDEX_FILE": str(self.root / "idx")}
+        (self.root / "idx").unlink(missing_ok=True)
+        for path, blob in rows:
+            sh(self.lane, "update-index", "--add", "--cacheinfo", f"100644,{blob},{path}", env=idx)
+        commit = sh(self.lane, "commit-tree", sh(self.lane, "write-tree", env=idx), "-m", "notes")
+        sh(self.lane, "push", "-q", "-f", str(self.transport), f"{commit}:refs/heads/{branch}")
 
-    def drop(self, tag: str) -> None:
-        sh(self.lane, "push", "-q", str(self.transport), f":refs/tags/{tag}")
+    def publish(self) -> None:
+        self.coordination("briefs/inbox", {f"inbox/{k}.md": t for k, t in self.boxes.items()})
+        self.coordination("briefs/ops", self.files)
+
+    def post(self, box: str, text: str, ago: float | None = None, head: str = "") -> None:
+        """A post on top of an inbox. Each is a minute newer than the last one, all within the last hours."""
+        self.minute += 1
+        at = NOW - (dt.timedelta(minutes=300 - self.minute) if ago is None else dt.timedelta(hours=ago))
+        self.boxes[box] = f"## {head}{at:%d %b %H:%M}Z\n\n{text}\n\n" + self.boxes.get(box, "")
+
+    def approve(self, branch: str, sha: str, tier: int = 2, by: str = "rev1", verdict: str = "APPROVE",
+                ago: float | None = None) -> str:
+        self.post(by, f"VERDICT {branch} {sha[:12]}: {verdict} (tier {tier}, round 1)", ago)
+        return branch
 
     def kernel_refs(self) -> dict:
         out = sh(self.kernel, "for-each-ref", "--format=%(refname) %(objectname)")
@@ -93,14 +118,13 @@ class World:
         return land.Landing(git, cfg, str(self.transport), str(self.kernel), live)
 
     def run(self, cfg: dict, live: bool = False) -> dict:
-        return {r.tag: r for r in self.landing(cfg, live).run()}
+        self.publish()
+        return {r.branch: r for r in self.landing(cfg, live).run()}
 
 
 def config(**over) -> dict:
     cfg = land.load_config()
     cfg = copy.deepcopy(cfg)
-    cfg["lane"] = [{"key": "proc", "prefixes": ["proc/"], "owns": ["**"]},
-                   {"key": "kd1", "prefixes": ["kd1/"], "owns": ["src/**", "docs/*.md"]}]
     cfg.update(over)
     return cfg
 
@@ -110,13 +134,10 @@ def case_config() -> None:
     expect(cfg["tag_prefix"] == "approved/" and cfg["short_sha_len"] == 12, "config: the kernel queue's tag form")
     expect(".github/**" in cfg["protected"] and "tools/lanes-landing/**" in cfg["protected"],
            "config: workflows and the landing itself are protected")
-    keys = [lane["key"] for lane in cfg["lane"]]
-    expect(not set(keys) & set(cfg["reviewers"]), "config: no reviewer is also a lane that lands branches")
     for path in ("tools/ci/changes.py", "deny.toml", "tools/licences/gate.py", "tools/regen.sh", "scripts/mutate.sh",
                  "tools/contract/bump.py"):
         expect(land.matches(path, cfg["protected"]), f"config: {path} (a required check's verdict) is protected")
     expect(1 not in cfg["tiers"], "config: tier 1 does not land without the orchestrator (owner decision pending)")
-    expect(len(keys) == len(set(keys)), "config: lane keys are unique")
 
 
 def case_globs() -> None:
@@ -161,18 +182,15 @@ def case_flow(root: Path) -> None:
     expect(sh(w.kernel, "rev-parse", f"{head}^{{tree}}") == sh(w.transport, "rev-parse", f"{sha}^{{tree}}"),
            "ported: the tree is main merged with the branch")
     body = sh(w.kernel, "log", "-1", "--format=%B", head)
-    expect(body.splitlines()[0] == "Good change", "ported: the title is the lane's first subject")
+    expect(body.splitlines()[0] == "Good change", "ported: the title is the newest subject of the branch")
     expect("Co-Authored-By: A <a@example.test>" in body and "Claude-Session" not in body,
            "ported: co-author kept, session link dropped")
-    expect(f"Lanes-Approval: {sha[:12]}" in body, "ported: the approval is named in a trailer")
-    expect(tag in sh(w.transport, "tag", "-l"), "ported: the transport tag stays (the next run says already)")
 
     res = w.run(cfg, live=True)
     expect(res[tag].outcome == "already", f"second run: already ({res[tag].outcome})")
     expect(w.kernel_refs() == refs, "second run: nothing pushed again")
 
     # A newer approval of the same branch replaces the port (the kernel queue drops the old one as stale).
-    w.drop(tag)
     sha2 = w.branch("proc/good", {"src/b.txt": "newer\n"}, base="proc/good", msg="More")
     tag2 = w.approve("proc/good", sha2)
     res = w.run(cfg, live=True)
@@ -182,40 +200,45 @@ def case_flow(root: Path) -> None:
 
 def case_gates(root: Path) -> None:
     w = World(root / "gates")
+    w.boxes["rev3"] = ""
     cfg = config()
     planted = {}
     s = w.branch("proc/stale", {"src/s.txt": "1\n"})
     planted["stale"] = w.approve("proc/stale", s)
     w.branch("proc/stale", {"src/s.txt": "2\n"}, base="proc/stale")
-    # A lightweight tag reads as its commit's message: the lane could write the approval fields there itself.
-    s = w.branch("proc/light", {"src/l.txt": "1\n"}, msg="Light\n\nreviewer: rev1\ntier: 2\nverdict: APPROVE\n")
-    planted["invalid-light"] = w.approve("proc/light", s, lightweight=True)
-    s = w.branch("proc/wrongsha", {"src/w.txt": "1\n"})
-    planted["invalid-sha"] = w.approve("proc/wrongsha", s, name="approved/proc/wrongsha/0123456789ab")
-    s = w.branch("proc/noverdict", {"src/n.txt": "1\n"})
-    planted["invalid-verdict"] = w.approve("proc/noverdict", s, body="reviewer: rev1\ntier: 2\nverdict: CHANGES\n")
-    s = w.branch("proc/self", {"src/x.txt": "1\n"})
-    planted["self-review"] = w.approve("proc/self", s, body="reviewer: proc\ntier: 2\nverdict: APPROVE\n")
-    s = w.branch("proc/who", {"src/y.txt": "1\n"})
-    planted["unknown-reviewer"] = w.approve("proc/who", s, body="reviewer: kd1\ntier: 2\nverdict: APPROVE\n")
+    s = w.branch("rev3/self", {"src/x.txt": "1\n"})
+    planted["self-review"] = w.approve("rev3/self", s, by="rev3")
     s = w.branch("proc/tier", {"src/t.txt": "1\n"})
-    planted["tier"] = w.approve("proc/tier", s, body="reviewer: rev1\ntier: 9\nverdict: APPROVE\n")
+    planted["tier"] = w.approve("proc/tier", s, tier=9)
     s = w.branch("zz/nolane", {"src/z.txt": "1\n"})
     planted["no-lane"] = w.approve("zz/nolane", s)
+    s = w.branch("proc/old", {"src/o.txt": "1\n"})
+    planted["old"] = w.approve("proc/old", s, ago=49)
+    s = w.branch("proc/asked", {"src/q.txt": "1\n"})
+    planted["held-lane"] = w.approve("proc/asked", s)
+    w.post("proc", "Please do not land proc/asked yet.")
+    for name in ("parked", "excluded-2"):
+        s = w.branch(f"proc/{name}", {f"src/{name}.txt": "1\n"})
+        planted[f"held-{name}"] = w.approve(f"proc/{name}", s)
+        if name == "parked":
+            w.files["port-failed-parked.txt"] = f"# note\nproc/parked {s[:9]} replaced\n"
+    w.files["queue-exclude.txt"] = "proc/excluded * HOLD: waits\n"
+    s = w.branch("proc/below", {"src/below.txt": "1\n"})
+    w.files["review-queue.json"] = json.dumps({"items": [{"branch": "proc/below", "sha": s}]})
+    s = w.branch("proc/top", {"src/top.txt": "1\n"}, base="proc/below")
+    planted["stacked"] = w.approve("proc/top", s)
     s = w.branch("proc/conflict", {"src/a.txt": "lane\n"})
     planted["conflict"] = w.approve("proc/conflict", s)
     s = w.branch("proc/wf", {".github/workflows/ci.yml": "x: 2\n"})
     planted["protected"] = w.approve("proc/wf", s)
     s = w.branch("proc/landing", {"tools/lanes-landing/config.toml": "max_in_flight = 99\n"})
     planted["protected-landing"] = w.approve("proc/landing", s)
-    s = w.branch("kd1/outside", {"src/ok.txt": "1\n", "crates/k.rs": "x\n"})
-    planted["unowned"] = w.approve("kd1/outside", s)
     s = w.branch("proc/merged", {"src/merged.txt": "1\n"}, msg="lands another way")
     planted["merged"] = w.approve("proc/merged", s)
     s = w.branch("proc/main", {"src/m.txt": "1\n"})
-    planted["invalid-main"] = w.approve("main", s, name=f"approved/main/{s[:12]}")
+    planted["invalid-main"] = w.approve("main", s)
     s = w.branch("proc/tier1", {"src/t1.txt": "1\n"})
-    planted["tier-1"] = w.approve("proc/tier1", s, body="reviewer: rev1\ntier: 1\nverdict: APPROVE\n")
+    planted["tier-1"] = w.approve("proc/tier1", s, tier=1)
     # Files the queue's required checks take their verdict from (they run from the merge commit).
     s = w.branch("proc/ci-gate", {"tools/ci/changes.py": "print('rust=false')\n"})
     planted["protected-ci"] = w.approve("proc/ci-gate", s)
@@ -230,28 +253,49 @@ def case_gates(root: Path) -> None:
     w.write({"src/a.txt": "kernel moved\ntwo\nthree\n"})
     sh(w.lane, "commit", "-qam", "main moves")
     sh(w.lane, "merge", "-q", "--no-edit", "proc/merged")  # proc/merged reached main by another path
+    sh(w.lane, "commit", "-q", "--allow-empty", "-m", "Merge proc/done (0123456789ab) via merge queue")
     sh(w.lane, "push", "-q", str(w.kernel), "main")
+    s = w.branch("proc/done", {"src/done.txt": "1\n"})
+    planted["landed"] = w.approve("proc/done", s)
+    # A refusal, or a verdict that no reviewer inbox holds, is no approval at all.
+    s = w.branch("proc/refused", {"src/r.txt": "1\n"})
+    w.approve("proc/refused", s)
+    w.approve("proc/refused", s, by="rev2", verdict="CHANGES NEEDED")
+    s = w.branch("proc/copied", {"src/cp.txt": "1\n"})
+    w.approve("proc/copied", s, by="proc")
     before = w.kernel_refs()
     res = w.run(cfg, live=True)
     for want, tag in planted.items():
         got = res[tag].outcome
-        outcome = want if want in ("self-review", "unknown-reviewer", "no-lane") else want.split("-")[0]
+        outcome = want if want in ("self-review", "no-lane") else want.split("-")[0]
         expect(got == outcome,
                f"gate {want}: refused as {got} ({res[tag].reason})")
+    expect("proc/refused" not in res, "gate refused: a later CHANGES NEEDED ends the approval")
+    expect("proc/copied" not in res, "gate copied: a verdict in a lane's own inbox counts for nothing")
     expect(w.kernel_refs() == before, "gates: no refused approval reaches the kernel repository")
 
 
 def case_full_and_leak(root: Path) -> None:
     w = World(root / "full")
     cfg = config(max_in_flight=1)
-    s = w.branch("proc/one", {"src/1.txt": "1\n"})
-    t1 = w.approve("proc/one", s)
-    s = w.branch("proc/two", {"src/2.txt": "1\n"})
-    t2 = w.approve("proc/two", s)
+    for n in ("one", "two", "three", "four"):
+        s = w.branch(f"proc/{n}", {f"src/{n}.txt": "1\n"})
+        if n != "four":
+            w.approve(f"proc/{n}", s)
+    w.approve("proc/four", s, ago=9)
+    w.files["priority-branches.txt"] = "proc/three  # fixes the queue\n"
+    live = w.landing(cfg, True)
+    w.publish()
+    got = [(x.branch[5:], x.outcome) for x in live.run()]
+    expect([n for n, _ in got] == ["three", "four", "one", "two"],
+           f"order: a landing blocker first, then the oldest approval ({got})")
+    expect(dict(got) == {"three": "ported", "four": "full", "one": "full", "two": "full"},
+           f"in flight: the first ports, the others wait ({got})")
+    expect("refs/heads/proc/four" not in w.kernel_refs(), "in flight: the waiting one pushed nothing")
+    w.files["priority-branches.txt"] = "proc/three\nproc/two\n"
     res = w.run(cfg, live=True)
-    expect(res[t1].outcome == "ported" and res[t2].outcome == "full",
-           f"in flight: the first ports, the second waits ({res[t1].outcome}, {res[t2].outcome})")
-    expect("refs/heads/proc/two" not in w.kernel_refs(), "in flight: the waiting one pushed nothing")
+    expect(res["proc/two"].outcome == "ported" and res["proc/four"].outcome == "full",
+           f"in flight: a landing blocker does not wait for a place ({res['proc/two'].outcome})")
 
     w2 = World(root / "leak")
     planted = "plantedleakword"
@@ -263,14 +307,18 @@ def case_full_and_leak(root: Path) -> None:
         s = w2.branch("proc/leakmsg", {"src/m.txt": "fine\n"}, msg=f"About {planted}")
         t4 = w2.approve("proc/leakmsg", s)
         s = w2.branch("proc/leaktitle", {"src/n.txt": "fine\n"})
-        t5 = w2.approve("proc/leaktitle", s, body=f"reviewer: rev1\ntier: 2\nverdict: APPROVE\ntitle: {planted}\n")
+        t5 = w2.approve("proc/leaktitle", s)
+        w2.post("proc", f"NEW: transport proc/leaktitle at {s[:9]}, tier 2\nTitle: {planted}")
+        s = w2.branch(f"proc/{planted}", {"src/o.txt": "fine\n"})
+        t6 = w2.approve(f"proc/{planted}", s)
         before = w2.kernel_refs()
         res = w2.run(config(), live=True)
     finally:
         land.leak_check.load_hashes = real
     expect(res[t3].outcome == "leak", f"leak in a file: refused ({res[t3].outcome})")
     expect(res[t4].outcome == "leak", f"leak in the commit message: refused ({res[t4].outcome})")
-    expect(res[t5].outcome == "leak", f"leak in the tag's title: refused ({res[t5].outcome})")
+    expect(res[t5].outcome == "leak", f"leak in the lane's title: refused ({res[t5].outcome})")
+    expect(res[t6].outcome == "leak", f"leak in the branch name: refused ({res[t6].outcome})")
     expect(w2.kernel_refs() == before, "leak: nothing reaches the kernel repository")
 
 
@@ -278,18 +326,124 @@ def case_switch(root: Path) -> None:
     w = World(root / "switch")
     s = w.branch("proc/sw", {"src/sw.txt": "1\n"})
     w.approve("proc/sw", s)
+    w.publish()
     before = w.kernel_refs()
     argv = ["run", "--transport", str(w.transport), "--kernel", str(w.kernel), "--repo", str(w.work), "--live"]
     for value in ("", "off", "ON", "true"):
         env = dict(os.environ, LANES_LANDING=value) if value else {k: v for k, v in os.environ.items()
                                                                      if k != "LANES_LANDING"}
         p = subprocess.run([sys.executable, str(HERE / "land.py"), *argv], capture_output=True, text=True, env=env)
-        expect(p.returncode == 0 and '"would-port"' in p.stdout and w.kernel_refs() == before,
+        expect(p.returncode == 0 and '| would-port |' in p.stdout and w.kernel_refs() == before,
                f"switch {value or 'unset'!s}: --live is a dry run")
     env = dict(os.environ, LANES_LANDING="on")
     p = subprocess.run([sys.executable, str(HERE / "land.py"), *argv], capture_output=True, text=True, env=env)
-    expect(p.returncode == 0 and '"ported"' in p.stdout and "refs/heads/proc/sw" in w.kernel_refs(),
+    expect(p.returncode == 0 and '| ported |' in p.stdout and "refs/heads/proc/sw" in w.kernel_refs(),
            f"switch on and --live: ported {p.stderr[-300:]}")
+
+
+def case_other_lander(root: Path) -> None:
+    """The orchestrator's own loop ports as the same bot, with no mark of this tool: its port is recognised by its tree."""
+    w = World(root / "other")
+    sha = w.branch("proc/theirs", {"src/t.txt": "1\n"})
+    w.approve("proc/theirs", sha)
+    bot = {f"GIT_{x}_{k}": v for x in ("AUTHOR", "COMMITTER") for k, v in
+           (("NAME", BOT), ("EMAIL", land.load_config()["bot_email"]))}
+    main = sh(w.lane, "rev-parse", "main")
+    port = sh(w.lane, "commit-tree", f"{sha}^{{tree}}", "-p", main, "-m", "Their title", env=bot)
+    sh(w.lane, "push", "-q", str(w.kernel), f"{port}:refs/heads/proc/theirs")
+    before = w.kernel_refs()
+    res = w.run(config(), live=True)
+    expect(res["proc/theirs"].outcome == "already" and w.kernel_refs() == before,
+           f"other lander: its port of this approval is not made again ({res['proc/theirs'].outcome})")
+    sha = w.branch("proc/theirs", {"src/t.txt": "2\n"}, base="proc/theirs")
+    w.approve("proc/theirs", sha)
+    res = w.run(config(), live=True)
+    expect(res["proc/theirs"].outcome == "ported", f"other lander: a newer approval replaces it ({res['proc/theirs'].outcome})")
+
+
+def case_public_log(root: Path) -> None:
+    w = World(root / "public")
+    s = w.branch("proc/shown", {"src/s.txt": "1\n"})
+    w.approve("proc/shown", s)
+    w.post("proc", f"NEW: transport proc/shown at {s[:9]}, tier 2\nTitle: A public title")
+    s = w.branch("proc/secret-name", {"src/x.txt": "1\n"}, msg="Secret subject")
+    w.approve("proc/secret-name", s)
+    w.post("proc", "Do not land proc/secret-name: secret reason.")
+    w.publish()
+    details, summary = w.root / "details", w.root / "summary"
+    argv = [sys.executable, str(HERE / "land.py"), "run", "--transport", str(w.transport), "--kernel", str(w.kernel),
+            "--repo", str(w.work), "--details", str(details)]
+    env = dict(os.environ, GITHUB_STEP_SUMMARY=str(summary))
+    p = subprocess.run(argv, capture_output=True, text=True, env=env)
+    log = p.stdout + p.stderr + summary.read_text()
+    expect(p.returncode == 0 and "| `proc/shown` | would-port | A public title |" in log and "1 held" in log,
+           f"public log: the branch to port with its title, the others as counts ({log[:300]})")
+    expect("secret" not in log.lower(), "public log: a branch that is not ported is not named")
+    expect("proc/secret-name" in details.read_text(), "public log: the reason is in the details file")
+    w.files["review-queue.json"] = "secret{"
+    w.publish()
+    summary.unlink()
+    p = subprocess.run(argv, capture_output=True, text=True, env=env)
+    log = p.stdout + p.stderr + summary.read_text()
+    expect(p.returncode == 1 and "stopped by JSONDecodeError" in log and "secret" not in log.lower() and "Traceback" not in log,
+           f"public log: an error shows its kind only ({log[:300]})")
+    del w.files["review-queue.json"]
+    w.publish()
+    before = w.kernel_refs()
+    p = subprocess.run([*argv, "--live"], capture_output=True, text=True, env=dict(env, LANES_LANDING="on"))
+    log = p.stdout + p.stderr + summary.read_text()
+    expect(p.returncode == 1 and w.kernel_refs() == before, "no hold files: nothing lands")
+    expect(str(w.transport) not in log, "public log: a git error does not name what it read")
+
+
+def case_inbox() -> None:
+    now = dt.datetime(2026, 12, 29, 12, 0, tzinfo=dt.timezone.utc)
+    box = lambda **t: inbox.Inboxes(t, "rev[0-9]*", now)  # noqa: E731
+    v = {x.branch: (x.sha, x.ok, x.tier) for x in box(rev4="## 29 Dec 10:00Z\n\nVERDICT a/x 1111111, a/y 2222222 and a/z 3333333: "
+         "APPROVE (tier 1)\nVERDICT a/n 4444444 (tier 2): APPROVE\n").verdicts()}
+    expect(v == {"a/x": ("1111111", True, 1), "a/y": ("2222222", True, 1), "a/z": ("3333333", True, 1),
+                 "a/n": ("4444444", True, 2)}, f"inbox: one line for several branches, a note before the colon ({v})")
+    b = box(rev1="## 29 Dec 10:00Z\n\nVERDICT a/x 1111111: APPROVE\n", rev2="## 29 Dec 10:05Z\n\nVERDICT a/x 2222222: APPROVE\n")
+    expect(b.approved({"a/x": "1" * 40})["a/x"].sha == "1111111", "inbox: a later approval of an older commit does not hide the head's")
+    b = box(rev1="## 29 Dec 10:00Z\n\nVERDICT a/x 1111111: APPROVE\n", rev2="## 29 Dec 10:05Z\n\nVERDICT a/x 2222222: APPROVE\n"
+            "## 29 Dec 10:00Z\n\nVERDICT a/x 3333333: CHANGES NEEDED\n")
+    expect(b.approved({"a/x": "1" * 40})["a/x"].sha == "2222222", "inbox: a head refused at or after its approval stays refused")
+    ok = "\n## 29 Dec 10:00Z\n\nVERDICT a/x 1111111: APPROVE\n"
+    for said in ("CORRECTION to #7. VERDICT a/x 1111111: CHANGES NEEDED (tier 1)", "(from rev2) VERDICT a/x 1111111: CHANGES NEEDED",
+                 "Again: VERDICT a/y 2222222 and a/x 1111111 (round 2): CHANGES NEEDED", "So **VERDICT `a/x` 1111111**: CHANGES NEEDED"):
+        b = box(rev1=f"## 29 Dec 10:05Z\n\n{said}\n{ok}")
+        expect("a/x" not in b.approved({"a/x": "1" * 40}), f"inbox: a refusal inside a sentence is read ({said})")
+    b = box(rev1=f"## 29 Dec 10:05Z\n\nrev2 wrote \"VERDICT a/x 2222222: CHANGES NEEDED\" before.\n{ok}")
+    expect("a/x" in b.approved({"a/x": "1" * 40}), "inbox: a quoted refusal of another commit does not refuse the head")
+    b = box(rev1="## 29 Dec 10:05Z\n\nI think VERDICT a/x 1111111: APPROVE\n")
+    expect(b.approved({"a/x": "1" * 40}) == {}, "inbox: an approval inside a sentence approves nothing")
+    b = box(rev1="## 30 Dec 23:58Z\n\nVERDICT a/x 1111111: CHANGES NEEDED\n## 28 Dec 09:00Z\n\nx\n"
+            "## 28 Dec 23:58Z\n\nVERDICT a/w 1111111: APPROVE\n",
+            rev2="## 29 Dec 11:00Z\n\nVERDICT a/x 1111111: APPROVE\n")
+    expect("a/x" not in b.approved({"a/x": "1" * 40}), "inbox: a heading in the future counts as now")
+    jan = inbox.Inboxes({"rev1": "## 31 Dec 23:00Z\n\nVERDICT a/x 1111111: APPROVE\n"}, "rev[0-9]*",
+                        dt.datetime(2027, 1, 1, 9, 0, tzinfo=dt.timezone.utc))
+    expect(jan.verdicts()[0].at.year == 2026, "inbox: a December post read in January is last year's")
+
+    def held(text: str, head: str = "## 29 Dec 11:00Z") -> list:
+        b = box(rev1="## 29 Dec 10:00Z\n\nVERDICT km/a 1111111: APPROVE\nVERDICT km/b 2222222: APPROVE\n", km=f"{head}\n\n{text}\n")
+        return sorted(b.held_by_lane(b.approved({"km/a": "1" * 40, "km/b": "2" * 40})))
+    expect(held("Please do NOT land km/a.") == ["km/a"], "hold: the lane names the branch")
+    expect(held("Please do NOT land km/a.", "## #7 29 Dec 11:00Z") == [], "hold: a post to the lane is not the lane's word")
+    expect(held("Do not port km/b until km/a is on main.") == ["km/b"], "hold: not the branch it waits for")
+    expect(held("NEW: km/a at 1111111\n\n## 29 Dec 10:30Z\n\nDo not land km/a.") == [], "hold: a later NEW for the branch lifts it")
+    expect(held("NEW: km/c at 3333333, replaces km/a\n\n## 29 Dec 10:30Z\n\nDo not land km/a.") == ["km/a"],
+           "hold: a NEW that replaces the branch does not lift it")
+
+    vs = [inbox.Verdict("k/red", "b" * 7, False, now, "rev1", 1), inbox.Verdict("k/red", "9" * 7, True, now, "rev1", 1)]
+    top = inbox.Verdict("k/top", "a" * 7, True, now, "rev1", 1)
+    bases = inbox.unapproved_bases(vs, {}, inbox.Holds.read("", "", "", '{"items": []}'), set())
+    expect(inbox.stacked_on(top, ["a" * 40, "b" * 40], bases, vs) == "k/red", "stack: on a refused commit")
+    expect(inbox.stacked_on(top, ["a" * 40, "9" * 40, "b" * 40], bases, vs) == "", "stack: the base's approved fix is inside too")
+    expect(inbox.unapproved_bases(vs, {}, inbox.Holds.read("", "", "", '{"items": []}'), {"k/red"}) == [], "stack: a landed base holds nobody")
+    t = box(km="## 29 Dec 11:00Z\n\nNEW: transport km/b at 2222222, tier 1\nTitle: Title of b\n\nplease drop km/a 1111111.\n\n"
+            "NEW: transport km/a at 1111111, tier 2\nTitle: Title of a\n")
+    expect(t.title("km/a", "1" * 40) == "Title of a" and t.title("km/c", "3" * 40) == "", "title: the branch's own NEW block")
 
 
 def case_workflow() -> None:
@@ -334,6 +488,9 @@ def main() -> int:
         case_gates(root)
         case_full_and_leak(root)
         case_switch(root)
+        case_other_lander(root)
+        case_public_log(root)
+        case_inbox()
         case_workflow()
     print(f"lanes-landing selftest: {len(FAILS)} failure(s)")
     return 1 if FAILS else 0
