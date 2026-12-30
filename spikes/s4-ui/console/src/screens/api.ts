@@ -1,5 +1,5 @@
 import { FIXTURES } from '../source';
-import type { Catalogue, Cost } from './filters-model';
+import type { Catalogue, Cost, Value } from './filters-model';
 import { emptyDoc, type Doc, type Overlays, type Screen } from './model';
 
 /**
@@ -82,6 +82,19 @@ export async function loadCost(token: string, tenant: string, entity: string, fi
     return got.state === 'ok' ? { state: 'ok', data: { cost: field in got.data ? got.data[field] : 'fine' } } : got;
   }
   return call<{ cost: Cost }>(token, tenant, 'GET', `${CATALOGUE}/${encodeURIComponent(entity)}/cost?${new URLSearchParams({ field })}`);
+}
+
+/** The values of `field` that `find` matches (`GET /v1/records/{entity}/values`): one page, `more` if it goes on. */
+export async function loadValues(token: string, tenant: string, entity: string, field: string): Promise<Got<{ values: Value[]; more: boolean }>> {
+  if (FIXTURES) {
+    // a field the fixture lacks is one the list does not take yet, as the server answers it
+    const got = await fixture<Record<string, Value[]>>(`filter-values.${entity}`);
+    if (got.state !== 'ok') return got;
+    const values = got.data[field];
+    return values ? { state: 'ok', data: { values, more: false } } : { state: 'error', message: 'list.not_filterable' };
+  }
+  const q = new URLSearchParams({ field });
+  return call<{ values: Value[]; more: boolean }>(token, tenant, 'GET', `/v1/records/${encodeURIComponent(entity)}/values?${q}`);
 }
 
 export const blank = emptyDoc;

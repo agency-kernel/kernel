@@ -1,0 +1,60 @@
+{
+  "level": [
+    {
+      "value": "beginner",
+      "label": null,
+      "count": 14
+    },
+    {
+      "value": "middle",
+      "label": null,
+      "count": 9
+    },
+    {
+      "value": "advanced",
+      "label": null,
+      "count": 4
+    }
+  ],
+  "status": [
+    {
+      "value": "active",
+      "label": null,
+      "count": 21
+    },
+    {
+      "value": "paused",
+      "label": null,
+      "count": 5
+    },
+    {
+      "value": "left",
+      "label": null,
+      "count": 3
+    }
+  ],
+  "mode": [
+    {
+      "value": "home",
+      "label": null,
+      "count": 11
+    },
+    {
+      "value": "online",
+      "label": null,
+      "count": 16
+    }
+  ],
+  "group_id": [
+    {
+      "value": "00000000-0000-4000-8000-0000000000a1",
+      "label": "Monday group",
+      "count": 8
+    },
+    {
+      "value": "00000000-0000-4000-8000-0000000000a2",
+      "label": "Thursday group",
+      "count": 6
+    }
+  ]
+}

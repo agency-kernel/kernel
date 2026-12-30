@@ -33,6 +33,8 @@ export type Offer = {
   refused: 'sensitive' | 'type' | null;
 };
 export type Catalogue = { entity: string; filters: Offer[] };
+/** One value a filter offers (`GET /v1/records/{entity}/values`), with a label for a reference only. */
+export type Value = { value: string; label: string | null; count: number };
 export type Cost = 'fine' | 'slow' | 'refused' | null;
 
 /** The operators a look can send (kernel ui_overlays/filters.rs `sends`): a publish refuses any other pair. */
@@ -89,6 +91,43 @@ export function setItems(d: Doc, page: string, node: string, items: FilterItem[]
   return filters.length ? { ...rest, filters } : rest;
 }
 
+/** The values a filter on `o` with `look` may show (kernel filters.rs `one`): all, in use (own field). Picked values
+ * come later: a look that chooses on a linked text needs them, so it is offered none here. */
+export function modesOf(o: Offer, look: string): ('all' | 'in_use')[] {
+  if (!chooses(look)) return ['all'];
+  const own = o.group === 'own';
+  return [...(own || !o.looks.includes('text') ? ['all' as const] : []), ...(own ? ['in_use' as const] : [])];
+}
+
+export const many = (op: string) => ['in', 'not_in', 'contains_any'].includes(op);
+const one = (op: string) => ['eq', 'contains'].includes(op);
+/** The operators whose start values have the same shape: a list or one value (`term` in the kernel); any other, its own. */
+export const sameStart = (a: string, b: string) => a === b || ((many(a) || one(a)) && (many(b) || one(b)));
+/** `x` with the operator `op`: a start value of another shape goes. */
+export const reop = (x: FilterItem, op: string): FilterItem => ({ ...x, op, default: sameStart(x.op, op) ? x.default : undefined });
+/** `x` with the look `l`: its first operator, and only the values `l` can still show. */
+export function relook(x: FilterItem, o: Offer, l: string): FilterItem {
+  const keep = typeof x.values === 'object' ? chooses(l) : (modesOf(o, l) as string[]).includes(x.values ?? 'all');
+  return reop({ ...x, look: l, values: keep ? x.values : undefined }, opsFor(o, l)[0]);
+}
+export const startOf = (x: FilterItem): string[] =>
+  Array.isArray(x.default) ? x.default.map(String) : typeof x.default === 'string' ? [x.default] : [];
+
+/** `x` without what a publish refuses: a start value of the wrong shape, a lock with no start value. A shape it does
+ * not know (a yes or no, a range, a period) is left as written. */
+function tidy(x: FilterItem): FilterItem {
+  if (x.values === 'all') delete x.values;
+  const d = x.default;
+  if (many(x.op) && (Array.isArray(d) || typeof d === 'string')) {
+    const start = [...new Set(startOf(x).filter((v) => v.trim()))];
+    x.default = start.length ? start : undefined;
+  } else if (one(x.op) && Array.isArray(d)) x.default = d.length === 1 ? d[0] : undefined;
+  if (one(x.op) && typeof x.default === 'string' && !x.default.trim()) x.default = undefined;
+  if (x.default === undefined) delete x.default;
+  if (!x.locked || x.default === undefined) delete x.locked;
+  return x;
+}
+
 /** The item `id` changed by `change`, the empty settings left out, as the server writes them. */
 export function setItem(items: FilterItem[], id: string, change: (x: FilterItem) => FilterItem): FilterItem[] {
   return items.map((x) => {
@@ -99,7 +138,7 @@ export function setItem(items: FilterItem[], id: string, change: (x: FilterItem)
     for (const k of ['devices', 'roles'] as const) if (!y[k]?.length) delete y[k];
     if (y.labels && Object.keys(y.labels).length === 0) delete y.labels;
     if (y.place === 'shown') delete y.place;
-    return y;
+    return tidy(y);
   });
 }
 
