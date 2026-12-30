@@ -233,6 +233,125 @@ pub struct AutomationDecl {
     /// text or text_list, read when the job runs.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub settings: BTreeMap<String, String>,
+    /// What a tenant may change in this version (ADR 008 amendment of 22 Dec). Part of the fingerprint when
+    /// declared; absent from it otherwise, so a version that declares nothing keeps its locked fingerprint.
+    #[serde(default, skip_serializing_if = "TenantTuning::is_none")]
+    pub tenant: TenantTuning,
+}
+
+/// The `tenant:` block of a version: nothing declared means nothing a tenant can change.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TenantTuning {
+    /// A tenant may turn the flow off (`automations.off`). A flow the pack needs stays on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub can_turn_off: bool,
+    /// A `relative_time` trigger: the range per unit a tenant's offset may take (`{ minutes: -120 }`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset: Option<OffsetRanges>,
+    /// A `schedule` trigger: the local times a tenant's `at` may take, both ends included.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<AtRange>,
+    /// A `schedule` trigger: a tenant picks the weekdays (at least one).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub days: bool,
+}
+
+impl TenantTuning {
+    pub fn is_none(&self) -> bool {
+        *self == TenantTuning::default()
+    }
+    /// Whether any part of the timing is tenant-tunable.
+    pub fn tunable(&self) -> bool {
+        self.offset.is_some() || self.at.is_some() || self.days
+    }
+}
+
+/// One flow's timing as a tenant sets it (`automations.timing`, type `flow_timing`): an `offset` for a
+/// `relative_time` trigger, or `at` and `days` (either or both) for a `schedule` trigger.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TenantTiming {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset: Option<Offset>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub days: Option<Vec<Weekday>>,
+}
+
+impl TenantTiming {
+    /// A `flow_timing` value, if `v` is one: flow id to timing, each well formed. An offset names exactly one
+    /// unit and no setting (`before`, `after` are the pack's: a tenant moves a reminder by a number), `at` is `HH:MM`, `days` is at least one weekday without repeats, and an offset never goes with `at` or
+    /// `days`. Whether the flow allows it is the kernel's check, against the live version.
+    pub fn set_of(v: &serde_json::Value) -> Option<BTreeMap<String, TenantTiming>> {
+        let map: BTreeMap<String, TenantTiming> = serde_json::from_value(v.clone()).ok()?;
+        map.values()
+            .all(|t| {
+                let offset_ok = t
+                    .offset
+                    .as_ref()
+                    .is_none_or(|o| o.key().is_none() && o.minutes.is_some() != o.days.is_some());
+                let at_ok =
+                    t.at.as_deref()
+                        .is_none_or(|a| chrono::NaiveTime::parse_from_str(a, "%H:%M").is_ok());
+                let days_ok = t.days.as_ref().is_none_or(|d| {
+                    !d.is_empty()
+                        && d.iter().collect::<std::collections::BTreeSet<_>>().len() == d.len()
+                });
+                let some = t.offset.is_some() || t.at.is_some() || t.days.is_some();
+                let mixed = t.offset.is_some() && (t.at.is_some() || t.days.is_some());
+                offset_ok && at_ok && days_ok && some && !mixed
+            })
+            .then_some(map)
+    }
+}
+
+/// Inclusive bounds of one offset unit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Bounds {
+    pub min: i64,
+    pub max: i64,
+}
+
+impl Bounds {
+    pub fn holds(&self, v: i64) -> bool {
+        self.min <= v && v <= self.max
+    }
+}
+
+/// The units a tenant's offset may use, each with its range. A unit not listed is not open to tenants.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct OffsetRanges {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minutes: Option<Bounds>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub days: Option<Bounds>,
+}
+
+impl OffsetRanges {
+    /// Whether `o` (exactly one unit, no setting) is in the range of its unit. An offset that names a setting is
+    /// outside every range: its number is not the one that would be used.
+    pub fn holds(&self, o: &Offset) -> bool {
+        if o.key().is_some() {
+            return false;
+        }
+        match (o.minutes, o.days) {
+            (Some(m), None) => self.minutes.is_some_and(|b| b.holds(m)),
+            (None, Some(d)) => self.days.is_some_and(|b| b.holds(d)),
+            _ => false,
+        }
+    }
+}
+
+/// Local times `HH:MM`, `from` not after `to`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AtRange {
+    pub from: String,
+    pub to: String,
 }
 
 /// "Too often": the run goes on once the records that share something with its own, over the last `days`, are `count` or
@@ -305,4 +424,38 @@ pub fn stable_hash(text: &str) -> (u64, u64) {
             .fold(seed, |x, b| (x ^ u64::from(b)).wrapping_mul(PRIME))
     };
     (h(SEEDS[0]), h(SEEDS[1]))
+}
+
+#[cfg(test)]
+mod tenant_offset_tests {
+    use super::*;
+
+    fn offset(v: serde_json::Value) -> Offset {
+        serde_json::from_value(v).unwrap()
+    }
+
+    #[test]
+    fn a_tenant_offset_that_names_a_setting_is_no_timing_and_in_no_range() {
+        let r = OffsetRanges {
+            minutes: None,
+            days: Some(Bounds { min: -3, max: -1 }),
+        };
+        assert!(r.holds(&offset(serde_json::json!({ "days": -2 }))));
+        for named in [
+            serde_json::json!({ "days": -2, "after": "command.replay_window_minutes" }),
+            serde_json::json!({ "days": -2, "before": "no.such_key" }),
+        ] {
+            assert!(
+                !r.holds(&offset(named.clone())),
+                "AN OFFSET NAMING A SETTING WAS IN RANGE: {named}"
+            );
+            assert!(
+                TenantTiming::set_of(
+                    &serde_json::json!({ "session_reminder": { "offset": named } })
+                )
+                .is_none(),
+                "A TENANT OFFSET NAMING A SETTING WAS A TIMING"
+            );
+        }
+    }
 }

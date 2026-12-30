@@ -476,6 +476,26 @@ impl TestDb {
             .collect()
     }
 
+    /// The `inputs` of a record's trail rows whose action starts with `prefix` (owner read).
+    pub async fn trail_inputs(
+        &self,
+        tenant: TenantId,
+        record: Uuid,
+        prefix: &str,
+    ) -> Vec<Option<serde_json::Value>> {
+        self.owner()
+            .await
+            .query(
+                "SELECT inputs FROM trail WHERE tenant_id = $1 AND record_id = $2 AND starts_with(action, $3) ORDER BY at, id",
+                &[&tenant.0, &record, &prefix],
+            )
+            .await
+            .expect("trail inputs")
+            .iter()
+            .map(|r| r.get(0))
+            .collect()
+    }
+
     /// Number of rows of a table for a tenant (owner read; `table` must be a catalog table).
     pub async fn count(&self, tenant: TenantId, table: &str) -> i64 {
         self.holding(tenant, table, "").await

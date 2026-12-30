@@ -174,11 +174,16 @@ impl Kernel {
             } else {
                 crate::masks::actions_setting_internal(t)
             };
-            // Nor that an automation judged an internal field: its run is there only when the field said so.
+            // Nor that an automation judged an internal field: its run is there only when the field said so. Whether
+            // a version the pack no longer lists did is not known any more, so its runs are left out too.
             let told = |action: &str| {
-                let flows = self.config.as_ref().map(|c| &c.automations.internal);
+                let flows = self.config.as_ref().map(|c| &c.automations);
                 let flow = action.split_once('@').map_or(action, |(f, _)| f);
-                !inputs_shown && flows.is_some_and(|f| f.contains(flow))
+                let version = action.strip_suffix(".shadow").unwrap_or(action);
+                let retired = |a: &crate::automations::Declarations| {
+                    flow.starts_with("automation.") && !a.listed.contains(version)
+                };
+                !inputs_shown && flows.is_some_and(|a| a.internal.contains(flow) || retired(a))
             };
             // Nor that somebody asked to erase the person or stopped it, unless the reader may erase them.
             if t.person_status.is_some() && !self.is_told_of_erase(&s, ctx, t.name, id).await? {

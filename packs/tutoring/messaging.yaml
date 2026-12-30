@@ -426,28 +426,58 @@ templates:
       starts_at: time
     variants:
       - { id: default, text: message.occurrence.reminder_day }
+  - key: message.occurrence.reminder_site_second
+    label: message_name.occurrence.reminder_site_second
+    variables:
+      starts_at: time
+    variants:
+      - { id: default, text: message.occurrence.reminder_site_second }
+  - key: message.occurrence.reminder_volunteers_first
+    label: message_name.occurrence.reminder_volunteers_first
+    variables:
+      starts_at: time
+    variants:
+      - { id: default, text: message.occurrence.reminder_volunteers_first }
+  - key: message.occurrence.reminder_volunteers_second
+    label: message_name.occurrence.reminder_volunteers_second
+    variables:
+      starts_at: time
+    variants:
+      - { id: default, text: message.occurrence.reminder_volunteers_second }
   - key: message.occurrence.reminder_hour
     label: message_name.occurrence.reminder_hour
     variables:
       pupil_name: text
-      tutor_name: text
       starts_at: time
-      platform_link: text
-      coordinator_name: text
-      coordinator_email: text
+      link: link
     variants:
       - { id: default, text: message.occurrence.reminder_hour }
   - key: message.occurrence.reminder_half_hour
     label: message_name.occurrence.reminder_half_hour
     variables:
       pupil_name: text
-      tutor_name: text
       starts_at: time
-      platform_link: text
-      coordinator_name: text
-      coordinator_email: text
+      link: link
     variants:
       - { id: default, text: message.occurrence.reminder_half_hour }
+  - key: message.occurrence.reminder_family_first
+    label: message_name.occurrence.reminder_family_first
+    variables:
+      pupil_name: text
+      tutor_name: text
+      starts_at: time
+      link: link
+    variants:
+      - { id: default, text: message.occurrence.reminder_family_first }
+  - key: message.occurrence.reminder_family_second
+    label: message_name.occurrence.reminder_family_second
+    variables:
+      pupil_name: text
+      tutor_name: text
+      starts_at: time
+      link: link
+    variants:
+      - { id: default, text: message.occurrence.reminder_family_second }
   - key: message.occurrence.confirm_attendance
     label: message_name.occurrence.confirm_attendance
     variables:

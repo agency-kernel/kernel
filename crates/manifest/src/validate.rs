@@ -209,6 +209,7 @@ pub const KERNEL_TABLES: &[&str] = &[
     "crm_people",
     "crm_runs",
     "erasures",
+    "automation_days",
     "training_people",
 ];
 
@@ -1148,6 +1149,15 @@ fn automations(
                 format!("{what}: always_runs is for a live version that runs commands only"),
             ));
         }
+        // A duty no setting stops is none an agency turns off either.
+        if a.always_runs && a.tenant.can_turn_off {
+            return Err(err(
+                f,
+                format!(
+                    "{what}: always_runs cannot be turned off by an agency (tenant.can_turn_off)"
+                ),
+            ));
+        }
         let entity = a.trigger.entity();
         let b = m
             .blueprint(entity)
@@ -1262,6 +1272,7 @@ fn automations(
             }
         }
         hidden_run(m, b, a).map_err(|e| err(f, format!("{what}: {e}")))?;
+        crate::automation_tuning::check(a).map_err(|e| err(f, format!("{what}: {e}")))?;
         if let Some(r) = &a.repeated {
             repeated(m, b, r).map_err(|e| err(f, format!("{what}: repeated: {e}")))?;
         }

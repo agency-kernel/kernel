@@ -95,6 +95,8 @@ registry.help.automations.paused: "Les automatisations listées ici ne s'exécut
 registry.help.automations.retry_base_seconds: "Délai avant le premier nouvel essai d'une tâche échouée ; il double à chaque essai."
 registry.help.automations.retry_max_seconds: "Le plus long délai entre deux essais d'une tâche échouée."
 registry.help.automations.shadow: "Les automatisations listées ici notent seulement ce qu'elles feraient, sans le faire. Pour essayer une nouvelle automatisation sans risque."
+registry.help.automations.off: "Les automatisations listées ici sont désactivées pour votre agence : elles ne s'exécutent pas, et les réactiver ne rattrape pas ce qu'elles ont sauté. Seules les automatisations que le pack permet de désactiver peuvent être listées."
+registry.help.automations.timing: "Quand une automatisation s'exécute, pour celles que le pack permet de déplacer : combien de temps avant ou après la date qu'elle suit, ou l'heure et les jours où elle s'exécute. Chaque valeur reste dans la plage permise par le pack."
 registry.help.bulk.chunk_items: "Éléments qu'une exécution d'une tâche en masse traite avant de laisser la main."
 registry.help.bulk.create_max_items: "Lignes qu'une création en masse (un import) peut porter. Plafonné par la valeur de la plateforme."
 registry.help.bulk.max_items: "Éléments qu'une commande en masse peut porter. Plafonné par la valeur de la plateforme."

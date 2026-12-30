@@ -41,7 +41,7 @@ pub(crate) fn relative_instant(
 /// (local dates differ from UTC dates by up to a day). A calendar fact, not a tunable limit.
 const SEARCH_DAYS: u32 = 9;
 
-fn day_allowed(d: NaiveDate, days: &[Weekday]) -> bool {
+pub(crate) fn day_allowed(d: NaiveDate, days: &[Weekday]) -> bool {
     days.is_empty() || days.iter().any(|w| w.chrono() == d.weekday())
 }
 

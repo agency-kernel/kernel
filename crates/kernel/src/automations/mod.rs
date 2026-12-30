@@ -15,9 +15,12 @@
 //!   the commit leaves nothing; a worker whose lease expired changes nothing.
 //! - **Due times on the database clock**, shifted by the tenant's test clock only (`Kernel::due_now`), so
 //!   instances with skewed clocks agree on what is due, and test tenants can still travel in time (ADR 023).
+pub mod doc;
 mod replan;
 mod run;
+mod schedule;
 pub(crate) mod time;
+pub(crate) mod tuning;
 mod unit;
 
 use std::collections::BTreeMap;
@@ -68,6 +71,7 @@ pub(crate) fn static_sql() -> Vec<&'static str> {
         replan::LIVE,
         replan::UNDEFER,
         run::RESUME,
+        schedule::DAY_TAKEN,
         run::REPEATED_LOCK,
     ];
     v.extend(QUEUE.static_sql());
@@ -168,6 +172,12 @@ pub(crate) struct Declarations {
     pub offset_keys: std::collections::BTreeSet<String>,
     /// Every declared automation id (any version): what `flow_set` keys may name.
     pub ids: std::collections::BTreeSet<String>,
+    /// Every declared version, as a trail entry names it (`automation.<id>@v<version>`).
+    pub listed: std::collections::BTreeSet<String>,
+    /// The live version's `tenant:` block of each flow: what `automations.off` and `automations.timing` may set.
+    pub tuning: tuning::Tuning,
+    /// The live version of every flow, in declaration order (what `GET /v1/settings/automations` lists).
+    pub live: Vec<AutomationDecl>,
     /// Those whose live version `always_runs`: no `flow_set` key may name one, and a run reads none for it.
     pub always: std::collections::BTreeSet<String>,
     /// The flows of `internal` automations (any version): their trail entries tell an internal field.
@@ -208,6 +218,11 @@ impl Declarations {
             .automations
             .iter()
             .map(|a| a.id.clone())
+            .collect();
+        d.tuning = tuning::tuning_of(m);
+        d.live = m.live_automations().into_iter().cloned().collect();
+        d.listed = (m.automations.automations.iter())
+            .map(|a| format!("{}@v{}", a.flow(), a.version))
             .collect();
         d.internal = (m.automations.automations.iter())
             .filter(|a| a.internal)
@@ -508,8 +523,28 @@ impl Kernel {
         let rows = tx
             .query(&Binder::new(tenant).finish(DB_NOW.to_string()))
             .await;
-        let db: DateTime<Utc> = Self::end(tx, rows)
-            .await?
+        Self::due_at(shift, Self::end(tx, rows).await?)
+    }
+
+    /// [`Kernel::due_now`] read on the transaction the caller holds: code holding one opens no other (check-own-1).
+    pub(crate) async fn due_now_in(
+        &self,
+        tx: &crate::db::tx::TenantTx,
+        tenant: TenantId,
+    ) -> Result<DateTime<Utc>, KernelError> {
+        let shift = self.clock.now(tenant) - self.wall.now(tenant);
+        let rows = tx
+            .query(&Binder::new(tenant).finish(DB_NOW.to_string()))
+            .await?;
+        Self::due_at(shift, rows)
+    }
+
+    /// The database time of `rows` moved by the controlled clock's `shift`.
+    fn due_at(
+        shift: chrono::TimeDelta,
+        rows: Vec<tokio_postgres::Row>,
+    ) -> Result<DateTime<Utc>, KernelError> {
+        let db: DateTime<Utc> = rows
             .first()
             .ok_or_else(|| KernelError::Db("now() returned no row".into()))?
             .try_get(0)
@@ -603,6 +638,7 @@ impl Kernel {
                 .await?;
         }
         let mut zone = None;
+        let mut timing: Option<serde_json::Value> = None;
         let mut max_depth = None;
         for a in list {
             let event_key = |kind: &str| format!("ev/{}/{kind}/{id}/{}", a.id, Uuid::now_v7());
@@ -672,7 +708,15 @@ impl Kernel {
                             z
                         }
                     };
-                    let offset = self.offset_in(&s.tx, ctx.tenant, offset).await?;
+                    if timing.is_none() {
+                        timing = Some(self.setting_in(&s.tx, ctx.tenant, tuning::TIMING).await?);
+                    }
+                    // The tenant's offset when this version allows it (ADR 008 amendment of 22 Dec).
+                    let none = serde_json::Value::Null;
+                    let (offset, _) =
+                        tuning::offset_for(a, offset, timing.as_ref().unwrap_or(&none));
+                    // An offset that names a setting of the agency reads it (unless the timing above replaced it).
+                    let offset = self.offset_in(&s.tx, ctx.tenant, &offset).await?;
                     let Some(at) = time::relative_instant(base, &offset, tz) else {
                         continue;
                     };
@@ -716,7 +760,11 @@ impl Kernel {
             } else {
                 next_at
             };
-            self.insert_job(
+            // A relative time is keyed by its instant: a job skipped there earlier (the agency changed its timing, then
+            // the record moved back onto it) is pending again. Any other key is new.
+            let again = (matches!(a.trigger, Trigger::RelativeTime { .. }) && dead.is_none())
+                .then(|| key.clone());
+            let new = self.insert_job(
                 &s.tx,
                 ctx.tenant,
                 NewJob {
@@ -731,8 +779,12 @@ impl Kernel {
                     planned_at,
                     dead,
                 },
-            )
-            .await?;
+            );
+            if !new.await?
+                && let Some(key) = again
+            {
+                self.revive_or_live(&s.tx, ctx.tenant, key, next_at).await?;
+            }
         }
         Ok(())
     }

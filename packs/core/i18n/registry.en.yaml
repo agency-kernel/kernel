@@ -95,6 +95,8 @@ registry.help.automations.paused: "Automations listed here do not run: their run
 registry.help.automations.retry_base_seconds: "Delay before the first retry of a failed job; it doubles on each attempt."
 registry.help.automations.retry_max_seconds: "The longest delay between two attempts of a failed job."
 registry.help.automations.shadow: "Automations listed here only record what they would do, without doing it. Use it to try a new automation safely."
+registry.help.automations.off: "Automations listed here are turned off for your agency: they do not run, and turning one back on does not run what it skipped. Only automations the pack lets you turn off can be listed."
+registry.help.automations.timing: "When an automation runs, for the automations the pack lets you move: how long before or after the date it follows, or the time and the days it runs. Each must stay within the range the pack allows."
 registry.help.bulk.chunk_items: "Items one run of a bulk job takes before it yields."
 registry.help.bulk.create_max_items: "Rows one bulk create (an import) may carry. Capped by the platform value."
 registry.help.bulk.max_items: "Items one bulk command may carry. Capped by the platform value."

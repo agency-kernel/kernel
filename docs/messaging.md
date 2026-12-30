@@ -443,9 +443,6 @@ Every other text of the pack is sent by an automation. A test compares this tabl
 | `message.account.access_code` | accounts: sign-in codes of a family |
 | `message.account.access_code_child` | accounts: sign-in codes of a family |
 | `message.site.assignment_refused` | the refusal of a site someone asked for, which does not exist yet |
-| `message.occurrence.reminder_day` | the reminders before a session |
-| `message.occurrence.reminder_hour` | the reminders before a session |
-| `message.occurrence.reminder_half_hour` | the reminders before a session |
 | `message.occurrence.added` | `message.occurrence.scheduled` is sent in its place |
 | `message.occurrence.waiting_for_you` | `message.occurrence.join_now` is sent in its place |
 | `message.occurrence.beneficiary_late` | `message.occurrence.pupil_missing` is sent in its place |
@@ -454,6 +451,29 @@ Every other text of the pack is sent by an automation. A test compares this tabl
 | `message.pair.cancellations_often` | `message.occurrence.cancelled_often` is sent in its place |
 | `message.pair.cancellations_staff` | `message.occurrence.cancelled_often_staff` is sent in its place |
 | `message.report.due` | `message.report.write_now` is sent in its place |
+
+## Before a session (tutoring pack, `session_reminder_*`)
+
+| Session | To | First | Second |
+|---|---|---|---|
+| on site | its tutors | the day before, `reminder_day` | an hour before, `reminder_site_second` |
+| on site, a joint session too | the volunteers on civic service of its roster | the day before, `reminder_volunteers_first` | an hour before, `reminder_volunteers_second` |
+| by video | its tutor | an hour before, `reminder_hour` | half an hour before, `reminder_half_hour` |
+| by video | the family | an hour before, `reminder_family_first` | half an hour before, `reminder_family_second` |
+
+All by email. The pack gives the times above; an agency moves each one from 5 minutes to 14 days before
+(`automations.timing`), turns it off (`automations.off`), and sets each message's channel and text like any other. The
+reminders already waiting follow; a session planned before a release that adds a reminder gets it only once it is moved.
+
+A reminder that runs later than its hour goes only within 2 hours (the day before), 30 minutes (an hour before, on site)
+or 15 minutes (by video): one of a session planned late, of a time moved into the past, or after a stop or a pause of the
+automations. Quiet hours hold an email that is on time: for a session early in the morning both reminders of a night
+arrive together when it ends, and one whose session has begun by then is not sent.
+
+A volunteer on the roster as a tutor is reminded as a tutor alone. The session's own tutor who is a
+guardian of the pupil is reminded as its tutor; a second tutor on the roster who is one gets both reminders. A substitute is not reminded, the session's own tutor
+is. The pupil's own reminder in the app the day before (`session_reminder`) has a fixed time. Whoever
+turned the session reminders off for themselves (`notification_setting.session_reminders`) gets none of these.
 
 ## Adding a channel adapter
 

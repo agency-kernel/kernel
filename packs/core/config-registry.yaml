@@ -3122,6 +3122,25 @@ keys:
     scopes: [platform, tenant]
     consumers: [kernel]
     label: config.automations.shadow
+  # Flows a tenant turned off (ADR 008 amendment of 22 Dec): only those whose live version declares
+  # `tenant: can_turn_off`. A due job of an off flow is skipped and never runs later. Tenant scope only: not a
+  # brake, which is automations.paused.
+  - key: automations.off
+    owner: kernel
+    type: flow_set
+    default: []
+    scopes: [tenant]
+    consumers: [kernel]
+    label: config.automations.off
+  # A tenant's timing of flows, per flow id: `{ offset }` or `{ at, days }`, each field one the live version
+  # declares tunable and inside its range. Tenant scope only: the ranges are the pack's, on the version.
+  - key: automations.timing
+    owner: kernel
+    type: flow_timing
+    default: {}
+    scopes: [tenant]
+    consumers: [kernel]
+    label: config.automations.timing
   # The form a pupil's new feedback on a session is written on: the full one, or the short one (nothing asked, on lessons
   # by video only).
   - key: feedback.form

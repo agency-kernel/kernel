@@ -103,17 +103,17 @@ mutations:
   - id: zone-change-replan
     rule: C50
     file: crates/kernel/src/automations/replan.rs
-    search: "        if key == TIME_ZONE.0 || offsets"
-    replace: "        if key == TIME_ZONE.0 && key.is_empty() || offsets"
+    search: "        if key == TIME_ZONE.0\n            || key == super::tuning::TIMING.0"
+    replace: "        if key.is_empty()\n            || key == super::tuning::TIMING.0"
     run: cargo test -p kernel --all-features --lib tests::automations::a_zone_change_replans_and_never_fires_twice
     fails_with: "a_zone_change_replans_and_never_fires_twice.*panicked"
     needs: [db]
 
   - id: schedule-key-local
     rule: C50
-    file: crates/kernel/src/automations/run.rs
-    search: '                let base = format!("sc/{}/{local}", a.id);'
-    replace: '                let base = format!("sc/{}/{local}/{}", a.id, when.timestamp());'
+    file: crates/kernel/src/automations/schedule.rs
+    search: '    let base = firing_key(spec, wall);'
+    replace: '    let base = format!("{}/{}", firing_key(spec, wall), when.timestamp());'
     run: cargo test -p kernel --all-features --lib tests::automations::a_zone_change_replans_and_never_fires_twice
     fails_with: "today's firing planned again"
     needs: [db]
@@ -151,8 +151,8 @@ mutations:
   - id: replan-revives-skipped
     rule: C56
     file: crates/kernel/src/automations/replan.rs
-    search: "     planned_at = $5 WHERE tenant_id = $1 AND job_key = $2 AND state = $4 RETURNING id\";"
-    replace: "     planned_at = $5 WHERE tenant_id = $1 AND job_key = $2 AND state = $4 AND false RETURNING id\";"
+    search: "     planned_at = $5 WHERE tenant_id = $1 AND job_key = $2 AND state = $4 \\"
+    replace: "     planned_at = $5 WHERE tenant_id = $1 AND job_key = $2 AND state = $4 AND false \\"
     run: cargo test -p kernel --all-features --lib tests::automations::a_zone_round_trip_keeps_one_pending_job
     fails_with: "the round trip lost or doubled the reminder"
     needs: [db]
@@ -179,8 +179,8 @@ mutations:
   - id: replan-skips-only-when-replaced
     rule: afu-1
     file: crates/kernel/src/automations/replan.rs
-    search: "                if !self\n                    .plan_replacement(&s.tx, ctx.tenant, &spec, *rec, t.name, at, depth)\n                    .await?\n                {\n                    continue;\n                }\n"
-    replace: "                self.plan_replacement(&s.tx, ctx.tenant, &spec, *rec, t.name, at, depth)\n                    .await?;\n"
+    search: "            if !self\n                .plan_replacement(&s.tx, ctx.tenant, &j.spec, rec, t.name, at, j.depth)\n                .await?\n            {\n                continue;\n            }\n"
+    replace: "            self.plan_replacement(&s.tx, ctx.tenant, &j.spec, rec, t.name, at, j.depth)\n                .await?;\n"
     run: cargo test -p kernel --all-features --lib tests::automations::a_replan_onto_a_dead_key_keeps_the_current_job
     fails_with: "the current job was skipped although no live replacement exists"
     needs: [db]

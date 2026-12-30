@@ -1582,6 +1582,175 @@ automations:
           template: message.occurrence.scheduled_at_site
           purpose: session_updates
           payload: {}
+  # The reminders before a session, for each mode and role: on site its tutors and the volunteers of its roster (a joint
+  # session's are on its own, its tutors on each child), by video its tutor and the family. The times are the pack's; an
+  # agency moves each or turns it off (`automations.timing`, `automations.off`). One planned after a reminder's time gets
+  # that one only within the hours or minutes its condition gives, so a late session is not announced twice at once.
+  # A session by video is under way from the moment its room opens, before its start (`in_progress`).
+  - id: session_reminder_site_first
+    version: 1
+    label: automation.session_reminder_site_first
+    run_as: reminders
+    tenant: { can_turn_off: true, offset: { days: { min: -14, max: -1 }, minutes: { min: -1440, max: -5 } } }
+    trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { days: -1 }, where: { kind: [tutorial], delivery_mode: [in_person] } } }
+    when: "record.status == 'planned' && record.starts_at > now && now < timestamp(event.at) + duration('2h')"
+    actions:
+      - notify:
+          id: tell
+          recipients:
+            - field: provider_id
+            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [provider], status: [active] } }
+          while_in: [planned]
+          until: starts_at
+          channel: email
+          template: message.occurrence.reminder_day
+          purpose: session_updates
+          honours: { entity: notification_setting, party: actor_id, field: session_reminders }
+          payload: { starts_at: starts_at }
+  - id: session_reminder_site_second
+    version: 1
+    label: automation.session_reminder_site_second
+    run_as: reminders
+    tenant: { can_turn_off: true, offset: { days: { min: -14, max: -1 }, minutes: { min: -1440, max: -5 } } }
+    trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { minutes: -60 }, where: { kind: [tutorial], delivery_mode: [in_person] } } }
+    when: "record.status == 'planned' && record.starts_at > now && now < timestamp(event.at) + duration('30m')"
+    actions:
+      - notify:
+          id: tell
+          recipients:
+            - field: provider_id
+            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [provider], status: [active] } }
+          while_in: [planned]
+          until: starts_at
+          channel: email
+          template: message.occurrence.reminder_site_second
+          purpose: session_updates
+          honours: { entity: notification_setting, party: actor_id, field: session_reminders }
+          payload: { starts_at: starts_at }
+  - id: session_reminder_volunteers_first
+    version: 1
+    label: automation.session_reminder_volunteers_first
+    run_as: reminders
+    tenant: { can_turn_off: true, offset: { days: { min: -14, max: -1 }, minutes: { min: -1440, max: -5 } } }
+    trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { days: -1 }, where: { kind: [tutorial, joint], delivery_mode: [in_person] } } }
+    when: "record.status == 'planned' && record.starts_at > now && now < timestamp(event.at) + duration('2h')"
+    actions:
+      - notify:
+          id: tell
+          recipients:
+            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [organiser, observer], status: [active] }, except: [provider_id, beneficiary_id], person: { entity: individual, by: actor_id, where: { volunteer_roles: [civic_service], status: [active] } } }
+          while_in: [planned]
+          until: starts_at
+          channel: email
+          template: message.occurrence.reminder_volunteers_first
+          purpose: session_updates
+          honours: { entity: notification_setting, party: actor_id, field: session_reminders }
+          payload: { starts_at: starts_at }
+  - id: session_reminder_volunteers_second
+    version: 1
+    label: automation.session_reminder_volunteers_second
+    run_as: reminders
+    tenant: { can_turn_off: true, offset: { days: { min: -14, max: -1 }, minutes: { min: -1440, max: -5 } } }
+    trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { minutes: -60 }, where: { kind: [tutorial, joint], delivery_mode: [in_person] } } }
+    when: "record.status == 'planned' && record.starts_at > now && now < timestamp(event.at) + duration('30m')"
+    actions:
+      - notify:
+          id: tell
+          recipients:
+            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [organiser, observer], status: [active] }, except: [provider_id, beneficiary_id], person: { entity: individual, by: actor_id, where: { volunteer_roles: [civic_service], status: [active] } } }
+          while_in: [planned]
+          until: starts_at
+          channel: email
+          template: message.occurrence.reminder_volunteers_second
+          purpose: session_updates
+          honours: { entity: notification_setting, party: actor_id, field: session_reminders }
+          payload: { starts_at: starts_at }
+  - id: session_reminder_remote_tutor_first
+    version: 1
+    label: automation.session_reminder_remote_tutor_first
+    run_as: reminders
+    tenant: { can_turn_off: true, offset: { days: { min: -14, max: -1 }, minutes: { min: -1440, max: -5 } } }
+    trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { minutes: -60 }, where: { kind: [tutorial], delivery_mode: [remote] } } }
+    when: "record.status in ['planned', 'in_progress'] && record.starts_at > now && now < timestamp(event.at) + duration('15m')"
+    actions:
+      - notify:
+          id: tell
+          recipients:
+            - field: provider_id
+            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [provider], status: [active] } }
+          while_in: [planned, in_progress]
+          until: starts_at
+          channel: email
+          template: message.occurrence.reminder_hour
+          purpose: session_updates
+          honours: { entity: notification_setting, party: actor_id, field: session_reminders }
+          link: { page: page.sessions }
+          payload: { starts_at: starts_at }
+          names: { pupil_name: beneficiary_label }
+  - id: session_reminder_remote_tutor_second
+    version: 1
+    label: automation.session_reminder_remote_tutor_second
+    run_as: reminders
+    tenant: { can_turn_off: true, offset: { days: { min: -14, max: -1 }, minutes: { min: -1440, max: -5 } } }
+    trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { minutes: -30 }, where: { kind: [tutorial], delivery_mode: [remote] } } }
+    when: "record.status in ['planned', 'in_progress'] && record.starts_at > now && now < timestamp(event.at) + duration('15m')"
+    actions:
+      - notify:
+          id: tell
+          recipients:
+            - field: provider_id
+            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [provider], status: [active] } }
+          while_in: [planned, in_progress]
+          until: starts_at
+          channel: email
+          template: message.occurrence.reminder_half_hour
+          purpose: session_updates
+          honours: { entity: notification_setting, party: actor_id, field: session_reminders }
+          link: { page: page.sessions }
+          payload: { starts_at: starts_at }
+          names: { pupil_name: beneficiary_label }
+  - id: session_reminder_remote_family_first
+    version: 1
+    label: automation.session_reminder_remote_family_first
+    run_as: reminders
+    tenant: { can_turn_off: true, offset: { days: { min: -14, max: -1 }, minutes: { min: -1440, max: -5 } } }
+    trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { minutes: -60 }, where: { kind: [tutorial], delivery_mode: [remote] } } }
+    when: "record.status in ['planned', 'in_progress'] && record.starts_at > now && now < timestamp(event.at) + duration('15m')"
+    actions:
+      - notify:
+          id: tell
+          recipients:
+            - family_of: { except: [provider_id], party: beneficiary_id }
+          while_in: [planned, in_progress]
+          until: starts_at
+          channel: email
+          template: message.occurrence.reminder_family_first
+          purpose: session_updates
+          honours: { entity: notification_setting, party: actor_id, field: session_reminders }
+          link: { page: page.sessions }
+          payload: { starts_at: starts_at }
+          names: { pupil_name: beneficiary_label, tutor_name: provider_label }
+  - id: session_reminder_remote_family_second
+    version: 1
+    label: automation.session_reminder_remote_family_second
+    run_as: reminders
+    tenant: { can_turn_off: true, offset: { days: { min: -14, max: -1 }, minutes: { min: -1440, max: -5 } } }
+    trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { minutes: -30 }, where: { kind: [tutorial], delivery_mode: [remote] } } }
+    when: "record.status in ['planned', 'in_progress'] && record.starts_at > now && now < timestamp(event.at) + duration('15m')"
+    actions:
+      - notify:
+          id: tell
+          recipients:
+            - family_of: { except: [provider_id], party: beneficiary_id }
+          while_in: [planned, in_progress]
+          until: starts_at
+          channel: email
+          template: message.occurrence.reminder_family_second
+          purpose: session_updates
+          honours: { entity: notification_setting, party: actor_id, field: session_reminders }
+          link: { page: page.sessions }
+          payload: { starts_at: starts_at }
+          names: { pupil_name: beneficiary_label, tutor_name: provider_label }
   # k-background-check: a tutor's document is kept 7 days at most, decision or not. A new upload counts from its own time.
   # No setting stops it (`always_runs`); the agency may shorten the week (`background_check.document_keep_days`, f-files).
   - id: background_check_file_expires
