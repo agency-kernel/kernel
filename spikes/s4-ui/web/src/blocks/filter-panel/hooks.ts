@@ -1,7 +1,7 @@
 // Hooks both renderers of `filter-panel@1` share.
 import { useEffect, useMemo, useState } from 'react';
 import { displayOf, relabelMeta, type EntityMeta } from '@s4/runtime';
-import type { RenderCtx } from '@s4/runtime/host';
+import { readTick, type RenderCtx } from '@s4/runtime/host';
 import { targetNode, valuesFilter, type PanelField } from './logic.ts';
 
 /** The entity metadata of a query's entity (fields, operators, spans), from the records API; null elsewhere. */
@@ -48,7 +48,7 @@ export function useLinkedMetas(ctx: RenderCtx, fields: readonly PanelField[]): {
     return () => {
       on = false;
     };
-  }, [want, ctx.tick]);
+  }, [want, readTick(ctx)]);
   return { metas: m.metas, settled: !want || m.want === want };
 }
 
@@ -70,7 +70,7 @@ export function useServedValues(ctx: RenderCtx, entity: string | undefined, f: P
     return () => {
       on = false;
     };
-  }, [key, need, ctx.tick]);
+  }, [key, need, readTick(ctx)]);
   // a value the widget holds (a default, a kept choice) past the values read is read by itself, so it shows by name
   const values = need && got?.key === key ? got.values : null;
   const missing = values ? holds.filter((h) => !values.some((x) => x.value === h)) : [];
