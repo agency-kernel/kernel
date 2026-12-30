@@ -5,6 +5,8 @@ import { DRAFT_ENDPOINT, type Draft, type Refusal, type useDraft } from '../draf
 import { ConfirmList, type Ticked } from './confirm-list';
 import { refused, Resourced, SupportName } from './state';
 import { show } from '../value';
+import type { Versions } from '../versions';
+import { EntryHistory } from './entry-history';
 
 /** The chain, top to bottom: the declared default, then each level that sets its own value. */
 type Level = 'default' | 'platform' | 'pack' | 'tenant';
@@ -67,11 +69,11 @@ const byOrder = (a: Explained, b: Explained) => (a.order ?? Number.MAX_SAFE_INTE
 
 type Edit = { connected: boolean; refusal?: Refusal | null; server?: { state: string; message?: string; status?: number }; draft: Draft; busy: boolean; set: (key: string, value: unknown) => void; confirmNow: ReturnType<typeof useDraft>['confirmNow']; heard: (key: string) => void };
 
-export function SettingsPage({ v, t, edit }: { v: Loaded<Explain>; t: T; edit: Edit }) {
-  return <Resourced v={v} t={t}>{(d) => <Settings d={d} t={t} edit={edit} />}</Resourced>;
+export function SettingsPage({ v, t, edit, versions }: { v: Loaded<Explain>; t: T; edit: Edit; versions?: Loaded<Versions> }) {
+  return <Resourced v={v} t={t}>{(d) => <Settings d={d} t={t} edit={edit} versions={versions} />}</Resourced>;
 }
 
-function Settings({ d, t, edit }: { d: Explain; t: T; edit: Edit }) {
+function Settings({ d, t, edit, versions }: { d: Explain; t: T; edit: Edit; versions?: Loaded<Versions> }) {
   const [q, setQ] = useState('');
   const [onlyChanged, setOnlyChanged] = useState(false);
   // areas in the registry's order; a key the registry does not place goes last, under "Other"
@@ -133,7 +135,7 @@ function Settings({ d, t, edit }: { d: Explain; t: T; edit: Edit }) {
         </nav>
         <section className="cards" aria-live="polite">
           {shown.map((s) => (
-            <SettingCard key={s.key} s={s} t={t} edit={edit} tenantValue={tenantValue(s)} version={d.version} ticked={ticked} setTicked={setTicked} />
+            <SettingCard key={s.key} s={s} t={t} edit={edit} tenantValue={tenantValue(s)} version={d.version} ticked={ticked} setTicked={setTicked} versions={versions} />
           ))}
           {shown.length === 0 && <p className="card empty">{t('settings.no_match')}</p>}
           {!q && simple.length > 0 && rest.length > 0 && (
@@ -156,7 +158,7 @@ function when(w: Record<string, unknown>): string {
 
 type Ticks = { ticked: Record<string, Ticked>; setTicked: (f: (all: Record<string, Ticked>) => Record<string, Ticked>) => void };
 
-function SettingCard({ s, t, edit, tenantValue, version, ticked, setTicked }: { s: Explained; t: T; edit: Edit; tenantValue: unknown; version: number } & Ticks) {
+function SettingCard({ s, t, edit, tenantValue, version, ticked, setTicked, versions }: { s: Explained; t: T; edit: Edit; tenantValue: unknown; version: number; versions?: Loaded<Versions> } & Ticks) {
   const isDraft = s.key in edit.draft;
   const own = isSet(tenantValue);
   const from = inheritedLevel(s);
@@ -206,6 +208,7 @@ function SettingCard({ s, t, edit, tenantValue, version, ticked, setTicked }: { 
     <>
       {chain}
       {s.org_unit_overrides > 0 && <p className="org">{t('settings.org_overrides', { n: s.org_unit_overrides })}</p>}
+      {!s.secret && <EntryHistory versions={versions} entry={s.key} now={s.levels.tenant} t={t} />}
     </>
   );
   // a list confirmed by name is emptied in its own control, saved at once like every change to it
