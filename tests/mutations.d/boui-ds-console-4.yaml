@@ -1,0 +1,42 @@
+# Mutation checks of ds-console-shared part 4 (lane BO-UI): the console's buttons, tabs, choices and fields are the
+# shared components and read their component tokens (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # The main button draws the brand colour by hand again instead of its component token.
+  - id: boui-ds-components-button
+    rule: boui-66
+    file: spikes/s4-ui/console/src/styles.css
+    search: ".btn.primary { background: var(--button-primary-background);"
+    replace: ".btn.primary { background: var(--accent);"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off console-look.spec.ts -g "shared components"'
+    fails_with: "THE MAIN BUTTON, THE CURRENT TAB AND THE PICKED CHOICE READ THEIR COMPONENT TOKENS"
+  # A field no page styles (a setting's sentence) keeps the browser's own look: the shared field is not the default.
+  - id: boui-ds-components-field
+    rule: boui-66
+    file: spikes/s4-ui/console/src/styles.css
+    search: "padding: 0 var(--field-paddingX); border: 1px solid var(--field-border); border-radius: var(--field-radius); background: var(--field-background); color: inherit; font: inherit; }"
+    replace: "padding: 0 var(--field-paddingX); border: 1px solid var(--field-border); background: var(--field-background); color: inherit; font: inherit; }"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off console-look.spec.ts -g "shared components"'
+    fails_with: "A FIELD'S CORNER IS THE FIELD TOKEN"
+  # A sentence card's line is no longer kept inside the card: in a wider font the time zone's field pushes the page
+  # past 390 px (the CI runner's fonts, ds-console-5 run of 30 Dec).
+  - id: boui-ds-sentence-in-card
+    rule: boui-66
+    file: spikes/s4-ui/console/src/styles.css
+    search: ".setting.sentence > * { max-width: 100%; }"
+    replace: ".setting.sentence > * { }"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off settings.spec.ts -g "wider font"'
+    fails_with: "A SENTENCE CARD STAYS INSIDE 390 PX IN A WIDER FONT"
+  # A field row's label is no longer kept inside its row: in a wider font the Access page's action field pushes the
+  # page past 390 px (the CI runner's fonts, ds-console-4 run of 30 Dec).
+  - id: boui-ds-check-row-in-row
+    rule: boui-66
+    file: spikes/s4-ui/console/src/styles.css
+    search: ".check-row label { display: flex; flex-direction: column; gap: var(--space-1); max-width: 100%; font-weight: 600; }"
+    replace: ".check-row label { display: flex; flex-direction: column; gap: var(--space-1); font-weight: 600; }"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off shell.spec.ts -g "in a wider font"'
+    fails_with: "EVERY PAGE STAYS INSIDE 390 PX IN A WIDER FONT: #/agency/00000000-0000-4000-8000-00000000a001/access"

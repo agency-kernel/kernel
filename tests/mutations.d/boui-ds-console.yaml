@@ -25,7 +25,7 @@ mutations:
   - id: boui-ds-tab-line-token
     rule: boui-59
     file: spikes/s4-ui/console/src/styles.css
-    search: "border-bottom-color: var(--accent); }"
+    search: "border-bottom-color: var(--tab-active-indicator); }"
     replace: "border-bottom-color: #3b5bdb; }"
     dir: spikes/s4-ui/console
     run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off console-look.spec.ts -g "draws in its own theme"'

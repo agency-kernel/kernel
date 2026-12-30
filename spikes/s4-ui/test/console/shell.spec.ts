@@ -103,6 +103,21 @@ for (const width of WIDTHS)
     });
   }
 
+// The CI runner has none of this container's fonts: its fallback (DejaVu Sans) is wider. A field as wide as its longest
+// option pushed a page past 390 px there only (settings, then access: ds-console-4 runs of 30 Dec), so every page is
+// also drawn in that font here.
+test('every page at 390 px in a wider font (fixtures build): no sideways scroll', async ({ page }) => {
+  const hashes = [...PLATFORM_PAGES.map((p) => `#/platform/${p}`), ...TENANT_PAGES.map((p) => `#/agency/${T1}/${p}`)];
+  await open(page, FIXTURES, hashes[0], 390);
+  await page.addStyleTag({ content: '* { font-family: "DejaVu Sans", "Verdana", sans-serif !important; }' });
+  for (const h of hashes) {
+    await page.evaluate((x) => (location.hash = x), h);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(page.locator('main.content').locator(':is([data-state="not-connected"], .card.error, table, .settings, .theme, .modules, .messages, .publish, .overview, .screens, .support-page, .platform-home, .packs, .roles-page, .popups-page):not(:is(.overview, .screens, .publish, .support-page, .platform-home, .packs, .roles-page, .popups-page) *)')).toHaveCount(1);
+    expect(await noSidewaysScroll(page), `EVERY PAGE STAYS INSIDE 390 PX IN A WIDER FONT: ${h}`).toBe(true);
+  }
+});
+
 test('strings: English and French have the same keys, in sorted order', async () => {
   const { readFileSync } = await import('node:fs');
   const read = (l: string) => Object.keys(JSON.parse(readFileSync(new URL(`../../console/src/i18n/${l}.json`, import.meta.url), 'utf8')));

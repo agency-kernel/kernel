@@ -38,7 +38,7 @@ test("the platform console draws in the platform's theme, and an agency's tokens
   await page.goto(`${FIXTURES}#/platform/home`);
   await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
   expect(await own(page, '--color-brand-primary'), 'NO AGENCY TOKEN LEFT ON THE PLATFORM CONSOLE').toBe('');
-  expect(await drawn(page, '.btn.primary', 'backgroundColor')).toBe(await asDrawn(page, '--color-brand-primary'));
+  expect(await drawn(page, '.btn.primary', 'backgroundColor')).toBe(await asDrawn(page, '--button-primary-background'));
 });
 
 test("product build: the theme as the server answers it is drawn; refused, the platform's stays", async ({ page }) => {
@@ -136,4 +136,30 @@ test('the screen pages take their colours and sizes from the tokens', async ({ p
     for (const [k, v] of [['--color-surface-border', 'rgb(1, 2, 3)'], ['--color-surface-base', 'rgb(4, 5, 6)'], ['--space-3', '9px']]) (e as HTMLElement).style.setProperty(k, v);
   });
   expect(await look(), "A SCREEN PAGE'S QUESTION FOLLOWS THE TOKENS: ITS LINE, GROUND AND PADDING").toBe('rgb(1, 2, 3) rgb(4, 5, 6) 9px');
+});
+
+test('the buttons, tabs, choices and fields are the shared components: each reads its own tokens', async ({ page }) => {
+  await open(page, FIXTURES, `#/agency/${T1}/popups`, 1280);
+  await expect.poll(() => own(page, '--color-brand-primary')).not.toBe('');
+  const look = () =>
+    page.evaluate(() => {
+      const get = (sel: string) => getComputedStyle(document.querySelector(sel)!);
+      return [
+        get('.btn.primary').backgroundColor,
+        get(".tabs a[aria-current='page']").borderBottomColor,
+        get(".pills button[aria-pressed='true']").backgroundColor,
+      ].join(' ');
+    });
+  // an agency's tokens sit on the layout: a new value there reaches each control
+  await page.locator('.layout').evaluate((e) => {
+    for (const [k, v] of [['--button-primary-background', 'rgb(1, 2, 3)'], ['--tab-active-indicator', 'rgb(4, 5, 6)'], ['--choice-picked-background', 'rgb(7, 8, 9)']])
+      (e as HTMLElement).style.setProperty(k, v);
+  });
+  expect(await look(), 'THE MAIN BUTTON, THE CURRENT TAB AND THE PICKED CHOICE READ THEIR COMPONENT TOKENS').toBe('rgb(1, 2, 3) rgb(4, 5, 6) rgb(7, 8, 9)');
+  await page.goto(`${FIXTURES}#/agency/${T1}/settings`);
+  await page.getByRole('navigation', { name: 'Areas' }).getByRole('button', { name: /^Sessions/ }).click();
+  const field = page.locator('[data-key="occurrence.late_alert_minutes"]').getByRole('spinbutton');
+  await expect(field).toBeVisible();
+  await page.locator('.layout').evaluate((e) => (e as HTMLElement).style.setProperty('--field-radius', '3px'));
+  expect(await field.evaluate((e) => getComputedStyle(e).borderTopLeftRadius), "A FIELD'S CORNER IS THE FIELD TOKEN").toBe('3px');
 });
