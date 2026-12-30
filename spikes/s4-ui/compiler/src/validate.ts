@@ -711,6 +711,15 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         // The onboarding block shows a dossier, which only a query of kind `onboarding` reads.
         if (blockRef === 'onboarding@1' && typeof props.query === 'string' && props.query in queries && queries[props.query].kind !== 'onboarding')
           out.push({ code: 'ui.query.wrong_kind', params: { node: where, query: props.query, kind: 'onboarding' } });
+        // A contact proof reads one record (the reader's own), and proves one of its entity's `unique_contacts` with the
+        // column of its proof read too: anything else could never be proved, or never show that it was.
+        if (blockRef === 'contact-proof@1' && typeof props.query === 'string' && props.query in queries) {
+          const q = queries[props.query];
+          const proof = core.records?.[q.entity]?.contacts?.[props.field];
+          if (q.kind !== 'one') out.push({ code: 'ui.query.wrong_kind', params: { node: where, query: props.query, kind: 'one' } });
+          if (!proof) out.push({ code: 'ui.contact.not_provable', params: { node: where, entity: String(q.entity), field: String(props.field) } });
+          for (const need of proof ? ['id', props.field, proof] : []) if (!(q.fields ?? []).includes(need)) out.push({ code: 'ui.query.missing_field', params: { node: where, query: props.query, field: need } });
+        }
         // ...and lists a person by their id and name: a query that leaves either out would list nobody
         if (blockRef === 'directory@1' && queries[props.query]?.kind === 'directory')
           for (const need of ['id', 'display_name']) if (!(queries[props.query].fields ?? []).includes(need)) out.push({ code: 'ui.query.missing_field', params: { node: where, query: props.query, field: need } });
