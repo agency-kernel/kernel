@@ -1651,6 +1651,25 @@
       "is_empty",
       "is_not_empty"
     ],
+    "course_path_id": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "rank_in_person": [
+      "eq",
+      "range",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "rank_remote": [
+      "eq",
+      "range",
+      "is_empty",
+      "is_not_empty"
+    ],
     "starts_on": [
       "range",
       "relative",

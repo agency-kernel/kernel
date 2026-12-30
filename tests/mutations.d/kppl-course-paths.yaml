@@ -1,0 +1,12 @@
+# Mutation checks of course paths (lane K-PPL).
+format: mutations/1
+mutations:
+  # Any item of the lists taken for a course path.
+  - id: kppl-course-path-kind
+    rule: ref-data-1
+    file: packs/tutoring/blueprints/programme.yaml
+    search: "ref: ref_item, ref_where: { kind: course_path }, source"
+    replace: "ref: ref_item, source"
+    run: cargo test -p server --all-features --test reference_data course_path
+    fails_with: "A SUBJECT IS NO COURSE PATH"
+    needs: [db]

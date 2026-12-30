@@ -1221,3 +1221,77 @@ async fn each_role_exports_the_activity_lists_and_another_agency_none_of_them() 
         );
     }
 }
+
+/// Course paths are a list of the agency, each with a colour, and a programme names one: its label and colour come with
+/// the programme for every reader, and follow the item. Programmes have a rank per delivery mode, which two may share.
+#[tokio::test]
+async fn a_programme_names_its_course_path_and_its_rank_per_mode() {
+    let Some(w) = world().await else { return };
+    let item = |kind: &str, code: &str, more: J| {
+        let mut b = json!({ "kind": kind, "code": code, "label": code });
+        for (k, v) in more.as_object().unwrap() {
+            b[k] = v.clone();
+        }
+        b
+    };
+    let blue = json!({ "colour": "blue" });
+    let path = w
+        .create("manager", "ref_item", item("course_path", "EXAMS", blue))
+        .await;
+    let subject = w
+        .create("manager", "ref_item", item("subject", "MATHS", json!({})))
+        .await;
+    let post = |body: J| w.call("POST", "/v1/records/programme", "manager", Some(body));
+    let (st, j) = post(json!({ "label": "No path", "course_path_id": subject })).await;
+    assert!(
+        st.is_client_error(),
+        "A SUBJECT IS NO COURSE PATH: {st} {j}"
+    );
+    let (st, j) = post(json!({ "label": "No rank", "rank_remote": 0 })).await;
+    assert_eq!(
+        st,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "ranks start at 1: {j}"
+    );
+    let shade = item("course_path", "OTHER", json!({ "colour": "#0000ff" }));
+    let (st, j) = w
+        .call("POST", "/v1/records/ref_item", "manager", Some(shade))
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "a colour is a name: {j}"
+    );
+    for (code, here, away) in [("A", 2, 1), ("B", 1, 1), ("C", 3, 2)] {
+        let body = json!({ "label": format!("Programme {code}"), "code": code, "course_path_id": path, "rank_in_person": here, "rank_remote": away });
+        w.create("manager", "programme", body).await;
+    }
+    let (st, j) = w
+        .patch(
+            "manager",
+            "ref_item",
+            &path,
+            json!({ "label": "Exam year", "colour": "green" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    for (query, want) in [
+        ("sort=rank_in_person", vec!["B", "A", "C"]),
+        ("sort=-rank_remote&f.rank_remote=2", vec!["C"]),
+        ("sort=rank_in_person&f.rank_remote=1", vec!["B", "A"]),
+    ] {
+        let url = format!("/v1/records/programme?f.course_path_id={path}&{query}");
+        let (st, j) = w.call("GET", &url, "tutor", None).await;
+        assert_eq!(
+            (st, codes(&j)),
+            (StatusCode::OK, want.iter().map(|c| c.to_string()).collect()),
+            "{query}: {j}"
+        );
+        let row = &j["items"][0];
+        assert_eq!(
+            (&row["course_path_label"], &row["course_path_colour"]),
+            (&json!("Exam year"), &json!("green")),
+            "THE PATH'S NAME AND COLOUR FOLLOW: {j}"
+        );
+    }
+}
