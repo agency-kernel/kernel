@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReasonCode } from '@s4/schema';
 import { evalArgs, type RecordsApi, type Row } from '@s4/runtime';
-import type { RenderCtx } from '@s4/runtime/host';
+import { readTick, type RenderCtx } from '@s4/runtime/host';
 import { differs, move, namesOf, placementOf, readNames, saveBody, shownIds, targetsOf, type Board, type Placement } from './logic.ts';
 
 const UNREADABLE: ReasonCode = { code: 'internal.error', params: {} };
@@ -57,7 +57,7 @@ type Names = { rows: Row[]; arrived: boolean; failed: boolean };
  *  while ids are added (a proposal); `arrived` once the read for these ids has ended. */
 function useNames(spec: { query: string; args?: Record<string, string>; key?: string }, ids: readonly string[], ctx: RenderCtx): Names {
   const args = evalArgs(spec.args, ctx.scope);
-  const key = JSON.stringify([spec.query, args, ids, ctx.tick]);
+  const key = JSON.stringify([spec.query, args, ids, readTick(ctx)]);
   const [names, setNames] = useState<{ key: string; rows: Row[]; failed: boolean } | null>(null);
   useEffect(() => {
     let on = true;
@@ -111,13 +111,19 @@ export function useBoard(p: any, ctx: RenderCtx): BoardView {
   useEffect(() => {
     if (id) void ask(id, 'stored');
   }, [id]);
-  // the page's Retry (a refresh) reads a board that could not be read at first again
-  const tick = useRef(ctx.tick);
+  // the page's Retry, or a refresh that names this block, reads the stored board again: one that could not be read,
+  // was saved and not read again, or has no move waiting to be saved (moves not saved are never dropped by it)
+  const t = readTick(ctx);
+  const tick = useRef(t);
   useEffect(() => {
-    if (tick.current === ctx.tick) return;
-    tick.current = ctx.tick;
-    if (id && held?.id === id && (!held.read || held.unread)) void ask(id, 'stored');
-  }, [ctx.tick]);
+    if (tick.current === t) return;
+    tick.current = t;
+    if (!id || held?.id !== id || held.saving || held.asking) return;
+    if (held.read && !held.unread && held.work && differs(held.work, held.read.stored)) return;
+    // locked until the answer, as Read again is: a move made while it reads would be replaced by it
+    change(id, (x) => ({ ...x, asking: true }));
+    void ask(id, 'stored');
+  }, [t]);
   const shown = useMemo(() => shownIds(held && held.id === id ? held.read : null), [held?.id, held?.read, id]);
   const columnNames = useNames(p.columns, shown.owners, ctx);
   const cardNames = useNames(p.cards, shown.cards, ctx);

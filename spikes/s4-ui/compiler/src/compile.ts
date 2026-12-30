@@ -3,13 +3,14 @@
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import type { FormReader, ClientManifest, DocAction, DocCall, DocNavItem, DocNode, ReasonCode, ScreenDoc, SizeClass, UpdateRequiredDoc } from '@s4/schema';
-import { Action, platformOf, variantFor, BLOCK_PROPS, DENY, TILE_SIZES, TILE_SPANS, type DocPersonal, type PersonalConfig, Navigation, Page, pluginBlockSchema, REF_FREE_KEYS, REF_KINDS, REPEAT_ITEM, SCOPE_ROOTS, type RefKind, HOME_ROUTE, walkValue, type WalkHooks } from '@s4/schema';
+import { Action, NodeAction, platformOf, variantFor, BLOCK_PROPS, DENY, TILE_SIZES, TILE_SPANS, type DocPersonal, type PersonalConfig, Navigation, Page, pluginBlockSchema, REF_FREE_KEYS, REF_KINDS, REPEAT_ITEM, SCOPE_ROOTS, type RefKind, HOME_ROUTE, walkValue, type WalkHooks } from '@s4/schema';
 import { z } from 'zod';
 import { cascade, celBool, celRoots, COMPILE_TIME_ROOTS, decide, interpolate, overlayStrings, principalFor, type Principal } from '@s4/runtime';
 import { expandPage } from './overlay.ts';
 import { layersOf } from './look.ts';
 import { sizesOf } from './tokens.ts';
 import type { Core, TenantFiles } from './load.ts';
+import { readsQuery } from './reads.ts';
 
 export type Bundle = {
   core: Core;
@@ -356,7 +357,8 @@ export class Compiler {
    * essential part denied taking the action with it): its kind, label and client-time rule. No access check here.
    */
   action(a: any): DocAction | null {
-    if (!a || !Action.safeParse(a).success) return null; // deny by default: only the closed action union
+    // deny by default: only the closed action union (a block node's own actions may also read blocks again)
+    if (!a || !(a.refresh ? NodeAction : Action).safeParse(a).success) return null;
     const vis = this.showIf(a.show_if);
     if (vis === false) return null;
     const client_if = vis === 'client' ? { show_if: a.show_if } : {};
@@ -388,6 +390,8 @@ export class Compiler {
     // G-PCL-25: a link's client-side show_if goes with it, as every other action's does
     if (a.link) return { kind: 'link', href: a.link, label: this.t(a.label), ...client_if };
     if (a.plugin) return { kind: 'plugin', plugin: a.plugin, ...(a.args ? { args: a.args } : {}), label: this.t(a.label) };
+    // k-list-refresh: its targets are narrowed to the blocks this principal gets once the tree is resolved (bindControls)
+    if (a.refresh) return { kind: 'refresh', nodes: [...a.refresh], label: this.t(a.label), ...look(a), ...client_if };
     return null;
   }
 
@@ -444,6 +448,21 @@ export class Compiler {
     const bound = new Set<string>();
     walkDoc(tree, (n) => {
       if (n.type === 'block' && (typeof n.props.query === 'string' || typeof n.props.source === 'string')) bound.add(n.id);
+    });
+    // k-list-refresh: a refresh action reads again only blocks sent to this principal that read a query (the walk
+    // took every denied one out); one left with none is dropped (who may not read a list gets no way to read it again)
+    const queries = this.b.files.tenant.queries ?? {};
+    const reads = new Set<string>();
+    walkDoc(tree, (n) => {
+      if (n.type === 'block' && readsQuery(n.props, queries)) reads.add(n.id);
+    });
+    walkDoc(tree, (n) => {
+      if (n.type !== 'block' || !n.actions?.some((a) => a.kind === 'refresh')) return;
+      n.actions = n.actions.flatMap((a): DocAction[] => {
+        if (a.kind !== 'refresh') return [a];
+        const nodes = a.nodes.filter((t) => reads.has(t));
+        return nodes.length ? [{ ...a, nodes }] : [];
+      });
     });
     const keep = (n: DocNode): boolean => {
       if (n.type !== 'block' || !this.b.core.blocks[n.block]?.bound_to_targets) return true;

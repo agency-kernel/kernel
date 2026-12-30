@@ -1,6 +1,6 @@
 // Actions (2.9): a closed union.
 import { z } from 'zod';
-import { Args, Cel, essential, IconName, Label, ToneName } from './common.ts';
+import { Args, Cel, essential, IconName, Label, NodeId, ToneName } from './common.ts';
 import { CallRef, CommandRef, PluginRef, QueryRef, RouteRef } from './refs.ts';
 
 // ---- actions (2.9): a closed union, nothing else is allowed
@@ -50,4 +50,19 @@ export const PluginAction = z.object({ plugin: PluginRef, args: Args.optional(),
 export const CallAction = z.object({ call: CallRef, form: z.object({ route: RouteRef, args: Args.optional() }).strict(), label: Label.optional(), icon: IconName.optional(), tone: ToneName.optional(), show_if: Cel.optional() }).strict();
 export const Action = z.union([CommandAction, RouteAction, LinkAction, LinkFromAction, PluginAction, CallAction]);
 export type Action = z.infer<typeof Action>;
+/** The most blocks one refresh action reads again. */
+export const REFRESH_MAX_TARGETS = 6;
+/**
+ * k-list-refresh: reads the named blocks of the page again (each a block reading its own `query`: a list, a card, a
+ * figure), keeping what the reader set on them (search, filters, sort, page). Only on a block node's own `actions`,
+ * drawn on its header (a widget card's): an icon button named by `label` for a screen reader when `icon` is given. An
+ * id the page does not declare is refused (`ui.refresh.unknown_target`); a target this principal does not get is left
+ * out, and the action with it when none is left. It reads nothing a page load would not.
+ */
+export const RefreshAction = z
+  .object({ refresh: z.array(NodeId).min(1).max(REFRESH_MAX_TARGETS), label: Label, icon: IconName.optional(), show_if: Cel.optional() })
+  .strict();
+/** A block node's own actions: the action union, and reading blocks of the page again. */
+export const NodeAction = z.union([...Action.options, RefreshAction]);
+export type NodeAction = z.infer<typeof NodeAction>;
 export type CommandAction = z.infer<typeof CommandAction>;

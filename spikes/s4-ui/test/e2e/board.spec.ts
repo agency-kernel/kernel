@@ -38,7 +38,7 @@ const STORED = () => ({ o1: ['p5', 'p1'], o2: ['p3', 'p2'], o3: ['p4'] }) as Rec
  *  group session, for the roles that read the proposal. */
 const SAVE = { method: 'PUT', path: '/v1/occurrences/{id}/assignment', input: [], at: {}, preview: true, action: 'edit', entity: 'occurrence', declared: true };
 
-type Opts = { base?: string; client?: string; locale?: string; save?: number; saveMs?: number; readOnly?: boolean; slowRead?: number; failRead?: number[]; cutRead?: number[]; cutSave?: boolean; truncated?: boolean; pageOf?: number; side?: boolean; namesMs?: number; namesFail?: boolean };
+type Opts = { base?: string; client?: string; locale?: string; save?: number; saveMs?: number; readOnly?: boolean; slowRead?: number; failRead?: number[]; cutRead?: number[]; cutSave?: boolean; truncated?: boolean; pageOf?: number; side?: boolean; namesMs?: number; namesFail?: boolean; refresh?: boolean };
 
 async function setUp(page: Page, o: Opts = {}) {
   const files: any = structuredClone(loadTenant(TENANT));
@@ -52,7 +52,9 @@ async function setUp(page: Page, o: Opts = {}) {
   }
   // `side`: a list beside the board whose first read fails, so the page shows its Retry (a page refresh)
   const side = { type: 'block', id: 'side', block: 'table@2', props: { query: 'q.learners.list', page_size: 10, columns: [{ field: 'last_name' }] } };
-  files.pages['page.split'] = { format: 'ui/1', id: 'page.split', route: '/split', title: 'Split', layout: { type: 'stack', id: 'root', children: o.side ? [node, side] : [node] } };
+  // `refresh`: a header above the board whose action reads the board again (k-list-refresh)
+  const head = { type: 'block', id: 'head', block: 'widget-card@1', props: { variant: 'section', title: 'Pairs' }, actions: [{ refresh: ['board'], label: 'Read the board again', icon: 'refresh' }] };
+  files.pages['page.split'] = { format: 'ui/1', id: 'page.split', route: '/split', title: 'Split', layout: { type: 'stack', id: 'root', children: [...(o.refresh ? [head] : []), node, ...(o.side ? [side] : [])] } };
   const { bundle, errors } = buildBundle(withSave, files);
   expect(errors).toEqual([]);
   const client = withSave.clients.find((c: any) => c.id === (o.client ?? 'web-1'))!;
@@ -66,6 +68,7 @@ async function setUp(page: Page, o: Opts = {}) {
   await page.route(`**/data/${TENANT}.json`, (route) => json(route, 200, data));
   const reads: string[] = [];
   let sideRead = 0;
+  let namesReads = 0;
   const saves: { group: string; body: any }[] = [];
   // per group session: what is stored and its version; a save stores what it names, the planned pupil first
   const kept: Record<string, { version: number; now: Record<string, string[]> }> = { g1: { version: 3, now: STORED() }, g2: { version: 1, now: STORED() } };
@@ -111,6 +114,7 @@ async function setUp(page: Page, o: Opts = {}) {
       const filter = u.searchParams.get('filter');
       const ids: string[] | null = filter && filter.includes('"in"') ? (JSON.stringify(JSON.parse(filter)).match(/"values":\[([^\]]*)\]/)?.[1].match(/"([^"]+)"/g)?.map((x) => x.slice(1, -1)) ?? []) : null;
       if (o.side && !ids && !sideRead++) return json(route, 500, { code: 'internal.error', params: {} });
+      if (ids) namesReads++;
       if (ids && o.namesFail) return json(route, 500, { code: 'internal.error', params: {} });
       if (ids && o.namesMs) await new Promise((res) => setTimeout(res, o.namesMs));
       const all = ids ? PEOPLE.filter((p) => ids.includes(p.id)) : PEOPLE;
@@ -126,7 +130,7 @@ async function setUp(page: Page, o: Opts = {}) {
   await page.goto(`${o.base ?? WEB}/?tenant=${TENANT}&roles=coordinator&client=${client.id}&locale=${locale}#/page.split?id=g1`);
   const block = o.base ? page.getByTestId('node-board') : page.locator('[data-node="board"]');
   if (!o.failRead?.includes(1) && !o.cutRead?.includes(1) && !o.namesMs && !o.namesFail) await expect(block.getByText('Tom Reed').first(), 'BOARD: THE BOARD IS SHOWN').toBeVisible();
-  return { block, reads, saves, errs, kept };
+  return { block, reads, saves, errs, kept, names: () => namesReads };
 }
 
 const noOverflow = async (page: Page, width: number) => {
@@ -470,4 +474,42 @@ test('BOARD web 1440: without a save, or for a reader who may not save, the boar
   await expect(block.locator('[draggable="true"]')).toHaveCount(0);
   await expect(block.getByRole('button', { name: 'Propose' })).toBeVisible();
   expect(saves).toEqual([]);
+});
+
+test('BOARD web 768: a refresh naming the board reads what is stored again, and its names', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 900 });
+  const { block, reads, kept, names, errs } = await setUp(page, { refresh: true });
+  const before = names();
+  // stored meanwhile, elsewhere: Ben is back with Tom
+  kept.g1 = { version: 4, now: { ...STORED(), o1: ['p5', 'p1', 'p2'], o2: ['p3'] } };
+  await page.getByRole('button', { name: 'Read the board again' }).click();
+  await expect.poll(() => reads.length, { message: 'BOARD: A REFRESH READS THE STORED BOARD AGAIN' }).toBe(2);
+  await expect(column(block, 'o1').locator('[data-card="p2"]'), 'BOARD: WHAT IS STORED NOW IS SHOWN').toBeVisible();
+  await expect.poll(names, { message: 'BOARD: A REFRESH READS THE NAMES AGAIN' }).toBeGreaterThan(before);
+  noErrors(errs);
+});
+
+test('BOARD web 768: the board is locked while a refresh reads it, so no move is lost to its answer', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 900 });
+  const { block, reads } = await setUp(page, { refresh: true, slowRead: 2 });
+  await page.getByRole('button', { name: 'Read the board again' }).click();
+  // while the read is on its way (800 ms)
+  await expect.poll(() => reads.length).toBe(2);
+  const pick = block.getByRole('combobox', { name: 'Ana Martin: put in' });
+  await expect(pick.locator('option', { hasText: 'Una Vale' }), 'BOARD: NO MOVE WHILE A REFRESH READS THE BOARD').toHaveCount(0);
+  // the answer is in: moves are offered again, and nothing was dropped on the way
+  await expect(pick.locator('option', { hasText: 'Una Vale' })).toHaveCount(1);
+  await expect(block.getByRole('status')).not.toHaveText('Changes not saved');
+});
+
+test('BOARD web 768: a refresh never drops a move not saved', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 900 });
+  const { block, reads, names } = await setUp(page, { refresh: true });
+  await block.getByRole('combobox', { name: 'Ana Martin: put in' }).selectOption({ label: 'Una Vale' });
+  const before = names();
+  await page.getByRole('button', { name: 'Read the board again' }).click();
+  await expect.poll(names, { message: 'BOARD: A REFRESH READS THE NAMES OF A BOARD WITH MOVES NOT SAVED' }).toBeGreaterThan(before);
+  expect(reads.length, 'BOARD: A BOARD WITH A MOVE NOT SAVED IS NOT READ AGAIN').toBe(1);
+  await expect(column(block, 'o2').locator('[data-card="p1"]'), 'BOARD: THE MOVE STAYS').toBeVisible();
+  await expect(block.getByRole('status')).toHaveText('Changes not saved');
 });

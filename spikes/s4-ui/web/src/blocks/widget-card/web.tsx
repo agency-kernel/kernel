@@ -25,6 +25,13 @@ function HeadAction({ a, ctx }: { a: DocAction; ctx: RenderCtx }) {
         <Icon name={icon} />
       </a>
     );
+  // k-list-refresh: reads the named blocks again, an icon button named by its label
+  if (icon && a.kind === 'refresh')
+    return (
+      <button type="button" className="btn icon-btn" aria-label={label} title={label} data-refresh={a.nodes.join(' ')} onClick={() => ctx.run(a)}>
+        <Icon name={icon} />
+      </button>
+    );
   if (icon && a.kind === 'command' && !a.confirm && !(a as { form?: unknown }).form) {
     const enabled = ctx.api.decide('command', a.command);
     return (

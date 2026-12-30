@@ -80,6 +80,10 @@ export interface RenderCtx {
   tick: number;
   /** Re-reads every live binding after a write that did not go through `run` (forms). */
   refresh?: () => void;
+  /** k-list-refresh: how often a refresh action asked each block (by node id) to read again. */
+  ticks?: Record<string, number>;
+  /** The count of the block being drawn (`renderNode` sets it): a binding reads again when it moves. */
+  nodeTick?: number;
   data: Record<string, QueryResult>;
   /** G-UX-1: the page data entries are still being fetched (records API): a block reading one (`source`) shows its
    *  loading state, not an empty value. */
@@ -126,7 +130,9 @@ function derived(reg: Registry, base: RenderCtx, patch: { state: Record<string, 
 export function renderNode(reg: Registry, node: DocNode, ctx: RenderCtx): ReactNode {
   if (node.type === 'block') {
     const C = reg.blocks[node.block] ?? reg.Fallback;
-    return createElement(C, { key: node.id, node, ctx });
+    // k-list-refresh: the block's own count, so a refresh action reads it again and no other block
+    const t = ctx.ticks?.[node.id] ?? 0;
+    return createElement(C, { key: node.id, node, ctx: t === (ctx.nodeTick ?? 0) ? ctx : { ...ctx, nodeTick: t } });
   }
   const P = reg.primitives[node.type as PrimitiveType];
   if (!P) return createElement(reg.Fallback, { key: node.id, node, ctx });
@@ -177,12 +183,21 @@ export function bindingArgs(props: Record<string, any>, ctx: RenderCtx, extra?: 
 /** Block data for any API: synchronous for the mock, fetched (and re-fetched on `extra` or after a command) for
  * the records API. `extra` carries the block's own list controls (search, filters, sort, page); its `filter` is ANDed
  * with a fixed `filter` arg, never put in its place (`withControls`). */
+/**
+ * k-list-refresh: what a block's data read is keyed on, beside its own inputs: the page-wide tick (a command, a
+ * Retry) and the block's own count (a refresh action naming it). Every read of a block's data keys on this, so a
+ * refresh reaches whatever reads the block's query.
+ */
+export function readTick(ctx: Pick<RenderCtx, 'tick' | 'nodeTick'>): string {
+  return `${ctx.tick}:${ctx.nodeTick ?? 0}`;
+}
+
 export function useBinding(props: Record<string, any>, ctx: RenderCtx, extra?: Record<string, string>, query?: string): { res: QueryResult & { total?: number; more?: boolean }; loading: boolean } {
   const q = query ?? props.query;
   // a query given here (a picker's, an action input's) is another list: the block's own args do not apply to it
   const args = query ? withControls({}, extra) : bindingArgs(props, ctx, extra);
   const live = ctx.api.kind === 'records' && !!q && !(typeof props.source === 'string' && !query) && args !== null;
-  const key = JSON.stringify([q, args, ctx.tick]);
+  const key = JSON.stringify([q, args, readTick(ctx)]);
   const [st, setSt] = useState<{ key: string; res: QueryResult & { total?: number; more?: boolean } } | null>(null);
   useEffect(() => {
     if (!live) return;
@@ -246,6 +261,7 @@ export function useScreenHost(opts: {
   // this toast is all the person gets of it)
   const sentToast = useRef(0);
   const [tick, setTick] = useState(0);
+  const [ticks, setTicks] = useState<Record<string, number>>({});
   const [pageState, setPageState] = useState<{ page: string; vals: Record<string, string> }>({ page: '', vals: {} });
   // G37: the shell's Retry fetches the tenant data, document and theme again in place (no page reload: native has none)
   const [attempt, setAttempt] = useState(0);
@@ -375,6 +391,7 @@ export function useScreenHost(opts: {
       doc: withTimes(doc, times),
       api: writer ?? api,
       tick,
+      ticks,
       state,
       setState: (key, value) =>
         setPageState((cur) => {
@@ -400,6 +417,9 @@ export function useScreenHost(opts: {
         const sc = { ...scope, ...(extra ?? {}) };
         if (action.kind === 'route') return navigate(action.route, evalArgs(action.args, sc));
         if (action.kind === 'link') return opts.openLink?.(action.href);
+        // k-list-refresh: only the named blocks read again; what the reader set on them is their own state, kept
+        if (action.kind === 'refresh')
+          return setTicks((t) => Object.fromEntries([...Object.entries(t), ...action.nodes.map((id) => [id, (t[id] ?? 0) + 1] as const)]));
         // a command with a form (G21): the button opens the form on its route; the form runs the command
         if (action.kind === 'command' && action.form) return navigate(action.form.route, evalArgs(action.form.args, sc));
         if (action.kind === 'command') {
@@ -417,7 +437,7 @@ export function useScreenHost(opts: {
       },
     };
     return ctx;
-  }, [api, writer, doc, times, theme, shown, sizeClass, registry, tick, pageData, pageState, location]);
+  }, [api, writer, doc, times, theme, shown, sizeClass, registry, tick, ticks, pageData, pageState, location]);
   useEffect(() => {
     if (!flushed || !doc || doc.kind !== 'screen') return;
     const s = (key: string) => doc.strings[key] ?? key;

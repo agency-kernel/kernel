@@ -13,7 +13,9 @@ export type DocAction =
   /** A link the GET module route `call` answers (its `field`), offered only on a URL whose host is in `hosts`; with
    * `offered`, offered while that route answers and asked for at the click. */
   | { kind: 'link_from'; call: string; field: string; offered?: { call: string }; args?: Record<string, string>; hosts: string[]; label: string; show_if?: string }
-  | { kind: 'plugin'; plugin: string; args?: Record<string, string>; label: string };
+  | { kind: 'plugin'; plugin: string; args?: Record<string, string>; label: string }
+  /** k-list-refresh: reads the blocks `nodes` of the document again (only those this principal got). */
+  | { kind: 'refresh'; nodes: string[]; label: string; icon?: string; show_if?: string };
 export type DocNode =
   | { type: 'stack'; id: string; gap: number; children: DocNode[] }
   | { type: 'grid'; id: string; gap: number; personal?: DocPersonal; children: (DocNode & { span: number })[] }

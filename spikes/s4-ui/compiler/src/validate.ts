@@ -10,6 +10,7 @@ import { walk } from './overlay.ts';
 import { repeatProblems } from './form-repeat.ts';
 import { targetProblems } from './form-targets.ts';
 import { validateTheme } from './tokens.ts';
+import { readsQuery } from './reads.ts';
 
 /** The types of a call's input a bulk bar asks (G-PCW-66): it draws and sends these as the call takes them. */
 const BULK_CALL_ASKS: readonly string[] = ['text', 'date', 'choice', 'bool'];
@@ -364,6 +365,16 @@ export function validateBundle(b: Bundle): ReasonCode[] {
     const blocksById = new Map<string, any>();
     walk(page.layout, (n) => {
       if (n.type === 'block') blocksById.set(n.id, n);
+    });
+    // k-list-refresh: a refresh action names blocks of this page that read a declared query (what it reads again)
+    walk(page.layout, (n) => {
+      if (n.type !== 'block') return;
+      for (const act of (n.actions ?? []) as any[]) {
+        for (const t of Array.isArray(act?.refresh) ? act.refresh : []) {
+          const tn = blocksById.get(String(t));
+          if (!tn || !readsQuery(tn.props, queries)) out.push({ code: 'ui.refresh.unknown_target', params: { node: `${pid}.${n.id}`, target: String(t) } });
+        }
+      }
     });
     // A board names what it shows by reading those ids (`in` on the list's key, by parts, page by page): its names
     // lists are list queries (a directory takes no filter, and would name only its first rows), and a key other than
@@ -1211,3 +1222,4 @@ export function contextArgs(pid: string, page: any, nav: any, queries: Record<st
   visit(page);
   return out;
 }
+

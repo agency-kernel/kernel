@@ -76,6 +76,7 @@ export const LUCIDE = {
   'trending-up': 'trending-up',
   'mars': 'mars',
   'venus': 'venus',
+  'refresh': 'refresh-cw',
 } as const;
 
 export type IconName = keyof typeof LUCIDE;

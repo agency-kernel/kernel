@@ -4,7 +4,7 @@
 // a message links to the record it is about where the page names one for its entity (`record_pages`).
 import { useEffect, useRef, useState } from 'react';
 import { bothTimes, formatValue, countText, interpolate, type InboxMessage } from '@s4/runtime';
-import type { NodeProps } from '@s4/runtime/host';
+import { readTick, type NodeProps } from '@s4/runtime/host';
 import type { InboxProps, ReasonCode } from '@s4/schema';
 import { inboxChanged, useInbox, type InboxApi } from './live.ts';
 import { countLabel, inboxMax, keepOpen, messageText, readAll, recordHref, shownMessages, unreadCount, withMark } from './logic.ts';
@@ -31,7 +31,7 @@ export function InboxBlock({ node, ctx }: NodeProps) {
     gone.current = false;
     return () => void (gone.current = true);
   }, []);
-  const read = useInbox(api, p.query, p.unread_only === true, ctx.tick);
+  const read = useInbox(api, p.query, p.unread_only === true, readTick(ctx));
   const openNow = useRef(open);
   openNow.current = open;
   useEffect(() => {

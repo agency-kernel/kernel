@@ -64,6 +64,12 @@ export function ActionButton({ a, ctx, row }: { a: DocAction; ctx: RenderCtx; ro
       </a>
     );
   }
+  if (a.kind === 'refresh')
+    return (
+      <button type="button" className="btn" data-refresh={a.nodes.join(' ')} onClick={() => ctx.run(a)}>
+        {a.label}
+      </button>
+    );
   if (a.kind !== 'command') return null;
   const enabled = row ? row.can?.[a.command] === true : ctx.api.decide('command', a.command);
   const run = () => ctx.run(a, row ? { row } : undefined);
