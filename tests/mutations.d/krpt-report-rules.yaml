@@ -5,8 +5,8 @@ mutations:
   - id: report-asked-only-where-open
     rule: rpr-9
     file: packs/tutoring/automations.yaml
-    search: "    trigger: { record_changed: { entity: occurrence, fields: [has_report] } }\n    when: \"record.has_report == true\"\n"
-    replace: "    trigger: { state_entered: { entity: occurrence, states: [done, beneficiary_absent, provider_absent] } }\n    when: \"true\"\n"
+    search: "    version: 5\n    label: automation.report_nudge\n    run_as: reminders\n    trigger: { record_changed: { entity: occurrence, fields: [has_report] } }\n    when: \"record.has_report == true\"\n"
+    replace: "    version: 5\n    label: automation.report_nudge\n    run_as: reminders\n    trigger: { state_entered: { entity: occurrence, states: [done, beneficiary_absent, provider_absent] } }\n    when: \"true\"\n"
     run: cargo test -p server --all-features --test session_outcome a_tutor_is_asked_only_for_a_report_that_opened
     fails_with: "ASKED ONLY FOR A REPORT THAT OPENED: remote meeting"
     needs: [db]
@@ -15,8 +15,8 @@ mutations:
   - id: report-asked-when-it-opens
     rule: rpr-9
     file: packs/tutoring/automations.yaml
-    search: "    trigger: { record_changed: { entity: occurrence, fields: [has_report] } }\n    when: \"record.has_report == true\"\n"
-    replace: "    trigger: { state_entered: { entity: occurrence, states: [done, beneficiary_absent, provider_absent] } }\n    when: \"record.has_report == true && !(has(event.from) && event.from in ['done', 'beneficiary_absent'])\"\n"
+    search: "    version: 5\n    label: automation.report_nudge\n    run_as: reminders\n    trigger: { record_changed: { entity: occurrence, fields: [has_report] } }\n    when: \"record.has_report == true\"\n"
+    replace: "    version: 5\n    label: automation.report_nudge\n    run_as: reminders\n    trigger: { state_entered: { entity: occurrence, states: [done, beneficiary_absent, provider_absent] } }\n    when: \"record.has_report == true && !(has(event.from) && event.from in ['done', 'beneficiary_absent'])\"\n"
     run: cargo test -p server --all-features --test session_outcome a_tutor_is_asked_once_whoever_is_recorded_absent
     fails_with: "ASKED ONCE, then provider_absent"
     needs: [db]
@@ -165,8 +165,8 @@ mutations:
   - id: report-no-reminder-after-cancel
     rule: rpr-2
     file: packs/tutoring/automations.yaml
-    search: "report_asked_at == null) && !(related.occurrence.status in ['cancelled', 'archived'])"
-    replace: "report_asked_at == null) && related.occurrence.status != 'archived'"
+    search: "    version: 5\n    label: automation.report_section_overdue\n    run_as: reminders\n    trigger: { relative_time: { entity: report_section, field: due_at, offset: { minutes: 0 } } }\n    when: \"record.status == 'draft' && (record.role != 'provider' || related.occurrence.report_asked_at == null) && !(related.occurrence.status in ['cancelled', 'archived'])"
+    replace: "    version: 5\n    label: automation.report_section_overdue\n    run_as: reminders\n    trigger: { relative_time: { entity: report_section, field: due_at, offset: { minutes: 0 } } }\n    when: \"record.status == 'draft' && (record.role != 'provider' || related.occurrence.report_asked_at == null) && related.occurrence.status != 'archived'"
     run: cargo test -p server --all-features --test report_rules a_cancelled_session_opens_no_report_and_freezes_an_open_one
     fails_with: "NO REMINDER"
     needs: [db]

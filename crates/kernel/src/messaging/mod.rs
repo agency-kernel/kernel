@@ -73,6 +73,8 @@ pub(crate) struct StepDecl {
     pub recipients: Vec<recipient_sets::Source>,
     /// Who is left out of them: they did what the step asks.
     pub unless: Vec<recipient_sets::Done>,
+    /// The recipient's own choice it honours: who turned it off is left out too.
+    pub honours: Option<recipient_sets::Choice>,
     /// The field of its record that holds the address, instead of the person's contact points.
     pub address: Option<String>,
     /// When its message is still sent.
@@ -144,6 +146,7 @@ impl Declarations {
                         table: s.blueprint.table.clone(),
                         recipients: recipient_sets::sources(m, s.blueprint, s.notify),
                         unless: recipient_sets::unless(m, s.notify),
+                        honours: recipient_sets::honours(m, s.notify),
                         reply_to: s
                             .notify
                             .reply_to

@@ -125,6 +125,22 @@ on the record's history, where everyone who sees the record could read who was l
 like any other. `party` may be an internal field, `by` and the fields of `where` may not. Load also refuses a value the
 field cannot hold, a blueprint timer's step, and `fallback: guardian` (name `guardians_of`).
 
+`honours` leaves out whoever turned the message off in their own settings record (G35), read when it is queued:
+
+```yaml
+honours: { entity: notification_setting, party: actor_id, field: session_reminders }
+```
+
+A person is left out when a row of `entity` whose `party` names them holds false in the bool `field`; with no row, the
+field's declared default decides (load refuses a field without a true or false default). Like `unless`, a run that
+leaves somebody out looks like any other, and nothing records who turned what off. The kernel reads the row itself, as
+it reads a contact point: the pack's policies keep the record to its owner, staff included. Load refuses it on a
+blueprint timer's step and with `fallback: guardian` (the guardian is somebody else). The tutoring pack's session
+reminders honour `session_reminders` and its report reminders `report_reminders`; the hours before a session
+(`session_reminder_hours`) are not read yet. A job keeps the version it was planned with (ADR 008), so a reminder
+planned before a new version adds `honours` still reaches everyone it named until it runs; only jobs planned after it
+leave anybody out (a timing change re-plans pending jobs; adding `honours` does not).
+
 Being named is not being allowed. When an automation's message is sent, whoever it reaches must be able to view its
 record under their own live access, a guardian under theirs and not the child's; else the row is `refused` with
 `messaging.recipient_not_allowed`. A person with no membership views nothing. Blueprint timers and the kernel's own

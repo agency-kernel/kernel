@@ -1498,3 +1498,33 @@ mutations:
     run: cargo test -p kernel --all-features --lib tests::signup::a_requester_the_agency_has_on_file_waits_for_a_coordinator
     fails_with: "A REQUESTER THE AGENCY HAS ON FILE WAITS FOR A COORDINATOR"
     needs: [db]
+  - id: kid-notif-honours-applied
+    rule: kid-nh-1
+    file: crates/kernel/src/messaging/mod.rs
+    search: "                        honours: recipient_sets::honours(m, s.notify),\n"
+    replace: "                        honours: None,\n"
+    run: cargo test -p kernel --all-features --lib tests::notify_recipients::a_person_who_turned_a_message_off_is_left_out
+    fails_with: "A PERSON WHO TURNED A MESSAGE OFF IS LEFT OUT"
+    needs: [db]
+  - id: kid-notif-honours-default
+    rule: kid-nh-1
+    file: crates/kernel/src/query.rs
+    search: "s.{party} = p), {default}::bool)\",\n"
+    replace: "s.{party} = p), true)\",\n"
+    run: cargo test -p kernel --all-features --lib tests::notify_recipients::a_choice_off_by_default_tells_only_who_turned_it_on
+    fails_with: "A CHOICE OFF BY DEFAULT TELLS ONLY WHO TURNED IT ON"
+    needs: [db]
+  - id: kid-notif-honours-not-on-a-timer
+    rule: kid-nh-1
+    file: crates/manifest/src/recipients.rs
+    search: "        if trigger.is_none() {\n            return Err(\"honours is for an automation's step\".into());\n"
+    replace: "        if false {\n            return Err(\"honours is for an automation's step\".into());\n"
+    run: cargo test -p manifest --lib a_step_honouring_a_choice_is_checked
+    fails_with: "HONOURS ON A TIMER'S STEP IS REFUSED"
+  - id: kid-notif-honours-shipped
+    rule: kid-nh-1
+    file: packs/tutoring/automations.yaml
+    search: "          honours: { entity: notification_setting, party: actor_id, field: report_reminders }\n          payload: { title: title }\n"
+    replace: "          # (honours left out)\n          payload: { title: title }\n"
+    run: cargo test -p manifest --lib the_reminders_honour_each_persons_settings
+    fails_with: "A REMINDER HONOURS THE MEMBER'S OWN SETTINGS"
