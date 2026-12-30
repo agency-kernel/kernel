@@ -74,7 +74,7 @@ test('a menu item with several pages shows them as tabs, the item marked on each
   await expect(page.getByRole('heading', { name: 'Terminology', level: 1 })).toBeVisible();
   await expect(menu(page).locator('[aria-current="page"]')).toHaveText('Look & words');
   await page.evaluate((h) => (location.hash = h), `#/agency/${T1}/modules`);
-  await expect(page.getByRole('navigation', { name: 'How we work' }).getByRole('link')).toHaveText(['Settings', 'Modules & automations']);
+  await expect(page.getByRole('navigation', { name: 'How we work' }).getByRole('link')).toHaveText(['Settings', 'Modules & automations', 'Figures']);
   await page.evaluate((h) => (location.hash = h), `#/agency/${T1}/messages`);
   await expect(page.getByRole('navigation', { name: 'Messages' }).getByRole('link')).toHaveText(['Messages', 'Popups']);
   // one page alone: no tabs

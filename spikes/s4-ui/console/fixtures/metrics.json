@@ -1,0 +1,78 @@
+{
+ "items": [
+  {
+   "id": "sessions",
+   "entity": "occurrence",
+   "label": "Sessions",
+   "own": false,
+   "measure": "count",
+   "of": null,
+   "over": null,
+   "unit": null,
+   "once_per": null,
+   "time": "starts_at",
+   "by": [
+    "site_id"
+   ],
+   "goal": {
+    "value": 40,
+    "warn": 30,
+    "better": "more"
+   },
+   "goal_own": false
+  },
+  {
+   "id": "hours_done",
+   "entity": "occurrence",
+   "label": "Hours of tutoring",
+   "own": false,
+   "measure": "sum",
+   "of": "duration",
+   "over": null,
+   "unit": "hours",
+   "once_per": null,
+   "time": "starts_at",
+   "by": [],
+   "goal": {
+    "value": 120,
+    "warn": null,
+    "better": "more"
+   },
+   "goal_own": true
+  },
+  {
+   "id": "visits",
+   "entity": "site_profile",
+   "label": "Site visits",
+   "own": false,
+   "measure": "count",
+   "of": null,
+   "over": null,
+   "unit": null,
+   "once_per": null,
+   "time": "visited_at",
+   "by": [],
+   "goal": null,
+   "goal_own": false
+  },
+  {
+   "id": "late_reports",
+   "entity": "report_section",
+   "label": "Late reports",
+   "own": true,
+   "measure": "count",
+   "of": null,
+   "over": null,
+   "unit": null,
+   "once_per": null,
+   "time": "due_at",
+   "by": [],
+   "goal": {
+    "value": 3,
+    "warn": null,
+    "better": "less"
+   },
+   "goal_own": false
+  }
+ ]
+}

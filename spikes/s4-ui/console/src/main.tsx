@@ -16,6 +16,7 @@ import { OverviewPage } from './pages/overview';
 import type { FailedMessages } from './pages/home';
 import type { AuditPage } from './pages/activity';
 import { ModulesPage, type ModulesConfig } from './pages/modules';
+import { FiguresPage, type Goals, type Metrics } from './pages/figures';
 import { ThemePage } from './pages/theme';
 import type { ThemeConfig } from './theme-model';
 import { Activity } from './pages/activity';
@@ -173,6 +174,7 @@ function PageBody({ page, endpoint, list, onChanged, added, onAdded, tenant, dra
   if (page === 'settings') return <Settings tenant={tenant} draft={draft} />;
   if (page === 'theme') return <Theme tenant={tenant} draft={draft} />;
   if (page === 'modules') return <Modules tenant={tenant} draft={draft} />;
+  if (page === 'metrics') return <Figures tenant={tenant} draft={draft} />;
   if (page === 'messages') return <Messages tenant={tenant} draft={draft} />;
   // one page per agency, as the Screens pages: nothing read or typed for the last one can show or publish here
   if (page === 'versions') return <Publish key={tenant} tenant={tenant} draft={draft} />;
@@ -247,6 +249,14 @@ function Theme({ tenant, draft }: { tenant: string; draft: ReturnType<typeof use
   const { t, locale } = useLang();
   const v = useResource<ThemeConfig>('theme', token, tenant, locale);
   return <ThemePage v={v} t={t} tenant={tenant} locale={locale} edit={draft} />;
+}
+
+/** The agency's goals for the figures it follows (`metrics.goals`). */
+function Figures({ tenant, draft }: { tenant: string; draft: ReturnType<typeof useDraft> }) {
+  const { t, locale } = useLang();
+  const v = useResource<Metrics>('metrics', token, tenant, locale);
+  const stored = useResource<Goals | null>('goals', token, tenant, locale, true, draft.published);
+  return <FiguresPage key={tenant} v={v} stored={stored} t={t} edit={draft} />;
 }
 
 function Modules({ tenant, draft }: { tenant: string; draft: ReturnType<typeof useDraft> }) {
