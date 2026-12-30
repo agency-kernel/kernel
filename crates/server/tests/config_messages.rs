@@ -82,7 +82,7 @@ async fn each_agency_reads_its_own_texts_beside_the_standard_ones() {
         (&b, own("Pas de {title}", "Pas de cours"), "20:00"),
     ] {
         let values = json!({ "messaging.sender_name": start, "messaging.off": ["message.occurrence.moved"], "messaging.texts": texts,
-                             "messaging.channels": { CANCELLED: { "sms": "email" } }, "messaging.quiet_hours_start": start,
+                             "messaging.channels": { CANCELLED: { "sms": ["email", "sms"] } }, "messaging.quiet_hours_start": start,
                              "messaging.test_recipients": ["staff@example.test"] });
         let body = json!({ "version": 0, "values": values });
         let (st, j) = call(&s, "PATCH", "/v1/settings", tok, Some(body)).await;
@@ -107,6 +107,8 @@ async fn each_agency_reads_its_own_texts_beside_the_standard_ones() {
         assert_eq!((&t["off"], &t["required"]), (&json!(false), &json!(false)));
         assert_eq!(template(&page, "message.occurrence.moved")["off"], true);
         assert_eq!(t["sent_on"], json!({ "in_app": "in_app", "sms": "email" }));
+        let goes_on = json!({ "in_app": ["in_app"], "sms": ["email", "sms"] });
+        assert_eq!(t["goes_on"], goes_on, "every channel of the list");
         assert_eq!(
             t["variables"],
             json!({ "title": "text", "starts_at": "time" })

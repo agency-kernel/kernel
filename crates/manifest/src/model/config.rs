@@ -236,6 +236,21 @@ fn texts(v: &Json, depth: u8) -> bool {
     }
 }
 
+/// Is `v` the value of a `message_channels` key: by template, one channel to another or to a list, none twice?
+fn channels(v: &Json) -> bool {
+    let one = |x: &Json| {
+        let names = x.as_array().map(|a| a.iter().map(Json::as_str).collect());
+        let names: Option<Vec<Option<&str>>> = names;
+        x.is_string()
+            || names.is_some_and(|a| {
+                let known: BTreeSet<&str> = a.iter().flatten().copied().collect();
+                known.len() == a.len()
+            })
+    };
+    let all = |o: &Json| o.as_object().is_some_and(|o| o.values().all(one));
+    v.as_object().is_some_and(|o| o.values().all(all))
+}
+
 impl KeyDecl {
     /// Its entries are `role:id`: the roles of `allowed` are no choices of a list, which offers none.
     pub fn role_entries(&self) -> bool {
@@ -333,7 +348,7 @@ impl KeyDecl {
                     .is_some_and(|m| i64::try_from(a.len()).is_ok_and(|n| n <= m))
             }),
             KeyType::MessageTexts => texts(v, 4),
-            KeyType::MessageChannels => texts(v, 2),
+            KeyType::MessageChannels => channels(v),
             KeyType::Palette => crate::theme::Palette::of(v).is_some(),
             KeyType::Pictures => crate::theme::Pictures::of(v).is_some(),
             KeyType::MessageSet => v.as_array().is_some_and(|a| {

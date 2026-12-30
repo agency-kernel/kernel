@@ -1,14 +1,15 @@
 //! How an agency sends: the name its messages come from (`messaging.sender_name`) and, per message, another channel
-//! than the pack's (`messaging.channels`: `{ template: { the pack's channel: the agency's } }`). What is not in the
-//! map keeps the pack's channel, so taking an entry out is the return to standard.
+//! or several than the pack's (`messaging.channels`: `{ template: { the pack's channel: the agency's, or a list } }`).
+//! What is not in the map keeps the pack's channel, so taking an entry out is the return to standard. An empty list is
+//! none in place of that channel, while the message still goes out on another.
 //!
 //! The channel is chosen when the message is queued: quiet hours, the hourly limit, the contact point and the
 //! agency's own text are then those of the channel it really goes out on.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
+use kernel_api::messaging::DeliveryIntent;
 use kernel_api::{ConfigKey, ListQuery, Op, Reason, RequestCtx, Value};
 use serde_json::Value as J;
-use uuid::Uuid;
 
 use super::{DELIVERIES, StepDecl};
 use crate::access::Residual;
@@ -17,85 +18,106 @@ use crate::{Kernel, KernelError, Session, query};
 pub(crate) const CHANNELS: ConfigKey = ConfigKey("messaging.channels");
 pub(crate) const SENDER_NAME: ConfigKey = ConfigKey("messaging.sender_name");
 
+/// What an agency sends on in place of one of the pack's channels.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(untagged)]
+pub(crate) enum Instead {
+    One(String),
+    Several(Vec<String>),
+}
+
+impl Instead {
+    fn all(&self) -> &[String] {
+        match self {
+            Instead::One(c) => std::slice::from_ref(c),
+            Instead::Several(all) => all,
+        }
+    }
+}
+
 /// A value of `messaging.channels`: by template, the pack's channel to the agency's.
-pub(crate) type Moved = BTreeMap<String, BTreeMap<String, String>>;
+pub(crate) type Moved = BTreeMap<String, BTreeMap<String, Instead>>;
 
 pub(crate) fn moved_in(value: J) -> Moved {
     serde_json::from_value(value).unwrap_or_default()
 }
 
 impl StepDecl {
-    /// The channel its messages go out on for an agency that `moved` some. A record's own email address stays on the
-    /// pack's channel: another provider would be handed it.
-    pub(crate) fn channel_in<'a>(&'a self, moved: &'a Moved) -> &'a str {
-        let own = moved.get(&self.template).and_then(|m| m.get(&self.channel));
-        let own = own.unwrap_or(&self.channel);
-        match self.address {
-            Some(_) => &self.channel,
-            None => own,
+    /// The channels its messages go out on for an agency that `moved` some, each once. A record's own email address
+    /// stays on the pack's channel: another provider would be handed it. An agency's lists that leave none (the pack
+    /// changed since) are not followed: a message is switched off in `messaging.off`, never by accident.
+    pub(crate) fn channels_in(&self, moved: &Moved) -> BTreeSet<String> {
+        let pack = || std::iter::once(&self.channel).chain(&self.also);
+        let own = self.own_channels(moved);
+        match own.is_empty() || self.address.is_some() {
+            true => pack().cloned().collect(),
+            false => own,
         }
+    }
+
+    fn own_channels(&self, moved: &Moved) -> BTreeSet<String> {
+        let own = moved.get(&self.template);
+        std::iter::once(&self.channel)
+            .chain(&self.also)
+            .flat_map(|c| match own.and_then(|m| m.get(c)) {
+                Some(i) => i.all(),
+                None => std::slice::from_ref(c),
+            })
+            .cloned()
+            .collect()
     }
 }
 
 impl Kernel {
-    /// The channel the agency sends the messages of `step` on.
-    pub(crate) async fn channel_used(
+    /// The channels this step's message to this person is queued on for this occurrence. The outbox key names the
+    /// channel, so it cannot tell after the agency changed them.
+    pub(super) async fn queued_on(
         &self,
         s: &Session,
         ctx: &RequestCtx,
-        step: &StepDecl,
-    ) -> Result<String, KernelError> {
-        let own = self.setting_in(&s.tx, ctx.tenant, CHANNELS).await?;
-        Ok(step.channel_in(&moved_in(own)).to_string())
-    }
-
-    /// Was this step's message to this person queued for this occurrence on another channel than `channel`? The outbox
-    /// key names the channel, so it cannot tell after the agency changed it. On the same channel the unique key alone
-    /// decides (no code check stands in for it).
-    pub(crate) async fn queued_elsewhere(
-        &self,
-        s: &Session,
-        ctx: &RequestCtx,
-        (flow, step, occurrence): (&str, &str, &str),
-        channel: &str,
-        recipient: Uuid,
-        record: Uuid,
-    ) -> Result<bool, KernelError> {
+        i: &DeliveryIntent,
+    ) -> Result<BTreeSet<String>, KernelError> {
         let text = |v: &str| Value::Text(v.to_string());
+        let q = ListQuery::default()
+            .filter("flow", Op::Eq, text(&i.flow))
+            .filter("step", Op::Eq, text(&i.step))
+            .filter("occurrence_key", Op::Eq, text(&i.occurrence))
+            .filter("recipient_id", Op::Eq, Value::Uuid(i.recipient))
+            .filter("record_id", Op::Eq, Value::Uuid(i.record.0));
         let t = self.internal(DELIVERIES)?;
-        // A filter has no "is not": lower, then higher.
-        for op in [Op::Lt, Op::Gt] {
-            let q = ListQuery::default()
-                .filter("flow", Op::Eq, text(flow))
-                .filter("step", Op::Eq, text(step))
-                .filter("channel", op, text(channel))
-                .filter("occurrence_key", Op::Eq, text(occurrence))
-                .filter("recipient_id", Op::Eq, Value::Uuid(recipient))
-                .filter("record_id", Op::Eq, Value::Uuid(record))
-                .limit(1);
-            let q = query::select_list(t, ctx.tenant, &q, &Residual::Always, self.limits.list)?;
-            if !s.tx.query(&q).await?.is_empty() {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+        let q = query::select_list(t, ctx.tenant, &q, &Residual::Always, self.limits.list)?;
+        let rows = s.tx.query(&q).await?;
+        let channel = |r| match crate::db::decode(t, r)?.remove("channel") {
+            Some(Value::Text(c)) => Ok(c),
+            _ => Err(KernelError::Db("a delivery without a channel".into())),
+        };
+        rows.iter().map(channel).collect()
     }
 
-    /// Refuses a value of `messaging.channels` that names a template or a channel nobody declared.
+    /// Refuses a value of `messaging.channels` that names a template or a channel nobody declared, or that would
+    /// leave a message on no channel.
     pub(crate) fn check_message_channels(&self, value: &J) -> Result<(), KernelError> {
         let Some(decl) = self.config.as_ref().map(|c| &c.messaging) else {
             return Err(KernelError::Config("no manifest: messaging is off".into()));
         };
-        for (template, channels) in value.as_object().into_iter().flatten() {
+        let moved = moved_in(value.clone());
+        for (template, channels) in &moved {
             let known = decl.templates.contains_key(template);
-            for (from, to) in channels.as_object().into_iter().flatten() {
-                let to = to.as_str().unwrap_or_default();
-                if !known || !decl.wording.has_channel(from) || !decl.wording.has_channel(to) {
+            for (from, to) in channels {
+                let bad = |c: &&String| !decl.wording.has_channel(c);
+                let to = to.all();
+                if !known || bad(&from) || to.iter().any(|c| bad(&c)) {
                     return Err(KernelError::Invalid(
                         Reason::new("messaging.channel_unknown")
-                            .with("at", format!("{template}/{from}/{to}")),
+                            .with("at", format!("{template}/{from}/{}", to.join(","))),
                     ));
                 }
+            }
+            let mut steps = decl.steps.values().filter(|s| &s.template == template);
+            if steps.any(|s| s.own_channels(&moved).is_empty()) {
+                return Err(KernelError::Invalid(
+                    Reason::new("messaging.no_channel").with("template", template.as_str()),
+                ));
             }
         }
         Ok(())

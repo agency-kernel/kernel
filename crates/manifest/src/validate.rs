@@ -4562,11 +4562,14 @@ fn notify_step(
 ) -> Result<(), ManifestError> {
     let f = b.entity.as_str();
     let mf = &m.messaging;
-    if !mf.channels.contains(&n.channel) {
-        return Err(err(
-            f,
-            format!("step {step}: channel {} is not declared", n.channel),
-        ));
+    let mut on = BTreeSet::new();
+    for c in std::iter::once(&n.channel).chain(&n.also) {
+        if !mf.channels.contains(c) {
+            return Err(err(f, format!("step {step}: channel {c} is not declared")));
+        }
+        if !on.insert(c) {
+            return Err(err(f, format!("step {step}: channel {c} is named twice")));
+        }
     }
     if !mf.purposes.contains(&n.purpose) {
         return Err(err(

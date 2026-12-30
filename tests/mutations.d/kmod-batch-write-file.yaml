@@ -1,0 +1,41 @@
+# Mutation checks of a file written in a batch (`Write::File`, ADR 031, ADR 050 part 3; crates/server/tests/files.rs;
+# lessons in docs/lessons.d/kmod-batch-write-file.md; format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # The batch's file put in a unit of work of its own: it cannot see the record the batch creates before it, and a
+  # file that did commit would stay when a later write of the batch is refused.
+  - id: batch-file-own-unit
+    rule: kmod-batch-write-file-1
+    file: crates/kernel/src/records.rs
+    search: "                let m = self.s_put_file(s, ctx, &at, &name, &bytes).await?;"
+    replace: "                let m = kernel_api::Files::put_file(self, ctx, &at, &name, bytes.clone())\n                    .await\n                    .map_err(|_| KernelError::NotFound)?;"
+    needs: [db]
+    run: cargo test -q -p server --all-features --test files a_file_in_a_batch_commits_with_its_records_or_not_at_all
+    fails_with: "BATCH FILE: a partner and its signed copy in one unit"
+  # A batch's file no longer held to the field written once: a second write replaces the signed copy.
+  - id: batch-file-once-ignored
+    rule: kmod-batch-write-file-1
+    file: crates/kernel/src/files/mod.rs
+    search: "        let (meta, rule) = prepare(self, at, name, bytes, limits)?;"
+    replace: "        let (meta, mut rule) = prepare(self, at, name, bytes, limits)?;\n        rule.once = false;"
+    needs: [db]
+    run: cargo test -q -p server --all-features --test files a_file_in_a_batch_commits_with_its_records_or_not_at_all
+    fails_with: "BATCH FILE: a batch replaced a file written once"
+  # A batch's file no longer held to the tenant's largest upload (`files.max_bytes`).
+  - id: batch-file-size-unchecked
+    rule: kmod-batch-write-file-1
+    file: crates/kernel/src/files/mod.rs
+    search: "            max: int(\n                self.setting_in(&s.tx, ctx.tenant, MAX_BYTES).await?,\n                MAX_BYTES,\n            )?,"
+    replace: "            max: i64::MAX,"
+    needs: [db]
+    run: cargo test -q -p server --all-features --test files a_file_in_a_batch_commits_with_its_records_or_not_at_all
+    fails_with: "BATCH FILE: a file over files.max_bytes was stored"
+  # A batch's file no longer held to the tenant's total (`files.tenant_max_bytes`, rev9 #268).
+  - id: batch-file-tenant-total-unchecked
+    rule: kmod-batch-write-file-1
+    file: crates/kernel/src/files/mod.rs
+    search: "            tenant_max: int(\n                self.setting_in(&s.tx, ctx.tenant, TENANT_MAX_BYTES).await?,\n                TENANT_MAX_BYTES,\n            )?,"
+    replace: "            tenant_max: i64::MAX,"
+    needs: [db]
+    run: cargo test -q -p server --all-features --test files a_file_in_a_batch_commits_with_its_records_or_not_at_all
+    fails_with: "BATCH FILE: a batch went past the tenant's total"

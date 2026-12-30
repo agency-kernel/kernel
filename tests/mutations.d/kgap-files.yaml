@@ -78,8 +78,8 @@ mutations:
   - id: kgap-files-size-limit
     rule: kgap-files-3-1
     file: crates/kernel/src/files/mod.rs
-    search: "        if size > max {"
-    replace: "        if size > max * 2 {"
+    search: "    if size > max {"
+    replace: "    if size > max * 2 {"
     needs: [db]
     run: cargo test -q -p kernel --lib tests::files::a_file_is_put_through_its_records_access
     fails_with: "ADR 031: a file over its size limit was stored"
@@ -87,8 +87,8 @@ mutations:
   - id: kgap-files-field-limit-lowers
     rule: kgap-files-3-1
     file: crates/kernel/src/files/mod.rs
-    search: "        if let Some(mb) = decl.max_mb {"
-    replace: "        if let Some(mb) = decl.max_mb.filter(|_| false) {"
+    search: "    if let Some(mb) = decl.max_mb {"
+    replace: "    if let Some(mb) = decl.max_mb.filter(|_| false) {"
     needs: [db]
     run: cargo test -q -p kernel --lib tests::files::a_file_is_put_through_its_records_access
     fails_with: "ADR 031: a file over its field's max_mb was stored"

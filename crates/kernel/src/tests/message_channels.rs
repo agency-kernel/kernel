@@ -4,7 +4,7 @@ use kernel_api::messaging::{DeliveryIntent, Message, Targets};
 use kernel_api::{ActorId, Cause, PortError, RecordId, Records, RequestCtx, Write};
 use serde_json::{Value as J, json};
 
-use super::notify_recipients::{Agency, Session, W, world};
+use super::notify_recipients::{Agency, Session, W, telling_on, world, world_on};
 
 const T: &str = "message.report.write_now";
 const PHONE: &str = "+15550100";
@@ -133,5 +133,154 @@ async fn a_change_of_channel_never_sends_twice() {
     let rows = w.db.deliveries(a.id).await;
     let channels: Vec<_> = rows.iter().map(|r| r.channel.as_str()).collect();
     assert_eq!(channels, ["in_app"], "queued again on the new channel");
+    w.db.drop_db().await;
+}
+
+/// On which channels a new session of `a` was told, in order.
+async fn on(w: &W, a: &Agency) -> Vec<String> {
+    session(w, a).await;
+    w.told(a).await;
+    let mut on: Vec<_> = (w.captured(a).await.into_iter().map(|m| m.channel)).collect();
+    on.sort();
+    on
+}
+
+/// An agency sends a message on a list of channels, one message on each, and another agency is not affected. A list
+/// replayed after it grew sends nothing more.
+#[tokio::test]
+async fn an_agency_sends_a_message_on_several_channels() {
+    let Some(w) = world("[{ field: provider_id }]").await else {
+        return;
+    };
+    let (own, standard) = (w.agency().await, w.agency().await);
+    let both = json!({ T: { "in_app": ["in_app", "sms"] } });
+    set(&w, &own, "messaging.channels", both.clone())
+        .await
+        .unwrap();
+    assert_eq!(on(&w, &own).await, ["in_app", "sms"], "EACH of the list");
+    assert_eq!(on(&w, &standard).await, ["in_app"], "another agency's");
+
+    let s = session(&w, &standard).await;
+    let ctx = RequestCtx::system(standard.id, Cause::Flow);
+    let deliver = async |occurrence: &str| {
+        let intent = DeliveryIntent {
+            flow: "automation.told".into(),
+            step: "v1.tell".into(),
+            recipient: s.provider,
+            record: RecordId(s.id),
+            occurrence: occurrence.into(),
+            params: json!({ "title": "Maths" }),
+            targets: Targets::default(),
+        };
+        let writes = vec![Write::Deliver(Box::new(intent))];
+        let r = w.k.batch(&ctx, writes).await.unwrap();
+        r[0]["duplicate"] == kernel_api::Value::Bool(true)
+    };
+    let count = async || {
+        let rows = w.db.deliveries(standard.id).await;
+        rows.iter().filter(|r| r.recipient == s.provider).count()
+    };
+    assert!(!deliver("before").await);
+    set(&w, &standard, "messaging.channels", both)
+        .await
+        .unwrap();
+    for (when, again, rows, what) in [
+        ("before", true, 1, "told before the list GREW"),
+        ("after", false, 3, "told on both"),
+        ("after", true, 3, "told on both, again"),
+    ] {
+        assert_eq!(
+            (deliver(when).await, count().await),
+            (again, rows),
+            "{what}"
+        );
+    }
+    w.db.drop_db().await;
+}
+
+/// A step the pack sends on two channels: an agency changes each apart, but cannot leave the message on none.
+#[tokio::test]
+async fn the_packs_own_channels_are_changed_one_by_one() {
+    let pack = telling_on(
+        "[{ field: provider_id }]",
+        "in_app",
+        "          also: [sms]\n",
+    );
+    let Some(w) = world_on(pack).await else {
+        return;
+    };
+    for (value, want) in [
+        (json!({}), vec!["in_app", "sms"]),
+        (json!({ T: { "sms": [] } }), vec!["in_app"]),
+        (json!({ T: { "in_app": "sms" } }), vec!["sms"]),
+        (json!({ T: { "sms": "in_app" } }), vec!["in_app"]),
+    ] {
+        let a = w.agency().await;
+        set(&w, &a, "messaging.channels", value.clone())
+            .await
+            .unwrap();
+        assert_eq!(on(&w, &a).await, want, "the pack's two CHANNELS: {value}");
+    }
+    let a = w.agency().await;
+    for (value, code) in [
+        // The pack's nudge about a report goes in the app only: it would go nowhere.
+        (json!({ T: { "in_app": [] } }), "messaging.no_channel"),
+        (
+            json!({ T: { "in_app": [], "sms": [] } }),
+            "messaging.no_channel",
+        ),
+        (
+            json!({ T: { "in_app": ["sms", "pigeon"] } }),
+            "messaging.channel_unknown",
+        ),
+        (
+            json!({ T: { "in_app": ["sms", "sms"] } }),
+            "config.bad_value",
+        ),
+        (json!({ T: { "in_app": [1] } }), "config.bad_value"),
+        (json!({ T: ["sms"] }), "config.bad_value"),
+    ] {
+        let r = set(&w, &a, "messaging.channels", value.clone()).await;
+        let got = r.err().map(|e| e.reason().code);
+        assert_eq!(
+            got.as_deref(),
+            Some(code),
+            "a value that says NOTHING CLEAR: {value}"
+        );
+    }
+    w.db.drop_db().await;
+}
+
+/// A stored value that leaves a step on no channel, as when the pack changes after the agency chose: the message goes
+/// out on the pack's channels.
+#[tokio::test]
+async fn a_choice_the_pack_outgrew_silences_nothing() {
+    let Some(w) = world("[{ field: provider_id }]").await else {
+        return;
+    };
+    let steps = &w.k.config.as_ref().unwrap().messaging.steps;
+    let step = steps.values().find(|s| s.template == T).unwrap();
+    let stored = crate::messaging::channels::moved_in(json!({ T: { "in_app": [] } }));
+    let on: Vec<_> = step.channels_in(&stored).into_iter().collect();
+    assert_eq!(on, ["in_app"], "a stored value SILENCES the message");
+    w.db.drop_db().await;
+}
+
+/// A trial run names every channel its message would go out on.
+#[tokio::test]
+async fn a_trial_run_names_each_channel() {
+    let more = "          also: [sms]\n";
+    let Some(w) = world_on(telling_on("[{ field: provider_id }]", "in_app", more)).await else {
+        return;
+    };
+    let a = w.agency().await;
+    set(&w, &a, "automations.shadow", json!(["told"]))
+        .await
+        .unwrap();
+    session(&w, &a).await;
+    assert!(w.told(&a).await.is_empty(), "a trial run sends nothing");
+    let lines = "SELECT count(*) FROM trail WHERE action LIKE '%told@v1.shadow' \
+         AND inputs->'would'->0->'channel' = '[\"in_app\", \"sms\"]'::jsonb";
+    assert_eq!(w.db.scalar(lines).await, 1, "a trial run names ONE CHANNEL");
     w.db.drop_db().await;
 }

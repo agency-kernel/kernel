@@ -218,10 +218,16 @@ does not load otherwise.
 
 - `messaging.sender_name`: the name an agency's messages come from, `Message.sender_name` for the adapter. One line, at
   most 60 characters, no control or invisible character: an adapter puts it in a header.
-- `messaging.channels` `{ template: { the pack's channel: the agency's } }`: the channel is changed when the message is
-  queued, so contact point, quiet hours, hourly limit and own text are those of the channel really used. An undeclared
-  template or channel is refused (`messaging.channel_unknown`). A replay after a change queues nothing twice: a row
+- A step goes out on its `channel` and on each one in `also: [email]`: one message on each, with its own contact point,
+  quiet hours, hourly limit and text. A step with an `address` has no `also`.
+- `messaging.channels` `{ template: { one of the pack's channels: the agency's } }`: another channel, a list of them
+  (`"in_app": ["in_app", "email"]`), or `[]` for none in place of that one. Each channel gets the message once, whatever
+  names it. It is applied when the message is queued. Refused: an undeclared template or channel
+  (`messaging.channel_unknown`), and a value that leaves any step of the message on no channel
+  (`messaging.no_channel`): a message is switched off in `messaging.off`. A replay after a change queues nothing: a row
   of the same step, person and occurrence on another channel is met first (the unique key covers the same channel).
+  A pupil with an address of their own gets a message sent to them there too: name the family (`family_of`) in a step
+  that goes out by email.
 
 ## In whose words (`kernel/src/messaging/texts.rs`)
 

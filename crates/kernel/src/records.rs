@@ -1116,6 +1116,15 @@ impl Kernel {
             }
             Write::Deliver(intent) => self.s_deliver(s, ctx, *intent).await,
             Write::Timer(job) => self.s_plan_timer(s, ctx, &job).await,
+            Write::File { at, name, bytes } => {
+                let m = self.s_put_file(s, ctx, &at, &name, &bytes).await?;
+                Ok(Record::from([
+                    ("name".to_string(), Value::Text(m.name)),
+                    ("type".to_string(), Value::Text(m.kind)),
+                    ("size".to_string(), Value::Int(m.size)),
+                    ("sha256".to_string(), Value::Text(m.sha256)),
+                ]))
+            }
             Write::Person {
                 entity,
                 fields,

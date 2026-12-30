@@ -122,7 +122,9 @@ fn start(w: &Write) -> Option<DateTime<Utc>> {
     let (entity, set): (_, &Record) = match w {
         Write::Create { entity, fields } | Write::Update { entity, fields, .. } => (entity, fields),
         Write::Command { entity, inputs, .. } => (entity, inputs),
-        Write::Deliver(_) | Write::Timer(_) | Write::Person { .. } => return None,
+        Write::Deliver(_) | Write::Timer(_) | Write::Person { .. } | Write::File { .. } => {
+            return None;
+        }
     };
     match set.get(START) {
         Some(Value::Time(t)) if entity == crate::ENTITY => Some(*t),

@@ -5,8 +5,8 @@ mutations:
   - id: kmsg-channel-replay
     rule: kmsg-channel-1
     file: crates/kernel/src/messaging/channels.rs
-    search: "if !s.tx.query(&q).await?.is_empty() {"
-    replace: "if !s.tx.query(&q).await?.is_empty() && false {"
+    search: "        rows.iter().map(channel).collect()"
+    replace: "        rows.iter().take(0).map(channel).collect()"
     run: cargo test -p kernel --all-features --lib tests::message_channels::a_change_of_channel_never_sends_twice
     fails_with: "queued again on the new channel"
     needs: [db]
@@ -14,8 +14,8 @@ mutations:
   - id: kmsg-channel-declared
     rule: kmsg-channel-2
     file: crates/kernel/src/messaging/channels.rs
-    search: "|| !decl.wording.has_channel(to) {"
-    replace: "|| (false && !decl.wording.has_channel(to)) {"
+    search: "if !known || bad(&from) || to.iter().any(|c| bad(&c)) {"
+    replace: "if !known || bad(&from) {"
     run: cargo test -p kernel --all-features --lib tests::message_channels::each_agency_sends_on_its_own_channel_under_its_own_name
     fails_with: "a channel nobody declared"
     needs: [db]
@@ -36,3 +36,72 @@ mutations:
     replace: "if m.key(key).is_some_and(|d| d.secret && false) {"
     run: cargo test -p manifest --lib tests::names_in_a_step_are_checked_at_load
     fails_with: "no refusal: help.link is secret"
+
+  - id: kmsg-channels-each
+    rule: mchan-1
+    file: crates/kernel/src/messaging/channels.rs
+    search: "Instead::Several(all) => all,"
+    replace: "Instead::Several(all) => &all[..all.len().min(1)],"
+    run: cargo test -p kernel --all-features --lib tests::message_channels::an_agency_sends_a_message_on_several_channels
+    fails_with: "EACH of the list"
+    needs: [db]
+
+  - id: kmsg-channels-also
+    rule: mchan-1
+    file: crates/kernel/src/messaging/channels.rs
+    search: "        let own = moved.get(&self.template);\n        std::iter::once(&self.channel)\n            .chain(&self.also)\n"
+    replace: "        let own = moved.get(&self.template);\n        std::iter::once(&self.channel)\n"
+    run: cargo test -p kernel --all-features --lib tests::message_channels::the_packs_own_channels_are_changed_one_by_one
+    fails_with: "the pack's two CHANNELS"
+    needs: [db]
+
+  - id: kmsg-channels-never-none
+    rule: mchan-2
+    file: crates/kernel/src/messaging/channels.rs
+    search: "if steps.any(|s| s.own_channels(&moved).is_empty()) {"
+    replace: "if steps.any(|s| s.own_channels(&moved).is_empty() && false) {"
+    run: cargo test -p kernel --all-features --lib tests::message_channels::the_packs_own_channels_are_changed_one_by_one
+    fails_with: "a value that says NOTHING CLEAR"
+    needs: [db]
+
+  - id: kmsg-channels-also-declared
+    rule: mchan-1
+    file: crates/manifest/src/validate.rs
+    search: "for c in std::iter::once(&n.channel).chain(&n.also) {"
+    replace: "for c in std::iter::once(&n.channel) {"
+    run: cargo test -p manifest --lib tests::a_step_names_each_of_its_channels_once
+    fails_with: "no refusal: channel pigeon"
+
+  - id: kmsg-channels-address-one
+    rule: mchan-1
+    file: crates/manifest/src/recipients.rs
+    search: "if !n.also.is_empty() {"
+    replace: "if !n.also.is_empty() && false {"
+    run: cargo test -p manifest --lib tests::a_step_names_each_of_its_channels_once
+    fails_with: "no refusal: an email address on other channels"
+
+  - id: kmsg-channels-outgrown
+    rule: mchan-2
+    file: crates/kernel/src/messaging/channels.rs
+    search: "match own.is_empty() || self.address.is_some() {"
+    replace: "match self.address.is_some() {"
+    run: cargo test -p kernel --all-features --lib tests::message_channels::a_choice_the_pack_outgrew_silences_nothing
+    fails_with: "a stored value SILENCES the message"
+    needs: [db]
+
+  - id: kmsg-channels-page
+    rule: mchan-1
+    file: crates/server/src/config_messages.rs
+    search: ".flat_map(|s| std::iter::once(&s.notify.channel).chain(&s.notify.also))"
+    replace: ".flat_map(|s| std::iter::once(&s.notify.channel))"
+    run: cargo test -p server --all-features --lib config_messages::tests
+    fails_with: "a channel BESIDE THE FIRST is missing"
+
+  - id: kmsg-channels-trial-run
+    rule: mchan-1
+    file: crates/kernel/src/automations/run.rs
+    search: "\"channel\": match n.also.as_slice() {"
+    replace: "\"channel\": match &[][..] {"
+    run: cargo test -p kernel --all-features --lib tests::message_channels::a_trial_run_names_each_channel
+    fails_with: "a trial run names ONE CHANNEL"
+    needs: [db]

@@ -392,6 +392,15 @@ pub enum Write {
     /// record the caller can see, planned in the same transaction: inside a timer job's unit of work it commits
     /// with the job. Keyed by (kind, record, instant): planning it again adds nothing and returns `{duplicate: true}`.
     Timer(TimerJob),
+    /// A file on a record's `file` field, in the unit of work: every check of [`Files::put_file`] (its size, its type
+    /// told by the content, the tenant's total, a field written once) and the record update path, so the file commits
+    /// with the batch's other writes or not at all. A record the batch creates first is named by the id its create
+    /// gives it. Answers the file's metadata: `name`, `type`, `size` and `sha256`.
+    File {
+        at: FileAt,
+        name: String,
+        bytes: Vec<u8>,
+    },
     /// A person the caller brings in (k-tutor-creates-pupil): their record of `entity`, a blueprint with
     /// `person_status`, created as the caller with no account, at `unit`. Then the kernel's own writes mint the
     /// person's id, give it the one role the record's kind carries at that unit, and make it the record's person.

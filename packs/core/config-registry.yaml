@@ -1749,7 +1749,7 @@ keys:
     scopes: [platform, tenant]
     consumers: [kernel]
     label: config.messaging.sender_name
-  # Per message, the channel an agency sends it on instead of the pack's; what is not here keeps the pack's.
+  # Per message, the channel (or the list of them) an agency sends it on instead of the pack's; what is not here keeps the pack's.
   - key: messaging.channels
     owner: kernel
     type: message_channels
