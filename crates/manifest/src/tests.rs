@@ -1661,6 +1661,32 @@ fn steps_name_declared_templates_channels_and_purposes() {
     );
 }
 
+/// A step's channels (`channel`, then `also`) are declared, each named once; one that writes to its record's own address
+/// has no other.
+#[test]
+fn a_step_names_each_of_its_channels_once() {
+    let ok = tutoring_with(
+        OCC,
+        "channel: in_app",
+        "channel: in_app\n        also: [email, push]",
+    );
+    ok.expect("a step on several channels");
+    for (also, needle) in [
+        ("[email, pigeon]", "channel pigeon is not declared"),
+        ("[in_app]", "channel in_app is named twice"),
+        ("[email, email]", "channel email is named twice"),
+    ] {
+        let with = format!("channel: in_app\n        also: {also}");
+        refused(OCC, "channel: in_app", &with, needle);
+    }
+    refused(
+        AUTO,
+        "address: email\n",
+        "address: email\n          also: [sms]\n",
+        "an email address on other channels",
+    );
+}
+
 /// H10: one key per message with variants by the closed `applies_when`, never a key per mode.
 #[test]
 fn template_targets_are_variants_not_keys() {

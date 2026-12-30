@@ -58,6 +58,8 @@ pub(crate) fn static_sql() -> Vec<&'static str> {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct StepDecl {
     pub channel: String,
+    /// The pack's other channels for it.
+    pub also: Vec<String>,
     pub template: String,
     pub purpose: String,
     pub fallback: Fallback,
@@ -133,6 +135,7 @@ impl Declarations {
                     (s.flow().to_string(), s.step()),
                     StepDecl {
                         channel: s.notify.channel.clone(),
+                        also: s.notify.also.clone(),
                         template: s.notify.template.clone(),
                         purpose: s.notify.purpose.clone(),
                         fallback: s.notify.fallback,
@@ -302,39 +305,51 @@ impl Kernel {
             })?;
         check_params(&step.payload, &intent.params)?;
         check_targets(&decl.targets, &intent.targets)?;
-        let channel = self.channel_used(s, ctx, step).await?;
-        let known = (
-            intent.flow.as_str(),
-            intent.step.as_str(),
-            intent.occurrence.as_str(),
-        );
-        if self
-            .queued_elsewhere(s, ctx, known, &channel, intent.recipient, intent.record.0)
-            .await?
-        {
-            return Ok(Record::from([
-                ("id".to_string(), Value::Null),
-                ("duplicate".to_string(), Value::Bool(true)),
-            ]));
+        let own = self
+            .setting_in(&s.tx, ctx.tenant, channels::CHANNELS)
+            .await?;
+        let on = step.channels_in(&channels::moved_in(own));
+        let queued = self.queued_on(s, ctx, &intent).await?;
+        let mut first = None;
+        for channel in &on {
+            // Queued for this occurrence on another channel already (a replay after the agency changed them): nothing
+            // new. On the same channel the unique key alone decides.
+            if queued.iter().any(|c| c != channel) {
+                continue;
+            }
+            let id = self.queue_on(s, ctx, step, &intent, channel).await?;
+            first = first.or(id);
         }
+        Ok(Record::from([
+            ("id".to_string(), first.map_or(Value::Null, Value::Uuid)),
+            ("duplicate".to_string(), Value::Bool(first.is_none())),
+        ]))
+    }
+
+    /// Writes the row of one channel; `None` when it is there already.
+    async fn queue_on(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        step: &StepDecl,
+        intent: &DeliveryIntent,
+        channel: &str,
+    ) -> Result<Option<Uuid>, KernelError> {
         let t = self.internal(DELIVERIES)?;
         let text = |v: &str| Value::Text(v.to_string());
+        let params = match &intent.params {
+            serde_json::Value::Null => serde_json::json!({}),
+            p => p.clone(),
+        };
         let rec = Record::from([
             ("flow".to_string(), text(&intent.flow)),
             ("step".to_string(), text(&intent.step)),
             ("recipient_id".to_string(), Value::Uuid(intent.recipient)),
-            ("channel".to_string(), text(&channel)),
+            ("channel".to_string(), text(channel)),
             ("record_id".to_string(), Value::Uuid(intent.record.0)),
             ("occurrence_key".to_string(), text(&intent.occurrence)),
             ("template".to_string(), text(&step.template)),
-            (
-                "params".to_string(),
-                Value::Json(if intent.params.is_null() {
-                    serde_json::json!({})
-                } else {
-                    intent.params.clone()
-                }),
-            ),
+            ("params".to_string(), Value::Json(params)),
             (
                 "targets".to_string(),
                 Value::Json(targets_json(&intent.targets)),
@@ -346,17 +361,7 @@ impl Kernel {
         ]);
         let (built, id) = query::insert(t, ctx.tenant, &rec)?;
         let rows = s.tx.query(&query::ignoring_duplicates(built)).await?;
-        Ok(Record::from([
-            (
-                "id".to_string(),
-                if rows.is_empty() {
-                    Value::Null
-                } else {
-                    Value::Uuid(id)
-                },
-            ),
-            ("duplicate".to_string(), Value::Bool(rows.is_empty())),
-        ]))
+        Ok((!rows.is_empty()).then_some(id))
     }
 }
 

@@ -459,6 +459,7 @@ reasons:
   - { code: messaging.channel_unknown, status: 422, params: [at] }
   - { code: messaging.template_unknown, status: 422, params: [template] }
   - { code: messaging.always_sent, status: 422, params: [template] }
+  - { code: messaging.no_channel, status: 422, params: [template] }
   - { code: messaging.switched_off, status: 409, params: [template] }
   - { code: messaging.no_longer_due, status: 409 }
   - { code: messaging.ran_out, status: 409 }

@@ -311,7 +311,10 @@ fn would(a: &Action, reached: &[Uuid]) -> serde_json::Value {
                 Some(_) => serde_json::json!(reached.first()),
                 None => serde_json::json!(reached),
             },
-            "channel": n.channel,
+            "channel": match n.also.as_slice() {
+                [] => serde_json::json!(n.channel),
+                also => serde_json::json!([std::slice::from_ref(&n.channel), also].concat()),
+            },
         }),
     }
 }

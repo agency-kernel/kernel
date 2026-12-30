@@ -57,8 +57,8 @@ mutations:
   - id: kmsg-invite-own-channel
     rule: kmsg-invite-4
     file: crates/kernel/src/messaging/channels.rs
-    search: "Some(_) => &self.channel,"
-    replace: "Some(_) => own,"
+    search: "match own.is_empty() || self.address.is_some() {"
+    replace: "match own.is_empty() {"
     run: cargo test -p kernel --all-features --lib tests::notify_address::an_invited_person
     fails_with: "another provider gets the address"
     needs: [db]

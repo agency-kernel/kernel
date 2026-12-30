@@ -23,8 +23,8 @@ mutations:
   - id: email-templates-of-the-channel
     rule: c-email-hubspot
     file: crates/kernel/src/connections/templates.rs
-    search: "steps.any(|s| s.channel_in(&own.moved) == channel)"
-    replace: "steps.any(|s| !s.channel_in(&own.moved).is_empty())"
+    search: "steps.any(|s| s.channels_in(&own.moved).contains(channel))"
+    replace: "steps.any(|_| true)"
     run: cargo test -p server --all-features --test email_hubspot an_admin_reads_which_messages_have_no_template_yet
     fails_with: "A MESSAGE THAT IS NO EMAIL IS ASKED FOR"
     needs: [db]
@@ -66,9 +66,9 @@ mutations:
 
   - id: email-templates-address-stays
     rule: c-email-hubspot
-    file: crates/kernel/src/connections/templates.rs
-    search: "steps.any(|s| s.channel_in(&own.moved) == channel)"
-    replace: "steps.any(|s| own.moved.get(m).and_then(|x| x.get(&s.channel)).unwrap_or(&s.channel) == channel)"
+    file: crates/kernel/src/messaging/channels.rs
+    search: "match own.is_empty() || self.address.is_some() {"
+    replace: "match own.is_empty() {"
     run: cargo test -p server --all-features --test email_hubspot an_admin_reads_which_messages_have_no_template_yet
     fails_with: "AN INVITATION STILL GOES BY EMAIL AND IS NOT SAID"
     needs: [db]

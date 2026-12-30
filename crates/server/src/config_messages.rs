@@ -29,13 +29,19 @@ fn texts(m: &Manifest, text: &str, own: &J) -> J {
     json!(channels.map(|c| (c, of(c))).collect::<BTreeMap<_, _>>())
 }
 
-/// The channels the pack's steps send `template` on, each with the one the agency uses.
-fn sent_on(m: &Manifest, template: &str, own: &J) -> BTreeMap<String, String> {
+/// The channels the pack's steps send `template` on, each with those the agency uses in its place.
+fn goes_on(m: &Manifest, template: &str, own: &J) -> BTreeMap<String, Vec<String>> {
     let steps = m.flow_steps();
-    let channels = steps.iter().filter(|s| s.notify.template == template);
-    let used = |c: &String| own[template][c].as_str().unwrap_or(c).to_string();
-    let pair = |c: &String| (c.clone(), used(c));
-    channels.map(|s| pair(&s.notify.channel)).collect()
+    let steps = steps.iter().filter(|s| s.notify.template == template);
+    let used = |c: &String| match &own[template][c] {
+        J::String(one) => vec![one.clone()],
+        J::Array(all) => (all.iter().filter_map(J::as_str).map(str::to_string)).collect(),
+        _ => vec![c.clone()],
+    };
+    steps
+        .flat_map(|s| std::iter::once(&s.notify.channel).chain(&s.notify.also))
+        .map(|c| (c.clone(), used(c)))
+        .collect()
 }
 
 fn templates(m: &Manifest, own: &J, channels: &J, off: &[&str], locale: Option<&str>) -> Vec<J> {
@@ -46,10 +52,13 @@ fn templates(m: &Manifest, own: &J, channels: &J, off: &[&str], locale: Option<&
             t.variants.iter().partition(|v| v.applies_when.is_empty());
         let variants: BTreeMap<&str, J> =
             others.iter().map(|v| (v.id.as_str(), variant(v))).collect();
+        let goes_on = goes_on(m, &t.key, channels);
         json!({
             "key": t.key, "label": label.unwrap_or(&t.key), "variables": t.variables,
             "required": t.required, "off": !t.required && off.contains(&t.key.as_str()),
-            "sent_on": sent_on(m, &t.key, channels),
+            // Of each, the first channel (what clients read before there could be several), then all.
+            "sent_on": goes_on.iter().map(|(c, on)| (c, on.first())).collect::<BTreeMap<_, _>>(),
+            "goes_on": goes_on,
             // The texts of the variant without a condition, and its id; the others under `variants`.
             "default_variant": default.first().map(|v| &v.id),
             "texts": default.first().map(|v| variant(v)), "variants": variants,
@@ -99,4 +108,29 @@ async fn read(
         },
         "templates": templates(m, &value("messaging.texts"), &value("messaging.channels"), &off, locale),
     })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each channel the pack names for a step is on the page, those beside its first too.
+    #[test]
+    fn the_page_shows_every_channel_of_a_step() {
+        let mut m = manifest::tutoring().clone();
+        let key = "message.report.write_now";
+        for a in &mut m.automations.automations {
+            for x in &mut a.actions {
+                if let manifest::Action::Notify(n) = x
+                    && n.template == key
+                {
+                    n.also = vec!["email".into()];
+                }
+            }
+        }
+        let own = json!({ key: { "email": ["sms", "push"] } });
+        let got = json!(goes_on(&m, key, &own));
+        let want = json!({ "in_app": ["in_app"], "email": ["sms", "push"] });
+        assert_eq!(got, want, "a channel BESIDE THE FIRST is missing");
+    }
 }

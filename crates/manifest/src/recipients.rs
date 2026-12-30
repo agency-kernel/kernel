@@ -277,6 +277,9 @@ fn address(b: &Blueprint, n: &Notify) -> Result<(), String> {
     if !b.field(f).is_some_and(email) {
         return Err(format!("{f} of {} is not one email address", b.entity));
     }
+    if !n.also.is_empty() {
+        return Err("an email address on other channels (`also`)".into());
+    }
     if n.channel != "email" {
         return Err(format!("an email address on the channel {}", n.channel));
     }

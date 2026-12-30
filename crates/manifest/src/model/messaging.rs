@@ -53,6 +53,10 @@ pub struct Notify {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<AppLink>,
     pub channel: String,
+    /// The channels it goes out on beside `channel`, each a message of its own. An agency changes each one apart
+    /// (`messaging.channels`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also: Vec<String>,
     /// A template declared in `messaging.yaml` (one key, variants by `applies_when`).
     pub template: String,
     /// Contact purpose a contact point must carry (declared in `messaging.yaml`).

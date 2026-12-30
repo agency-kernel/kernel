@@ -41,7 +41,7 @@ struct Own {
 }
 
 /// The messages that go out on `channel` and have no template in `own`, the required ones first. Out go those of a
-/// step, on the channel the agency sends it on, and the code the kernel sends by itself.
+/// step, on the channels the agency sends it on, and the code the kernel sends by itself.
 fn missing(
     decl: &Declarations,
     names: TemplateNames,
@@ -54,7 +54,7 @@ fn missing(
     let coded = |m: &str| m == CODE_TEMPLATE && CODE_CHANNELS.contains(&channel);
     let goes = |m: &str| {
         let mut steps = decl.steps.values().filter(|s| s.template == m);
-        coded(m) || steps.any(|s| s.channel_in(&own.moved) == channel)
+        coded(m) || steps.any(|s| s.channels_in(&own.moved).contains(channel))
     };
     let mut out: Vec<MissingTemplate> = decl
         .templates
