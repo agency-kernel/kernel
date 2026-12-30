@@ -714,6 +714,10 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         if ((blockRef === 'route-form@1' || blockRef === 'route-form@2') && typeof props.call === 'string') {
           const names = new Set((core.calls?.[props.call]?.input ?? []).map((i) => i.name));
           for (const i of props.inputs ?? []) if (!names.has(i)) out.push({ code: 'ui.call.unknown_input', params: { node: where, call: props.call, input: String(i) } });
+          // a call nobody wrote an entry for has no words of its own: the pack that asks its inputs says them
+          if (core.calls?.[props.call]?.generated)
+            for (const i of props.inputs ?? names) if (!(i in (props.values ?? {})))
+              for (const l of f.tenant.locales) if (!(`call.${props.call}.${i}` in (b.strings[l] ?? {}))) out.push({ code: 'ui.call.no_words', params: { node: where, call: props.call, input: String(i), locale: l } });
           // a source feeds a `ref` or a `list` input of the route; a list holds the ids of the records it picks
           const refs = new Set((core.calls?.[props.call]?.input ?? []).filter((i) => i.type === 'ref' || i.type === 'list').map((i) => i.name));
           for (const k of Object.keys(props.sources ?? {})) if (!refs.has(k)) out.push({ code: 'ui.call.unknown_input', params: { node: where, call: props.call, input: k } });
