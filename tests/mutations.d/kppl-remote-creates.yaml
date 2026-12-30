@@ -1,0 +1,110 @@
+# K-PPL, k-remote-coordinator-creates: a remote coordinator adds people who take part at a distance only.
+format: mutations/1
+mutations:
+  - id: kppl-remote-modes-in-person
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/individual.cedar
+    search: "!(resource.modes.contains(\"in_person\")) &&"
+    replace: "true &&"
+    run: cargo test -p server --all-features --test create_roles a_remote_coordinator_adds_remote
+    fails_with: "SOMEONE SEEN BOTH WAYS"
+    needs: [db]
+
+  - id: kppl-remote-modes-remote
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/individual.cedar
+    search: "resource has modes && resource.modes.contains(\"remote\") &&"
+    replace: "resource has modes &&"
+    run: cargo test -p server --all-features --test create_roles a_remote_coordinator_adds_remote
+    fails_with: "NO MODE, tutor"
+    needs: [db]
+
+  - id: kppl-remote-staff
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/individual.cedar
+    search: "(resource.kind == \"tutor\" || resource.kind == \"learner\" || resource.kind == \"guardian\") &&"
+    replace: "(resource.kind == \"tutor\" || resource.kind == \"learner\" || resource.kind == \"guardian\" || resource.kind == \"staff\") &&"
+    run: cargo test -p server --all-features --test create_roles a_remote_coordinator_adds_remote
+    fails_with: "STAFF: "
+    needs: [db]
+
+  - id: kppl-remote-scope
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/individual.cedar
+    search: "(Role::\"remote_coordinator\".reads.contains(\"site\") && resource.site in Role::\"remote_coordinator\".scope))\n};\n// ---- end: a remote"
+    replace: "Role::\"remote_coordinator\".reads.contains(\"site\"))\n};\n// ---- end: a remote"
+    run: cargo test -p server --all-features --test create_roles a_remote_coordinator_adds_people_where
+    fails_with: "A SITE THEY DO NOT READ"
+    needs: [db]
+
+  - id: kppl-remote-own-sites
+    rule: ADR-004
+    file: crates/kernel/src/creators.rs
+    search: "self.residual_held(s, ctx, t, Some(listed), false, \"create\")"
+    replace: "self.residual_held(s, ctx, t, Some(listed), true, \"create\")"
+    run: cargo test -p server --all-features --test create_roles a_remote_coordinator_adds_people_where
+    fails_with: "KEPT TO THEIR SITES, NOWHERE"
+    needs: [db]
+
+  - id: kppl-remote-account
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/individual.cedar
+    search: "!(resource has actor) && resource.status != \"suspended\" && resource.status != \"archived\" &&"
+    replace: "resource.status != \"suspended\" && resource.status != \"archived\" &&"
+    run: cargo test -p server --all-features --test create_roles a_remote_coordinator_adds_remote
+    fails_with: "A RECORD FOR AN ACCOUNT"
+    needs: [db]
+
+  - id: kppl-remote-suspended
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/individual.cedar
+    search: "!(resource has actor) && resource.status != \"suspended\" && resource.status != \"archived\" &&"
+    replace: "!(resource has actor) && resource.status != \"archived\" &&"
+    run: cargo test -p server --all-features --test create_roles a_remote_coordinator_adds_remote
+    fails_with: "A CLOSED RECORD: suspended"
+    needs: [db]
+
+  - id: kppl-remote-archived
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/individual.cedar
+    search: "!(resource has actor) && resource.status != \"suspended\" && resource.status != \"archived\" &&"
+    replace: "!(resource has actor) && resource.status != \"suspended\" &&"
+    run: cargo test -p server --all-features --test create_roles a_remote_coordinator_adds_remote
+    fails_with: "A CLOSED RECORD: archived"
+    needs: [db]
+
+  - id: kppl-remote-department
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/individual.cedar
+    search: "!(resource has department) && !(resource has programme) && !(resource has manager) &&\n  (Role::\"remote_coordinator\".reads.contains(\"agency\") ||"
+    replace: "!(resource has programme) && !(resource has manager) &&\n  (Role::\"remote_coordinator\".reads.contains(\"agency\") ||"
+    run: cargo test -p server --all-features --test create_roles a_remote_coordinator_adds_remote
+    fails_with: "BEYOND THE SITE: department"
+    needs: [db]
+
+  - id: kppl-remote-programme
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/individual.cedar
+    search: "!(resource has department) && !(resource has programme) && !(resource has manager) &&\n  (Role::\"remote_coordinator\".reads.contains(\"agency\") ||"
+    replace: "!(resource has department) && !(resource has manager) &&\n  (Role::\"remote_coordinator\".reads.contains(\"agency\") ||"
+    run: cargo test -p server --all-features --test create_roles a_remote_coordinator_adds_remote
+    fails_with: "BEYOND THE SITE: programme"
+    needs: [db]
+
+  - id: kppl-remote-follower
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/individual.cedar
+    search: "!(resource has department) && !(resource has programme) && !(resource has manager) &&\n  (Role::\"remote_coordinator\".reads.contains(\"agency\") ||"
+    replace: "!(resource has department) && !(resource has programme) &&\n  (Role::\"remote_coordinator\".reads.contains(\"agency\") ||"
+    run: cargo test -p server --all-features --test create_roles a_remote_coordinator_adds_remote
+    fails_with: "BEYOND THE SITE: follower"
+    needs: [db]
+
+  - id: kppl-remote-right
+    rule: ADR-004
+    file: crates/kernel/src/self_edit.rs
+    search: "        if !given || ctx.cause != Cause::User {"
+    replace: "        if true || !given || ctx.cause != Cause::User {"
+    run: cargo test -p server --all-features --test create_roles a_remote_coordinator_adds_remote
+    fails_with: "A RIGHT HANDED ON"
+    needs: [db]

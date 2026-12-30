@@ -35,6 +35,8 @@ struct W {
     coordinator: String,
     tutor: String,
     referent: String,
+    /// Remote coordinator of `site`; the pack lets the role read the whole agency.
+    remote: String,
     /// Tutor at `site`, coordinator of `site_b`.
     mixed: String,
     mixed_id: Uuid,
@@ -57,12 +59,13 @@ async fn world() -> Option<W> {
         &[(net, None), (site, Some(net)), (site_b, Some(net))],
     )
     .await;
-    let [m, c, t, r, x, both, admin, runner] = [(); 8].map(|()| Uuid::new_v4());
+    let [m, c, t, r, x, both, admin, runner, remote] = [(); 9].map(|()| Uuid::new_v4());
     for (id, unit, role, scope) in [
         (m, net, "manager", vec![net]),
         (c, site, "coordinator", vec![site]),
         (t, site, "tutor", vec![]),
         (r, site, "referent", vec![]),
+        (remote, site, "remote_coordinator", vec![site]),
         (x, site, "tutor", vec![]),
         (x, site_b, "coordinator", vec![site_b]),
         (both, site, "coordinator", vec![site]),
@@ -76,7 +79,14 @@ async fn world() -> Option<W> {
     let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
     let clock: Arc<dyn Clock> = test_clock.clone();
     let s = Arc::new(AppState {
-        kernel: Arc::new(db.kernel(clock.clone())),
+        // The widest rates: one person's writes in a row, and this file does not measure the limits.
+        kernel: Arc::new(
+            server::edge::widest_rates(man)
+                .into_iter()
+                .fold(db.kernel(clock.clone()), |k, (key, v)| {
+                    k.with_platform_setting(key, v).unwrap()
+                }),
+        ),
         channels: Arc::new(CaptureChannels::new()),
         clock,
         manifest: man,
@@ -88,7 +98,7 @@ async fn world() -> Option<W> {
     let token = |a| s.auth.issue(tenant, ActorId(a), 3600).unwrap();
     let (manager, coordinator, tutor, referent) = (token(m), token(c), token(t), token(r));
     let both_id = both;
-    let (both, runner, mixed) = (token(both), token(runner), token(x));
+    let (both, runner, mixed, remote) = (token(both), token(runner), token(x), token(remote));
     Some(W {
         _db: db,
         s,
@@ -98,6 +108,7 @@ async fn world() -> Option<W> {
         coordinator,
         tutor,
         referent,
+        remote,
         mixed,
         mixed_id: x,
         tutor_id: t,
@@ -213,6 +224,134 @@ async fn a_list_never_goes_past_the_policies() {
     assert_eq!(st, StatusCode::FORBIDDEN, "ITS OWN REACH: {j}");
     let (st, j) = w.create(&w.referent, "learner", w.site).await;
     assert_eq!(st, StatusCode::FORBIDDEN, "THE CEILING: {j}");
+}
+
+/// A remote coordinator adds a tutor, a pupil or a parent once the agency lists them, at any site they read, and only
+/// someone who takes part at a distance alone: nobody seen in person, no staff, and no field they may not read. They
+/// change nobody.
+#[tokio::test]
+async fn a_remote_coordinator_adds_remote_people_only() {
+    let Some(w) = world().await else { return };
+    let add = async |kind: &str, site: Uuid, modes: J| {
+        let mut body = w.person(kind, site);
+        body["modes"] = modes;
+        w.call("POST", PEOPLE, &w.remote, Some(body)).await
+    };
+    let far = || json!(["remote"]);
+    let (st, j) = add("learner", w.site, far()).await;
+    assert_eq!(
+        st,
+        StatusCode::FORBIDDEN,
+        "BEFORE THE AGENCY LISTS THEM: {j}"
+    );
+    assert_eq!(w.offered(&w.remote).await, (false, json!([])));
+    // Every list names them, so that only the policy says which kind.
+    for (_, key) in KINDS {
+        w.list(key, json!(["manager", "remote_coordinator"])).await;
+    }
+    for kind in ["tutor", "learner", "guardian"] {
+        for site in [w.site, w.site_b] {
+            let (st, j) = add(kind, site, far()).await;
+            assert_eq!(st, StatusCode::CREATED, "{kind}: {j}");
+        }
+        for (modes, who) in [
+            (json!(["in_person"]), "SOMEONE SEEN IN PERSON"),
+            (json!(["in_person", "remote"]), "SOMEONE SEEN BOTH WAYS"),
+            (json!([]), "NO MODE"),
+            (J::Null, "MODE NOT SAID"),
+        ] {
+            let (st, j) = add(kind, w.site, modes).await;
+            assert_eq!(st, StatusCode::FORBIDDEN, "{who}, {kind}: {j}");
+        }
+    }
+    let (st, j) = add("staff", w.site, far()).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "STAFF: {j}");
+    // Not a record of an account that exists: a closed one would end its access, another give it rights. Not a closed
+    // record, no right handed on, and nothing that opens the person to readers beyond the site.
+    let programme = Uuid::now_v7();
+    let t = w.admin.tenant.0;
+    w._db
+        .exec(&format!(
+            "INSERT INTO programmes (tenant_id, id, label, status) VALUES ('{t}', '{programme}', 'Reading', 'active')"
+        ))
+        .await;
+    let (_, staff) = w.create(&w.manager, "staff", w.site).await;
+    for (field, value, wall) in [
+        ("actor_id", json!(w.tutor_id), "A RECORD FOR AN ACCOUNT"),
+        ("status", json!("suspended"), "A CLOSED RECORD: suspended"),
+        ("status", json!("archived"), "A CLOSED RECORD: archived"),
+        ("adds_pupils", json!(true), "A RIGHT HANDED ON"),
+        ("department", json!("North"), "BEYOND THE SITE: department"),
+        (
+            "programme_id",
+            json!(programme),
+            "BEYOND THE SITE: programme",
+        ),
+        (
+            "managed_by",
+            staff["id"].clone(),
+            "BEYOND THE SITE: follower",
+        ),
+    ] {
+        let mut body = w.person("tutor", w.site);
+        body["modes"] = far();
+        body[field] = value;
+        let (st, j) = w.call("POST", PEOPLE, &w.remote, Some(body.clone())).await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "{wall}: {j}");
+        let (st, j) = w.call("POST", PEOPLE, &w.manager, Some(body)).await;
+        assert_eq!(st, StatusCode::CREATED, "the staff do, {wall}: {j}");
+    }
+    // The list says so before anyone tries (by kind of record only: a role listed for a kind its policy never lets it
+    // add is offered that kind, and refused).
+    w.list("people.create_staff_roles", json!(["manager"]))
+        .await;
+    let kinds = json!(["guardian", "learner", "tutor"]);
+    assert_eq!(w.offered(&w.remote).await, (true, kinds));
+    let mut body = w.person("tutor", w.site);
+    body["modes"] = far();
+    body["birth_date"] = json!("1990-02-03");
+    let (st, j) = w.call("POST", PEOPLE, &w.remote, Some(body)).await;
+    assert_eq!(
+        (st, &j["code"]),
+        (StatusCode::FORBIDDEN, &json!("field.hidden")),
+        "A HIDDEN FIELD, SET: {j}"
+    );
+    // Added at a distance, they are not made someone seen in person afterwards, nor changed at all.
+    let (_, made) = add("learner", w.site, far()).await;
+    let path = format!("{PEOPLE}/{}", made["id"].as_str().unwrap());
+    for change in [
+        json!({ "modes": ["in_person"] }),
+        json!({ "first_name": "Mine" }),
+    ] {
+        let mut body = change;
+        body["version"] = made["version"].clone();
+        let (st, j) = w.call("PATCH", &path, &w.remote, Some(body)).await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "CHANGED AFTERWARDS: {j}");
+    }
+}
+
+/// Where a remote coordinator adds people follows how far the agency lets the role read them: only the sites they
+/// manage when it reads its sites, nowhere when it reads only the people it follows.
+#[tokio::test]
+async fn a_remote_coordinator_adds_people_where_they_read_them() {
+    let Some(w) = world().await else { return };
+    w.list("people.create_pupil_roles", json!(["remote_coordinator"]))
+        .await;
+    let add = async |site: Uuid| {
+        let mut body = w.person("learner", site);
+        body["modes"] = json!(["remote"]);
+        w.call("POST", PEOPLE, &w.remote, Some(body)).await
+    };
+    let scopes = "people.read_scopes";
+    w.list(scopes, json!(["remote_coordinator:site"])).await;
+    let (st, j) = add(w.site).await;
+    assert_eq!(st, StatusCode::CREATED, "KEPT TO THEIR SITES, NOWHERE: {j}");
+    let (st, j) = add(w.site_b).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "A SITE THEY DO NOT READ: {j}");
+    w.list(scopes, json!(["remote_coordinator:managed"])).await;
+    let (st, j) = add(w.site).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "WHERE THEY READ NOBODY: {j}");
+    assert_eq!(w.offered(&w.remote).await, (false, json!([])));
 }
 
 /// A tutor adds a pupil only once the agency lists tutors and staff gave them the right on their own record, only at a

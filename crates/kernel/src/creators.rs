@@ -115,7 +115,20 @@ impl Kernel {
             return Ok(Residual::Never);
         };
         let listed = self.creator_roles(s, ctx, key).await?;
-        self.residual_as(s, ctx, t, Some(&listed), "create")
+        self.create_listed(s, ctx, t, &listed)
+    }
+
+    /// What the caller creates in `t` holding only their `listed` roles. How far each reads is the agency's own word,
+    /// also where the pack says another (`by_pack` false): a role the agency keeps to its sites creates there. What a
+    /// role creates at all stays the policies'.
+    fn create_listed(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        listed: &[String],
+    ) -> Result<Residual, KernelError> {
+        self.residual_held(s, ctx, t, Some(listed), false, "create")
     }
 
     /// The caller's create condition for the record `fields`: the policies', for the roles listed for its kind.
@@ -156,7 +169,7 @@ impl Kernel {
             let listed = self.creator_roles(s, ctx, key).await?;
             let some = match asked.get(&listed) {
                 Some(v) => *v,
-                None => self.residual_as(s, ctx, t, Some(&listed), "create")? != Residual::Never,
+                None => self.create_listed(s, ctx, t, &listed)? != Residual::Never,
             };
             asked.insert(listed, some);
             if some {

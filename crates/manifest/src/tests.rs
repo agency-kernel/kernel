@@ -1497,8 +1497,10 @@ fn flow_steps_and_template_variants() {
             "automation.report_section_overdue/v1.tell_author",
             "automation.staff_report_digest/v1.tell_staff",
             "automation.session_reminder/v2.tell_beneficiary",
+            "automation.session_reminder/v3.tell_beneficiary",
             "automation.report_nudge/v2.tell_provider",
             "automation.evening_reminder/v3.tell_provider",
+            "automation.evening_reminder/v4.tell_provider",
             "automation.session_cancelled/v3.tell_beneficiary",
             "automation.session_cancelled/v3.tell_provider",
             "automation.session_cancelled_family/v2.tell_family",
@@ -1508,6 +1510,7 @@ fn flow_steps_and_template_variants() {
             "automation.pair_ended/v1.tell_provider",
             "automation.report_nudge/v3.tell_provider",
             "automation.report_nudge/v4.tell_provider",
+            "automation.report_nudge/v5.tell_provider",
             "automation.pair_matched/v1.tell",
             "automation.series_planned/v1.tell",
             "automation.series_planned/v2.tell",
@@ -1550,9 +1553,14 @@ fn flow_steps_and_template_variants() {
             "automation.report_section_overdue/v3.tell_author",
             "automation.report_reminder_first/v1.tell",
             "automation.report_reminder_first/v1.mail",
+            "automation.report_reminder_first/v2.tell",
+            "automation.report_reminder_first/v2.mail",
             "automation.report_reminder_second/v1.tell",
             "automation.report_reminder_second/v1.mail",
+            "automation.report_reminder_second/v2.tell",
+            "automation.report_reminder_second/v2.mail",
             "automation.report_section_overdue/v4.tell_author",
+            "automation.report_section_overdue/v5.tell_author",
             "automation.report_validated/v1.tell_author",
             "automation.report_validated/v1.mail_author",
             "automation.report_low_rating/v1.tell_coordinators",
@@ -9741,6 +9749,44 @@ fn the_names_of_an_internal_reference_are_internal() {
     }
 }
 
+/// ADR 004: a view that shows the name of an internal reference to more readers shows the reference too, for a reader
+/// told what it holds has read it.
+#[test]
+fn a_person_view_shows_a_name_only_with_its_reference() {
+    const SECTION: &str = "packs/tutoring/blueprints/report_section.yaml";
+    let with = |view: &str, fields: &str| {
+        tutoring_with(
+            SECTION,
+            "  internal: [author_id,",
+            &format!(
+                "  {view}: {{ by: beneficiary, fields: [{fields}] }}\n  internal: [author_id,"
+            ),
+        )
+    };
+    for view in ["self_view", "guardian_view"] {
+        for (name, of) in [
+            ("feeling_label", "feeling_id"),
+            ("feeling_code", "feeling_id"),
+            ("activity_labels", "activity_ids"),
+        ] {
+            let e = with(view, name).expect_err("a NAME WITHOUT ITS REFERENCE loads");
+            let needle = format!("{view}: {name} names {of}, which is internal and not in it");
+            assert!(e.to_string().contains(&needle), "{e}");
+        }
+        with(view, "activity_ids, activity_labels").expect("a reference and its names load");
+        with(view, "feeling_id, feeling_label").expect("a reference and its name load");
+    }
+    let contacts = |fields: &str| {
+        let to = format!("  contact_view: [{fields}]\n  internal: [author_id,");
+        tutoring_with(SECTION, "  internal: [author_id,", &to)
+    };
+    let e = contacts("activity_labels").expect_err("a NAME WITHOUT ITS REFERENCE loads");
+    let needle =
+        "contact_view: activity_labels names activity_ids, which is internal and not in it";
+    assert!(e.to_string().contains(needle), "{e}");
+    contacts("activity_ids, activity_labels").expect("a reference and its names load");
+}
+
 /// G-PCA-6: list labels name the items of a ref list (G79) of the record, on a target shown as a lookup's is (a display
 /// of plain fields); they are a JSON list, so never sorted on. All checked at load.
 #[test]
@@ -14846,5 +14892,119 @@ fn clears_are_checked() {
             e.contains(&format!("is read by {by}, before")),
             "CLEARS: {e} is not {by}"
         );
+    }
+}
+
+/// f-support-notifs (G35): a message step may honour a bool field of the recipient's own settings record; load refuses
+/// one it cannot read that way, on a blueprint timer's step (which never reads it) and with a guardian fallback (the
+/// guardian is somebody else).
+#[test]
+fn a_step_honouring_a_choice_is_checked() {
+    const SETTING: &str = "packs/tutoring/blueprints/notification_setting.yaml";
+    let good = "{ entity: notification_setting, party: actor_id, field: session_reminders }";
+    let created = Trigger::RecordCreated {
+        entity: "occurrence".into(),
+    };
+    let on = |m: &Manifest, honours: &str, rest: &str, trigger: Option<&Trigger>| {
+        let n: Notify = serde_yaml_ng::from_str(&format!(
+            "{{ id: tell, to: provider_id, channel: in_app, template: t, purpose: session_updates, honours: {honours}{rest} }}"
+        ))
+        .unwrap();
+        crate::recipients::check(m, m.blueprint("occurrence").unwrap(), &n, trigger)
+    };
+    let m = tutoring();
+    assert_eq!(
+        on(m, good, "", Some(&created)),
+        Ok(()),
+        "HONOURS: a declared choice loads"
+    );
+    for (honours, rest, trigger, needle) in [
+        (
+            "{ entity: nobody, party: actor_id, field: session_reminders }",
+            "",
+            Some(&created),
+            "honours: unknown entity nobody",
+        ),
+        (
+            "{ entity: notification_setting, party: session_reminders, field: session_reminders }",
+            "",
+            Some(&created),
+            "honours: session_reminders of notification_setting is Bool, not Uuid",
+        ),
+        (
+            "{ entity: notification_setting, party: actor_id, field: session_reminder_hours }",
+            "",
+            Some(&created),
+            "honours: session_reminder_hours of notification_setting is Int, not Bool",
+        ),
+        (
+            good,
+            ", fallback: guardian",
+            Some(&created),
+            "honours with a guardian fallback",
+        ),
+    ] {
+        let e = on(m, honours, rest, trigger).expect_err(&format!("HONOURS: no refusal: {needle}"));
+        assert!(e.contains(needle), "HONOURS: {e} lacks {needle}");
+    }
+    let e = on(m, good, "", None).expect_err("HONOURS ON A TIMER'S STEP IS REFUSED");
+    assert!(
+        e.contains("honours is for an automation's step"),
+        "HONOURS ON A TIMER'S STEP IS REFUSED: {e}"
+    );
+    // Without a default the pack's own reminders (where they honour it) already fail to load; else the step does.
+    let e = match tutoring_with(
+        SETTING,
+        "name: session_reminders, type: bool, default: true,",
+        "name: session_reminders, type: bool,",
+    ) {
+        Err(e) => e.to_string(),
+        Ok(bare) => {
+            on(&bare, good, "", Some(&created)).expect_err("HONOURS: a choice without a default")
+        }
+    };
+    assert!(
+        e.contains(
+            "honours: session_reminders of notification_setting has no true or false default"
+        ),
+        "HONOURS: {e}"
+    );
+}
+
+/// The tutoring pack's session and report reminders, in their current versions, honour the member's own settings.
+#[test]
+fn the_reminders_honour_each_persons_settings() {
+    let m = Manifest::from_sources(&crate::tutoring_sources()).unwrap();
+    let wanted = [
+        ("session_reminder", "session_reminders"),
+        ("evening_reminder", "session_reminders"),
+        ("report_nudge", "report_reminders"),
+        ("report_reminder_first", "report_reminders"),
+        ("report_reminder_second", "report_reminders"),
+        ("report_section_overdue", "report_reminders"),
+    ];
+    for (id, field) in wanted {
+        let a = (m.automations.automations.iter().filter(|a| a.id == id))
+            .max_by_key(|a| a.version)
+            .unwrap_or_else(|| panic!("no automation {id}"));
+        let steps: Vec<_> = (a.actions.iter())
+            .filter_map(|x| match x {
+                crate::model::Action::Notify(n) => Some(n),
+                _ => None,
+            })
+            .collect();
+        assert!(!steps.is_empty(), "{id} sends nothing");
+        for n in steps {
+            let h = n
+                .honours
+                .as_ref()
+                .map(|h| (h.entity.as_str(), h.party.as_str(), h.field.as_str()));
+            assert_eq!(
+                h,
+                Some(("notification_setting", "actor_id", field)),
+                "A REMINDER HONOURS THE MEMBER'S OWN SETTINGS: {id}.{}",
+                n.id
+            );
+        }
     }
 }

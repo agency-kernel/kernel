@@ -10,6 +10,7 @@ import { buildBundle, compileScreen, loadTenant } from '@s4/compiler';
 import { core } from '../unit/helpers';
 import { blueprints, meta } from './blueprints';
 import { horizontalOverflow, WEB } from './util';
+import { sizeClassFor } from '@s4/runtime';
 
 const TENANT = 'oakridge-tutoring';
 const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
@@ -53,7 +54,13 @@ async function setUp(page: Page, props: Record<string, unknown>) {
   });
 }
 
-const open = (page: Page) => page.goto(`${WEB}/?tenant=${TENANT}&roles=manager&client=web-1&locale=en#/page.learners`);
+// Opens the page, then waits for the document of this width's size class: after a resize the previous width's document
+// stays on screen until the new one arrives, and a check made on it measures the wrong layout (kds #448, review)
+async function open(page: Page) {
+  await page.goto(`${WEB}/?tenant=${TENANT}&roles=manager&client=web-1&locale=en#/page.learners`);
+  const size = sizeClassFor(page.viewportSize()!.width);
+  await expect(page.locator('.app'), `THE ${size.toUpperCase()} DOCUMENT IS ON SCREEN`).toHaveAttribute('data-size', size);
+}
 const list = (page: Page) => page.locator('[data-node="list"]');
 
 /** The list's frame does not scroll sideways, the page does not either, and the actions column ends inside the frame. */
@@ -189,8 +196,14 @@ test(`G-PCC-PW14 web: the header rule and the row lines run on under the pinned 
     await setUp(page, wide ? { columns: COLUMNS.map(({ priority, ...c }: any) => c) } : {});
     await open(page);
     const rows = list(page).locator('tbody tr');
-    await expect(list(page).locator('tbody tr, li.card').first()).toBeVisible();
-    if (!(await list(page).locator('thead th.col-actions').isVisible())) continue; // cards at 375
+    // wait for the layout this width ends on, never ask once: at 375 the table can show a moment before the list turns
+    // into cards, and a header seen then is gone when it is measured (kds #448)
+    if (width === 375) {
+      await expect(list(page).locator('li.card').first()).toBeVisible();
+      await expect(rows).toHaveCount(0);
+      continue;
+    }
+    await expect(list(page).locator('thead th.col-actions'), `G-PCC-PW14: A TABLE AT ${width} PX`).toBeVisible();
     const png = PNG.sync.read(await page.screenshot());
     const at = (x: number, y: number) => {
       const i = (Math.round(y) * png.width + Math.round(x)) * 4;

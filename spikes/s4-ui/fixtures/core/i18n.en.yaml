@@ -411,6 +411,7 @@ shell.help.chat.ai.monthly_limit: The help assistant has answered all it may thi
 shell.help.chat.ai.question_too_long: The question is too long. Shorten it, or close the help to start a new conversation.
 # the renderers' own texts (G-UX-4): every key a renderer asks for has a text here
 bulk.back: Back
+bulk.slot_taken: 'Left out, slot taken: {dates}'
 bulk.no_version: 'Some picked rows are no longer on the list: pick them again.'
 bulk.reading_rows: Reading the picked rows…
 bulk.selected: '{n} selected'

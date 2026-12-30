@@ -95,6 +95,32 @@ pub(crate) fn unless(m: &Manifest, n: &Notify) -> Vec<Done> {
     n.unless.iter().filter_map(done).collect()
 }
 
+/// A person's own choice about the step's message (`manifest::Honours`), its entity resolved to its table and the
+/// field's declared default.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Choice {
+    table: String,
+    party: String,
+    field: String,
+    default: bool,
+}
+
+/// The choice a step honours. An entity, field or default the pack does not have was refused at load.
+pub(crate) fn honours(m: &Manifest, n: &Notify) -> Option<Choice> {
+    let h = n.honours.as_ref()?;
+    let b = m.blueprint(&h.entity)?;
+    let default = match b.field(&h.field)?.default.as_ref()? {
+        serde_yaml_ng::Value::Bool(v) => *v,
+        _ => return None,
+    };
+    Some(Choice {
+        table: b.table.clone(),
+        party: h.party.clone(),
+        field: h.field.clone(),
+        default,
+    })
+}
+
 /// What a Party's own record must hold (`manifest::PersonIs`), its entity resolved to its table.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Person {
@@ -208,6 +234,18 @@ impl Kernel {
                 let who: Uuid = r.try_get(0).map_err(|e| KernelError::Db(e.to_string()))?;
                 out.retain(|p| *p != who);
             }
+        }
+        // Whoever turned this message off in their own settings (G35). Like `unless`, nothing records who.
+        if let Some(c) = &decl.honours
+            && !out.is_empty()
+        {
+            let t = self.internal(&c.table)?;
+            let q = query::turned_off(t, tenant, (&c.party, &c.field), out.clone(), c.default)?;
+            let off = (tx.query(&q).await?.iter())
+                .map(|r| r.try_get::<_, Uuid>(0))
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| KernelError::Db(e.to_string()))?;
+            out.retain(|p| !off.contains(p));
         }
         Ok(out)
     }

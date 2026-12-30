@@ -452,3 +452,16 @@ fn https_url(s: &str) -> bool {
             .chars()
             .any(|c| c.is_whitespace() || c.is_control() || matches!(c, '"' | '<' | '>' | '\\'))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::formatted;
+
+    /// ADR 038: a setting of the format `name` holds to the words a field refuses, not to the shape alone.
+    #[test]
+    fn a_setting_refuses_the_words_a_name_may_not_be() {
+        assert!(formatted("name", "badge"));
+        assert!(!formatted("name", "in"), "A KEPT WORD IN A SETTING");
+        assert!(formatted("code", "in"), "another format takes it");
+    }
+}

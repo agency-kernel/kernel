@@ -1,0 +1,49 @@
+# Mutation checks of kgap/bulk-call-extend (G-PCW-33: a bulk call's asked value typed by its route, and the dates an ok
+# row left out); spikes/s4-ui; format and rules: tests/mutations.d/README.md. Rules: docs/lessons.d/kgap-bulk-call-extend.md.
+format: mutations/1
+mutations:
+  # The dates an ok item left out are dropped from the call's answer.
+  - id: kgap-call-blocked-kept
+    rule: kgap-bulk-call-extend-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/logic.ts
+    search: "      ...(Array.isArray(r.blocked) && r.blocked.some(at) ? { blocked:"
+    replace: "      ...(Array.isArray(r.blocked) && !r.blocked ? { blocked:"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-bar.test.ts
+    fails_with: "BULK EXTEND: THE DATES LEFT OUT ARE DROPPED"
+  # A row with dates left out is counted as refused.
+  - id: kgap-call-left-out-not-refused
+    rule: kgap-bulk-call-extend-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/logic.ts
+    search: "  const ok = job.results.filter((r) => r.outcome === 'ok').length;"
+    replace: "  const ok = job.results.filter((r) => r.outcome === 'ok' && !r.blocked?.length).length;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-bar.test.ts
+    fails_with: "A DATE LEFT OUT READS AS A REFUSAL"
+  # The bar keeps the dates left out but never says them.
+  - id: kgap-call-left-out-shown
+    rule: kgap-bulk-call-extend-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/native.tsx
+    search: "          {s.skipped.map((r) => ("
+    replace: "          {[].map((r: any) => ("
+    dir: spikes/s4-ui
+    run: npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off bulk-call-extend -g native
+    fails_with: "BULK EXTEND NATIVE: THE DATES LEFT OUT ARE NOT SAID"
+  # The dates left out ignore the tenant's way of showing a time.
+  - id: kgap-call-left-out-zone
+    rule: kgap-bulk-call-extend-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/logic.ts
+    search: "formatValue(d, 'datetime-short', locale, o)"
+    replace: "formatValue(d, 'datetime-short', locale, {})"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-bar.test.ts
+    fails_with: "BULK EXTEND: THE TENANT'S TIME IS NOT READ"
+  # A left-out entry with no date is shown as a dash.
+  - id: kgap-call-left-out-dateless
+    rule: kgap-bulk-call-extend-1
+    file: spikes/s4-ui/web/src/blocks/bulk-bar/logic.ts
+    search: "const at = (b: any) => typeof b?.starts_at === 'string' && b.starts_at !== '';"
+    replace: "const at = (b: any) => !!b;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bulk-bar.test.ts
+    fails_with: "A LEFT-OUT ENTRY WITH NO DATE IS SHOWN"

@@ -1,7 +1,7 @@
 // `bulk-bar@1` logic shared by both renderers and by the table's selection column (hookup in records-blocks.tsx from
 // 6 Dec): the selection as page state, the items one action sends, and the summary of a job's results.
 import { rowsKey, BULK_MAX_ITEMS, selectionKey, versionsKey } from '@s4/schema';
-import type { BulkItem, BulkJob } from '@s4/runtime';
+import { formatValue, interpolate, type BulkItem, type BulkJob, type FormatOptions } from '@s4/runtime';
 import type { CallInput } from '@s4/schema';
 
 /** The selected ids from page state (a JSON list of strings); anything else is no selection. */
@@ -94,21 +94,37 @@ export function actionItems(
 }
 
 /** Results by outcome; refused ones with their id and reason, in submission order. */
-export function summary(job: BulkJob): { ok: number; refused: { id: string; code: string; params: Record<string, string> }[]; pending: number } {
+export function summary(job: BulkJob): { ok: number; refused: { id: string; code: string; params: Record<string, string> }[]; skipped: { id: string; at: string[] }[]; pending: number } {
   const refused = job.results.filter((r) => r.outcome === 'refused').map((r) => ({ id: String(r.id ?? r.item), code: r.code ?? 'bulk.refused', params: r.params ?? {} }));
   const ok = job.results.filter((r) => r.outcome === 'ok').length;
-  return { ok, refused, pending: Math.max(0, job.total - job.results.length) };
+  // G-PCW-33: a row done with dates left out (a taken slot) says which; it is no refusal
+  const skipped = job.results.filter((r) => r.outcome === 'ok' && r.blocked?.length).map((r) => ({ id: String(r.id ?? r.item), at: r.blocked!.map((b) => b.starts_at) }));
+  return { ok, refused, skipped, pending: Math.max(0, job.total - job.results.length) };
 }
 
 /** A call action's answer (`{ results: [{ item, id, outcome, code, params }] }`, G-PCW-53) as a finished job over
  *  `ids`: what the route did not answer for stays pending, never reads as done. */
+/** A left-out entry that names its date. */
+const at = (b: any) => typeof b?.starts_at === 'string' && b.starts_at !== '';
 export function callJob(ids: string[], call: string, body: unknown): BulkJob {
   const raw: any[] = Array.isArray((body as any)?.results) ? (body as any).results : [];
   const results = raw
     .filter((r) => r?.outcome === 'ok' || r?.outcome === 'refused')
-    .map((r) => ({ item: Number(r.item), id: String(r.id), outcome: r.outcome, ...(r.code ? { code: String(r.code), params: r.params ?? {} } : {}) }));
+    .map((r) => ({
+      item: Number(r.item),
+      id: String(r.id),
+      outcome: r.outcome,
+      ...(r.code ? { code: String(r.code), params: r.params ?? {} } : {}),
+      // the dates an ok item left out (G-PCW-33: a taken slot), as the route lists them
+      ...(Array.isArray(r.blocked) && r.blocked.some(at) ? { blocked: r.blocked.filter(at).map((b: any) => ({ starts_at: String(b.starts_at) })) } : {}),
+    }));
   return { id: '', entity: '', command: call, state: 'done', total: ids.length, processed: results.length, results };
 }
+
+/** G-PCW-33: the dates a row's call left out, in the reader's language and the tenant's way of showing a time (its own
+ *  zone, and the reader's beside it where the tenant shows both). */
+export const leftOutText = (at: readonly string[], locale: string, o: FormatOptions, s: (key: string, fallback: string) => string): string =>
+  interpolate(s('bulk.slot_taken', 'Left out, slot taken: {dates}'), { dates: at.map((d) => formatValue(d, 'datetime-short', locale, o)).join(', ') });
 
 /** G-PCW-52: one key per action of a bar, its React key and \`data-command\`: the command, or \`update\`; a second
  *  action of the same command or call (other fixed values, another update) is \`<key>#2\`, and so on. The first keeps the

@@ -264,6 +264,22 @@ automations:
           template: message.occurrence.reminder
           purpose: session_updates
           payload: { title: title, starts_at: starts_at }
+  # Version 3 (G35): a person who turned session reminders off in their own settings is left out.
+  - id: session_reminder
+    version: 3
+    label: automation.session_reminder
+    run_as: reminders
+    trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { days: -1 } } }
+    when: "record.status == 'planned' && record.kind != 'joint'"
+    actions:
+      - notify:
+          id: tell_beneficiary
+          to: beneficiary_id
+          channel: in_app
+          template: message.occurrence.reminder
+          purpose: session_updates
+          honours: { entity: notification_setting, party: actor_id, field: session_reminders }
+          payload: { title: title, starts_at: starts_at }
   - id: report_nudge
     version: 2
     label: automation.report_nudge
@@ -296,6 +312,27 @@ automations:
           channel: in_app
           template: message.occurrence.reminder
           purpose: session_updates
+          payload: { title: title, starts_at: starts_at }
+  # Version 4 (G35): a person who turned session reminders off in their own settings is left out.
+  - id: evening_reminder
+    version: 4
+    label: automation.evening_reminder
+    run_as: reminders
+    trigger:
+      schedule:
+        at: "18:00"
+        days: [mon, tue, wed, thu, fri]
+        for_each: occurrence
+        filter: "record.status == 'planned' && record.kind != 'joint' && record.starts_at >= now && record.starts_at < now + duration('24h')"
+    when: "record.status == 'planned' && record.kind != 'joint' && record.starts_at > now && record.starts_at <= now + duration('24h')"
+    actions:
+      - notify:
+          id: tell_provider
+          to: provider_id
+          channel: in_app
+          template: message.occurrence.reminder
+          purpose: session_updates
+          honours: { entity: notification_setting, party: actor_id, field: session_reminders }
           payload: { title: title, starts_at: starts_at }
   - id: session_cancelled
     version: 3
@@ -407,6 +444,22 @@ automations:
           channel: in_app
           template: message.report.write_now
           purpose: session_updates
+          payload: { title: title }
+  # Version 5 (G35): a person who turned report reminders off in their own settings is left out.
+  - id: report_nudge
+    version: 5
+    label: automation.report_nudge
+    run_as: reminders
+    trigger: { record_changed: { entity: occurrence, fields: [has_report] } }
+    when: "record.has_report == true"
+    actions:
+      - notify:
+          id: tell_provider
+          to: provider_id
+          channel: in_app
+          template: message.report.write_now
+          purpose: session_updates
+          honours: { entity: notification_setting, party: actor_id, field: report_reminders }
           payload: { title: title }
   # A pair is made, by hand or from a proposal: the pupil, their guardians and the tutor learn who they will work with.
   # Its sessions are announced when they are planned. A pair that began over a week ago is not news: an agency's
@@ -1108,6 +1161,42 @@ automations:
           purpose: session_updates
           payload: { title: title, starts_at: starts_at }
           names: { pupil_name: beneficiary_label }
+  # Version 2 (G35): a person who turned report reminders off in their own settings is left out.
+  - id: report_reminder_first
+    version: 2
+    label: automation.report_reminder_first
+    run_as: reminders
+    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_first_minutes } } }
+    when: "record.report_state != 'withheld' && !(record.status in ['cancelled', 'archived'])"
+    actions:
+      - notify:
+          id: tell
+          recipients:
+            - field: provider_id
+            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [provider], status: [active] } }
+          unless:
+            - { entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, validated, deleted] } }
+            - { entity: report, by: occurrence_id, where: { status: [signed] } }
+          channel: in_app
+          template: message.report.reminder_first
+          purpose: session_updates
+          honours: { entity: notification_setting, party: actor_id, field: report_reminders }
+          payload: { title: title, starts_at: starts_at }
+          names: { pupil_name: beneficiary_label }
+      - notify:
+          id: mail
+          recipients:
+            - field: provider_id
+            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [provider], status: [active] } }
+          unless:
+            - { entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, validated, deleted] } }
+            - { entity: report, by: occurrence_id, where: { status: [signed] } }
+          channel: email
+          template: message.report.reminder_first
+          purpose: session_updates
+          honours: { entity: notification_setting, party: actor_id, field: report_reminders }
+          payload: { title: title, starts_at: starts_at }
+          names: { pupil_name: beneficiary_label }
   - id: report_reminder_second
     version: 1
     label: automation.report_reminder_second
@@ -1141,6 +1230,42 @@ automations:
           purpose: session_updates
           payload: { title: title, starts_at: starts_at }
           names: { pupil_name: beneficiary_label }
+  # Version 2 (G35): a person who turned report reminders off in their own settings is left out.
+  - id: report_reminder_second
+    version: 2
+    label: automation.report_reminder_second
+    run_as: reminders
+    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_second_minutes } } }
+    when: "record.report_state != 'withheld' && !(record.status in ['cancelled', 'archived'])"
+    actions:
+      - notify:
+          id: tell
+          recipients:
+            - field: provider_id
+            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [provider], status: [active] } }
+          unless:
+            - { entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, validated, deleted] } }
+            - { entity: report, by: occurrence_id, where: { status: [signed] } }
+          channel: in_app
+          template: message.report.reminder_second
+          purpose: session_updates
+          honours: { entity: notification_setting, party: actor_id, field: report_reminders }
+          payload: { title: title, starts_at: starts_at }
+          names: { pupil_name: beneficiary_label }
+      - notify:
+          id: mail
+          recipients:
+            - field: provider_id
+            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [provider], status: [active] } }
+          unless:
+            - { entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, validated, deleted] } }
+            - { entity: report, by: occurrence_id, where: { status: [signed] } }
+          channel: email
+          template: message.report.reminder_second
+          purpose: session_updates
+          honours: { entity: notification_setting, party: actor_id, field: report_reminders }
+          payload: { title: title, starts_at: starts_at }
+          names: { pupil_name: beneficiary_label }
   # The tutors' sections are asked for above; at its deadline only somebody else who writes one is reminded.
   - id: report_section_overdue
     version: 4
@@ -1155,6 +1280,22 @@ automations:
           channel: in_app
           template: message.report.section_overdue
           purpose: session_updates
+          payload: { due_at: due_at }
+  # Version 5 (G35): a person who turned report reminders off in their own settings is left out.
+  - id: report_section_overdue
+    version: 5
+    label: automation.report_section_overdue
+    run_as: reminders
+    trigger: { relative_time: { entity: report_section, field: due_at, offset: { minutes: 0 } } }
+    when: "record.status == 'draft' && (record.role != 'provider' || related.occurrence.report_asked_at == null) && !(related.occurrence.status in ['cancelled', 'archived'])"
+    actions:
+      - notify:
+          id: tell_author
+          to: author_id
+          channel: in_app
+          template: message.report.section_overdue
+          purpose: session_updates
+          honours: { entity: notification_setting, party: actor_id, field: report_reminders }
           payload: { due_at: due_at }
   # Staff validated a section: whoever wrote it is told, each time it is.
   - id: report_validated

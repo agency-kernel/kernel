@@ -112,6 +112,33 @@ pub(crate) fn own_right(
     }
 }
 
+impl Kernel {
+    /// A right on a new record (`access.person_rights`) is given by someone who may change that record: whoever only adds
+    /// people hands none out, else a limit on whom they add would end with the first person they add.
+    pub(crate) async fn check_right_given(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        rec: &Record,
+        id: Uuid,
+    ) -> Result<(), KernelError> {
+        let on = |f: &str| rec.get(f) == Some(&Value::Bool(true));
+        let given = (t.person_status.iter()).any(|ps| ps.rights.iter().any(|r| on(r.field)));
+        if !given || ctx.cause != Cause::User {
+            return Ok(());
+        }
+        let edit = self.residual(s, ctx, t, "edit")?;
+        let rows =
+            s.tx.query(&crate::query::ids_matching(t, ctx.tenant, &[id], &edit)?)
+                .await?;
+        if rows.is_empty() {
+            return Err(KernelError::Forbidden);
+        }
+        Ok(())
+    }
+}
+
 /// The person attribute of `t`: `self_view`'s `by`, else `self_update`'s.
 pub(crate) fn person_attr(t: &Table) -> Option<&'static str> {
     t.self_view

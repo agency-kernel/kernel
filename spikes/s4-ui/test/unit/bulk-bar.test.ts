@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildBundle, compileScreen, loadTenant, validateBundle, walkDoc } from '@s4/compiler';
 import { BLOCK_PROPS, BULK_MAX_ITEMS, selectionKey, type ScreenDoc } from '@s4/schema';
-import { actionItems, bulkTargeted, callAsked, callJob, callValues, fixedValues, itemsOf, pageState, selectionOf, selectionScope, selectionValue, summary, toggle, toggleAll, versionsOf, versionsValue } from '../../web/src/blocks/bulk-bar/logic.ts';
+import { actionItems, bulkTargeted, callAsked, callJob, callValues, leftOutText, fixedValues, itemsOf, pageState, selectionOf, selectionScope, selectionValue, summary, toggle, toggleAll, versionsOf, versionsValue } from '../../web/src/blocks/bulk-bar/logic.ts';
 import { bundleFor, core } from './helpers.ts';
 
 test('the selection is page state: a list of ids, anything else none', () => {
@@ -48,7 +48,7 @@ test('a job sums up by outcome, refusals with their reason, the rest pending', (
       { item: 2, id: 'c', outcome: 'ok' },
     ],
   });
-  assert.deepEqual(s, { ok: 2, refused: [{ id: 'b', code: 'lifecycle.not_from', params: { state: 'x' } }], pending: 1 });
+  assert.deepEqual(s, { ok: 2, refused: [{ id: 'b', code: 'lifecycle.not_from', params: { state: 'x' } }], skipped: [], pending: 1 });
 });
 
 const BAR = (actions: string[]) => ({ type: 'block', id: 'bulk', block: 'bulk-bar@1', props: { targets: ['list'], actions: actions.map((command) => ({ command })) } });
@@ -204,8 +204,17 @@ test('a bulk call asks only what the bar draws and sends as typed: a text, a day
 test('a call answer reads as a finished job, each row as the route answered it', () => {
   const body = { results: [{ item: 0, id: 'a', outcome: 'ok', status: 'active' }, { item: 1, id: 'b', outcome: 'refused', code: 'onboarding.step_done', params: {} }, { item: 2, id: 'c', outcome: 'weird' }] };
   const s = summary(callJob(['a', 'b', 'c'], 'onboarding.step_many', body));
-  assert.deepEqual(s, { ok: 1, refused: [{ id: 'b', code: 'onboarding.step_done', params: {} }], pending: 1 }, 'BULK CALL: A ROW THE ROUTE DID NOT JUDGE READS AS DONE');
-  assert.deepEqual(summary(callJob(['a'], 'x', null)), { ok: 0, refused: [], pending: 1 });
+  assert.deepEqual(s, { ok: 1, refused: [{ id: 'b', code: 'onboarding.step_done', params: {} }], skipped: [], pending: 1 }, 'BULK CALL: A ROW THE ROUTE DID NOT JUDGE READS AS DONE');
+  assert.deepEqual(summary(callJob(['a'], 'x', null)), { ok: 0, refused: [], skipped: [], pending: 1 });
+});
+
+// G-PCW-33: a pair run on with dates left out (their slot taken) is done, and says which
+test('a call answer keeps the dates an ok row left out, and no refusal is made of them', () => {
+  const body = { results: [{ item: 0, id: 'a', outcome: 'ok', blocked: [{ series_id: 's', starts_at: '2027-03-04T09:00:00Z', code: 'occurrence.conflict' }] }, { item: 1, id: 'b', outcome: 'ok', blocked: [] }] };
+  const s = summary(callJob(['a', 'b'], 'pairs.extend_many', body));
+  assert.deepEqual(s.skipped, [{ id: 'a', at: ['2027-03-04T09:00:00Z'] }], 'BULK EXTEND: THE DATES LEFT OUT ARE DROPPED');
+  assert.equal(s.ok, 2, 'A DATE LEFT OUT READS AS A REFUSAL');
+  assert.deepEqual(s.refused, []);
 });
 
 // G-PCW-50 (k-bulk-picker): a reference is asked with the form's ref-picker of its target, never a text box; an ask
@@ -236,4 +245,11 @@ test('a command input written to a reference field is a reference of that field\
   const refs = (core as any).records.engagement.commands.end_pair.refs;
   assert.equal(refs.end_reason_id, 'option_value', 'BULK PICKER: AN INPUT OF A REFERENCE IS NOT ONE');
   assert.equal(refs.detail, undefined);
+});
+
+test('G-PCW-33: the dates left out show as the tenant shows a time, an entry with no date not at all', () => {
+  const s = (_k: string, d: string) => d;
+  assert.match(leftOutText(['2027-03-04T09:00:00Z'], 'en', { zone: 'Europe/Paris' }, s), /10:00/, 'BULK EXTEND: THE TENANT\'S TIME IS NOT READ');
+  const job = callJob(['a'], 'x', { results: [{ item: 0, id: 'a', outcome: 'ok', blocked: [null, {}, { starts_at: '' }] }] });
+  assert.deepEqual(summary(job).skipped, [], 'A LEFT-OUT ENTRY WITH NO DATE IS SHOWN');
 });

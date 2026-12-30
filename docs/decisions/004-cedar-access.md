@@ -88,8 +88,13 @@ holding, and for the caller holding only their listed ones, so an unlisted role 
 judged as a create of the new one. A tenant's own policy that lets another role create people now also needs that role
 listed. The page of what each role may do counts the lists in. A tutor, once listed among who adds pupils, adds one
 without an account at a site where they tutor, and does not read them (25 Dec 2026, k-tutor-adds-pupil); the
-department, the programme and who follows the pupil, which open a person beyond the site, stay with the staff. Tenant-made roles (k-roles-tenant) can be listed the
-same way, without a second mechanism.
+department, the programme and who follows the pupil, which open a person beyond the site, stay with the staff. A remote coordinator, once listed,
+adds a tutor, a pupil or a parent who takes part at a distance only (29 Dec 2026, owner decision D157), across the
+agency or at their sites as `people.read_scopes` says, under the same limits: no existing account, no closed record,
+nothing that opens the person beyond the site. A right on a new record (`person_rights`, below) is given only by who may
+change that record. How far a listed role reads, when it creates, is the agency's own word, not the pack's. The limit is
+on the create: someone who also staffs the site changes the person afterwards by that role. Tenant-made roles
+(k-roles-tenant) can be listed the same way, without a second mechanism.
 
 **Added 28 Dec 2026 (who does what with which kind, k-session-planning-rights):** the same rule for more than a create
 and for a kind that takes several fields to say: `access.doers` of a blueprint names the fields (a session's kind and
@@ -259,7 +264,8 @@ read a record about that person (`access.readers` of a blueprint, one tenant set
     until a policy grants it.
   - *Names of an internal reference.* The label of an internal reference, and the list labels of an internal ref list,
     must be in `access.internal` too, checked at load. They show only where the reader may `view_internal` the row and
-    also sees the target; a read without masks shows none (k-report-option-labels).
+    also sees the target; a read without masks shows none (k-report-option-labels). A `self_view`,
+    `guardian_view` or `contact_view` that shows such a name shows its reference too, checked at load.
   - *A lookup of an internal field (G-PCW-8, 29 Dec 2026).* A lookup may show an internal field of its target (a
     membership's person's email and phone). On each row it reads `CASE WHEN <the reader's staff view of the field on
     the looked-up row> THEN field END`, inside the read that already holds the reader's `view` of the target: the

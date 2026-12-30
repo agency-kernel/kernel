@@ -41,6 +41,11 @@ pub struct Notify {
     /// run and its trail are the same whether or not somebody is left out, so a record's history tells nobody.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unless: Vec<AlreadyDone>,
+    /// Leaves out whoever turned this message off in their own settings record: a row of `entity` whose `party` names
+    /// them and whose bool `field` is false (with no row, the field's default). Read when the message is queued
+    /// (automations only); like `unless`, the run and its trail are the same either way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub honours: Option<Honours>,
     /// Whose address replies go to (one person: a `field` or `through`), found when the message is sent.
     #[serde(
         default,
@@ -153,6 +158,16 @@ pub struct AlreadyDone {
     /// Text fields and the values a row must hold.
     #[serde(rename = "where")]
     pub where_in: BTreeMap<String, Vec<String>>,
+}
+
+/// A person's own choice about a kind of message (`Notify::honours`): the bool `field` of their row of `entity`, the one
+/// whose uuid `party` names them.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Honours {
+    pub entity: String,
+    pub party: String,
+    pub field: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
