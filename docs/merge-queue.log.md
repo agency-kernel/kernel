@@ -1361,3 +1361,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-30 10:24 | `approved/kconn/erase-routes/968e7b4c14b8` | 1 | landed | main is now 57e806e64479; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52719166213 |
 | 2026-12-30 10:59 | `approved/kppl/grant-table/b4d36bdd1ca0` | 1 | incomplete | not passed: ci=cancelled | https://github.com/agency-kernel/kernel/actions/runs/52719166213 |
 | 2026-12-30 11:35 | `approved/kvid/video-webhooks-r2/0fb69e967297` | 1 | incomplete | not passed: ci=cancelled | https://github.com/agency-kernel/kernel/actions/runs/52719166213 |
+| 2026-12-30 12:07 | `approved/ksrc/shared-period/2ac90b2889e1` | 1 | landed | main is now 2c8ab2d01370; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52719166213 |
