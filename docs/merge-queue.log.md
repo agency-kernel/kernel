@@ -1329,3 +1329,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-30 02:19 | `approved/kconn/erase-work/66e970d3f793` | 1 | landed | in a batch of 2; main is now b29b929b34d5; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52657142667 |
 | 2026-12-30 02:19 | `approved/kvid/video-webhooks/0dc93e685d96` | 1 | conflict | kvid/video-webhooks does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52657142667 |
 | 2026-12-30 03:07 | `approved/kmod/batch-write-file/f653205dbeff` | 1 | landed | in a batch of 3; main is now ec832dde4e06; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52658681786 |
+| 2026-12-30 03:07 | `approved/kmsg/message-channels/4bf5ef7724b1` | 1 | landed | in a batch of 3; main is now ec832dde4e06; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52658681786 |
