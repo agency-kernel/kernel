@@ -111,7 +111,7 @@ class World:
 
     def kernel_refs(self) -> dict:
         out = sh(self.kernel, "for-each-ref", "--format=%(refname) %(objectname)")
-        return dict(line.split(" ") for line in out.splitlines())
+        return {k: v for k, v in (line.split(" ") for line in out.splitlines()) if not k.startswith("refs/lanes-landing/")}
 
     def landing(self, cfg: dict, live: bool) -> land.Landing:
         git = land.Git(self.work, land.auth_env([]))
@@ -396,6 +396,111 @@ def case_public_log(root: Path) -> None:
     expect(str(w.transport) not in log, "public log: a git error does not name what it read")
 
 
+def case_lease(root: Path) -> None:
+    w = World(root / "lease")
+    cfg = config()
+    git = land.Git(w.work, land.auth_env([]))
+    time = [NOW]
+    ref = cfg["lease_ref"]
+
+    def turn(who: str, rest: bool = False) -> land.lease.Lease:
+        t = land.lease_for(git, cfg, str(w.kernel), who, rest)
+        t.clock = lambda: time[0]
+        return t
+    first, spare, rest = turn("github"), turn("spare"), turn("spare", rest=True)
+    after = lambda minutes: time.__setitem__(0, time[0] + dt.timedelta(minutes=minutes))  # noqa: E731
+    expect(spare.take(), "lease: with no sign of the first lander at all, the spare lands")
+    expect(not first.take(), "lease: the first lander waits while the spare's round runs")
+    spare.release()
+    expect(first.take(), "lease: then it takes over at once, with no silence to wait for")
+    expect(first.take(), "lease: its holder takes it again before each port")
+    spare.release()
+    expect(first.read()[1]["holder"] == "github" and first.read()[1]["until"] > time[0], "lease: a release leaves another's alone")
+    first.release()
+    after(29)
+    expect(not spare.take(), "lease: the spare does not land when the first one ended a round well 29 min ago")
+    # What the first lander leaves to the spare does not wait for its silence, only for its round.
+    expect(rest.take(), "lease: a healthy first lander leaves the spare a turn for the rest")
+    expect(rest.take() and not first.take(), "lease: that turn is a round like any other")
+    rest.release()
+    after(0.5)
+    expect(not spare.take(), "lease: a turn for the rest is no turn for everything")
+    expect(first.take() and not rest.take(), "lease: no turn for the rest while the first one's round runs")
+    first.release()
+    after(31)
+    expect(spare.take(), "lease: after 31 min of silence the spare lands")
+    after(16)
+    expect(first.take(), "lease: a spare that died in its round is no longer waited for once its lease ran out")
+    first.release()
+    # Rounds that fail, every ten minutes: given back each time, and no sign of life.
+    for _ in range(4):
+        after(10)
+        broken = land.Landing(git, cfg, str(w.root / "none.git"), str(w.kernel), True, turn=turn("github"))
+        try:
+            broken.run()
+            expect(False, "lease: a round that cannot read transport raises")
+        except land.LandingError:
+            pass
+        expect(first.read()[1]["until"] <= time[0], "lease: a round that failed gives it back")
+    expect(spare.take(), "lease: a first lander that fails every round does not keep the spare out")
+    spare.release()
+    expect(spare.take(), "lease: nor does the spare's own round")
+    spare.release()
+    old, _ = first.read()
+    expect(first.write(old, time[0], time[0]) and not spare.write(old, time[0], time[0]),
+           "lease: of two that take it from the same value, one is refused")
+    sh(w.lane, "push", "-q", "-f", str(w.kernel), f"main:{ref}")
+    expect(spare.read()[1] is None and spare.take(), "lease: a ref that holds no lease blocks nobody")
+
+    s = w.branch("proc/x", {"src/x.txt": "1\n"})
+    w.approve("proc/x", s)
+    w.publish()
+    before = w.kernel_refs()
+    live = land.Landing(git, cfg, str(w.transport), str(w.kernel), True, turn=turn("github"))
+    live.run()
+    expect(live.waited and not hasattr(live, "approved") and w.kernel_refs() == before,
+           "lease: a live run reads and lands nothing while the other one holds it")
+    spare.release()
+    lost = turn("github")
+    real, n = lost.take, [0]
+
+    def once() -> bool:
+        n[0] += 1
+        return real() if n[0] == 1 else False
+    lost.take = once
+    live = land.Landing(git, cfg, str(w.transport), str(w.kernel), True, turn=lost)
+    live.run()
+    expect(live.waited and "refs/heads/proc/x" not in w.kernel_refs(), "lease: a run that lost it before a port stops there")
+    live = land.Landing(git, cfg, str(w.transport), str(w.kernel), True, turn=turn("github"))
+    live.run()
+    expect([x.outcome for x in live.results] == ["ported"], "lease: with it, the run ports")
+    expect(first.read()[1]["until"] == time[0].replace(microsecond=0), "lease: a finished run gives it back")
+
+    # The commands, on the real clock.
+    def command(*argv: str, kernel: Path = w.kernel) -> tuple[int, str]:
+        p = subprocess.run([sys.executable, str(HERE / "land.py"), *argv, "--repo", str(w.work), "--kernel", str(kernel)],
+                           capture_output=True, text=True, env={**os.environ, "LANES_LANDING": "on"})
+        return p.returncode, p.stdout
+    sh(w.work, "push", "-q", str(w.kernel), f":{ref}")
+    for name in ([], ["--holder", "github"]):
+        code = command("take", *name)[0]
+        expect(code == 2 and not first.read()[0], f"lease: take without a spare's name is refused ({name}: {code})")
+    codes = [command("take", "--holder", who)[0] for who in ("spare", "other")]
+    codes.append(command("take", "--holder", "spare", kernel=w.root / "none.git")[0])
+    expect(codes == [0, 3, 1], f"lease: the command says 3 when it is not yours, and never 0 when it cannot read it ({codes})")
+    run = ["run", "--transport", str(w.transport), "--kernel-api-repo", "o/k"]
+    held = "Another lander holds the lease"
+    expect(held in command(*run, "--live")[1], "lease: a live run by command asks for it")
+    expect(held not in command(*run[:3])[1] and first.read()[1]["holder"] == "spare", "lease: a dry run asks for none")
+    command("release", "--holder", "spare")
+    now = dt.datetime.now(dt.timezone.utc)
+    first.write(first.read()[0], now, now)
+    codes = [command("take", *r, "--holder", "other")[0] for r in ([], ["--rest"])]
+    expect(codes == [3, 0], f"lease: beside a healthy first lander the command gives a turn for the rest only ({codes})")
+    code = command(*run, "--rest")[0]
+    expect(code == 2, f"lease: a run lands everything, so it takes no --rest ({code})")
+
+
 def case_inbox() -> None:
     now = dt.datetime(2026, 12, 29, 12, 0, tzinfo=dt.timezone.utc)
     box = lambda **t: inbox.Inboxes(t, "rev[0-9]*", now)  # noqa: E731
@@ -490,6 +595,7 @@ def main() -> int:
         case_switch(root)
         case_other_lander(root)
         case_public_log(root)
+        case_lease(root)
         case_inbox()
         case_workflow()
     print(f"lanes-landing selftest: {len(FAILS)} failure(s)")

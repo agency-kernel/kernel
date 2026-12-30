@@ -79,6 +79,30 @@ The repository variable `LANES_LANDING`. If it is unset or anything but `on`, th
 minutes. `land.py` also pushes only when it is given `--live` **and** sees `LANES_LANDING=on`, so a dispatched run
 of a changed workflow cannot push by accident. To stop landing, delete the variable.
 
+## Two landers, one at a time
+
+This workflow lands first; the orchestrator's loop on our machine is the spare. A live run takes a lease before it reads
+anything, takes it again before each port and gives it back at the end. The lease is one ref of this repository
+(`lease_ref`), moved only from the value that was read, so git refuses one of two that take it at once. It holds a name
+(a plain one: anyone can read it) and two times: until when the round lasts, and when the first lander last ended one well.
+
+- `first_lander` (`github`) takes it whenever no other run is under way.
+- A spare takes it for everything only when the first lander ended no round well for `spare_after_minutes` (30), or never
+  did. A round that fails is no sign of life. When the first one is back, it takes over as soon as the spare's round ends.
+- With `--rest` a spare takes it between two rounds, without that wait, and then lands only what the first lander leaves
+  to it: the outcomes `tier`, `protected`, `conflict` and `foreign` of a dry run with `--details`.
+- A dry run takes nothing, so it can run beside the loop.
+
+The spare asks before each round and before each port, and gives it back after the round:
+
+```sh
+python3 tools/lanes-landing/land.py take --holder <name> --kernel <kernel url> --repo <git dir>          # 0: yours; 3: not
+python3 tools/lanes-landing/land.py take --rest --holder <name> --kernel <kernel url> --repo <git dir>   # what it leaves
+python3 tools/lanes-landing/land.py release --holder <name> --kernel <kernel url> --repo <git dir>
+```
+
+Any other exit status means the lease could not be read: land nothing.
+
 ## Owner setup (once)
 
 - The workflow asks the kernel token for Contents and Pull requests write only, whatever the installation allows.
@@ -113,6 +137,6 @@ python3 tools/lanes-landing/selftest.py     # seconds, local bare repositories, 
 Every gate gets a planted verdict that must be refused with its own outcome while nothing reaches the kernel
 repository. The self-test also proves a clean approval's port (one commit on main, the bot identity, the merged tree,
 the annotated kernel tag), the second run's `already`, a re-port after a new approval, the other lander's port, the
-order and the in-flight cap, the switch (unset, `off`, `ON`, `true` stay dry runs), that the log names no branch it does
+order and the in-flight cap, the lease, the switch (unset, `off`, `ON`, `true` stay dry runs), that the log names no branch it does
 not port, and the workflow's walls (schedule and dispatch only, main only, read-only `GITHUB_TOKEN`, nothing spliced
 into scripts). Mutations: ids `ll-*` in `tests/mutations.d/tool-lanes-landing.yaml`.

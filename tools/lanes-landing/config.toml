@@ -23,6 +23,15 @@ reviewers = "rev[0-9]*"
 # left out until the owner accepts that a verdict is a declaration, not a proof (README "Trust limits").
 tiers = [2, 3]
 
+# Two landers, one at a time (README): the lease is this ref of the kernel repository. first_lander takes it whenever no
+# other run is under way; any other holder only after the first one ended no
+# round well for spare_after_minutes, or, between two rounds, for what the first one leaves to it.
+lease_ref = "refs/lanes-landing/lease"
+first_lander = "github"
+spare_after_minutes = 30
+# How long one take lasts. A run takes it again before each port, so this bounds one port, not the run.
+lease_minutes = 15
+
 # Paths a ported branch may not change: the landing itself, the walls around it, and every file a required check
 # takes its verdict from (the queue's checks run them from the merge commit, so a branch could switch its own checks
 # off). They land only through the orchestrator (`protected`). Patterns: `**` any depth, `*` within one segment.

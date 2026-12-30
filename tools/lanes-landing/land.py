@@ -49,6 +49,7 @@ sys.path.insert(0, str(HERE.parent / "leak-check"))
 sys.path.insert(0, str(HERE))
 import check as leak_check  # noqa: E402
 import inbox  # noqa: E402
+import lease  # noqa: E402
 
 
 class LandingError(Exception):
@@ -80,9 +81,10 @@ class Git:
     def __init__(self, repo: Path, env: dict):
         self.repo, self.env = repo, env
 
-    def run(self, *args: str, check: bool = True, input: str | None = None) -> subprocess.CompletedProcess:
-        p = subprocess.run(["git", "-C", str(self.repo), *args], capture_output=True, text=True, env=self.env,
-                           input=input)
+    def run(self, *args: str, check: bool = True, input: str | None = None,
+            env: dict | None = None) -> subprocess.CompletedProcess:
+        p = subprocess.run(["git", "-C", str(self.repo), *args], capture_output=True, text=True,
+                           env={**self.env, **(env or {})}, input=input)
         if check and p.returncode != 0:
             raise LandingError(f"git {args[0]} failed: {p.stderr.strip()[:500]}")
         return p
@@ -141,11 +143,21 @@ class Result:
 T, K = "refs/lanes-landing/transport", "refs/lanes-landing/kernel"
 
 
+def bot_env(cfg: dict) -> dict:
+    return {f"GIT_{who}_{k}": cfg[f"bot_{k.lower()}"] for who in ("AUTHOR", "COMMITTER") for k in ("NAME", "EMAIL")}
+
+
+def lease_for(git: Git, cfg: dict, kernel: str, holder: str, rest: bool = False) -> lease.Lease:
+    silence = 0 if holder == cfg["first_lander"] else cfg["spare_after_minutes"]
+    return lease.Lease(git, kernel, cfg["lease_ref"], holder, silence, cfg["lease_minutes"], bot_env(cfg), rest)
+
+
 class Landing:
     def __init__(self, git: Git, cfg: dict, transport: str, kernel: str, live: bool, api=None,
-                 now: dt.datetime | None = None):
+                 now: dt.datetime | None = None, turn: lease.Lease | None = None):
         self.git, self.cfg, self.transport, self.kernel, self.live, self.api = git, cfg, transport, kernel, live, api
         self.now = now or dt.datetime.now(dt.timezone.utc)
+        self.turn, self.waited = turn, False  # the lease a live run lands under; a dry run needs none
         self.results: list[Result] = []
 
     def fetch(self) -> None:
@@ -317,11 +329,27 @@ class Landing:
         r.extra["kernel_tag"] = new_tag
 
     def run(self) -> list[Result]:
+        if self.turn and not self.turn.take():
+            self.waited = True
+            return self.results
+        well = False
+        try:
+            self.land()
+            well = True
+        finally:
+            if self.turn:
+                self.turn.release(well)
+        return self.results
+
+    def land(self) -> list[Result]:
         self.fetch()
         self.read()
         for v in inbox.order(self.approved, self.holds):
             r = self.decide(v)
             if r.outcome == "ported":
+                if self.turn and not self.turn.take():  # longer than the lease: the other lander is at work
+                    self.waited = True
+                    break
                 self.push(r)
                 self.fetch()  # in_flight counts the tag just pushed
             self.results.append(r)
@@ -365,12 +393,15 @@ def report(results: list[Result]) -> list[str]:
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("command", choices=["run"])
-    ap.add_argument("--transport", required=True, help="transport repository URL (or a local path in tests)")
+    ap.add_argument("command", choices=["run", "take", "release"],
+                    help="run: one landing round; take / release: the lease alone, for the other lander (exit 3: not yours)")
+    ap.add_argument("--transport", default="", help="transport repository URL (or a local path in tests)")
     ap.add_argument("--kernel", required=True, help="kernel repository URL (or a local path in tests)")
     ap.add_argument("--repo", default=".", help="local git repository to work in (refs under refs/lanes-landing/)")
     ap.add_argument("--live", action="store_true", help="push; also needs LANES_LANDING=on in the environment")
     ap.add_argument("--kernel-api-repo", default="", help="owner/name for pull requests; empty = open none")
+    ap.add_argument("--holder", default="", help="who lands; take and release need a spare's name here")
+    ap.add_argument("--rest", action="store_true", help="take: only for what the first lander leaves to the spare (README)")
     ap.add_argument("--details", default="", help="file for every branch, its reason and any error: private")
     a = ap.parse_args(argv)
     live = a.live and os.environ.get("LANES_LANDING") == "on"
@@ -383,14 +414,22 @@ def main(argv: list[str]) -> int:
         env = auth_env([(a.transport, os.environ.get("LANDING_TRANSPORT_TOKEN", "")),
                         (a.kernel, os.environ.get("LANDING_KERNEL_TOKEN", ""))])
         api = Api(a.kernel_api_repo, os.environ.get("LANDING_KERNEL_TOKEN", "")) if a.kernel_api_repo and live else None
-        landing = Landing(Git(Path(a.repo), env), cfg, a.transport, a.kernel, live, api)
+        if a.command != "run" and a.holder in ("", cfg["first_lander"]):
+            ap.error("take and release are the spare's: --holder with a name that is not first_lander")
+        if a.rest and a.command != "take":
+            ap.error("--rest goes with take: a run lands everything")
+        turn = lease_for(Git(Path(a.repo), env), cfg, a.kernel, a.holder or cfg["first_lander"], a.rest)
+        if a.command != "run":
+            return 0 if a.command == "release" and turn.release() is None or a.command == "take" and turn.take() else 3
+        landing = Landing(turn.git, cfg, a.transport, a.kernel, live, api, turn=turn if live else None)
         landing.run()
         failed = ""
     except Exception as e:  # its text can quote a private branch, file or line: the log gets the kind of error only
         failed = f"lanes-landing: stopped by {type(e).__name__}; run it with --details on our own machine to see why"
         details(traceback.format_exc())
     results = landing.results if landing else []
-    lines = report(results) + ([failed] if failed else [])
+    waited = ["Another lander holds the lease: this run landed nothing more."] if landing and landing.waited else []
+    lines = report(results) + waited + ([failed] if failed else [])
     print("\n".join(lines))
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
