@@ -644,6 +644,7 @@ export class Compiler {
         props = this.variant(block, structuredClone(n.fallback.props ?? {}));
         if (!props) return this.prune(n.id, 'presentation');
       } else {
+        if (this.b.core.blocks[block]?.silent) return this.prune(n.id, 'client');
         const missing = required.find((r) => !caps.includes(r))!;
         fb({ node: n.id, from: block, to: 'notice@1', reason: { code: 'ui.block.unsupported', params: { block: missing } } });
         fallback_of = block;

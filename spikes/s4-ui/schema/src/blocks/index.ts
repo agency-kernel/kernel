@@ -11,7 +11,7 @@ import { DetailProps } from './detail.ts';
 import { FormProps } from './form.ts';
 import { TileProps } from './tile.ts';
 import { CalendarProps } from './calendar.ts';
-import { NoticeProps } from './notice.ts';
+import { Notice2Props, NoticeProps } from './notice.ts';
 import { MapProps } from './map.ts';
 import { FilterBarProps } from './filter-bar.ts';
 import { FilterPanelProps } from './filter-panel.ts';
@@ -101,6 +101,7 @@ export const BLOCK_PROPS: Record<string, z.ZodTypeAny> = {
   'form@1': FormProps,
   'tile@1': TileProps,
   'calendar@1': CalendarProps,
+  'notice@2': Notice2Props,
   'notice@1': NoticeProps,
   'map@1': MapProps,
   'filter-bar@1': FilterBarProps,

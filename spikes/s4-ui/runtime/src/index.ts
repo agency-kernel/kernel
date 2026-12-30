@@ -1,6 +1,7 @@
 export * from './core.ts';
 export * from './api.ts';
 export * from './languages.ts';
+export * from './timed-notice.ts';
 export * from "./layout.ts";
 export * from "./dashboard.ts";
 export * from "./records.ts";

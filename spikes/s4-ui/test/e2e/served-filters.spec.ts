@@ -389,6 +389,19 @@ test('SERVED web 1440: a default that no row holds is still drawn, pressed, with
   expect(errors).toEqual([]);
 });
 
+test('SERVED native 375: a default that no row holds is still drawn, pressed, next to the values in use', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 900 });
+  const api = await setUp(page, [NO_ADULT]);
+  const errors = await open(page, NATIVE);
+  await expect.poll(api.last).toEqual({ field: 'level', op: 'in', values: ['adult'] });
+  const g = page.getByRole('region', { name: 'Find learners' }).getByRole('group', { name: 'School stage' });
+  // the values read holds only 'high'; 'adult' is drawn because the panel holds it, not from the field's closed list
+  await expect(g.getByRole('button', { name: 'high' }), 'SERVED NATIVE: THE VALUES IN USE ARE DRAWN').toHaveAttribute('aria-pressed', 'false');
+  await expect(g.getByRole('button', { name: 'adult' }), 'SERVED NATIVE: A HELD DEFAULT NO ROW HOLDS IS DRAWN').toHaveAttribute('aria-pressed', 'true');
+  await expect(g.getByRole('button')).toHaveText(['high', 'adult']);
+  expect(errors).toEqual([]);
+});
+
 test('SERVED web 1440: a saved view the panel cannot show keeps the locked filter, sent with it', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const views = [{ id: 'v-act', name: 'Active ones', definition: { filter: { field: 'status', op: 'eq', value: 'active' } } }];

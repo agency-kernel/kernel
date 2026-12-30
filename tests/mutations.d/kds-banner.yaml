@@ -1,0 +1,72 @@
+# A banner bound to a field and a time of one record (`notice@2`, spikes/s4-ui/runtime/src/timed-notice.ts).
+format: mutations/1
+mutations:
+  # The banner shows before its time.
+  - id: kds-bn-from
+    rule: kds-bn-1
+    file: spikes/s4-ui/runtime/src/timed-notice.ts
+    search: "  if (now < from) return { text: null, next: from };\n"
+    replace: "\n"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test test/unit/timed-notice.test.ts"
+    fails_with: "THE BANNER SHOWS BEFORE ITS TIME"
+
+  # What the field says is not asked.
+  - id: kds-bn-when
+    rule: kds-bn-1
+    file: spikes/s4-ui/runtime/src/timed-notice.ts
+    search: "  if (p.when && !p.when.is.some((v) => v === row[p.when!.field])) return none;\n"
+    replace: "\n"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test test/unit/timed-notice.test.ts"
+    fails_with: "THE BANNER SHOWS THOUGH THE FIELD SAYS OTHERWISE"
+
+  # A field the reader may not see leaves its name in the sentence.
+  - id: kds-bn-hole
+    rule: kds-bn-1
+    file: spikes/s4-ui/runtime/src/timed-notice.ts
+    search: "return none; // no sentence with a hole"
+    replace: "continue;"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test test/unit/timed-notice.test.ts"
+    fails_with: "A SENTENCE IS SHOWN WITH A HOLE"
+
+  # An older app draws "update the app" where the banner would be, all the time.
+  - id: kds-bn-silent
+    rule: kds-bn-1
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "        if (this.b.core.blocks[block]?.silent) return this.prune(n.id, 'client');\n"
+    replace: "\n"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test test/unit/timed-notice.test.ts"
+    fails_with: "AN OLDER APP SHOWS SOMETHING IN PLACE OF A BANNER"
+
+  # A banner that would always be there is taken.
+  - id: kds-bn-condition
+    rule: kds-bn-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "if (!props.when && !props.from && !props.until)"
+    replace: "if (false)"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test test/unit/timed-notice.test.ts"
+    fails_with: "A BANNER WITHOUT A CONDITION IS TAKEN"
+
+  # The time is the device's, whatever its clock says.
+  - id: kds-bn-clock
+    rule: kds-bn-1
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "    now: () => Date.now() + ahead,"
+    replace: "    now: () => Date.now() + 0 * ahead,"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off timed-notice.spec.ts -g "banner web: it counts"'
+    fails_with: "THE BANNER GOES BY THE CLOCK OF THE DEVICE"
+
+  # Nothing looks again at the minute: the banner stands until the page is read again.
+  - id: kds-bn-minute
+    rule: kds-bn-1
+    file: spikes/s4-ui/web/src/blocks/notice/timed.tsx
+    search: "      if (next === null) return;"
+    replace: "      if (next !== undefined) return;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off timed-notice.spec.ts -g "banner web: it counts"'
+    fails_with: "THE COUNTDOWN STANDS STILL"

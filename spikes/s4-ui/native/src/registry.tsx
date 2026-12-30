@@ -20,6 +20,8 @@ import { NativeWeeklyGrid } from '../../web/src/blocks/weekly-grid/native.tsx';
 import { NativeOrder } from '../../web/src/blocks/order/native.tsx';
 import { NativeCompare } from '../../web/src/blocks/compare/native.tsx';
 import { NativeQuiz } from '../../web/src/blocks/quiz/native.tsx';
+import { timed } from '../../web/src/blocks/notice/timed.tsx';
+import { useMeta } from './blocks/kit.tsx';
 import { NativeBoard } from '../../web/src/blocks/board/native.tsx';
 import { NativeMediaCards } from '../../web/src/blocks/media-card/native.tsx';
 import { NativeChooser } from '../../web/src/blocks/chooser/native.tsx';
@@ -822,11 +824,12 @@ function Calendar({ node, ctx }: NodeProps) {
 
 function Notice({ node, ctx }: NodeProps) {
   const th = useT();
+  // a countdown changes every minute: read when reached, not said each time (`still`)
   // A toned notice (palette): the status's soft background and its text colour; untoned, the dashed outline.
   const tone = node.props.tone === 'info' || node.props.tone === 'warning' ? node.props.tone : null;
   return (
     <View
-      role="status"
+      role={node.props.still ? 'note' : 'status'}
       style={
         tone
           ? { borderRadius: th.radius, padding: th.space(4), backgroundColor: th.c(`status.${tone}Soft`) }
@@ -839,6 +842,7 @@ function Notice({ node, ctx }: NodeProps) {
     </View>
   );
 }
+const TimedNotice = timed(Notice, useMeta);
 function Fallback({ ctx }: NodeProps) {
   const th = useT();
   return (
@@ -865,6 +869,7 @@ const ALL_BLOCKS: Registry['blocks'] = byDoor({
   'form@1': Form,
   'tile@1': Tile,
   'calendar@1': Calendar,
+  'notice@2': (p: NodeProps) => ((p.ctx.api as any).kind === 'records' ? <TimedNotice {...p} /> : null),
   'notice@1': Notice,
   'filter-panel@1': NativeFilterPanel,
   'timeframe@1': (p: NodeProps) => ((p.ctx.api as any).kind === 'records' ? <NativeTimeframe {...p} /> : null),

@@ -267,8 +267,12 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
   // its caller unchanged). k-ui-refused-read-no-crash: under it, the one wrapper that asks a refused read (429) again
   // after its Retry-After (runtime/src/retry.ts); writes pass through unchanged.
   const closed = opts.onAccessClosed;
+  // how far the server's clock is ahead of the device's, by its last answer (`now`)
+  let ahead = 0;
   const fetch = (input: string, init?: RequestInit): Promise<Response> =>
     fetchRetrying(input, init, opts.retry).then((r) => {
+      const at = Date.parse(r.headers.get('date') ?? '');
+      if (Number.isFinite(at)) ahead = at - Date.now();
       if (closed) void isAccessClosed(r).then((yes) => yes && closed());
       return r;
     });
@@ -345,6 +349,8 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
   };
   return {
     kind: 'records' as const,
+    /** Now by the server's clock (the device's before the first answer). */
+    now: () => Date.now() + ahead,
     queries: t.queries,
     principal: principalFor(t.cedar ?? { roles: {} }, roles),
     decide: (kind: 'query' | 'command' | 'call', id: string) => decide(t.cedar, roles, kind, id),
