@@ -71,6 +71,7 @@ keys:
   site.department_table: { group: organisation, order: 131, risk: medium, help: registry.help.site.department_table, level: advanced }
   person.department_roles: { group: organisation, order: 130, risk: medium, help: registry.help.person.department_roles, level: advanced }
   person.unique_contacts: { group: organisation, order: 135, risk: medium, help: registry.help.person.unique_contacts, level: advanced }
+  person.contacts_free_when: { group: organisation, order: 140, risk: medium, help: registry.help.person.contacts_free_when, level: advanced }
   person.import_columns: { group: organisation, order: 136, risk: low, help: registry.help.person.import_columns, level: advanced }
   person.import_duplicates: { group: organisation, order: 137, risk: medium, help: registry.help.person.import_duplicates, level: advanced }
   person.slot_hours_start: { group: organisation, order: 138, risk: medium, help: registry.help.person.slot_hours_start, level: advanced }

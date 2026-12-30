@@ -197,6 +197,7 @@ config.person.engagement_past_start: "Un engagement peut commencer dans le pass�
 config.person.engagement_min_months: "Durée minimum d'un engagement avec une fin convenue, en mois"
 config.person.postal_code_digits: "Nombre de chiffres du code postal d'une personne"
 config.person.unique_contacts: "Coordonnées propres à une seule personne"
+config.person.contacts_free_when: "Statuts qui libèrent les coordonnées"
 config.person.import_columns: "Colonnes d'un fichier de personnes"
 config.person.import_duplicates: "Ce qui fait un doublon à l'import"
 config.person.own_answers: "Réponses qu'une personne donne elle-même avant la validation"

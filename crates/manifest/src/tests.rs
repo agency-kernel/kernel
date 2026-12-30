@@ -9088,6 +9088,18 @@ fn unique_contacts_are_checked() {
         ),
         (
             PERSON,
+            "free: { field: status, ",
+            "free: { field: city, ",
+            "free: city is no text field with options",
+        ),
+        (
+            PERSON,
+            "setting: person.contacts_free_when",
+            "setting: person.unique_contacts",
+            "free: person.unique_contacts is no text_list key of values of status",
+        ),
+        (
+            PERSON,
             "by: actor_id, list: children, where: { role: parent } }\n  refused",
             "by: role, list: children, where: { role: parent } }\n  refused",
             "shared_by",

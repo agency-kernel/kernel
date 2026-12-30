@@ -3731,6 +3731,15 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.person.unique_contacts
+  # The statuses of people whose contacts are free for others (`unique_contacts.free`). An empty list: none.
+  - key: person.contacts_free_when
+    owner: kernel
+    type: text_list
+    default: []
+    allowed: [suspended, archived]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.person.contacts_free_when
   # An import of people (blueprint `import`, kernel `bulk`): the file's columns, in order (empty: the page's own), and
   # the fields that make a row a duplicate when all are equal (empty: none is).
   - key: person.import_columns

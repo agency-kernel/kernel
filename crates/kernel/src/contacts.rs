@@ -9,6 +9,9 @@
 //! - **Only what the write changes.** A contact stored before the agency turned the setting on stays, and so does a
 //!   record saved for another reason. A person who stops being the one a family shared with answers for every contact
 //!   they hold; one linked for the first time only gains a family, so nothing is asked again.
+//! - **Who left holds none.** The contacts of a person the agency counts out (`free`: archived, say) are free for others
+//!   and are not asked about. Someone who comes back answers for every contact they hold, and none is proved any more:
+//!   it may have been another's since. So it is for everybody who comes back, taken or not, which tells nobody.
 //! - **One at a time.** Writers of the same contact wait for each other, so two at once do not both pass.
 use kernel_api::{Reason, Record, RequestCtx, Uuid, Value};
 use manifest::ContactKind;
@@ -43,7 +46,52 @@ pub(crate) fn unproved(t: &Table, cur: &Record, fields: &Record) -> Record {
         .collect()
 }
 
+/// What the field `f` of `rec` holds, if it is one of `freed`.
+fn counted_out(rec: &Record, f: &str, freed: &[String]) -> bool {
+    matches!(rec.get(f), Some(Value::Text(v)) if freed.contains(v))
+}
+
 impl Kernel {
+    /// The field that says whose contacts are free for others, and its values the agency lists now.
+    async fn freed_now(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        u: &UniqueContacts,
+    ) -> Result<(&'static str, Vec<String>), KernelError> {
+        let Some((field, setting)) = &u.free else {
+            return Ok(("", vec![]));
+        };
+        let listed = self.setting_in_str(&s.tx, ctx.tenant, setting).await?;
+        Ok((field, crate::readers::words(&listed)))
+    }
+
+    /// The proofs a write of `fields` over `cur` ends because the person comes back: their contacts were free for others.
+    pub(crate) async fn unproved_on_return(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        cur: &Record,
+        fields: &Record,
+    ) -> Result<Record, KernelError> {
+        let Some(u) = &t.unique_contacts else {
+            return Ok(Record::new());
+        };
+        // Asked only when the field changes.
+        let moved = |f: &str| fields.get(f).is_some_and(|v| Some(v) != cur.get(f));
+        if !u.free.as_ref().is_some_and(|(f, _)| moved(f)) {
+            return Ok(Record::new());
+        }
+        let (field, freed) = self.freed_now(s, ctx, u).await?;
+        if !counted_out(cur, field, &freed) || counted_out(fields, field, &freed) {
+            return Ok(Record::new());
+        }
+        Ok((u.proven.values())
+            .map(|at| (at.to_string(), Value::Null))
+            .collect())
+    }
+
     /// Whether the agency keeps this contact to one person.
     pub(crate) async fn unique_now(
         &self,
@@ -59,7 +107,7 @@ impl Kernel {
     }
 
     /// The contacts this write of `rec` (a row of `t` as stored, `before` its update) changed, or all of them when it
-    /// takes the record from the person it named: none is one that another person the writer sees holds.
+    /// takes the record from the person it named or brings its person back: none is one that another person the writer sees holds.
     pub(crate) async fn check_contacts(
         &self,
         s: &Session,
@@ -72,8 +120,13 @@ impl Kernel {
         let Some(u) = &t.unique_contacts else {
             return Ok(());
         };
+        let (field, freed) = self.freed_now(s, ctx, u).await?;
+        if counted_out(rec, field, &freed) {
+            return Ok(());
+        }
+        let back = before.is_some_and(|b| counted_out(b, field, &freed));
         let was = before.and_then(|b| b.get(u.on));
-        let left = matches!(was, Some(Value::Uuid(_))) && was != rec.get(u.on);
+        let left = back || matches!(was, Some(Value::Uuid(_))) && was != rec.get(u.on);
         let changed: Vec<(&'static str, ContactKind, &String)> = u
             .fields
             .iter()
@@ -104,7 +157,8 @@ impl Kernel {
         }
     }
 
-    /// The other people who hold this contact (`proven`: and proved it), the family of `rec` left out, whoever asks.
+    /// The other people who hold this contact (`proven`: and proved it), the family of `rec` and whoever is counted out
+    /// left out, whoever asks.
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn contact_holders(
         &self,
@@ -142,6 +196,11 @@ impl Kernel {
         );
         if proven && let Some(at) = u.proven.get(field) {
             sql.push_str(&format!(" AND p.{at} IS NOT NULL"));
+        }
+        let (out, freed) = self.freed_now(s, ctx, u).await?;
+        if !freed.is_empty() {
+            let freed = b.bind(Param::TextArray(freed));
+            sql.push_str(&format!(" AND (p.{out} = ANY({freed})) IS NOT TRUE"));
         }
         if let Some(Value::Uuid(me)) = rec.get(u.on) {
             let links = self.internal(u.links)?;

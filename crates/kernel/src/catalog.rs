@@ -401,6 +401,8 @@ pub struct UniqueContacts {
     /// The timestamp of each contact's proof (`proven`), by contact field.
     pub proven: BTreeMap<&'static str, &'static str>,
     pub setting: String,
+    /// The field that says whose contacts are free for others, and the setting that lists its values.
+    pub free: Option<(&'static str, String)>,
     pub on: &'static str,
     pub links: &'static str,
     pub by: &'static str,
@@ -2426,6 +2428,7 @@ impl Catalog {
                         .map(|(f, p)| (intern(f), intern(p)))
                         .collect(),
                     setting: u.setting.clone(),
+                    free: (u.free.as_ref()).map(|x| (intern(&x.field), x.setting.clone())),
                     on: intern(&u.shared_by.on),
                     links: table_of(&u.shared_by.entity).unwrap_or_default(),
                     by: intern(&u.shared_by.by),

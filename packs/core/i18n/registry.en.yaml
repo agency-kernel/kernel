@@ -258,6 +258,7 @@ registry.help.person.engagement_past_start: "When off, a start date before today
 registry.help.person.engagement_min_months: "An agreed end closer to the start than this many months is refused when it is saved. 0: any date after the start."
 registry.help.person.postal_code_digits: "A person's postal code must have exactly this many digits when it is saved. 0: any text."
 registry.help.person.unique_contacts: "Someone else's email address or phone number is refused when you save a person, if you can see who holds it. A parent and their children may share. Empty: duplicates are allowed."
+registry.help.person.contacts_free_when: "Someone else may take the email address and phone number of a person at these statuses. Whoever comes back answers for their contacts again, and proves them again. Empty: nobody's are free."
 registry.help.person.import_columns: "The columns of the template and of the files people are imported from, in order. Empty: each page has its own."
 registry.help.person.import_duplicates: "A row is refused when all of these are equal to an earlier row of the file, or to a person you can see. A row leaving one empty is not compared. Empty: nothing is."
 registry.help.person.own_answers: "What a person fills in themself on their own record while their file is not validated: their situation, work, studies, address and birth date, under the same form rules as staff. Once the team validates the file, only staff change them. Empty: staff fill them in."
