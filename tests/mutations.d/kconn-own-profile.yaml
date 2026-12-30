@@ -1,0 +1,11 @@
+format: mutations/1
+mutations:
+  # A pupil reads their own school and level by name (SCR-MOBUI-131).
+  - id: own-profile-names
+    rule: SCR-MOBUI-131
+    file: packs/tutoring/access/policies.cedar
+    search: "permit (principal, action == Action::\"view\", resource is RefItem)"
+    replace: "permit (principal in Role::\"coordinator\", action == Action::\"view\", resource is RefItem)"
+    run: cargo test -p server --all-features --test person_profile a_pupil_reads
+    fails_with: "A PUPIL DOES NOT READ THEIR SCHOOL AND LEVEL BY NAME"
+    needs: [db]

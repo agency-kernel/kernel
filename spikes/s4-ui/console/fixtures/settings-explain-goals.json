@@ -1,0 +1,54 @@
+{
+ "version": 4,
+ "items": [
+  {
+   "key": "metrics.goals",
+   "type": "metric_goals",
+   "label": "Goals of the figures",
+   "secret": false,
+   "value": {
+    "hours_done": {
+     "better": "more",
+     "value": 120
+    },
+    "attendance_rate": {
+     "value": 90,
+     "warn": 80,
+     "better": "more"
+    }
+   },
+   "source": "tenant",
+   "default": {},
+   "levels": {
+    "platform": null,
+    "pack": null,
+    "targeted": [],
+    "tenant": {
+     "hours_done": {
+      "better": "more",
+      "value": 120
+     },
+     "attendance_rate": {
+      "value": 90,
+      "warn": 80,
+      "better": "more"
+     }
+    }
+   },
+   "ceiling": null,
+   "min": null,
+   "max": 100,
+   "options": [],
+   "org_unit_overrides": 0,
+   "can_edit": true,
+   "group": {
+    "id": "reports",
+    "label": "Reports",
+    "order": 9
+   },
+   "order": 20,
+   "risk": "low",
+   "help": "The goal each figure should reach."
+  }
+ ]
+}

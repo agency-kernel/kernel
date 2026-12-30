@@ -1600,8 +1600,8 @@ mutations:
   - id: kca-attendance-sends-its-inputs
     rule: kca-1
     file: spikes/s4-ui/fixtures/core/calls.yaml
-    search: "    - { name: attended, type: bool, required: true }"
-    replace: "    - { name: attended, type: bool }"
+    search: "  path: /v1/bookings/{id}/attendance\n"
+    replace: "  path: /v1/bookings/{id}/attendance\n  input: [party_id]\n  sent: [attended]\n"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/route-form.test.ts
     fails_with: "ATTENDANCE DOES NOT SEND THE INPUTS ITS ROUTE TAKES"

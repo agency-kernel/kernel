@@ -25,9 +25,45 @@ export type Versions = {
     /** A publish planned on this page (the server has no planned publish). */
     scheduled?: string;
     zone?: string;
+    /** Every tenant value at this version, as served (absent on a planned publish). */
+    overlay?: Record<string, unknown>;
   }[];
 };
 
+/** One published change to one entry: its value before and after, at that version. */
+export type KeyChange = { version: number; at: string; by?: string; byId?: string; reason: string; from: unknown; to: unknown };
+
+/**
+ * The versions at which `key` changed, newest first: each one whose value of `key` differs from the version before it
+ * (a value not set reads `undefined`, the standard). The first version counts only when it sets the key. Every
+ * factory-table page shows its own entries' history this way, from the one list of versions.
+ *
+ * Only a publish or a restore keeps a version: a direct change (`PUT /v1/settings`, a list confirmed by name) made
+ * between two versions shows under the next one, with that one's reason, and one made since the newest is not in
+ * any (see `sinceNewest`).
+ */
+export function keyChanges(v: Versions, key: string): KeyChange[] {
+  const out: KeyChange[] = [];
+  let before: unknown = undefined;
+  for (const x of [...v.items].filter((i) => i.overlay).sort((a, b) => a.version - b.version)) {
+    const now = x.overlay![key];
+    if (JSON.stringify(now) !== JSON.stringify(before)) out.push({ version: x.version, at: x.at, by: x.by, byId: x.byId, reason: x.reason, from: before, to: now });
+    before = now;
+  }
+  return out.reverse();
+}
+
+const plain = (x: unknown) => JSON.stringify(x ?? null);
+/**
+ * The entry's change made since the newest version, which no version holds (a direct save): from that version's value
+ * (the standard when there is none yet) to `now`, the tenant value live now; null when they are the same.
+ */
+export function sinceNewest(v: Versions, key: string, now: unknown): { from: unknown; to: unknown } | null {
+  const newest = [...v.items].filter((i) => i.overlay).sort((a, b) => b.version - a.version)[0];
+  // no version yet (an agency that only ever saved directly): the standard is what a first version would differ from
+  const from = newest?.overlay![key];
+  return plain(from) === plain(now) ? null : { from, to: now };
+}
 type Served = { version: number; items: { version: number; reason: string; published_by: string; published_at: string; overlay: Record<string, unknown> }[] };
 
 export function versionsFrom(j: unknown): Versions {
@@ -43,6 +79,6 @@ export function versionsFrom(j: unknown): Versions {
   return {
     live: s.items.reduce((n, v) => Math.max(n, v.version), 0),
     current: s.version,
-    items: s.items.map((v) => ({ version: v.version, byId: v.published_by, at: v.published_at, reason: v.reason, changes: changes.get(v.version) ?? 0 })),
+    items: s.items.map((v) => ({ version: v.version, byId: v.published_by, at: v.published_at, reason: v.reason, changes: changes.get(v.version) ?? 0, overlay: v.overlay })),
   };
 }

@@ -1,0 +1,52 @@
+# Page actions from the routes manifest (spikes/s4-ui/compiler/src/load.ts).
+format: mutations/1
+mutations:
+  # A route with an `input:` is a call only when calls.yaml names it: nobody can use it until somebody writes it again.
+  - id: kds-fa-generated
+    rule: kds-fa-1
+    file: spikes/s4-ui/compiler/src/load.ts
+    search: "    add(id, { method: r.method, path: r.path }, r);\n"
+    replace: "    continue;\n"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test --test-name-pattern='every write the routes manifest' test/unit/calls.test.ts"
+    fails_with: "A ROUTE WITH AN INPUT IS NO CALL"
+
+  # A screen leaves out an input the route requires: the form posts and is always refused.
+  - id: kds-fa-required
+    rule: kds-fa-1
+    file: spikes/s4-ui/compiler/src/load.ts
+    search: "refuse(`the route requires ${r.name}`);"
+    replace: "void r;"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test --test-name-pattern='a screen may ask for more' test/unit/calls.test.ts"
+    fails_with: 'ACCEPTED: \["kind"\]'
+
+  # A screen gives an input another type than its route reads.
+  - id: kds-fa-type
+    rule: kds-fa-1
+    file: spikes/s4-ui/compiler/src/load.ts
+    search: "    if (i.type !== undefined && i.type !== type) refuse(`${i.name} is ${r.type} in its route`);\n"
+    replace: "\n"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test --test-name-pattern='a screen may ask for more' test/unit/calls.test.ts"
+    fails_with: 'ACCEPTED: \[\{"name":"who","type":"text"\}\]'
+
+  # A form of a call nobody wrote words for shows the names of its fields.
+  - id: kds-fa-words
+    rule: kds-fa-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "out.push({ code: 'ui.call.no_words', params: { node: where, call: props.call, input: String(i), locale: l } });"
+    replace: "void l;"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test --test-name-pattern='offered to nobody by itself' test/unit/calls.test.ts"
+    fails_with: "A FORM SHOWS THE NAME OF A FIELD INSTEAD OF WORDS"
+
+  # A call the tenant does not list reaches its documents.
+  - id: kds-fa-listed
+    rule: kds-fa-1
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "!(this.b.files.tenant.calls ?? []).includes(id)"
+    replace: "id === ''"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test --test-name-pattern='offered to nobody by itself' test/unit/calls.test.ts"
+    fails_with: "A CALL THE TENANT DOES NOT LIST IS SENT"

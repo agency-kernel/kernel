@@ -57,12 +57,12 @@ mutations:
     dir: spikes/s4-ui
     run: 'node --import tsx --test test/unit/family-calls.test.ts'
     fails_with: "MEETINGS TABLE search"
-  # A tutor plans a session of their own pair: the page cannot name other people for it.
+  # A tutor plans a session of their own pair: what it asks stays the session's title and times (a route's list keeps other people out).
   - id: kform-family-plan
     rule: G-PCM2
     file: spikes/s4-ui/fixtures/core/calls.yaml
-    search: "  path: /v1/pairs/{id}/sessions\n  input:\n"
-    replace: "  path: /v1/pairs/{id}/sessions\n  input:\n    - { name: beneficiary_id, type: ref }\n"
+    search: "  input: [title, starts_at, ends_at]\n"
+    replace: "  input: [starts_at, ends_at]\n"
     dir: spikes/s4-ui
     run: 'node --import tsx --test test/unit/family-calls.test.ts'
     fails_with: "PLAN BODY"

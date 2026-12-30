@@ -7670,8 +7670,8 @@ fn a_visible_relation_is_only_asked_whether_a_seen_row_matches() {
         (
             (
                 OCC,
-                "kind != 'joint' && status in ['planned', 'in_progress'] && !participations",
-                "related.children_seen.exists(c, true) && kind != 'joint' && status in ['planned', 'in_progress'] && !participations",
+                "kind != 'joint' && delivery_mode == 'remote' && status in ['planned', 'in_progress'] && !participations",
+                "related.children_seen.exists(c, true) && kind != 'joint' && delivery_mode == 'remote' && status in ['planned', 'in_progress'] && !participations",
             ),
             "a timer",
             "relation children_seen (read: visible): read by timer provider_late",

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { versionsFrom } from './versions';
+import { goalsFrom } from './pages/figures';
 import type { AccessItem, AccessMap } from './pages/roles';
 
 declare const __CONSOLE_FIXTURES__: boolean;
@@ -36,6 +37,10 @@ export const RESOURCES = {
   secrets: { path: '/v1/settings/secrets', live: true, fixture: 'settings-secrets' },
   popups: { path: '/v1/popups', live: true, fixture: 'popups' },
   roles: { path: '/v1/settings/access', live: true, fixture: 'settings-access' },
+  // row k-metrics-list (K-RPT): not on main yet, so the product build shows the figures page as not connected
+  metrics: { path: '/v1/metrics', live: false, fixture: 'metrics' },
+  // the agency's own `metrics.goals`, which the figures page edits whole
+  goals: { path: '/v1/settings/explain', live: true, fixture: 'settings-explain-goals', adapt: goalsFrom },
 } as const;
 export type Resource = keyof typeof RESOURCES;
 const adapt = (name: Resource, j: unknown) => {

@@ -1,0 +1,104 @@
+# Mutation checks of the figures page (factory-table pages part b, lane BO-UI): the agency's goals go in the draft as
+# one map beside its live ones, a goal that is not a number stays out, and the page says not connected until
+# GET /v1/metrics lands (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # A goal typed replaces the agency's whole map: its other live goals are dropped.
+  - id: boui-figures-goals-kept
+    rule: boui-65
+    file: spikes/s4-ui/console/src/pages/figures.tsx
+    search: "    put(back ? { ...rest, [id]: back } : rest);"
+    replace: "    put(back ? { [id]: back } : {});"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off figures.spec.ts -g "whose it is"'
+    fails_with: "FIGURES: A GOAL TYPED IS THE AGENCY'S, BESIDE ITS LIVE ONES"
+  # Anything typed is taken as a number: a goal that is not one is no longer said so.
+  - id: boui-figures-not-a-number
+    rule: boui-65
+    file: spikes/s4-ui/console/src/pages/figures.tsx
+    search: "Number(s.trim().replace(',', '.')) : undefined);"
+    replace: "Number(s.trim().replace(',', '.')) : NaN);"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off figures.spec.ts -g "not a number"'
+    fails_with: "FIGURES: A GOAL THAT IS NOT A NUMBER IS SAID SO"
+  # The product build reads a route that is not on main and shows what it answers.
+  - id: boui-figures-not-connected
+    rule: boui-65
+    file: spikes/s4-ui/console/src/source.ts
+    search: "  metrics: { path: '/v1/metrics', live: false, fixture: 'metrics' },"
+    replace: "  metrics: { path: '/v1/metrics', live: true, fixture: 'metrics' },"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off figures.spec.ts -g "product build"'
+    fails_with: "FIGURES: NOT CONNECTED UNTIL THE ROUTE LANDS"
+  # One of the agency's own figures is edited here as a goal of `metrics.goals`, which the kernel refuses.
+  - id: boui-figures-own-goal
+    rule: boui-65
+    file: spikes/s4-ui/console/src/pages/figures.tsx
+    search: "        if (m.own)\n"
+    replace: "        if (m.own && m.id === '')\n"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off figures.spec.ts -g "whose it is"'
+    fails_with: "FIGURES: AN OWN FIGURE'S GOAL IS ITS OWN, NOT THE APP'S"
+  # Review 343 MUST 1: a box left empty keeps the last number typed in the draft, not the live goal.
+  - id: boui-figures-empty-keeps-live
+    rule: boui-65
+    file: spikes/s4-ui/console/src/pages/figures.tsx
+    search: "    if (v === undefined || w === undefined) return putOne(id, undefined);"
+    replace: "    if (v === undefined || w === undefined) return;"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off figures.spec.ts -g "key by key"'
+    fails_with: "FIGURES: AN EMPTY BOX KEEPS THE LIVE GOAL, NOT THE LAST NUMBER TYPED"
+  # Review 343 MUST 2: the live goals are built from the listed figures, so goals of figures left out are lost.
+  - id: boui-figures-unlisted-goals
+    rule: boui-65
+    file: spikes/s4-ui/console/src/pages/figures.tsx
+    search: "  const live: Goals = stored.state === 'ok' ? stored.data ?? {} : {};"
+    replace: "  const live: Goals = Object.fromEntries(d.items.filter((m) => m.goal_own && m.goal).map((m) => [m.id, m.goal!]));"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off figures.spec.ts -g "whose it is"'
+    fails_with: "FIGURES: A GOAL OF A FIGURE NOT LISTED IS KEPT"
+  # Review 343 MUST 3: "lower is better" is read from a goal that is not there yet.
+  - id: boui-figures-better-kept
+    rule: boui-65
+    file: spikes/s4-ui/console/src/pages/figures.tsx
+    search: "    const g: Goal = { value: v, warn: w, better: next.better };"
+    replace: "    const g: Goal = { value: v, warn: w, better: goals[id]?.better ?? 'more' };"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off figures.spec.ts -g "lower is better"'
+    fails_with: "FIGURES: THE CHOICE MADE BEFORE THE GOAL IS KEPT"
+  # Review 343 SHOULD 5: a goal on the wrong side of its "still acceptable" mark goes in the draft.
+  - id: boui-figures-refused-side
+    rule: boui-65
+    file: spikes/s4-ui/console/src/pages/figures.tsx
+    search: "  if (g.warn != null && (g.better === 'more' ? g.warn > g.value : g.warn < g.value)) return 'side';"
+    replace: "  if (g.warn === -1) return 'side';"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off figures.spec.ts -g "would refuse"'
+    fails_with: "FIGURES: A GOAL ON THE WRONG SIDE STAYS OUT"
+  # Review 345 MUST 1: while the saved goals are not read, the agency's own goal shows as "No goal".
+  - id: boui-figures-goal-shown-unread
+    rule: boui-65
+    file: spikes/s4-ui/console/src/pages/figures.tsx
+    search: "        const mine = goals[m.id] ?? (stored.state !== 'ok' && m.goal_own ? m.goal ?? undefined : undefined);"
+    replace: "        const mine = goals[m.id];"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off figures.spec.ts -g "cannot be read"'
+    fails_with: "FIGURES: THE AGENCY'S GOAL SHOWS WHILE ITS SAVED GOALS ARE NOT READ"
+  # Review 345 SHOULD 2: the note says the goals failed while they are still being read.
+  - id: boui-figures-loading-note
+    rule: boui-65
+    file: spikes/s4-ui/console/src/pages/figures.tsx
+    search: "stored.state === 'loading' ? t('figures.goals_loading') : t('figures.goals_unread')"
+    replace: "stored.state === 'loading' ? t('figures.goals_unread') : t('figures.goals_unread')"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off figures.spec.ts -g "still being read"'
+    fails_with: "FIGURES: LOADING IS NOT A FAILURE"
+  # Review 345 SHOULD 3: goals compared as JSON text: key order or a missing mark counts as a change.
+  - id: boui-figures-same-goal
+    rule: boui-65
+    file: spikes/s4-ui/console/src/pages/figures.tsx
+    search: "  a === b || (!!a && !!b && a.value === b.value && (a.warn ?? null) === (b.warn ?? null) && a.better === b.better);"
+    replace: "  JSON.stringify(a) === JSON.stringify(b);"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off figures.spec.ts -g "typed back"'
+    fails_with: "FIGURES: THE SAVED GOAL AGAIN IS NO CHANGE"

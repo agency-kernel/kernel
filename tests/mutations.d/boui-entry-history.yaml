@@ -1,0 +1,58 @@
+# Mutation checks of the factory-table pages, part a (lane BO-UI): each entry shows its own published changes, read
+# from the agency's versions, and says so when they cannot be read (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # A version that did not change the entry is listed as a change of it.
+  - id: boui-history-own-changes
+    rule: boui-63
+    file: spikes/s4-ui/console/src/versions.ts
+    search: "    if (JSON.stringify(now) !== JSON.stringify(before)) out.push("
+    replace: "    if (now !== null) out.push("
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off settings-history.spec.ts -g "read from the served versions"'
+    fails_with: "HISTORY: READ FROM THE SERVED VERSIONS"
+  # Versions that cannot be read show nothing instead of saying so.
+  - id: boui-history-not-connected
+    rule: boui-63
+    file: spikes/s4-ui/console/src/pages/entry-history.tsx
+    search: "  if (versions.state !== 'ok') return <p className=\"muted\" data-history=\"off\">{t('history.not_connected')}</p>;"
+    replace: "  if (versions.state !== 'ok') return null;"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off settings-history.spec.ts -g "cannot be read"'
+    fails_with: "HISTORY: NOT CONNECTED WHEN THE VERSIONS ARE NOT READ"
+  # The settings page is not given the versions.
+  - id: boui-history-wired
+    rule: boui-63
+    file: spikes/s4-ui/console/src/main.tsx
+    search: "  return <SettingsPage key={tenant} v={v} t={t} edit={draft} versions={versions} />;"
+    replace: "  return <SettingsPage key={tenant} v={v} t={t} edit={draft} versions={void versions as never} />;"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off settings-history.spec.ts -g "newest first"'
+    fails_with: "HISTORY: EACH CHANGE OF THIS ENTRY ONLY, NEWEST FIRST"
+  # A value saved since the newest version (no version holds it) is not said: the card reads "not changed".
+  - id: boui-history-unversioned
+    rule: boui-63
+    file: spikes/s4-ui/console/src/versions.ts
+    search: "  return plain(from) === plain(now) ? null : { from, to: now };"
+    replace: "  return plain(from) === plain(now) || true ? null : { from, to: now };"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off settings-history.spec.ts -g "saved since the newest"'
+    fails_with: "HISTORY: A CHANGE SINCE THE NEWEST VERSION IS SAID"
+  # A change that reads alike on both sides is worded with its values ("1 of its own to 1 of its own").
+  - id: boui-history-reads-alike
+    rule: boui-63
+    file: spikes/s4-ui/console/src/pages/entry-history.tsx
+    search: "    value(from) === value(to) ? t('history.entry_changed', { version, at }) : "
+    replace: "    false ? t('history.entry_changed', { version, at }) : "
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off settings-history.spec.ts -g "reads alike"'
+    fails_with: "HISTORY: A CHANGE THAT READS ALIKE SAYS ONLY THAT IT CHANGED"
+  # An agency with no version yet: a value saved directly is not compared, and the card reads "not changed".
+  - id: boui-history-no-version-yet
+    rule: boui-63
+    file: spikes/s4-ui/console/src/versions.ts
+    search: "  const from = newest?.overlay![key];"
+    replace: "  if (!newest) return null;\n  const from = newest.overlay![key];"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off settings-history.spec.ts -g "no version yet"'
+    fails_with: "HISTORY: A CHANGE WITH NO VERSION YET IS SAID"

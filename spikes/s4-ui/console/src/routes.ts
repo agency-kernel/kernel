@@ -49,6 +49,7 @@ export const PAGES: readonly Page[] = [
   { id: 'lists', console: 'agency', section: 'forms', label: 'page.tenant.lists' },
   { id: 'settings', console: 'agency', section: 'work', label: 'page.tenant.settings', resource: 'settings' },
   { id: 'modules', console: 'agency', section: 'work', label: 'page.tenant.modules', resource: 'modules' },
+  { id: 'figures', console: 'agency', section: 'work', label: 'page.tenant.figures', resource: 'metrics' },
   { id: 'messages', console: 'agency', section: 'messages', label: 'menu.agency.messages', resource: 'messages' },
   { id: 'popups', console: 'agency', section: 'messages', label: 'page.tenant.popups', resource: 'popups' },
   { id: 'access', console: 'agency', section: 'people', label: 'menu.agency.people', resource: 'roles' },

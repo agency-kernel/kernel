@@ -1,0 +1,5 @@
+# Lessons of boui/entry-history
+
+| # | Finding | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| boui-63 | The factory-table pages (owner plan #327) need each entry's own history, and only Changes & publish showed versions, counted as a whole. Review 341: only a publish or a restore keeps a version, so a value saved directly since the newest one is in none (said now as "changed since, without a version"), one saved between two shows under the next with its reason, and a change inside a map can read alike on both sides (said as "changed"). Limit: the server lists at most kernel.list_limit_max versions, so with more the oldest listed shows each key it holds as set from the standard | An entry's history is the versions at which its value changed, read from the one list of versions (`keyChanges` in console/src/versions.ts), shown under the entry by `EntryHistory`; while the versions cannot be read it says the history is not connected, never a guess. The settings page is its first user | settings-history.spec.ts (3 tests); mutations `boui-history-own-changes`, `boui-history-not-connected`, `boui-history-wired` |  | done |

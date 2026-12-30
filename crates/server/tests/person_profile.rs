@@ -568,6 +568,36 @@ async fn a_situation_is_read_by_staff_and_the_person_and_no_guardian() {
     }
 }
 
+/// SCR-MOBUI-131: a pupil sees their school and their level by name on their own record, not two ids.
+#[tokio::test]
+async fn a_pupil_reads_their_school_and_level_by_name() {
+    let Some(w) = world().await else { return };
+    let level = w.item(&w.manager, "level", "grade_6").await;
+    let school = w.item(&w.manager, "establishment", "north_school").await;
+    let me = Uuid::new_v4();
+    w.db.bootstrap_member(w.tenant, ActorId(me), w.sites[0], "learner", &[])
+        .await;
+    let answers = json!({ "kind": "learner", "level_id": level, "establishment_id": school });
+    for last in ["Own", "Classmate"] {
+        let (st, j) = w.join(&w.manager, last, answers.clone()).await;
+        assert_eq!(st, StatusCode::CREATED, "{j}");
+    }
+    w.db.exec(&format!(
+        "UPDATE individuals SET actor_id = '{me}' WHERE last_name = 'Own'"
+    ))
+    .await;
+    let mine = w.s.auth.issue(w.tenant, ActorId(me), 3600).unwrap();
+    let (_, j) = w.call("GET", "/v1/records/individual", &mine, None).await;
+    let rows = j["items"].as_array().unwrap();
+    let names = ["last_name", "level_label", "establishment_label"];
+    let read: Vec<_> = rows.iter().map(|r| names.map(|f| r[f].clone())).collect();
+    assert_eq!(
+        read,
+        [["Own", "Item grade_6", "Item north_school"].map(|v| json!(v))],
+        "A PUPIL DOES NOT READ THEIR SCHOOL AND LEVEL BY NAME, OR READS ANOTHER'S"
+    );
+}
+
 /// Why a person left is for the staff of their site: a remote coordinator and the person read null, and a remote
 /// coordinator finds nobody by it.
 #[tokio::test]

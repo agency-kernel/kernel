@@ -783,6 +783,7 @@ async fn timer_replay_sends_nothing_new() {
                 ("provider_id".into(), Value::Uuid(tutor)),
                 ("beneficiary_id".into(), Value::Uuid(child)),
                 ("title".into(), Value::Text("Maths".into())),
+                ("delivery_mode".into(), Value::Text("remote".into())),
                 ("starts_at".into(), Value::Time(start)),
                 ("ends_at".into(), Value::Time(start + TimeDelta::hours(1))),
             ]),

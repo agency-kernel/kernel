@@ -28,11 +28,13 @@ export type Core = {
 };
 
 /**
- * A declared module route: method, path and input from `fixtures/core/calls.yaml`; action and entity from the kernel's
- * routes manifest (`crates/server/routes.yaml`), matched by method and path. `declared: false` when the manifest has no
- * such route (the validator refuses it and the compiler never sends it).
+ * A module route a page may name: every write the kernel's routes manifest (`crates/server/routes.yaml`) gives an
+ * `input:`, and the routes `fixtures/core/calls.yaml` names. Action, entity and input are the manifest's; what a screen
+ * adds is in `calls.yaml`, matched by method and path. `declared: false` when the manifest has no such route (the
+ * validator refuses it and the compiler never sends it). A call is offered to nobody by being here: the tenant lists
+ * the ones it uses and Cedar decides per role.
  */
-export type CallDecl = { method: string; path: string; input: CallInput[]; at: Record<string, string>; preview: boolean; affects?: string; conflicts?: string; checks?: Record<string, CheckTone>; action: string | null; entity: string | null; declared: boolean };
+export type CallDecl = { method: string; path: string; input: CallInput[]; at: Record<string, string>; preview: boolean; affects?: string; conflicts?: string; checks?: Record<string, CheckTone>; generated?: true; action: string | null; entity: string | null; declared: boolean };
 
 /** The kernel's route registry: every route the server mounts, with the action and entity it needs. */
 export const ROUTES = new URL('../../../../crates/server/routes.yaml', import.meta.url).pathname;
@@ -41,13 +43,57 @@ export function loadCalls(file = join(FIXTURES, 'core', 'calls.yaml'), routes = 
   const decls: Record<string, any> = existsSync(file) ? (y(file) ?? {}) : {};
   const reg: any[] = existsSync(routes) ? (y(routes)?.routes ?? []) : [];
   const out: Record<string, CallDecl> = {};
-  for (const [id, d] of Object.entries(decls)) {
-    const r = reg.find((x) => x.method === d.method && x.path === d.path);
+  const add = (id: string, decl: any, r: any) => {
+    const d = { ...decl, input: callInputs(id, decl, r?.input) };
     // a time of day is an int the route reads (G-PCW-36): any other widget, or one on another type, is refused here
     for (const i of d.input ?? []) if (i.widget !== undefined && (i.widget !== MINUTES_WIDGET || i.type !== 'int')) throw new Error(`calls.yaml ${id}.${i.name}: widget ${i.widget} is for an int input only (minutes)`);
-    out[id] = { method: String(d.method), path: String(d.path), input: d.input ?? [], at: d.at ?? {}, preview: r?.preview === true, ...(d.affects ? { affects: String(d.affects) } : {}), ...(d.conflicts ? { conflicts: String(d.conflicts) } : {}), ...(d.checks ? { checks: d.checks } : {}), action: r?.action ?? r?.command ?? null, entity: r?.entity ?? null, declared: !!r && !!(r.action ?? r.command) && !!r.entity };
+    out[id] = { method: String(d.method), path: String(d.path), input: d.input, at: d.at ?? {}, preview: r?.preview === true, ...(d.affects ? { affects: String(d.affects) } : {}), ...(d.conflicts ? { conflicts: String(d.conflicts) } : {}), ...(d.checks ? { checks: d.checks } : {}), action: r?.action ?? r?.command ?? null, entity: r?.entity ?? null, declared: !!r && !!(r.action ?? r.command) && !!r.entity };
+  };
+  for (const [id, d] of Object.entries(decls)) add(id, d, reg.find((x) => x.method === d.method && x.path === d.path));
+  // every other write the manifest gives an input is a call too, by the name its path makes
+  const named = new Set(Object.values(decls).map((d) => `${d.method} ${d.path}`));
+  for (const r of reg) {
+    if (r.method === 'GET' || !Array.isArray(r.input) || named.has(`${r.method} ${r.path}`)) continue;
+    const id = callName(r.path);
+    // a name already taken is no call (test/unit/calls.test.ts is red until `calls.yaml` names the route): no page breaks
+    // for a route added on the server, and none stands in for another
+    if (Object.hasOwn(out, id)) continue;
+    add(id, { method: r.method, path: r.path }, r);
+    out[id].generated = true;
   }
   return out;
+}
+
+/** The name of a route's call when `calls.yaml` gives none: the first word of its path, then the others
+ * (`/v1/series/{id}/extend`: `series.extend`; `/v1/periods`: `periods.create`). */
+export function callName(path: string): string {
+  const [first, ...rest] = path.split('/').slice(2).filter((p) => !p.startsWith('{')).map((p) => p.replaceAll('-', '_'));
+  return `${first}.${rest.join('_') || 'create'}`;
+}
+
+/** What a screen may say of an input its route declares: how it is drawn and asked for, never what it is. */
+const DRAWN = ['only_if', 'widget', 'under', 'expected'] as const;
+
+/** A call's inputs. The route's own (`input:` in the routes manifest) give each name, type, options and what is
+ * required; `calls.yaml` picks the ones a form shows, in order (all of them when it lists none), says how each is drawn,
+ * and may only ask for more: an input the route does not take, another type, an option it does not have or a required
+ * input left out (but those the block sends itself, `sent`) is refused. A route without `input:` is described there. */
+export function callInputs(id: string, d: any, route: any[] | undefined): CallInput[] {
+  const refuse = (what: string): never => { throw new Error(`calls.yaml ${id}: ${what}`); };
+  if (!route) return d.input ?? [];
+  const listed: any[] = (d.input ?? route.map((r) => r.name)).map((i: any) => (typeof i === 'string' ? { name: i } : i));
+  for (const r of route) if (r.required && !listed.some((i) => i.name === r.name) && !(d.sent ?? []).includes(r.name)) refuse(`the route requires ${r.name}`);
+  return listed.map((i) => {
+    const r = route.find((x) => x.name === i.name) ?? refuse(`the route takes no input ${i.name}`);
+    const options: string[] | undefined = i.options ?? r.options;
+    // a text the route checks itself may be asked for as a choice: a type is never changed otherwise
+    const type = r.type === 'text' && i.options ? 'choice' : r.type;
+    if (i.type !== undefined && i.type !== type) refuse(`${i.name} is ${r.type} in its route`);
+    if (r.options && options?.some((o) => !r.options.includes(o))) refuse(`${i.name} has an option its route does not take`);
+    if (r.required && i.required === false) refuse(`the route requires ${i.name}`);
+    const drawn = Object.fromEntries(DRAWN.flatMap((k) => { const v = i[k] ?? (k === 'only_if' ? r[k] : undefined); return v === undefined ? [] : [[k, v]]; }));
+    return { name: r.name, type, ...(r.required || i.required ? { required: true } : {}), ...(options ? { options } : {}), ...drawn } as CallInput;
+  });
 }
 
 /** A blueprint field as far as lists care: its type, closed list, nullability and reference target. */

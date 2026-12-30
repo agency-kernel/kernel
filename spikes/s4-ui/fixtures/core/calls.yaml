@@ -1,25 +1,30 @@
 # Module routes a screen may post to (route-form@1, call actions), by the contract's name for each route
-# (contracts/v<n>/http-modules.json). `method` and `path` name the route in crates/server/routes.yaml, which gives its
-# action and entity: one source with the kernel, and a route the manifest does not declare is refused at validation
-# and never sent. `input` is the request body, declared here until the routes manifest carries it (each name is a
-# field of the handler's body; `only_if`: shown and sent only while another input has one of these values;
-# a `bool` is a yes/no box, `required` when one of the two is always sent: it then starts at no;
-# `widget: minutes` on an int: minutes after midnight, drawn as a time of day, G-PCW-36). `at`: the
-# input a refusal is about, for the reasons that name none (the rest show above the form). `affects`: the key of the
-# answer's list of what the write makes or changes; `conflicts`: the reason code listing the clashes it would make
-# (visible ones, and a count of the others). Whether a route previews (`?dry_run=true`) is the manifest's `preview`.
-# `under`: the object of the body the route reads the input in;
+# (contracts/v<n>/http-modules.json). One source with the kernel: `method` and `path` name the route in
+# crates/server/routes.yaml, which gives its action, its entity and its inputs (names, types, options, what is required).
+# A route the manifest does not declare is refused at validation and never sent.
+# A write with `input:` there needs no entry here: it is a call by the name its path makes (`/v1/series/{id}/extend`:
+# `series.extend`). An entry gives another name, or says what a screen adds.
+# `input`: the inputs a form shows, in order, by name or as an object (all when absent). It may say how one is drawn and
+# ask for more, never less: `required` for one the route leaves open, `options` of a text or fewer of a choice;
+# `only_if`: shown and sent only while another input has one of these values; `widget: minutes` on an int: minutes after
+# midnight, drawn as a time of day (G-PCW-36); `under`: the object of the body the route reads the input in;
 # `expected`: an input the write should have while the inputs named have one of these values ('' for none chosen); the
-# form warns while it is empty and saves all the same. `checks`: the states a preview's `checks` answers, with its tone.
+# form warns while it is empty and saves all the same. A `bool` is a yes/no box, `required` when one of the two is
+# always sent: it then starts at no. For a route without `input:` in the manifest it is the body, types included.
+# `sent`: required inputs no form asks for, as the block that posts sends them itself.
+# `at`: the input a refusal is about, for the reasons that name none (the rest show above the form). `affects`: the key of
+# the answer's list of what the write makes or changes; `conflicts`: the reason code listing the clashes it would make
+# (visible ones, and a count of the others). `checks`: the states a preview's `checks` answers, with its tone.
+# Whether a route previews (`?dry_run=true`) is the manifest's `preview`.
 occurrences.edit:
   method: POST
   path: /v1/occurrences/{id}/edit
   input:
-    - { name: scope, type: choice, required: true, options: [this, following, all] }
-    - { name: date, type: date, only_if: { scope: [this] } }
-    - { name: local_time, type: time }
-    - { name: duration_minutes, type: int }
-    - { name: title, type: text }
+    - scope
+    - { name: date, only_if: { scope: [this] } }
+    - local_time
+    - duration_minutes
+    - title
   affects: items
   conflicts: occurrence.conflict
   at:
@@ -33,33 +38,33 @@ occurrences.create:
   method: POST
   path: /v1/occurrences
   input:
-    - { name: site_id, type: ref, required: true }
-    - { name: provider_id, type: ref, required: true }
-    - { name: beneficiary_id, type: ref, required: true }
-    - { name: classroom_id, type: ref }
+    - site_id
+    - provider_id
+    - { name: beneficiary_id, required: true }
+    - classroom_id
     # G-PCB-11: the pair it belongs to (its mode is the pair's), so the pair's counts include it
-    - { name: engagement_id, type: ref }
-    - { name: title, type: text, required: true }
-    - { name: starts_at, type: datetime, required: true }
-    - { name: ends_at, type: datetime, required: true }
+    - engagement_id
+    - title
+    - starts_at
+    - ends_at
     # G56: the kind of session and what that kind takes; a chooser option fixes the kind (route-form@2 `values`)
-    - { name: kind, type: choice, options: [tutorial, meeting, field_event, joint] }
-    - { name: meeting_type, type: choice, options: [information, welcome, collective], only_if: { kind: [meeting] } }
-    - { name: audience, type: choice, options: [tutors, guardians], only_if: { kind: [meeting] } }
-    - { name: max_participants, type: int, only_if: { kind: [meeting, field_event] } }
-    - { name: theme_id, type: ref, only_if: { kind: [meeting, field_event] } }
-    - { name: event_type_id, type: ref, only_if: { kind: [field_event] } }
-    - { name: activity_id, type: ref, only_if: { kind: [field_event] } }
-    - { name: budget_other, type: int, only_if: { kind: [field_event] } }
-    - { name: delivery_mode, type: choice, options: [in_person, remote] }
+    - { name: kind, options: [tutorial, meeting, field_event, joint] }
+    - { name: meeting_type, only_if: { kind: [meeting] } }
+    - { name: audience, only_if: { kind: [meeting] } }
+    - { name: max_participants, only_if: { kind: [meeting, field_event] } }
+    - { name: theme_id, only_if: { kind: [meeting, field_event] } }
+    - { name: event_type_id, only_if: { kind: [field_event] } }
+    - { name: activity_id, only_if: { kind: [field_event] } }
+    - { name: budget_other, only_if: { kind: [field_event] } }
+    - delivery_mode
     # G-PCB-14: what the session is about
-    - { name: programme_id, type: ref }
-    - { name: level_ids, type: list }
-    - { name: subject_ids, type: list, expected: { kind: ['', tutorial] } }
-    - { name: specialty_ids, type: list }
-    - { name: class_name, type: text }
+    - programme_id
+    - level_ids
+    - { name: subject_ids, expected: { kind: ['', tutorial] } }
+    - specialty_ids
+    - class_name
     # G-PCW-42: it takes place even on a closed day of the site's calendar
-    - { name: allow_closed_day, type: bool, required: true }
+    - { name: allow_closed_day, required: true }
   conflicts: occurrence.conflict
   # G-PCB-13: the tutor's and the learner's availability, and the room's seats
   checks: { available: success, unavailable: warning, unknown: muted, fits: success, too_small: warning }
@@ -71,24 +76,24 @@ series.create:
   method: POST
   path: /v1/series
   input:
-    - { name: site_id, type: ref, required: true }
-    - { name: provider_id, type: ref, required: true }
-    - { name: beneficiary_id, type: ref, required: true }
-    - { name: period_id, type: ref, required: true }
-    - { name: classroom_id, type: ref }
+    - site_id
+    - provider_id
+    - { name: beneficiary_id, required: true }
+    - period_id
+    - classroom_id
     # G-PCB-11: the pair it belongs to (its mode is the pair's), so the pair's counts include it
-    - { name: engagement_id, type: ref }
-    - { name: title, type: text, required: true }
-    - { name: starts_at, type: datetime, required: true }
-    - { name: duration_minutes, type: int, required: true }
-    - { name: rrule, type: choice, required: true, options: ["FREQ=WEEKLY", "FREQ=WEEKLY;INTERVAL=2", "FREQ=DAILY"] }
-    - { name: until_on, type: date }
+    - engagement_id
+    - title
+    - starts_at
+    - duration_minutes
+    - { name: rrule, required: true, options: ["FREQ=WEEKLY", "FREQ=WEEKLY;INTERVAL=2", "FREQ=DAILY"] }
+    - until_on
     # G-PCB-14: what the session is about
-    - { name: programme_id, type: ref }
-    - { name: level_ids, type: list }
-    - { name: subject_ids, type: list, expected: {} }
-    - { name: specialty_ids, type: list }
-    - { name: class_name, type: text }
+    - programme_id
+    - level_ids
+    - { name: subject_ids, expected: {} }
+    - specialty_ids
+    - class_name
   affects: occurrences
   conflicts: occurrence.conflict
   at:
@@ -104,8 +109,8 @@ occurrences.add_participant:
   method: POST
   path: /v1/occurrences/{id}/participants
   input:
-    - { name: party_id, type: ref, required: true }
-    - { name: role, type: choice, required: true, options: [organiser, provider, beneficiary] }
+    - party_id
+    - role
   at:
     occurrence.participant_not_a_member: party_id
     occurrence.participant_role: role
@@ -125,17 +130,12 @@ signups.approve:
 pairs.extend:
   method: POST
   path: /v1/pairs/{id}/extend
-  input:
-    - { name: until_on, type: date, required: true }
   affects: items
   at:
     series.too_long: until_on
 pairs.extend_many:
   method: POST
   path: /v1/pairs/extend
-  input:
-    - { name: ids, type: list, required: true }
-    - { name: until_on, type: date, required: true }
   affects: results
   at:
     bulk.item_count: ids
@@ -148,8 +148,6 @@ onboarding.step:
 onboarding.step_many:
   method: POST
   path: /v1/onboarding/steps/{step}
-  input:
-    - { name: ids, type: list, required: true }
   affects: results
   at:
     bulk.item_count: ids
@@ -158,10 +156,7 @@ onboarding.step_many:
 pairs.plan_session:
   method: POST
   path: /v1/pairs/{id}/sessions
-  input:
-    - { name: title, type: text }
-    - { name: starts_at, type: datetime, required: true }
-    - { name: ends_at, type: datetime, required: true }
+  input: [title, starts_at, ends_at]
   conflicts: occurrence.conflict
   at:
     occurrence.planned_in_past: starts_at
@@ -174,24 +169,22 @@ matching.propose:
   method: POST
   path: /v1/matching/proposals
   input:
-    - { name: matcher, type: choice, required: true, options: [pairing] }
-    - { name: site_id, type: ref }
-    - { name: title, type: text, required: true }
-    - { name: service_type_id, type: ref, required: true }
-    - { name: delivery_mode, type: choice, required: true, options: [in_person, remote] }
-    - { name: beneficiary_id, type: ref, required: true }
-    - { name: provider_id, type: ref }
-    - { name: weekday, type: choice, required: true, options: [mon, tue, wed, thu, fri, sat, sun] }
-    - { name: start_minute, type: int, widget: minutes, required: true }
-    - { name: end_minute, type: int, widget: minutes, required: true }
-    - { name: starts_on, type: date, required: true }
+    - matcher
+    - site_id
+    - title
+    - service_type_id
+    - delivery_mode
+    - beneficiary_id
+    - provider_id
+    - weekday
+    - { name: start_minute, widget: minutes }
+    - { name: end_minute, widget: minutes }
+    - starts_on
   at:
     proposal.site_required: site_id
 matching.accept:
   method: POST
   path: /v1/matching/proposals/{id}/accept
-  input:
-    - { name: matcher, type: choice, required: true, options: [pairing] }
 # G11: a session's join link, answered only to a participant inside the join window (`link_from` actions read it).
 occurrences.join:
   method: GET
@@ -218,21 +211,22 @@ occurrences.assignment:
 occurrences.board_stroke:
   method: POST
   path: /v1/occurrences/{id}/board/strokes
+  input: []
+  sent: [color, width, points]
 occurrences.board_clear:
   method: POST
   path: /v1/occurrences/{id}/board/clear
 occurrences.board_drawer:
   method: POST
   path: /v1/occurrences/{id}/board/drawer
-  input:
-    - { name: party_id, type: ref }
 # Row k-call-controls: a hand raised or lowered in the session's call, under the join rules; one's own (no `party_id`),
 # or another's lowered by the animator. The call posts its own body.
 occurrences.hand:
   method: POST
   path: /v1/occurrences/{id}/hand
+  sent: [up]
   input:
-    - { name: party_id, type: ref }
+    - party_id
 # Row k-call-guests: watching a session's call, for staff in scope holding a role of `video.watch.roles` (anyone else:
 # not found). Each answer with a room records the watch, so the call page asks it only when the person chooses to.
 occurrences.watch:
@@ -255,8 +249,6 @@ occurrences.guest_link_revoke:
 occurrences.rating:
   method: POST
   path: /v1/occurrences/{id}/rating
-  input:
-    - { name: stars, type: int }
 # f-ai-assistant: the session assistant, for the people `video.assistant.ways` lists (anyone else: not found; the feature
 # off, not connected or over the month's limit: the AI refusals). The join answer says whom to offer it. The call posts
 # the conversation, oldest first, the last the person's; the server keeps nothing.
@@ -273,8 +265,6 @@ occurrences.chat:
 occurrences.chat_send:
   method: POST
   path: /v1/occurrences/{id}/chat
-  input:
-    - { name: body, type: text, required: true }
 # k-page-calls-family: a guardian adds their own child. The page names no membership: the kernel finds the parent's own,
 # and the site with it. `entity` and `kind` are the pack's, fixed by the page (`values`); the rest is the child's record.
 children.add:
@@ -307,9 +297,6 @@ bookings.cancel:
 bookings.attendance:
   method: POST
   path: /v1/bookings/{id}/attendance
-  input:
-    - { name: party_id, type: ref, required: true }
-    - { name: attended, type: bool, required: true }
   at:
     booking.no_person_record: party_id
     booking.several_person_records: party_id
