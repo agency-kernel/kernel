@@ -363,8 +363,8 @@ mutations:
   - id: erase-close-held-elsewhere
     rule: ADR 048
     file: crates/kernel/src/erase/close.rs
-    search: 'if one(s, HELD_ELSEWHERE, ctx.tenant, any).await?.is_some() {'
-    replace: 'if one(s, HELD_ELSEWHERE, ctx.tenant, any).await?.is_some_and(|e| e.held.is_none()) {'
+    search: 'if self.erase_stop(s, ctx.tenant, &ids).await?.is_some() {'
+    replace: 'if self.erase_stop(s, ctx.tenant, &ids).await?.is_some_and(|e| e.held.is_none()) {'
     needs: [db]
     run: cargo test -p kernel --lib --all-features tests::erase_close
     fails_with: 'ERASED WHILE A RECORD OF THEIRS IS HELD'
@@ -532,8 +532,8 @@ mutations:
   - id: erase-race-start-waits
     rule: ADR 048
     file: crates/kernel/src/erase/close.rs
-    search: 'super::gone::lock_alone(s, ctx.tenant, &ids).await?;'
-    replace: 'let _ = super::gone::lock_alone;'
+    search: "super::gone::lock_alone(s, ctx.tenant, &ids).await?;\n        if self"
+    replace: "let _ = super::gone::lock_alone;\n        if self"
     needs: [db]
     run: cargo test -p kernel --lib --all-features tests::erase_close
     fails_with: 'ERASE PASSED AN OPEN WRITE'
@@ -798,6 +798,195 @@ mutations:
     run: cargo test -p server --all-features --test erase
     fails_with: 'THE WORKER ERASES NOBODY'
 
+  - id: erase-ask-tried
+    rule: ADR 048
+    file: crates/kernel/src/erase/ask.rs
+    search: '_ => self.erase_try(s, ctx, of.whom.person).await,'
+    replace: '_ => Ok(()),'
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'ASKED FOR WHAT CANNOT BE'
+
+  - id: erase-ask-undone
+    rule: ADR 048
+    file: crates/kernel/src/erase/ask.rs
+    search: 'let r = unit!(self, ctx, false, |s| async {'
+    replace: 'let r = unit!(self, ctx, true, |s| async {'
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'ASKING CLOSED THE PERSON'
+
+  - id: erase-ask-action
+    rule: ADR 048
+    file: crates/kernel/src/erase/ask.rs
+    search: "let may = self.residual(s, ctx, t, \"erase\")?;\n        let q ="
+    replace: "let may = self.residual(s, ctx, t, \"view\")?;\n        let q ="
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'a tutor MAY GET AN ERASE'
+
+  - id: erase-ask-every-record
+    rule: ADR 048
+    file: crates/kernel/src/erase/ask.rs
+    search: 'if s.tx.query(&mine).await?.len() != theirs {'
+    replace: 'if s.tx.query(&mine).await?.len() > theirs {'
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'NO ROLE, AND A RECORD OUT OF REACH'
+
+  - id: erase-ask-every-role
+    rule: ADR 048
+    file: crates/kernel/src/erase/ask.rs
+    search: '&& reached.await?.is_none() {'
+    replace: '&& reached.await.is_err() {'
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'A ROLE OUT OF REACH'
+
+  - id: erase-ask-not-yourself
+    rule: ADR 048
+    file: crates/kernel/src/erase/ask.rs
+    search: 'if ids.contains(&ctx.actor.0) {'
+    replace: 'if ids.is_empty() {'
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'STAFF ERASE THEMSELF'
+
+  - id: erase-ask-as-yourself
+    rule: ADR 048
+    file: crates/kernel/src/erase/ask.rs
+    search: 'if ctx.cause != Cause::User || ctx.subject != ctx.actor {'
+    replace: 'if ctx.cause != Cause::User {'
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'ERASED IN SOMEONE.S NAME'
+
+  - id: erase-ask-reason
+    rule: ADR 048
+    file: crates/kernel/src/erase/ask.rs
+    search: 'if why.trim().is_empty() {'
+    replace: 'if why.is_empty() {'
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'A STOP WITHOUT A REASON'
+
+  - id: erase-ask-one-person
+    rule: ADR 048
+    file: crates/kernel/src/erase/request.rs
+    search: "person_id = ANY($2) \\\n     ORDER BY"
+    replace: "person_id = ($2::uuid[])[1] \\\n     ORDER BY"
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'AN ERASE THAT RUNS UNSEEN'
+
+  - id: erase-ask-its-own-reach
+    rule: ADR 048
+    file: crates/kernel/src/erase/ask.rs
+    search: "if self.residual_as(s, ctx, t, Some(alone), \"erase\")? != Residual::Never {"
+    replace: "if self.residual_as(s, ctx, t, Some(alone), \"view\")? != Residual::Never {"
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'THE REACH OF A ROLE THAT MAY NOT ERASE'
+
+  - id: erase-ask-ended-role
+    rule: ADR 048
+    file: crates/kernel/src/erase/ask.rs
+    search: "if (cut || !roles.is_empty()) &&"
+    replace: "if (cut || roles.iter().any(|r| r.get(\"ends_at\") == Some(&Value::Null))) &&"
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'A ROLE THAT ENDED ELSEWHERE'
+
+  - id: erase-ask-no-role
+    rule: ADR 048
+    file: crates/kernel/src/erase/ask.rs
+    search: "if (cut || !roles.is_empty()) &&"
+    replace: "if (cut || roles.is_empty() || roles.len() > 0) &&"
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'REFUSED TO WHO MAY ERASE'
+
+  - id: erase-ask-sees-only
+    rule: ADR 048
+    file: crates/kernel/src/erase/ask.rs
+    search: "let may = self.residual(s, ctx, t, \"erase\")?;\n            let mine"
+    replace: "let may = self.residual(s, ctx, t, \"view\")?;\n            let mine"
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'A RECORD THEY ONLY SEE'
+
+  - id: erase-ask-after-a-hold
+    rule: ADR 048
+    file: crates/kernel/src/erase/ask.rs
+    search: "if e.ended_at.is_none() && e.asked.is_some() => Ok(())"
+    replace: "if e.ended_at.is_none() => Ok(())"
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'ASKED ON A HOLD WITHOUT A LOOK'
+
+  - id: erase-ask-again
+    rule: ADR 048
+    file: crates/kernel/src/erase/ask.rs
+    search: "if e.ended_at.is_none() && e.asked.is_some() => Ok(())"
+    replace: "if e.ended_at.is_some() && e.asked.is_none() => Ok(())"
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'ASKED AGAIN, ANOTHER ANSWER'
+
+  - id: erase-ask-why-it-waits
+    rule: ADR 048
+    file: crates/kernel/src/erase/ask.rs
+    search: "refused: e.refused.map(|r| r.0),"
+    replace: "refused: e.refused.map(|r| r.0).filter(String::is_empty),"
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'NOBODY IS TOLD WHY IT WAITS'
+
+  - id: erase-ask-gone
+    rule: ADR 048
+    file: crates/kernel/src/erase/ask.rs
+    search: "let gone = |e: &Erasure| e.started_at.is_some() && e.ended_at.is_some();"
+    replace: "let gone = |e: &Erasure| e.started_at.is_none() && e.ended_at.is_none();"
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'ASKED OF SOMEONE WHO IS GONE'
+
+  - id: erase-ask-length
+    rule: ADR 048
+    file: crates/kernel/src/erase/ask.rs
+    search: "if why.chars().count() as u64 > max {"
+    replace: "if why.is_empty() && max == 0 {"
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'A REASON OF ANY LENGTH'
+
+  - id: erase-ask-history
+    rule: ADR 048
+    file: crates/kernel/src/history.rs
+    search: "hidden.extend(crate::erase::TOLD);"
+    replace: "hidden.extend(crate::erase::TOLD.iter().skip(4));"
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'READS OF THE HOLD'
+
+  - id: erase-ask-by-a-person
+    rule: ADR 048
+    file: crates/kernel/src/erase/ask.rs
+    search: "if ctx.cause != Cause::User || ctx.subject != ctx.actor {"
+    replace: "if ctx.cause != ctx.cause || ctx.subject != ctx.actor {"
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'ERASED BY NOBODY'
+
+  - id: erase-ask-trail
+    rule: ADR 048
+    file: crates/kernel/src/erase/ask.rs
+    search: "self.trail(&s.tx, ctx, t, id.0, action, None, None, inputs.as_ref())\n            .await?;"
+    replace: 'let _ = (t, action, inputs);'
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'THE REASON OF A STOP IS NOWHERE'
+
   - id: erase-round-settled
     rule: ADR 048
     file: crates/kernel/src/erase/round.rs
@@ -988,3 +1177,75 @@ mutations:
     needs: [db]
     run: cargo test -p kernel --lib --all-features tests::erase_round
     fails_with: 'A MESSAGE ON ITS WAY IS TOLD AS AN ERROR'
+
+  - id: erase-ask-history-whole
+    rule: ADR 048
+    file: crates/kernel/src/history.rs
+    search: "&& !self.is_told_of_erase(&s, ctx, t.name, id).await? {"
+    replace: "&& self.residual(&s, ctx, t, \"erase\")? == crate::access::Residual::Never {"
+    needs: [db]
+    run: cargo test -p server --all-features --test erase the_history_tells_nobody
+    fails_with: 'TOLD THAT THEIR OWN ERASE IS ON HOLD'
+
+  - id: erase-ask-asked-again
+    rule: ADR 048
+    file: crates/kernel/src/erase/close.rs
+    search: "Some((by, _)) if by != started.whom.person => by,"
+    replace: "Some((by, _)) if by != started.whom.person && by.is_nil() => by,"
+    needs: [db]
+    run: cargo test -p server --all-features --test erase an_erase_goes_no_further
+    fails_with: 'ERASED WHERE WHOEVER ASKED HAS NO SAY'
+
+  - id: erase-ask-taken-over
+    rule: ADR 048
+    file: crates/kernel/src/erase/request.rs
+    search: "asked_by = CASE WHEN e.refused = 'erase.asked_beyond' THEN excluded.asked_by ELSE coalesce(e.asked_by, excluded.asked_by) END,"
+    replace: "asked_by = coalesce(e.asked_by, excluded.asked_by),"
+    needs: [db]
+    run: cargo test -p server --all-features --test erase an_erase_goes_no_further
+    fails_with: 'NOBODY CAN TAKE IT OVER'
+
+  - id: erase-ask-asker-left
+    rule: ADR 048
+    file: crates/kernel/src/erase/close.rs
+    search: "KernelError::Forbidden | KernelError::Refused(_) => no(\"erase.asked_beyond\"),"
+    replace: "KernelError::Refused(_) => no(\"erase.asked_beyond\"),"
+    needs: [db]
+    run: cargo test -p server --all-features --test erase an_erase_goes_no_further
+    fails_with: 'ASKED BY NOBODY'
+
+  - id: erase-ask-hold-of-another
+    rule: ADR 048
+    file: crates/kernel/src/erase/ask.rs
+    search: "stop.filter(|e| ids.contains(&e.whom.person))"
+    replace: "stop.filter(|e| ids.contains(&e.whom.person) || e.held.is_some())"
+    needs: [db]
+    run: cargo test -p server --all-features --test erase a_hold_on_somebody_else
+    fails_with: 'A HOLD ENDED THROUGH SOMEBODY ELSE'
+
+  - id: erase-ask-hold-shown
+    rule: ADR 048
+    file: crates/kernel/src/erase/ask.rs
+    search: "if e.held.is_none()\n            && let"
+    replace: "if e.held.is_some()\n            && let"
+    needs: [db]
+    run: cargo test -p server --all-features --test erase a_hold_from_before
+    fails_with: 'A HOLD NOBODY IS SHOWN'
+
+  - id: erase-ask-hold-let-go
+    rule: ADR 048
+    file: crates/kernel/src/erase/ask.rs
+    search: "of.stop.as_ref().map_or(whom, |e| e.whom);"
+    replace: "of.stop.as_ref().map_or(whom, |_| whom);"
+    needs: [db]
+    run: cargo test -p server --all-features --test erase a_hold_from_before
+    fails_with: 'A HOLD NOBODY CAN LET GO'
+
+  # Only the pack's rules say who may erase a person: no agency grants it.
+  - id: erase-not-granted
+    rule: ADR048
+    file: crates/kernel/src/policy_overlay.rs
+    search: "    \"erase\",\n    \"view_internal\","
+    replace: "    \"view_internal\",\n    \"view_internal\","
+    run: cargo test -p kernel --lib every_action_the_kernel_binds
+    fails_with: "ACTION erase IS NEITHER GRANTABLE"

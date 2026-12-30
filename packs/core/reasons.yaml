@@ -718,8 +718,11 @@ reasons:
   - { code: record.forgotten, status: 409, params: [] }
   # A request to erase a person (ADR 048).
   - { code: erase.started, status: 409, params: [] }
+  - { code: erase.as_yourself, status: 403, params: [] }
+  - { code: erase.not_yourself, status: 403, params: [] }
   - { code: erase.asked_twice, status: 409, params: [] }
   - { code: erase.record_moved, status: 409, params: [] }
+  - { code: erase.asked_beyond, status: 409, params: [] }
   - { code: erase.not_asked, status: 409, params: [] }
   - { code: erase.not_held, status: 409, params: [] }
   - { code: erase.only_guardian, status: 409, params: [] }

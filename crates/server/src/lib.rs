@@ -20,6 +20,7 @@ mod content;
 pub mod devices;
 pub mod diagnostics;
 pub mod edge;
+pub mod erasures;
 pub mod failed_messages;
 pub mod family_codes;
 pub mod files;
@@ -557,6 +558,7 @@ fn routes(state: Shared, builds: ui::Builds) -> axum::Router<Shared> {
         .merge(memberships::routes())
         .merge(children::routes())
         .merge(invite::routes())
+        .merge(erasures::routes())
         .merge(family_codes::routes())
         .merge(ui::routes(&builds, &state))
         .merge(usage::routes())

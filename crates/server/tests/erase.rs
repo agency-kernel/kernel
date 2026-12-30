@@ -1,20 +1,34 @@
-//! Erasing a person (ADR 048), as the server runs it. Real database.
+//! Erasing a person (ADR 048), as staff ask for it and the worker does it. Real database, real HTTP router, controlled
+//! clock.
 #![cfg(feature = "testkit")]
 
 use std::sync::Arc;
 
 use adapter_channels::CaptureChannels;
-use kernel::SystemClock;
+use axum::body::Body;
+use axum::http::Request;
+use http_body_util::BodyExt;
 use kernel::testkit::TestDb;
-use kernel_api::{Clock, TenantId, Uuid};
+use kernel::{EraseAct, KernelError, SystemClock};
+use kernel_api::{ActorId, Cause, Clock, RecordId, RequestCtx, TenantId, Uuid};
+use serde_json::{Value as J, json};
 use server::worker::{Jobs, Rounds};
-use server::{AppState, DevAuth};
+use server::{AppState, DevAuth, Shared, app};
+use tower::ServiceExt;
 
-#[tokio::test]
-async fn the_worker_erases_who_is_due() {
-    let Some(db) = TestDb::new().await else {
-        return;
-    };
+struct W {
+    db: TestDb,
+    s: Shared,
+    t: TenantId,
+    net: Uuid,
+    /// Two schools.
+    sites: [Uuid; 2],
+    /// An administrator of the whole agency.
+    admin: Uuid,
+}
+
+async fn world() -> Option<W> {
+    let db = TestDb::new().await?;
     let m = manifest::tutoring();
     let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
     let clock: Arc<dyn Clock> = test_clock.clone();
@@ -28,31 +42,572 @@ async fn the_worker_erases_who_is_due() {
         edge: Default::default(),
         test_clock,
     });
-    let (tenant, site) = (TenantId(Uuid::new_v4()), Uuid::new_v4());
-    db.add_tenant(tenant, true).await;
-    db.add_org(tenant, &[(site, None)]).await;
-    let (t, record) = (tenant.0, Uuid::new_v4());
-    db.exec(&format!(
-        "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind) \
-         VALUES ('{t}', '{record}', '{site}', 'Ann', 'Example', 'tutor'); \
-         INSERT INTO erasures (tenant_id, id, person_id, record_id, asked_by, asked_at, due_at) \
-         VALUES ('{t}', '{}', '{record}', '{record}', '{}', now() - interval '15 days', now() - interval '1 day')",
+    let (t, net, admin) = (TenantId(Uuid::new_v4()), Uuid::new_v4(), Uuid::new_v4());
+    let sites = [Uuid::new_v4(), Uuid::new_v4()];
+    db.add_tenant(t, true).await;
+    let units = [(net, None), (sites[0], Some(net)), (sites[1], Some(net))];
+    db.add_org(t, &units).await;
+    let w = W {
+        db,
+        s,
+        t,
+        net,
+        sites,
+        admin,
+    };
+    w.seat(admin, "coordinator", net, &[net]).await;
+    Some(w)
+}
+
+impl W {
+    async fn seat(&self, who: Uuid, role: &str, unit: Uuid, scope: &[Uuid]) {
+        let who = ActorId(who);
+        self.db
+            .bootstrap_member(self.t, who, unit, role, scope)
+            .await;
+    }
+
+    async fn record(&self, who: Uuid, site: Uuid) -> Uuid {
+        let id = Uuid::new_v4();
+        self.db
+            .exec(&format!(
+                "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id) \
+                 VALUES ('{}', '{id}', '{site}', 'Ann', 'Example', 'tutor', '{who}')",
+                self.t.0
+            ))
+            .await;
+        id
+    }
+
+    /// A tutor of the first school: their actor and their record.
+    async fn tutor(&self) -> (Uuid, Uuid) {
+        let who = Uuid::new_v4();
+        self.seat(who, "tutor", self.sites[0], &[]).await;
+        (who, self.record(who, self.sites[0]).await)
+    }
+
+    async fn send(&self, by: Uuid, method: &str, path: &str, body: Option<J>) -> (u16, J) {
+        let tok = self.s.auth.issue(self.t, ActorId(by), 3600).unwrap();
+        let req = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("authorization", format!("Bearer {tok}"))
+            .header("content-type", "application/json")
+            .body(body.map_or(Body::empty(), |j| Body::from(j.to_string())))
+            .unwrap();
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        let st = resp.status().as_u16();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        (st, serde_json::from_slice(&bytes).unwrap_or(J::Null))
+    }
+
+    async fn ask(&self, by: Uuid, record: Uuid) -> (u16, J) {
+        self.send(by, "POST", &of(record), None).await
+    }
+
+    async fn count(&self, sql: &str) -> i64 {
+        self.db.scalar(&format!("SELECT count(*) FROM {sql}")).await
+    }
+
+    async fn done(self) {
+        let W { db, s, .. } = self;
+        drop(s);
+        db.drop_db().await;
+    }
+}
+
+fn of(record: Uuid) -> String {
+    format!("/v1/records/individual/{record}/erasure")
+}
+
+fn code(j: &J) -> &str {
+    j["code"].as_str().unwrap_or_default()
+}
+
+#[tokio::test]
+async fn staff_ask_hold_let_go_and_call_off() {
+    let Some(w) = world().await else { return };
+    let (_, record) = w.tutor().await;
+    let hold = format!("{}/hold", of(record));
+    let send = async |method: &str, path: &str, body: Option<J>| {
+        let (st, j) = w.send(w.admin, method, path, body).await;
+        assert_eq!(st, 200, "{method} {path}: {j}");
+        j["request"].clone()
+    };
+    assert_eq!(send("GET", &of(record), None).await, J::Null);
+    let asked = send("POST", &of(record), None).await;
+    let day = |k: &str| {
+        let at = asked[k].as_str().unwrap_or_default();
+        chrono::DateTime::parse_from_rfc3339(at).unwrap_or_else(|e| panic!("{k}: {e}: {asked}"))
+    };
+    assert_eq!((day("due_at") - day("asked_at")).num_days(), 14);
+    assert_eq!(asked["called_off"], false);
+    assert_eq!(send("POST", &of(record), None).await, asked);
+    assert_eq!(send("GET", &of(record), None).await, asked);
+
+    let (st, j) = w
+        .send(w.admin, "POST", &hold, Some(json!({ "reason": " " })))
+        .await;
+    assert_eq!(
+        (st, code(&j)),
+        (422, "field.missing"),
+        "A STOP WITHOUT A REASON"
+    );
+    let why = json!({ "reason": "an open complaint" });
+    let held = send("POST", &hold, Some(why)).await;
+    assert!(
+        held["held_at"].is_string() && held["due_at"] == asked["due_at"],
+        "{held}"
+    );
+    let kept = "trail WHERE action = 'erase_hold' AND inputs->>'reason' = 'an open complaint'";
+    assert_eq!(w.count(kept).await, 1, "THE REASON OF A STOP IS NOWHERE");
+    assert_eq!(send("DELETE", &hold, None).await, asked);
+    let off = send("DELETE", &of(record), None).await;
+    assert!(
+        off["called_off"] == true && off["ended_at"].is_string(),
+        "{off}"
+    );
+    assert_eq!(send("GET", &of(record), None).await, off);
+    let (st, j) = w.send(w.admin, "DELETE", &of(record), None).await;
+    assert_eq!((st, code(&j)), (409, "erase.not_asked"));
+    for (action, n) in [("erase_ask", 2), ("erase_let_go", 1), ("erase_call_off", 1)] {
+        let told = format!("trail WHERE action = '{action}' AND record_id = '{record}'");
+        assert_eq!(w.count(&told).await, n, "NO TRACE OF {action}");
+    }
+    w.done().await;
+}
+
+/// What the closing refuses is refused to the one who asks, and nothing is written.
+#[tokio::test]
+async fn a_request_that_would_be_refused_is_refused_at_once() {
+    let Some(w) = world().await else { return };
+    let (who, record) = w.tutor().await;
+    w.db.exec(&format!(
+        "INSERT INTO engagements (tenant_id, id, site_id, title, service_type_id, provider_id, beneficiary_id, \
+         starts_on, status) VALUES ('{}', '{}', '{}', 'pair', '{}', '{who}', '{}', DATE '2026-09-01', 'active')",
+        w.t.0,
+        Uuid::new_v4(),
+        w.sites[0],
         Uuid::new_v4(),
         Uuid::new_v4()
     ))
     .await;
+    let (_, j) = w.ask(w.admin, record).await;
+    assert_eq!(
+        code(&j),
+        "individual.archive_open_pair",
+        "ASKED FOR WHAT CANNOT BE"
+    );
+    assert_eq!(w.count("erasures").await, 0);
+    w.db.exec("UPDATE engagements SET status = 'ended'").await;
+    let (st, j) = w.ask(w.admin, record).await;
+    assert_eq!(st, 200, "{j}");
+    // It was only tried: they work on until it is due.
+    let open = format!("memberships WHERE actor_id = '{who}' AND ends_at IS NULL");
+    assert_eq!(w.count(&open).await, 1, "ASKING CLOSED THE PERSON");
+    w.done().await;
+}
 
-    let jobs = Jobs::new(&s).unwrap();
+/// Only who may erase, all of the person, as themself and not about themself.
+#[tokio::test]
+async fn who_may_not_erase_the_whole_person_may_ask_nothing() {
+    let Some(w) = world().await else { return };
+    let (who, record) = w.tutor().await;
+    // An administrator of the first school only.
+    let local = Uuid::new_v4();
+    w.seat(local, "coordinator", w.sites[0], &[w.sites[0]])
+        .await;
+    let manager = Uuid::new_v4();
+    w.seat(manager, "manager", w.net, &[w.net]).await;
+    for (by, what) in [(who, "a tutor"), (manager, "a manager")] {
+        for method in ["GET", "POST", "DELETE"] {
+            let (st, j) = w.send(by, method, &of(record), None).await;
+            assert_eq!(st, 404, "{what} MAY {method} AN ERASE: {j}");
+        }
+    }
+    let (st, j) = w.ask(local, record).await;
+    assert_eq!(st, 200, "REFUSED TO WHO MAY ERASE: {j}");
+    let (st, _) = w.send(local, "DELETE", &of(record), None).await;
+    assert_eq!(st, 200);
+
+    // Someone with no role, and a record at each school.
+    let plain = Uuid::new_v4();
+    let here = w.record(plain, w.sites[0]).await;
+    w.record(plain, w.sites[1]).await;
+    let (_, j) = w.ask(local, here).await;
+    assert_eq!(
+        code(&j),
+        "membership.beyond_reach",
+        "NO ROLE, AND A RECORD OUT OF REACH"
+    );
+
+    // A second record at the other school.
+    let there = w.record(who, w.sites[1]).await;
+    for method in ["GET", "POST"] {
+        let (st, j) = w.send(local, method, &of(record), None).await;
+        let got = (st, code(&j));
+        assert_eq!(
+            got,
+            (403, "membership.beyond_reach"),
+            "A RECORD OUT OF REACH: {method}"
+        );
+    }
+    let gone = format!("DELETE FROM individuals WHERE id = '{there}'");
+    w.db.exec(&gone).await;
+    // A role there.
+    w.seat(who, "tutor", w.sites[1], &[]).await;
+    let (_, j) = w.ask(local, record).await;
+    assert_eq!(code(&j), "membership.beyond_reach", "A ROLE OUT OF REACH");
+    let (st, j) = w.ask(w.admin, record).await;
+    assert_eq!(st, 200, "{j}");
+
+    let own = w.record(w.admin, w.sites[0]).await;
+    let (st, j) = w.ask(w.admin, own).await;
+    assert_eq!(
+        (st, code(&j)),
+        (403, "erase.not_yourself"),
+        "STAFF ERASE THEMSELF"
+    );
+    let for_other = RequestCtx::on_behalf(w.t, ActorId(w.admin), ActorId(local));
+    let kernel = &w.s.kernel;
+    for act in [EraseAct::Ask, EraseAct::CallOff] {
+        let r = kernel.erase_act(&for_other, "individuals", RecordId(record), &act);
+        let r = r.await;
+        assert!(
+            matches!(&r, Err(KernelError::Refused(r)) if r.code == "erase.as_yourself"),
+            "ERASED IN SOMEONE'S NAME: {r:?}"
+        );
+    }
+    // A job that carries the name of an administrator.
+    let mut job = RequestCtx::user(w.t, ActorId(w.admin));
+    job.cause = Cause::Timer;
+    let r = kernel.erase_act(&job, "individuals", RecordId(record), &EraseAct::Ask);
+    let r = r.await;
+    assert!(
+        matches!(&r, Err(KernelError::Refused(r)) if r.code == "erase.as_yourself"),
+        "ERASED BY NOBODY: {r:?}"
+    );
+    w.done().await;
+}
+
+#[tokio::test]
+async fn the_worker_erases_who_is_due() {
+    let Some(w) = world().await else { return };
+    let (_, record) = w.tutor().await;
+    let (st, j) = w.ask(w.admin, record).await;
+    assert_eq!(st, 200, "{j}");
+    w.db.exec("UPDATE erasures SET asked_at = asked_at - interval '15 days', due_at = due_at - interval '15 days'")
+        .await;
+
+    let jobs = Jobs::new(&w.s).unwrap();
     assert_eq!(jobs.round().await, Vec::<String>::new());
-    let left = "SELECT count(*) FROM individuals WHERE first_name = 'Ann'";
-    assert_eq!(db.scalar(left).await, 0, "THE WORKER ERASES NOBODY");
+    let left = "individuals WHERE first_name = 'Ann'";
+    assert_eq!(w.count(left).await, 0, "THE WORKER ERASES NOBODY");
     // The last look comes an hour after the start.
-    let over = "SELECT count(*) FROM erasures WHERE ended_at IS NOT NULL";
-    assert_eq!(db.scalar(over).await, 0);
-    db.exec("UPDATE erasures SET started_at = started_at - interval '1 hour', next_at = NULL")
+    let over = "erasures WHERE ended_at IS NOT NULL";
+    assert_eq!(w.count(over).await, 0);
+    w.db.exec("UPDATE erasures SET started_at = started_at - interval '1 hour', next_at = NULL")
         .await;
     assert_eq!(jobs.round().await, Vec::<String>::new());
-    assert_eq!(db.scalar(over).await, 1);
-    drop((jobs, s));
-    db.drop_db().await;
+    let (st, j) = w.send(w.admin, "GET", &of(record), None).await;
+    let e = &j["request"];
+    assert!(
+        st == 200 && e["ended_at"].is_string() && e["called_off"] == false,
+        "{j}"
+    );
+    let ended = j;
+    let (_, j) = w.send(w.admin, "DELETE", &of(record), None).await;
+    assert_eq!(code(&j), "erase.not_asked");
+    let hold = format!("{}/hold", of(record));
+    let why = Some(json!({ "reason": "Ann wrote again" }));
+    for (path, body) in [(of(record), None), (hold, why)] {
+        let (st, j) = w.send(w.admin, "POST", &path, body).await;
+        let got = (st, code(&j));
+        assert_eq!(
+            got,
+            (409, "record.forgotten"),
+            "ASKED OF SOMEONE WHO IS GONE"
+        );
+    }
+    let (_, j) = w.send(w.admin, "GET", &of(record), None).await;
+    assert_eq!(j, ended);
+    drop(jobs);
+    w.done().await;
+}
+
+/// Every membership of the person counts, ended ones too, and only the reach of a role that may erase.
+#[tokio::test]
+async fn the_reach_of_another_role_lends_nothing() {
+    let Some(w) = world().await else { return };
+    let (who, record) = w.tutor().await;
+    let local = Uuid::new_v4();
+    w.seat(local, "coordinator", w.sites[0], &[w.sites[0]])
+        .await;
+    w.seat(who, "tutor", w.sites[1], &[]).await;
+    w.seat(local, "manager", w.net, &[w.net]).await;
+    let (_, j) = w.ask(local, record).await;
+    let beyond = "membership.beyond_reach";
+    assert_eq!(code(&j), beyond, "THE REACH OF A ROLE THAT MAY NOT ERASE");
+    w.db.exec(&format!(
+        "UPDATE memberships SET ends_at = now() - interval '1 day' WHERE actor_id = '{who}'"
+    ))
+    .await;
+    let (_, j) = w.ask(local, record).await;
+    assert_eq!(code(&j), beyond, "A ROLE THAT ENDED ELSEWHERE");
+    let (st, j) = w.ask(w.admin, record).await;
+    assert_eq!(st, 200, "{j}");
+
+    // A second record that the local administrator sees as a manager, and may not erase.
+    let plain = Uuid::new_v4();
+    let here = w.record(plain, w.sites[0]).await;
+    let (st, j) = w.ask(local, here).await;
+    assert_eq!(st, 200, "NO ROLE AT ALL: {j}");
+    w.record(plain, w.sites[1]).await;
+    let (_, j) = w.ask(local, here).await;
+    assert_eq!(code(&j), beyond, "A RECORD THEY ONLY SEE");
+    w.done().await;
+}
+
+/// A request made before the record was linked to an account is the person's all the same.
+#[tokio::test]
+async fn a_request_is_found_after_the_record_was_linked() {
+    let Some(w) = world().await else { return };
+    let (who, record) = w.tutor().await;
+    let link = async |to: &str| {
+        let sql = format!("UPDATE individuals SET actor_id = {to} WHERE id = '{record}'");
+        w.db.exec(&sql).await;
+    };
+    link("NULL").await;
+    let (st, asked) = w.ask(w.admin, record).await;
+    assert_eq!(st, 200, "{asked}");
+    link(&format!("'{who}'")).await;
+    let (_, j) = w.send(w.admin, "GET", &of(record), None).await;
+    assert_eq!(j, asked, "AN ERASE THAT RUNS UNSEEN");
+    let (st, j) = w.ask(w.admin, record).await;
+    assert_eq!((st, &j), (200, &asked));
+    assert_eq!(w.count("erasures").await, 1, "TWO REQUESTS FOR ONE PERSON");
+    let (st, j) = w.send(w.admin, "DELETE", &of(record), None).await;
+    assert_eq!((st, &j["request"]["called_off"]), (200, &json!(true)));
+    w.done().await;
+}
+
+/// That an erase is on hold, and why, is for who may erase: not for the person, nor for who only sees the record.
+#[tokio::test]
+async fn the_history_tells_of_an_erase_only_who_may_ask_for_it() {
+    let Some(w) = world().await else { return };
+    let (who, record) = w.tutor().await;
+    let manager = Uuid::new_v4();
+    w.seat(manager, "manager", w.net, &[w.net]).await;
+    let hold = format!("{}/hold", of(record));
+    let long = json!({ "reason": "x".repeat(501) });
+    let (st, j) = w.send(w.admin, "POST", &hold, Some(long)).await;
+    assert_eq!(
+        (st, code(&j)),
+        (422, "field.too_long"),
+        "A REASON OF ANY LENGTH"
+    );
+    let why = json!({ "reason": "an open complaint" });
+    let (st, _) = w.send(w.admin, "POST", &hold, Some(why)).await;
+    assert_eq!(st, 200);
+    let path = format!("/v1/history/individual/{record}");
+    let (st, j) = w.send(w.admin, "GET", &path, None).await;
+    assert!(
+        st == 200 && j.to_string().contains("an open complaint"),
+        "{j}"
+    );
+    for (by, what) in [(who, "the person"), (manager, "a manager")] {
+        let (st, j) = w.send(by, "GET", &path, None).await;
+        assert_eq!(st, 200, "{what}: {j}");
+        assert!(
+            !j.to_string().contains("erase_"),
+            "{what} READS OF THE HOLD: {j}"
+        );
+    }
+    // Asking after a hold is a first request, and refused for what the erase would be.
+    w.db.exec(&format!(
+        "INSERT INTO engagements (tenant_id, id, site_id, title, service_type_id, provider_id, beneficiary_id, \
+         starts_on, status) VALUES ('{}', '{}', '{}', 'pair', '{}', '{who}', '{}', DATE '2026-09-01', 'active')",
+        w.t.0,
+        Uuid::new_v4(),
+        w.sites[0],
+        Uuid::new_v4(),
+        Uuid::new_v4()
+    ))
+    .await;
+    let (_, j) = w.ask(w.admin, record).await;
+    let open = "individual.archive_open_pair";
+    assert_eq!(code(&j), open, "ASKED ON A HOLD WITHOUT A LOOK");
+    w.db.exec("UPDATE engagements SET status = 'ended'").await;
+    let (st, asked) = w.ask(w.admin, record).await;
+    assert_eq!(st, 200, "{asked}");
+    // Asked already: the same answer, whatever has opened since.
+    w.db.exec("UPDATE engagements SET status = 'active'").await;
+    let (st, j) = w.ask(w.admin, record).await;
+    assert_eq!((st, &j), (200, &asked), "ASKED AGAIN, ANOTHER ANSWER");
+    // What refused it when it was due is told.
+    w.db.exec(
+        "UPDATE erasures SET held_at = NULL, held_by = NULL, due_at = now() - interval '1 hour'",
+    )
+    .await;
+    let jobs = Jobs::new(&w.s).unwrap();
+    jobs.round().await;
+    let (_, j) = w.send(w.admin, "GET", &of(record), None).await;
+    assert_eq!(j["request"]["refused"], open, "NOBODY IS TOLD WHY IT WAITS");
+    drop(jobs);
+    w.done().await;
+}
+
+/// What the history tells of a hold is asked as the request is: of the whole person, and not by themself.
+#[tokio::test]
+async fn the_history_tells_nobody_of_their_own_hold_nor_of_one_beyond_their_reach() {
+    let Some(w) = world().await else { return };
+    let local = Uuid::new_v4();
+    w.seat(local, "coordinator", w.sites[0], &[w.sites[0]])
+        .await;
+    let own = w.record(local, w.sites[0]).await;
+    let (who, record) = w.tutor().await;
+    let read = async |record: Uuid| {
+        let path = format!("/v1/history/individual/{record}");
+        let (st, j) = w.send(local, "GET", &path, None).await;
+        assert_eq!(st, 200, "{j}");
+        j.to_string()
+    };
+    for r in [own, record] {
+        let why = json!({ "reason": "an open complaint" });
+        let hold = format!("{}/hold", of(r));
+        let (st, j) = w.send(w.admin, "POST", &hold, Some(why)).await;
+        assert_eq!(st, 200, "{j}");
+    }
+    assert!(
+        !read(own).await.contains("erase_"),
+        "TOLD THAT THEIR OWN ERASE IS ON HOLD"
+    );
+    let told = read(record).await;
+    assert!(told.contains("an open complaint"), "{told}");
+    w.seat(who, "tutor", w.sites[1], &[]).await;
+    assert!(
+        !read(record).await.contains("erase_"),
+        "TOLD OF A PERSON BEYOND THEIR REACH"
+    );
+    w.done().await;
+}
+
+/// The right to erase the whole person is asked again on the day, of whoever asked.
+#[tokio::test]
+async fn an_erase_goes_no_further_than_whoever_asked_may() {
+    let Some(w) = world().await else { return };
+    let local = Uuid::new_v4();
+    w.seat(local, "coordinator", w.sites[0], &[w.sites[0]])
+        .await;
+    let jobs = Jobs::new(&w.s).unwrap();
+    let now_due = "UPDATE erasures SET due_at = now() - interval '1 hour' WHERE ended_at IS NULL";
+    let seen =
+        async |record: Uuid| w.send(w.admin, "GET", &of(record), None).await.1["request"].clone();
+    let (who, record) = w.tutor().await;
+    let (st, asked) = w.ask(local, record).await;
+    assert_eq!(st, 200, "{asked}");
+    w.seat(who, "tutor", w.sites[1], &[]).await;
+    w.db.exec(now_due).await;
+    let due = seen(record).await["due_at"].clone();
+    jobs.round().await;
+    let j = seen(record).await;
+    let why = (&j["refused"], &j["started_at"]);
+    assert_eq!(
+        why,
+        (&json!("erase.asked_beyond"), &J::Null),
+        "ERASED WHERE WHOEVER ASKED HAS NO SAY"
+    );
+    let mine = format!("memberships WHERE actor_id = '{who}' AND ends_at IS NULL");
+    assert_eq!(w.count(&mine).await, 2, "REFUSED, AND SOMETHING CLOSED");
+    // Whoever may asks again: their request now, its date unchanged, at the next round.
+    let (st, j) = w.ask(w.admin, record).await;
+    assert_eq!(
+        (st, &j["request"]["due_at"], &j["request"]["refused"]),
+        (200, &due, &J::Null),
+        "ASKED AGAIN, ANOTHER WAIT"
+    );
+    jobs.round().await;
+    assert!(
+        seen(record).await["started_at"].is_string(),
+        "NOBODY CAN TAKE IT OVER"
+    );
+    // Whoever asked has left: their right went with them.
+    let (_, other) = w.tutor().await;
+    let (st, j) = w.ask(local, other).await;
+    assert_eq!(st, 200, "{j}");
+    let left = format!(
+        "UPDATE memberships SET ends_at = now() - interval '1 minute' WHERE actor_id = '{local}'"
+    );
+    w.db.exec(&left).await;
+    w.db.exec(now_due).await;
+    jobs.round().await;
+    let j = seen(other).await;
+    assert_eq!(j["refused"], "erase.asked_beyond", "ASKED BY NOBODY: {j}");
+    drop(jobs);
+    w.done().await;
+}
+
+/// A hold on somebody else, whose record is this person's now, holds nothing here and is not theirs to let go.
+#[tokio::test]
+async fn a_hold_on_somebody_else_stays_theirs() {
+    let Some(w) = world().await else { return };
+    let (held, first) = w.tutor().await;
+    let moved = w.record(held, w.sites[0]).await;
+    let (other, theirs) = w.tutor().await;
+    let hold = |r: Uuid| format!("{}/hold", of(r));
+    let why = json!({ "reason": "an open complaint" });
+    let (st, stop) = w.send(w.admin, "POST", &hold(first), Some(why)).await;
+    assert_eq!(st, 200, "{stop}");
+    let sql = format!("UPDATE individuals SET actor_id = '{other}' WHERE id = '{moved}'");
+    w.db.exec(&sql).await;
+    let (st, asked) = w.ask(w.admin, theirs).await;
+    assert_eq!(st, 200, "{asked}");
+    let (st, j) = w.send(w.admin, "DELETE", &hold(theirs), None).await;
+    let (_, now) = w.send(w.admin, "GET", &of(first), None).await;
+    assert_eq!(now, stop, "A HOLD ENDED THROUGH SOMEBODY ELSE");
+    assert_eq!((st, code(&j)), (409, "erase.not_held"));
+    let (_, j) = w.send(w.admin, "GET", &of(theirs), None).await;
+    assert_eq!(
+        j["request"]["held_at"],
+        J::Null,
+        "TOLD OF THE HOLD ON SOMEBODY ELSE"
+    );
+    w.done().await;
+}
+
+/// A hold put on a record before it was linked keeps a request under the account waiting: it is shown, and let go.
+#[tokio::test]
+async fn a_hold_from_before_the_link_is_shown_and_let_go() {
+    let Some(w) = world().await else { return };
+    let (who, record) = w.tutor().await;
+    let second = w.record(who, w.sites[0]).await;
+    let link = async |to: &str| {
+        let sql = format!("UPDATE individuals SET actor_id = {to} WHERE id = '{second}'");
+        w.db.exec(&sql).await;
+    };
+    link("NULL").await;
+    let hold = |r: Uuid| format!("{}/hold", of(r));
+    let why = json!({ "reason": "an open complaint" });
+    let (st, _) = w.send(w.admin, "POST", &hold(second), Some(why)).await;
+    assert_eq!(st, 200);
+    let (st, asked) = w.ask(w.admin, record).await;
+    assert_eq!(
+        (st, &asked["request"]["held_at"]),
+        (200, &J::Null),
+        "THE HOLD OF SOMEBODY ELSE"
+    );
+    link(&format!("'{who}'")).await;
+    for by in ["GET", "POST"] {
+        let (_, j) = w.send(w.admin, by, &of(record), None).await;
+        let j = &j["request"];
+        assert!(
+            j["held_at"].is_string() && j["due_at"] == asked["request"]["due_at"],
+            "A HOLD NOBODY IS SHOWN: {j}"
+        );
+    }
+    let (st, j) = w.send(w.admin, "DELETE", &hold(record), None).await;
+    assert_eq!((st, &j), (200, &asked), "A HOLD NOBODY CAN LET GO");
+    let (_, j) = w.send(w.admin, "GET", &of(record), None).await;
+    assert_eq!(j, asked);
+    w.done().await;
 }

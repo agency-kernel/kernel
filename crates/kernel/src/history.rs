@@ -169,7 +169,7 @@ impl Kernel {
             // Nor the entries of writes that may set an internal field (a return's time is the hidden
             // `returned_at`, a reopening tells the hidden reason), nor any entry written in the same transaction
             // as one (it carries the same time: an automation's run entry after its command, for one).
-            let hidden = if inputs_shown {
+            let mut hidden = if inputs_shown {
                 Default::default()
             } else {
                 crate::masks::actions_setting_internal(t)
@@ -180,6 +180,10 @@ impl Kernel {
                 let flow = action.split_once('@').map_or(action, |(f, _)| f);
                 !inputs_shown && flows.is_some_and(|f| f.contains(flow))
             };
+            // Nor that somebody asked to erase the person or stopped it, unless the reader may erase them.
+            if t.person_status.is_some() && !self.is_told_of_erase(&s, ctx, t.name, id).await? {
+                hidden.extend(crate::erase::TOLD);
+            }
             // The page and `truncated` count the entries the reader sees: read more rows until the page fills.
             let cap = self.limits.list.max.saturating_mul(16).max(max + 1);
             let mut fetch = max.saturating_add(1);

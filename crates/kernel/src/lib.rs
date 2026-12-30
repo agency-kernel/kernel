@@ -117,6 +117,7 @@ pub use bulk::CREATE as BULK_CREATE;
 pub use bulk::UPDATE as BULK_UPDATE;
 pub use catalog::Catalog;
 pub use diagnostics::{DiagnosticsFilter, DiagnosticsPage};
+pub use erase::{EraseAct, EraseStatus};
 pub use error::KernelError;
 pub use history::{FieldChange, History, HistoryEntry};
 pub use host::{Directory, FixedClock, KernelConfig, StaticDirectory, SystemClock};

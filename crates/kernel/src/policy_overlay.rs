@@ -15,7 +15,8 @@ use crate::access::{AccessEngine, PrincipalInfo};
 use crate::catalog::Catalog;
 
 /// Actions the kernel grants by its own rules from the pack's policies only (ADR 004): never through an overlay.
-pub const KERNEL_ACTIONS: [&str; 6] = [
+pub const KERNEL_ACTIONS: [&str; 7] = [
+    "erase",
     "view_internal",
     "view_self",
     "self_update",

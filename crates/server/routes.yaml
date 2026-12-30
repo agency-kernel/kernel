@@ -603,6 +603,13 @@ generic_api:
   # A family code for the record's person (f-family-code, crates/server/src/family_codes.rs): for a caller who may
   # edit the record, on a table guardians read; the kernel answers the 6-digit code once.
   - { method: POST, path: "/v1/records/{entity}/{id}/family-code", action: edit, entity: "{entity}" }
+  # The erase of the record's person (ADR 048, crates/server/src/erasures.rs): asked, called off, held and let go by
+  # someone with the action `erase` on every record of theirs.
+  - { method: GET, path: "/v1/records/{entity}/{id}/erasure", action: erase, entity: "{entity}" }
+  - { method: POST, path: "/v1/records/{entity}/{id}/erasure", action: erase, entity: "{entity}" }
+  - { method: DELETE, path: "/v1/records/{entity}/{id}/erasure", action: erase, entity: "{entity}" }
+  - { method: POST, path: "/v1/records/{entity}/{id}/erasure/hold", action: erase, entity: "{entity}" }
+  - { method: DELETE, path: "/v1/records/{entity}/{id}/erasure/hold", action: erase, entity: "{entity}" }
   # History of one record (its trail: action, actor, state change, inputs): the caller must see the record.
   - { method: GET, path: "/v1/history/{entity}/{id}", action: view, entity: "{entity}" }
   # When the record's person used the agency's apps: for the roles of the entity's `history` (server `sign_ins`).

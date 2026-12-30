@@ -37,6 +37,7 @@ keys:
   help.phone: { group: help, order: 20, risk: low, help: registry.help.help.phone, level: advanced }
   legacy.source_name: { group: organisation, order: 80, risk: low, help: registry.help.legacy.source_name, level: advanced }
   people.erase_wait_days: { group: access, order: 170, risk: high, help: registry.help.people.erase_wait_days, level: advanced }
+  people.erase_reason_max: { group: access, order: 172, risk: low, help: registry.help.people.erase_reason_max, level: advanced }
   person.surname_short_modes: { group: organisation, order: 50, risk: medium, help: registry.help.person.surname_short_modes, level: advanced }
   person.surname_letters: { group: organisation, order: 60, risk: medium, help: registry.help.person.surname_letters, level: advanced }
   person.surname_mixed: { group: organisation, order: 70, risk: medium, help: registry.help.person.surname_mixed, level: advanced }

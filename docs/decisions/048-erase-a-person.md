@@ -83,7 +83,8 @@ A read of the whole schema (26 December) shows why this needs a decision and not
    that it is kept: part 2 adds "do not name anyone" beside the field, in both languages.
 5. **The person, not one record.** Several records can share an actor. A request covers them all, and all the person's
    memberships. Whoever asks needs the right on every one of them. Otherwise it is refused, without naming the others.
-   A record without an actor is erased alone. Someone with memberships and no record is erased by their actor.
+   A record without an actor is erased alone. Someone with
+   memberships and no record is to be erased by their actor; no route does that yet, for each starts from a record.
 6. **A request, a wait, then the work.** `erasures` has one row per request, with ids only. It is the proof afterwards.
 
    | State | Meaning |
@@ -109,7 +110,10 @@ A read of the whole schema (26 December) shows why this needs a decision and not
    the person has by then, and one linked later comes under it at the next stop): when a record of then leads to nobody or to
    somebody else, nothing starts (`erase.record_moved`), for it would stay whole behind a request that reads as done, and
    it is not taken along, for it may be another person's. Staff link it back, or call the request off and ask for each. A
-   stop still counts for such a record. Otherwise, together:
+   stop still counts for such a record. The right of whoever asked is asked again too, of the whole person, in the same
+   transaction: with a role elsewhere since, a record that moved, or an asker who left, nothing starts
+   (`erase.asked_beyond`). Someone who may then asks again: the request is theirs, its date stays. What a person asked for
+   themself is all of them and needs no such look. Otherwise, together:
    - sign-ups and codes are found by the account and removed, then the link to the account goes;
    - memberships and delegations end, in both directions, and the id leaves the `children` of others
      and the `people` of a popup. A popup that names nobody is for everyone, so one that names only them keeps the id;
@@ -137,7 +141,13 @@ A read of the whole schema (26 December) shows why this needs a decision and not
    that ended before those exist left these two behind, so the functions come with a pass over the ended ones.
 9. **Who may ask.** For themself: whoever has a role in `people.erase_self_roles` (none by default), signed in as
    themself, never while acting for someone. For someone else: the action `erase` on the record, which a pack gives to
-   its administrators only, within their reach. Staff cannot use it on themself.
+   its administrators only, within their reach. Staff cannot use it on themself, nor while acting for someone.
+   The reach that counts is the one of the roles that may erase, over every role of the person, ended ones too.
+   That an erase was asked, held or called off, and why, is read in the history only by who may erase the person: the
+   person sees the date of their erase, never that it is on hold, also when they are staff. A hold put on a record before it was
+   linked to the account is shown with the request it keeps waiting, and is let go there. Nothing more is asked or held once it is done.
+   What would refuse the erase when it is due refuses the request at once: the closing is run and undone. Staff who hold
+   a request type why; that goes from the trail with the rest when the person is erased.
    Refused, with the reason: a pair still open (as archiving is) or a session still to come, given or received; the last
    administrator; the only guardian of a child who is still active. A session counts whoever they are at it: who gives it, stands in, receives it or takes part. A guardian whose role
    has an end is about to leave too, so they do not count; a child counts by a role or by an open record.
@@ -157,6 +167,7 @@ A read of the whole schema (26 December) shows why this needs a decision and not
 |---|---|---|---|
 | `people.erase_self_roles` | none | roles of the pack | tenant |
 | `people.erase_wait_days` | 14 | 1 to 30 | platform, tenant |
+| `people.erase_reason_max` | 500 | 50 to 5000 | platform, tenant |
 | `people.keep_*_days`, one per kind a pack names | 0 | 0 to 3650 | platform, tenant |
 
 ## How it is proven
