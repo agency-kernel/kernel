@@ -1376,3 +1376,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-30 12:46 | `approved/boui/ds-console-5/b23a2746b2a4` | 1 | conflict | boui/ds-console-5 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52746762710 |
 | 2026-12-30 13:30 | `approved/kresp/k-held-native/ca914c83c97a` | 1 | landed | in a batch of 2; main is now 94ba593c0bed; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52754510679 |
 | 2026-12-30 13:30 | `approved/kds/banner-by-time/d16bafbb31b5` | 1 | landed | in a batch of 2; main is now 94ba593c0bed; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52754510679 |
+| 2026-12-30 14:08 | `approved/ksrc/values-read/e3eba9f78788 approved/kds/bundle-5/b9c47297be71` | 1 | batch-incomplete | not passed: ci=cancelled; every tag kept | https://github.com/agency-kernel/kernel/actions/runs/52758565435 |
