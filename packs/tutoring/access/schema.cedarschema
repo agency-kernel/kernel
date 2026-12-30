@@ -117,6 +117,7 @@ entity Individual {
   department?: String,
   kind: String,
   manager?: People,
+  modes?: Set<String>,
   programme?: Group,
   site: OrgUnit,
   status: String,

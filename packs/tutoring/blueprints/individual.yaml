@@ -411,6 +411,8 @@ access:
     manager: { field: managed_by, through: { entity: individual, on: id, to: actor_id } }
     programme: { field: programme_id, ref: Group }
     department: { field: department, kind: string }
+    # How they take part: who follows people at a distance adds those only (`remote-coordinator-adds-people`).
+    modes: { field: modes, kind: list }
   internal: [email, phone, address_line, postal_code, city, notes, training_certificate, exit_reason, birth_date, gender, profile_flags, second_contact_name, second_contact_link, second_contact_email, second_contact_phone, exit_reason_id, exit_reason_label, time_zone, email_proven_at, phone_proven_at]
   # The person reads their own contact fields, birth date and gender (G6): where they may `view` the row and are its
   # `actor`. Never the notes or the exit reason, which stay with staff.

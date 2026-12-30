@@ -42,6 +42,25 @@ permit (principal in Role::"tutor", action == Action::"create", resource is Indi
 when { resource.tenant == principal.tenant && !(resource has actor) && resource.kind == "learner" && Role::"tutor".units.contains(resource.site) && resource.status != "suspended" && resource.status != "archived" &&
   Role::"tutor".rights.contains("adds_pupils") && !(resource has department) && !(resource has programme) && !(resource has manager) };
 // ---- end: a tutor adds a pupil ----
+// ---- begin: a remote coordinator adds people (k-remote-coordinator-creates) ----
+// A tutor, a pupil or a parent who takes part at a distance only: nobody seen in person, nobody whose mode is not said,
+// no staff. Where they read people at large (`people.read_scopes`): the whole agency, or the sites they manage. Off
+// until the agency lists them among who adds that kind of person (`people.create_*_roles`). It opens no reading and no
+// change: what is internal stays with the site, so they set none of it. Nor do they add a record to an account that
+// exists, whose rights it would change, nor a closed one, nor what lets anyone read a person beyond the site
+// (read_scopes.cedar): the department, the programme and who follows them stay with the site's staff.
+@id("remote-coordinator-adds-people")
+permit (principal in Role::"remote_coordinator", action == Action::"create", resource is Individual)
+when {
+  resource.tenant == principal.tenant &&
+  (resource.kind == "tutor" || resource.kind == "learner" || resource.kind == "guardian") &&
+  resource has modes && resource.modes.contains("remote") && !(resource.modes.contains("in_person")) &&
+  !(resource has actor) && resource.status != "suspended" && resource.status != "archived" &&
+  !(resource has department) && !(resource has programme) && !(resource has manager) &&
+  (Role::"remote_coordinator".reads.contains("agency") ||
+   (Role::"remote_coordinator".reads.contains("site") && resource.site in Role::"remote_coordinator".scope))
+};
+// ---- end: a remote coordinator adds people ----
 // ---- begin: a parent edits their child (f-guardian-child) ----
 // A parent changes their child's `guardian_update` fields (individual.yaml: the names and the fields they read): a
 // learner listed in their parent membership, not archived. The kernel binds it to the caller's own children, acting
