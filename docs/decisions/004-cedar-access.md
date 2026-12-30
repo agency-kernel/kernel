@@ -259,7 +259,8 @@ read a record about that person (`access.readers` of a blueprint, one tenant set
     until a policy grants it.
   - *Names of an internal reference.* The label of an internal reference, and the list labels of an internal ref list,
     must be in `access.internal` too, checked at load. They show only where the reader may `view_internal` the row and
-    also sees the target; a read without masks shows none (k-report-option-labels).
+    also sees the target; a read without masks shows none (k-report-option-labels). A `self_view`,
+    `guardian_view` or `contact_view` that shows such a name shows its reference too, checked at load.
   - *A lookup of an internal field (G-PCW-8, 29 Dec 2026).* A lookup may show an internal field of its target (a
     membership's person's email and phone). On each row it reads `CASE WHEN <the reader's staff view of the field on
     the looked-up row> THEN field END`, inside the read that already holds the reader's `view` of the target: the

@@ -474,3 +474,12 @@ mutations:
     replace: "        if r.on_set.is_empty() {"
     run: cargo test -p manifest --all-features record_rules_are_type_checked
     fails_with: "needs on_set: .cancel_reason_id."
+
+  # A view for more readers is held to the same: the name of an internal choice only beside the choice.
+  - id: person-view-name-alone
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: "if let Some(of) = of.filter(|of| a.internal.contains(of) && !fields.contains(of)) {"
+    replace: "if let Some(of) = of.filter(|of| !a.internal.contains(of) && !fields.contains(of)) {"
+    run: cargo test -p manifest --lib a_person_view_shows_a_name
+    fails_with: "NAME WITHOUT ITS REFERENCE"

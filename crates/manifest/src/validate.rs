@@ -450,6 +450,14 @@ fn unlisted(
                 format!("{name}: {x} is not an internal field, or a list {how} it"),
             ));
         }
+        // The name of an internal reference tells what the reference holds: a reader gets both or neither.
+        let of = b.read_model.named(x).map(str::to_string);
+        if let Some(of) = of.filter(|of| a.internal.contains(of) && !fields.contains(of)) {
+            return Err(err(
+                f,
+                format!("{name}: {x} names {of}, which is internal and not in it"),
+            ));
+        }
     }
     Ok(())
 }

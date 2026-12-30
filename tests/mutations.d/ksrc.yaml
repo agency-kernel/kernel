@@ -1162,3 +1162,11 @@ mutations:
     run: cargo test -p server --all-features --test tenant_fields a_reader_is_given
     fails_with: "a parent the reader is not served"
     needs: [db]
+
+  - id: tenant-name-kept-setting
+    rule: S64
+    file: crates/manifest/src/model/config.rs
+    search: "        && !crate::kept_word(name, s)"
+    replace: "        && (true || !crate::kept_word(name, s))"
+    run: cargo test -p manifest --lib a_setting_refuses_the_words
+    fails_with: "A KEPT WORD IN A SETTING"

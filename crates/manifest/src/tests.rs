@@ -9741,6 +9741,44 @@ fn the_names_of_an_internal_reference_are_internal() {
     }
 }
 
+/// ADR 004: a view that shows the name of an internal reference to more readers shows the reference too, for a reader
+/// told what it holds has read it.
+#[test]
+fn a_person_view_shows_a_name_only_with_its_reference() {
+    const SECTION: &str = "packs/tutoring/blueprints/report_section.yaml";
+    let with = |view: &str, fields: &str| {
+        tutoring_with(
+            SECTION,
+            "  internal: [author_id,",
+            &format!(
+                "  {view}: {{ by: beneficiary, fields: [{fields}] }}\n  internal: [author_id,"
+            ),
+        )
+    };
+    for view in ["self_view", "guardian_view"] {
+        for (name, of) in [
+            ("feeling_label", "feeling_id"),
+            ("feeling_code", "feeling_id"),
+            ("activity_labels", "activity_ids"),
+        ] {
+            let e = with(view, name).expect_err("a NAME WITHOUT ITS REFERENCE loads");
+            let needle = format!("{view}: {name} names {of}, which is internal and not in it");
+            assert!(e.to_string().contains(&needle), "{e}");
+        }
+        with(view, "activity_ids, activity_labels").expect("a reference and its names load");
+        with(view, "feeling_id, feeling_label").expect("a reference and its name load");
+    }
+    let contacts = |fields: &str| {
+        let to = format!("  contact_view: [{fields}]\n  internal: [author_id,");
+        tutoring_with(SECTION, "  internal: [author_id,", &to)
+    };
+    let e = contacts("activity_labels").expect_err("a NAME WITHOUT ITS REFERENCE loads");
+    let needle =
+        "contact_view: activity_labels names activity_ids, which is internal and not in it";
+    assert!(e.to_string().contains(needle), "{e}");
+    contacts("activity_ids, activity_labels").expect("a reference and its names load");
+}
+
 /// G-PCA-6: list labels name the items of a ref list (G79) of the record, on a target shown as a lookup's is (a display
 /// of plain fields); they are a JSON list, so never sorted on. All checked at load.
 #[test]
