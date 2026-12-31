@@ -34,6 +34,8 @@ history@1:     {}
 settings@1:    {}
 # The signed-in person's own messages (a query of kind `inbox`); opening one marks it read.
 inbox@1:       {}
+# The drop-in sessions offered to the signed-in person (a query of kind `drop_ins`): under way, and the next one.
+drop-ins@1:    {}
 # A person's onboarding dossier (a query of kind `onboarding`): its status and each step done, available or locked.
 onboarding@1:  {}
 # A form posting to a declared module route (fixtures/core/calls.yaml): sent only to whom may make the call.

@@ -374,6 +374,14 @@ tile.trend.up: "{pct} % par rapport à la période précédente"
 tile.trend.down: "{pct} % par rapport à la période précédente"
 tile.trend.flat: identique à la période précédente
 calendar.layers: "Afficher"
+# The drop-ins block (f-permanences): the drop-in sessions offered to the signed-in person.
+drop_ins.title: Permanences
+drop_ins.empty: Aucune permanence pour vous en ce moment.
+drop_ins.now: En cours
+drop_ins.next: Prochaine
+drop_ins.from_to: "{from} à {to}"
+drop_ins.places: "{n} places"
+drop_ins.places.one: "{n} place"
 # The inbox block (G34): the signed-in person's own messages.
 inbox.title: Messages
 inbox.empty: Aucun message.

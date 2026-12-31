@@ -33,7 +33,7 @@ export const Tenant = z
     clients: z.object({ min_version: z.record(z.string(), z.string()) }).strict(),
     queries: z.record(
       QueryId,
-      z.object({ entity: z.string(), fields: z.array(z.string()), params: z.record(z.string(), z.string()).optional(), kind: z.enum(['list', 'one', 'count', 'metric', 'history', 'settings', 'directory', 'inbox', 'onboarding', 'bookings']).optional(),
+      z.object({ entity: z.string(), fields: z.array(z.string()), params: z.record(z.string(), z.string()).optional(), kind: z.enum(['list', 'one', 'count', 'metric', 'history', 'settings', 'directory', 'inbox', 'drop_ins', 'onboarding', 'bookings']).optional(),
         /** G-PCW-11: the figure a `kind: metric` query reads, one the pack declares for the entity (`metrics.yaml`). */
         metric: z.string().regex(/^[a-z][a-z0-9_]*$/).optional(),
         /** What that figure measures: filled from the pack when the page is built, never written by hand. */

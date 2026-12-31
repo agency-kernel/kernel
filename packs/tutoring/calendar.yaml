@@ -17,3 +17,5 @@ kinds:
   joint: [learner, tutor]
   meeting: [learner, parent, tutor, referent, remote_coordinator, coordinator, manager]
   field_event: [learner, tutor, referent, remote_coordinator, coordinator, manager]
+  # A drop-in session is in the calendar of the staff who animate it, never of the people who drop in (f-permanences).
+  drop_in: [referent, remote_coordinator, coordinator, manager]

@@ -63,6 +63,7 @@ export function galleryAnswer(method: string, href: string): { status: number; b
   if (kind === 'views') return ok({ items: [{ id: 'view-1', name: 'My view', role: null, mine: true, definition: {}, degraded: [] }] });
   if (kind === 'history') return ok({ items: [{ id: 'h-1', at: day(9), action: 'occurrence.create', by_me: true, cause: null, from_state: null, to_state: 'scheduled', inputs: {} }] });
   if (kind === 'inbox') return ok({ items: [{ id: 'm-1', entity: 'occurrence', record_id: 'o-1', template: 'moved', params: {}, text: 'A session moved to 11:00.', sent_at: day(8), read_at: null, read: false }], unread: 1, total: 1 });
+  if (kind === 'drop-ins') return ok({ current: [{ id: 'd-1', title: 'Homework help', audience: 'pupils', starts_at: day(9), ends_at: day(10), time_zone: 'UTC', places: 6 }], next: { id: 'd-2', title: 'Exam questions', audience: 'pupils', starts_at: day(14), ends_at: day(15), time_zone: 'UTC', places: null } });
   if (kind === 'onboarding') return ok({ journey: 'guardian', label: 'Joining', status: 'open', status_label: 'Open', steps: [{ id: 's-1', label: 'Contract signed', state: 'completed', done_on: '2026-11-01' }, { id: 's-2', label: 'First session', state: 'available' }] });
   if (kind === 'settings') {
     const key = (k: string, label: string, type: string, value: unknown, o: string[] = []) => ({ key: k, type, label, value, source: 'tenant', default: value, min: null, max: null, options: o.map((v) => ({ value: v, label: v })), can_edit: true });

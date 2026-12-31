@@ -1,0 +1,11 @@
+# Drop-in sessions (f-permanences): those offered to the signed-in member, under way and the next one to come. The
+# kernel picks them (GET /v1/drop-ins); a role that may not read the query has neither the page nor its menu item.
+format: ui/1
+id: page.drop_ins
+route: /drop-ins
+title: { t: title.drop_ins }
+layout:
+  type: stack
+  id: root
+  children:
+    - { type: block, id: drop_ins, block: drop-ins@1, props: { query: q.drop_ins } }

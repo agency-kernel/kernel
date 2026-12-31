@@ -28,6 +28,12 @@ export type CommandResult = { ok: true } | { ok: false; error: ReasonCode };
 export type InboxMessage = { id: string; entity: string; record_id: string; template: string; params: Record<string, string>; text?: string; sent_at: string | null; read_at: string | null; read: boolean };
 /** `refresh_seconds`: when to read again (the agency's `messaging.inbox_refresh_seconds`). */
 export type Inbox = { items: InboxMessage[]; more: boolean; refresh_seconds?: number };
+/** One drop-in session as `GET /v1/drop-ins` serves it (f-permanences): `places`, the most visitors it takes (none:
+ *  no cap); `audience`, the pack's audience key; `time_zone`, the agency's zone for its times. */
+export type DropIn = { id: string; title: string; audience: string | null; starts_at: string; ends_at: string; time_zone: string | null; places: number | null };
+/** The drop-ins the signed-in person is offered: those under way, soonest first, and the next one to come. The kernel
+ *  picks them (the audiences the caller belongs to, the staff who follow them, the agency's kinds); the page shows. */
+export type DropIns = { current: DropIn[]; next: DropIn | null };
 /** Where the signed-in person gets help, as `GET /v1/help` serves it: the agency's link and phone (empty: not set) and
  *  the help text of each of the caller's own audiences (the server picks them from the caller's roles). */
 /** `chat`: the agency offers the help chat (`POST /v1/help/chat`, f-ai-help-chat). */
@@ -118,6 +124,13 @@ export function createMockApi(data: TenantData, roles: string[]) {
       for (const id of ids) marks.set(id, '2026-11-26T12:00:00Z');
       return { ok: true, marked: ids.size, more: false };
     },
+    /** The drop-ins offered, from the mock rows of a drop-ins query: rows marked `under_way` are current, the first
+     *  other one is the next, as the kernel answers. */
+    async dropIns(id: string): Promise<DropIns | { error: ReasonCode }> {
+      if (!decide(data.cedar, roles, 'query', id)) return { error: { code: 'access.query_denied', params: { query: id } } };
+      const rows = (data.rows[id] ?? []).map((r) => ({ under: r.under_way === true, d: dropInOf(r) }));
+      return { current: rows.filter((r) => r.under).map((r) => r.d), next: rows.find((r) => !r.under)?.d ?? null };
+    },
     /** The tenant's help (the mock row `help`), with the texts of the caller's own roles only, as the kernel answers. */
     async help(): Promise<Help | { error: ReasonCode }> {
       const h = (data.rows.help ?? [])[0] ?? {};
@@ -146,3 +159,17 @@ export function createMockApi(data: TenantData, roles: string[]) {
   };
 }
 export type MockApi = ReturnType<typeof createMockApi>;
+
+/** A drop-in as served, from a JSON answer or a mock row: a missing or mistyped field reads as none. */
+export function dropInOf(j: any): DropIn {
+  const text = (v: unknown) => (typeof v === 'string' ? v : null);
+  return {
+    id: String(j?.id ?? ''),
+    title: text(j?.title) ?? '',
+    audience: text(j?.audience),
+    starts_at: text(j?.starts_at) ?? '',
+    ends_at: text(j?.ends_at) ?? '',
+    time_zone: text(j?.time_zone),
+    places: typeof j?.places === 'number' && Number.isFinite(j.places) ? j.places : null,
+  };
+}

@@ -53,6 +53,8 @@ provides:
     - { method: POST, path: "/v1/bookings/{id}" }
     - { method: POST, path: "/v1/bookings/{id}/cancel" }
     - { method: POST, path: "/v1/bookings/{id}/attendance" }
+    - { method: GET, path: "/v1/drop-ins" }
+    - { method: GET, path: "/v1/drop-ins/{id}" }
     - { method: GET, path: "/v1/periods" }
     - { method: POST, path: "/v1/periods" }
     - { method: GET, path: "/v1/programmes/{id}/slot-popularity" }
@@ -111,6 +113,10 @@ provides:
     - booking.closes_hours
     - booking.default_places
     - booking.slots_max
+    - queue.kinds
+    - queue.followed_by
+    - queue.close_after_minutes
+    - queue.listed_max
     - event_guest.enabled
     - event_guest.contacts
     - event_guest.keep_days
@@ -192,6 +198,8 @@ provides:
     - event_guest.time_over
   # Timer jobs its code schedules (crate mod-occurrences, `derived`): derived status, each blueprint timer,
   # and the records a state opens (`record.open`).
+  # the drop-ins overview reads GET /v1/drop-ins, a route of this module: with the module off, block and menu link go
+  blocks: [drop-ins@1]
   jobs: [occurrence.derive, occurrence.marks, occurrence.timer., occurrence.starts.]
   # A session moved onto a closed day of its site is refused on every path, unless the session allows it (its
   # series' policy, carried on it; ADR 047, crates/mod-occurrences/src/closed.rs), read as the calendar.

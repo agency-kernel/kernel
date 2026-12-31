@@ -1,0 +1,6 @@
+.drop-ins { display: grid; gap: var(--space-2, 8px); }
+.drop-ins h2, .drop-ins h3 { margin: 0; }
+.drop-ins-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2, 8px); }
+.drop-ins-item { display: flex; flex-wrap: wrap; gap: var(--space-1, 4px) var(--space-3, 12px); align-items: baseline; }
+.drop-ins-name { font-weight: 600; overflow-wrap: anywhere; }
+.drop-ins-when, .drop-ins-places { color: var(--color-text-muted, inherit); }

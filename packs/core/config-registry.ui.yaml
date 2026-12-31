@@ -143,6 +143,10 @@ keys:
   booking.audience_roles: { group: sessions, order: 82, risk: high, help: registry.help.booking.audience_roles, level: platform }
   booking.single_types: { group: sessions, order: 79, risk: low, help: registry.help.booking.single_types, level: platform }
   booking.default_places: { group: sessions, order: 81, risk: low, help: registry.help.booking.default_places, level: advanced }
+  queue.kinds: { group: sessions, order: 140, risk: high, help: registry.help.queue.kinds, level: advanced }
+  queue.followed_by: { group: sessions, order: 141, risk: high, help: registry.help.queue.followed_by, level: advanced }
+  queue.close_after_minutes: { group: sessions, order: 142, risk: low, help: registry.help.queue.close_after_minutes, level: advanced }
+  queue.listed_max: { group: sessions, order: 143, risk: low, help: registry.help.queue.listed_max, level: advanced }
   booking.slots_max: { group: sessions, order: 83, risk: low, help: registry.help.booking.slots_max, level: advanced }
   series.group_kinds: { group: sessions, order: 80, risk: medium, help: registry.help.series.group_kinds, level: advanced }
   series.follow_engagement: { group: sessions, order: 84, risk: high, help: registry.help.series.follow_engagement, level: advanced }

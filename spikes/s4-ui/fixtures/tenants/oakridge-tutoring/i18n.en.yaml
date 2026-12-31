@@ -19,6 +19,8 @@ prompt.group: Group
 sec.identity: Identity
 sec.schooling: Schooling
 sec.notes: Notes
+nav.drop_ins: Drop-in sessions
+title.drop_ins: Drop-in sessions
 nav.cohorts: Cohorts
 title.cohorts: Cohorts
 nav.sessions: Sessions

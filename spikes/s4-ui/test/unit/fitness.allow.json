@@ -115,6 +115,45 @@
       "what": "closed",
       "reason": "the shell's own line for a person whose access is closed (p-access-closed-page, the kernel's identity.access_closed): a generic UI phrase, not a pack status"
     },
-    { "rule": "H1", "file": "runtime/src/records.ts", "what": "open", "reason": "part of the kernel's route /v1/bookings/open, not a pack's command" }
+    { "rule": "H1", "file": "runtime/src/records.ts", "what": "open", "reason": "part of the kernel's route /v1/bookings/open, not a pack's command" },
+    {
+      "rule": "H1",
+      "file": "compiler/src/validate.ts",
+      "what": "drop_in",
+      "max": 4,
+      "reason": "the platform's drop-in read (the server route `GET /v1/drop-ins`, its ui/1 query kind `drop_ins` and block `drop-ins@1`, like `inbox`), not a comparison with the tutoring pack's occurrence kind `drop_in`"
+    },
+    {
+      "rule": "H1",
+      "file": "runtime/src/records.ts",
+      "what": "drop_in",
+      "max": 4,
+      "reason": "the platform's drop-in read (the server route `GET /v1/drop-ins`, its ui/1 query kind `drop_ins` and block `drop-ins@1`, like `inbox`), not a comparison with the tutoring pack's occurrence kind `drop_in`"
+    },
+    {
+      "rule": "H1",
+      "file": "schema/src/blocks/index.ts",
+      "what": "drop_in",
+      "reason": "the platform's drop-in read (the server route `GET /v1/drop-ins`, its ui/1 query kind `drop_ins` and block `drop-ins@1`, like `inbox`), not a comparison with the tutoring pack's occurrence kind `drop_in`"
+    },
+    {
+      "rule": "H1",
+      "file": "schema/src/tenant.ts",
+      "what": "drop_in",
+      "reason": "the platform's drop-in read (the server route `GET /v1/drop-ins`, its ui/1 query kind `drop_ins` and block `drop-ins@1`, like `inbox`), not a comparison with the tutoring pack's occurrence kind `drop_in`"
+    },
+    {
+      "rule": "H1",
+      "file": "web/src/blocks/drop-ins/web.tsx",
+      "what": "drop_in",
+      "max": 2,
+      "reason": "the platform's drop-in read (the server route `GET /v1/drop-ins`, its ui/1 query kind `drop_ins` and block `drop-ins@1`, like `inbox`), not a comparison with the tutoring pack's occurrence kind `drop_in`"
+    },
+    {
+      "rule": "H1",
+      "file": "web/src/registry.tsx",
+      "what": "drop_in",
+      "reason": "the platform's drop-in read (the server route `GET /v1/drop-ins`, its ui/1 query kind `drop_ins` and block `drop-ins@1`, like `inbox`), not a comparison with the tutoring pack's occurrence kind `drop_in`"
+    }
   ]
 }

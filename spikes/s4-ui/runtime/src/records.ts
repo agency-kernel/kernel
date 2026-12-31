@@ -9,7 +9,7 @@ import type { AppLanguages } from './languages.ts';
 import { offersCreate } from './creates.ts';
 import type { DiagnosticReport } from './diagnostics.ts';
 import type { DocCall, ReasonCode } from '@s4/schema';
-import { decide as decideMock, principalFor, type CedarFixture, type CommandResult, type Help, type HelpAnswer, type HelpSaid, type Inbox, type InboxMessage, type QueryResult, type Row } from './api.ts';
+import { decide as decideMock, principalFor, type CedarFixture, type CommandResult, type DropIns, dropInOf, type Help, type HelpAnswer, type HelpSaid, type Inbox, type InboxMessage, type QueryResult, type Row } from './api.ts';
 import type { InputMeta } from './preview.ts';
 import { callPath } from './calls.ts';
 import { filePath, type FileValue } from './files.ts';
@@ -23,7 +23,7 @@ import { DIRECTORY_REFUSED, peopleDirectory, presentOf, routeTransport, type Dir
 import { offlineSettingsOf, type OfflineSettings } from './offline.ts';
 import { landingOf } from './landing.ts';
 
-export type QueryDecl = { entity: string; kind?: 'list' | 'one' | 'count' | 'metric' | 'history' | 'settings' | 'directory' | 'inbox' | 'onboarding' | 'bookings'; metric?: string; measure?: string; fields: string[]; args?: Record<string, string> };
+export type QueryDecl = { entity: string; kind?: 'list' | 'one' | 'count' | 'metric' | 'history' | 'settings' | 'directory' | 'inbox' | 'drop_ins' | 'onboarding' | 'bookings'; metric?: string; measure?: string; fields: string[]; args?: Record<string, string> };
 /** A tenant as the renderer knows it. `cedar` (the spike's mock Cedar answers) is the tests' only: the product app
  *  ships none, shows what the server compiled for the reader's roles, and lets the API refuse the rest. */
 /** `kernel_tenant`: the agency's kernel id, sent as `X-Tenant` (the identity provider's sign-in needs it). */
@@ -101,7 +101,7 @@ export async function agencyTimes(api: { meta(entity: string): Promise<EntityMet
 
 /** Reads that are no entity's records, so have no meta: the agency's settings, the people directory and the
  *  signed-in member's inbox (kernel reads with shapes of their own; `/v1/meta/inbox` is refused). */
-const NO_META = new Set(['settings', 'directory', 'inbox']);
+const NO_META = new Set(['settings', 'directory', 'inbox', 'drop_ins']);
 
 /** The entity a page reads first, whose meta (cached) gives the agency's times: its data entries', else the query a
  *  block of its tree names in its own props (a history, a form's list), in document order. A read with no meta is
@@ -704,6 +704,15 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
       if (!r.ok) return { error: await problem(r) };
       const j = await r.json().catch(() => null);
       return { items: Array.isArray(j?.items) ? j.items.map(inboxItemOf) : [], more: j?.more === true, ...(typeof j?.refresh_seconds === 'number' ? { refresh_seconds: j.refresh_seconds } : {}) };
+    },
+    /** The drop-ins offered to the signed-in person (`GET /v1/drop-ins`), through a query of kind `drop_ins`: Cedar
+     *  decides the query; the kernel decides which sessions, for whom. */
+    async dropIns(id: string): Promise<DropIns | { error: ReasonCode }> {
+      if (t.queries[id]?.kind !== 'drop_ins' || !decide(t.cedar, roles, 'query', id)) return { error: { code: 'access.query_denied', params: { query: id } } };
+      const r = await fetch(`${base}/v1/drop-ins`, { headers: headers() });
+      if (!r.ok) return { error: await problem(r) };
+      const j = await r.json().catch(() => null);
+      return { current: Array.isArray(j?.current) ? j.current.map(dropInOf) : [], next: j?.next ? dropInOf(j.next) : null };
     },
     /** Where the caller gets help (`GET /v1/help`), in the reader's language: the kernel answers only their own texts. */
     async help(): Promise<Help | { error: ReasonCode }> {

@@ -1685,6 +1685,47 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/video-call-assistant.test.ts
     fails_with: "A POPUP OPENS WHILE A QUESTION IS ASKED"
+  # kdp-1: the drop-ins page reads GET /v1/drop-ins only through a query of kind drop_ins that Cedar allows the role
+  - id: kdp-records-read-asks-cedar
+    rule: kdp-1
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "if (t.queries[id]?.kind !== 'drop_ins' || !decide(t.cedar, roles, 'query', id))"
+    replace: "if (t.queries[id]?.kind !== 'drop_ins')"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/drop-ins.test.ts
+    fails_with: "A ROLE CEDAR DOES NOT ALLOW READS THE DROP-INS"
+  - id: kdp-module-takes-block
+    rule: kdp-3
+    file: packs/tutoring/modules/scheduling.yaml
+    search: "blocks: [drop-ins@1]"
+    replace: "blocks: []"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/modules.test.ts
+    fails_with: "WITH SCHEDULING OFF THE DROP-INS BLOCK STAYS"
+  - id: kdp-late-answer-dropped
+    rule: kdp-4
+    file: spikes/s4-ui/web/src/blocks/drop-ins/live.ts
+    search: "if (!on || mine !== turn) return;"
+    replace: "if (!on) return;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/drop-ins-live.test.ts
+    fails_with: "AN OLDER ANSWER REPLACES A NEWER ONE"
+  - id: kdp-failed-read-keeps-screen
+    rule: kdp-4
+    file: spikes/s4-ui/web/src/blocks/drop-ins/live.ts
+    search: "const r = await read().catch(() => null);"
+    replace: "const r = await read().catch(() => ({ error: { code: 'network.unreachable', params: {} } }));"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/drop-ins-live.test.ts
+    fails_with: "A READ THAT DOES NOT REACH THE SERVER CHANGES NOTHING ON SCREEN"
+  - id: kdp-block-reads-its-kind
+    rule: kdp-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "queries[props.query].kind !== 'drop_ins')"
+    replace: "false)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/drop-ins.test.ts
+    fails_with: "THE DROP-INS BLOCK READS A QUERY OF ANOTHER KIND"
   # kvro-1: a session held by video (`video.room_modes`) gets its room when it is planned (k-video-rooms-open) ...
   - id: kvro-planned-with-its-room
     rule: kvro-1
@@ -1849,4 +1890,111 @@ mutations:
     replace: "                    Some(left) if at > left && false => {"
     run: cargo test -p server --all-features --test video_webhooks
     fails_with: "SOMEONE BACK IN THE CALL IS STILL GONE"
+    needs: [db]
+  # kdi-1: a drop-in session is offered only to whom one of its animators follows (f-permanences) ...
+  - id: kdi-offered-by-follower-only
+    rule: kdi-1
+    file: crates/mod-occurrences/src/drop_in.rs
+    search: "if out.len() < cap && animated.contains(&read::uuid(&s, \"id\")?) {"
+    replace: "if out.len() < cap {"
+    run: cargo test -p server --all-features --test drop_in a_drop_in_is_offered_only_to_whom_its_animator_follows_until_it_closes
+    fails_with: "OFFERED TO WHOM ANOTHER PERSON FOLLOWS"
+    needs: [db]
+  # ... a guardian's are those of their children ...
+  - id: kdi-guardian-by-childs-follower
+    rule: kdi-1
+    file: crates/mod-occurrences/src/drop_in.rs
+    search: "            followed.extend(children(&m));"
+    replace: "            let _ = children(&m);"
+    run: cargo test -p server --all-features --test drop_in a_family_is_offered_the_drop_ins_for_families_that_their_childs_follower_animates
+    fails_with: "THEIR CHILD'S FOLLOWER'S DROP-IN IS NOT OFFERED"
+    needs: [db]
+  # ... for one of their audiences ...
+  - id: kdi-own-audience-only
+    rule: kdi-1
+    file: crates/mod-occurrences/src/drop_in.rs
+    search: "                && visitor.audiences.contains(&read::text(&s, \"audience\")?)"
+    replace: "                && !read::text(&s, \"audience\")?.is_empty()"
+    run: cargo test -p server --all-features --test drop_in a_family_is_offered_the_drop_ins_for_families_that_their_childs_follower_animates
+    fails_with: "A DROP-IN FOR ANOTHER AUDIENCE IS OFFERED"
+    needs: [db]
+  # ... and until it closes: the clock closes one nobody closed after its planned end.
+  - id: kdi-closed-by-the-clock
+    rule: kdi-1
+    file: crates/mod-occurrences/src/drop_in.rs
+    search: "&& now < read::time(s, \"ends_at\")? + after)"
+    replace: "&& now < read::time(s, \"ends_at\")? + after + after)"
+    run: cargo test -p server --all-features --test drop_in a_drop_in_is_offered_only_to_whom_its_animator_follows_until_it_closes
+    fails_with: "OFFERED AFTER THE CLOCK CLOSED IT"
+    needs: [db]
+  # kdi-2: a drop-in session is by video, for one audience, with a number of visits.
+  - id: kdi-complete-at-planning
+    rule: kdi-2
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "record.kind != 'drop_in' || (record.delivery_mode == 'remote' && record.audience != null && record.max_participants != null)"
+    replace: "record.kind != 'drop_in' || record.delivery_mode != 'x'"
+    run: cargo test -p server --all-features --test drop_in a_drop_in_is_by_video_for_an_audience_with_a_number_of_visits_and_an_animator
+    fails_with: "NOT REFUSED WITH occurrence.drop_in_incomplete"
+    needs: [db]
+  # rev8 #488: a role written with `*` counts only while someone acts for that person ...
+  - id: kdi-starred-role-acting-only
+    rule: kdi-1
+    file: crates/mod-occurrences/src/drop_in.rs
+    search: "                Some(r) => roles.contains(r) && ctx.actor != ctx.subject,"
+    replace: "                Some(r) => roles.contains(r),"
+    run: cargo test -p server --all-features --test drop_in a_drop_in_is_offered_by_its_rules_only
+    fails_with: "A PUPIL SIGNED IN ALONE IS TOLD OF THE DROP-INS FOR FAMILIES"
+    needs: [db]
+  # ... the caller's own read refuses who may not act for the subject ...
+  - id: kdi-callers-own-read
+    rule: kdi-1
+    file: crates/mod-occurrences/src/drop_in.rs
+    search: "        self.records\n            .list(ctx, MEMBERSHIPS, ListQuery::default().limit(1))\n            .await?;\n"
+    replace: "        // the caller's own read is gone\n"
+    run: cargo test -p server --all-features --test drop_in a_drop_in_is_offered_by_its_rules_only
+    fails_with: "SOMEONE ACTS FOR ANOTHER FAMILY'S CHILD"
+    needs: [db]
+  # ... a cancelled or closed one is offered to nobody ...
+  - id: kdi-cancelled-not-offered
+    rule: kdi-1
+    file: crates/mod-occurrences/src/drop_in.rs
+    search: "            if state.is_some_and(|st| c.ignore_states.contains(&st)) {"
+    replace: "            if state.is_some_and(|st| c.ignore_states.contains(&st)) && false {"
+    run: cargo test -p server --all-features --test drop_in a_drop_in_is_offered_by_its_rules_only
+    fails_with: "A CANCELLED DROP-IN IS OFFERED"
+    needs: [db]
+  - id: kdi-closed-not-offered
+    rule: kdi-1
+    file: crates/mod-occurrences/src/drop_in.rs
+    search: "        Ok(read::opt_time(s, \"closed_at\")?.is_none() && now < read::time(s, \"ends_at\")? + after)"
+    replace: "        Ok(now < read::time(s, \"ends_at\")? + after)"
+    run: cargo test -p server --all-features --test drop_in a_drop_in_is_offered_by_its_rules_only
+    fails_with: "A CLOSED DROP-IN IS OFFERED"
+    needs: [db]
+  # ... only an active organiser animates it ...
+  - id: kdi-organiser-animates
+    rule: kdi-1
+    file: crates/mod-occurrences/src/drop_in.rs
+    search: "            .filter(\"role\", Op::Eq, Value::Text(ORGANISER.into()))\n            .filter(\"status\", Op::Eq, Value::Text(ACTIVE.into()))"
+    replace: "            .filter(\"status\", Op::Eq, Value::Text(ACTIVE.into()))"
+    run: cargo test -p server --all-features --test drop_in a_drop_in_is_offered_by_its_rules_only
+    fails_with: "A DROP-IN ITS FOLLOWER ONLY WATCHES IS OFFERED"
+    needs: [db]
+  # ... only the pack's drop-in kinds are drop-ins ...
+  - id: kdi-kind-only
+    rule: kdi-1
+    file: crates/mod-occurrences/src/drop_in.rs
+    search: "        let kinds = kinds.into_iter().map(Value::Text).collect();"
+    replace: "        let kinds = kinds.into_iter().chain([\"meeting\".to_string()]).map(Value::Text).collect();"
+    run: cargo test -p server --all-features --test drop_in a_drop_in_is_offered_by_its_rules_only
+    fails_with: "A SESSION OF ANOTHER KIND IS OFFERED"
+    needs: [db]
+  # ... and the list is cut after its filters.
+  - id: kdi-cut-after-filters
+    rule: kdi-1
+    file: crates/mod-occurrences/src/drop_in.rs
+    search: "            .limit(u32::try_from(read_max).unwrap_or(u32::MAX));"
+    replace: "            .limit(u32::try_from(cap).unwrap_or(u32::MAX));"
+    run: cargo test -p server --all-features --test drop_in a_drop_in_is_offered_by_its_rules_only
+    fails_with: "A FOLLOWER'S DROP-IN IS CUT BY OTHERS'"
     needs: [db]

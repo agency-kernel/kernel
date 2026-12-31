@@ -93,11 +93,12 @@ export const ORACLE: Record<string, Oracle> = {
   // Back-office learner module, both agencies: managers and coordinators read and act on learners; the API
   // narrows coordinators to their own sites (not a screen question).
   'oakridge-tutoring': {
+    // Drop-in sessions (f-permanences): only tutors read the drop-ins offered to them, so only they get the page.
     // Sessions (planning step 14): the pack's policies let coordinators (their sites) and tutors (their sessions) see
     // and change occurrences; managers have no occurrence policy.
     // Reports (policies.cedar "report sections"): managers view; coordinators (sites) and tutors (own) view and edit,
     // and a section command is an edit. Families: none.
-    queries: { 'q.settings': ['manager', 'coordinator', 'tutor'], 'q.inbox': ['manager', 'coordinator', 'tutor'], 'q.report_sections.list': ['manager', 'coordinator', 'tutor'], 'q.report_section.one': ['manager', 'coordinator', 'tutor'], 'q.report_section.history': ['manager', 'coordinator', 'tutor'], 'q.report_scores.list': ['manager', 'coordinator', 'tutor'], 'q.report_score.one': ['manager', 'coordinator', 'tutor'], 'q.sessions.list': ['coordinator', 'tutor'], 'q.sessions.calendar': ['coordinator', 'tutor'], 'q.session.one': ['coordinator', 'tutor'], 'q.session.history': ['coordinator', 'tutor'], 'q.learners.list': ['manager', 'coordinator'], 'q.learner.one': ['manager', 'coordinator'], 'q.learners.kpis': ['manager', 'coordinator'], 'q.cohorts.list': ['manager', 'coordinator'], 'q.org_units.list': ['manager', 'coordinator'] },
+    queries: { 'q.settings': ['manager', 'coordinator', 'tutor'], 'q.inbox': ['manager', 'coordinator', 'tutor'], 'q.drop_ins': ['tutor'], 'q.report_sections.list': ['manager', 'coordinator', 'tutor'], 'q.report_section.one': ['manager', 'coordinator', 'tutor'], 'q.report_section.history': ['manager', 'coordinator', 'tutor'], 'q.report_scores.list': ['manager', 'coordinator', 'tutor'], 'q.report_score.one': ['manager', 'coordinator', 'tutor'], 'q.sessions.list': ['coordinator', 'tutor'], 'q.sessions.calendar': ['coordinator', 'tutor'], 'q.session.one': ['coordinator', 'tutor'], 'q.session.history': ['coordinator', 'tutor'], 'q.learners.list': ['manager', 'coordinator'], 'q.learner.one': ['manager', 'coordinator'], 'q.learners.kpis': ['manager', 'coordinator'], 'q.cohorts.list': ['manager', 'coordinator'], 'q.org_units.list': ['manager', 'coordinator'] },
     commands: { 'report_section.update': ['coordinator', 'tutor'], 'report_section.hand_in': ['coordinator', 'tutor'], 'report_section.approve': ['coordinator', 'tutor'], 'report_section.send_back': ['coordinator', 'tutor'], 'report_section.reopen': ['coordinator', 'tutor'], 'report_score.update': ['coordinator', 'tutor'], 'occurrence.cancel': ['coordinator', 'tutor'], 'occurrence.move': ['coordinator', 'tutor'], 'learner.create': ['manager'], 'learner.update': ['manager', 'coordinator'], 'learner.archive': ['manager', 'coordinator'], 'learner.reactivate': ['manager', 'coordinator'], 'learner.assign_group': ['manager', 'coordinator'] },
     // Module routes: the edit route is an `edit` on the occurrence (coordinator-scope, tutor-own). The join route
     // (G11) is a `view` on the occurrence for the same two roles; which of them gets a link (a participant inside
@@ -132,7 +133,7 @@ export const ORACLE: Record<string, Oracle> = {
       'content.offered': ['manager', 'coordinator'],
     },
     plugins: {},
-    pages: { 'page.settings': ['manager', 'coordinator', 'tutor'], 'page.reports': ['manager', 'coordinator', 'tutor'], 'page.report': ['manager', 'coordinator', 'tutor'], 'page.sessions': ['coordinator', 'tutor'], 'page.calendar': ['coordinator', 'tutor'], 'page.learners': ['manager', 'coordinator'], 'page.cohorts': ['manager', 'coordinator'] },
+    pages: { 'page.settings': ['manager', 'coordinator', 'tutor'], 'page.drop_ins': ['tutor'], 'page.reports': ['manager', 'coordinator', 'tutor'], 'page.report': ['manager', 'coordinator', 'tutor'], 'page.sessions': ['coordinator', 'tutor'], 'page.calendar': ['coordinator', 'tutor'], 'page.learners': ['manager', 'coordinator'], 'page.cohorts': ['manager', 'coordinator'] },
   },
   'lumen-learning': {
     queries: {

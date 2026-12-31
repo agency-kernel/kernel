@@ -359,6 +359,14 @@ picker.none: No match.
 picker.narrow: Type more of the name to narrow the list.
 calendar.continued: "continued"
 calendar.layers: "Shown"
+# The drop-ins block (f-permanences): the drop-in sessions offered to the signed-in person.
+drop_ins.title: Drop-in sessions
+drop_ins.empty: No drop-in session for you at the moment.
+drop_ins.now: Under way
+drop_ins.next: Next
+drop_ins.from_to: "{from} to {to}"
+drop_ins.places: "{n} places"
+drop_ins.places.one: "{n} place"
 # The inbox block (G34): the signed-in person's own messages.
 inbox.title: Messages
 inbox.empty: No messages.

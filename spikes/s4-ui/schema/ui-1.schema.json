@@ -3073,6 +3073,7 @@
          "settings",
          "directory",
          "inbox",
+         "drop_ins",
          "onboarding",
          "bookings"
         ]

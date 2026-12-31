@@ -27,8 +27,7 @@ const TENANT = 'oakridge-tutoring';
 const client = core.clients.find((c) => c.id === 'web-1')!;
 
 /** Every document of the bundle for its first role set: route → (refs, nav routes, block ids). */
-function compileAll(b: Bundle, opts = {}) {
-  const roles = b.files.tenant.role_sets[0];
+function compileAll(b: Bundle, opts = {}, roles = b.files.tenant.role_sets[0]) {
   const out: Record<string, { refs: string[]; nav: string[]; blocks: string[] }> = {};
   for (const route of Object.keys(b.pages))
     for (const size of SIZE_CLASSES) {
@@ -104,4 +103,15 @@ test('a module the packs do not declare is refused by the validator', () => {
   const { errors } = bundleFor(TENANT, (f) => (f.tenant.modules = ['roster', 'teleport']));
   assert.deepEqual(errors.filter((e) => e.code === 'ui.module.unknown'), [{ code: 'ui.module.unknown', params: { module: 'teleport' } }]);
   assert.deepEqual(bundleFor(TENANT).errors, []);
+});
+
+test('the drop-ins overview goes with the scheduling module, whose route it reads; a tutor keeps it while it is on', () => {
+  const tutor = ['tutor'];
+  const docs = (modules: string[]) => compileAll(off(modules), {}, tutor);
+  const on = docs(['scheduling', 'roster', 'reporting']);
+  assert.ok(Object.values(on).some((d) => d.blocks.includes('drop-ins@1')), 'the tutor has the block');
+  assert.ok(Object.values(on).some((d) => d.nav.includes('page.drop_ins')), 'and its menu link');
+  const gone = docs(['roster', 'reporting']);
+  assert.ok(!Object.values(gone).some((d) => d.blocks.includes('drop-ins@1')), 'WITH SCHEDULING OFF THE DROP-INS BLOCK STAYS');
+  assert.ok(!Object.values(gone).some((d) => d.nav.includes('page.drop_ins')), 'WITH SCHEDULING OFF THE DROP-INS LINK STAYS');
 });

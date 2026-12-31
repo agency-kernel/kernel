@@ -1057,7 +1057,7 @@ mutations:
   - id: plan-pupil-required
     rule: coll-1
     file: packs/tutoring/blueprints/occurrence.yaml
-    search: "record.beneficiary_id != null || record.kind in ['meeting', 'field_event']"
+    search: "record.beneficiary_id != null || record.kind in ['meeting', 'field_event', 'drop_in']"
     replace: "record.beneficiary_id != null || record.kind != 'none'"
     run: cargo test -p server --all-features --test planning_server a_meeting_and_an_event_are_planned_with_no_pupil
     fails_with: "a session for nobody"

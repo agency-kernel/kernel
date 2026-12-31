@@ -3,6 +3,7 @@ id: nav.main
 pattern: { compact: bottom-tabs, medium: rail, expanded: sidebar }
 items:
   - { id: sessions, label: { t: nav.sessions }, icon: calendar, route: page.sessions }
+  - { id: drop_ins, label: { t: nav.drop_ins }, icon: calendar, route: page.drop_ins }
   - { id: reports, label: { t: nav.reports }, icon: receipt, route: page.reports }
   - { id: calendar, label: { t: nav.calendar }, icon: calendar, route: page.calendar }
   - { id: learners, label: { t: nav.learners }, icon: users, route: page.learners }

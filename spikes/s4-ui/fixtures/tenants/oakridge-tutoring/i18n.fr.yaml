@@ -19,6 +19,8 @@ prompt.group: Groupe
 sec.identity: Identité
 sec.schooling: Scolarité
 sec.notes: Notes
+nav.drop_ins: Permanences
+title.drop_ins: Permanences
 nav.cohorts: Groupes
 title.cohorts: Groupes
 nav.sessions: Séances

@@ -52,6 +52,8 @@ const PENDING = new Set([
   'chart@1',
   // the person's own messages: native lands with the pupils' and parents' header bell (row f-bell-family, PC-M2)
   'inbox@1',
+  // the drop-in sessions offered (f-permanences): web first, like the inbox; native lands with the waiting room
+  'drop-ins@1',
 ]);
 
 test('every web block has a native block on the same data doors (or is a listed pending family)', () => {

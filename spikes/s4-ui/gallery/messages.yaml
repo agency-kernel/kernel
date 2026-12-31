@@ -11,5 +11,6 @@ layout:
     - { type: block, id: videos, block: media-card@1, props: { query: q.gallery.media, title: Videos, hosts: [media.example.org], fields: { url: email, caption: last_name } } }
     - { type: block, id: import, block: import@1, props: { command: learner.create, fields: [last_name, first_name], title: Bring in a file } }
     - { type: block, id: inbox, block: inbox@1, props: { query: q.inbox, title: Messages, max: 3 } }
+    - { type: block, id: drop_ins, block: drop-ins@1, props: { query: q.drop_ins, title: Drop-in sessions } }
     - { type: block, id: trail, block: history@1, props: { query: q.session.history, args: { id: '"o-1"' }, title: What happened } }
     - { type: block, id: quiz, block: quiz@1, props: { query: q.gallery.quiz, title: Practice, fields: { question: comment, answers: [attitude, section_id], right: score } } }
