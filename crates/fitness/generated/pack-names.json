@@ -248,6 +248,7 @@
     "system_pair_referent",
     "system_planning",
     "system_pupil_starter",
+    "system_queue",
     "system_reminders",
     "system_school_days",
     "system_session_roster",
@@ -300,6 +301,7 @@
   ],
   "target": [
     "coordinator",
+    "drop_in",
     "field_event",
     "homework_help",
     "in_person",

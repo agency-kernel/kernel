@@ -58,7 +58,7 @@ fields:
   - { name: comment, type: text, nullable: true, label: field.report_section.comment, rules: { max_len: 2000 } }
   # The session's kind, copied when the section is opened (a session's kind never changes): summaries list event
   # reports apart (G61).
-  - { name: occurrence_kind, type: text, nullable: true, label: field.report_section.occurrence_kind, rules: { options: [tutorial, meeting, field_event, joint] } }
+  - { name: occurrence_kind, type: text, nullable: true, label: field.report_section.occurrence_kind, rules: { options: [tutorial, meeting, field_event, joint, drop_in] } }
   # The session's delivery mode, copied when the section is opened (fixed at the session's creation): it chooses the
   # form the hand-in requires (G67). Sections opened before the copy hold none and keep the remote form.
   - { name: occurrence_mode, type: text, nullable: true, label: field.report_section.occurrence_mode, rules: { options: [in_person, remote] } }
