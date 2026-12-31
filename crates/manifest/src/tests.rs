@@ -13134,6 +13134,65 @@ fn member_of_names_a_text_list_and_the_default_is_a_member() {
     );
 }
 
+/// RULE-SES-036: `below` names another `int` key of the same unit and scopes, none set by an org unit, and the
+/// defaults keep the key strictly below it (a second reminder goes after the first).
+#[test]
+fn below_names_an_int_key_of_the_same_unit_and_the_defaults_keep_the_order() {
+    const REG: &str = "packs/core/config-registry.yaml";
+    const BELOW: &str = "    below: reminder.signup_first_minutes\n";
+    refused(
+        REG,
+        BELOW,
+        "    below: reminder.no_such_key\n",
+        "reminder.signup_second_minutes: below names another int key",
+    );
+    refused(
+        REG,
+        BELOW,
+        "    below: reminder.signup_second_minutes\n",
+        "reminder.signup_second_minutes: below names another int key",
+    );
+    refused(
+        REG,
+        BELOW,
+        "    below: tenant.default_language\n",
+        "reminder.signup_second_minutes: below names an int key of the same unit, on an int key",
+    );
+    refused(
+        REG,
+        BELOW,
+        "    below: series.max_occurrences\n",
+        "reminder.signup_second_minutes: below names an int key of the same unit, on an int key",
+    );
+    // other scopes than the first's, then both set by an org unit: the kernel would never check them there
+    const SCOPED: &str = "    scopes: [platform, pack, tenant]\n";
+    const UNIT: &str = "    scopes: [platform, pack, tenant, org_unit]\n";
+    let second = |s: &str| format!("    below: reminder.signup_first_minutes\n{s}");
+    let first = |s: &str| {
+        format!(
+            "    max: 20160\n{s}    consumers: [kernel]\n    label: config.reminder.signup_first_minutes"
+        )
+    };
+    let scopes = "reminder.signup_second_minutes: below is for two keys of the same scopes, none set by an org unit";
+    refused(REG, &second(SCOPED), &second(UNIT), scopes);
+    let e = tutoring_with_all(&[
+        (REG, &second(SCOPED), &second(UNIT)),
+        (REG, &first(SCOPED), &first(UNIT)),
+    ])
+    .expect_err("no refusal: both keys set by an org unit");
+    assert!(
+        e.to_string().contains(scopes),
+        "{e} does not mention {scopes}"
+    );
+    // the defaults in the wrong order: the second reminder would go before the first
+    refused(
+        REG,
+        "    unit: minutes\n    default: 60\n    min: 5\n    max: 1440\n    below:",
+        "    unit: minutes\n    default: 1440\n    min: 5\n    max: 1440\n    below:",
+        "reminder.signup_second_minutes: 1440 is not below reminder.signup_first_minutes (1440)",
+    );
+}
+
 /// G-PCL-30: a duration says its unit. Only an `int` key declares one, and a key named for a unit declares that one:
 /// a missing or a different unit is refused at load.
 #[test]

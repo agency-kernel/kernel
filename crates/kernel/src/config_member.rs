@@ -1,7 +1,8 @@
 //! `member_of` (ADR 024): a key whose value must be one of another key's list while that list is set (an agency's
 //! default language is one of the languages it offers). Checked on every tenant write, over the values the change
 //! leaves: the changed value, else the tenant's stored one, else the platform and pack value. An empty list allows
-//! any value of the key's own type.
+//! any value of the key's own type. And `below` (RULE-SES-036): a key whose value stays strictly below another's (a
+//! second reminder goes after the first), over the same values.
 
 use std::collections::BTreeMap;
 
@@ -14,7 +15,8 @@ use crate::{Kernel, KernelError};
 impl Kernel {
     /// Refuses a set of tenant changes (key → value, `None` to remove the tenant value) that leaves a `member_of`
     /// key outside its list: `config.not_member` with the key, the list key and the value, all at once. And one that
-    /// names a picture the tenant has not (`brand`): every writer of tenant values asks here.
+    /// names a picture the tenant has not (`brand`), or that leaves a `below` key at or above its other key
+    /// (`config.order`): every writer of tenant values asks here.
     pub(crate) async fn member_check(
         &self,
         tx: &TenantTx,
@@ -42,6 +44,27 @@ impl Kernel {
                         .with("key", d.key.as_str())
                         .with("list", list)
                         .with("value", value.as_str().unwrap_or_default()),
+                );
+            }
+        }
+        for d in &cfg.registry {
+            let Some(above) = d.below.as_deref() else {
+                continue;
+            };
+            if !changes.contains_key(&d.key) && !changes.contains_key(above) {
+                continue;
+            }
+            let value = self.value_after(tx, tenant, changes, &d.key).await?;
+            let limit = self.value_after(tx, tenant, changes, above).await?;
+            if let (Some(v), Some(l)) = (value.as_i64(), limit.as_i64())
+                && v >= l
+            {
+                refusals.push(
+                    Reason::new("config.order")
+                        .with("key", d.key.as_str())
+                        .with("above", above)
+                        .with("value", v)
+                        .with("limit", l),
                 );
             }
         }

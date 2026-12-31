@@ -600,6 +600,7 @@
   "settings.range": "{min} – {max}",
   "settings.range_ceiling": "{min} – {max} (la limite de la plateforme)",
   "settings.read_only": "Lecture seule : les modifications attendent d'être publiées, et cette console ne peut pas encore les enregistrer ({endpoint}).",
+  "settings.refused_order": "Doit être inférieur à {limit}, la valeur de « {above} ».",
   "settings.reset.default": "Revenir à la valeur intégrée",
   "settings.reset.pack": "Revenir au réglage standard",
   "settings.reset.platform": "Revenir à la valeur de la plateforme",

@@ -789,3 +789,83 @@ async fn a_manager_reads_the_agencys_settings() {
         "the pack's keys are among them"
     );
 }
+
+/// RULE-SES-036: the second sign-up reminder goes after the first (`below`). Every tenant writer refuses a change that
+/// leaves it at or above the first, by either key, over the values the change leaves; a draft is checked again when
+/// it is published, against the values then.
+#[tokio::test]
+async fn the_second_reminder_never_goes_before_the_first() {
+    const FIRST: &str = "reminder.signup_first_minutes";
+    const SECOND: &str = "reminder.signup_second_minutes";
+    let Some(w) = world().await else { return };
+    let order = |e: PortError| {
+        refusals(e)
+            .into_iter()
+            .find(|r| r.code == "config.order")
+            .map(|r| json!(r.params))
+    };
+    // the second alone, up to the first's 1440
+    let e = refused(
+        w.k.change_settings(&w.admin, change(0, &[(SECOND, Some(json!(1440)))]), false)
+            .await,
+        "THE SECOND REMINDER IS REFUSED AT OR ABOVE THE FIRST",
+    );
+    assert_eq!(
+        order(e),
+        Some(json!({ "key": SECOND, "above": FIRST, "value": 1440, "limit": 1440 })),
+        "config.order names both keys and both values"
+    );
+    // both together, in order: the check reads the values the change leaves
+    w.k.change_settings(
+        &w.admin,
+        change(
+            0,
+            &[(FIRST, Some(json!(2880))), (SECOND, Some(json!(1440)))],
+        ),
+        false,
+    )
+    .await
+    .expect("both moved in one change, in order");
+    // the other key alone: the first down to the second's value
+    let Err(e) = w.k.set_tenant_setting(&w.admin, FIRST, json!(1440)).await else {
+        panic!("THE FIRST REMINDER IS REFUSED AT OR BELOW THE SECOND: it went through");
+    };
+    assert!(
+        order(e).is_some(),
+        "THE FIRST REMINDER IS REFUSED AT OR BELOW THE SECOND"
+    );
+    // A draft is checked again at publish: an agency write would make it stale, but the platform's value may move
+    // under it. Saved in order against the stored values, the draft is published by a kernel whose platform value of
+    // the first is lower, once the agency's own first is taken off.
+    w.k.change_settings(
+        &w.admin,
+        change(
+            w.k.config_draft(&w.admin).await.unwrap().version,
+            &[(FIRST, None), (SECOND, Some(json!(60)))],
+        ),
+        false,
+    )
+    .await
+    .expect("back to the platform's first (1440) and a second of 60");
+    let version = w.k.config_draft(&w.admin).await.unwrap().version;
+    let draft = crate::config_versions::ConfigDraft {
+        base_version: version,
+        changes: [(SECOND.to_string(), Some(json!(1000)))].into(),
+    };
+    w.k.save_config_draft(&w.admin, draft)
+        .await
+        .expect("1000 is below the platform's 1440");
+    let lower =
+        w.db.kernel(Arc::new(FixedClock(0)))
+            .with_manifest(manifest::tutoring())
+            .with_platform_setting(FIRST, json!(900))
+            .unwrap();
+    let Err(e) = lower.publish_config_draft(&w.admin, "reminders").await else {
+        panic!("A DRAFT LEFT OUT OF ORDER IS REFUSED AT PUBLISH: it went through");
+    };
+    assert_eq!(
+        order(e),
+        Some(json!({ "key": SECOND, "above": FIRST, "value": 1000, "limit": 900 })),
+        "A DRAFT LEFT OUT OF ORDER IS REFUSED AT PUBLISH"
+    );
+}

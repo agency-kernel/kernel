@@ -600,6 +600,7 @@
   "settings.range": "{min} – {max}",
   "settings.range_ceiling": "{min} – {max} (the platform's limit)",
   "settings.read_only": "Read only: changes wait until they are published, and this console cannot save them yet ({endpoint}).",
+  "settings.refused_order": "Must be less than {limit}, the value of “{above}”.",
   "settings.reset.default": "Back to the built-in value",
   "settings.reset.pack": "Back to the standard setting",
   "settings.reset.platform": "Back to the platform's value",

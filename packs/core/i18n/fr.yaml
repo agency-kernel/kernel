@@ -443,6 +443,7 @@ reason.config.form_rule_never: "Règle « {rule} » : sa condition n'est jamais 
 reason.config.form_rule_loop: "Règle « {rule} » : {field} attend sa propre réponse"
 reason.config.form_rule_unseen: "Règle « {rule} » : {field} est demandée et jamais montrée"
 reason.config.not_member: "{value} ne fait pas partie des valeurs de {list}"
+reason.config.order: "{value} doit être inférieur à {limit}, la valeur de {above}"
 reason.config.bad_group: "Le groupe {group} demande un nom court en minuscules, un libellé et au moins une condition sur le mode, le programme, le public ou les sites"
 reason.config.unknown_group: "Aucun groupe {group} : définissez le groupe avant ses valeurs"
 reason.config.group_not_allowed: "{key} ne peut pas varier selon {dimension}, le groupe {group} ne peut donc pas le fixer"

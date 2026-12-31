@@ -1741,6 +1741,7 @@ keys:
     default: 60
     min: 5
     max: 1440
+    below: reminder.signup_first_minutes
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.reminder.signup_second_minutes
