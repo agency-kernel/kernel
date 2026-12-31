@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Self-test of tools/lanes-landing/land.py: local bare repositories stand in for transport and the kernel.
 
-Verdicts are posted in inbox files on transport, as the reviewer lanes do. Every gate gets a planted approval that must be refused with its own outcome, and nothing may reach the kernel
+Verdicts are posted in inbox files on transport, as the reviewer lanes do. Every gate gets
+a planted approval that must be refused with its own outcome, and nothing may reach the kernel
 repository unless the switch is on. Seconds, no network. Run: python3 tools/lanes-landing/selftest.py
 """
 from __future__ import annotations
@@ -9,11 +10,14 @@ from __future__ import annotations
 import copy
 import datetime as dt
 import hashlib
+import http.server
 import json
 import os
 import subprocess
 import sys
 import tempfile
+import threading
+import urllib.parse
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -44,6 +48,28 @@ def sh(cwd: Path, *args: str, input: str | None = None, env: dict | None = None)
     return p.stdout.strip()
 
 
+class FakeApi:
+    """The kernel's pull requests: open ones hold what their branch holds; checks are green unless a case says."""
+
+    def __init__(self, kernel: Path):
+        self.kernel, self.prs, self.state, self.shut = kernel, {}, {}, []
+        self.heads: dict[str, str] = {}  # a head pushed after the run fetched
+        self.drafts: set[str] = set()
+
+    def open_prs(self) -> list[dict]:
+        return [{"branch": b, "sha": self.heads.get(b) or sh(self.kernel, "rev-parse", f"refs/heads/{b}"),
+                 "draft": b in self.drafts} for b in self.prs]
+
+    def checks(self, sha: str) -> str:
+        return self.state.get(sha, self.state.get("*", "green"))
+
+    def closed(self, branch: str, sha: str) -> bool:
+        return (branch, sha) in self.shut
+
+    def open_pr(self, branch: str, base: str, title: str, body: str) -> None:
+        self.prs[branch] = (title, body)
+
+
 class World:
     """kernel.git (main), transport.git (main mirror + lane branches), a lane clone, the landing's work repo."""
 
@@ -64,6 +90,7 @@ class World:
         sh(root, "init", "-q", str(self.work))
         self.boxes: dict[str, str] = {k: "" for k in ("rev1", "rev2", "proc", "kd1")}
         self.files = dict(HOLD_FILES)
+        self.api = FakeApi(self.kernel)
         self.minute = 0
         self.publish()
 
@@ -115,7 +142,7 @@ class World:
 
     def landing(self, cfg: dict, live: bool) -> land.Landing:
         git = land.Git(self.work, land.auth_env([]))
-        return land.Landing(git, cfg, str(self.transport), str(self.kernel), live)
+        return land.Landing(git, cfg, str(self.transport), str(self.kernel), live, self.api)
 
     def run(self, cfg: dict, live: bool = False) -> dict:
         self.publish()
@@ -175,8 +202,8 @@ def case_flow(root: Path) -> None:
     main = refs["refs/heads/main"]
     expect(head == r.kernel_sha, "ported: the kernel branch is the ported commit")
     ktag = f"refs/tags/approved/proc/good/{head[:12]}"
-    expect(ktag in refs, "ported: the kernel approval tag names the ported commit")
-    expect(sh(w.kernel, "cat-file", "-t", refs.get(ktag, "0" * 40)) == "tag", "ported: the kernel tag is annotated")
+    expect(ktag not in refs, "ported: no approval tag before the pull request's checks are green")
+    expect(f"Ported from lane head {sha}." in w.api.prs["proc/good"][1], "ported: the pull request names the lane's commit")
     expect(sh(w.kernel, "rev-parse", f"{head}^@") == main, "ported: one commit, its parent is kernel main")
     expect(sh(w.kernel, "log", "-1", "--format=%an|%cn", head) == f"{BOT}|{BOT}", "ported: author and committer the bot")
     expect(sh(w.kernel, "rev-parse", f"{head}^{{tree}}") == sh(w.transport, "rev-parse", f"{sha}^{{tree}}"),
@@ -186,9 +213,55 @@ def case_flow(root: Path) -> None:
     expect("Co-Authored-By: A <a@example.test>" in body and "Claude-Session" not in body,
            "ported: co-author kept, session link dropped")
 
+    for state, want in (("pending", "checks"), ("red", "red")):
+        w.api.state["*"] = state
+        res = w.run(cfg, live=True)
+        expect(res[tag].outcome == want and w.kernel_refs() == refs, f"checks {state}: not approved ({res[tag].outcome})")
+    w.api.state["*"] = "green"
+    w.api.heads["proc/good"] = "f" * 40
     res = w.run(cfg, live=True)
-    expect(res[tag].outcome == "already", f"second run: already ({res[tag].outcome})")
-    expect(w.kernel_refs() == refs, "second run: nothing pushed again")
+    expect(res[tag].outcome == "checks" and w.kernel_refs() == refs,
+           f"green, of a commit pushed since the fetch: the port is not approved ({res[tag].outcome})")
+    w.api.heads.clear()
+    w.api.drafts.add("proc/good")
+    res = w.run(cfg, live=True)
+    expect(res[tag].outcome == "draft" and w.kernel_refs() == refs, f"a draft: held, not pushed again ({res[tag].outcome})")
+    w.api.drafts.clear()
+    w.files["queue-exclude.txt"] = f"proc/good {head[:9]} waits\n"
+    res = w.run(cfg, live=True)
+    expect(res[tag].outcome == "held" and w.kernel_refs() == refs,
+           f"a commit kept out of the queue: not approved ({res[tag].outcome})")
+    w.files["queue-exclude.txt"] = ""
+    res = w.run(cfg, live=False)
+    expect(res[tag].outcome == "would-approve" and w.kernel_refs() == refs, f"green, dry run: no tag ({res[tag].outcome})")
+    res = w.run(cfg, live=True)
+    refs = w.kernel_refs()
+    expect(res[tag].outcome == "approved" and ktag in refs, f"green: the tag names the ported commit ({res[tag].outcome})")
+    expect(sh(w.kernel, "cat-file", "-t", refs.get(ktag, main)) == "tag", "approved: the kernel tag is annotated")
+    res = w.run(cfg, live=True)
+    expect(res[tag].outcome == "already", f"the run after: already ({res[tag].outcome})")
+    expect(w.kernel_refs() == refs, "the run after: nothing pushed again")
+
+    # The queue refuses the commit: its tag goes, its log says why.
+    sh(w.kernel, "update-ref", "-d", ktag)
+    log = sh(w.kernel, "hash-object", "-w", "--stdin", input=f"| when | `{ktag[10:]}` | {head[:9]} | red | test |\n")
+    tree = sh(w.kernel, "mktree", input=f"100644 blob {log}\tmerge-queue.log.md\n")
+    tree = sh(w.kernel, "mktree", input=f"040000 tree {tree}\tdocs\n")
+    sh(w.kernel, "update-ref", "refs/heads/merge-queue-log", sh(w.kernel, "commit-tree", tree, "-m", "log"))
+    refs = w.kernel_refs()
+    res = w.run(cfg, live=True)
+    expect(res[tag].outcome == "returned" and w.kernel_refs() == refs,
+           f"refused by the queue: the same commit is not approved again ({res[tag].outcome})")
+
+    # Someone closes the pull request (its branch stays): only a new approval ports again.
+    pr = w.api.prs.pop("proc/good")
+    w.api.shut.append(("proc/good", sha))
+    sh(w.kernel, "update-ref", "-d", "refs/heads/proc/good")
+    refs = w.kernel_refs()
+    res = w.run(cfg, live=True)
+    expect(res[tag].outcome == "closed" and w.kernel_refs() == refs, f"closed by hand: not ported again ({res[tag].outcome})")
+    w.api.prs["proc/good"] = pr
+    sh(w.kernel, "update-ref", "refs/heads/proc/good", head)
 
     # A newer approval of the same branch replaces the port (the kernel queue drops the old one as stale).
     sha2 = w.branch("proc/good", {"src/b.txt": "newer\n"}, base="proc/good", msg="More")
@@ -277,7 +350,7 @@ def case_gates(root: Path) -> None:
 
 def case_full_and_leak(root: Path) -> None:
     w = World(root / "full")
-    cfg = config(max_in_flight=1)
+    cfg = config(max_open=1, green_free=0)
     for n in ("one", "two", "three", "four"):
         s = w.branch(f"proc/{n}", {f"src/{n}.txt": "1\n"})
         if n != "four":
@@ -292,6 +365,18 @@ def case_full_and_leak(root: Path) -> None:
     expect(dict(got) == {"three": "ported", "four": "full", "one": "full", "two": "full"},
            f"in flight: the first ports, the others wait ({got})")
     expect("refs/heads/proc/four" not in w.kernel_refs(), "in flight: the waiting one pushed nothing")
+    w.api.state["*"] = "red"
+    expect(w.run(cfg)["proc/four"].outcome == "would-port", "in flight: a red pull request takes no place")
+    w.api.state["*"] = "green"
+    expect(w.run({**cfg, "green_free": 1})["proc/four"].outcome == "would-port", "in flight: a green one within green_free neither")
+    expect(w.run(cfg)["proc/four"].outcome == "full", "in flight: a green one past green_free takes a place")
+    w.api.state["*"] = "pending"
+    w.api.heads["proc/three"] = "f" * 40
+    expect(w.run(cfg)["proc/four"].outcome == "full", "in flight: a commit the run did not fetch takes a place")
+    w.api.heads.clear()
+    w.api.drafts.add("proc/three")
+    expect(w.run(cfg)["proc/four"].outcome == "would-port", "in flight: a draft takes no place")
+    w.api.drafts.clear()
     w.files["priority-branches.txt"] = "proc/three\nproc/two\n"
     res = w.run(cfg, live=True)
     expect(res["proc/two"].outcome == "ported" and res["proc/four"].outcome == "full",
@@ -329,7 +414,7 @@ def case_switch(root: Path) -> None:
     w.publish()
     before = w.kernel_refs()
     argv = ["run", "--transport", str(w.transport), "--kernel", str(w.kernel), "--repo", str(w.work), "--live"]
-    for value in ("", "off", "ON", "true"):
+    for value in ("", "off", "ON", "true", "dry"):
         env = dict(os.environ, LANES_LANDING=value) if value else {k: v for k, v in os.environ.items()
                                                                      if k != "LANES_LANDING"}
         p = subprocess.run([sys.executable, str(HERE / "land.py"), *argv], capture_output=True, text=True, env=env)
@@ -337,8 +422,106 @@ def case_switch(root: Path) -> None:
                f"switch {value or 'unset'!s}: --live is a dry run")
     env = dict(os.environ, LANES_LANDING="on")
     p = subprocess.run([sys.executable, str(HERE / "land.py"), *argv], capture_output=True, text=True, env=env)
-    expect(p.returncode == 0 and '| ported |' in p.stdout and "refs/heads/proc/sw" in w.kernel_refs(),
-           f"switch on and --live: ported {p.stderr[-300:]}")
+    expect(p.returncode == 1 and w.kernel_refs() == before, "switch on without the pull requests: nothing is pushed")
+    hub = Hub()
+    try:
+        env.update(GITHUB_API_URL=hub.url, no_proxy="127.0.0.1", NO_PROXY="127.0.0.1")
+        p = subprocess.run([sys.executable, str(HERE / "land.py"), *argv, "--kernel-api-repo", "o/k"], capture_output=True,
+                           text=True, env=env)
+        expect(p.returncode == 0 and '| ported |' in p.stdout and "refs/heads/proc/sw" in w.kernel_refs(),
+               f"switch on and --live: ported {p.stderr[-300:]}")
+        expect([(x["head"]["ref"], x["base"]) for x in hub.pulls] == [("proc/sw", "main")], "switch on: its pull request is open")
+    finally:
+        hub.close()
+
+
+class Hub:
+    """GitHub's REST answers for one repository, o/k, over HTTP: what land.Api really sends and reads."""
+
+    def __init__(self):
+        self.pulls: list[dict] = []
+        self.runs: dict[str, list] = {}
+        hub = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a) -> None:
+                pass
+
+            def answer(self, body) -> None:
+                data = json.dumps(body).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_GET(self) -> None:
+                url = urllib.parse.urlsplit(self.path)
+                q = dict(urllib.parse.parse_qsl(url.query))
+                if url.path.endswith("/check-runs"):
+                    found = hub.runs.get(url.path.split("/")[-2], [])
+                else:
+                    found = [p for p in hub.pulls if p["state"] == q["state"] and q.get("head", "").partition(":")[2]
+                             in ("", p["head"]["ref"])]
+                n, size = int(q["page"]), int(q["per_page"])
+                part = found[(n - 1) * size:n * size]
+                self.answer({"check_runs": part} if url.path.endswith("/check-runs") else part)
+
+            def do_POST(self) -> None:
+                b = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                hub.add(b["head"], "open", b["body"], base=b["base"])
+                self.answer({})
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+
+    def add(self, branch: str, state: str, body: str = "", repo: str = "o/k", **more) -> None:
+        self.pulls.append({"number": len(self.pulls) + 1, "state": state, "body": body, "merged_at": None,
+                           "head": {"ref": branch, "sha": f"{len(self.pulls):040x}", "repo": {"full_name": repo}}, **more})
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def case_api() -> None:
+    hub = Hub()
+    old = {k: os.environ.get(k) for k in ("no_proxy", "NO_PROXY")}
+    os.environ.update(no_proxy="127.0.0.1", NO_PROXY="127.0.0.1")
+    try:
+        api = land.Api("o/k", "", hub.url)
+        for k in range(101):
+            hub.add(f"a/b{k}", "open")
+        hub.add("a/fork", "open", repo="x/k")
+        hub.add("a/draft", "open", draft=True)
+        got = [(p["branch"], p["draft"]) for p in api.open_prs()]
+        expect(got == [*((f"a/b{k}", False) for k in range(101)), ("a/draft", True)],
+               f"api: every page, drafts marked, no fork's branch ({len(got)})")
+        done = lambda c: {"status": "completed", "conclusion": c}  # noqa: E731
+        run = {"status": "in_progress", "conclusion": None}
+        cases = {"green": [done("success"), done("skipped")], "red": [done("success"), done("failure"), run],
+                 "pending": [done("success"), run]}
+        got = {}
+        for name, runs in cases.items():
+            hub.runs["c" * 40] = runs
+            got[name] = api.checks("c" * 40)
+        expect(got == {k: k for k in cases}, f"api: the state of a commit's checks ({got})")
+        expect(api.checks("d" * 40) == "pending", "api: no check at all is not green")
+        got = []
+        for c in ("cancelled", "timed_out", "action_required", "stale", "startup_failure"):
+            hub.runs["c" * 40] = [done("success"), done(c)]
+            got.append(api.checks("c" * 40))
+        expect(got == ["red"] * 5, f"api: a check that ended without a success is red ({got})")
+        hub.runs["c" * 40] = [done("success")] * 100 + [done("failure")]
+        expect(api.checks("c" * 40) == "red", "api: a failure on the second page counts")
+        hub.add("a/shut", "closed", "Ported from lane head " + "1" * 40 + ". Tier 2")
+        hub.add("a/done", "closed", "Ported from lane head " + "1" * 40 + ". Tier 2")
+        hub.pulls[-1]["merged_at"] = "2026-12-29T10:00:00Z"
+        expect([api.closed("a/shut", "1" * 40), api.closed("a/shut", "2" * 40), api.closed("a/done", "1" * 40)]
+               == [True, False, False], "api: closed by hand is this lane commit's, and not merged")
+    finally:
+        hub.close()
+        for k, v in old.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
 
 
 def case_other_lander(root: Path) -> None:
@@ -351,9 +534,10 @@ def case_other_lander(root: Path) -> None:
     main = sh(w.lane, "rev-parse", "main")
     port = sh(w.lane, "commit-tree", f"{sha}^{{tree}}", "-p", main, "-m", "Their title", env=bot)
     sh(w.lane, "push", "-q", str(w.kernel), f"{port}:refs/heads/proc/theirs")
+    w.api.prs["proc/theirs"], w.api.state["*"] = ("Their title", ""), "pending"
     before = w.kernel_refs()
     res = w.run(config(), live=True)
-    expect(res["proc/theirs"].outcome == "already" and w.kernel_refs() == before,
+    expect(res["proc/theirs"].outcome == "checks" and w.kernel_refs() == before,
            f"other lander: its port of this approval is not made again ({res['proc/theirs'].outcome})")
     sha = w.branch("proc/theirs", {"src/t.txt": "2\n"}, base="proc/theirs")
     w.approve("proc/theirs", sha)
@@ -456,7 +640,7 @@ def case_lease(root: Path) -> None:
     w.approve("proc/x", s)
     w.publish()
     before = w.kernel_refs()
-    live = land.Landing(git, cfg, str(w.transport), str(w.kernel), True, turn=turn("github"))
+    live = land.Landing(git, cfg, str(w.transport), str(w.kernel), True, w.api, turn=turn("github"))
     live.run()
     expect(live.waited and not hasattr(live, "approved") and w.kernel_refs() == before,
            "lease: a live run reads and lands nothing while the other one holds it")
@@ -468,10 +652,10 @@ def case_lease(root: Path) -> None:
         n[0] += 1
         return real() if n[0] == 1 else False
     lost.take = once
-    live = land.Landing(git, cfg, str(w.transport), str(w.kernel), True, turn=lost)
+    live = land.Landing(git, cfg, str(w.transport), str(w.kernel), True, w.api, turn=lost)
     live.run()
     expect(live.waited and "refs/heads/proc/x" not in w.kernel_refs(), "lease: a run that lost it before a port stops there")
-    live = land.Landing(git, cfg, str(w.transport), str(w.kernel), True, turn=turn("github"))
+    live = land.Landing(git, cfg, str(w.transport), str(w.kernel), True, w.api, turn=turn("github"))
     live.run()
     expect([x.outcome for x in live.results] == ["ported"], "lease: with it, the run ports")
     expect(first.read()[1]["until"] == time[0].replace(microsecond=0), "lease: a finished run gives it back")
@@ -562,8 +746,8 @@ def case_workflow() -> None:
     expect(list(jobs) == ["land"], "workflow: one job")
     job = jobs["land"]
     cond = str(job.get("if", ""))
-    expect("vars.LANES_LANDING == 'on'" in cond and "github.ref == 'refs/heads/main'" in cond,
-           "workflow: the job runs only with the switch on, and only from main")
+    expect(cond == "${{ (vars.LANES_LANDING == 'on' || vars.LANES_LANDING == 'dry') && github.ref == 'refs/heads/main' }}",
+           f"workflow: the job runs only with the switch on or dry, and only from main ({cond})")
     expect(wf.get("permissions") == {} and job.get("permissions") == {"contents": "read"},
            "workflow: no write permission for GITHUB_TOKEN; pushes use the app token")
     text = (root / ".github/workflows/lanes-landing.yml").read_text()
@@ -577,10 +761,11 @@ def case_workflow() -> None:
     expect(all(_re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", u) for u in uses),
            f"workflow: every action pinned to a commit sha ({uses})")
     kernel = next(s for s in job["steps"] if s.get("id") == "kernel")["with"]
-    expect(kernel.get("permission-contents") == "write" and kernel.get("permission-pull-requests") == "write"
+    write = "${{ vars.LANES_LANDING == 'on' && 'write' || 'read' }}"
+    expect(kernel.get("permission-contents") == write and kernel.get("permission-pull-requests") == write
            and not [k for k in kernel if k.startswith("permission-") and k not in
                     ("permission-contents", "permission-pull-requests")],
-           "workflow: the kernel token asks for contents and pull requests write, nothing more")
+           "workflow: the kernel token asks for contents and pull requests, to write only with the switch on")
 
 
 def main() -> int:
@@ -596,6 +781,7 @@ def main() -> int:
         case_other_lander(root)
         case_public_log(root)
         case_lease(root)
+        case_api()
         case_inbox()
         case_workflow()
     print(f"lanes-landing selftest: {len(FAILS)} failure(s)")

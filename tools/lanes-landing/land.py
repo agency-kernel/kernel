@@ -6,16 +6,20 @@ A lane pushes its branch to the transport repository and posts it for review; a 
 (`VERDICT <branch> <sha>: APPROVE (tier N, ...)`, transport branch `inbox_ref`). For each approved branch, landing
 blockers first, then the oldest approval, `run` checks the gates and, when every one passes, builds ONE commit on
 kernel main (the tree of main merged with the branch, author and committer the kernel bot), pushes it as <branch> to
-the kernel repository, opens the pull request and pushes the kernel approval tag approved/<branch>/<ported sha12>. The
-kernel merge queue then tests and lands it as for any other approval. Nothing is pushed unless --live is given AND the
-environment says LANES_LANDING=on (the kill switch, a repository variable in the workflow).
+the kernel repository and opens the pull request. A later run, once that pull request's own checks are green, pushes the
+kernel approval tag approved/<branch>/<ported sha12>; the merge queue then tests and lands it as any other approval. Nothing
+is pushed unless --live is given AND the environment says LANES_LANDING=on (the kill switch, a repository variable in the workflow).
 
 Outcomes, one per approved branch (the next run decides again):
-  ported         pushed branch, pull request and kernel approval tag          (would-port without --live)
-  already        the kernel branch already holds this approval's port
+  ported         pushed branch and pull request                               (would-port without --live)
+  approved       its pull request is green: pushed the kernel approval tag    (would-approve without --live)
+  checks, red    the pull request's checks still run / one failed
+  already        its approval tag is on the kernel; the queue has it
+  returned       the queue refused this very commit: it waits for a new approval
+  closed         someone closed its pull request without merging: it waits for a new approval
   landed, merged the queue merged this branch, or main already contains its changes
   old            the approval is older than max_age_hours
-  full           max_in_flight kernel approvals are waiting (a landing blocker does not wait); retried next run
+  full           max_open pull requests use the runners (a landing blocker does not wait); retried next run
   held           the lane asked not to land it, or the orchestrator holds, parks or excludes it
   stacked        it contains a branch that is in review or refused
   foreign        a kernel branch of that name exists and the bot never wrote it
@@ -40,6 +44,7 @@ import sys
 import tomllib
 import traceback
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -159,6 +164,8 @@ class Landing:
         self.now = now or dt.datetime.now(dt.timezone.utc)
         self.turn, self.waited = turn, False  # the lease a live run lands under; a dry run needs none
         self.results: list[Result] = []
+        self.prs: dict[str, dict] = {}
+        self.checks: dict[str, str] = {}
 
     def fetch(self) -> None:
         p = self.cfg["tag_prefix"]
@@ -187,8 +194,25 @@ class Landing:
         self.told = self.box.held_by_lane(self.approved)
         self.bases = inbox.unapproved_bases(self.verdicts, self.approved, self.holds, self.landed)
 
-    def in_flight(self) -> int:
-        return len(self.git.out("for-each-ref", "--format=%(refname)", f"{K}/tags/").splitlines())
+    def read_kernel(self) -> None:
+        """The open pull requests with the state of their checks, and the approvals the queue sent back."""
+        if self.api:
+            self.prs = {p["branch"]: p for p in self.api.open_prs()}
+            self.checks = {b: "draft" if p["draft"] else self.api.checks(p["sha"]) for b, p in self.prs.items()}
+        log = self.git.run("show", f"{K}/heads/{self.cfg['queue_log_ref']}:{self.cfg['queue_log_file']}", check=False)
+        rows = [[c.strip() for c in ln.strip().strip("|").split(" | ")] for ln in log.stdout.splitlines()]
+        self.returned = {c[1].strip("`") for c in rows if len(c) >= 4 and c[3] in ("red", "conflict", "unnumbered")}
+
+    def slots(self) -> int:
+        """Pull requests that use runners. A red one, and one that conflicts with main, wait for their lane; of the green
+        ones, which only wait for the queue, green_free take no place, and a draft neither. A commit pushed after this
+        run's fetch is not known here: git cannot say that it conflicts, so it takes a place."""
+        main = f"{K}/heads/{self.cfg['target']}"
+        busy = [b for b, p in self.prs.items() if self.checks[b] == "pending" and
+                (not self.git.ref(p["sha"]) or
+                 self.git.run("merge-tree", "--write-tree", main, p["sha"], check=False).returncode == 0)]
+        green = sum(1 for b in self.prs if self.checks[b] == "green")
+        return len(busy) + max(0, green - self.cfg["green_free"])
 
     def decide(self, v: inbox.Verdict) -> Result:
         cfg, git, branch = self.cfg, self.git, v.branch
@@ -240,15 +264,24 @@ class Landing:
         if bad:
             r.outcome, r.reason = "protected", f"changes {', '.join(bad[:5])}: the orchestrator lands it"
             return r
+        if self.checks.get(branch) == "draft":
+            r.outcome, r.reason = "draft", "its pull request is a draft: someone holds it"
+            return r
         old = git.ref(f"{K}/heads/{branch}")
         if old and self.port_of(old, sha):
-            r.outcome, r.reason, r.kernel_sha = "already", "the kernel branch holds this approval's port", old
+            r.kernel_sha = old
+            r.extra = {"reviewer": v.reviewer, "tier": v.tier, "title": git.out("log", "-1", "--format=%s", old)}
+            r.outcome, r.reason = self.ported_state(branch, old)
+            if r.outcome:
+                return r
+        if self.api and branch not in self.prs and self.api.closed(branch, sha):
+            r.outcome, r.reason = "closed", "its pull request was closed without merging"
             return r
         if old and git.out("log", "-1", "--format=%ae", old) != cfg["bot_email"]:
             r.outcome, r.reason = "foreign", "a kernel branch of that name exists that the bot did not write"
             return r
-        if self.in_flight() >= cfg["max_in_flight"] and branch not in self.holds.priority:
-            r.outcome, r.reason = "full", f"{cfg['max_in_flight']} kernel approvals are waiting; retried next run"
+        if branch not in self.prs and self.taken >= cfg["max_open"] and branch not in self.holds.priority:
+            r.outcome, r.reason = "full", f"{self.taken} pull requests use the runners; retried next run"
             return r
         message = self.message(main, sha, self.box.title(branch, sha), branch)
         commit = self.commit(tree, main, message)
@@ -260,6 +293,25 @@ class Landing:
         r.extra = {"reviewer": v.reviewer, "tier": v.tier, "title": message.splitlines()[0], "old": old or "", "sha": sha}
         r.outcome, r.reason = ("ported", "") if self.live else ("would-port", "the switch is off (dry run)")
         return r
+
+    def tag(self, branch: str, sha: str) -> str:
+        return f"{self.cfg['tag_prefix']}{branch}/{sha[:self.cfg['short_sha_len']]}"
+
+    def ported_state(self, branch: str, port: str) -> tuple[str, str]:
+        """What is next for a port that is on the kernel already. "": its pull request was never opened."""
+        tag = self.tag(branch, port)
+        if self.git.ref(f"{K}/tags/{tag}"):
+            return "already", "the queue has its approval"
+        if tag in self.returned:
+            return "returned", "the queue refused this commit"
+        if any(b == branch and inbox.same(sha, port) for b, sha in self.holds.excluded):
+            return "held", "the orchestrator keeps this commit out of the queue"
+        if branch not in self.prs:
+            return "", ""
+        state = self.checks[branch] if self.prs[branch]["sha"] == port else "pending"
+        if state != "green":
+            return ("red", "a check of its pull request failed") if state == "red" else ("checks", "its checks still run")
+        return "approved" if self.live else "would-approve", "its pull request is green"
 
     def port_of(self, old: str, sha: str) -> bool:
         """The kernel branch is this commit's port, whoever made it: the bot's one commit whose tree is its parent
@@ -307,26 +359,19 @@ class Landing:
         return ", ".join(hits[:5])
 
     def push(self, r: Result) -> None:
-        cfg, git = self.cfg, self.git
-        new_tag = f"{cfg['tag_prefix']}{r.branch}/{r.kernel_sha[:cfg['short_sha_len']]}"
-        env = dict(git.env)
-        for who in ("COMMITTER",):
-            env[f"GIT_{who}_NAME"], env[f"GIT_{who}_EMAIL"] = cfg["bot_name"], cfg["bot_email"]
-        msg = f"reviewer: {r.extra['reviewer']}\ntier: {r.extra['tier']}\nverdict: APPROVE\nported by lanes landing\n"
-        p = subprocess.run(["git", "-C", str(git.repo), "tag", "-a", "-f", "-F", "-", f"lanes-landing/{new_tag}",
-                            r.kernel_sha], input=msg, capture_output=True, text=True, env=env)
-        if p.returncode != 0:
-            raise LandingError(f"tag failed: {p.stderr.strip()}")
         lease = f"--force-with-lease=refs/heads/{r.branch}:{r.extra['old']}"
-        git.run("push", "--quiet", "--no-verify", lease, self.kernel, f"{r.kernel_sha}:refs/heads/{r.branch}")
-        if self.api:
-            self.api.open_pr(r.branch, cfg["target"], r.extra["title"],
-                             f"Ported from lane head {r.extra['sha']}. Tier {r.extra['tier']}, approved by an "
-                             "independent review. Ported by tools/lanes-landing; it lands through the merge queue.")
-        git.run("push", "--quiet", "--no-verify", self.kernel,
-                f"refs/tags/lanes-landing/{new_tag}:refs/tags/{new_tag}")
-        git.run("tag", "-d", f"lanes-landing/{new_tag}")
-        r.extra["kernel_tag"] = new_tag
+        self.git.run("push", "--quiet", "--no-verify", lease, self.kernel, f"{r.kernel_sha}:refs/heads/{r.branch}")
+        self.api.open_pr(r.branch, self.cfg["target"], r.extra["title"],
+                         f"Ported from lane head {r.extra['sha']}. Tier {r.extra['tier']}, approved by an "
+                         "independent review. Ported by tools/lanes-landing; it lands through the merge queue.")
+
+    def approve(self, r: Result) -> None:
+        git, tag = self.git, self.tag(r.branch, r.kernel_sha)
+        msg = f"reviewer: {r.extra['reviewer']}\ntier: {r.extra['tier']}\nverdict: APPROVE\nported by lanes landing\n"
+        git.run("tag", "-a", "-f", "-F", "-", f"lanes-landing/{tag}", r.kernel_sha, input=msg, env=bot_env(self.cfg))
+        git.run("push", "--quiet", "--no-verify", self.kernel, f"refs/tags/lanes-landing/{tag}:refs/tags/{tag}")
+        git.run("tag", "-d", f"lanes-landing/{tag}")
+        r.extra["kernel_tag"] = tag
 
     def run(self) -> list[Result]:
         if self.turn and not self.turn.take():
@@ -344,14 +389,17 @@ class Landing:
     def land(self) -> list[Result]:
         self.fetch()
         self.read()
+        self.read_kernel()
+        self.taken = self.slots()
         for v in inbox.order(self.approved, self.holds):
             r = self.decide(v)
-            if r.outcome == "ported":
+            if r.outcome in ("ported", "approved"):
                 if self.turn and not self.turn.take():  # longer than the lease: the other lander is at work
                     self.waited = True
                     break
-                self.push(r)
-                self.fetch()  # in_flight counts the tag just pushed
+                (self.push if r.outcome == "ported" else self.approve)(r)
+            if r.outcome in ("ported", "would-port") and r.branch not in self.prs:
+                self.taken += 1
             self.results.append(r)
         return self.results
 
@@ -365,19 +413,55 @@ class Api:
     def call(self, method: str, path: str, body: dict | None = None):
         req = urllib.request.Request(f"{self.base}/repos/{self.repo}{path}", method=method,
                                      data=json.dumps(body).encode() if body is not None else None,
-                                     headers={"Authorization": f"Bearer {self.token}",
-                                              "Accept": "application/vnd.github+json"})
+                                     headers={"Accept": "application/vnd.github+json",
+                                              **({"Authorization": f"Bearer {self.token}"} if self.token else {})})
         with urllib.request.urlopen(req, timeout=30) as resp:
             return json.load(resp)
 
+    def pages(self, path: str, key: str = "") -> list:
+        out, n = [], 1
+        while True:
+            got = self.call("GET", f"{path}&per_page=100&page={n}")
+            got = got[key] if key else got
+            out += got
+            if len(got) < 100:
+                return out
+            n += 1
+
+    def pulls(self, query: str) -> list[dict]:
+        """Of this repository's own branches: a fork's branch can have any name."""
+        return [p for p in self.pages(f"/pulls?{query}")
+                if (p["head"].get("repo") or {}).get("full_name", "").lower() == self.repo.lower()]
+
+    def open_prs(self) -> list[dict]:
+        """Every open one, drafts too: whether a branch has a pull request is asked here only."""
+        return [{"branch": p["head"]["ref"], "sha": p["head"]["sha"], "number": p["number"], "draft": bool(p.get("draft"))}
+                for p in sorted(self.pulls("state=open"), key=lambda p: p["number"])]
+
+    def closed(self, branch: str, sha: str) -> bool:
+        """The pull request of this very lane commit was closed by hand."""
+        head = f"{self.repo.split('/')[0]}:{urllib.parse.quote(branch, safe='')}"
+        return any(not p.get("merged_at") and f"Ported from lane head {sha}" in (p.get("body") or "")
+                   for p in self.pulls(f"state=closed&head={head}"))
+
+    def checks(self, sha: str) -> str:
+        """green, red or pending. No check at all is pending: the runs of a new pull request take a moment to appear."""
+        runs = self.pages(f"/commits/{sha}/check-runs?filter=latest", "check_runs")
+        if any(c["status"] == "completed" and c["conclusion"] not in GREEN for c in runs):
+            return "red"
+        return "green" if runs and all(c["status"] == "completed" for c in runs) else "pending"
+
     def open_pr(self, branch: str, base: str, title: str, body: str) -> None:
-        owner = self.repo.split("/")[0]
-        if self.call("GET", f"/pulls?state=open&head={owner}:{branch}"):
-            return
-        self.call("POST", "/pulls", {"head": branch, "base": base, "title": title, "body": body})
+        found = [p for p in self.open_prs() if p["branch"] == branch]
+        if found:  # the body names the lane commit the branch now holds
+            self.call("PATCH", f"/pulls/{found[0]['number']}", {"title": title, "body": body})
+        else:
+            self.call("POST", "/pulls", {"head": branch, "base": base, "title": title, "body": body})
 
 
-PUBLIC = ("ported", "would-port")  # their branch and title are on the kernel pull request, or will be
+GREEN = ("success", "skipped", "neutral")
+# Their branch and title are on the kernel pull request, or will be.
+PUBLIC = ("ported", "would-port", "approved", "would-approve")
 
 
 def report(results: list[Result]) -> list[str]:
@@ -399,7 +483,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--kernel", required=True, help="kernel repository URL (or a local path in tests)")
     ap.add_argument("--repo", default=".", help="local git repository to work in (refs under refs/lanes-landing/)")
     ap.add_argument("--live", action="store_true", help="push; also needs LANES_LANDING=on in the environment")
-    ap.add_argument("--kernel-api-repo", default="", help="owner/name for pull requests; empty = open none")
+    ap.add_argument("--kernel-api-repo", default="", help="owner/name for pull requests; --live needs it, a dry run reads them")
     ap.add_argument("--holder", default="", help="who lands; take and release need a spare's name here")
     ap.add_argument("--rest", action="store_true", help="take: only for what the first lander leaves to the spare (README)")
     ap.add_argument("--details", default="", help="file for every branch, its reason and any error: private")
@@ -413,7 +497,10 @@ def main(argv: list[str]) -> int:
         cfg = load_config()
         env = auth_env([(a.transport, os.environ.get("LANDING_TRANSPORT_TOKEN", "")),
                         (a.kernel, os.environ.get("LANDING_KERNEL_TOKEN", ""))])
-        api = Api(a.kernel_api_repo, os.environ.get("LANDING_KERNEL_TOKEN", "")) if a.kernel_api_repo and live else None
+        api = Api(a.kernel_api_repo, os.environ.get("LANDING_KERNEL_TOKEN", ""),
+                  os.environ.get("GITHUB_API_URL", "https://api.github.com")) if a.kernel_api_repo else None
+        if live and not api:
+            raise LandingError("--live needs --kernel-api-repo: nothing is approved before its checks are green")
         if a.command != "run" and a.holder in ("", cfg["first_lander"]):
             ap.error("take and release are the spare's: --holder with a name that is not first_lander")
         if a.rest and a.command != "take":

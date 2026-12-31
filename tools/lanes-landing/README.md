@@ -31,9 +31,11 @@ holds nothing may land.
 2. `.github/workflows/lanes-landing.yml` runs every 10 minutes, and on dispatch. For each approved branch, blockers
    first, then the oldest approval, it checks the gates below. Then it builds **one** commit on kernel main: the tree of
    main merged with the branch, author and committer `agency-kernel-bot[bot]`, the lane's `Co-Authored-By` lines,
-   session links dropped. It pushes that commit as `<branch>`, opens the pull request ("Ported from lane head ...", the
-   line the orchestrator's loop looks for) and pushes `approved/<branch>/<ported sha12>`.
-3. The kernel merge queue runs its checks on that approval and lands it, or deletes the tag with its outcome.
+   session links dropped. It pushes that commit as `<branch>` and opens the pull request ("Ported from lane head ...",
+   the line the orchestrator's loop looks for).
+3. A later run finds that pull request's own checks green and pushes `approved/<branch>/<ported sha12>`. A hold posted
+   in between still stops it.
+4. The kernel merge queue runs its checks on that approval and lands it, or deletes the tag with its outcome.
 
 ## Gates
 
@@ -51,14 +53,19 @@ The next run decides again, so a fix (a new approval, a removed hold) is picked 
 | `tier` | the tier is not in `tiers`, or the verdict names none |
 | `conflict` | the branch does not merge cleanly into kernel main |
 | `protected` | the change touches `protected` paths: workflows, hooks, the queue, the leak check, lane tools, this tool, and every file a required check takes its verdict from (`tools/ci`, `deny.toml`, licences, regen, contract, the mutation runner). The queue's checks run them from the merge commit, so a branch could switch its own checks off. The orchestrator lands those |
-| `already` | the kernel branch is this approval's port, whoever made it (the bot's one commit whose tree is its parent merged with the approved commit) |
+| `draft` | its pull request is a draft: someone holds it. Nothing is pushed until it is ready again |
+| `checks` / `red` | the pull request's own checks still run (or none has started) / one failed: its lane's turn |
+| `already` | its approval tag is on the kernel. The port itself is recognised whoever made it: the bot's one commit whose tree is its parent merged with the approved commit |
+| `returned` | the queue refused this very commit (`red`, `conflict`, `unnumbered` in its log): it waits for a new approval |
+| `closed` | its pull request was closed without merging: it waits for a new approval |
 | `foreign` | a kernel branch of that name exists and the bot did not write it: never overwritten |
-| `full` | `max_in_flight` kernel approvals are waiting (every `approved/*` tag on the kernel counts) |
+| `full` | `max_open` pull requests use the runners. A red one, one that conflicts with main, a draft and up to `green_free` green ones take no place; a landing blocker does not wait |
 | `leak` | the leak check refuses the ported commit's added lines, its message or the branch name |
 | `ported` / `would-port` | pushed / everything passed, but the switch is off |
+| `approved` / `would-approve` | the approval tag is pushed / would be |
 
 Not done here, still the orchestrator's loop: refreshing a branch whose generated files or contract are older than main
-(`conflict` here), telling the lane, and waiting for the pull request's own checks before the approval tag.
+(`conflict` here), and telling the lane.
 
 ## What the public log shows
 
@@ -75,8 +82,8 @@ That run pushes nothing. Its branches, in order, are the ones the orchestrator's
 
 ## Kill switch
 
-The repository variable `LANES_LANDING`. If it is unset or anything but `on`, the job is skipped and spends no
-minutes. `land.py` also pushes only when it is given `--live` **and** sees `LANES_LANDING=on`, so a dispatched run
+The repository variable `LANES_LANDING`. `on` lands. `dry` runs the same round on GitHub and pushes nothing: look at its
+log before the first `on`. Unset or anything else, the job is skipped and spends no minutes. `land.py` also pushes only when it is given `--live` **and** sees `LANES_LANDING=on`, so a dispatched run
 of a changed workflow cannot push by accident. To stop landing, delete the variable.
 
 ## Two landers, one at a time
@@ -105,7 +112,8 @@ Any other exit status means the lease could not be read: land nothing.
 
 ## Owner setup (once)
 
-- The workflow asks the kernel token for Contents and Pull requests write only, whatever the installation allows.
+- The workflow asks the kernel token for Contents and Pull requests only, whatever the installation allows: to read in a `dry`
+  run, to write when `LANES_LANDING` is `on`.
 - The bot app (the one that pushes here today) is installed on this repository with Contents and Pull requests
   write (no Workflows: protected paths never land this way), and on the transport repository with Contents read
   only.
