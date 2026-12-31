@@ -291,3 +291,124 @@ async fn the_dry_run_reads_the_live_overlay_only() {
         .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(read().await, None, "a whole set is no overlay");
 }
+
+/// The publish check of an overlay translates the residuals of the tables and actions its grants name, every role
+/// (#722): those are the only ones its policies can change. A grant whose residual cannot be translated is still
+/// refused, a permit and a forbid alike; a grant elsewhere is not held to a table it cannot change.
+#[test]
+fn an_overlay_is_checked_on_the_tables_and_actions_it_names() {
+    let m = manifest::tutoring();
+    let pack = AccessEngine::from_manifest(m).unwrap();
+    let mut cat = Catalog::from_manifest(m);
+    // Series' records no longer say their agency to the translator: `resource.tenant` has no column there.
+    let series = cat
+        .access_of_mut("Series")
+        .expect("Series has an access map");
+    assert!(
+        series.attrs.remove("tenant").is_some(),
+        "Series maps its tenant"
+    );
+    let people = crate::policy_overlay::roles_of(m.pack_config.get("access.role_order"));
+    let reads = crate::readers::all_read_scopes_of(&m.registry);
+    let rights = cat.person_rights();
+    let check = |g: Grant| {
+        crate::policy_overlay::check(&[g], &pack, &cat, &people, &reads, &rights, 0)
+            .map(|_| ())
+            .map_err(|r| r.code)
+    };
+    for effect in ["permit", "forbid"] {
+        assert_eq!(
+            check(grant(effect, "tutor", "view", "Series", "all")),
+            Err("access.policy_untranslatable".to_string()),
+            "AN UNTRANSLATABLE {effect} WAS PUBLISHED"
+        );
+    }
+    assert_eq!(
+        check(grant("permit", "tutor", "view", "Occurrence", "all")),
+        Ok(()),
+        "THE CHECK WAS NOT NARROWED: a grant on Occurrence is held to Series"
+    );
+}
+
+/// The narrowing reads the overlay's compiled policies: only the overlay's own shape narrows; any other shape, a
+/// future one included, runs the full check.
+#[test]
+fn only_the_overlay_shape_narrows_the_check() {
+    use crate::policy_overlay::touched;
+    let own = "permit (principal in Role::\"tutor\", action == Action::\"view\", resource is Series)\n\
+               when { resource.tenant == principal.tenant };\n\
+               forbid (principal in Role::\"coordinator\", action == Action::\"edit\", resource is Occurrence)\n\
+               when { resource.tenant == principal.tenant };\n";
+    let (types, actions) = touched(own).expect("THE OVERLAY'S OWN SHAPE DOES NOT NARROW");
+    assert_eq!(
+        (
+            types.into_iter().collect::<Vec<_>>(),
+            actions.into_iter().collect::<Vec<_>>()
+        ),
+        (
+            vec!["Occurrence".to_string(), "Series".to_string()],
+            vec!["edit".to_string(), "view".to_string()]
+        ),
+        "THE WRONG TABLES OR ACTIONS ARE CHECKED"
+    );
+    for other in [
+        "permit (principal, action, resource);",
+        "permit (principal in Role::\"tutor\", action in [Action::\"view\"], resource is Series);",
+        "permit (principal in Role::\"tutor\", action == Action::\"view\", resource);",
+        "permit (principal == User::\"u\", action == Action::\"view\", resource is Series);",
+        "permit (principal in Role::\"tutor\", action == Action::\"view\", resource in Series::\"s\");",
+    ] {
+        assert!(
+            touched(other).is_none(),
+            "ANOTHER SHAPE NARROWS THE CHECK: {other}"
+        );
+    }
+    // What `compile` writes has that shape, so a published overlay is narrowed.
+    let m = manifest::tutoring();
+    let src = compile(
+        &[grant("permit", "tutor", "view", "Series", "unit")],
+        &AccessEngine::from_manifest(m).unwrap(),
+        &Catalog::from_manifest(m),
+        &crate::policy_overlay::roles_of(m.pack_config.get("access.role_order")),
+    )
+    .unwrap();
+    assert!(
+        touched(&src).is_some(),
+        "A COMPILED OVERLAY IS NOT NARROWED: {src}"
+    );
+}
+
+/// An overlay's own policies are held to strict validation (#722: the pack's set, validated when the engine was made,
+/// is not validated again): a policy reading an attribute the schema does not have is refused.
+#[test]
+fn an_overlay_policy_is_validated_strictly() {
+    let pack = AccessEngine::from_manifest(manifest::tutoring()).unwrap();
+    let bad = "permit (principal in Role::\"tutor\", action == Action::\"view\", resource is Series)\n\
+               when { resource.no_such_attribute == 1 };\n";
+    let e = pack.with_overlay(bad).err().map(|e| e.to_string());
+    assert!(
+        e.as_deref().is_some_and(|e| e.contains("cedar validation")),
+        "AN INVALID OVERLAY POLICY WAS ACCEPTED: {e:?}"
+    );
+}
+
+/// The first failing grant is found by halving (#722): the least failing prefix, for every length and place.
+#[test]
+fn the_first_failing_grant_is_the_least_failing_prefix() {
+    use crate::policy_overlay::first_failing;
+    for n in 1..40 {
+        for k in 0..n {
+            let calls = std::cell::Cell::new(0);
+            let got = first_failing(n, |i| {
+                calls.set(calls.get() + 1);
+                i >= k
+            });
+            assert_eq!(got, k, "THE HALVING NAMED ANOTHER GRANT: {k} of {n}");
+            assert!(
+                calls.get() <= 7,
+                "NOT HALVED: {} checks for {n}",
+                calls.get()
+            );
+        }
+    }
+}

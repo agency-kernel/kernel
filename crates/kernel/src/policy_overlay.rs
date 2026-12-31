@@ -4,7 +4,8 @@
 //! union ([`AccessEngine::check_publishable`]). That check runs at publish and in the pack upgrade dry run on the
 //! candidate, so a grant a new pack breaks is reported before the upgrade goes live; at run time the grants are
 //! compiled and validated on the union (no probes on the request path).
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::str::FromStr;
 
 use kernel_api::Reason;
 use serde::{Deserialize, Serialize};
@@ -161,9 +162,46 @@ pub fn check(
         p.reads = reads.clone();
         probes.push(p);
     }
-    eng.check_publishable(catalog, &probes, now)
+    let only = touched(&src);
+    eng.check_publishable_on(catalog, &probes, now, only.as_ref().map(|(t, a)| (t, a)))
         .map_err(|e| Reason::new("access.policy_untranslatable").with("detail", e.to_string()))?;
     Ok(src)
+}
+
+/// The Cedar entity types of an overlay policy's principal and action (`compile` writes them).
+const ROLE_TYPE: &str = "Role";
+const ACTION_TYPE: &str = "Action";
+
+/// The entity types and actions an overlay's compiled policies can change, when every one has the overlay's shape
+/// `permit|forbid (principal in Role::"R", action == Action::"A", resource is E)`: the residual of any other table or
+/// action is the pack's own (Cedar drops a policy whose scope does not match). `None` for any other shape, a future
+/// one included: the full check then runs.
+pub(crate) fn touched(src: &str) -> Option<(BTreeSet<String>, BTreeSet<String>)> {
+    use cedar_policy::{ActionConstraint, PolicySet, PrincipalConstraint, ResourceConstraint};
+    let set = PolicySet::from_str(src).ok()?;
+    let (mut types, mut actions) = (BTreeSet::new(), BTreeSet::new());
+    for p in set.policies() {
+        let (
+            PrincipalConstraint::In(role),
+            ActionConstraint::Eq(action),
+            ResourceConstraint::Is(entity),
+        ) = (
+            p.principal_constraint(),
+            p.action_constraint(),
+            p.resource_constraint(),
+        )
+        else {
+            return None;
+        };
+        if role.type_name().to_string() != ROLE_TYPE
+            || action.type_name().to_string() != ACTION_TYPE
+        {
+            return None;
+        }
+        types.insert(entity.to_string());
+        actions.insert(action.id().unescaped().to_string());
+    }
+    Some((types, actions))
 }
 
 /// The grants of a stored `access_policies` row: `None` for a whole set (`replace`), the overlay's for `add`.
@@ -209,9 +247,11 @@ pub fn check_on(
     let Err(why) = run(grants) else {
         return Ok(());
     };
-    let i = (0..grants.len())
-        .find(|i| run(&grants[..=*i]).is_err())
-        .unwrap_or(0);
+    // The first grant whose addition fails, by halving. Each prefix runs the same check as the whole set: it compiles,
+    // the union validates (`with_overlay`), and only then its residuals translate, on the tables and actions that
+    // prefix names. Each policy is held on its own, so once a prefix fails every longer one fails too: about log2(n)
+    // checks instead of one per grant.
+    let i = first_failing(grants.len(), |i| run(&grants[..=i]).is_err());
     let mut r = Reason::new("upgrade.access_refused").with("cause", why.code.as_str());
     if let Some(g) = grants.get(i) {
         r = r
@@ -229,4 +269,18 @@ const ROLE_ORDER: &str = crate::reach::ROLE_ORDER.0;
 pub(crate) fn roles_of(v: Option<&serde_json::Value>) -> Vec<String> {
     let all = v.and_then(|v| v.as_array()).into_iter().flatten();
     all.filter_map(|r| r.as_str().map(String::from)).collect()
+}
+
+/// The least `i < n` with `fails(i)`, for a `fails` that stays true once true (the last index when none fails).
+pub(crate) fn first_failing(n: usize, fails: impl Fn(usize) -> bool) -> usize {
+    let (mut lo, mut hi) = (0, n.saturating_sub(1));
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if fails(mid) {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        }
+    }
+    lo
 }
