@@ -71,7 +71,7 @@
   "filters.values.in_use": "Only those in use",
   "filters.values.pick": "Only these, in this order",
   "filters.values_error": "The values could not be read. Try again later.",
-  "filters.values_later": "Its values can be listed once this filter is published.",
+  "filters.values_later": "Before this filter is published, only someone who may publish the agency's filters sees its values.",
   "filters.values_more": "Only the most used values are listed.",
   "filters.values_none": "No row holds a value yet.",
   "filters.which": "Which list?",

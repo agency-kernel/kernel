@@ -15,7 +15,8 @@ export function Values({ x, o, ask, t, set }: Props) {
   const choosing = CHOOSE.includes(x.look) && (many(x.op) || x.op === 'eq');
   // picked values are kept as stored (picking them comes later), and only they can start it
   const picked = typeof x.values === 'object' ? x.values.pick : null;
-  // the route lists an own field of the list (once its filter is published), never a linked or agency one
+  // the route lists an own field of the list, never a linked or agency one; before its filter is published only to
+  // whoever may publish the agency's filters (ADR 039), so anyone else is told why the values do not show
   const asks = choosing && !picked && o.group === 'own' && !x.field.includes('.');
   const boxes = asks || (choosing && !!picked);
   const [got, setGot] = useState<Got<{ values: Value[]; more: boolean }> | null>(null);
