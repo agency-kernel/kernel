@@ -40,7 +40,7 @@ mutations:
   - id: metric-goal-of-agency
     rule: C99
     file: crates/kernel/src/metrics.rs
-    search: "goal: goals.get(&d.id).copied().or(d.goal),"
+    search: "goal: goal.or(d.goal),"
     replace: "goal: d.goal,"
     run: cargo test -p server --all-features --test metrics an_agency_sets_the_goals
     fails_with: "THE GOAL OF A FIGURE"
@@ -58,8 +58,8 @@ mutations:
   - id: metric-goal-of-pack
     rule: C99
     file: crates/kernel/src/metrics.rs
-    search: '.copied().or(d.goal),'
-    replace: '.copied(),'
+    search: 'goal: goal.or(d.goal),'
+    replace: 'goal,'
     run: cargo test -p server --all-features --test metrics an_agency_sets_the_goals
     fails_with: "GIVEN BY THE PACK"
     needs: [db]

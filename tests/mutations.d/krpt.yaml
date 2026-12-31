@@ -44,8 +44,8 @@ mutations:
   - id: metrics-unseen-is-unknown
     rule: GK5
     file: crates/kernel/src/metrics.rs
-    search: "            if v.full == Residual::Never && !v.summary_only {\n"
-    replace: "            if v.full == Residual::Never && v.summary_only {\n"
+    search: "        Ok(v.full != Residual::Never || v.summary_only)\n"
+    replace: "        Ok(v.full != Residual::Never || !v.summary_only)\n"
     run: cargo test -p server --all-features --test metrics an_unseen_measure_answers_like_an_unknown_one
     fails_with: "a measure the reader may not see is told apart from an unknown one"
     needs: [db]
@@ -164,8 +164,8 @@ mutations:
   - id: metrics-own-checked-at-read
     rule: GR2
     file: crates/kernel/src/metrics.rs
-    search: ".filter(|d| self.own_metric(d).is_ok_and(|of| of == table)),"
-    replace: ".filter(|d| self.own_metric(d).map_or(true, |of| of == table)),"
+    search: "let of = self.own_metric(&decl).ok()?.to_string();"
+    replace: "let of = self.own_metric(&decl).unwrap_or(\"occurrences\").to_string();"
     run: cargo test -p server --all-features --test metrics an_agencys_own_measure_must_fit
     fails_with: "an own measure that no longer fits is offered"
     needs: [db]

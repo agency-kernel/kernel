@@ -1169,6 +1169,114 @@ async fn a_module_that_is_off_has_no_measures() {
     );
 }
 
+/// The whole catalogue is what each entity's own list answers, entity by entity and in the pack's order, for each
+/// reader: nothing of an entity they may not see, nothing of a module that is off.
+#[tokio::test]
+async fn the_whole_catalogue_is_each_entitys_own_list() {
+    let of_pack = "label: metric.sessions, entity: occurrence, measure: count";
+    let Some(w) = world_on(pack_with(&format!(
+        "  - {{ id: packs_goal, {of_pack}, goal: {{ value: 30, better: more }} }}\n"
+    )))
+    .await
+    else {
+        return;
+    };
+    let goal = json!({ "value": 40.0, "warn": 30.0, "better": "more" });
+    let mine = own(json!({ "goal": { "value": 2.0, "better": "less" } }));
+    let set = json!({ "metrics.goals": { "sessions": goal }, "metrics.own": [mine] });
+    let (st, j) = w.set(&w.admin, 0, set).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let mut entities: Vec<&str> = vec![];
+    for d in &w.s.manifest.metrics {
+        if !entities.contains(&d.entity.as_str()) {
+            entities.push(&d.entity);
+        }
+    }
+    let mut seen: Vec<Vec<String>> = vec![];
+    for tok in [&w.admin, &w.manager, &w.coord_a, &w.parent, &w.outsider] {
+        let (st, all) = w.call("/v1/metrics?locale=fr", tok).await;
+        assert_eq!(st, StatusCode::OK, "{all}");
+        let all = all["items"].as_array().unwrap().clone();
+        for e in &entities {
+            let alone = w.figure(tok, &format!("{e}?locale=fr")).await;
+            let here = all.iter().filter(|m| m["entity"] == **e);
+            assert!(
+                here.clone().count() == 0 || alone["items"] != json!([]),
+                "A MEASURE OF RECORDS THEY MAY NOT SEE: {e}"
+            );
+            let here: Vec<J> = here
+                .map(|m| {
+                    let mut m = m.clone();
+                    let own_goal = m["id"] == "sessions";
+                    let fields = m.as_object_mut().unwrap();
+                    fields.remove("entity");
+                    assert_eq!(
+                        fields.remove("goal_own"),
+                        Some(json!(own_goal)),
+                        "WHOSE GOAL"
+                    );
+                    m
+                })
+                .collect();
+            assert_eq!(json!(here), alone["items"], "NOT THE LIST OF {e}");
+        }
+        seen.push(
+            all.iter()
+                .map(|m| m["id"].as_str().unwrap().into())
+                .collect(),
+        );
+    }
+    // which of them each reader has is held above, entity by entity: here only their order
+    let read = w.s.manifest.metrics.iter().map(|d| d.id.clone());
+    let mut every: Vec<String> = read.filter(|id| seen[1].contains(id)).collect();
+    every.push("own_missed".into());
+    assert_eq!(seen[1], every, "the pack's order, then the agency's own");
+    assert!(
+        !seen[3].is_empty(),
+        "a parent reads their children's sessions"
+    );
+    // whoever has no record may still be offered a measure of records anybody may have, their own seats for one: it counts none
+    for d in &w.s.manifest.metrics {
+        if !seen[4].contains(&d.id) {
+            continue;
+        }
+        assert_ne!(d.entity, "occurrence", "OF NO SESSION AT ALL: {}", d.id);
+        let j = w
+            .figure(&w.outsider, &format!("{}/{}", d.entity, d.id))
+            .await;
+        assert!(
+            j["value"].is_null() || j["value"] == 0,
+            "A FIGURE OF NO RECORD AT ALL: {j}"
+        );
+    }
+    assert!(
+        !seen[4].contains(&"own_missed".to_string()),
+        "the agency's own measure of sessions"
+    );
+    // another agency reads neither the goal nor the measure
+    let (_, j) = w.call("/v1/metrics", &w.other_manager).await;
+    let theirs = j["items"].as_array().unwrap();
+    assert!(
+        theirs
+            .iter()
+            .all(|m| m["goal_own"] == false && m["own"] == false),
+        "{j}"
+    );
+    w.db.exec(&format!(
+        "INSERT INTO config_values (tenant_id, id, key, value) VALUES ('{}', '{}', 'modules.enabled', '[]'::jsonb);",
+        w.tenant.0,
+        Uuid::new_v4(),
+    ))
+    .await;
+    let (st, j) = w.call("/v1/metrics", &w.manager).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let left = j["items"].as_array().unwrap();
+    assert!(
+        left.iter().all(|m| m["entity"] != "occurrence"),
+        "OF A MODULE THAT IS OFF: {j}"
+    );
+}
+
 fn own(over: J) -> J {
     let mut d = json!({ "id": "own_missed", "labels": { "en": "Missed", "fr": "Manquées" }, "entity": "occurrence",
         "measure": "count", "filter": { "field": "status", "op": "eq", "value": "missed" }, "by": ["site_id"] });

@@ -45,6 +45,7 @@ pub fn routes() -> Router<Shared> {
         .route("/v1/records/{entity}/export.csv", get(export))
         .route("/v1/records/{entity}/{id}", get(detail).patch(update))
         .route("/v1/records/{entity}/{id}/{command}", post(command))
+        .route("/v1/metrics", get(all_metrics))
         .route("/v1/metrics/{entity}", get(metrics))
         .route("/v1/metrics/{entity}/{id}", get(metric))
         .route("/v1/views/{entity}", get(views).post(save_view))
@@ -309,6 +310,25 @@ async fn values(
     Ok(Json(json!({ "values": v.items, "more": v.more })))
 }
 
+/// A measure as the lists of measures give it, its names in `lang`.
+fn metric_json(s: &Shared, b: &Blueprint, d: &manifest::MetricDecl, lang: Option<&str>) -> J {
+    let label = |k: &str| s.manifest.label_in(k, lang).unwrap_or(k).to_string();
+    let unit = b.list.measure.iter().find_map(|m| match m {
+        // A ratio has no unit: it divides one by the other.
+        manifest::MeasureField::Span(x) if d.over.is_none() && Some(&x.name) == d.of.as_ref() => {
+            Some(x.unit.as_str())
+        }
+        _ => None,
+    });
+    let goal =
+        (d.goal).map(|g| json!({ "value": g.value, "warn": g.warn, "better": g.better.as_str() }));
+    let name = d
+        .own_label(lang)
+        .map_or_else(|| label(&d.label), str::to_string);
+    json!({ "id": d.id, "label": name, "own": !d.labels.is_empty(), "measure": d.measure.as_str(), "of": d.of,
+        "over": d.over, "unit": unit, "once_per": d.once_per, "time": d.time, "by": d.by, "goal": goal })
+}
+
 /// The measures of an entity the caller may read (ADR 025), for a tile or a report to choose from; names in
 /// `?locale=`, as the metadata.
 async fn metrics(
@@ -321,28 +341,31 @@ async fn metrics(
     let c = ctx(&s, &h, signed.as_deref()).await?;
     let b = bp(&s, &e)?;
     let lang = p.get(LOCALE).map(String::as_str);
-    let label = |k: &str| s.manifest.label_in(k, lang).unwrap_or(k).to_string();
-    let items: Vec<J> = s
-        .kernel
-        .metrics(&c, &b.table)
-        .await?
-        .iter()
-        .map(|d| {
-            let unit = b.list.measure.iter().find_map(|m| match m {
-                // A ratio has no unit: it divides one by the other.
-                manifest::MeasureField::Span(x)
-                    if d.over.is_none() && Some(&x.name) == d.of.as_ref() =>
-                {
-                    Some(x.unit.as_str())
-                }
-                _ => None,
-            });
-            let goal = d.goal.map(|g| json!({ "value": g.value, "warn": g.warn, "better": g.better.as_str() }));
-            let name = d.own_label(lang).map_or_else(|| label(&d.label), str::to_string);
-            json!({ "id": d.id, "label": name, "own": !d.labels.is_empty(), "measure": d.measure.as_str(), "of": d.of,
-                "over": d.over, "unit": unit, "once_per": d.once_per, "time": d.time, "by": d.by, "goal": goal })
-        })
-        .collect();
+    let of = s.kernel.metrics(&c, &b.table).await?;
+    let items: Vec<J> = of.iter().map(|d| metric_json(&s, b, d, lang)).collect();
+    Ok(Json(json!({ "items": items })))
+}
+
+/// The measures of every entity the caller may read, each with its entity and whether its goal is the agency's: what a
+/// page about figures lists without naming an entity. The same measures as `/v1/metrics/{entity}`, entity by entity.
+async fn all_metrics(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Query(p): Query<BTreeMap<String, String>>,
+) -> Res {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let lang = p.get(LOCALE).map(String::as_str);
+    let mut items = vec![];
+    for m in s.kernel.all_metrics(&c).await? {
+        // An entity this edge does not serve has no list of measures either.
+        let Ok(b) = bp(&s, &m.decl.entity) else {
+            continue;
+        };
+        let mut j = metric_json(&s, b, &m.decl, lang);
+        (j["entity"], j["goal_own"]) = (b.entity.as_str().into(), m.goal_own.into());
+        items.push(j);
+    }
     Ok(Json(json!({ "items": items })))
 }
 

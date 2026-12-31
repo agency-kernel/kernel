@@ -133,7 +133,7 @@ pub use kernel_api::Clock;
 pub use languages::AppLanguages;
 pub use lease::Stop;
 pub use messaging::{DispatchReport, Dispatcher, FailedMessage, FailedPage};
-pub use metrics::{Figure, Measure, Measured};
+pub use metrics::{Figure, ListedMetric, Measure, Measured};
 pub use migrate::MigrateReport;
 pub use popups::{PopupAsk, PopupMark, PopupView, PopupsNow};
 pub use popups_tenant::TenantPopupDocs;
