@@ -415,7 +415,7 @@ function App({ manifest }: { manifest: ClientManifest }) {
         </button>
       )}
       {pattern === 'bottom-tabs' && nav}
-      <HelpPanel api={ctx.api as any} strings={doc.strings} shown={helpOpen} onClose={() => setHelpOpen(false)} />
+      <HelpPanel api={ctx.api as any} mode={(ctx.scope.context as { mode?: string } | undefined)?.mode} strings={doc.strings} shown={helpOpen} onClose={() => setHelpOpen(false)} />
     </div>
     </IconSetProvider>
     </HelpOpener.Provider>

@@ -190,6 +190,37 @@ async fn each_person_reads_the_published_help_of_their_own_audience_only() {
         json!("+33 9 99 99 99 99")
     );
 
+    // PERM-0349: a group on the remote mode with a number of its own; every other mode, and the page, stay common.
+    let draft = json!({ "base_version": 2, "changes": {
+        "group:distance": { "label": "Remote", "when": { "mode": ["remote"] } },
+        "group:distance:help.phone": "+33 5 55 55 55 55",
+    } });
+    let (st, d) = w
+        .call("PUT", "/v1/settings/draft", &t.admin, Some(draft))
+        .await;
+    assert_eq!(st, 200, "{d}");
+    let pubbed = json!({ "reason": "a line for remote work" });
+    let (st, d) = w
+        .call("POST", "/v1/settings/draft/publish", &t.admin, Some(pubbed))
+        .await;
+    assert_eq!(st, 200, "{d}");
+    let d = w.help(&t.tutor, "en&mode=remote").await;
+    assert_eq!(
+        d["phone"],
+        json!("+33 5 55 55 55 55"),
+        "HELP MODE: the group's number is not read: {d}"
+    );
+    assert_eq!(d["link"], json!("https://help.example.test/agency"), "{d}");
+    for mode in ["", "&mode=in_person", "&mode=no_such_mode"] {
+        let path = format!("/v1/help?locale=en{mode}");
+        let (st, d) = w.call("GET", &path, &t.tutor, None).await;
+        assert_eq!(
+            (st, &d["phone"]),
+            (200, &json!("+33 9 99 99 99 99")),
+            "HELP MODE: any other mode reads the common number: {d}"
+        );
+    }
+
     // The console lists each audience's help text with its name and the pack's text per language.
     let (st, d) = w.call("GET", "/v1/screen-overlays", &t.admin, None).await;
     assert_eq!(st, 200, "{d}");
@@ -289,7 +320,7 @@ async fn help_stays_in_its_tenant_and_no_system_cause_reads_it() {
             ..RequestCtx::user(a.id, a.tutor_actor)
         };
         for ctx in [RequestCtx::system(a.id, cause), as_tutor] {
-            let r = w.s.kernel.help(&ctx, w.s.manifest, Some("en")).await;
+            let r = w.s.kernel.help(&ctx, w.s.manifest, Some("en"), None).await;
             assert!(
                 matches!(r, Err(PortError::Forbidden)),
                 "a {cause:?} cause has no help: {r:?}"

@@ -4,11 +4,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
 import { Text, TextInput } from '../../../../native/src/text.tsx';
-import { countText, interpolate, stateKey, type Row } from '@s4/runtime';
+import { countText, interpolate, stateKey, type EntityMeta, type FieldMeta, type Row, type Term } from '@s4/runtime';
 import { useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { useT } from '../../../../native/src/registry.tsx';
-import { metaFor, targetEntity, useLinkedMetas, useServedValues, useTargetMeta } from './hooks.ts';
-import { textHint, activeCount, fieldOf, filterOf, optionsOf, presetKey, presetsOf, held, readsValues, servedName, shown, splitMore, startOf, stateOf, wireType, withLocked, withLockedFilter, yesNoKey, assign, type PanelField, type PanelState, type PanelValue, type Preset } from './logic.ts';
+import { metaFor, targetEntity, useLinkedMetas, useServedValues, useTargetMeta, useValuesInUse, valuesNote } from './hooks.ts';
+import { textHint, activeCount, besides, findable, valueChoices, fieldOf, filterOf, optionsOf, presetKey, presetsOf, held, readsValues, servedName, shown, splitMore, startOf, stateOf, wireType, withLocked, withLockedFilter, yesNoKey, assign, type PanelField, type PanelState, type PanelValue, type Preset, byTerm, clearLinked, noteOf } from './logic.ts';
 
 function presetLabel(ctx: RenderCtx, p: Preset): string {
   if (typeof p === 'string') return ctx.s(`filter.span.${p}`, p);
@@ -38,10 +38,20 @@ function Chip({ on, label, onPress }: { on: boolean; label: string; onPress: () 
   );
 }
 
-function Group({ name, field, kind, children }: { name: string; field: string; kind: string; children: ReactNode }) {
+/** review #454: a line a group is described by (its id), in the theme's muted small text. */
+function Note({ id, text }: { id: string; text: string }) {
   const th = useT();
   return (
-    <View role="group" aria-label={name} testID={`fp-${field}-${kind}`} style={{ gap: th.space(1) }}>
+    <Text nativeID={id} style={{ color: th.c('text.muted'), fontSize: th.small, fontFamily: th.family }}>
+      {text}
+    </Text>
+  );
+}
+
+function Group({ name, field, kind, children, described }: { name: string; field: string; kind: string; children: ReactNode; described?: string }) {
+  const th = useT();
+  return (
+    <View role="group" aria-label={name} aria-describedby={described} testID={`fp-${field}-${kind}`} style={{ gap: th.space(1) }}>
       <Text style={{ color: th.c('text.muted'), fontSize: th.small, fontFamily: th.family }}>{name}</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: th.space(1) }}>{children}</View>
     </View>
@@ -60,21 +70,66 @@ function TextWidget({ name, field, op, value, set, style, ctx, fixed }: { name: 
   );
 }
 
-function Widget({ f, v, set, ctx, meta, entity, fixed }: { f: PanelField; v: PanelValue; set: (v: PanelValue) => void; ctx: RenderCtx; meta: any; entity?: string; fixed?: boolean }) {
+/** The values the list holds in a field, read when the reader opens the widget: press any of them. */
+function ValuesWidget({ f, fm, meta, v, set, ctx, style, target, others }: { f: PanelField; fm: FieldMeta; meta: EntityMeta; v: PanelValue; set: (v: PanelValue) => void; ctx: RenderCtx; style: any; target?: string; others: string }) {
+  const th = useT();
+  const [open, setOpen] = useState(false);
+  const [find, setFind] = useState('');
+  const chosen = v.values ?? [];
+  const r = useValuesInUse(ctx, target, f.field, others, open, find);
+  const name = f.label ?? fm.label ?? f.field;
+  const note = valuesNote(ctx, r);
+  const word = { color: th.c('text.default'), fontSize: th.font, fontFamily: th.family };
+  return (
+    <View testID={`fp-${f.field}-values`} style={{ gap: th.space(1) }}>
+      <Pressable role="button" aria-expanded={open} onPress={() => setOpen(!open)} style={{ minHeight: th.control, justifyContent: 'center' }}>
+        <Text style={word}>
+          {name}
+          {chosen.length > 0 ? ` · ${countText(ctx, 'filter.values.count', chosen.length, '{n} chosen')}` : ''}
+        </Text>
+      </Pressable>
+      {open && (
+        <Group name={name} field={f.field} kind="values-open">
+          {findable(fm, meta) && <TextInput aria-label={`${name}: ${ctx.s('filter.values.find', 'Search')}`} placeholder={ctx.s('filter.values.find', 'Search')} value={find} onChangeText={setFind} style={style} />}
+          {valueChoices(fm, meta, r.items, chosen, r.known, ctx.s('filter.values.unnamed', 'Chosen earlier'), ctx.s('filter.panel.unnamed', 'A record not found')).map((o) => (
+            <Chip key={o.value} on={chosen.includes(o.value)} label={o.count === null ? o.label : `${o.label} (${o.count})`} onPress={() => set({ values: chosen.includes(o.value) ? chosen.filter((x) => x !== o.value) : [...chosen, o.value] })} />
+          ))}
+          {note !== '' && (
+            <Text role="status" style={word}>
+              {note}
+            </Text>
+          )}
+          {r.more && !r.loading && <Chip on={false} label={ctx.s('filter.values.more', 'Show more')} onPress={r.next} />}
+        </Group>
+      )}
+    </View>
+  );
+}
+
+function Widget({ f, v, set, ctx, meta, entity, fixed, target, others, by }: { f: PanelField; v: PanelValue; set: (v: PanelValue) => void; ctx: RenderCtx; meta: any; entity?: string; fixed?: boolean; target?: string; others: string; by?: Term | null }) {
   const th = useT();
   const rows = useBinding({}, ctx, {}, f.query).res.rows as Row[];
   const fm = shown(f, meta);
-  const read = useServedValues(ctx, entity, f, !!fm && readsValues(f, fm, meta), held(v), fm?.ref ?? null);
+  const need = !!fm && readsValues(f, fm, meta, !!by);
+  const { read, held: holding, failed } = useServedValues(ctx, entity, f, need, held(v), by, fm?.ref ?? null);
+  // a linked filter whose parent holds a value offers only what it holds until its narrowed choices are read, never the
+  // whole list, and when they could not be read; it says which (review #454)
+  const narrowing = need && !!by && read === null;
   if (!fm) return null;
   const name = f.label ?? fm.label ?? f.field;
   const input = { minHeight: th.control, borderWidth: 1, borderColor: th.c('surface.border'), borderRadius: th.radius, paddingHorizontal: th.space(2), color: th.c('text.default'), fontSize: th.font };
   switch (f.kind) {
     case 'chips': {
-      const opts = optionsOf(f, fm, meta, rows, read, held(v));
+      const opts = optionsOf(f, fm, meta, rows, narrowing ? holding : read, held(v));
+      const note = noteOf(ctx, narrowing, failed, !opts.length && !!by && !!f.served?.by);
       const values = v.values ?? [];
-      if (!opts.length) return null;
+      // under its parent's value a linked filter may have nothing left: it says so rather than vanish
+      if (!opts.length && !note) return null;
+      const said = [f.op === 'not_in' ? `fp-${f.field}-out` : '', note ? `fp-${f.field}-note` : ''].filter(Boolean).join(' ');
       return (
-        <Group name={name} field={f.field} kind="chips">
+        <Group name={name} field={f.field} kind="chips" described={said || undefined}>
+          {note ? <Note id={`fp-${f.field}-note`} text={note} /> : null}
+          {f.op === 'not_in' ? <Text nativeID={`fp-${f.field}-out`} style={{ color: th.c('text.muted'), fontSize: th.small, fontFamily: th.family }}>{ctx.s('filter.panel.not_in', 'The chosen ones are left out.')}</Text> : null}
           {opts.map((o) => (
             <Chip key={o.value} on={values.includes(o.value)} label={o.label} onPress={() => set({ values: values.includes(o.value) ? values.filter((x) => x !== o.value) : [...values, o.value] })} />
           ))}
@@ -82,10 +137,12 @@ function Widget({ f, v, set, ctx, meta, entity, fixed }: { f: PanelField; v: Pan
       );
     }
     case 'ref': {
-      const opts = optionsOf(f, fm, meta, rows, read, held(v));
-      if (!opts.length) return null;
+      const opts = optionsOf(f, fm, meta, rows, narrowing ? holding : read, held(v));
+      const note = noteOf(ctx, narrowing, failed, !opts.length && !!by && !!f.served?.by);
+      if (!opts.length && !note) return null;
       return (
-        <Group name={name} field={f.field} kind="ref">
+        <Group name={name} field={f.field} kind="ref" described={note ? `fp-${f.field}-note` : undefined}>
+          {note ? <Note id={`fp-${f.field}-note`} text={note} /> : null}
           {opts.map((o) => (
             <Chip key={o.value} on={v.value === o.value} label={o.label} onPress={() => set({ value: v.value === o.value ? '' : o.value })} />
           ))}
@@ -136,6 +193,8 @@ function Widget({ f, v, set, ctx, meta, entity, fixed }: { f: PanelField; v: Pan
     }
     case 'text':
       return <TextWidget name={name} field={f.field} op={f.op} value={v.value ?? ''} set={set} style={input} ctx={ctx} fixed={fixed} />;
+    case 'values':
+      return <ValuesWidget f={f} fm={fm} meta={meta} v={v} set={set} ctx={ctx} style={input} target={target} others={others} />;
     default:
       return null;
   }
@@ -230,7 +289,7 @@ export function NativeFilterPanel({ node, ctx }: NodeProps) {
   const nMore = activeCount(more.map((x) => x.f), state, typeOf);
   const moreOpen = showMore || nMore > 0;
   const widget = ({ f, i }: { f: PanelField; i: number }) => {
-    const w = <Widget key={`${f.field}-${i}`} f={f} v={state[f.field] ?? {}} meta={metaFor(f, meta, linked)} entity={entity} ctx={ctx} fixed={!!f.locked && !!start[f.field]} set={(v) => emit({ ...state, [f.field]: assign(state[f.field], v) })} />;
+    const w = <Widget key={`${f.field}-${i}`} f={f} v={state[f.field] ?? {}} meta={metaFor(f, meta, linked)} target={targets[0]} others={besides(fields, state, f.field, typeOf)} entity={entity} by={byTerm(f, fields, state, typeOf)} ctx={ctx} fixed={!!f.locked && !!start[f.field]} set={(v) => emit(clearLinked(fields, state, { ...state, [f.field]: assign(state[f.field], v) }, typeOf, start))} />;
     if (!f.locked || !start[f.field]) return w;
     // a locked filter shows its value, fixed: a press changes nothing (not a wall: ADR 039 decision 8)
     return (

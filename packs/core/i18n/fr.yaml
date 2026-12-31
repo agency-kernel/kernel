@@ -43,6 +43,7 @@ config.video.controls.background: "Qui peut mettre une image derrière soi dans 
 config.video.controls.mic_boost: "Qui peut rendre plus fort un micro faible dans un appel"
 config.video.backgrounds: "Images d'arrière-plan proposées dans les appels"
 config.video.room_modes: "Séances en visio"
+config.video.settle_after_minutes: "Clôture après un appel terminé tôt"
 config.video.watch.roles: "Qui peut observer un appel"
 config.video.watch.shown: "Montrer les observateurs aux personnes de l'appel"
 config.video.guests.enabled: "Liens invités pour un appel"

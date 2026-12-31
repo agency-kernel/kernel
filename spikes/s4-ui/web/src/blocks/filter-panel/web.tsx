@@ -5,10 +5,10 @@
 // so does an unknown kind. G-RESP-3: below 768 px (`presentation: auto`) the panel is a button and a bottom sheet
 // whose widgets change a draft, applied when the sheet closes.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { countText, interpolate, stateKey, type RecordsApi, type Row } from '@s4/runtime';
+import { countText, interpolate, stateKey, type EntityMeta, type FieldMeta, type RecordsApi, type Row, type Term } from '@s4/runtime';
 import { useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
-import { metaFor, targetEntity, useLinkedMetas, useServedValues, useTargetMeta } from './hooks.ts';
-import { textHint, activeCount, fieldOf, filterOf, optionsOf, presetKey, presetsOf, held, readsValues, servedName, shown, splitMore, startOf, stateOf, wireType, withLocked, withLockedFilter, yesNoKey, assign, type PanelField, type PanelState, type PanelValue, type Preset } from './logic.ts';
+import { metaFor, targetEntity, useLinkedMetas, useServedValues, useTargetMeta, useValuesInUse, valuesNote } from './hooks.ts';
+import { textHint, activeCount, besides, findable, valueChoices, fieldOf, filterOf, optionsOf, presetKey, presetsOf, held, readsValues, servedName, shown, splitMore, startOf, stateOf, wireType, withLocked, withLockedFilter, yesNoKey, assign, type PanelField, type PanelState, type PanelValue, type Preset, byTerm, clearLinked, noteOf } from './logic.ts';
 import './styles.css';
 import { FilterSheet, useSheet } from '../filter-sheet/web.tsx';
 
@@ -17,7 +17,8 @@ export function presetLabel(ctx: RenderCtx, p: Preset): string {
   return interpolate(ctx.s(`filter.panel.${p.span}`, p.span === 'last_days' ? 'Last {n} days' : 'Next {n} days'), { n: String(p.n) });
 }
 
-type WidgetProps = { f: PanelField; v: PanelValue; set: (v: PanelValue) => void; ctx: RenderCtx; id: string; live?: boolean };
+/** `target`, `others`: the list the panel filters and the panel's filter besides this field (a `values` widget's). */
+type WidgetProps = { f: PanelField; v: PanelValue; set: (v: PanelValue) => void; ctx: RenderCtx; id: string; live?: boolean; target?: string; others?: string };
 
 function Toggle({ on, label, onClick }: { on: boolean; label: string; onClick: () => void }) {
   return (
@@ -55,20 +56,75 @@ function TextWidget({ name, field, op, value, set, id, ctx, live }: { name: stri
   );
 }
 
-function Widget({ f, v, set, ctx, id, meta, live, entity }: WidgetProps & { meta: any; entity?: string }) {
+/** The values the list holds in a field, read when the reader opens the widget: tick any of them. */
+function ValuesWidget({ f, fm, meta, v, set, ctx, id, target, others }: WidgetProps & { fm: FieldMeta; meta: EntityMeta }) {
+  const [open, setOpen] = useState(false);
+  const [find, setFind] = useState('');
+  const chosen = v.values ?? [];
+  const r = useValuesInUse(ctx, target, f.field, others ?? '', open, find);
+  const name = f.label ?? fm.label ?? f.field;
+  const choices = valueChoices(fm, meta, r.items, chosen, r.known, ctx.s('filter.values.unnamed', 'Chosen earlier'), ctx.s('filter.panel.unnamed', 'A record not found'));
+  const note = valuesNote(ctx, r);
+  return (
+    <details className="fp-field fp-values" data-field={f.field} data-kind="values" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>
+        <span aria-hidden="true" className="fp-chevron" />
+        {name}
+        {chosen.length > 0 && <span className="badge">{countText(ctx, 'filter.values.count', chosen.length, '{n} chosen')}</span>}
+      </summary>
+      {open && (
+        <div role="group" aria-label={name} className="fp-choices">
+          {findable(fm, meta) && <input id={id} type="search" aria-label={`${name}: ${ctx.s('filter.values.find', 'Search')}`} placeholder={ctx.s('filter.values.find', 'Search')} value={find} onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()} />}
+          {choices.map((o) => (
+            <label key={o.value}>
+              <input type="checkbox" checked={chosen.includes(o.value)} onChange={() => set({ values: chosen.includes(o.value) ? chosen.filter((x) => x !== o.value) : [...chosen, o.value] })} />
+              <span>{o.label}</span>
+              {o.count !== null && <span className="fp-count">{o.count}</span>}
+            </label>
+          ))}
+          <p role="status">{note}</p>
+          {r.more && !r.loading && (
+            <button type="button" className="btn" onClick={r.next}>
+              {ctx.s('filter.values.more', 'Show more')}
+            </button>
+          )}
+        </div>
+      )}
+    </details>
+  );
+}
+
+function Widget({ f, v, set, ctx, id, meta, live, entity, target, others, by }: WidgetProps & { meta: any; entity?: string; by?: Term | null }) {
   const fm = shown(f, meta);
   const rows = useOptions(f, ctx);
-  const read = useServedValues(ctx, entity, f, !!fm && readsValues(f, fm, meta), held(v), fm?.ref ?? null);
+  const need = !!fm && readsValues(f, fm, meta, !!by);
+  const { read, held: holding, failed } = useServedValues(ctx, entity, f, need, held(v), by, fm?.ref ?? null);
+  // a linked filter whose parent holds a value offers only what it holds until its narrowed choices are read, never the
+  // whole list, and when they could not be read; it says which (review #454)
+  const narrowing = need && !!by && read === null;
   if (!fm) return null;
   const name = f.label ?? fm.label ?? f.field;
   switch (f.kind) {
     case 'chips': {
-      const opts = optionsOf(f, fm, meta, rows, read, held(v));
-      if (!opts.length) return null;
+      const opts = optionsOf(f, fm, meta, rows, narrowing ? holding : read, held(v));
+      const note = noteOf(ctx, narrowing, failed, !opts.length && !!by && !!f.served?.by);
+      // under its parent's value a linked filter may have nothing left: it says so rather than vanish
+      if (!opts.length && !note) return null;
       const values = v.values ?? [];
+      const said = [f.op === 'not_in' ? `${id}-out` : '', note ? `${id}-note` : ''].filter(Boolean).join(' ');
       return (
-        <fieldset className="fp-field" data-field={f.field} data-kind="chips">
+        <fieldset className="fp-field" data-field={f.field} data-kind="chips" aria-describedby={said || undefined}>
           <legend>{name}</legend>
+          {note && (
+            <p className="meta" id={`${id}-note`}>
+              {note}
+            </p>
+          )}
+          {f.op === 'not_in' && (
+            <p className="meta" id={`${id}-out`}>
+              {ctx.s('filter.panel.not_in', 'The chosen ones are left out.')}
+            </p>
+          )}
           <div className="chips">
             {opts.map((o) => (
               <Toggle key={o.value} on={values.includes(o.value)} label={o.label} onClick={() => set({ values: values.includes(o.value) ? values.filter((x) => x !== o.value) : [...values, o.value] })} />
@@ -78,11 +134,12 @@ function Widget({ f, v, set, ctx, id, meta, live, entity }: WidgetProps & { meta
       );
     }
     case 'ref': {
-      const opts = optionsOf(f, fm, meta, rows, read, held(v));
+      const opts = optionsOf(f, fm, meta, rows, narrowing ? holding : read, held(v));
+      const note = noteOf(ctx, narrowing, failed, !opts.length && !!by && !!f.served?.by);
       return (
         <div className="fp-field" data-field={f.field} data-kind="ref">
           <label htmlFor={id}>{name}</label>
-          <select id={id} value={v.value ?? ''} onChange={(e) => set({ value: e.target.value })}>
+          <select id={id} value={v.value ?? ''} onChange={(e) => set({ value: e.target.value })} aria-describedby={note ? `${id}-note` : undefined}>
             <option value="">{ctx.s('filter.any', 'Any')}</option>
             {opts.map((o) => (
               <option key={o.value} value={o.value}>
@@ -90,6 +147,11 @@ function Widget({ f, v, set, ctx, id, meta, live, entity }: WidgetProps & { meta
               </option>
             ))}
           </select>
+          {note && (
+            <p className="meta" id={`${id}-note`}>
+              {note}
+            </p>
+          )}
         </div>
       );
     }
@@ -155,6 +217,8 @@ function Widget({ f, v, set, ctx, id, meta, live, entity }: WidgetProps & { meta
     }
     case 'text':
       return <TextWidget name={name} field={f.field} op={f.op} value={v.value ?? ''} set={set} id={id} ctx={ctx} live={live} />;
+    case 'values':
+      return <ValuesWidget f={f} fm={fm} meta={meta} v={v} set={set} ctx={ctx} id={id} target={target} others={others} />;
     default:
       return null;
   }
@@ -268,7 +332,7 @@ export function FilterPanel({ node, ctx }: NodeProps) {
   // Fields past `more_after` fold behind "More filters" (open while one of them holds a value).
   const { main, more } = splitMore(fields.map((f, i) => ({ f, i })), p.more_after);
   const widget = ({ f, i }: { f: PanelField; i: number }) => {
-    const w = <Widget key={`${f.field}-${i}`} f={f} v={state[f.field] ?? {}} meta={metaFor(f, meta, linked)} entity={entity} ctx={ctx} id={`${node.id}-${i}`} live={sheet} set={(v) => change({ ...state, [f.field]: assign(state[f.field], v) })} />;
+    const w = <Widget key={`${f.field}-${i}`} f={f} v={state[f.field] ?? {}} meta={metaFor(f, meta, linked)} target={targets[0]} others={besides(fields, state, f.field, typeOf)} entity={entity} by={byTerm(f, fields, state, typeOf)} ctx={ctx} id={`${node.id}-${i}`} live={sheet} set={(v) => change(clearLinked(fields, state, { ...state, [f.field]: assign(state[f.field], v) }, typeOf, start))} />;
     if (!f.locked || !start[f.field]) return w;
     // a locked filter shows its value, fixed: its controls cannot change it (not a wall: ADR 039 decision 8)
     return (

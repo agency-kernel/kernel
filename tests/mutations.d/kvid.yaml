@@ -1845,8 +1845,78 @@ mutations:
   - id: kvw-back-in-the-call
     rule: kvw-1
     file: crates/mod-occurrences/src/derived.rs
-    search: "                    Some(left) if at > left => {"
-    replace: "                    Some(left) if at > left && false => {"
-    run: cargo test -p server --all-features --test video_webhooks
+    search: "                    Some(left) if at >= left => {"
+    replace: "                    Some(left) if at >= left && false => {"
+    run: cargo test -p server --all-features --test video_webhooks who_joined_and_left_a_call_is_kept_from_the_video_servers_signed_events_only
     fails_with: "SOMEONE BACK IN THE CALL IS STILL GONE"
+    needs: [db]
+  # ... back in the same second they left (rev7 #495) ...
+  - id: kvw-back-same-second
+    rule: kvw-1
+    file: crates/mod-occurrences/src/derived.rs
+    search: "                    Some(left) if at >= left => {"
+    replace: "                    Some(left) if at > left => {"
+    run: cargo test -p server --all-features --test video_webhooks who_joined_and_left_a_call_is_kept_from_the_video_servers_signed_events_only
+    fails_with: "SOMEONE BACK IN THE SAME SECOND IS STILL GONE"
+    needs: [db]
+  # ... and never by a join older than the leave (rev7 #495).
+  - id: kvw-old-join-stays-gone
+    rule: kvw-1
+    file: crates/mod-occurrences/src/derived.rs
+    search: "                    Some(left) if at >= left => {"
+    replace: "                    Some(_) => {"
+    run: cargo test -p server --all-features --test video_webhooks who_joined_and_left_a_call_is_kept_from_the_video_servers_signed_events_only
+    fails_with: "A JOIN OLDER THAN THE LEAVE BRINGS THEM BACK"
+    needs: [db]
+  # kvw-2: a remote session settles soon after the video server closes its call ...
+  - id: kvw-call-finished-handled
+    rule: kvw-2
+    file: crates/server/src/inbound.rs
+    search: "            || kind == FINISHED\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --test video_webhooks a_remote_session_settles_soon_after_the_video_server_closes_its_call
+    fails_with: "THE CLOSE OF A CALL IS NOT TAKEN"
+    needs: [db]
+  - id: kvw-webhook-edits-remote-only
+    rule: kvw-2
+    file: packs/tutoring/access/policies.cedar
+    search: "system_webhook\", action == Action::\"edit\", resource is Occurrence)\nwhen { resource.mode == \"remote\" && resource.tenant == principal.tenant };\n"
+    replace: "system_webhook\", action == Action::\"edit\", resource is Occurrence)\nwhen { resource.tenant == principal.tenant };\n"
+    run: cargo test -p server --all-features --test video_webhooks a_remote_session_settles_soon_after_the_video_server_closes_its_call
+    fails_with: "THE WEBHOOK CHANGES AN IN-PERSON SESSION"
+    needs: [db]
+  - id: kvw-settle-planned
+    rule: kvw-2
+    file: crates/mod-occurrences/src/derived.rs
+    search: "            .batch(ctx, vec![Write::Timer(job)])\n            .await\n            .map(|_| ())"
+    replace: "            .batch(ctx, { let _ = job; vec![] })\n            .await\n            .map(|_| ())"
+    run: cargo test -p server --all-features --test video_webhooks a_remote_session_settles_soon_after_the_video_server_closes_its_call
+    fails_with: "A SESSION WHOSE CALL CLOSED EARLY DOES NOT SETTLE"
+    needs: [db]
+  # ... once its wait passed ...
+  - id: kvw-settle-waits
+    rule: kvw-2
+    file: crates/mod-occurrences/src/derived.rs
+    search: "        let settles = at + TimeDelta::minutes(after);"
+    replace: "        let settles = at + TimeDelta::minutes(after * 0);"
+    run: cargo test -p server --all-features --test video_webhooks a_remote_session_settles_soon_after_the_video_server_closes_its_call
+    fails_with: "SETTLED BEFORE ITS WAIT"
+    needs: [db]
+  # ... never from a close before its start ...
+  - id: kvw-not-before-start
+    rule: kvw-2
+    file: crates/mod-occurrences/src/derived.rs
+    search: "        if at < read::time(&o, \"starts_at\")? {"
+    replace: "        if false {"
+    run: cargo test -p server --all-features --test video_webhooks a_remote_session_settles_soon_after_the_video_server_closes_its_call
+    fails_with: "A CLOSE BEFORE THE START SETTLES IT"
+    needs: [db]
+  # ... and the call started again settles at its end again.
+  - id: kvw-started-clears
+    rule: kvw-2
+    file: crates/mod-occurrences/src/derived.rs
+    search: "        self.set_settles(ctx, &o, Value::Null).await"
+    replace: "        Ok(())"
+    run: cargo test -p server --all-features --test video_webhooks a_remote_session_settles_soon_after_the_video_server_closes_its_call
+    fails_with: "A CALL STARTED AGAIN STILL SETTLES EARLY"
     needs: [db]

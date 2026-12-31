@@ -25,6 +25,11 @@
 .fp-chevron { width: 0; height: 0; border-inline: 4px solid transparent; border-top: 5px solid currentColor; transition: transform 120ms; flex: none; }
 details:not([open]) > summary > .fp-chevron { transform: rotate(-90deg); }
 [dir='rtl'] details:not([open]) > summary > .fp-chevron { transform: rotate(90deg); }
+.fp-values .fp-choices { display: flex; flex-direction: column; gap: var(--space-1); max-height: 20rem; overflow-y: auto; }
+.fp-values label { display: flex; align-items: center; gap: var(--space-2); min-height: var(--target-min-pointer); }
+.fp-values label input { min-height: 0; }
+.fp-values .fp-count { margin-inline-start: auto; color: var(--color-text-muted); }
+.fp-values p:empty { display: none; }
 /* k-filter-ui: a locked filter, its controls fixed */
 .filter-panel .fp-lock {
   border: 0;

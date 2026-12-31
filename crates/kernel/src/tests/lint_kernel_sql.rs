@@ -190,7 +190,7 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
     }
     assert!(browsed >= 2, "browse builders linted on {browsed} tables");
     // Read model: lookup sub-selects (selected and sorted on) under every residual of the looked-up table (G73).
-    let mut looked = 0;
+    let (mut looked, mut masked) = (0, 0);
     for bt in cat.tables().filter(|bt| !bt.lookups.is_empty()) {
         for c in &bt.lookups {
             let rel = cat.table(c.table).unwrap();
@@ -217,6 +217,21 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                     list: c.list,
                     internal,
                 }];
+                let mut b = query::Binder::new(tenant);
+                if let Some(like) = query::lookup_like(&lookups[0], bt, "%a%", &mut b).unwrap() {
+                    // A search reads through the mask of an internal field, as the column does: no row is found by what
+                    // its reader is not shown.
+                    if let Some(Residual::Conditional(_)) = &lookups[0].internal {
+                        assert!(
+                            like.contains("CASE WHEN"),
+                            "SEARCHED PAST ITS MASK: {}: {like}",
+                            c.name
+                        );
+                        masked += 1;
+                    }
+                    let (id, t, tc) = (bt.id_column, bt.name, bt.tenant_column);
+                    sqls.push(format!("SELECT {id} FROM {t} WHERE {tc} = $1 AND {like}"));
+                }
                 let lq = ListQuery::default().order(c.name, Dir::Asc);
                 let lim = crate::Limits::declared().list;
                 sqls.push(
@@ -239,6 +254,7 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
         }
     }
     assert!(looked >= 2, "lookups linted: {looked}");
+    assert!(masked >= 1, "no lookup of an internal field was searched");
     // Read model: count sub-selects (selected, filtered and sorted on) under every residual of the related
     // table, label copies on insert and update, and the label cascade.
     let mut counted = 0;

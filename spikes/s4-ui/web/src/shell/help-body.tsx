@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Help, HelpAnswer, HelpSaid } from '@s4/runtime';
 
 type Failed = { error: { code?: string } | unknown };
-export type HelpApi = { help?: () => Promise<Help | { error: unknown }>; helpChat?: (m: HelpSaid[]) => Promise<HelpAnswer | Failed> };
+export type HelpApi = { help?: (mode?: string) => Promise<Help | { error: unknown }>; helpChat?: (m: HelpSaid[]) => Promise<HelpAnswer | Failed> };
 
 /** What the panel shows for `got`: the texts, the contacts, and the chat where the agency offers it. */
 export function HelpBody({ got, api, s }: { got: Help | 'loading' | 'error'; api: HelpApi; s: (k: string) => string }) {

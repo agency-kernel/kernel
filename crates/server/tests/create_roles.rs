@@ -48,7 +48,18 @@ struct W {
     runner: String,
 }
 
+/// An agency that keeps adding people to its managers (and a pupil to their parent), whatever the pack starts with.
 async fn world() -> Option<W> {
+    let w = at_first().await?;
+    for (kind, key) in KINDS {
+        let also: &[&str] = if kind == "learner" { &["parent"] } else { &[] };
+        w.list(key, json!([&["manager"], also].concat())).await;
+    }
+    Some(w)
+}
+
+/// The agency as the pack leaves it.
+async fn at_first() -> Option<W> {
     let man = manifest::tutoring();
     let db = TestDb::new().await?;
     let tenant = TenantId(Uuid::new_v4());
@@ -171,19 +182,58 @@ impl W {
     }
 }
 
-/// Until an agency lists another role, managers create every kind and nobody else creates any.
+/// Until an agency says otherwise, managers add anyone, coordinators tutors and pupils at their own sites, remote
+/// coordinators also parents, of the people who take part at a distance alone; nobody else adds any.
 #[tokio::test]
-async fn only_managers_create_people_at_first() {
-    let Some(w) = world().await else { return };
+async fn who_adds_people_at_first() {
+    let Some(w) = at_first().await else { return };
+    let far = async |kind: &str| {
+        let mut body = w.person(kind, w.site);
+        body["modes"] = json!(["remote"]);
+        w.call("POST", PEOPLE, &w.remote, Some(body)).await
+    };
+    let ok = |yes: bool| {
+        if yes {
+            StatusCode::CREATED
+        } else {
+            StatusCode::FORBIDDEN
+        }
+    };
     for (kind, _) in KINDS {
         let (st, j) = w.create(&w.manager, kind, w.site).await;
         assert_eq!(st, StatusCode::CREATED, "{kind}: {j}");
+        let theirs = ["tutor", "learner"].contains(&kind);
         let (st, j) = w.create(&w.coordinator, kind, w.site).await;
-        assert_eq!(st, StatusCode::FORBIDDEN, "AT FIRST {kind}: {j}");
+        assert_eq!(st, ok(theirs), "AT FIRST, A COORDINATOR, {kind}: {j}");
+        let (st, j) = w.create(&w.coordinator, kind, w.site_b).await;
+        assert!(st.is_client_error(), "BEYOND THEIR SITES, {kind}: {st} {j}");
+        let (st, j) = far(kind).await;
+        assert_eq!(
+            st,
+            ok(kind != "staff"),
+            "AT FIRST, A REMOTE COORDINATOR, {kind}: {j}"
+        );
+        let (st, j) = w.create(&w.remote, kind, w.site).await;
+        assert_eq!(
+            st,
+            StatusCode::FORBIDDEN,
+            "NOT SAID TO BE AT A DISTANCE, {kind}: {j}"
+        );
+        for (who, tok) in [("A TUTOR", &w.tutor), ("A REFERENT", &w.referent)] {
+            let (st, j) = w.create(tok, kind, w.site).await;
+            assert_eq!(st, StatusCode::FORBIDDEN, "AT FIRST, {who}, {kind}: {j}");
+        }
     }
-    let all = json!(["guardian", "learner", "staff", "tutor"]);
-    assert_eq!(w.offered(&w.manager).await, (true, all));
-    assert_eq!(w.offered(&w.coordinator).await, (false, json!([])));
+    for (tok, kinds) in [
+        (&w.manager, json!(["guardian", "learner", "staff", "tutor"])),
+        (&w.coordinator, json!(["learner", "tutor"])),
+        (&w.remote, json!(["guardian", "learner", "tutor"])),
+    ] {
+        assert_eq!(w.offered(tok).await, (true, kinds));
+    }
+    for tok in [&w.tutor, &w.referent] {
+        assert_eq!(w.offered(tok).await, (false, json!([])));
+    }
 }
 
 /// A listed role creates its kind and no other, and a role taken off the list creates it no more.
@@ -359,7 +409,7 @@ async fn a_remote_coordinator_adds_people_where_they_read_them() {
 /// who they added; the site's staff do.
 #[tokio::test]
 async fn a_tutor_adds_a_pupil_at_their_own_sites_once_listed() {
-    let Some(w) = world().await else { return };
+    let Some(w) = at_first().await else { return };
     let key = "people.create_pupil_roles";
     let (st, j) = w.create(&w.tutor, "learner", w.site).await;
     assert_eq!(st, StatusCode::FORBIDDEN, "A TUTOR ADDS A PUPIL, OFF: {j}");

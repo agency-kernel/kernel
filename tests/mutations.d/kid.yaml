@@ -764,7 +764,7 @@ mutations:
   - id: kid-pack-lists-parents
     rule: kid-1
     file: packs/tutoring/config.yaml
-    search: "  people.create_pupil_roles: [manager, parent]\n"
+    search: "  people.create_pupil_roles: [manager, parent, coordinator, remote_coordinator]\n"
     replace: "  people.create_pupil_roles: [manager]\n"
     run: cargo test -p server --all-features --test guardian_view a_parent_adds_a_child_only_while_the_agency_lists_parents
     fails_with: "the pack lists parents"
@@ -773,7 +773,7 @@ mutations:
   - id: kid-route-pack-lists-parents
     rule: kid-1
     file: packs/tutoring/config.yaml
-    search: "  people.create_pupil_roles: [manager, parent]\n"
+    search: "  people.create_pupil_roles: [manager, parent, coordinator, remote_coordinator]\n"
     replace: "  people.create_pupil_roles: [manager]\n"
     run: cargo test -p server --all-features --test children adds_a_child_only_while_the_agency_lists_parents
     fails_with: "the pack lists parents for the route"

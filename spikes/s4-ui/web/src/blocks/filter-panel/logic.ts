@@ -10,7 +10,8 @@ export type NumberRange = { label: string; from?: number; to?: number };
 export type PanelField = { field: string; kind: string; label?: string; query?: string; value?: string; option_label?: string; presets?: Preset[]; op?: string; options?: string[]; ranges?: NumberRange[]; default?: unknown; locked?: boolean; served?: ServedOf };
 /** k-filter-ui (ADR 039): what a filter the agency chose needs beyond a page's own field: where its values come from,
  *  the entity whose metadata describes a linked record's field, and the operator it sends. */
-export type ServedOf = { id: string; values: 'all' | 'in_use' | 'pick'; entity?: string; op: string };
+/** `by`: the field of the filter whose value narrows this one's choices (a linked filter, ADR 039 decision 7). */
+export type ServedOf = { id: string; values: 'all' | 'in_use' | 'pick'; entity?: string; op: string; by?: string };
 /** The panel's own props the renderers read besides `fields` (`more_after`: fields from this index on fold behind
  * "More filters"; absent: every field shows, as before). */
 export type PanelProps = { fields?: PanelField[]; more_after?: number };
@@ -66,6 +67,8 @@ const FITS: Record<FilterPanelKind, (t: string) => boolean> = {
  * (`is_not_empty` for yes, `is_empty` for no) and chips over a multi-select (`contains_any`). */
 export function opsOf(kind: FilterPanelKind, t: string, op?: string): string[] {
   if (kind === 'yes_no' && t === 'ref') return ['is_not_empty', 'is_empty'];
+  // a served filter that leaves values out (ADR 039: `not_in`), on a field with a single value
+  if (kind === 'chips' && op === 'not_in') return t === 'many' ? [] : ['not_in'];
   if (kind === 'chips' && t === 'many') return ['contains_any'];
   if (kind === 'text') return [textOp(op)];
   return [FILTER_PANEL_OP[kind]];
@@ -83,12 +86,13 @@ export function fieldOf(meta: EntityMeta | null | undefined, name: string): Fiel
 
 /** Whether a served filter's choices are read from the server: those in use, or a field with no list of its own (a
  *  reference, a text). A picked set of a field with its own list is that list cut to the picked ones. */
-export function readsValues(f: PanelField, fm: FieldMeta | null | undefined, meta: EntityMeta | null): boolean {
+export function readsValues(f: PanelField, fm: FieldMeta | null | undefined, meta: EntityMeta | null, narrowed = false): boolean {
   if (!f.served || (f.kind !== 'chips' && f.kind !== 'ref')) return false;
   // the values route reads a column of the list itself: not a linked record's field, nor one the agency added (its
   // filter is published as a picked set, whose values the panel already holds)
   if (!valuesServed(f.field, meta)) return false;
-  if (f.served.values === 'in_use') return true;
+  // a linked filter's choices are those of the rows its parent's value keeps: the server reads them
+  if (f.served.values === 'in_use' || (f.served.by && narrowed)) return true;
   const own = meta?.status_field === fm?.name ? meta?.states : fm?.options;
   return !own?.length;
 }
@@ -101,8 +105,39 @@ export const valuesServed = (field: string, meta?: EntityMeta | null): boolean =
 export const held = (v: PanelValue | undefined): string[] => (v?.values?.length ? v.values : v?.value ? [v.value] : []);
 
 /** The filter a served filter's values are read with: its picked values only, when it has a picked set. */
-export function valuesFilter(f: PanelField): string | null {
-  return f.served?.values === 'pick' && f.options?.length ? JSON.stringify({ field: f.field, op: 'in', values: f.options }) : null;
+export function valuesFilter(f: PanelField, by: Term | null = null): string | null {
+  const pick: Term | null = f.served?.values === 'pick' && f.options?.length ? ({ field: f.field, op: 'in', values: f.options } as Term) : null;
+  const terms = [pick, by].filter((t): t is Term => !!t);
+  if (!terms.length) return null;
+  return JSON.stringify(terms.length === 1 ? terms[0] : { and: terms });
+}
+
+/** The term of the filter that narrows `f`'s choices, as the panel holds it now; null when it holds nothing. */
+export function byTerm(f: PanelField, fields: PanelField[], state: PanelState, typeOf: (field: string) => string): Term | null {
+  const by = f.served?.by;
+  const p = by ? fields.find((x) => x.field === by) : undefined;
+  return p ? termOf(p, state[p.field], typeOf(p.field)) : null;
+}
+
+/** `next` with the value of each linked filter cleared whose parent's value changed from `prev`, and of every filter
+ *  linked below it, whether or not the ones between hold a value. A locked filter holding its default (`start`) does
+ *  not change: it is kept, and what is linked below it is kept too. */
+export function clearLinked(fields: PanelField[], prev: PanelState, next: PanelState, typeOf: (field: string) => string, start: PanelState = {}): PanelState {
+  const out = { ...next };
+  const fixed = (f: PanelField) => !!f.locked && !!start[f.field];
+  const term = (f: PanelField, s: PanelState) => JSON.stringify(termOf(f, s[f.field], typeOf(f.field)));
+  const moved = fields.filter((f) => !fixed(f) && term(f, prev) !== term(f, out)).map((f) => f.field);
+  const reached = new Set(moved);
+  for (const queue = [...moved]; queue.length; ) {
+    const p = queue.shift()!;
+    for (const f of fields) {
+      if (f.served?.by !== p || reached.has(f.field) || fixed(f)) continue;
+      reached.add(f.field);
+      delete out[f.field];
+      queue.push(f.field);
+    }
+  }
+  return out;
 }
 
 /** Whether a field's widget is shown: a known kind, a field the entity serves, every operator it emits served for
@@ -130,7 +165,7 @@ function defaultTerm(f: PanelField): Term | null {
   const op = f.served?.op ?? opsOf(f.kind as FilterPanelKind, 'text', f.op)[0];
   const d = f.default;
   if (d === undefined || d === null) return null;
-  if (op === 'in' || op === 'contains_any') return Array.isArray(d) && d.length ? ({ field: f.field, op, values: d } as Term) : null;
+  if (op === 'in' || op === 'contains_any' || op === 'not_in') return Array.isArray(d) && d.length ? ({ field: f.field, op, values: d } as Term) : null;
   if (op === 'eq' || op === 'contains') return typeof d === 'object' ? null : ({ field: f.field, op, value: d } as Term);
   return typeof d === 'object' && !Array.isArray(d) ? ({ ...(d as object), field: f.field, op } as Term) : null;
 }
@@ -214,7 +249,7 @@ export function termOf(f: PanelField, v: PanelValue | undefined, type: string): 
   switch (f.kind) {
     case 'chips':
     case 'values':
-      return v.values?.length ? { field: f.field, op: type === 'many' ? 'contains_any' : 'in', values: v.values.map(conv) } : null;
+      return v.values?.length ? { field: f.field, op: f.op === 'not_in' ? 'not_in' : type === 'many' ? 'contains_any' : 'in', values: v.values.map(conv) } : null;
     case 'ref':
       return v.value ? { field: f.field, op: 'eq', value: conv(v.value) } : null;
     case 'yes_no': {
@@ -262,7 +297,7 @@ export function filterOf(fields: PanelField[], state: PanelState, typeOf: (field
 
 /** Every operator a kind may have written (over any field shape), to read a filter back into the widgets. */
 const READS: Record<FilterPanelKind, string[]> = {
-  chips: ['in', 'contains_any'],
+  chips: ['in', 'contains_any', 'not_in'],
   date_range: ['range'],
   presets: ['relative'],
   ref: ['eq'],
@@ -281,7 +316,7 @@ export function stateOf(fields: PanelField[], filter: unknown): PanelState | nul
   const out: PanelState = {};
   const seen = new Set<PanelField>();
   for (const t of terms) {
-    const f = t && typeof t === 'object' ? fields.find((x) => x.field === t.field && isKind(x.kind) && READS[x.kind].includes(t.op) && (x.kind !== 'text' || t.op === textOp(x.op))) : undefined;
+    const f = t && typeof t === 'object' ? fields.find((x) => x.field === t.field && isKind(x.kind) && READS[x.kind].includes(t.op) && (x.kind !== 'chips' || (t.op === 'not_in') === (x.op === 'not_in')) && (x.kind !== 'text' || t.op === textOp(x.op))) : undefined;
     if (!f || seen.has(f)) return null;
     seen.add(f);
     // a presence answer sits beside the field's other widget (a picker); anything else is the field's one value
@@ -356,6 +391,16 @@ export function targetNode(root: unknown, id: string): { id: string; props: Reco
   return found;
 }
 
+/** review #454: what a served filter says beside its choices: that they could not be read (any filter, review #469),
+ *  "…" while a linked one's narrowed choices are read, or that its parent's value leaves none; null when it says
+ *  nothing. */
+export function noteOf(ctx: { s(key: string, fallback: string): string }, narrowing: boolean, failed: boolean, none: boolean): string | null {
+  // review #469, 2: a read that failed is said, a linked filter's or not
+  if (failed) return ctx.s('filter.panel.unread', 'The choices could not be read.');
+  if (narrowing) return '…';
+  return none ? ctx.s('filter.panel.none_left', 'None for this choice.') : null;
+}
+
 /** Options of a chips or ref widget: the query's rows when it has one, else the lifecycle states or the field's
  * closed list; a chips field's own `options` keeps only those values, in its order. */
 export function optionsOf(f: PanelField, fm: FieldMeta, meta: EntityMeta, rows: Record<string, unknown>[], read?: { value: string; label: string }[] | null, holds: string[] = []): { value: string; label: string }[] {
@@ -382,12 +427,13 @@ export type ValueChoice = { value: string; label: string; count: number | null }
 /** What a `values` widget lists: first the chosen values the read did not answer (a search left them out, a filter
  * beside this one hides them), so each can be taken off, then the values read. A closed list's words come from the
  * metadata, a reference's from the server; `known` holds the names seen before. A chosen record whose name was never
- * read (a saved view just opened) shows `unnamed`, never its id. */
-export function valueChoices(fm: FieldMeta, meta: EntityMeta, read: ValueInUse[], chosen: string[], known: Record<string, string>, unnamed: string): ValueChoice[] {
+ * read (a saved view just opened) shows `unnamed`, one the server names for nobody or not for this reader `nameless`:
+ * never its id. */
+export function valueChoices(fm: FieldMeta, meta: EntityMeta, read: ValueInUse[], chosen: string[], known: Record<string, string>, unnamed: string, nameless: string): ValueChoice[] {
   const words = meta.status_field === fm.name ? meta.states : (fm.options ?? []);
-  const label = (value: string, own: string | null | undefined) => own ?? words.find((o) => o.value === value)?.label ?? known[value] ?? (fm.ref ? unnamed : value);
+  const label = (value: string, own: string | null, none: string) => own ?? words.find((o) => o.value === value)?.label ?? known[value] ?? (fm.ref ? none : value);
   const missing = chosen.filter((v) => !read.some((r) => r.value === v));
-  return [...missing.map((value) => ({ value, label: label(value, null), count: null })), ...read.map((r) => ({ value: r.value, label: label(r.value, r.label), count: r.count }))];
+  return [...missing.map((value) => ({ value, label: label(value, null, unnamed), count: null })), ...read.map((r) => ({ value: r.value, label: label(r.value, r.label, nameless), count: r.count }))];
 }
 
 /** Whether a `values` widget has a search box: the server searches what it words itself (a text, a record's name),

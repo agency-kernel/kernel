@@ -1,0 +1,70 @@
+# k-list-search-2: lists are found by the names their reader sees on the row.
+format: mutations/1
+mutations:
+  - id: pairs-found-by-names
+    rule: C99
+    file: packs/tutoring/blueprints/engagement.yaml
+    search: "  search: [title, provider_label, beneficiary_label]"
+    replace: "  search: [title]"
+    run: cargo test -p server --all-features --test reports lists_are_found_by
+    fails_with: "admin FINDS engagement by doe"
+    needs: [db]
+
+  - id: sessions-found-by-names
+    rule: C99
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "  search: [title, provider_label, beneficiary_label]"
+    replace: "  search: [title]"
+    run: cargo test -p server --all-features --test reports lists_are_found_by
+    fails_with: "admin FINDS occurrence by doe"
+    needs: [db]
+
+  # A search asks the looked-up table once: under the reader's view of it ...
+  - id: names-asked-once-view
+    rule: S66
+    file: crates/kernel/src/query.rs
+    search: "let access = format!(\" AND ({})\", render(r, b)?);\n            among(access, b)?"
+    replace: "among(String::new(), b)?"
+    run: cargo test -p server --all-features --test reports lists_are_found_by
+    fails_with: "FOUND by a name the agency hides from the supervisor"
+    needs: [db]
+
+  # ... by the record the row shows, not by any of the person's ...
+  - id: names-asked-once-first
+    rule: C99
+    file: crates/kernel/src/query.rs
+    search: "SELECT DISTINCT ON (_lk.{by}) _lk.{by} AS _by"
+    replace: "SELECT _lk.{by} AS _by"
+    run: cargo test -p server --all-features --test reports lists_are_found_by
+    fails_with: "TWO RECORDS, admin asks q=ann"
+    needs: [db]
+
+  # ... and, on the rows that name the reader only, by names they read there.
+  - id: names-asked-once-named
+    rule: S66
+    file: crates/kernel/src/query.rs
+    search: "\"(CASE WHEN {} THEN {any} ELSE {seen} END)\""
+    replace: "\"(CASE WHEN {} OR true THEN {any} ELSE {seen} END)\""
+    run: cargo test -p server --all-features --test reports lists_are_found_by
+    fails_with: "FOUND by the pupil of a pair ended 2026-10-01"
+    needs: [db]
+
+  # ... and never another agency's names, even without row-level security.
+  - id: names-asked-once-tenant
+    rule: S66
+    file: crates/kernel/src/query.rs
+    search: "FROM {rel} AS _lk WHERE _lk.{tc} = {t1}{access} ORDER BY _lk.{by}"
+    replace: "FROM {rel} AS _lk WHERE (true OR _lk.{tc} = {t1}){access} ORDER BY _lk.{by}"
+    run: cargo test -p server --all-features --test planning_server participations_name_their_party
+    fails_with: "ANOTHER AGENCY'S NAME"
+    needs: [db]
+
+  # A search would find a person by an internal field (an email) that its reader is not shown: the mask left out of the
+  # one place a lookup is read through.
+  - id: lookup-searched-under-its-mask
+    rule: S66
+    file: crates/kernel/src/query.rs
+    search: "    Ok(match &c.internal {"
+    replace: "    Ok(match &None::<Residual> {"
+    run: cargo test -p kernel --all-features --lib lint_kernel_sql
+    fails_with: "SEARCHED PAST ITS MASK"

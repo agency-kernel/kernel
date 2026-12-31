@@ -308,8 +308,8 @@ mutations:
   - id: stage-start-derives
     rule: sta-1
     file: packs/tutoring/blueprints/occurrence.yaml
-    search: "        at: [opens_at, starts_at, provider_due_at, pupil_due_at, ends_at]\n        rules:\n          - state: done\n            when: \"now >= ends_at && participations.exists(p, p.role"
-    replace: "        at: [opens_at, provider_due_at, pupil_due_at, ends_at]\n        rules:\n          - state: done\n            when: \"now >= ends_at && participations.exists(p, p.role"
+    search: "        at: [opens_at, starts_at, provider_due_at, pupil_due_at, ends_at]\n        rules:\n          - state: done\n            when: \"(now >= ends_at || (call_settles_at != null && now >= call_settles_at)) && participations.exists(p, p.role"
+    replace: "        at: [opens_at, provider_due_at, pupil_due_at, ends_at]\n        rules:\n          - state: done\n            when: \"(now >= ends_at || (call_settles_at != null && now >= call_settles_at)) && participations.exists(p, p.role"
     run: cargo test -p server --all-features --test session_outcome a_remote_session_is_to_launch_from_its_join_window_to_its_start
     fails_with: "nothing is to launch once it has started"
     needs: [db]

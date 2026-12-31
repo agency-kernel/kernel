@@ -25,7 +25,7 @@ mutations:
   - id: values-name-no-id
     rule: C99
     file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
-    search: "(fm.ref ? unnamed : value)"
+    search: "(fm.ref ? none : value)"
     replace: "value"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/filter-panel-values.test.ts
@@ -50,3 +50,63 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/filter-panel-values.test.ts
     fails_with: "not ok .* VALUES: THE COMPILER REFUSES A FIELD"
+
+  # Every page with such a filter would read it for every visitor.
+  - id: values-read-on-opening
+    rule: C99
+    file: spikes/s4-ui/web/src/blocks/filter-panel/hooks.ts
+    search: "    if (!open) return;\n    const wait"
+    replace: "    const wait"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off filter-panel-values.spec.ts -g "web VALUES"'
+    fails_with: "NOTHING IS READ BEFORE IT OPENS"
+
+  # The choices would be those of every tab, and a chosen one could empty the list.
+  - id: values-under-the-tab
+    rule: C99
+    file: spikes/s4-ui/web/src/blocks/filter-panel/hooks.ts
+    search: "{ ...stateOfTable(ctx.doc.root, target, ctx.state, ctx.scope.params as Record<string, string>), [stateKey.filter(target)]: others }"
+    replace: "{ ...stateOfTable(ctx.doc.root, target, ctx.state, ctx.scope.params as Record<string, string>), [stateKey.preset(target)]: '', [stateKey.filter(target)]: others }"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off filter-panel-values.spec.ts -g "web VALUES"'
+    fails_with: "VALUES OF THE TAB"
+
+  # ... or those of every period.
+  - id: values-under-the-period
+    rule: C99
+    file: spikes/s4-ui/web/src/blocks/filter-panel/hooks.ts
+    search: "{ ...stateOfTable(ctx.doc.root, target, ctx.state, ctx.scope.params as Record<string, string>), [stateKey.filter(target)]: others }"
+    replace: "{ ...stateOfTable(ctx.doc.root, target, ctx.state, ctx.scope.params as Record<string, string>), [stateKey.timeframe(target)]: '', [stateKey.filter(target)]: others }"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off filter-panel-values.spec.ts -g "web VALUES"'
+    fails_with: "VALUES OF THE PAGE PERIOD"
+
+  # A list read again would leave its choices as they were.
+  - id: values-read-again
+    rule: C99
+    file: spikes/s4-ui/web/src/blocks/filter-panel/hooks.ts
+    search: "[node?.props.query, field, args, tick]"
+    replace: "[node?.props.query, field, args]"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off filter-panel-values.spec.ts -g "web VALUES"'
+    fails_with: "VALUES READ AGAIN WITH THEIR LIST"
+
+  # A slow first search would replace the answer of the second.
+  - id: values-late-answer
+    rule: C99
+    file: spikes/s4-ui/web/src/blocks/filter-panel/hooks.ts
+    search: "    if (mine !== asked.current) return;\n"
+    replace: "\n"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off filter-panel-values.spec.ts -g "web VALUES"'
+    fails_with: "A LATE ANSWER IS SHOWN"
+
+  # A record nobody chose, whose name the reader may not read, would be called chosen.
+  - id: values-nameless-not-chosen
+    rule: C99
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "label(r.value, r.label, nameless)"
+    replace: "label(r.value, r.label, unnamed)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/filter-panel-values.test.ts
+    fails_with: "not ok .* A RECORD READ WITHOUT A NAME"

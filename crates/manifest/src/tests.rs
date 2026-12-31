@@ -11715,7 +11715,14 @@ fn a_lookup_filters_and_a_field_lookup_needs_no_display() {
     // A text lookup is searched too; a list of labels is not, nor a lookup of another type.
     tutoring_with(UNIT, "search: [name]", "search: [name, site_city]")
         .expect("a text lookup searched");
-    for (path, had, name) in [(UNIT, "name", "site_rooms"), (OCC, "title", "level_labels")] {
+    for (path, had, name) in [
+        (UNIT, "name", "site_rooms"),
+        (
+            OCC,
+            "title, provider_label, beneficiary_label",
+            "level_labels",
+        ),
+    ] {
         refused(
             path,
             &format!("search: [{had}]"),

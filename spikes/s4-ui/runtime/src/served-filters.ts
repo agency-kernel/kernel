@@ -18,6 +18,8 @@ export type ServedFilter = {
   entity?: string | null;
   default?: unknown;
   locked?: boolean;
+  /** The id of the filter of the same block whose value narrows this one's choices (ADR 039 decision 7). */
+  parent?: string;
 };
 /** The filters of one block of a page. */
 export type ServedBlock = { page: string; node: string; items: ServedFilter[] };
@@ -32,7 +34,7 @@ export function kindOfServed(look: string, op: string): string | null {
   // a number range is not drawn yet: left out rather than shown as something it is not
   if (look === 'range') return null;
   if (look === 'text') return op === 'contains' || op === 'eq' ? 'text' : null;
-  if (op === 'in' || op === 'contains_any') return 'chips';
+  if (op === 'in' || op === 'contains_any' || op === 'not_in') return 'chips';
   if (op === 'eq') return 'ref';
   if (op === 'contains') return 'text';
   return null;
@@ -59,7 +61,8 @@ export type ServedField = {
   presets?: (string | { span: string; n: number })[];
   default?: unknown;
   locked?: boolean;
-  served: { id: string; values: 'all' | 'in_use' | 'pick'; entity?: string; op: string };
+  /** `by`: the field of the filter whose value narrows this one's choices; it is cleared when that value changes. */
+  served: { id: string; values: 'all' | 'in_use' | 'pick'; entity?: string; op: string; by?: string };
 };
 
 /** The fields of a filter block from its served filters: those shown first, then those under "More filters", each
@@ -75,7 +78,7 @@ export function servedFields(items: readonly ServedFilter[]): { fields: ServedFi
       field: x.field,
       kind,
       ...(x.label ? { label: x.label } : {}),
-      ...(kind === 'text' ? { op: x.op } : {}),
+      ...(kind === 'text' || x.op === 'not_in' ? { op: x.op } : {}),
       ...(pick?.length ? { options: pick } : {}),
       ...(kind === 'presets' ? { presets: spansWith(x.default) } : {}),
       ...(x.default !== undefined && x.default !== null ? { default: x.default } : {}),
@@ -83,7 +86,19 @@ export function servedFields(items: readonly ServedFilter[]): { fields: ServedFi
       served: { id: String(x.id), values: pick ? 'pick' : v === 'in_use' ? 'in_use' : 'all', ...(x.entity ? { entity: x.entity } : {}), op: x.op },
     };
   };
-  const all = (Array.isArray(items) ? items : []).map((x) => ({ x, f: one(x) })).filter((p): p is { x: ServedFilter; f: ServedField } => !!p.f);
+  // a filter's parent, by its field: one left out (not drawn, not served) narrows nothing
+  const fieldOfId = new Map<string, string>();
+  // one filter per field: the panel holds one value a field, so a second (an `in` beside a `not_in`) would share it;
+  // where one of them is locked, that one is kept, so what the agency fixed still filters the list
+  const seen = new Set<string>();
+  const each = (Array.isArray(items) ? items : []).map((x) => ({ x, f: one(x) })).filter((p): p is { x: ServedFilter; f: ServedField } => !!p.f);
+  const fixed = new Set(each.filter((p) => p.f.locked).map((p) => p.f.field));
+  const all = each.filter((p) => (!fixed.has(p.f.field) || !!p.f.locked) && !seen.has(p.f.field) && !!seen.add(p.f.field));
+  for (const p of all) fieldOfId.set(String(p.x.id), p.f.field);
+  for (const p of all) {
+    const by = typeof p.x.parent === 'string' ? fieldOfId.get(p.x.parent) : undefined;
+    if (by && by !== p.f.field) p.f.served.by = by;
+  }
   const shown = all.filter((p) => p.x.place !== 'more').map((p) => p.f);
   const more = all.filter((p) => p.x.place === 'more').map((p) => p.f);
   return { fields: [...shown, ...more], ...(more.length && shown.length ? { more_after: shown.length } : {}) };

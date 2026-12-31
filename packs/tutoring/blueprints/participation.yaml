@@ -18,6 +18,8 @@ fields:
   # (a parent who watches), whom a series' roster may hold.
   - { name: role, type: text, label: field.participation.role, rules: { options: [beneficiary, provider, organiser, observer] } }
   - { name: joined_at, type: timestamp, nullable: true, label: field.participation.joined_at }
+  # When they last left the call, cleared when they come back. Only the first join is kept, so a leave delivered after
+  # the return it came before still shows them gone until they leave again: "gone" needs a second look (rev7 #495).
   - { name: left_at, type: timestamp, nullable: true, label: field.participation.left_at }
   # Attendance as recorded by the provider or staff (presence above comes from join webhooks only, GA6). The
   # reason applies to an absence; requiring it for an absence and locking attendance once the report is

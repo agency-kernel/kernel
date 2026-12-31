@@ -1752,6 +1752,17 @@ impl Compiled<'_> {
     }
 
     fn term(&self, l: &Leaf, b: &mut Binder) -> Result<String, KernelError> {
+        if let Operand::Lookup { name, .. } = l.operand
+            && let Some(pattern) = match &l.test {
+                Test::Contains(s) => Some(like_pattern(s)),
+                Test::StartsWith(s) => Some(prefix_pattern(s)),
+                _ => None,
+            }
+            && let Some(c) = self.lookups.iter().find(|c| c.name == name)
+            && let Some(sql) = crate::query::lookup_like(c, self.outer, &pattern, b)?
+        {
+            return Ok(sql);
+        }
         let col = match l.operand {
             Operand::Column { name, .. } => name.to_string(),
             Operand::Count { name } => {

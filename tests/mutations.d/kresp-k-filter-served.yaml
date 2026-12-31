@@ -50,8 +50,8 @@ mutations:
   - id: kresp-fs-fallback
     rule: kresp-k-filter-served-1
     file: spikes/s4-ui/runtime/src/served-filters.ts
-    search: "  if (op === 'in' || op === 'contains_any') return 'chips';"
-    replace: "  if (['chips', 'list', 'search'].includes(look) && (op === 'in' || op === 'contains_any')) return 'chips';"
+    search: "  if (op === 'in' || op === 'contains_any' || op === 'not_in') return 'chips';"
+    replace: "  if (['chips', 'list', 'search'].includes(look) && (op === 'in' || op === 'contains_any' || op === 'not_in')) return 'chips';"
     dir: spikes/s4-ui
     run: 'node --import tsx --test test/unit/served-filters.test.ts'
     fails_with: "SERVED: AN UNKNOWN LOOK FALLS BACK BY ITS OPERATOR"
@@ -102,8 +102,8 @@ mutations:
   - id: kresp-fs-in-use
     rule: kresp-k-filter-served-1
     file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
-    search: "  if (f.served.values === 'in_use') return true;"
-    replace: "  void 0;"
+    search: "  if (f.served.values === 'in_use' || (f.served.by && narrowed)) return true;"
+    replace: "  if (f.served.by && narrowed) return true;"
     dir: spikes/s4-ui
     run: 'node --import tsx --test test/unit/served-filters.test.ts'
     fails_with: "SERVED: VALUES IN USE ARE READ"
@@ -118,8 +118,8 @@ mutations:
   - id: kresp-fs-pick-filter
     rule: kresp-k-filter-served-1
     file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
-    search: "  return f.served?.values === 'pick' && f.options?.length ? JSON.stringify({ field: f.field, op: 'in', values: f.options }) : null;"
-    replace: "  return null;"
+    search: "  const pick: Term | null = f.served?.values === 'pick' && f.options?.length ? ({ field: f.field, op: 'in', values: f.options } as Term) : null;"
+    replace: "  const pick: Term | null = null;"
     dir: spikes/s4-ui
     run: 'node --import tsx --test test/unit/served-filters.test.ts'
     fails_with: "SERVED: A PICKED SET IS READ BY ITS VALUES"
@@ -194,16 +194,16 @@ mutations:
   - id: kresp-fs-web-values
     rule: kresp-k-filter-served-1
     file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
-    search: "  const read = useServedValues(ctx, entity, f, !!fm && readsValues(f, fm, meta), held(v), fm?.ref ?? null);"
-    replace: "  const read = useServedValues(ctx, entity, f, false, held(v), fm?.ref ?? null);"
+    search: "  const need = !!fm && readsValues(f, fm, meta, !!by);"
+    replace: "  const need = false;"
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "web 1440"'
     fails_with: "SERVED: VALUES IN USE FROM THE SERVER"
   - id: kresp-fs-native-values
     rule: kresp-k-filter-served-1
     file: spikes/s4-ui/web/src/blocks/filter-panel/native.tsx
-    search: "  const read = useServedValues(ctx, entity, f, !!fm && readsValues(f, fm, meta), held(v), fm?.ref ?? null);"
-    replace: "  const read = useServedValues(ctx, entity, f, false, held(v), fm?.ref ?? null);"
+    search: "  const need = !!fm && readsValues(f, fm, meta, !!by);"
+    replace: "  const need = false;"
     dir: spikes/s4-ui
     run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g native'
     fails_with: "SERVED NATIVE: VALUES IN USE"
@@ -263,7 +263,7 @@ mutations:
   - id: kresp-fs-held
     rule: kresp-k-filter-served-1
     file: spikes/s4-ui/web/src/blocks/filter-panel/hooks.ts
-    search: "  const missing = values ? holds.filter((h) => !values.some((x) => x.value === h)) : [];"
+    search: "  const missing = values ? holds.filter((h) => !values.some((x) => x.value === h)) : need && by ? holds : [];"
     replace: "  const missing: string[] = [];"
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "past the first"'
@@ -340,16 +340,16 @@ mutations:
   - id: kresp-fs-held-web
     rule: kresp-k-filter-served-1
     file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
-    search: "      const opts = optionsOf(f, fm, meta, rows, read, held(v));\n      if (!opts.length) return null;"
-    replace: "      const opts = optionsOf(f, fm, meta, rows, read);\n      if (!opts.length) return null;"
+    search: "      const opts = optionsOf(f, fm, meta, rows, narrowing ? holding : read, held(v));\n      const note = noteOf(ctx, narrowing, failed, !opts.length && !!by && !!f.served?.by);\n      // under its parent"
+    replace: "      const opts = optionsOf(f, fm, meta, rows, narrowing ? holding : read);\n      const note = noteOf(ctx, narrowing, failed, !opts.length && !!by && !!f.served?.by);\n      // under its parent"
     dir: spikes/s4-ui
-    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "no row holds"'
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "SERVED web 1440: a default that no row holds"'
     fails_with: "SERVED: A DEFAULT NO ROW HOLDS IS DRAWN"
   - id: kresp-fs-held-native
     rule: kresp-k-filter-served-1
     file: spikes/s4-ui/web/src/blocks/filter-panel/native.tsx
-    search: "      const opts = optionsOf(f, fm, meta, rows, read, held(v));\n      const values = v.values ?? [];\n      if (!opts.length) return null;"
-    replace: "      const opts = optionsOf(f, fm, meta, rows, read);\n      const values = v.values ?? [];\n      if (!opts.length) return null;"
+    search: "      const opts = optionsOf(f, fm, meta, rows, narrowing ? holding : read, held(v));\n      const note = noteOf(ctx, narrowing, failed, !opts.length && !!by && !!f.served?.by);\n      const values = v.values ?? [];"
+    replace: "      const opts = optionsOf(f, fm, meta, rows, narrowing ? holding : read);\n      const note = noteOf(ctx, narrowing, failed, !opts.length && !!by && !!f.served?.by);\n      const values = v.values ?? [];"
     dir: spikes/s4-ui
     # follow-up of rev5: the read-model test drew the default from the field's closed list, so it passed without held(v)
     run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "SERVED native 375: a default that no row holds"'
@@ -406,8 +406,8 @@ mutations:
   - id: kresp-fs-ref-native
     rule: kresp-k-filter-served-2
     file: spikes/s4-ui/web/src/blocks/filter-panel/native.tsx
-    search: "held(v), fm?.ref ?? null);"
-    replace: "held(v));"
+    search: "held(v), by, fm?.ref ?? null);"
+    replace: "held(v), by);"
     dir: spikes/s4-ui
     run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "SERVED native 375: a default record no row holds"'
     fails_with: "SERVED NATIVE: A HELD RECORD IS NAMED, NEVER BY ITS ID"

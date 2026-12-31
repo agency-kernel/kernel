@@ -205,7 +205,8 @@ read_model:
     - { name: sessions_upcoming, entity: occurrence, by: engagement_id, where: { status: [planned, in_progress] }, from_today: starts_at, label: field.engagement.sessions_upcoming }
     - { name: report_count, entity: report, by: engagement_id, label: field.engagement.report_count }
 list:
-  search: [title]
+  # Also by either name, for whoever reads it on the row.
+  search: [title, provider_label, beneficiary_label]
   filter: [site_id, service_type_id, delivery_mode, status, provider_id, beneficiary_id, referent_id, starts_on, commitment_ends_on, end_kind, end_reason_id, weekly_hours, auto_paused, legacy_id, sessions_upcoming]
   sort: [title, starts_on, commitment_ends_on, weekly_hours, site_label, service_type_label, sessions_done, sessions_planned, sessions_upcoming, report_count]
   default_sort: title

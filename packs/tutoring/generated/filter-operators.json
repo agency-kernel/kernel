@@ -388,6 +388,12 @@
       "starts_with",
       "is_empty",
       "is_not_empty"
+    ],
+    "provider_label": [
+      "contains"
+    ],
+    "beneficiary_label": [
+      "contains"
     ]
   },
   "occurrence_room": {
@@ -1143,6 +1149,12 @@
       "starts_with",
       "is_empty",
       "is_not_empty"
+    ],
+    "provider_label": [
+      "contains"
+    ],
+    "beneficiary_label": [
+      "contains"
     ]
   },
   "availability": {

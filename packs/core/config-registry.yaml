@@ -795,6 +795,18 @@ keys:
     scopes: [platform, pack]
     consumers: [mod-occurrences]
     label: config.video.room_modes
+  # How long after the video server closed the call of a remote session, once it started, the session settles
+  # (k-video-webhooks): who joined by then decides, as at its end. 0: as soon as it closes.
+  - key: video.settle_after_minutes
+    owner: mod-occurrences
+    type: int
+    unit: minutes
+    default: 2
+    min: 0
+    max: 60
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.video.settle_after_minutes
   - key: video.watch.roles
     owner: mod-occurrences
     type: text_list
@@ -3604,6 +3616,7 @@ keys:
   # The name of the software the agency used before, kept with each old id entered (blueprint `create.from_settings`).
   # bo-help-content: where people get help, shown in the apps' help panel (`GET /v1/help`). Empty: not shown. The
   # help texts per audience are pack labels (`help.text.<audience>`) a tenant rewords like any text (ADR 030).
+  # A group on `mode` gives one mode a page or number of its own there; a message that gives the page keeps the common one.
   - key: help.link
     owner: kernel
     type: text
@@ -3611,6 +3624,7 @@ keys:
     format: https
     scopes: [platform, pack, tenant]
     consumers: [kernel]
+    targets: [mode]
     label: config.help.link
   - key: help.phone
     owner: kernel
@@ -3619,6 +3633,7 @@ keys:
     format: phone
     scopes: [platform, pack, tenant]
     consumers: [kernel]
+    targets: [mode]
     label: config.help.phone
   - key: legacy.source_name
     owner: kernel

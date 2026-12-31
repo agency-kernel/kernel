@@ -435,6 +435,9 @@ filter.panel.reset: Reset
 filter.panel.locked: Fixed
 filter.panel.naming: …
 filter.panel.unnamed: A record not found
+filter.panel.not_in: The chosen ones are left out.
+filter.panel.none_left: None for this choice.
+filter.panel.unread: The choices could not be read.
 filter.panel.yes: "Yes"
 filter.panel.no: "No"
 filter.panel.text: Contains…
@@ -444,6 +447,14 @@ filter.sheet.dismiss: Hide filters
 filter.panel.custom: A filter this panel cannot show is in use.
 filter.panel.last_days: "Last {n} days"
 filter.panel.next_days: "Next {n} days"
+filter.values.count: "{n} chosen"
+filter.values.find: Search
+filter.values.short: "Type at least {min} letters"
+filter.values.loading: Loading…
+filter.values.none: No value found
+filter.values.failed: The choices could not be read. Try again.
+filter.values.more: Show more
+filter.values.unnamed: Chosen earlier
 import.background: The import goes on if you leave this window.
 timeframe.label: Period
 timeframe.all: All time

@@ -115,6 +115,10 @@ fields:
   - { name: pupil_alert, type: text, nullable: true, label: field.occurrence.pupil_alert, rules: { options: [missing] } }
   # When it was cancelled: what "cancelled too often" counts by. Empty when the closed reason `site_closed` was given.
   - { name: cancel_counted_at, type: timestamp, nullable: true, label: field.occurrence.cancel_counted_at }
+  # A remote session whose call the video server closed after its start settles at this time, before its planned end
+  # (`video.settle_after_minutes` after the close): only the video server's signed events set it, and the room started
+  # again clears it.
+  - { name: call_settles_at, type: timestamp, nullable: true, label: field.occurrence.call_settles_at }
 read_model:
   labels:
     - { name: theme_label, of: theme_id, label: field.occurrence.theme_label }
@@ -175,7 +179,8 @@ indexes:
   - { name: occ_beneficiary_starts, columns: [tenant_id, beneficiary_id, starts_at] }
 # Fields lists and declared filters (a schedule's fan-out filter, docs/automations.md) may filter on.
 list:
-  search: [title]
+  # Also by either name, for whoever reads it on the row.
+  search: [title, provider_label, beneficiary_label]
   filter: [status, starts_at, site_id, provider_id, beneficiary_id, engagement_id, delivery_mode, kind, series_id, parent_id, meeting_type, audience, theme_id, event_type_id, activity_id, programme_id, legacy_id, justification, cancel_reason_id, stage]
   sort: [starts_at, title, status]
   default_sort: starts_at
@@ -295,13 +300,13 @@ variants:
         at: [opens_at, starts_at, provider_due_at, pupil_due_at, ends_at]
         rules:
           - state: done
-            when: "now >= ends_at && participations.exists(p, p.role == 'provider' && p.joined) && participations.exists(p, p.role == 'beneficiary' && p.joined)"
+            when: "(now >= ends_at || (call_settles_at != null && now >= call_settles_at)) && participations.exists(p, p.role == 'provider' && p.joined) && participations.exists(p, p.role == 'beneficiary' && p.joined)"
           - state: beneficiary_absent
-            when: "now >= ends_at && participations.exists(p, p.role == 'provider' && p.joined)"
+            when: "(now >= ends_at || (call_settles_at != null && now >= call_settles_at)) && participations.exists(p, p.role == 'provider' && p.joined)"
           - state: provider_absent
-            when: "now >= ends_at && participations.exists(p, p.role == 'beneficiary' && p.joined)"
+            when: "(now >= ends_at || (call_settles_at != null && now >= call_settles_at)) && participations.exists(p, p.role == 'beneficiary' && p.joined)"
           - state: missed
-            when: "now >= ends_at"
+            when: "(now >= ends_at || (call_settles_at != null && now >= call_settles_at))"
           - state: in_progress
             when: "now >= opens_at"
         on_enter:
@@ -847,5 +852,5 @@ erase:
           kind, parent_id, meeting_type, audience, max_participants, target_situation_ids, theme_id, event_type_id,
           activity_id, budget_other, staff_fte, staff_unit_cost, programme_id, level_ids, subject_ids, specialty_ids,
           class_name, absent_party, absence_reason, absence_reason_id, cancel_reason_id, cancel_explained, justified_at,
-          rejustify_allowed, has_report, report_state, phase, provider_alert, pupil_alert, cancel_counted_at,
+          rejustify_allowed, has_report, report_state, phase, provider_alert, pupil_alert, cancel_counted_at, call_settles_at,
           report_asked_at]

@@ -84,3 +84,17 @@ test('records API: helpChat() posts the whole conversation to POST /v1/help/chat
     globalThis.fetch = realFetch;
   }
 });
+
+test('records API: help(mode) tells the server which mode the app is in (PERM-0349)', async () => {
+  const calls: string[] = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: string) => (calls.push(url), new Response('{}'))) as typeof fetch;
+  try {
+    const api = createRecordsApi({ queries: {}, cedar: { roles: {} } } as any, ['a'], '', 'tok', { locale: 'fr' });
+    await api.help('remote');
+    await api.help('');
+    assert.deepEqual(calls, ['/v1/help?locale=fr&mode=remote', '/v1/help?locale=fr'], 'HELP MODE: THE SERVER IS NOT TOLD THE MODE');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

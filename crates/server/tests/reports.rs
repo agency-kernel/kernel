@@ -6217,3 +6217,136 @@ async fn a_filter_through_an_internal_reference_tells_nothing_of_it() {
     }
     w.done().await;
 }
+
+/// k-list-search-2: pairs, sessions and reports are found by a person's name, as far as the reader reads the name on the
+/// row. In a pack where a parent may open every person's record, the author of a report stays hidden from them all the
+/// same: neither shown nor found.
+#[tokio::test]
+async fn lists_are_found_by_the_names_their_reader_sees() {
+    let anchor = "@id(\"coordinator-scope\")";
+    let all = "@id(\"parent-reads-people\")\npermit (principal in Role::\"parent\", action == Action::\"view\", resource is Individual)\nwhen { principal.tenant == resource.tenant };\n\n@id(\"coordinator-scope\")";
+    let man = without_conflicts(&[("packs/tutoring/access/policies.cedar", anchor, all)]);
+    let Some(w) = world_on(man).await else { return };
+    w.clock(at("2026-10-24T17:00:00Z")).await;
+    for (who, site, first, kind) in [
+        ("tutor", w.site_a, "Ann", "tutor"),
+        ("tutor_b", w.site_b, "Bea", "tutor"),
+        ("child", w.site_a, "Cleo", "learner"),
+        ("child2", w.site_b, "Dora", "learner"),
+    ] {
+        w.db.exec(&format!(
+            "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id)
+             VALUES ('{}', '{}', '{site}', '{first}', 'Doe', '{kind}', '{}')",
+            w.tenant.0,
+            Uuid::now_v7(),
+            w.id[who]
+        ))
+        .await;
+    }
+    let ended = "2026-10-24T16:00:00Z";
+    for (site, tutor, child) in [
+        (w.site_a, "tutor", "child"),
+        (w.site_b, "tutor_b", "child2"),
+    ] {
+        let parts = [(tutor, "provider"), (child, "beneficiary")];
+        let (_, rep) = w.session(site, tutor, child, &parts, ended).await;
+        assert_eq!(w.open(rep, "admin").await.0, StatusCode::OK);
+        w.db.exec(&format!(
+            "INSERT INTO engagements (tenant_id, id, site_id, title, service_type_id, delivery_mode, provider_id,
+               beneficiary_id, referent_id, starts_on, status)
+             VALUES ('{}', '{}', '{site}', 'Weekly', '{}', 'in_person', '{}', '{}', '{}', '2026-10-01', 'active')",
+            w.tenant.0,
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            w.id[tutor],
+            w.id[child],
+            w.id["referent"]
+        ))
+        .await;
+    }
+    let found = async |entity: &str, words: &str, who: &str| {
+        let path = format!("/v1/records/{entity}?limit=100&{words}");
+        let j = w.ok("GET", &path, who, None).await;
+        let rows = j["items"].as_array().unwrap().clone();
+        assert_eq!(j["total"], json!(rows.len()), "{entity} {words}: {j}");
+        rows
+    };
+    let names = |r: &J| {
+        let of = |k: &str| r[k].as_str().unwrap_or("-").to_string();
+        format!("{} {}", of("provider_label"), of("beneficiary_label"))
+    };
+    // (reader, words, what they find on the pairs and the sessions)
+    let ann = "Ann Doe Cleo Doe";
+    let bea = "Bea Doe Dora Doe";
+    let both = vec![ann, bea];
+    for (who, words, pairs, sessions) in [
+        ("admin", "doe", both.clone(), both.clone()),
+        ("admin", "ann", vec![ann], vec![ann]),
+        ("admin", "dora%20BEA", vec![bea], vec![bea]),
+        ("admin", "ann%20dora", vec![], vec![]),
+        ("coord_a", "cleo", vec![ann], vec![ann]),
+        ("coord_a", "dora", vec![], vec![]),
+        ("tutor", "cleo", vec![ann], vec![ann]),
+        ("tutor", "dora", vec![], vec![]),
+        ("parent", "cleo", vec![ann], vec![ann]),
+        ("parent", "ann", vec![ann], vec![ann]),
+        ("parent", "dora", vec![], vec![]),
+    ] {
+        for (entity, want) in [("engagement", pairs), ("occurrence", sessions)] {
+            let mut got: Vec<String> = found(entity, &format!("q={words}"), who)
+                .await
+                .iter()
+                .map(names)
+                .collect();
+            got.sort();
+            assert_eq!(got, want, "{who} FINDS {entity} by {words}");
+        }
+    }
+    // Whoever supervises a pair finds it by the names the agency lets them read there.
+    assert_eq!(found("engagement", "q=cleo", "referent").await.len(), 1);
+    w.s.kernel
+        .set_tenant_setting(
+            &w.ctx("admin"),
+            "names.supervisor_sees",
+            json!(["provider"]),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        found("engagement", "q=cleo", "referent").await.len(),
+        0,
+        "FOUND by a name the agency hides from the supervisor"
+    );
+    assert_eq!(found("engagement", "q=ann", "referent").await.len(), 1);
+    // A tutor finds their ended pair by the pupil's name for the days the agency allows, and by its title after.
+    w.s.kernel
+        .set_tenant_setting(&w.ctx("admin"), "names.provider_past_days", json!(7))
+        .await
+        .unwrap();
+    for (ended, n) in [("2026-10-20", 1), ("2026-10-01", 0)] {
+        w.db.exec(&format!("UPDATE engagements SET ended_at = '{ended}'"))
+            .await;
+        let rows = found("engagement", "q=cleo", "tutor").await;
+        assert_eq!(rows.len(), n, "FOUND by the pupil of a pair ended {ended}");
+        assert_eq!(found("engagement", "q=weekly", "tutor").await.len(), 1);
+    }
+    // Someone with two records reads as the first of those the reader may see, and is found by that one's name only.
+    w.db.exec(&format!(
+        "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id)
+         VALUES ('{}', '00000000-0000-7000-8000-000000000001', '{}', 'Yan', 'Doe', 'staff', '{}')",
+        w.tenant.0, w.site_b, w.id["tutor"]
+    ))
+    .await;
+    for (who, words, n) in [
+        ("admin", "q=yan", 1),
+        ("admin", "q=ann", 0),
+        ("coord_a", "q=yan", 0),
+        ("coord_a", "q=ann", 1),
+        ("referent", "q=yan", 1),
+        ("referent", "q=ann", 0),
+    ] {
+        let rows = found("engagement", words, who).await;
+        assert_eq!(rows.len(), n, "TWO RECORDS, {who} asks {words}: {rows:?}");
+    }
+    w.done().await;
+}

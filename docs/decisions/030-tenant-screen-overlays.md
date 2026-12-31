@@ -196,6 +196,9 @@ required field was hidden (every create is refused), and a pack upgrade that bre
    - `help.link` (a `text` key with `format: https`) and `help.phone` (`format: phone`), scopes platform, pack and
      tenant, edited and published like every setting (a draft never shows). A text key may name a core format
      (`manifest::FORMATS`, the field formats' list); the empty text always fits and means "not set".
+     Both take groups on `mode` (ADR 011): a group on the remote mode gives it a page or number of its own
+     (PERM-0349), and the app says which mode the person is in (`GET /v1/help?mode=`). A message that gives the page
+     (`settings:` of an automation) reads the common one.
    - `help.text.<audience>`: one pack label per audience value of the pack's targets (checked at load: a suffix
      that names no declared audience is refused). A label key names the audience because labels have no
      `applies_when`; the set is closed by the audience vocabulary, which H10 is about. The tenant rewords them per
