@@ -1171,7 +1171,7 @@ mutations:
     search: "if (one(x.op) && typeof x.default === 'string' && !x.default.trim()) x.default = undefined;"
     replace: "if (one(x.op) && typeof x.default !== 'string') x.default = undefined;"
     dir: spikes/s4-ui/console
-    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-values -g "a stored yes"'
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-values -g "a yes or no filter"'
     fails_with: "filters-values: a yes start and its lock stay"
   - id: bos-filtvals-range-counts
     rule: ADR-039-8
@@ -1221,3 +1221,83 @@ mutations:
     dir: spikes/s4-ui/console
     run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-values -g "one value to start with stays"'
     fails_with: "filters-values: two start values go for eq"
+  - id: bos-filtvals-in-use-own
+    rule: ADR-039-7
+    file: spikes/s4-ui/console/src/screens/filters-model.ts
+    search: "...(own ? ['in_use' as const] : [])"
+    replace: "...([] as 'in_use'[])"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-values -g "a field the list does not take yet"'
+    fails_with: "filters-values: in use is offered on an own field"
+  - id: bos-filtvals-mode-read-now
+    rule: ADR-030-5
+    file: spikes/s4-ui/console/src/screens/filters-values.tsx
+    search: "onChange={(e) => ((v) => void set((y) => ({ ...y, values: v })))(e.target.value as 'all' | 'in_use')}"
+    replace: "onChange={(e) => void set((y) => ({ ...y, values: e.target.value as 'all' | 'in_use' }))}"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-values -g "a field the list does not take yet"'
+    fails_with: "filters-values: the values chosen are saved"
+  - id: bos-filtvals-stored-look
+    rule: ADR-039-10
+    file: spikes/s4-ui/console/src/screens/filters-own.tsx
+    search: "const looks = o ? [...new Set([...looksOf(o), x.look])] : [x.look];"
+    replace: "const looks = o ? looksOf(o) : [x.look];"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-values -g "stored look"'
+    fails_with: "filters-values: a stored look shows as itself"
+  - id: bos-filtvals-yes-read-now
+    rule: ADR-030-5
+    file: spikes/s4-ui/console/src/screens/filters-values.tsx
+    search: "onChange={(e) => ((v) => void set((y) => ({ ...y, default: v ? v === 'true' : undefined })))(e.target.value)}"
+    replace: "onChange={(e) => void set((y) => ({ ...y, default: e.target.value ? e.target.value === 'true' : undefined }))}"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-values -g "a yes or no filter"'
+    fails_with: "filters-values: a no is saved as chosen"
+  - id: bos-filtvals-typed-kept
+    rule: ADR-030-5
+    file: spikes/s4-ui/console/src/screens/filters-values.tsx
+    search: ".then((ok) => ok && setTyped((z) => (z === sent ? undefined : z)));"
+    replace: "; setTyped(undefined);"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-values -g "a typed start value stays"'
+    fails_with: "filters-values: a refused save keeps the start typed"
+  - id: bos-filtvals-typed-saved
+    rule: ADR-039-7
+    file: spikes/s4-ui/console/src/screens/filters-values.tsx
+    search: "default: sent.trim() || undefined"
+    replace: "default: y.default"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-values -g "is saved trimmed"'
+    fails_with: "filters-values: a typed start is saved trimmed"
+  - id: bos-filtvals-typed-follows
+    rule: ADR-030-5
+    file: spikes/s4-ui/console/src/screens/filters-values.tsx
+    search: "setTyped((z) => (z === sent ? undefined : z))"
+    replace: "setTyped((z) => z)"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-values -g "is saved trimmed"'
+    fails_with: "filters-values: the box shows the start as saved"
+  - id: bos-filtvals-yes-nothing
+    rule: ADR-039-7
+    file: spikes/s4-ui/console/src/screens/filters-values.tsx
+    search: "default: v ? v === 'true' : undefined"
+    replace: "default: v === 'true'"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-values -g "a yes or no filter"'
+    fails_with: "filters-values: nothing to start a yes or no with clears it"
+  - id: bos-filtvals-pick-shown
+    rule: ADR-039-7
+    file: spikes/s4-ui/console/src/screens/filters-values.tsx
+    search: "{(modes.length > 1 || picked) && ("
+    replace: "{modes.length > 1 && ("
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-values -g "a stored pick on a linked text"'
+    fails_with: "filters-values: a stored pick is shown"
+  - id: bos-filtvals-no-remount
+    rule: ADR-030-5
+    file: spikes/s4-ui/console/src/screens/filters-own.tsx
+    search: "<Values x={x}"
+    replace: "<Values key={`${x.look}.${x.op}`} x={x}"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off filters-values -g "an unsaved typed start"'
+    fails_with: "filters-values: an operator change keeps the unsaved start"
