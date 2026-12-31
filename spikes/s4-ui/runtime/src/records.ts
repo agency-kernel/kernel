@@ -3,6 +3,7 @@
 // ({ entity, kind }), a command id `<entity>.<name>` maps to create / update / a blueprint command. Page-level
 // decisions (`decide`) still come from the compile-time answers; row flags (`can`) come from the API.
 import { fetchRetrying, type RetryOptions } from './retry.ts';
+import { noteReached } from './network.ts';
 import type { EntityForm, FieldFollows, FieldForm } from './form-rules.ts';
 import { readsBlueprint, type LiveOverlay } from './overlay.ts';
 import type { AppLanguages } from './languages.ts';
@@ -279,12 +280,19 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
   // how far the server's clock is ahead of the device's, by its last answer (`now`)
   let ahead = 0;
   const fetch = (input: string, init?: RequestInit): Promise<Response> =>
-    fetchRetrying(input, init, opts.retry).then((r) => {
-      const at = Date.parse(r.headers.get('date') ?? '');
-      if (Number.isFinite(at)) ahead = at - Date.now();
-      if (closed) void isAccessClosed(r).then((yes) => yes && closed());
-      return r;
-    });
+    fetchRetrying(input, init, opts.retry).then(
+      (r) => {
+        noteReached(true);
+        const at = Date.parse(r.headers.get('date') ?? '');
+        if (Number.isFinite(at)) ahead = at - Date.now();
+        if (closed) void isAccessClosed(r).then((yes) => yes && closed());
+        return r;
+      },
+      (e) => {
+        if (!init?.signal?.aborted) noteReached(false); // RULE-MOBUI-070
+        throw e;
+      },
+    );
   // the reader's language, for the settings routes, whose own `opts` hide this one (`?locale=`)
   const locale = opts.locale;
   // without mock answers the server is the only one to decide (the documents it compiled hold only what the roles
@@ -538,7 +546,7 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
         return { ok: false, error: { code: 'internal.error', params: {} } };
       }
     },
-    async query(id: string, args: Record<string, string> = {}): Promise<QueryResult & { total?: number; more?: boolean }> {
+    async query(id: string, args: Record<string, string> = {}): Promise<QueryResult & { total?: number; more?: boolean; to_book?: number }> {
       const q = t.queries[id];
       // The people directory: one refusal for whatever goes wrong, and no count, only whether another page follows.
       if (q?.kind === 'directory') {
@@ -575,11 +583,12 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
       if (kind === 'bookings') {
         const r = await fetch(`${base}/v1/bookings/open`, { headers: headers() });
         if (!r.ok) return { rows: [], can: {}, error: await problem(r) };
-        const items: Record<string, unknown>[] = (await r.json())?.items ?? [];
+        const body = await r.json();
+        const items: Record<string, unknown>[] = body?.items ?? [];
         // the route answers them all: the page asked for is cut here
         const from = Number(all.offset ?? 0);
         const page = items.slice(from, all.limit ? from + Number(all.limit) : undefined);
-        return { rows: page.map((x) => ({ ...Object.fromEntries(q.fields.filter((f) => f in x).map((f) => [f, x[f]])), can: {} }) as Row), can: {}, total: items.length };
+        return { rows: page.map((x) => ({ ...Object.fromEntries(q.fields.filter((f) => f in x).map((f) => [f, x[f]])), can: {} }) as Row), can: {}, total: items.length, to_book: Number(body?.to_book ?? 0) };
       }
       const url =
         kind === 'history'

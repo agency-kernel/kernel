@@ -21,19 +21,48 @@ use tower::ServiceExt;
 const PATH: &str = "/v1/settings/automations";
 const AUTO: &str = "packs/tutoring/automations.yaml";
 
+/// The header of the live (highest) version of `flow` in the tutoring pack, and its number: the `tenant:` block goes on
+/// the version that runs, whichever version main adds next (rev8 #369).
+fn live(flow: &str) -> (String, u32) {
+    let sources = manifest::tutoring_sources();
+    let text = sources
+        .files
+        .iter()
+        .find(|(p, _)| *p == AUTO)
+        .unwrap_or_else(|| panic!("no {AUTO}"))
+        .1;
+    let head = format!("  - id: {flow}\n    version: ");
+    let n = text
+        .match_indices(&head)
+        .filter_map(|(i, _)| {
+            text[i + head.len()..]
+                .split('\n')
+                .next()?
+                .parse::<u32>()
+                .ok()
+        })
+        .max()
+        .unwrap_or_else(|| panic!("no {flow} in {AUTO}"));
+    (format!("{head}{n}\n"), n)
+}
+
 /// The tutoring pack with a `tenant:` block on the live session reminder (a day offset from -3 to -1, can be turned
 /// off) and on the live evening reminder (a time from 16:00 to 20:00).
 fn pack() -> &'static manifest::Manifest {
+    let (rel, _) = live("session_reminder");
+    let (sch, _) = live("evening_reminder");
     let edits = [
         (
             AUTO,
-            "  - id: session_reminder\n    version: 3\n",
-            "  - id: session_reminder\n    version: 3\n    tenant: { can_turn_off: true, offset: { days: { min: -3, max: -1 } } }\n",
+            rel.clone(),
+            format!(
+                "{rel}    tenant: {{ can_turn_off: true, offset: {{ days: {{ min: -3, max: -1 }} }} }}\n"
+            ),
         ),
         (
             AUTO,
-            "  - id: evening_reminder\n    version: 4\n",
-            "  - id: evening_reminder\n    version: 4\n    tenant: { at: { from: \"16:00\", to: \"20:00\" } }\n",
+            sch.clone(),
+            format!("{sch}    tenant: {{ at: {{ from: \"16:00\", to: \"20:00\" }} }}\n"),
         ),
     ];
     let owned: Vec<(String, String)> = manifest::tutoring_sources()
@@ -169,7 +198,7 @@ async fn the_console_reads_each_flow_its_range_its_timing_and_a_drafted_burst() 
             &rel["off"],
         ),
         (
-            &json!(3),
+            &json!(live("session_reminder").1),
             &json!("relative_time"),
             &json!("Session reminder the day before"),
             &json!(true),

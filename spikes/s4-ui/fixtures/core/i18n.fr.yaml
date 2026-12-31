@@ -1,4 +1,5 @@
 runtime.more: Plus
+runtime.offline: "Pas de réseau. Ce que vous voyez n’est peut-être plus à jour."
 runtime.main_nav: Principal
 runtime.attention: À surveiller
 runtime.signed: Signé

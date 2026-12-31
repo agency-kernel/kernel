@@ -1,0 +1,56 @@
+# Mutation checks of boui/config-below (lane BO-UI): `below` on a config key, RULE-SES-036 (the second sign-up
+# reminder goes after the first). Format and rules: tests/mutations.d/README.md.
+format: mutations/1
+mutations:
+  # The loader no longer checks that the defaults and the pack's values keep the order.
+  - id: boui-below-load-order
+    rule: boui-67
+    file: crates/manifest/src/below.rs
+    search: "        if let (Some(v), Some(limit)) = (value(&k.key, &k.default), value(above, &a.default))\n            && v >= limit"
+    replace: "        if let (Some(v), Some(limit)) = (value(&k.key, &k.default), value(above, &a.default))\n            && v > limit"
+    run: cargo test -p manifest --all-features --lib below_names_an_int_key_of_the_same_unit_and_the_defaults_keep_the_order
+    fails_with: "no refusal: reminder.signup_second_minutes: 1440 is not below"
+  # The loader takes `below` on a key an org unit sets, where the kernel never checks it.
+  - id: boui-below-load-scopes
+    rule: boui-67
+    file: crates/manifest/src/below.rs
+    search: "        if k.scopes != a.scopes || k.scopes.contains(&Scope::OrgUnit) {"
+    replace: "        if k.scopes != a.scopes {"
+    run: cargo test -p manifest --all-features --lib below_names_an_int_key_of_the_same_unit_and_the_defaults_keep_the_order
+    fails_with: "no refusal: both keys set by an org unit"
+  # A tenant write no longer refuses the order: the kernel's check is gone.
+  - id: boui-below-kernel-order
+    rule: boui-67
+    file: crates/kernel/src/config_member.rs
+    search: "            if let (Some(v), Some(l)) = (value.as_i64(), limit.as_i64())\n                && v >= l"
+    replace: "            if let (Some(v), Some(l)) = (value.as_i64(), limit.as_i64())\n                && v > l"
+    run: cargo test -p kernel --all-features --lib the_second_reminder_never_goes_before_the_first
+    fails_with: "THE SECOND REMINDER IS REFUSED AT OR ABOVE THE FIRST"
+    needs: [db]
+  # A write of the other key alone (the first reminder brought down) is no longer checked.
+  - id: boui-below-kernel-other-key
+    rule: boui-67
+    file: crates/kernel/src/config_member.rs
+    search: "            if !changes.contains_key(&d.key) && !changes.contains_key(above) {"
+    replace: "            if !changes.contains_key(&d.key) {"
+    run: cargo test -p kernel --all-features --lib the_second_reminder_never_goes_before_the_first
+    fails_with: "THE FIRST REMINDER IS REFUSED AT OR BELOW THE SECOND"
+    needs: [db]
+  # A draft is not checked again when it is published.
+  - id: boui-below-kernel-publish
+    rule: boui-67
+    file: crates/kernel/src/config_versions/mod.rs
+    search: "                // And the lists (`member_of`): a stored value may have moved since the save.\n                self.member_check(&s.tx, ctx.tenant, &draft.changes).await?;"
+    replace: "                // And the lists (`member_of`): a stored value may have moved since the save."
+    run: cargo test -p kernel --all-features --lib the_second_reminder_never_goes_before_the_first
+    fails_with: "A DRAFT LEFT OUT OF ORDER IS REFUSED AT PUBLISH"
+    needs: [db]
+  # The console says the refusal as a bare code above the page, not on the card of the key it names.
+  - id: boui-below-console-card
+    rule: boui-67
+    file: spikes/s4-ui/console/src/pages/settings.tsx
+    search: "  if (r?.code !== 'config.order' || typeof r.params?.key !== 'string') return null;"
+    replace: "  if (r?.code !== 'config.order' || typeof r.params?.key !== 'string' || true) return null;"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off settings-order.spec.ts'
+    fails_with: "THE ORDER REFUSAL IS SAID ON THE CARD OF THE KEY IT NAMES"

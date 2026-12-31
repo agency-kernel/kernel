@@ -97,8 +97,10 @@ function Settings({ d, t, edit, versions }: { d: Explain; t: T; edit: Edit; vers
   const simple = inArea.filter((s) => s.level === 'simple');
   const rest = inArea.filter((s) => s.level !== 'simple');
   const shown = q || !simple.length ? inArea : advanced ? [...simple, ...rest] : simple;
+  // a value that must stay below another's (RULE-SES-036): said on its own card, naming the other by its label
+  const order = orderOf(edit.refusal, items, t);
   // a list saved alone says its refusal on its own card, when that is on the page
-  const own = !!edit.refusal?.key && shown.some((s) => s.key === edit.refusal!.key);
+  const own = (!!edit.refusal?.key && shown.some((s) => s.key === edit.refusal!.key)) || (!!order && shown.some((s) => s.key === order.key));
   return (
     <div className="settings">
       <div className="toolbar">
@@ -121,7 +123,7 @@ function Settings({ d, t, edit, versions }: { d: Explain; t: T; edit: Edit; vers
       )}
       {!own && (edit.refusal ?? (edit.server?.state === 'error' ? edit.server : null)) && (
         <p className="card note" role="note" data-state="read-only">
-          {t('draft.cannot_save', { why: refused((edit.refusal ?? edit.server) as { message: string; status?: number; code?: string }, t) })}
+          {t('draft.cannot_save', { why: order?.said ?? refused((edit.refusal ?? edit.server) as { message: string; status?: number; code?: string }, t) })}
         </p>
       )}
       <div className="settings-body">
@@ -135,7 +137,7 @@ function Settings({ d, t, edit, versions }: { d: Explain; t: T; edit: Edit; vers
         </nav>
         <section className="cards" aria-live="polite">
           {shown.map((s) => (
-            <SettingCard key={s.key} s={s} t={t} edit={edit} tenantValue={tenantValue(s)} version={d.version} ticked={ticked} setTicked={setTicked} versions={versions} />
+            <SettingCard key={s.key} s={s} t={t} edit={edit} tenantValue={tenantValue(s)} version={d.version} ticked={ticked} setTicked={setTicked} versions={versions} refused={order?.key === s.key ? order.said : undefined} />
           ))}
           {shown.length === 0 && <p className="card empty">{t('settings.no_match')}</p>}
           {!q && simple.length > 0 && rest.length > 0 && (
@@ -149,6 +151,14 @@ function Settings({ d, t, edit, versions }: { d: Explain; t: T; edit: Edit; vers
   );
 }
 
+/** A `config.order` refusal in words: the key it names, and that its value must be less than the other key's. */
+function orderOf(r: Refusal | null | undefined, items: Explained[], t: T): { key: string; said: string } | null {
+  if (r?.code !== 'config.order' || typeof r.params?.key !== 'string') return null;
+  const above = String(r.params.above ?? '');
+  const label = items.find((s) => s.key === above)?.label ?? above;
+  return { key: r.params.key, said: t('settings.refused_order', { limit: String(r.params.limit ?? ''), above: label }) };
+}
+
 /** A targeted value's condition as text: `mode remote, audience coordinator`. */
 function when(w: Record<string, unknown>): string {
   return Object.entries(w)
@@ -158,7 +168,8 @@ function when(w: Record<string, unknown>): string {
 
 type Ticks = { ticked: Record<string, Ticked>; setTicked: (f: (all: Record<string, Ticked>) => Record<string, Ticked>) => void };
 
-function SettingCard({ s, t, edit, tenantValue, version, ticked, setTicked, versions }: { s: Explained; t: T; edit: Edit; tenantValue: unknown; version: number; versions?: Loaded<Versions> } & Ticks) {
+function SettingCard({ s, t, edit, tenantValue, version, ticked, setTicked, versions, refused: why }: { s: Explained; t: T; edit: Edit; tenantValue: unknown; version: number; versions?: Loaded<Versions>; refused?: string } & Ticks) {
+  const alert = why && <p className="error" role="alert">{why}</p>;
   const isDraft = s.key in edit.draft;
   const own = isSet(tenantValue);
   const from = inheritedLevel(s);
@@ -228,6 +239,7 @@ function SettingCard({ s, t, edit, tenantValue, version, ticked, setTicked, vers
           <span>{parts[1]}</span>
           {tags}
         </p>
+        {alert}
         {capped && <p className="when">{t('settings.capped', { value: show(t, s.value) })}</p>}
         {s.effect && <p className="effect">{s.effect}</p>}
         {!s.can_edit && <span className="range">{t('settings.cannot_edit')}</span>}
@@ -254,6 +266,7 @@ function SettingCard({ s, t, edit, tenantValue, version, ticked, setTicked, vers
       </div>
       <div className="control">
         {control}
+        {alert}
         {range}
         {!s.can_edit && <span className="range">{t('settings.cannot_edit')}</span>}
         {resetting}

@@ -1,0 +1,32 @@
+# The line shown without network, and the count of meetings still to book.
+format: mutations/1
+mutations:
+  # A phone's app never learns that a request met no network.
+  - id: kds-ln-phone
+    rule: kds-ln-1
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "if (!init?.signal?.aborted) noteReached(false);"
+    replace: "if (init?.signal?.aborted) noteReached(false);"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test test/unit/network.test.ts"
+    fails_with: "A PHONE WITHOUT NETWORK READS AS ONLINE"
+
+  # A server that does not answer is told as a missing network in a browser that has one.
+  - id: kds-ln-browser
+    rule: kds-ln-1
+    file: spikes/s4-ui/runtime/src/network.ts
+    search: "(said() === undefined ? unreached : said() === false)"
+    replace: "(unreached || said() === false)"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test test/unit/network.test.ts"
+    fails_with: "A SERVER THAT IS DOWN READS AS NO NETWORK"
+
+  # The badge counts every meeting offered, the booked ones too.
+  - id: kds-ln-book
+    rule: kds-ln-2
+    file: spikes/s4-ui/web/src/shell/nav-badge.ts
+    search: "countLabel(r.to_book)"
+    replace: "countLabel(r.total)"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test test/unit/nav-badge.test.ts"
+    fails_with: "THE BADGE COUNTS WHAT IS BOOKED TOO"

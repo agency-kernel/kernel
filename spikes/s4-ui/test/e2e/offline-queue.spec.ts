@@ -102,3 +102,16 @@ for (const [name, base] of [['web', WEB], ['native', NATIVE]] as const)
     expect(JSON.stringify(bodies[0])).toContain('"Lee"');
     await expect(page.getByRole('textbox', { name: /last name/i }), `OFFLINE ${name}: THE CORRECTION TYPED IN THE FORM IS LOST`).toHaveValue('Lee-Marsh');
   });
+
+// RULE-MOBUI-070: the shell says it while there is no network, on every page, and stops by itself
+for (const [name, base] of [['web', WEB], ['native', NATIVE]] as const)
+  test(`offline line ${name}: said while there is no network, gone when it is back`, async ({ page, context }) => {
+    await open(page, base);
+    const line = page.getByRole('status').filter({ hasText: 'No network' });
+    await expect(page.getByRole('button', { name: /save|create|send/i }).first()).toBeVisible();
+    await expect(line).toHaveCount(0);
+    await context.setOffline(true);
+    await expect(line, 'NOBODY IS TOLD THERE IS NO NETWORK').toBeVisible();
+    await context.setOffline(false);
+    await expect(line, 'THE LINE STAYS WHEN THE NETWORK IS BACK').toHaveCount(0);
+  });

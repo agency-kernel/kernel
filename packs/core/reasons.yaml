@@ -122,6 +122,8 @@ reasons:
   - { code: config.not_tenant_scoped, status: 422, params: [key] }
   # `member_of` (f-app-language): the value must be one of the list key's values while that list is set.
   - { code: config.not_member, status: 422, params: [key, list, value] }
+  # `below` (RULE-SES-036): the key's value must stay strictly below the other key's (a second reminder after the first).
+  - { code: config.order, status: 422, params: [key, above, value, limit] }
   - { code: config.bad_group, status: 422, params: [group] }
   - { code: config.unknown_group, status: 422, params: [group] }
   - { code: config.group_not_allowed, status: 422, params: [key, group, dimension] }

@@ -214,6 +214,11 @@ pub struct KeyDecl {
     /// default language among those it offers); checked at load and on every tenant write.
     #[serde(default)]
     pub member_of: Option<String>,
+    /// An `int` key whose value stays strictly below this other `int` key's (a second reminder goes after the first):
+    /// checked at load over the defaults and the pack's values, and by the kernel on every tenant write, over the
+    /// values the write leaves. It only refuses: it never moves either value.
+    #[serde(default)]
+    pub below: Option<String>,
     /// Several choices of a `pairs` key may have the same name (two classes open one page).
     #[serde(default)]
     pub shared_names: bool,

@@ -6,7 +6,7 @@ import { PluginBlockDecl } from './blocks/index.ts';
 
 /** What a query of kind `bookings` reads of each meeting the reader may book (`GET /v1/bookings/open`): how many places
  * are left and whether they hold one, never who holds the others. */
-export const BOOKING_FIELDS = ['id', 'site_id', 'title', 'meeting_type', 'delivery_mode', 'starts_at', 'ends_at', 'time_zone', 'places_left', 'booked'] as const;
+export const BOOKING_FIELDS = ['id', 'site_id', 'title', 'meeting_type', 'delivery_mode', 'starts_at', 'ends_at', 'time_zone', 'places_left', 'booked', 'closes_at', 'to_book'] as const;
 
 export const Tenant = z
   .object({
