@@ -1402,3 +1402,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-31 13:31 | `approved/kses/closed-school/46cd74075d8c` | 1 | landed | main is now efeb0045b613; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52967530577 |
 | 2026-12-31 14:05 | `approved/kgap/policy-overlay-publish/ba53b7021b87` | 1 | landed | in a batch of 6; main is now babecb1c17c0; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52972292335 |
 | 2026-12-31 14:05 | `approved/kmod/files-module-only/40a9945b8280` | 1 | landed | in a batch of 6; main is now babecb1c17c0; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52972292335 |
+| 2026-12-31 14:05 | `approved/bo-background-upload/f6cb175d49d7` | 1 | landed | in a batch of 6; main is now babecb1c17c0; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52972292335 |
