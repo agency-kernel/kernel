@@ -403,6 +403,7 @@ reasons:
   - { code: identity.not_a_person, status: 422, params: [entity] }
   - { code: identity.person_role, status: 422, params: [kind] }
   - { code: identity.person_unit, status: 422, params: [field] }
+  - { code: identity.same_name_here, status: 409 }
   - { code: identity.same_person, status: 409 }
   - { code: identity.family_code_entity, status: 422 }
   - { code: identity.family_code_no_person, status: 409 }

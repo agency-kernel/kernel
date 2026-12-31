@@ -937,6 +937,24 @@ async fn a_tutor_brings_in_a_pupil_met_at_their_session() {
     };
     let (st, j) = w.roster(&tok, &o, "pupils", pupil("Tia")).await;
     assert_eq!(st, 403, "A TUTOR WITHOUT THE RIGHT BRINGS IN A PUPIL: {j}");
+    // Two pupils this tutor does not see: one at the session's site, one at another.
+    let far = Uuid::new_v4();
+    w.db.add_org(a.tenant, &[(far, None)]).await;
+    for (site, first) in [(a.site, "Zed"), (far, "Yan")] {
+        w.db.exec(&format!(
+            "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, status) \
+             VALUES ('{}', '{}', '{site}', '{first}', 'Stone', 'learner', 'active')",
+            a.tenant.0,
+            Uuid::new_v4()
+        ))
+        .await;
+    }
+    let (st, j) = w.roster(&tok, &o, "pupils", pupil("Zed")).await;
+    assert_ne!(
+        j["code"], "identity.same_person",
+        "WHO MAY ADD NO ONE IS TOLD OF A HIDDEN PERSON: {j}"
+    );
+    assert_eq!(st, 403, "WHO MAY ADD NO ONE LEARNS THE NAME EXISTS: {j}");
     // Staff give the tutor the right on their own tutor record.
     let me = json!({ "site_id": a.site, "first_name": "Sam", "last_name": "Hale", "kind": "tutor",
         "actor_id": tutor, "adds_pupils": true });
@@ -969,12 +987,57 @@ async fn a_tutor_brings_in_a_pupil_met_at_their_session() {
         (&m[0]["org_unit_id"], &m[0]["role"]),
         (&json!(a.site), &json!("learner"))
     );
-    // Someone of that name they do not see changes nothing: the answer tells no one exists.
-    let (st, j) = w.roster(&tok, &o, "pupils", pupil(" tia ")).await;
+    // Someone of that name at that site refuses it, seen or not, and the refusal is the code alone (ADR 006). It is the
+    // same for the one the tutor brought in, whom they do not read either.
+    for name in [" zed ", "TIA"] {
+        let (st, j) = w.roster(&tok, &o, "pupils", pupil(name)).await;
+        assert_ne!(
+            j["code"], "identity.same_person",
+            "A HIDDEN PERSON ANSWERS AS ONE THE TUTOR SEES: {j}"
+        );
+        assert_eq!(
+            (st, &j["code"]),
+            (409, &json!("identity.same_name_here")),
+            "A SECOND RECORD OF {name} AT THE SITE: {j}"
+        );
+        // `write` is the refused write's place in the request, 0 here for anyone.
+        assert_eq!(
+            j["params"],
+            json!({ "write": 0 }),
+            "THE REFUSAL SAYS MORE THAN THE NAME EXISTS: {j}"
+        );
+    }
+    // At another site it changes nothing: the answer tells no one exists.
+    let (st, j) = w.roster(&tok, &o, "pupils", pupil("Yan")).await;
     assert_eq!(
         st, 201,
-        "A HIDDEN PERSON OF THE SAME NAME CHANGES THE ANSWER: {j}"
+        "SOMEONE OF THAT NAME AT ANOTHER SITE CHANGES THE ANSWER: {j}"
     );
+    // An agency that keeps surnames short: a pupil stored whole before that, and one stored short, are both found.
+    let short = "person.surname_short_modes";
+    w.set(a, short, json!(["in_person"])).await;
+    let near = |first: &str, last: &str| {
+        let mut p = pupil(first);
+        p["fields"]["last_name"] = json!(last);
+        p["fields"]["modes"] = json!(["in_person"]);
+        p
+    };
+    let (st, j) = w.roster(&tok, &o, "pupils", near("Zed", "Stone")).await;
+    assert_eq!(
+        (st, &j["code"]),
+        (409, &json!("identity.same_name_here")),
+        "A NAME STORED WHOLE IS NOT FOUND BY ITS SHORT ONE: {j}"
+    );
+    let (st, j) = w.roster(&tok, &o, "pupils", near("Nia", "Stone")).await;
+    assert_eq!(st, 201, "A NEW NAME KEPT SHORT: {j}");
+    let (st, j) = w.roster(&tok, &o, "pupils", near("Nia", "Stone")).await;
+    assert_eq!(
+        (st, &j["code"]),
+        (409, &json!("identity.same_name_here")),
+        "A NAME STORED SHORT IS NOT FOUND BY ITS WHOLE ONE: {j}"
+    );
+    w.db.exec(&format!("DELETE FROM config_values WHERE key = '{short}'"))
+        .await;
     // No chosen id: one would tell a record they do not see from none (GA17); both answer as the generic create.
     for chosen in [rows[0]["id"].clone(), json!(Uuid::new_v4())] {
         let mut p = pupil("Ida");

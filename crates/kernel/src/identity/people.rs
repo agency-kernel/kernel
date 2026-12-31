@@ -6,8 +6,9 @@
 //! carries (`person_status.roles`) at the record's unit, and make it the record's person. The record's unit is the one
 //! the write names, where the caller must hold a role: the membership and the record are at the same place by
 //! construction. Acting for someone, nobody brings anyone in. A record of that kind the caller sees with the same
-//! `same_person` values (trimmed, without case) refuses it as `identity.same_person`; one they do not see is never
-//! told of. Any refusal rolls everything back.
+//! `same_person` values (trimmed, without case) refuses it as `identity.same_person`; one at the record's own unit that
+//! they do not see, as `identity.same_name_here`, which says no more than that; one they do not see at another unit is
+//! never told of. Any refusal rolls everything back.
 use kernel_api::{ActorId, Cause, Reason, Record, RequestCtx, Value};
 use uuid::Uuid;
 
@@ -85,6 +86,7 @@ impl Kernel {
             return Err(KernelError::Forbidden);
         }
         self.check_same_person(s, ctx, t, &kind, &fields).await?;
+        let typed = fields.clone();
         let record = self.s_create(s, ctx, entity, fields).await?;
         let id = match record.get(t.id_column) {
             Some(Value::Uuid(id)) => *id,
@@ -94,6 +96,12 @@ impl Kernel {
                 )));
             }
         };
+        // Once the create is allowed: whoever may bring no one in here is not told who is. As typed and as stored: an
+        // agency may keep names short (`shorten`), and one stored before that is still whole.
+        for name in [&typed, &record] {
+            self.check_name_here(s, ctx, t, &kind, name, (at, unit, id))
+                .await?;
+        }
         let person = Uuid::now_v7();
         let m = self
             .catalog
@@ -132,33 +140,55 @@ impl Kernel {
         kind: &str,
         fields: &Record,
     ) -> Result<(), KernelError> {
-        let Some(ps) = &t.person_status else {
+        let Some((kind_col, values)) = named(t, fields) else {
             return Ok(());
         };
-        let mut values = vec![];
-        for f in &ps.same {
-            match fields.get(*f) {
-                Some(Value::Text(v)) if !v.trim().is_empty() => {
-                    values.push((*f, v.trim().to_lowercase()))
-                }
-                _ => return Ok(()),
-            }
-        }
-        if values.is_empty() {
-            return Ok(());
-        }
         // Seen as a record read sees it: its view, or its summary (a guardian's child).
         let view = self.residual(s, ctx, t, "view")?;
         let sight = self.summary_rows(s, ctx, t, view)?;
         if sight == crate::access::Residual::Never {
             return Ok(());
         }
-        let q = query::same_person(t, ctx.tenant, (ps.kind, kind), &values, &sight)?;
+        let q = query::same_person(t, ctx.tenant, (kind_col, kind), &values, None, &sight)?;
         match s.tx.query(&q).await?.is_empty() {
             false => Err(refusal("identity.same_person")),
             true => Ok(()),
         }
     }
+
+    /// `identity.same_name_here`: another record of `kind` at the unit of the one just written, `(column, unit, id)`,
+    /// holds the same `same_person` values, whether the caller reads it or not (ADR 006, a bounded exception to lesson
+    /// ia-1). It names no one, and says nothing of another unit.
+    async fn check_name_here(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        kind: &str,
+        record: &Record,
+        here: (&'static str, Uuid, Uuid),
+    ) -> Result<(), KernelError> {
+        let Some((kind_col, values)) = named(t, record) else {
+            return Ok(());
+        };
+        let all = crate::access::Residual::Always;
+        let q = query::same_person(t, ctx.tenant, (kind_col, kind), &values, Some(here), &all)?;
+        match s.tx.query(&q).await?.is_empty() {
+            false => Err(refusal("identity.same_name_here")),
+            true => Ok(()),
+        }
+    }
+}
+
+/// The kind column and the `same_person` values of `fields`, trimmed and without case; none when one of them is empty.
+fn named(t: &Table, fields: &Record) -> Option<(&'static str, Vec<(&'static str, String)>)> {
+    let ps = t.person_status.as_ref()?;
+    let value = |f: &&'static str| match fields.get(*f) {
+        Some(Value::Text(v)) if !v.trim().is_empty() => Some((*f, v.trim().to_lowercase())),
+        _ => None,
+    };
+    let values: Vec<_> = ps.same.iter().map(value).collect::<Option<_>>()?;
+    (!values.is_empty()).then_some((ps.kind, values))
 }
 
 /// Puts each minted id in place of the name the batch gave the person (`Write::Person`'s `actor`), in a later write's

@@ -406,7 +406,8 @@ pub enum Write {
     /// person's id, give it the one role the record's kind carries at that unit, and make it the record's person.
     /// Acting as themself only, at a unit where they hold a role, with the access rules and rules of a plain create.
     /// Refused as `identity.same_person` when a record of that kind the caller sees bears the same `same_person`
-    /// values. `actor` is only a name: later writes of the batch that hold it get the minted id in its place.
+    /// values, and as `identity.same_name_here`, which says no more, when one they do not see at that unit does.
+    /// `actor` is only a name: later writes of the batch that hold it get the minted id in its place.
     Person {
         entity: String,
         fields: Record,

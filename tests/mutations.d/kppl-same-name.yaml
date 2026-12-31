@@ -1,0 +1,48 @@
+# Mutation checks of a pupil whose name exists at the site (lane K-PPL, k-tutor-creates-pupil part 3, ADR 006).
+format: mutations/1
+mutations:
+  # The other sites are looked at too, so the answer hints at someone there.
+  - id: kppl-same-name-site
+    rule: kid-tp-2
+    file: crates/kernel/src/query.rs
+    search: "conds.push(format!(\"{at} = {unit}\"));"
+    replace: "conds.push(format!(\"({at} IS NOT NULL OR {at} = {unit})\"));"
+    run: cargo test -p server --all-features --test session_roster a_tutor_brings_in_a_pupil_met_at_their_session
+    fails_with: "SOMEONE OF THAT NAME AT ANOTHER SITE CHANGES THE ANSWER"
+    needs: [db]
+  # Nobody asks: the pupil gets a second record.
+  - id: kppl-same-name-asked
+    rule: kid-tp-2
+    file: crates/kernel/src/identity/people.rs
+    search: "false => Err(refusal(\"identity.same_name_here\")),"
+    replace: "false => Ok(()),"
+    run: cargo test -p server --all-features --test session_roster a_tutor_brings_in_a_pupil_met_at_their_session
+    fails_with: "A SECOND RECORD OF  zed  AT THE SITE"
+    needs: [db]
+  # Asked before the access rules: whoever has a role at the site learns who is there.
+  - id: kppl-same-name-first
+    rule: kid-tp-2
+    file: crates/kernel/src/identity/people.rs
+    search: "        let record = self.s_create(s, ctx, entity, fields).await?;"
+    replace: "        self.check_name_here(s, ctx, t, &kind, &fields, (at, unit, Uuid::nil())).await?;\n        let record = self.s_create(s, ctx, entity, fields).await?;"
+    run: cargo test -p server --all-features --test session_roster a_tutor_brings_in_a_pupil_met_at_their_session
+    fails_with: "WHO MAY ADD NO ONE LEARNS THE NAME EXISTS"
+    needs: [db]
+  # Only the name as stored is looked for: where names are kept short, an older pupil stored whole is missed.
+  - id: kppl-same-name-typed
+    rule: kid-tp-2
+    file: crates/kernel/src/identity/people.rs
+    search: "for name in [&typed, &record] {"
+    replace: "for name in [&record, &record] {"
+    run: cargo test -p server --all-features --test session_roster a_tutor_brings_in_a_pupil_met_at_their_session
+    fails_with: "A NAME STORED WHOLE IS NOT FOUND BY ITS SHORT ONE"
+    needs: [db]
+  # Only the name as typed is looked for: a pupil stored short is missed.
+  - id: kppl-same-name-stored
+    rule: kid-tp-2
+    file: crates/kernel/src/identity/people.rs
+    search: "for name in [&typed, &record] {"
+    replace: "for name in [&typed, &typed] {"
+    run: cargo test -p server --all-features --test session_roster a_tutor_brings_in_a_pupil_met_at_their_session
+    fails_with: "A NAME STORED SHORT IS NOT FOUND BY ITS WHOLE ONE"
+    needs: [db]

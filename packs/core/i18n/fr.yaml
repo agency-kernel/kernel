@@ -320,6 +320,7 @@ reason.identity.not_guardian: "Seul un responsable légal ajoute ou lie un enfan
 reason.identity.not_a_person: "{entity} n'est pas une fiche de personne"
 reason.identity.person_role: "Une personne de type {kind} ne peut pas être ajoutée ainsi"
 reason.identity.person_unit: "{field} est celui de la séance : il ne peut pas être fixé"
+reason.identity.same_name_here: "Ce nom existe déjà sur ce site : demandez au personnel du site de l'ajouter"
 reason.identity.same_person: "Une personne de ce nom figure déjà dans votre liste : ajoutez-la depuis celle-ci"
 reason.identity.family_code_entity: "Les codes famille ne servent qu'aux personnes que les responsables peuvent lire"
 reason.identity.family_code_no_person: "Liez d'abord cette fiche à sa personne : un code famille est pour une personne"

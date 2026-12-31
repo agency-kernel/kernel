@@ -1307,10 +1307,10 @@ mutations:
   - id: kid-person-in-same-hidden
     rule: kid-tp-2
     file: crates/kernel/src/identity/people.rs
-    search: "        let q = query::same_person(t, ctx.tenant, (ps.kind, kind), &values, &sight)?;"
-    replace: "        let q = query::same_person(t, ctx.tenant, (ps.kind, kind), &values, &crate::access::Residual::Always)?;"
+    search: "        let q = query::same_person(t, ctx.tenant, (kind_col, kind), &values, None, &sight)?;"
+    replace: "        let q = query::same_person(t, ctx.tenant, (kind_col, kind), &values, None, &crate::access::Residual::Always)?;"
     run: cargo test -p server --all-features --test session_roster a_tutor_brings_in_a_pupil_met_at_their_session
-    fails_with: "A HIDDEN PERSON OF THE SAME NAME CHANGES THE ANSWER"
+    fails_with: "WHO MAY ADD NO ONE IS TOLD OF A HIDDEN PERSON"
 
   - id: kid-person-in-same-summary
     rule: kid-tp-2
