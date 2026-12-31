@@ -10191,8 +10191,8 @@ fn a_lookup_matches_and_shows_no_internal_field() {
     refused_as(
         "a lookup shown to a masked person",
         "packs/tutoring/blueprints/report_section.yaml",
-        "\nread_model:\n",
-        "\nread_model:\n  lookups:\n    - { name: about_label, entity: individual, by: actor_id, on: beneficiary_id, \
+        "\n  lookups:\n",
+        "\n  lookups:\n    - { name: about_label, entity: individual, by: actor_id, on: beneficiary_id, \
          shown_to: [{ field: author_id, role: tutor }], label: field.report.author }\n",
         "shown_to author_id is not a person of report_section (or it is internal)",
     );
@@ -10225,8 +10225,8 @@ fn a_lookup_matches_and_shows_no_internal_field() {
     refused_as(
         "a lookup shown until a masked time",
         "packs/tutoring/blueprints/report_section.yaml",
-        "\nread_model:\n",
-        "\nread_model:\n  lookups:\n    - { name: about_label, entity: individual, by: actor_id, on: beneficiary_id, \
+        "\n  lookups:\n",
+        "\n  lookups:\n    - { name: about_label, entity: individual, by: actor_id, on: beneficiary_id, \
          shown_to: [{ field: beneficiary_id, role: learner, until: { field: returned_at, key: names.provider_past_days } }], \
          label: field.report.author }\n",
         "shown_to beneficiary_id: returned_at is not a visible time of report_section",

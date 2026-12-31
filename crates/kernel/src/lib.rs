@@ -45,6 +45,7 @@ mod files;
 pub mod filter;
 pub mod filter_catalogue;
 pub mod filter_values;
+mod folded;
 mod follows;
 pub mod form_rules;
 pub mod guardrails;

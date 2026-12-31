@@ -143,10 +143,13 @@ create:
 update:
   fields: [rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation, feeling_id, impact_id, most_useful_ids, most_useful_other, message_to_provider]
 list:
-  filter: [occurrence_id, site_id, provider_id, beneficiary_id, status, form, appreciation, created_at]
+  filter: [occurrence_id, site_id, provider_id, beneficiary_id, status, form, appreciation, created_at, session_at]
   sort: [created_at, completed_at, rating_overall, occurrence_starts_at]
   default_sort: created_at
 read_model:
+  lookups:
+    # ... its start as a filter reads it: under the reader's view of the session (a label is never a filter).
+    - { name: session_at, entity: occurrence, by: id, on: occurrence_id, field: starts_at, label: field.session_feedback.occurrence_starts_at }
   labels:
     # Its session's title and start (G49), kept in step when the session is renamed or moved: a pupil's list of
     # feedback names the session each one is about, like report sections and event summaries do.

@@ -57,7 +57,7 @@ impl Asked {
         if options || t.column(field).is_some_and(|c| c.ty == SqlType::Bool) {
             return refused("filter.not_searchable");
         }
-        if find.trim().chars().count() < find_min as usize {
+        if crate::folded::letters(find) < find_min as usize {
             return Err(KernelError::Invalid(
                 Reason::new("filter.find_too_short")
                     .with("field", field)

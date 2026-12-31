@@ -22,8 +22,8 @@ mutations:
   - id: filter-bound-values
     rule: S68
     file: crates/kernel/src/filter.rs
-    search: 'Test::Contains(s) => format!("({col} ILIKE {})", b.bind(Param::Text(like_pattern(s)))),'
-    replace: 'Test::Contains(s) => format!("({col} ILIKE ''%{s}%'')"),'
+    search: 'format!("({})", like(col, &b.bind(Param::Text(like_pattern(s)))))'
+    replace: 'format!("({col} ILIKE ''%{s}%'')")'
     run: cargo test -p kernel --all-features --lib tests::filters::injection_attempts_get_the_same_sql_shape
     fails_with: "changed the SQL"
 

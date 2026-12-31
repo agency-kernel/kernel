@@ -649,6 +649,8 @@ pub struct LookupCol {
     /// The value's type: the field's own (G-PCC-PW1: a number sorts and filters as a number), text for the display
     /// and for an instant (RFC 3339 in UTC, G130).
     pub ty: SqlType,
+    /// The field is an instant: shown as text, filtered as the instant it is.
+    pub instant: bool,
     /// List labels (G-PCA-6): `by` is a ref list of this record (`on` unused), and `name` the `{id, label}` of each
     /// of its items, a label the display of that row of `table` among the rows the reader sees.
     pub list: bool,
@@ -2996,6 +2998,9 @@ impl Catalog {
                                 .map(field_sql_type)
                                 .filter(|t| *t != SqlType::Timestamptz)
                                 .unwrap_or(SqlType::Text),
+                            instant: (c.field.as_deref())
+                                .and_then(|f| m.blueprint(&c.entity)?.field(f))
+                                .is_some_and(|f| field_sql_type(f) == SqlType::Timestamptz),
                             list: false,
                             kernel: c.read == manifest::LookupRead::Kernel,
                             internal: c.shared_by.is_none()
@@ -3051,6 +3056,7 @@ impl Catalog {
                             on: None,
                             field: None,
                             ty: SqlType::Jsonb,
+                            instant: false,
                             list: true,
                             kernel: false,
                             internal: false,
