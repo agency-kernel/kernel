@@ -1398,3 +1398,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-31 12:49 | `approved/kppl/same-name/5ed9919287c5` | 1 | landed | in a batch of 4; main is now 608fd35da729; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52960587608 |
 | 2026-12-31 12:49 | `approved/ksrc/figures-pack/9ed719623a79` | 1 | landed | in a batch of 4; main is now 608fd35da729; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52960587608 |
 | 2026-12-31 12:49 | `approved/kppl/archive-session/7fafa67d462a` | 1 | landed | in a batch of 4; main is now 608fd35da729; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52960587608 |
+| 2026-12-31 12:50 | `approved/kvid/drop-in-model/d98ddfe5b5da` | 1 | conflict | kvid/drop-in-model does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52960587608 |
