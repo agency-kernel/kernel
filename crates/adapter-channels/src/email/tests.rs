@@ -211,7 +211,7 @@ async fn a_sender_that_is_no_address_stops_the_connection_not_the_message() {
     let r = g.send(&ctx(), &message("Ana")).await;
     assert!(sim.messages("key").is_empty());
     assert_eq!(code(r), (true, "email.sender_refused".into()));
-    let want = vec![Outcome::Failed(Reason::new("email.sender_refused"))];
+    let want = vec![Outcome::Failed(Reason::new("connection.sender_refused"))];
     assert_eq!(
         *p.reports.lock().unwrap(),
         want,

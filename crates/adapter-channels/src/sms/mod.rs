@@ -4,7 +4,7 @@
 mod number;
 pub mod simulator;
 
-use kernel_api::connections::Connections;
+use kernel_api::connections::{Connections, Trial};
 use kernel_api::messaging::{ChannelMode, Channels, LookupFuture, Message, SendFuture, TextFormat};
 use kernel_api::secrets::Secrets;
 use kernel_api::{ConfigKey, PortError, PortResult, RequestCtx, Settings};
@@ -13,6 +13,7 @@ pub use crate::provider::{Failure, Line, Reply, Service};
 pub use number::Mobile;
 
 use crate::provider::{Codes, Link};
+use crate::trial::{NotTried, RECIPIENTS, Tried, list};
 use crate::wording::Texts;
 use crate::{key_present, live_only};
 
@@ -40,6 +41,23 @@ pub struct Sms {
     pub key: String,
     pub to: Mobile,
     pub text: String,
+}
+
+impl Tried for Sms {
+    const READS: &'static [ConfigKey] = &[RECIPIENTS, COUNTRY, ALLOWED];
+
+    fn tried(trial: &Trial, _: &Line<'_>) -> Result<Self, NotTried> {
+        let country = trial.settings.get(COUNTRY.0).and_then(|v| v.as_str());
+        let allowed: Vec<String> = list(&trial.settings, ALLOWED).map(String::from).collect();
+        // Under the agency's prefixes, as every other number.
+        let to = list(&trial.settings, RECIPIENTS)
+            .find_map(|n| Mobile::parse(n, country.unwrap_or_default(), &allowed).ok());
+        Ok(Self {
+            key: trial.key.clone(),
+            to: to.ok_or(NotTried::NoRecipient)?,
+            text: trial.text.clone(),
+        })
+    }
 }
 
 pub struct Gate<P> {

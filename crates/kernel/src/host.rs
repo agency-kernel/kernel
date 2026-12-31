@@ -131,6 +131,7 @@ impl Kernel {
             connection_kinds: m.connection_kinds.clone(),
             confirm_texts: crate::connections::setting_texts(m, "connection.confirm."),
             setting_texts: crate::connections::setting_texts(m, "connection.setting."),
+            trial_texts: crate::connections::setting_texts(m, "connection.trial."),
             metrics: m
                 .metrics
                 .iter()

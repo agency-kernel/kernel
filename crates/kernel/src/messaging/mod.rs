@@ -34,8 +34,8 @@ use manifest::targets::{Dimension, Vocabulary};
 use manifest::{Fallback, FieldType, Manifest, TemplateDecl};
 use uuid::Uuid;
 
-pub(crate) use dispatch::INBOX_CHANNELS;
 pub use dispatch::{Claimed, DispatchReport, Dispatcher, Outcome};
+pub(crate) use dispatch::{INBOX_CHANNELS, TEST_RECIPIENTS};
 pub use failed::{FailedMessage, FailedPage};
 
 use crate::{Kernel, KernelError, Session, query};

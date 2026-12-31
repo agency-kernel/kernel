@@ -9,7 +9,7 @@ mod test;
 
 pub use kernel_api::connections::{
     Connection, ConnectionState, ConnectionTester, Outcome, ProviderDecl, SettingDecl, SettingType,
-    SettingValue, TemplateNames,
+    SettingValue, TemplateNames, Trial,
 };
 pub use log::{LogPage, LoggedMessage};
 pub use offers::{Asked, Offer};

@@ -16,7 +16,7 @@ use kernel::connections::{Connection, ConnectionTester, Outcome, ProviderDecl};
 use kernel::secrets::Keyring;
 use kernel::testkit::TestDb;
 use kernel::{Kernel, SystemClock};
-use kernel_api::connections::{TemplateNames, Tested};
+use kernel_api::connections::{TemplateNames, Tested, Trial};
 use kernel_api::secrets::OpenedSecrets;
 use kernel_api::{ActorId, Clock, Reason, TenantId, Uuid};
 use serde_json::{Value as J, json};
@@ -44,7 +44,12 @@ impl ConnectionTester for Scripted {
         adapter_crm::simulator::ID
     }
 
-    fn test<'a>(&'a self, _: &'a Connection, secrets: &'a OpenedSecrets) -> Tested<'a> {
+    fn test<'a>(
+        &'a self,
+        _: &'a Connection,
+        secrets: &'a OpenedSecrets,
+        _: Option<&'a Trial>,
+    ) -> Tested<'a> {
         Box::pin(async move {
             let key = secrets.get(KEY).unwrap().expose().to_string();
             self.0.keys.lock().unwrap().push(key);

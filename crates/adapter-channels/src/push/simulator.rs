@@ -4,7 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
-use kernel_api::connections::ProviderDecl;
+use kernel_api::connections::{Connection, ConnectionTester, Outcome, ProviderDecl, Tested, Trial};
+use kernel_api::secrets::OpenedSecrets;
 
 use super::Push;
 use super::service::{Failure, Line, Reply, Service};
@@ -101,5 +102,20 @@ impl Service for Simulator {
             None => Ok(s.sent.contains_key(key).then(|| reference(key))),
         });
         Box::pin(async { reply })
+    }
+}
+
+impl ConnectionTester for Simulator {
+    fn provider(&self) -> &'static str {
+        ID
+    }
+
+    fn test<'a>(
+        &'a self,
+        _: &'a Connection,
+        _: &'a OpenedSecrets,
+        _: Option<&'a Trial>,
+    ) -> Tested<'a> {
+        Box::pin(async { Outcome::Succeeded })
     }
 }

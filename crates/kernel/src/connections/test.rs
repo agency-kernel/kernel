@@ -1,12 +1,19 @@
 //! What an admin does about a connection's health (ADR 037 decision 3): test it, and clear the failure it shows.
 //! Both behind the settings door, for a tenant-wide admin acting for themself. The provider is asked outside any
 //! transaction, by the test its adapter gives; the answer counts only for the version that was tested.
+use std::collections::BTreeMap;
+
+use kernel_api::messaging::Environment;
 use kernel_api::secrets::OpenedSecrets;
-use kernel_api::{PortResult, Reason, Record, RequestCtx, Value};
+use kernel_api::{ConfigKey, PortResult, Reason, Record, RequestCtx, TenantId, Value};
+use uuid::Uuid;
 
 use super::store::{Row, TABLE};
-use super::{Connection, ConnectionState, ConnectionTester, ConnectionView, Outcome};
+use super::{Connection, ConnectionState, ConnectionTester, ConnectionView, Outcome, Trial};
 use crate::access::Residual;
+use crate::db::tx::TenantTx;
+use crate::languages::DEFAULT_LANGUAGE;
+use crate::messaging::TEST_RECIPIENTS;
 use crate::session::{CONTENDED_RETRIES, unit};
 use crate::{Kernel, KernelError, Session, query};
 
@@ -54,10 +61,11 @@ impl Kernel {
         ctx: &RequestCtx,
         kind: &str,
     ) -> PortResult<ConnectionTest> {
-        let (tester, connection, secrets) = unit!(self, ctx, true, |s| {
-            self.connection_to_test(s, ctx, kind).await
+        let live = self.environment(ctx.tenant).await? == Environment::Production;
+        let (tester, connection, secrets, trial) = unit!(self, ctx, true, |s| {
+            self.connection_to_test(s, ctx, kind, live).await
         })?;
-        let outcome = tester.test(&connection, &secrets).await;
+        let outcome = tester.test(&connection, &secrets, trial.as_ref()).await;
         drop(secrets);
         let failure = match &outcome {
             Outcome::Succeeded => None,
@@ -77,7 +85,16 @@ impl Kernel {
         s: &Session,
         ctx: &RequestCtx,
         kind: &str,
-    ) -> Result<(&dyn ConnectionTester, Connection, OpenedSecrets), KernelError> {
+        live: bool,
+    ) -> Result<
+        (
+            &dyn ConnectionTester,
+            Connection,
+            OpenedSecrets,
+            Option<Trial>,
+        ),
+        KernelError,
+    > {
         let (_, row) = self.connection_to_change(s, ctx, kind).await?;
         if row.state == ConnectionState::Off {
             return Err(KernelError::Refused(Reason::new("connection.switched_off")));
@@ -87,7 +104,49 @@ impl Kernel {
             return Err(KernelError::Refused(Reason::new("connection.no_test")));
         };
         let secrets = self.open_for_test(&s.tx, ctx.tenant, p.secrets).await?;
-        Ok((tester.as_ref(), row.connection(kind), secrets))
+        let trial = match tester.sends() {
+            None => None,
+            // The rule of every other message: a real one leaves for a production agency only.
+            Some(_) if !live => {
+                return Err(KernelError::Refused(Reason::new(
+                    "messaging.live_outside_production",
+                )));
+            }
+            Some(reads) => Some(self.trial_in(&s.tx, ctx.tenant, reads).await?),
+        };
+        Ok((tester.as_ref(), row.connection(kind), secrets, trial))
+    }
+
+    /// The test message of the tenant, for people it named itself: with none, nothing is asked of the provider.
+    async fn trial_in(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        reads: &[ConfigKey],
+    ) -> Result<Trial, KernelError> {
+        let to = self.setting_in(tx, tenant, TEST_RECIPIENTS).await?;
+        if to.as_array().is_none_or(Vec::is_empty) {
+            return Err(KernelError::Refused(Reason::new(
+                "connection.no_test_recipient",
+            )));
+        }
+        let mut settings = BTreeMap::new();
+        for key in reads {
+            settings.insert(key.0, self.setting_in(tx, tenant, *key).await?);
+        }
+        let language = self.setting_in(tx, tenant, DEFAULT_LANGUAGE).await?;
+        let language = language.as_str().unwrap_or_default();
+        let say = |what: &str| {
+            let of = self.config.as_ref().and_then(|c| c.trial_texts.get(what));
+            let own = of.and_then(|t| t.get(language).or_else(|| t.values().next()));
+            own.cloned().unwrap_or_default()
+        };
+        Ok(Trial {
+            key: format!("connection-test/{}", Uuid::new_v4()),
+            subject: say("subject"),
+            text: say("text"),
+            settings,
+        })
     }
 
     async fn keep_test(
