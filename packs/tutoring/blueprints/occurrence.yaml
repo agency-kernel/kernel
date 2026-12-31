@@ -316,9 +316,12 @@ variants:
           - { states: [done], listed: { key: feedback.opens_for, value: remote }, effect: record.open, opens: session_feedback }
           - { states: [provider_absent, missed], states_key: report.withheld_in, effect: report.withhold }
     # In-person meeting: held if anyone is recorded present (or joined, with no attendance recorded), settled after the
-    # overrun grace and again when the attendance is recorded later; one held opens its report.
+    # overrun grace and again when the attendance is recorded later; one held opens its report. An information meeting is
+    # held by those it was for, whoever animated it: with its animator alone, they were absent. It reads the attendance only.
     - applies_when: { kind: meeting, mode: in_person }
       transitions:
+        - { from: planned, to: beneficiary_absent, by: [timer] }
+        - { from: in_progress, to: beneficiary_absent, by: [timer] }
         - { from: planned, to: in_progress, by: [timer] }
         - { from: planned, to: done, by: [timer] }
         - { from: in_progress, to: done, by: [timer] }
@@ -327,23 +330,32 @@ variants:
         # Attendance recorded or corrected after the end settles the session again.
         - { from: done, to: missed, by: [timer] }
         - { from: missed, to: done, by: [timer] }
+        - { from: done, to: beneficiary_absent, by: [timer] }
+        - { from: missed, to: beneficiary_absent, by: [timer] }
+        - { from: beneficiary_absent, to: done, by: [timer] }
+        - { from: beneficiary_absent, to: missed, by: [timer] }
       derived:
-        applies_in: [planned, in_progress, done, missed]
+        applies_in: [planned, in_progress, done, beneficiary_absent, missed]
         at: [starts_at, closes_at]
         rules:
           - state: done
-            when: "now >= closes_at && participations.exists(p, p.attendance in ['present', 'late'] || (p.attendance == null && p.joined))"
+            when: "now >= closes_at && participations.exists(p, p.attendance in ['present', 'late'] || (p.attendance == null && p.joined)) && (meeting_type != 'information' || participations.exists(p, p.attendance in ['present', 'late'] && !(p.role in ['organiser', 'provider'])))"
+          - state: beneficiary_absent
+            when: "now >= closes_at && meeting_type == 'information' && participations.exists(p, p.attendance in ['present', 'late'])"
           - state: missed
             when: "now >= closes_at"
           - state: in_progress
             when: "now >= starts_at && (status == 'planned' || status == 'in_progress')"
         on_enter:
-          - { states: [in_progress, done], states_key: report.opens_in, listed: { key: report.opens_for, value: in_person_meeting }, effect: report.draft, opens: report_section }
+          - { states: [in_progress, done, beneficiary_absent], states_key: report.opens_in, listed: { key: report.opens_for, value: in_person_meeting }, effect: report.draft, opens: report_section }
           - { states: [missed], states_key: report.withheld_in, effect: report.withhold }
-    # Remote meeting: under way once the join window opens, held if anyone joined; a report where the agency asks. A
-    # collective one is held when someone who animates it and someone with a place both connected.
+    # Remote meeting: under way once the join window opens, held if anyone joined; a report where the agency asks. One
+    # of a type is held when someone who animates it and someone it was for both connected. An information meeting whose
+    # animator came alone had its people absent; any other type was then not held.
     - applies_when: { kind: meeting }
       transitions:
+        - { from: planned, to: beneficiary_absent, by: [timer] }
+        - { from: in_progress, to: beneficiary_absent, by: [timer] }
         - { from: planned, to: in_progress, by: [timer] }
         - { from: planned, to: done, by: [timer] }
         - { from: in_progress, to: done, by: [timer] }
@@ -354,13 +366,15 @@ variants:
         at: [opens_at, starts_at, ends_at]
         rules:
           - state: done
-            when: "now >= ends_at && participations.exists(p, p.joined) && (meeting_type != 'collective' || (participations.exists(p, p.joined && p.role in ['organiser', 'provider']) && participations.exists(p, p.joined && p.role == 'beneficiary')))"
+            when: "now >= ends_at && participations.exists(p, p.joined) && (meeting_type == null || (participations.exists(p, p.joined && p.role in ['organiser', 'provider']) && participations.exists(p, p.joined && (p.role == 'beneficiary' || (p.role == 'observer' && meeting_type != 'collective')))))"
+          - state: beneficiary_absent
+            when: "now >= ends_at && meeting_type == 'information' && participations.exists(p, p.joined && p.role in ['organiser', 'provider'])"
           - state: missed
             when: "now >= ends_at"
           - state: in_progress
             when: "now >= opens_at"
         on_enter:
-          - { states: [in_progress, done], states_key: report.opens_in, listed: { key: report.opens_for, value: remote_meeting }, effect: report.draft, opens: report_section }
+          - { states: [in_progress, done, beneficiary_absent], states_key: report.opens_in, listed: { key: report.opens_for, value: remote_meeting }, effect: report.draft, opens: report_section }
           - { states: [missed], states_key: report.withheld_in, effect: report.withhold }
     # Joint session, in either mode (the parent of one child occurrence per provider): its status follows its children,
     # derived again whenever a child is created, changes state or leaves (cascade `rederive` below) and at its own

@@ -361,12 +361,15 @@ async fn a_tutor_is_asked_only_for_a_report_that_opened() {
             b["meeting_type"] = json!("information");
         }
         let s = w.session_of_new_people(b).await;
-        let p = w.enrol(s, Uuid::new_v4(), "beneficiary").await;
-        w.db.exec(&format!(
-            "UPDATE participations SET joined_at = '2027-01-{day}T16:05:00Z', attendance = {} WHERE id = '{p}'",
-            if mode == "remote" { "NULL" } else { "'present'" }
-        ))
-        .await;
+        // Both sides came: a remote meeting of a type is held only then.
+        for role in ["provider", "beneficiary"] {
+            let p = w.enrol(s, Uuid::new_v4(), role).await;
+            w.db.exec(&format!(
+                "UPDATE participations SET joined_at = '2027-01-{day}T16:05:00Z', attendance = {} WHERE id = '{p}'",
+                if mode == "remote" { "NULL" } else { "'present'" }
+            ))
+            .await;
+        }
         w.at(&format!("2027-01-{day}T20:00:00Z")).await;
         assert_eq!(w.state(s).await, "done", "the {mode} {kind} is held");
         assert_eq!(
@@ -704,4 +707,74 @@ async fn a_tutor_is_asked_whether_a_video_session_without_its_pupil_took_place()
             assert_eq!(asked().await, 1, "asked what is ALREADY ANSWERED");
         }
     }
+}
+
+/// A meeting by who came, of each type and mode: its animator (its provider here) and the people it was for. By video it
+/// is who connected; on site, for an information meeting, who was recorded, whether its animator was or not.
+#[tokio::test]
+async fn a_meeting_ends_as_who_came_says() {
+    let Some(w) = world().await else { return };
+    let mut all = vec![];
+    for (mode, kind, both, animator, people) in [
+        (
+            "remote",
+            "information",
+            "done",
+            "beneficiary_absent",
+            "missed",
+        ),
+        ("remote", "welcome", "done", "missed", "missed"),
+        (
+            "in_person",
+            "information",
+            "done",
+            "beneficiary_absent",
+            "done",
+        ),
+    ] {
+        for (a, b, outcome) in [
+            (true, true, both),
+            (true, false, animator),
+            (false, true, people),
+            (false, false, "missed"),
+        ] {
+            let s = w
+                .session_of_new_people(
+                    json!({ "kind": "meeting", "meeting_type": kind, "delivery_mode": mode }),
+                )
+                .await;
+            for (role, there) in [("provider", a), ("beneficiary", b)] {
+                let p = w.enrol(s, Uuid::new_v4(), role).await;
+                let how = match (mode, there) {
+                    ("remote", true) => "joined_at = '2027-01-04T16:05:00Z'",
+                    ("remote", false) => continue,
+                    (_, true) => "attendance = 'present'",
+                    // The call says nothing of a meeting on site.
+                    (_, false) => "joined_at = '2027-01-04T16:05:00Z'",
+                };
+                w.db.exec(&format!("UPDATE participations SET {how} WHERE id = '{p}'"))
+                    .await;
+            }
+            all.push((
+                s,
+                format!("{mode} {kind}, animator {a}, people {b}"),
+                outcome,
+            ));
+        }
+    }
+    w.at(AFTER).await;
+    let mut wrong = vec![];
+    for (s, case, outcome) in &all {
+        let got = w.state(*s).await;
+        if got != *outcome {
+            wrong.push(format!("ENDS AS, {case}: {got}, not {outcome}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    // On site, someone recorded later settles it again.
+    let (alone, ..) = &all[9];
+    let p = w.enrol(*alone, Uuid::new_v4(), "beneficiary").await;
+    w.attendance(p, "late").await;
+    w.run().await;
+    assert_eq!(w.state(*alone).await, "done", "someone came after all");
 }
