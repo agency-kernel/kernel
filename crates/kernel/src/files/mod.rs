@@ -5,7 +5,8 @@
 //! internal field's file needs `view_internal`. A record the caller may not see, a masked field or a field without a
 //! file is `NotFound`, the same answer as a record that does not exist. A field written once (`file.once`) takes its
 //! first upload and no other: a second put and every delete are refused (`file.written_once`), and no command clears
-//! it (refused at load).
+//! it (refused at load). On a table whose update is a module's (`update.module_only`) the port writes nothing
+//! (`record.module_only`): the module puts the file in its batch.
 pub(crate) mod sniff;
 
 use chrono::{DateTime, Utc};
@@ -89,6 +90,18 @@ struct PutRule {
 }
 
 /// A field written once holds its file for good (409, whoever asks).
+/// The files port is a generic path: on a table whose update is a module's (`update.module_only`) it writes nothing,
+/// as the records edge and a bulk update refuse it (`record.module_only`). The module writes such a file in its own
+/// unit of work ([`kernel_api::Write::File`]). Refused from the declaration alone, before any read.
+fn generic_write(t: &Table) -> Result<(), KernelError> {
+    if t.update_module_only {
+        return Err(KernelError::Refused(
+            Reason::new("record.module_only").with("entity", t.name),
+        ));
+    }
+    Ok(())
+}
+
 fn written_once(at: &FileAt) -> KernelError {
     KernelError::Refused(Reason::new("file.written_once").with("field", at.field.as_str()))
 }
@@ -372,7 +385,7 @@ impl Files for Kernel {
         name: &str,
         bytes: Vec<u8>,
     ) -> PortResult<FileMeta> {
-        file_field(self, at)?;
+        generic_write(file_field(self, at)?.0)?;
         let limits = Limits {
             max: settings::int(self, ctx, MAX_BYTES).await?,
             tenant_max: settings::int(self, ctx, TENANT_MAX_BYTES).await?,
@@ -393,7 +406,9 @@ impl Files for Kernel {
 
     async fn delete_file(&self, ctx: &RequestCtx, at: &FileAt) -> PortResult<()> {
         // Refused from the declaration alone, before any read: the answer tells nothing about the record.
-        if file_field(self, at)?.1.once {
+        let (t, decl) = file_field(self, at)?;
+        generic_write(t)?;
+        if decl.once {
             return Err(written_once(at).into());
         }
         unit!(self, ctx, true, |s| self.s_file_delete(s, ctx, at).await)?;
