@@ -1,0 +1,80 @@
+{
+  "flows": [
+    {
+      "id": "session_reminder",
+      "label": "Session reminder the day before",
+      "label_key": "automation.session_reminder",
+      "version": 3,
+      "trigger": "relative_time",
+      "changeable": { "can_turn_off": true, "offset": { "days": { "min": -14, "max": -1 } } },
+      "declared": { "offset": { "days": -1 } },
+      "effective": { "offset": { "days": -1 } },
+      "timing_ignored": false,
+      "off": false,
+      "off_ignored": false,
+      "paused": { "version": false, "platform": false, "tenant": false },
+      "shadow": { "version": false, "platform": false, "tenant": false }
+    },
+    {
+      "id": "evening_reminder",
+      "label": "Evening reminder to tutors",
+      "label_key": "automation.evening_reminder",
+      "version": 4,
+      "trigger": "schedule",
+      "changeable": { "at": { "from": "16:00", "to": "20:00" }, "days": true },
+      "declared": { "at": "18:00", "days": ["mon", "tue", "wed", "thu", "fri"] },
+      "effective": { "at": "19:30", "days": ["mon", "tue", "wed", "thu", "fri"] },
+      "timing_ignored": false,
+      "off": false,
+      "off_ignored": false,
+      "paused": { "version": false, "platform": false, "tenant": true },
+      "shadow": { "version": false, "platform": false, "tenant": false }
+    },
+    {
+      "id": "report_section_overdue",
+      "label": "Overdue report section reminder",
+      "label_key": "automation.report_section_overdue",
+      "version": 5,
+      "trigger": "relative_time",
+      "changeable": {},
+      "declared": { "offset": { "minutes": 0 } },
+      "effective": { "offset": { "minutes": 0 } },
+      "timing_ignored": false,
+      "off": false,
+      "off_ignored": true,
+      "paused": { "version": false, "platform": false, "tenant": false },
+      "shadow": { "version": false, "platform": false, "tenant": false }
+    },
+    {
+      "id": "session_cancelled",
+      "label": "Tell the pupil and the tutor about a cancellation",
+      "label_key": "automation.session_cancelled",
+      "version": 5,
+      "trigger": "state_entered",
+      "changeable": { "can_turn_off": true },
+      "declared": {},
+      "effective": {},
+      "timing_ignored": false,
+      "off": true,
+      "off_ignored": false,
+      "paused": { "version": false, "platform": true, "tenant": false },
+      "shadow": { "version": false, "platform": false, "tenant": false }
+    },
+    {
+      "id": "staff_report_digest",
+      "label": "Daily report summary for site staff",
+      "label_key": "automation.staff_report_digest",
+      "version": 1,
+      "trigger": "schedule",
+      "changeable": {},
+      "declared": { "at": "07:40", "days": ["mon", "tue", "wed", "thu", "fri"] },
+      "effective": { "at": "07:40", "days": ["mon", "tue", "wed", "thu", "fri"] },
+      "timing_ignored": true,
+      "off": false,
+      "off_ignored": false,
+      "paused": { "version": false, "platform": false, "tenant": false },
+      "shadow": { "version": false, "platform": false, "tenant": true }
+    }
+  ],
+  "version": 1
+}

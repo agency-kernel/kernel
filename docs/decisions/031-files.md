@@ -79,13 +79,23 @@ none is used without the owner's yes.
    check of a put (decisions 2 to 5 and 8: size, type by content, the tenant's total, the record's `edit` through
    its update path, a field written once), with the settings read in the batch's own transaction. A record the
    batch creates before it is named by the id its create gives it. It answers the file's metadata.
+10. **A module's update, a module's file** (30 Dec, kmod-files-module-only). On a table whose update is a module's
+   (`update.module_only`), the files port (put and delete) writes nothing and answers `record.module_only`, as the
+   records edge and a bulk update already do: the module writes the file in its batch (decision 9). Refused from the
+   declaration alone, before any read. Test `the_files_port_writes_nothing_where_a_module_alone_updates`, mutations in
+   `tests/mutations.d/kmod-files-module-only.yaml`.
+
+Added for media items (k-background-upload):
+
+- A background takes an uploaded picture (`media_item.picture`: png, jpeg or webp) in place of an address, never both.
+  Its readers are the item's: every member of the agency, signed in. It has no public address, like any other file.
 
 ## Alternatives considered
 
 - An object store (S3-compatible) with signed URLs: cheaper storage at volume, but a paid service, a second place
   to secure and back up, and a signed URL is readable by whoever holds it, outside the record's access.
 - Large objects (`lo_*`): outside the row, so RLS does not cover them and they need their own cleanup.
-- A URL field only (as media items): a person cannot attach their own document.
+- A URL field only (as media items were at first): a person cannot attach their own document.
 
 ## Consequences
 

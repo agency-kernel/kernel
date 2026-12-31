@@ -32,6 +32,7 @@ export const RESOURCES = {
   theme: { path: '/v1/config/theme', live: true, fixture: 'config-theme' },
   modules: { path: '/v1/config/modules', live: true, fixture: 'config-modules' },
   messages: { path: '/v1/config/messages', live: true, fixture: 'config-messages' },
+  automations: { path: '/v1/settings/automations', live: true, fixture: 'settings-automations' },
   versions: { path: '/v1/settings/versions', live: true, fixture: 'config-versions', adapt: versionsFrom },
   connections: { path: '/v1/settings/connections', live: true, fixture: 'settings-connections' },
   secrets: { path: '/v1/settings/secrets', live: true, fixture: 'settings-secrets' },

@@ -50,6 +50,20 @@ impl W {
         (st, serde_json::from_slice(&bytes).unwrap_or(J::Null))
     }
 
+    async fn post(&self, path: &str, tok: &str, body: J) -> (u16, J) {
+        let req = Request::builder()
+            .method("POST")
+            .uri(path)
+            .header("authorization", format!("Bearer {tok}"))
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        let st = resp.status().as_u16();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        (st, serde_json::from_slice(&bytes).unwrap_or(J::Null))
+    }
+
     async fn tenant(&self) -> T {
         let tenant = TenantId(Uuid::new_v4());
         self.db.add_tenant(tenant, true).await;
@@ -554,7 +568,7 @@ async fn an_overlay_adds_to_the_pack_set_for_its_tenant_only() {
     assert_ne!(kept, "never");
     let all = [grant("permit", "tutor", "view", "Series", "all")];
     w.s.kernel
-        .publish_overlay(&t.boss, &all)
+        .publish_overlay(&t.boss, &all, "test")
         .await
         .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(
@@ -574,7 +588,7 @@ async fn an_overlay_adds_to_the_pack_set_for_its_tenant_only() {
     );
     let unit = [grant("permit", "tutor", "view", "Series", "unit")];
     w.s.kernel
-        .publish_overlay(&t.boss, &unit)
+        .publish_overlay(&t.boss, &unit, "test")
         .await
         .unwrap_or_else(|e| panic!("{e}"));
     let d = decision(&t, "tutor", "Series", "view").await;
@@ -591,7 +605,7 @@ async fn an_overlay_adds_to_the_pack_set_for_its_tenant_only() {
     let before = whole().await;
     let no = [grant("forbid", "coordinator", "view", "Occurrence", "all")];
     w.s.kernel
-        .publish_overlay(&t.boss, &no)
+        .publish_overlay(&t.boss, &no, "test")
         .await
         .unwrap_or_else(|e| panic!("{e}"));
     assert_ne!(whole().await, before, "THE FORBID DID NOT NARROW");
@@ -611,6 +625,7 @@ async fn an_overlay_grant_is_refused_by_name() {
             .publish_overlay(
                 &t.boss,
                 &[ok, grant("permit", "tutor", a, "Learner", "all")],
+                "test",
             )
             .await;
         let (code, p) = refusal(r, "A KERNEL ACTION");
@@ -637,7 +652,7 @@ async fn an_overlay_grant_is_refused_by_name() {
             "CEDAR IN AN ACTION",
         ),
     ] {
-        let (code, _) = refusal(k.publish_overlay(&t.boss, &[g]).await, what);
+        let (code, _) = refusal(k.publish_overlay(&t.boss, &[g], "test").await, what);
         assert_eq!(
             code, "access.overlay_unknown_name",
             "{what} REFUSED FOR ANOTHER REASON"
@@ -647,14 +662,19 @@ async fn an_overlay_grant_is_refused_by_name() {
         k.publish_overlay(
             &t.boss,
             &[grant("permit", "tutor", "view", "Settings", "unit")],
+            "test",
         )
         .await,
         "A UNIT REACH ON A TYPE IN NO UNIT",
     );
     assert_eq!(code, "access.overlay_no_unit");
     let (code, _) = refusal(
-        k.publish_overlay(&t.boss, &[grant("permit", "tutor", "fly", "Series", "all")])
-            .await,
+        k.publish_overlay(
+            &t.boss,
+            &[grant("permit", "tutor", "fly", "Series", "all")],
+            "test",
+        )
+        .await,
         "AN UNCHECKED UNION",
     );
     assert_eq!(
@@ -672,10 +692,10 @@ async fn a_broken_overlay_refuses_its_tenant_and_its_admin_repairs_it() {
     let t = w.tenant().await;
     let k = &w.s.kernel;
     let lock = [grant("forbid", "coordinator", "edit", "Settings", "all")];
-    k.publish_overlay(&t.boss, &lock)
+    k.publish_overlay(&t.boss, &lock, "test")
         .await
         .unwrap_or_else(|e| panic!("{e}"));
-    k.publish_overlay(&t.boss, &[])
+    k.publish_overlay(&t.boss, &[], "test")
         .await
         .expect("A FORBID ON SETTINGS LOCKED THE REPAIR OUT");
     let tenant = t.boss.tenant.0;
@@ -695,11 +715,353 @@ async fn a_broken_overlay_refuses_its_tenant_and_its_admin_repairs_it() {
         ))
         .await;
     assert_eq!(kept, 1, "THE OVERLAY WAS DROPPED");
+    // every operation is judged on the pack's set: a broken union never hides its versions or locks a restore out
+    let seen = k.overlay_versions(&t.boss).await;
+    assert_eq!(seen.expect("A BROKEN UNION HID THE VERSIONS").len(), 3);
+    // a restore goes through every check again: the broken version is not brought back
+    let back = k.restore_overlay(&t.boss, 99, "test").await;
+    assert!(back.is_err(), "A RESTORE SKIPPED THE CHECK: {back:?}");
+    let v = k.restore_overlay(&t.boss, 2, "test").await;
+    assert_eq!(v.expect("A BROKEN UNION REFUSED THE RESTORE"), 100);
+    // broken again: the restore made the union sound, and the publish below is the repair (review round 2)
+    w.db.exec(&format!(
+        "INSERT INTO access_policies (tenant_id, id, version, source, kind, grants) SELECT tenant_id, '{}', 101, source, \
+         kind, grants FROM access_policies WHERE tenant_id = '{tenant}' AND version = 99",
+        Uuid::new_v4()
+    ))
+    .await;
+    let (st, b) = w.get("/v1/settings", &t.admin).await;
+    assert_eq!(st, 403, "THE UNION IS NOT BROKEN AGAIN: {b}");
     let v = k
-        .publish_overlay(&t.boss, &[])
+        .publish_overlay(&t.boss, &[], "test")
         .await
         .expect("THE REPAIR WAS REFUSED");
-    assert_eq!(v, 100);
+    assert_eq!(v, 102);
     let (st, b) = w.get(&check("tutor", "Series", "view"), &t.admin).await;
     assert_eq!(st, 200, "{b}");
+}
+
+const OVERLAY: &str = "/v1/settings/access/overlay";
+
+/// The overlay as config (ADR 004 branch 2): a publish over HTTP needs a reason and keeps it with who published; the
+/// versions list them newest first; a restore publishes the old grants again as a new version naming it.
+#[tokio::test]
+async fn an_overlay_is_published_with_a_reason_and_restored_as_a_new_version() {
+    let Some(w) = world().await else { return };
+    let t = w.tenant().await;
+    let g = json!([{"effect": "permit", "role": "tutor", "action": "view", "entity": "Series", "reach": "all"}]);
+    let (st, b) = w
+        .post(
+            &format!("{OVERLAY}/publish"),
+            &t.admin,
+            json!({"grants": g, "reason": "  "}),
+        )
+        .await;
+    assert_eq!(
+        (st, b["code"].as_str()),
+        (422, Some("config.reason_required")),
+        "A PUBLISH WITHOUT A REASON: {b}"
+    );
+    let (st, b) = w
+        .post(
+            &format!("{OVERLAY}/publish"),
+            &t.admin,
+            json!({"grants": g}),
+        )
+        .await;
+    assert_eq!(st, 422, "A PUBLISH WITHOUT A REASON FIELD: {b}");
+    let (st, b) = w
+        .post(
+            &format!("{OVERLAY}/publish"),
+            &t.admin,
+            json!({"grants": g, "reason": "  tutors plan "}),
+        )
+        .await;
+    assert_eq!((st, b["version"].as_i64()), (200, Some(1)), "{b}");
+    let (st, b) = w
+        .post(
+            &format!("{OVERLAY}/publish"),
+            &t.admin,
+            json!({"grants": [], "reason": "undo"}),
+        )
+        .await;
+    assert_eq!((st, b["version"].as_i64()), (200, Some(2)), "{b}");
+    let (st, b) = w
+        .post(
+            &format!("{OVERLAY}/restore"),
+            &t.admin,
+            json!({"version": 1, "reason": "back"}),
+        )
+        .await;
+    assert_eq!((st, b["version"].as_i64()), (200, Some(3)), "{b}");
+    let (st, d) = w.get(OVERLAY, &t.admin).await;
+    assert_eq!(st, 200, "{d}");
+    let items = d["items"].as_array().unwrap();
+    let seen: Vec<_> = items
+        .iter()
+        .map(|v| {
+            (
+                v["version"].as_i64(),
+                v["reason"].as_str(),
+                v["restored_from"].as_i64(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            (Some(3), Some("back"), Some(1)),
+            (Some(2), Some("undo"), None),
+            (Some(1), Some("tutors plan"), None)
+        ],
+        "THE VERSIONS LOST THEIR REASON OR ORDER"
+    );
+    assert_eq!(
+        items[0]["grants"], g,
+        "A RESTORE DID NOT BRING THE OLD GRANTS BACK"
+    );
+    assert_eq!(
+        items[0]["published_by"].as_str(),
+        Some(t.boss.actor.0.to_string().as_str())
+    );
+    let (st, b) = w.get(&check("tutor", "Series", "view"), &t.admin).await;
+    assert_eq!(
+        (st, b["decision"].as_str()),
+        (200, Some("always")),
+        "THE RESTORED GRANT IS NOT LIVE: {b}"
+    );
+    let (st, b) = w
+        .post(
+            &format!("{OVERLAY}/restore"),
+            &t.admin,
+            json!({"version": 9, "reason": "x"}),
+        )
+        .await;
+    assert_eq!(
+        (st, b["code"].as_str()),
+        (404, Some("config.unknown_version")),
+        "{b}"
+    );
+}
+
+/// A whole-set row (written before the overlay) is listed but never restored: that copy would come back without the
+/// pack's later fixes (ADR 004 "The existing rows").
+#[tokio::test]
+async fn a_whole_set_version_is_listed_and_never_restored() {
+    let Some(w) = world().await else { return };
+    let t = w.tenant().await;
+    let source = manifest::tutoring().policies.clone();
+    w.s.kernel
+        .publish_policies(&t.boss, &source)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let (st, d) = w.get(OVERLAY, &t.admin).await;
+    assert_eq!(
+        (st, d["items"][0]["kind"].as_str()),
+        (200, Some("replace")),
+        "{d}"
+    );
+    assert_eq!(d["items"][0]["grants"], J::Null);
+    let (st, b) = w
+        .post(
+            &format!("{OVERLAY}/restore"),
+            &t.admin,
+            json!({"version": 1, "reason": "x"}),
+        )
+        .await;
+    assert_eq!(
+        (st, b["code"].as_str()),
+        (409, Some("access.overlay_restore_replace")),
+        "A WHOLE-SET VERSION WAS RESTORED: {b}"
+    );
+}
+
+/// An overlay holds at most `access.overlay_max_grants` grants; the writes are a tenant-wide admin's only, and no
+/// tenant reads another's versions.
+#[tokio::test]
+async fn an_overlay_write_is_limited_and_walled() {
+    let Some(w) = world().await else { return };
+    let (t, other) = (w.tenant().await, w.tenant().await);
+    let one = json!({"effect": "permit", "role": "tutor", "action": "view", "entity": "Series", "reach": "all"});
+    let max = 50;
+    let (st, b) = w
+        .post(
+            &format!("{OVERLAY}/publish"),
+            &t.admin,
+            json!({"grants": vec![one.clone(); max + 1], "reason": "x"}),
+        )
+        .await;
+    assert_eq!(
+        (st, b["code"].as_str()),
+        (422, Some("access.overlay_too_many")),
+        "TOO MANY GRANTS PUBLISHED: {b}"
+    );
+    let (st, b) = w
+        .post(
+            &format!("{OVERLAY}/publish"),
+            &t.admin,
+            json!({"grants": vec![one.clone(); max], "reason": "x"}),
+        )
+        .await;
+    assert_eq!(st, 200, "THE LIMIT ITSELF WAS REFUSED: {b}");
+    let site_boss = ActorId(Uuid::new_v4());
+    w.db.bootstrap_member(t.boss.tenant, site_boss, t.site, "coordinator", &[t.site])
+        .await;
+    let tok = w.s.auth.issue(t.boss.tenant, site_boss, 3600).unwrap();
+    for who in [&tok, &t.tutor] {
+        let (st, b) = w
+            .post(
+                &format!("{OVERLAY}/publish"),
+                who,
+                json!({"grants": [], "reason": "x"}),
+            )
+            .await;
+        assert!(
+            st == 403 || st == 422 && b["code"] == "access.not_admin",
+            "A NON-ADMIN PUBLISHED: {st} {b}"
+        );
+        let (st, b) = w
+            .post(
+                &format!("{OVERLAY}/restore"),
+                who,
+                json!({"version": 1, "reason": "x"}),
+            )
+            .await;
+        assert!(
+            st == 403 || st == 422 && b["code"] == "access.not_admin",
+            "A NON-ADMIN RESTORED: {st} {b}"
+        );
+        let missing = json!({"version": 99, "reason": "x"});
+        let (st, b) = w.post(&format!("{OVERLAY}/restore"), who, missing).await;
+        assert_eq!(st, 403, "A NON-ADMIN LEARNT WHICH VERSIONS EXIST: {b}");
+    }
+    let (st, d) = w.get(OVERLAY, &other.admin).await;
+    assert_eq!(
+        (st, d["items"].as_array().map(Vec::len)),
+        (200, Some(0)),
+        "ANOTHER TENANT'S VERSIONS SHOWED: {d}"
+    );
+}
+
+/// Each publish and restore lands in the tenant's audit log with its reason (ADR 029 item 4); a body with a key the
+/// route does not take is refused, not silently read; two publishes at once both land, one after the other.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_overlay_write_is_audited_strict_and_serialised() {
+    let Some(w) = world().await else { return };
+    let t = w.tenant().await;
+    let pub_ = format!("{OVERLAY}/publish");
+    let (st, b) = w
+        .post(
+            &pub_,
+            &t.admin,
+            json!({"grants": [], "reason": "x", "extra": 1}),
+        )
+        .await;
+    assert_eq!(
+        (st, b["code"].as_str()),
+        (422, Some("field.unknown")),
+        "AN UNKNOWN KEY WAS READ: {b}"
+    );
+    // Eight publishes at once, on worker threads: each lands as its own version.
+    let mut set = tokio::task::JoinSet::new();
+    for i in 0..8 {
+        let (st, tok, path) = (w.s.clone(), t.admin.clone(), pub_.clone());
+        set.spawn(async move {
+            let req = Request::builder()
+                .method("POST")
+                .uri(path)
+                .header("authorization", format!("Bearer {tok}"))
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({"grants": [], "reason": format!("r{i}")}).to_string(),
+                ))
+                .unwrap();
+            let resp = app(st).oneshot(req).await.unwrap();
+            let code = resp.status().as_u16();
+            let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+            (code, serde_json::from_slice::<J>(&bytes).unwrap_or(J::Null))
+        });
+    }
+    let mut all = set.join_all().await;
+    all.sort_by_key(|(_, b)| b["version"].as_i64());
+    let got: Vec<_> = all
+        .iter()
+        .map(|(st, b)| (*st, b["version"].as_i64()))
+        .collect();
+    let want: Vec<_> = (1..=8).map(|v| (200, Some(v))).collect();
+    assert_eq!(got, want, "TWO PUBLISHES AT ONCE CLASHED: {all:?}");
+    let (st, b) = w
+        .post(
+            &format!("{OVERLAY}/restore"),
+            &t.admin,
+            json!({"version": 1, "reason": "back"}),
+        )
+        .await;
+    assert_eq!(st, 200, "{b}");
+    let (st, log) = w.get("/v1/audit", &t.admin).await;
+    assert_eq!(st, 200, "{log}");
+    let mut seen: Vec<_> = log["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["object"] == "access_policies")
+        .map(|e| {
+            (
+                e["action"].as_str().unwrap_or_default().to_string(),
+                e["to"]["version"].as_i64(),
+            )
+        })
+        .collect();
+    seen.sort_by_key(|e| e.1);
+    assert_eq!(
+        seen,
+        [
+            ("access.overlay_publish".to_string(), Some(1)),
+            ("access.overlay_publish".to_string(), Some(2)),
+            ("access.overlay_publish".to_string(), Some(3)),
+            ("access.overlay_publish".to_string(), Some(4)),
+            ("access.overlay_publish".to_string(), Some(5)),
+            ("access.overlay_publish".to_string(), Some(6)),
+            ("access.overlay_publish".to_string(), Some(7)),
+            ("access.overlay_publish".to_string(), Some(8)),
+            ("access.overlay_restore".to_string(), Some(9)),
+        ],
+        "AN OVERLAY WRITE WAS NOT AUDITED: {log}"
+    );
+    // each row keeps the admin's reason, the version it replaced and, for a restore, the version brought back
+    let rows: Vec<_> = log["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["object"] == "access_policies")
+        .map(|e| {
+            (
+                e["to"]["version"].as_i64().unwrap_or_default(),
+                e["reason"].as_str().unwrap_or_default().to_string(),
+                e["from"]["version"].as_i64(),
+                e["to"]["restored_from"].as_i64(),
+            )
+        })
+        .collect();
+    let mut reasons: Vec<_> = rows
+        .iter()
+        .filter(|r| r.0 < 9)
+        .map(|r| r.1.clone())
+        .collect();
+    reasons.sort();
+    let typed: Vec<_> = (0..8).map(|i| format!("r{i}")).collect();
+    assert_eq!(reasons, typed, "AN AUDIT ROW LOST ITS REASON: {log}");
+    for r in &rows {
+        assert_eq!(
+            r.2,
+            Some(r.0 - 1),
+            "AN AUDIT ROW LOST THE VERSION IT REPLACED: {log}"
+        );
+    }
+    let restore = rows.iter().find(|r| r.0 == 9).unwrap();
+    assert_eq!(
+        (restore.1.as_str(), restore.3),
+        ("back", Some(1)),
+        "A RESTORE'S AUDIT ROW LOST WHAT IT BROUGHT BACK: {log}"
+    );
 }

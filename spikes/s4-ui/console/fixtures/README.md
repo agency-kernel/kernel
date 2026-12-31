@@ -51,6 +51,7 @@ and sends nothing whatever the settings say), and the levels of the three keys t
 when the tenant has none), `automations.paused` and `automations.shadow` (`platform`, `tenant`). A flow the platform
 paused is locked: a tenant can pause more flows, never resume one the platform paused (the registry's rule).
 | `config-messages.json` | `GET /v1/config/messages` | bo-config-drafts |
+| `settings-automations.json` | `GET /v1/settings/automations` | on main (`crates/server/src/settings_automations.rs`, `crates/kernel/src/automations/doc.rs`): `live`; five live flows of the tutoring pack, with the `tenant:` blocks `crates/server/tests/settings_automations.rs` gives two of them (the pack itself declares none yet): one the agency may turn off with a day range, a schedule with a time range and weekdays and the agency's own time and pause, one it cannot turn off that its list still names, one the platform paused, one in a trial run with a timing the version ignores. No `burst`: the fixtures build has no server draft (the spec's route mock answers one) |
 
 `config-messages.json`: the pack's templates (`packs/<pack>/messaging.yaml`: key, typed `variables`) with, per channel
 and language, the pack wording (its default variant's text) and the tenant's (`null`: none), plus the channels, the

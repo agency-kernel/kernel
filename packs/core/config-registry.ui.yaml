@@ -70,6 +70,7 @@ keys:
   site.assign_steps: { group: organisation, order: 133, risk: medium, help: registry.help.site.assign_steps, level: advanced }
   site.status_roles: { group: organisation, order: 141, risk: high, help: registry.help.site.status_roles, level: advanced }
   site.near_roles: { group: organisation, order: 134, risk: medium, help: registry.help.site.near_roles, level: advanced }
+  media.backgrounds_max: { group: organisation, order: 150, risk: low, help: registry.help.media.backgrounds_max, level: advanced }
   person.own_answers: { group: organisation, order: 129, risk: medium, help: registry.help.person.own_answers, level: advanced }
   site.department_table: { group: organisation, order: 131, risk: medium, help: registry.help.site.department_table, level: advanced }
   person.department_roles: { group: organisation, order: 130, risk: medium, help: registry.help.person.department_roles, level: advanced }
@@ -284,6 +285,7 @@ keys:
   command.related_max: { group: automations, order: 140, risk: low, help: registry.help.command.related_max, level: platform }
   admin.roles: { group: access, order: 10, risk: high, help: registry.help.admin.roles, level: advanced }
   access.role_order: { group: access, order: 20, risk: high, help: registry.help.access.role_order, level: advanced }
+  access.overlay_max_grants: { group: access, order: 21, risk: high, help: registry.help.access.overlay_max_grants, level: advanced }
   access.children_roles: { group: access, order: 30, risk: high, help: registry.help.access.children_roles, level: advanced }
   assisted.roles: { group: access, order: 100, risk: high, help: registry.help.assisted.roles, level: advanced }
   assisted.max_minutes: { group: access, order: 110, risk: high, help: registry.help.assisted.max_minutes, level: advanced }

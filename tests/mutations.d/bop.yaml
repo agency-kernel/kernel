@@ -2397,3 +2397,200 @@ mutations:
     replace: "if let Some(logo) = mail.logo.as_ref().filter(|_| false) {"
     run: cargo test -p adapter-email-sendgrid --test sendgrid the_logo_is_part_of_the_message
     fails_with: "A BROKEN PICTURE"
+
+  - id: bop-bg-video-address
+    rule: ADR-031
+    file: packs/tutoring/blueprints/media_item.yaml
+    search: "record.kind != 'video' || record.url != null"
+    replace: "true"
+    run: cargo test -p server --all-features --test media_items a_background_takes_an_uploaded_picture
+    fails_with: "a video with no address"
+    needs: [db]
+
+  - id: bop-bg-picture-on-video
+    rule: ADR-031
+    file: packs/tutoring/blueprints/media_item.yaml
+    search: "record.kind == 'background' || record.picture == null"
+    replace: "true"
+    run: cargo test -p server --all-features --test media_items a_background_takes_an_uploaded_picture
+    fails_with: "a picture on a video"
+    needs: [db]
+
+  - id: bop-bg-one-picture
+    rule: ADR-031
+    file: packs/tutoring/blueprints/media_item.yaml
+    search: "record.url == null || record.picture == null"
+    replace: "true"
+    run: cargo test -p server --all-features --test media_items a_background_takes_an_uploaded_picture
+    fails_with: "an address beside a picture"
+    needs: [db]
+
+  - id: bop-bg-picture-types
+    rule: ADR-031
+    file: packs/tutoring/blueprints/media_item.yaml
+    search: "types: [png, jpeg, webp]"
+    replace: "types: [png, jpeg, webp, txt]"
+    run: cargo test -p server --all-features --test media_items a_background_takes_an_uploaded_picture
+    fails_with: "a script in place of a picture"
+    needs: [db]
+
+  - id: bop-bg-at-once
+    rule: ADR-031
+    file: crates/kernel/src/placed.rs
+    search: "            turn(s, ctx, t).await?;\n            let at: Vec"
+    replace: "            let at: Vec"
+    run: cargo test -p server --all-features --test media_items an_agency_keeps_so_many_backgrounds_in_use
+    fails_with: "at once: one place left"
+    needs: [db]
+
+  - id: bop-bg-too-many
+    rule: ADR-031
+    file: crates/kernel/src/placed.rs
+    search: "if held > max {"
+    replace: "if held > max + 1 {"
+    run: cargo test -p server --all-features --test media_items an_agency_keeps_so_many_backgrounds_in_use
+    fails_with: "one background too many"
+    needs: [db]
+
+  - id: bop-bg-full-list-frozen
+    rule: ADR-031
+    file: crates/kernel/src/placed.rs
+    search: "!counted(rec) || before.is_some_and(counted)"
+    replace: "!counted(rec)"
+    run: cargo test -p server --all-features --test media_items an_agency_keeps_so_many_backgrounds_in_use
+    fails_with: "a full list stays free to change"
+    needs: [db]
+
+  - id: bop-bg-brought-back
+    rule: ADR-031
+    file: crates/kernel/src/integrity.rs
+    search: "        self.check_at_most(s, ctx, t, Some(cur), &rec).await?;\n"
+    replace: "        let _ = &rec;\n"
+    run: cargo test -p server --all-features --test media_items an_agency_keeps_so_many_backgrounds_in_use
+    fails_with: "one brought back too many"
+    needs: [db]
+
+  - id: bop-bg-place-at-once
+    rule: ADR-031
+    file: crates/kernel/src/placed.rs
+    search: "            turn(s, ctx, t).await?;\n            let highest"
+    replace: "            let highest"
+    run: cargo test -p server --all-features --test media_items a_new_item_goes_last_and_the_order_can_be_changed
+    fails_with: "at once: a place each"
+    needs: [db]
+
+  - id: bop-bg-place-in-its-kind
+    rule: ADR-031
+    file: packs/tutoring/blueprints/media_item.yaml
+    search: "{ field: sort_order, within: [kind] }"
+    replace: "{ field: sort_order }"
+    run: cargo test -p server --all-features --test media_items a_new_item_goes_last_and_the_order_can_be_changed
+    fails_with: "B goes after the last background of its agency"
+    needs: [db]
+
+  - id: bop-bg-order-followed
+    rule: ADR-031
+    file: packs/tutoring/blueprints/media_item.yaml
+    search: "default_sort: sort_order"
+    replace: "default_sort: name"
+    run: cargo test -p server --all-features --test media_items a_new_item_goes_last_and_the_order_can_be_changed
+    fails_with: "listed by place"
+    needs: [db]
+
+  - id: bop-bg-most-value
+    rule: ADR-031
+    file: crates/manifest/src/model/placed.rs
+    search: "if !known {"
+    replace: "if false {"
+    run: cargo test -p manifest --lib a_last_place_and_a_most_are_checked_at_load
+    fails_with: "sound is no value kind may hold"
+
+  - id: bop-bg-most-readers
+    rule: ADR-031
+    file: crates/manifest/src/model/placed.rs
+    search: "f.ty != FieldType::Text || f.nullable || crate::sources::internal(b, name)"
+    replace: "false"
+    run: cargo test -p manifest --lib a_last_place_and_a_most_are_checked_at_load
+    fails_with: "is not a required text field everyone reads"
+
+  - id: bop-bg-last-ends
+    rule: ADR-031
+    file: crates/manifest/src/model/placed.rs
+    search: "f.rules.min.is_none() || f.rules.max.is_none()"
+    replace: "false"
+    run: cargo test -p manifest --lib a_last_place_and_a_most_are_checked_at_load
+    fails_with: "declares no min and max"
+
+  - id: bop-bg-placement-url
+    rule: ADR-031
+    file: crates/kernel/migrations/0170_background_upload.sql
+    search: "EXECUTE format('ALTER TABLE %I.media_items ALTER COLUMN url DROP NOT NULL', s);"
+    replace: "PERFORM 1;"
+    run: cargo test -p kernel --all-features --lib an_older_placement_takes_a_background
+    fails_with: "an older placement wants an address"
+    needs: [db]
+
+  - id: bop-bg-placement-picture
+    rule: ADR-031
+    file: crates/kernel/migrations/0170_background_upload.sql
+    search: "EXECUTE format('ALTER TABLE %I.media_items ADD COLUMN IF NOT EXISTS picture jsonb', s);"
+    replace: "PERFORM 1;"
+    run: cargo test -p kernel --all-features --lib an_older_placement_takes_a_background
+    fails_with: "an older placement has no picture"
+    needs: [db]
+
+  - id: bop-bg-most-of-the-tenant
+    rule: ADR-031
+    file: crates/manifest/src/model/placed.rs
+    search: " || d.scopes.contains(&Scope::OrgUnit) || !d.targets.is_empty()"
+    replace: " || false"
+    run: cargo test -p manifest --lib a_last_place_and_a_most_are_checked_at_load
+    fails_with: "series.retro_edit_days is not an int key of the tenant"
+
+  - id: bop-bg-last-required
+    rule: ADR-031
+    file: crates/manifest/src/model/placed.rs
+    search: "f.ty != FieldType::Int || f.nullable ||"
+    replace: "f.ty != FieldType::Int ||"
+    run: cargo test -p manifest --lib a_last_place_and_a_most_are_checked_at_load
+    fails_with: "nullable: true, type: int, default: 0"
+
+  - id: bop-bg-last-readers
+    rule: ADR-031
+    file: crates/manifest/src/model/placed.rs
+    search: " || crate::sources::internal(b, &self.field)"
+    replace: " || false"
+    run: cargo test -p manifest --lib a_last_place_and_a_most_are_checked_at_load
+    fails_with: "tenant: sort_order is not a whole number everyone reads"
+
+  - id: bop-bg-last-kept
+    rule: ADR-031
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "    out.extend(b.goes_last.iter().map(|g| g.field.clone()));"
+    replace: "    // removed"
+    run: cargo test -p manifest --lib whatever_else_writes_a_field_keeps_its_value
+    fails_with: "AGENCY FATE GOES LAST"
+
+  - id: bop-bg-count-not-followed
+    rule: ADR-031
+    file: crates/manifest/src/follows.rs
+    search: "b.at_most.iter().any(|a| a.when.contains_key(f))"
+    replace: "false"
+    run: cargo test -p manifest --lib each_refusal_of_a_follow_stands_alone
+    fails_with: "FOLLOW REFUSAL a count's field: accepted"
+
+  - id: bop-bg-group-not-followed
+    rule: ADR-031
+    file: crates/manifest/src/follows.rs
+    search: "b.goes_last.iter().any(|g| has(&g.within))"
+    replace: "false"
+    run: cargo test -p manifest --lib each_refusal_of_a_follow_stands_alone
+    fails_with: "FOLLOW REFUSAL a place's group: accepted"
+
+  - id: bop-bg-within-known
+    rule: ADR-031
+    file: crates/manifest/src/model/placed.rs
+    search: "b.field(f).is_some_and(|x| x.default.is_some())"
+    replace: "{ let _ = f; false }"
+    run: cargo test -p manifest --lib a_last_place_and_a_most_are_checked_at_load
+    fails_with: "within: kind has a default"

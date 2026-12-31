@@ -547,3 +547,69 @@ async fn a_tenants_files_stay_under_its_total() {
     assert!(full(x) || full(y), "the other is refused as full");
     db.drop_all(&[]).await;
 }
+
+/// The files port is a generic path: on a table whose update is a module's (`update.module_only`) a put and a delete
+/// are refused (`record.module_only`), as the records edge and a bulk update refuse a write, while the module's own
+/// batch still puts the file in its unit of work.
+#[tokio::test]
+async fn the_files_port_writes_nothing_where_a_module_alone_updates() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let admin = db.admin().await;
+    let a = seed_tenant(&admin, "public").await;
+    add_tenant(&admin, a.id.0, "shared", None, None).await;
+    let dir = Arc::new(StaticDirectory::default());
+    let id = Uuid::new_v4();
+    dir.insert(
+        a.id,
+        ActorId(id),
+        PrincipalInfo::single("manager", vec![a.org.net], vec![]),
+    );
+    let manager = ctx(a.id, id);
+    let mut m = manifest::tutoring().clone();
+    let b = m.blueprints.iter_mut().find(|b| b.entity == "partner");
+    let update = b.expect("partner").update.as_mut().expect("an update");
+    update.module_only = true;
+    let k = db.kernel_for(dir.clone(), NOW, &m);
+    let partner = Record::from([
+        ("kind".to_string(), Value::Text("partner".into())),
+        ("name".to_string(), Value::Text("A club".into())),
+    ]);
+    let p = k
+        .create(&manager, "partners", partner)
+        .await
+        .expect("partner");
+    let Some(Value::Uuid(rid)) = p.get("id").cloned() else {
+        panic!("no id");
+    };
+    let at = FileAt {
+        entity: "partners".into(),
+        id: RecordId(rid),
+        field: "agreement".into(),
+    };
+    let code = |r: Result<(), PortError>, wall: &str| match r {
+        Err(PortError::Refused(r)) => r.code,
+        other => panic!("{wall}: {other:?}"),
+    };
+    let put = k
+        .put_file(&manager, &at, "a.pdf", PDF.to_vec())
+        .await
+        .map(drop);
+    let wall = "MODULE ONLY: the files port wrote a file a module alone writes";
+    assert_eq!(code(put, wall), "record.module_only", "{wall}");
+    // The module's own path: a batch puts the file in its unit of work.
+    let write = kernel_api::Write::File {
+        at: at.clone(),
+        name: "a.pdf".into(),
+        bytes: PDF.to_vec(),
+    };
+    k.batch(&manager, vec![write])
+        .await
+        .expect("the module's batch");
+    let del = k.delete_file(&manager, &at).await;
+    let wall = "MODULE ONLY: the files port deleted a file a module alone writes";
+    assert_eq!(code(del, wall), "record.module_only", "{wall}");
+    let got = k.get_file(&manager, &at).await.expect("the file stays");
+    assert_eq!(got.bytes, PDF);
+}

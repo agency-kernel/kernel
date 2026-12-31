@@ -14,8 +14,8 @@ mutations:
   - id: file-once-delete-allowed
     rule: kmod-file-once-1
     file: crates/kernel/src/files/mod.rs
-    search: "        if file_field(self, at)?.1.once {\n"
-    replace: "        if file_field(self, at)?.1.once && false {\n"
+    search: "        if decl.once {\n"
+    replace: "        if decl.once && false {\n"
     run: cargo test -p server --all-features --test files a_file_written_once_is_never_replaced_or_deleted
     needs: [db]
     fails_with: "a delete removes a file written once"

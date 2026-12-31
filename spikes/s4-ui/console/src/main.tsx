@@ -8,6 +8,7 @@ import { PlatformHome, type Overview } from './pages/platform-home';
 import { PacksPage, type Packs } from './pages/packs';
 import { SettingsPage, type Explain } from './pages/settings';
 import { MessagesPage, type MessagesConfig } from './pages/messages';
+import { AutomaticMessages, TIMING, useChanges, type AutomationsDoc } from './pages/automations';
 import { RolesPage, type AccessMap } from './pages/roles';
 import { PopupsPage, type Docs } from './pages/popups';
 import { PublishPage, type Versions } from './pages/publish';
@@ -292,7 +293,15 @@ function Roles({ tenant }: { tenant: string }) {
 function Messages({ tenant, draft }: { tenant: string; draft: ReturnType<typeof useDraft> }) {
   const { t, locale } = useLang();
   const v = useResource<MessagesConfig>('messages', token, tenant, locale);
-  return <MessagesPage v={v} t={t} edit={draft} />;
+  // the burst is the server's, from the draft it holds: read again once a changed timing is saved there
+  const timingSaved = useChanges(JSON.stringify(draft.saved[TIMING] ?? null));
+  const flows = useResource<AutomationsDoc>('automations', token, tenant, locale, true, draft.published + timingSaved);
+  return (
+    <div className="messages-page">
+      <MessagesPage v={v} t={t} edit={draft} />
+      <AutomaticMessages v={flows} t={t} edit={draft} />
+    </div>
+  );
 }
 
 function Overview({ tenants, tenant, draft }: { tenants: Loaded<TenantList> | undefined; tenant: string; draft: ReturnType<typeof useDraft> }) {

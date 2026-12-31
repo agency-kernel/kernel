@@ -1218,6 +1218,49 @@ async fn the_first_prospection_step_is_the_default_of_an_older_placement() {
     );
 }
 
+/// A background may have no address in an own-schema placement made before its picture existed (9999 adds the column,
+/// and takes no NOT NULL away).
+#[tokio::test]
+async fn an_older_placement_takes_a_background_with_no_address() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let a = db.admin().await;
+    a.batch_execute(PROBE_SQL).await.unwrap();
+    a.batch_execute(
+        "ALTER TABLE t_probe.media_items DROP COLUMN picture;
+         ALTER TABLE t_probe.media_items ALTER COLUMN url SET NOT NULL;",
+    )
+    .await
+    .unwrap();
+    let (_, sql) = MIGRATIONS
+        .iter()
+        .find(|(name, _)| name.ends_with("_background_upload.sql"))
+        .unwrap();
+    let r = a.batch_execute(sql).await;
+    let rows = a
+        .query(
+            "SELECT column_name::text, is_nullable::text FROM information_schema.columns
+             WHERE table_schema = 't_probe' AND table_name = 'media_items'
+               AND column_name IN ('picture', 'url') ORDER BY 1",
+            &[],
+        )
+        .await
+        .unwrap();
+    let found: Vec<(String, String)> = rows.iter().map(|r| (r.get(0), r.get(1))).collect();
+    db.drop_all(&[]).await;
+    r.expect("the migration runs again");
+    let free = |c: &str| found.iter().any(|(n, null)| n == c && null == "YES");
+    assert!(
+        free("url"),
+        "an older placement wants an address: {found:?}"
+    );
+    assert!(
+        free("picture"),
+        "an older placement has no picture: {found:?}"
+    );
+}
+
 /// A function of the same name in a schema the caller's search_path puts first (the `"$user"` schema) never runs:
 /// 9999 calls `public.kernel_create_tenant_schema` and reads `public.tenants`, and the tenant context is
 /// `public.tenant_ctx`.

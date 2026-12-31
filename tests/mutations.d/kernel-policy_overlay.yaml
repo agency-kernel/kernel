@@ -54,9 +54,9 @@ mutations:
   # A publish is held to the union's checks, not only to the compile.
   - id: kgap-overlay-publish-checked
     rule: ADR004
-    file: crates/kernel/src/policies.rs
-    search: "            checked.map_err(KernelError::Refused)?;"
-    replace: "            let _ = checked;\n            policy_overlay::compile(grants, &self.access, &self.catalog, &people).map_err(KernelError::Refused)?;"
+    file: crates/kernel/src/policy_overlay_store.rs
+    search: "        checked.map_err(KernelError::Refused)?;"
+    replace: "        let _ = checked;\n        policy_overlay::compile(grants, &self.access, &self.catalog, &people).map_err(KernelError::Refused)?;"
     run: cargo test -p server --all-features --test settings_access an_overlay_grant_is_refused_by_name
     fails_with: "AN UNCHECKED UNION PUBLISHED"
     needs: [db]
@@ -84,9 +84,9 @@ mutations:
   # The repair is published on the pack's set alone.
   - id: kgap-overlay-repair-on-pack
     rule: ADR004
-    file: crates/kernel/src/policies.rs
-    search: "        let s = self.open_on_pack(ctx).await?;"
-    replace: "        let s = self.open(ctx, true).await?;"
+    file: crates/kernel/src/policy_overlay_store.rs
+    search: "        let s = self.open_on_pack(ctx).await?;\n        let r = async {\n            self.require_overlay_writer(&s, ctx).await?;\n            self.publish_grants(&s, ctx, grants, reason, None)"
+    replace: "        let s = self.open(ctx, true).await?;\n        let r = async {\n            self.require_overlay_writer(&s, ctx).await?;\n            self.publish_grants(&s, ctx, grants, reason, None)"
     run: cargo test -p server --all-features --test settings_access a_broken_overlay_refuses_its_tenant_and_its_admin_repairs_it
     fails_with: "THE REPAIR WAS REFUSED"
     needs: [db]
@@ -94,9 +94,9 @@ mutations:
   # Only a tenant-wide admin publishes an overlay.
   - id: kgap-overlay-tenant-wide
     rule: ADR004
-    file: crates/kernel/src/policies.rs
-    search: "            wide?;"
-    replace: "            let _ = wide;"
+    file: crates/kernel/src/policy_overlay_store.rs
+    search: "        self.require_tenant_wide(s, ctx).await\n"
+    replace: "        Ok(())\n"
     run: cargo test -p kernel --all-features --lib tests::policy_overlay::the_dry_run_reads_the_live_overlay_only
     fails_with: "A SITE COORDINATOR PUBLISHED THE TENANT'S OVERLAY"
     needs: [db]
@@ -132,8 +132,8 @@ mutations:
   # An overlay row never holds policies a binary that predates `kind` would apply as the whole set.
   - id: kgap-overlay-source-empty
     rule: ADR004
-    file: crates/kernel/src/policies.rs
-    search: "                (\"source\".to_string(), Value::Text(String::new())),"
+    file: crates/kernel/src/policy_overlay_store.rs
+    search: "            (\"source\".to_string(), Value::Text(String::new())),"
     replace: "                (\"source\".to_string(), Value::Text(\"permit (principal, action, resource);\".into())),"
     run: cargo test -p kernel --all-features --lib tests::policy_overlay::the_dry_run_reads_the_live_overlay_only
     fails_with: "AN OVERLAY ROW HOLDS POLICIES AN OLD BINARY WOULD APPLY"
@@ -234,3 +234,148 @@ mutations:
     replace: "            hi = mid.saturating_sub(1);\n"
     run: cargo test -p kernel --all-features --lib tests::policy_overlay::the_first_failing_grant_is_the_least_failing_prefix
     fails_with: "THE HALVING NAMED ANOTHER GRANT"
+
+  # Branch 2 (the overlay as config). A publish says why.
+  - id: kgap-overlay-reason-required
+    rule: ADR004
+    file: crates/kernel/src/policy_overlay_store.rs
+    search: "        if reason.trim().is_empty() {"
+    replace: "        if false {"
+    run: cargo test -p server --all-features --test settings_access an_overlay_is_published_with_a_reason_and_restored_as_a_new_version
+    fails_with: "A PUBLISH WITHOUT A REASON: "
+    needs: [db]
+
+  # An overlay holds at most the declared number of grants.
+  - id: kgap-overlay-max-grants
+    rule: ADR004
+    file: crates/kernel/src/policy_overlay_store.rs
+    search: "        if grants.len() as i64 > max {"
+    replace: "        if false {"
+    run: cargo test -p server --all-features --test settings_access an_overlay_write_is_limited_and_walled
+    fails_with: "TOO MANY GRANTS PUBLISHED"
+    needs: [db]
+
+  # A whole-set version is never restored.
+  - id: kgap-overlay-restore-replace
+    rule: ADR004
+    file: crates/kernel/src/policy_overlay_store.rs
+    search: "            let Some(grants) = policy_overlay::stored(&row)? else {"
+    replace: "            let Some(grants) = policy_overlay::stored(&row)?.or(Some(vec![])) else {"
+    run: cargo test -p server --all-features --test settings_access a_whole_set_version_is_listed_and_never_restored
+    fails_with: "A WHOLE-SET VERSION WAS RESTORED"
+    needs: [db]
+
+  # Only an overlay writer publishes.
+  - id: kgap-overlay-publish-writer
+    rule: ADR004
+    file: crates/kernel/src/policy_overlay_store.rs
+    search: "            self.require_overlay_writer(&s, ctx).await?;\n            self.publish_grants(&s, ctx, grants, reason, None)"
+    replace: "            self.publish_grants(&s, ctx, grants, reason, None)"
+    run: cargo test -p server --all-features --test settings_access an_overlay_write_is_limited_and_walled
+    fails_with: "A NON-ADMIN PUBLISHED"
+    needs: [db]
+
+  # A restore asks who first: a version's existence is not told to someone who may not restore it.
+  - id: kgap-overlay-restore-writer-first
+    rule: ADR004
+    file: crates/kernel/src/policy_overlay_store.rs
+    search: "            self.require_overlay_writer(&s, ctx).await?;\n            let row = self"
+    replace: "            let row = self"
+    run: cargo test -p server --all-features --test settings_access an_overlay_write_is_limited_and_walled
+    fails_with: "A NON-ADMIN (RESTORED|LEARNT WHICH VERSIONS EXIST)"
+    needs: [db]
+
+  # The versions are read by settings readers only.
+  - id: kgap-overlay-versions-view
+    rule: ADR004
+    file: crates/kernel/src/policy_overlay_store.rs
+    search: "            if !self.settings_allowed(&s, ctx, \"view\")? {"
+    replace: "            if false {"
+    run: cargo test -p server --all-features --test settings kernel_routes_are_refused_without_the_action_and_across_tenants
+    fails_with: "GET /v1/settings/access/overlay as a parent"
+    needs: [db]
+
+  # Each overlay write lands in the tenant's audit log (ADR 029 item 4).
+  - id: kgap-overlay-audited
+    rule: ADR004
+    file: crates/kernel/src/policy_overlay_store.rs
+    search: "        self.audit(s, ctx, change).await?;"
+    replace: "        let _ = change;"
+    run: cargo test -p server --all-features --test settings_access an_overlay_write_is_audited_strict_and_serialised
+    fails_with: "AN OVERLAY WRITE WAS NOT AUDITED"
+    needs: [db]
+
+  # A tenant's policy versions are written one at a time.
+  - id: kgap-overlay-version-lock
+    rule: ADR004
+    file: crates/kernel/src/policies.rs
+    search: "        tx.query(&lock).await?;"
+    replace: "        let _ = lock;"
+    run: cargo test -p kernel --all-features --lib tests::policy_overlay::two_policy_writers_take_one_version_each
+    fails_with: "TWO POLICY WRITERS TOOK THE SAME VERSION"
+    needs: [db]
+
+  # The reason is kept as the admin meant it, without the spaces around it.
+  - id: kgap-overlay-reason-trimmed
+    rule: ADR004
+    file: crates/kernel/src/policy_overlay_store.rs
+    search: "            (\"reason\".to_string(), Value::Text(reason.trim().to_string())),"
+    replace: "            (\"reason\".to_string(), Value::Text(reason.to_string())),"
+    run: cargo test -p server --all-features --test settings_access an_overlay_is_published_with_a_reason_and_restored_as_a_new_version
+    fails_with: "THE VERSIONS LOST THEIR REASON OR ORDER"
+    needs: [db]
+
+  # The overlay routes refuse a key they do not take.
+  - id: kgap-overlay-body-closed
+    rule: ADR004
+    file: crates/server/src/settings_overlay.rs
+    search: "    if let Some(k) = m.keys().find(|k| !allowed.contains(&k.as_str())) {"
+    replace: "    if let Some(k) = m.keys().find(|_| false) {"
+    run: cargo test -p server --all-features --test settings_access an_overlay_write_is_audited_strict_and_serialised
+    fails_with: "AN UNKNOWN KEY WAS READ"
+    needs: [db]
+  # rev6 #667: the versions and the restore are judged on the pack's set too, so a broken union neither hides them
+  # nor locks the repair out.
+  - id: kgap-overlay-versions-on-pack
+    rule: ADR004
+    file: crates/kernel/src/policy_overlay_store.rs
+    search: "        let s = self.open_on_pack(ctx).await?;\n        let r = async {\n            if !self.settings_allowed(&s, ctx, \"view\")? {"
+    replace: "        let s = self.open(ctx, true).await?;\n        let r = async {\n            if !self.settings_allowed(&s, ctx, \"view\")? {"
+    run: cargo test -p server --all-features --test settings_access a_broken_overlay_refuses_its_tenant_and_its_admin_repairs_it
+    fails_with: "A BROKEN UNION HID THE VERSIONS"
+    needs: [db]
+  - id: kgap-overlay-restore-on-pack
+    rule: ADR004
+    file: crates/kernel/src/policy_overlay_store.rs
+    search: "        let s = self.open_on_pack(ctx).await?;\n        let r = async {\n            // Who asks first"
+    replace: "        let s = self.open(ctx, true).await?;\n        let r = async {\n            // Who asks first"
+    run: cargo test -p server --all-features --test settings_access a_broken_overlay_refuses_its_tenant_and_its_admin_repairs_it
+    fails_with: "A BROKEN UNION REFUSED THE RESTORE"
+    needs: [db]
+  # A restore skips the check of the grants it brings back: a version broken since would be published again.
+  - id: kgap-overlay-restore-checked
+    rule: ADR004
+    file: crates/kernel/src/policy_overlay_store.rs
+    search: "        checked.map_err(KernelError::Refused)?;"
+    replace: "        if restored_from.is_none() {\n            checked.map_err(KernelError::Refused)?;\n        }"
+    run: cargo test -p server --all-features --test settings_access a_broken_overlay_refuses_its_tenant_and_its_admin_repairs_it
+    fails_with: "A RESTORE SKIPPED THE CHECK"
+    needs: [db]
+  # The audit row keeps a reason of its own, not the admin's.
+  - id: kgap-overlay-audit-reason
+    rule: ADR004
+    file: crates/kernel/src/policy_overlay_store.rs
+    search: "            why: &Why::typed(reason.trim())?,"
+    replace: "            why: &Why::typed(\"overlay\")?,"
+    run: cargo test -p server --all-features --test settings_access an_overlay_write_is_audited_strict_and_serialised
+    fails_with: "AN AUDIT ROW LOST ITS REASON"
+    needs: [db]
+  # The audit row of a restore no longer names the version brought back.
+  - id: kgap-overlay-audit-restored-from
+    rule: ADR004
+    file: crates/kernel/src/policy_overlay_store.rs
+    search: "            to: Some(serde_json::json!({ \"version\": version, \"restored_from\": restored_from })),"
+    replace: "            to: Some(serde_json::json!({ \"version\": version })),"
+    run: cargo test -p server --all-features --test settings_access an_overlay_write_is_audited_strict_and_serialised
+    fails_with: "A RESTORE'S AUDIT ROW LOST WHAT IT BROUGHT BACK"
+    needs: [db]

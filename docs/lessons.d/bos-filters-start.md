@@ -1,0 +1,5 @@
+# Findings: bos/filters-start (a list's own filter: values shown, a yes or no and a typed start value)
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| filtstart-1 | A start value or a choice of values read from its control inside the planned change was the control's reset value by the time the save ran, so a "No" or "Only those in use" was never saved; a typed start value cleared before the save's answer was lost when the save was refused, and again when the panel's part was drawn anew for an operator change. | Each control is read when it changes; a yes or no start value is a boolean; a typed one stays in its box until saved; values in use are offered for the list's own fields only; a stored look the page would not offer is shown as itself. | `screens/filters-values.spec.ts`; mutations `bos-filtvals-mode-read-now`, `-yes-read-now`, `-typed-kept`, `-typed-saved`, `-typed-follows`, `-no-remount`, `-yes-nothing`, `-pick-shown`, `-in-use-own`, `-stored-look` | 039 | rule |

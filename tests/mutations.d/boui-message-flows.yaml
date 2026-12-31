@@ -1,0 +1,95 @@
+# Mutation checks of the Messages page's automatic messages (lane BO-UI): GET /v1/settings/automations read only, the
+# agency's changes drafted whole in automations.off, automations.timing and automations.paused, the server's burst
+# said, and not connected where there is no route (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # The switch shows on every flow: a flow the version needs could be "turned off" (the server would ignore it).
+  - id: boui-auto-off-switch-only-when-allowed
+    rule: boui-69
+    file: spikes/s4-ui/console/src/pages/automations.tsx
+    search: "                {f.changeable.can_turn_off && ("
+    replace: "                {("
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off messages-automations.spec.ts -g "turning a flow off"'
+    fails_with: "AUTOMATIC MESSAGES: NO SWITCH ON"
+  # Turning one flow off drafts a list of that flow only: the agency's other flows of the key are dropped.
+  - id: boui-auto-off-others-kept
+    rule: boui-69
+    file: spikes/s4-ui/console/src/pages/automations.tsx
+    search: "    put(key, on ? [...new Set([...list, id])] : list.filter((x) => x !== id), liveV);"
+    replace: "    put(key, on ? [id] : list.filter((x) => x !== id), liveV);"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off messages-automations.spec.ts -g "turning a flow off"'
+    fails_with: "AUTOMATIC MESSAGES: THE OTHER FLOWS OF automations.off ARE KEPT"
+  # An offset outside the version's range goes to the draft.
+  - id: boui-auto-offset-range
+    rule: boui-69
+    file: spikes/s4-ui/console/src/pages/automations.tsx
+    search: "          if (e.target.value !== '' && Number.isInteger(x) && x >= b.min && x <= b.max) onPick(x);"
+    replace: "          if (e.target.value !== '' && Number.isInteger(x)) onPick(x);"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off messages-automations.spec.ts -g "an offset in its range"'
+    fails_with: "AUTOMATIC MESSAGES: AN OFFSET OUT OF RANGE IS NOT DRAFTED"
+  # The burst the server answers for a drafted timing is not said.
+  - id: boui-auto-burst-shown
+    rule: boui-69
+    file: spikes/s4-ui/console/src/pages/automations.tsx
+    search: "                {f.burst !== undefined && f.burst > 0 && ("
+    replace: "                {false && ("
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off messages-automations.spec.ts -g "burst the server answers"'
+    fails_with: "AUTOMATIC MESSAGES: THE BURST OF A DRAFTED TIMING IS SHOWN"
+  # The route is not read again once a changed timing is saved in the server's draft: the burst would never show.
+  - id: boui-auto-burst-read-again
+    rule: boui-69
+    file: spikes/s4-ui/console/src/main.tsx
+    search: "  const flows = useResource<AutomationsDoc>('automations', token, tenant, locale, true, draft.published + timingSaved);"
+    replace: "  const flows = useResource<AutomationsDoc>('automations', token, tenant, locale, true, draft.published);"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off messages-automations.spec.ts -g "burst the server answers"'
+    fails_with: "AUTOMATIC MESSAGES: A SAVED TIMING READS THE ROUTE AGAIN"
+  # Send a test, which has no route, can be pressed.
+  - id: boui-auto-test-send-disabled
+    rule: boui-69
+    file: spikes/s4-ui/console/src/pages/automations.tsx
+    search: "<button type=\"button\" className=\"btn quiet\" disabled title={t('auto.test_not_connected')}>"
+    replace: "<button type=\"button\" className=\"btn quiet\" title={t('auto.test_not_connected')}>"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off messages-automations.spec.ts -g "send a test is not connected"'
+    fails_with: "AUTOMATIC MESSAGES: A TEST SEND WITHOUT ITS ROUTE IS DISABLED"
+  # A server without the route (404) shows a failure instead of not connected.
+  - id: boui-auto-not-connected-404
+    rule: boui-69
+    file: spikes/s4-ui/console/src/pages/automations.tsx
+    search: "      {v.state === 'not-connected' || (v.state === 'error' && v.status === 404) ? ("
+    replace: "      {v.state === 'not-connected' ? ("
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off messages-automations.spec.ts -g "answering 404"'
+    fails_with: "AUTOMATIC MESSAGES: A MISSING ROUTE IS NOT CONNECTED"
+  # The live value lists a flow the version keeps on: every change to automations.off is refused by the server.
+  - id: boui-auto-off-required-left-out
+    rule: boui-69
+    file: spikes/s4-ui/console/src/pages/automations.tsx
+    search: "  return { off: d.flows.filter((f) => f.off).map((f) => f.id),"
+    replace: "  return { off: d.flows.filter((f) => f.off || f.off_ignored).map((f) => f.id),"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off messages-automations.spec.ts -g "turning a flow off"'
+    fails_with: "AUTOMATIC MESSAGES: A REQUIRED FLOW IS LEFT OUT OF automations.off"
+  # The offset field is a new one at each in-range keystroke: the focus is lost and "-12" saves "-1".
+  - id: boui-auto-offset-typed
+    rule: boui-69
+    file: spikes/s4-ui/console/src/pages/automations.tsx
+    search: "<OffsetInput key={u} "
+    replace: "<OffsetInput key={`${u}:${JSON.stringify(shown.offset)}`} "
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off messages-automations.spec.ts -g "typed key by key"'
+    fails_with: "AUTOMATIC MESSAGES: THE OFFSET KEEPS THE FOCUS WHILE TYPING"
+  # The time field is a new one at each in-range change: the focus is lost and the rest of the typing goes nowhere.
+  - id: boui-auto-at-typed
+    rule: boui-69
+    file: spikes/s4-ui/console/src/pages/automations.tsx
+    search: "<AtInput range="
+    replace: "<AtInput key={shown.at} range="
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off messages-automations.spec.ts -g "a time is saved"'
+    fails_with: "AUTOMATIC MESSAGES: THE TIME KEEPS THE FOCUS WHILE TYPING"

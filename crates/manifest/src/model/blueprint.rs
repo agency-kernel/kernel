@@ -1119,6 +1119,12 @@ pub struct Blueprint {
     /// Codes read from another field (a district from a postal code): see [`CodedDecl`].
     #[serde(default)]
     pub coded: Vec<CodedDecl>,
+    /// Numbers a create that names none takes after the others' (see [`GoesLastDecl`]).
+    #[serde(default)]
+    pub goes_last: Vec<GoesLastDecl>,
+    /// How many records of one sort a tenant may have at once (see [`AtMostDecl`]).
+    #[serde(default)]
+    pub at_most: Vec<AtMostDecl>,
     /// The records that show in a person's own activity feed (`FeedDecl`).
     #[serde(default)]
     pub feed: Vec<FeedDecl>,

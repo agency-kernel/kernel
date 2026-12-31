@@ -689,6 +689,12 @@ kernel:
   # (crates/server/src/settings_automations.rs, kernel `automations_doc`); read only, same access as the GET.
   - { method: GET, path: "/v1/settings/automations", action: view, resource: Settings, kind: detail }
   # end bo-automations-config
+  # k-policy-overlay branch 2 (ADR 004, crates/server/src/settings_overlay.rs): the tenant's policy overlay, its
+  # versions (settings readers), publish with a reason and restore (a tenant-wide admin, judged on the pack's set).
+  - { method: GET, path: "/v1/settings/access/overlay", action: view, resource: Settings, kind: detail }
+  - { method: POST, path: "/v1/settings/access/overlay/publish", action: edit, resource: Settings, kind: write, probe_body: { grants: [], reason: probe } }
+  - { method: POST, path: "/v1/settings/access/overlay/restore", action: edit, resource: Settings, kind: write, probe_body: { version: 1, reason: probe } }
+  # end k-policy-overlay
   - { method: PATCH, path: "/v1/settings", action: edit, resource: Settings, kind: write, preview: true, probe_body: { version: 0, values: { tenant.week_starts_on: sunday } } }
   # bo-platform (ADR 029): the tenant's own audit log, for its tenant-wide admins (`crates/server/src/platform/audit.rs`).
   - { method: GET, path: "/v1/audit", action: view, resource: Settings, kind: list }

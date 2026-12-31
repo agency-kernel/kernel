@@ -1,7 +1,8 @@
 # A picture or a video the agency shows in its pages (back office D11): a background or a video, from an https URL or
-# from an asset the pack ships (`asset:<path>`); nothing is uploaded here. `mode` narrows it to in-person or remote
-# pages (none: both), `roles` to the roles whose pages show it (none: every role). These narrow what the pages show;
-# they are not access: every member of the agency may read every item (no item is private), and managers keep them.
+# from an asset the pack ships (`asset:<path>`). A background may hold an uploaded picture instead. `mode` narrows an
+# item to in-person or remote pages (none: both), `roles` to the roles whose pages show it (none: every role). These
+# narrow what the pages show; they are not access: every member of the agency may read every item (no item is private),
+# and managers and coordinators keep them (access/grants.d/media_item.yaml).
 # A page shows the items for its role by filtering on `roles` (G97): `roles` contains the role, or is empty.
 # An item is archived, never deleted.
 format: blueprint/1
@@ -17,7 +18,10 @@ fields:
   # An https URL or a pack asset (`asset:<path>`): the core format `https_or_asset` (no http, `javascript:`, `data:`,
   # relative path, user info or `@`, IP literal, port, `..` or uppercase scheme) and the `url` rule (no localhost).
   # The kernel never fetches it; the pages load it only as an image, a video or a CSS background, never in a frame.
-  - { name: url, type: text, label: field.media_item.url, rules: { min_len: 8, max_len: 2000, format: https_or_asset } }
+  - { name: url, type: text, nullable: true, label: field.media_item.url, rules: { min_len: 8, max_len: 2000, format: https_or_asset } }
+  # A background's own picture, in place of an address (ADR 031): uploaded once the item exists, read by every member
+  # like the rest of it, never at a public address. Until then its name is all there is to show.
+  - { name: picture, type: file, nullable: true, label: field.media_item.picture, file: { max_mb: 5, types: [png, jpeg, webp] } }
   - { name: mode, type: text, nullable: true, label: field.media_item.mode, rules: { options: [in_person, remote] } }
   - { name: roles, type: json, nullable: true, label: field.media_item.roles, rules: { multiple: true, options: [learner, parent, tutor, referent, remote_coordinator, coordinator, manager] } }
   # What it teaches and at which school level (G-PCL-20), a reference item each (none: any), so a page of resources
@@ -42,11 +46,21 @@ commands:
 rules:
   # Never a `localhost` host (it resolves to the viewer's own machine): the format already refuses a bare `localhost`
   # (no dot) and a trailing dot, so only a `*.localhost` name is left, ending the address or before its path.
-  - { require: "!(record.url.endsWith('.localhost') || record.url.contains('.localhost/'))", refused: media_item.url, on_set: [url] }
+  - { require: "record.url == null || !(record.url.endsWith('.localhost') || record.url.contains('.localhost/'))", refused: media_item.url, on_set: [url] }
+  # A video is always at an address; a picture is a background's, and stands in place of the address.
+  - { require: "record.kind != 'video' || record.url != null", refused: media_item.video_address }
+  - { require: "record.kind == 'background' || record.picture == null", refused: media_item.picture_background }
+  - { require: "record.url == null || record.picture == null", refused: media_item.one_picture }
+# A new item no one gave a place goes after the others of its kind.
+goes_last:
+  - { field: sort_order, within: [kind] }
+# How many backgrounds an agency keeps in use; archived ones do not count.
+at_most:
+  - { when: { kind: background, status: active }, setting: media.backgrounds_max, refused: media_item.too_many_backgrounds }
 create:
   fields: [kind, name, url, mode, roles, subject_id, level_id, sort_order]
 update:
-  fields: [name, url, mode, roles, subject_id, level_id, sort_order]
+  fields: [name, url, picture, mode, roles, subject_id, level_id, sort_order]
 list:
   search: [name]
   filter: [kind, status, mode, roles, subject_id, level_id]
@@ -67,4 +81,4 @@ access:
     status: { field: status, kind: string }
 # No record here belongs to a person the platform knows (ADR 048).
 erase:
-  stays: [kind, name, url, mode, roles, subject_id, level_id, sort_order]
+  stays: [kind, name, url, picture, mode, roles, subject_id, level_id, sort_order]

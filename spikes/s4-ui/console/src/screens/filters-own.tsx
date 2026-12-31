@@ -144,7 +144,7 @@ function Item({ x, o, loaded, only, first, last, languages, platforms, roles, wo
   const look = (l: string) => set((y) => (o ? relook(y, o, l) : { ...y, look: l }));
   const op = (v: string) => set((y) => reop(y, v));
   const place = (p: 'more' | 'shown') => set((y) => ({ ...y, place: p }));
-  const looks = o ? looksOf(o) : [x.look];
+  const looks = o ? [...new Set([...looksOf(o), x.look])] : [x.look];
   const ops = o ? opsFor(o, x.look) : [x.op];
   const toggle = (k: 'devices' | 'roles', v: string, on: boolean) => set((y) => ({ ...y, [k]: on ? [...(y[k] ?? []), v] : (y[k] ?? []).filter((z) => z !== v) }));
   const ticks = (k: 'devices' | 'roles', all: string[], label: (v: string) => string) => (
@@ -192,7 +192,7 @@ function Item({ x, o, loaded, only, first, last, languages, platforms, roles, wo
           </select>
         </label>
       )}
-      {o && <Values key={`${x.look}.${x.op}`} x={x} o={o} ask={ask} t={t} set={set} />}
+      {o && <Values x={x} o={o} ask={ask} t={t} set={set} />}
       <label className="check">
         <input type="checkbox" checked={x.place === 'more'} onChange={(e) => place(e.target.checked ? 'more' : 'shown')} />
         {t('filters.under_more')}

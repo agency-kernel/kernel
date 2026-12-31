@@ -201,11 +201,20 @@ fn takes(b: &Blueprint, c: &Field) -> Result<(), String> {
     });
     let shortened = b.shorten.iter().any(|s| s.field == f)
         || b.coded.iter().any(|c| c.field == f)
+        || b.goes_last.iter().any(|g| g.field == f)
         || b.clears.iter().any(|c| has(&c.fields));
     // The kernel writes a copy without reading the codes again: one read from it would stay the old one.
     let read = |c: &CodedDecl| c.from == f || c.when.contains_key(f);
     if let Some(c) = b.coded.iter().find(|c| read(c)) {
         return Err(format!("{} is read from {f}", c.field));
+    }
+    // Nor does it count the records again, or look for a place: a copy could make one too many.
+    if b.at_most.iter().any(|a| a.when.contains_key(f))
+        || b.goes_last.iter().any(|g| has(&g.within))
+    {
+        return Err(format!(
+            "{f} decides which records are counted or placed together"
+        ));
     }
     let cascade = b.cascades.iter().any(|c| has(&c.fields));
     if made || filled(b, f) || shortened || cascade {

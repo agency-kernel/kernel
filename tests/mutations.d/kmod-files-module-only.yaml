@@ -1,0 +1,24 @@
+# Mutation checks of the files port on a table whose update is a module's (`update.module_only`, ADR 031;
+# crates/kernel/src/tests/files.rs; lessons in docs/lessons.d/kmod-files-module-only.md; format and rules:
+# tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # The files port's put no longer held to the module's update: anyone with edit writes the file the module alone
+  # writes, for example into a field an erase emptied.
+  - id: files-put-module-only-ignored
+    rule: kmod-files-module-only-1
+    file: crates/kernel/src/files/mod.rs
+    search: "        generic_write(file_field(self, at)?.0)?;"
+    replace: "        file_field(self, at)?;"
+    needs: [db]
+    run: cargo test -q -p kernel --lib tests::files::the_files_port_writes_nothing_where_a_module_alone_updates
+    fails_with: "MODULE ONLY: the files port wrote a file a module alone writes"
+  # The files port's delete no longer held to the module's update.
+  - id: files-delete-module-only-ignored
+    rule: kmod-files-module-only-1
+    file: crates/kernel/src/files/mod.rs
+    search: "        let (t, decl) = file_field(self, at)?;\n        generic_write(t)?;"
+    replace: "        let (_t, decl) = file_field(self, at)?;"
+    needs: [db]
+    run: cargo test -q -p kernel --lib tests::files::the_files_port_writes_nothing_where_a_module_alone_updates
+    fails_with: "MODULE ONLY: the files port deleted a file a module alone writes"
