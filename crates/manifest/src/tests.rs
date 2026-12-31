@@ -9927,8 +9927,8 @@ fn a_lookup_matches_and_shows_no_internal_field() {
     match tutoring_with_all(&[
         (
             MEMBERSHIP,
-            "entity: individual, by: actor_id,",
-            "entity: report_section, by: author_id,",
+            "name: person_label, entity: individual, by: actor_id,",
+            "name: person_label, entity: report_section, by: author_id,",
         ),
         (
             "packs/tutoring/blueprints/report_section.yaml",
@@ -9954,8 +9954,8 @@ fn a_lookup_matches_and_shows_no_internal_field() {
     refused_as(
         "a lookup on a field that is no uuid",
         MEMBERSHIP,
-        "by: actor_id, on: actor_id,",
-        "by: actor_id, on: role,",
+        "name: person_label, entity: individual, by: actor_id, on: actor_id,",
+        "name: person_label, entity: individual, by: actor_id, on: role,",
         "lookup person_label: on role is not a uuid field of membership",
     );
     // `on` an internal uuid of the record (a field added for the case): each row's label would tell what it holds.
@@ -9965,8 +9965,8 @@ fn a_lookup_matches_and_shows_no_internal_field() {
         "  - { name: org_unit_id, type: uuid, label: field.membership.org_unit, ref: org_unit }\n  - { name: buddy_id, type: uuid, nullable: true, label: field.membership.actor }\n",
     ), (
         MEMBERSHIP,
-        "by: actor_id, on: actor_id,",
-        "by: actor_id, on: buddy_id,",
+        "name: person_label, entity: individual, by: actor_id, on: actor_id,",
+        "name: person_label, entity: individual, by: actor_id, on: buddy_id,",
     ), (
         MEMBERSHIP,
         "    actor: { field: actor_id, ref: User }\n",
@@ -10007,8 +10007,8 @@ fn a_lookup_matches_and_shows_no_internal_field() {
     refused_as(
         "a lookup of an internal field searched",
         MEMBERSHIP,
-        "entity: individual, by: actor_id,",
-        "entity: individual, by: actor_id, field: email,",
+        "name: person_label, entity: individual, by: actor_id,",
+        "name: person_label, entity: individual, by: actor_id, field: email,",
         "list.search: person_label shows an internal field, which is shown only",
     );
     // The list's own line as the pack has it now (other branches extend it), replaced whole.
@@ -11716,8 +11716,8 @@ fn a_lookup_filters_and_a_field_lookup_needs_no_display() {
     const OCC: &str = "packs/tutoring/blueprints/occurrence.yaml";
     tutoring_with(
         "packs/tutoring/blueprints/membership.yaml",
-        "filter: [actor_id, org_unit_id, role, annual_goal, partners_this_year]",
-        "filter: [actor_id, org_unit_id, role, annual_goal, partners_this_year, person_label]",
+        "filter: [actor_id, org_unit_id, role, annual_goal, partners_this_year, ends_at, staff_closed]",
+        "filter: [actor_id, org_unit_id, role, annual_goal, partners_this_year, ends_at, staff_closed, person_label]",
     )
     .expect("G-PCC-PW1: a lookup in list.filter");
     // A text lookup is searched too; a list of labels is not, nor a lookup of another type.

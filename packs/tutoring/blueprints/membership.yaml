@@ -49,6 +49,8 @@ read_model:
     # The sites of its units whose first partnership falls in the agency's school year: two people over the same unit
     # both count its sites.
     - { name: partners_this_year, entity: site_profile, by: org_unit_id, within: scope, in_span: { field: partner_at, span: this_school_year }, label: field.membership.partners_this_year }
+    # The holder's staff records that are suspended or archived: they take the staff roles away (figure `members`).
+    - { name: staff_closed, entity: individual, by: actor_id, on: actor_id, where: { kind: [staff], status: [suspended, archived] }, label: field.membership.staff_closed }
   lookups:
     - { name: person_label, entity: individual, by: actor_id, on: actor_id, label: field.membership.person_label }
     - { name: org_unit_label, entity: org_unit, by: id, on: org_unit_id, label: field.membership.org_unit_label }
@@ -77,7 +79,7 @@ rules:
 list:
   # Found by the person's name, as the reader may see it (G-PCC-SEARCH-SOURCES): the shell's search names a member.
   search: [person_label]
-  filter: [actor_id, org_unit_id, role, annual_goal, partners_this_year]
+  filter: [actor_id, org_unit_id, role, annual_goal, partners_this_year, ends_at, staff_closed]
   sort: [role, person_label, org_unit_label, annual_goal, partners_this_year]
   default_sort: role
 access:

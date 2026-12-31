@@ -117,7 +117,17 @@
       "is_empty",
       "is_not_empty"
     ],
+    "ends_at": [
+      "range",
+      "relative",
+      "is_empty",
+      "is_not_empty"
+    ],
     "partners_this_year": [
+      "eq",
+      "range"
+    ],
+    "staff_closed": [
       "eq",
       "range"
     ],
@@ -825,6 +835,11 @@
     "engagement_ends_on": [
       "range",
       "relative",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "left_early": [
+      "eq",
       "is_empty",
       "is_not_empty"
     ],

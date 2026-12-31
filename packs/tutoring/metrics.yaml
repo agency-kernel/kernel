@@ -13,7 +13,7 @@ metrics:
     measure: count
     filter: { field: kind, op: not_in, values: [joint] }
     time: starts_at
-    by: [site_id, status, kind, delivery_mode, meeting_type]
+    by: [site_id, status, kind, delivery_mode, meeting_type, event_type_id, activity_id]
   # A weekly series is one, whatever its number of sessions; a session outside a series is one too.
   # Meetings: the parent of a joint session carries the series, its children do not.
   - id: sessions_series_once
@@ -207,3 +207,22 @@ metrics:
     measure: sum
     of: meeting_count
     by: [school_type]
+  # Who left before the end of their engagement, by the day they left.
+  - id: left_early
+    label: metric.left_early
+    entity: individual
+    measure: count
+    filter: { field: left_early, op: eq, value: true }
+    time: exited_on
+    by: [kind, site_id, situation_id]
+  # The team's active members, each once whatever their number of units: a staff role that has not ended, held by
+  # someone whose staff record is not closed, for that takes the role away (`access.person_status`). Someone without a
+  # staff record keeps the role, and a closed record of another kind changes nothing: a tutor of last year who now
+  # coordinates counts. Someone with two staff records, one closed, is left out.
+  - id: members
+    label: metric.members
+    entity: membership
+    measure: distinct
+    of: actor_id
+    filter: { and: [{ field: ends_at, op: is_empty }, { field: role, op: in, values: [referent, remote_coordinator, coordinator, manager] }, { field: staff_closed, op: eq, value: 0 }] }
+    by: [role]

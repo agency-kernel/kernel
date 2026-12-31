@@ -1502,3 +1502,123 @@ async fn an_agency_sets_the_goals_of_its_figures() {
         assert_eq!(of("sessions"), J::Null, "{j}");
     }
 }
+
+/// Who left before the end of their engagement, who holds which role, and sessions by activity: each equals a hand count
+/// of what its reader may see.
+#[tokio::test]
+async fn leavers_members_and_activities_are_counted_by_hand() {
+    let Some(w) = world().await else { return };
+    let (t, a, b) = (w.tenant.0, w.site_a, w.site_b);
+    let id = Uuid::new_v4;
+    // Left on 1 June: for (start, months, agreed end), whether it was before the end.
+    for (site, left, start, months, agreed, early) in [
+        (a, "'2026-06-01'", "'2026-01-10'", "6", "NULL", true),
+        (a, "'2026-06-01'", "'2025-12-01'", "6", "NULL", false),
+        (
+            a,
+            "'2026-06-01'",
+            "'2026-01-10'",
+            "6",
+            "'2026-05-01'",
+            false,
+        ),
+        (a, "'2026-06-01'", "NULL", "NULL", "'2026-06-02'", true),
+        (a, "'2026-06-01'", "NULL", "6", "NULL", false),
+        (a, "NULL", "'2026-01-10'", "6", "NULL", false),
+        (b, "'2026-06-01'", "'2026-01-10'", "12", "NULL", true),
+    ] {
+        let who = id();
+        w.db.exec(&format!(
+            "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, status, exited_on,
+               entered_on, engagement_starts_on, engagement_months, engagement_custom_end_on)
+             VALUES ('{t}', '{who}', '{site}', 'Ann', 'Doe', 'tutor', 'archived', {left}, '2025-09-01', {start}, {months},
+               {agreed})"
+        ))
+        .await;
+        let is = format!("SELECT count(*) FROM individuals WHERE id = '{who}' AND left_early");
+        let is: i64 = w.db.scalar(&is).await;
+        assert_eq!(
+            is == 1,
+            early,
+            "LEFT EARLY: {left} {start} {months} {agreed}"
+        );
+    }
+    let (club, trip) = (id(), id());
+    for (site, activity) in [
+        (a, format!("'{club}'")),
+        (a, format!("'{club}'")),
+        (a, "NULL".into()),
+        (b, format!("'{trip}'")),
+    ] {
+        w.db.exec(&format!(
+            "INSERT INTO occurrences (tenant_id, id, site_id, provider_id, beneficiary_id, kind, status, delivery_mode,
+               title, starts_at, ends_at, activity_id)
+             VALUES ('{t}', '{}', '{site}', '{}', '{}', 'meeting', 'done', 'in_person', 'Visit', now(),
+               now() + interval '1 hour', {activity})",
+            id(),
+            id(),
+            id()
+        ))
+        .await;
+    }
+    for (who, tok, left, clubs, trips) in [
+        ("manager", &w.manager, 3, json!(2), json!(1)),
+        ("North coordinator", &w.coord_a, 2, json!(2), J::Null),
+        ("other agency", &w.other_manager, 0, J::Null, J::Null),
+    ] {
+        let j = w.figure(tok, "individual/left_early").await;
+        assert_eq!(j["value"], json!(left), "LEAVERS as {who}: {j}");
+        let j = w.figure(tok, "occurrence/sessions?by=activity_id").await;
+        let at = |x: Uuid| j["by"]["activity_id"][x.to_string()]["value"].clone();
+        assert_eq!(
+            (at(club), at(trip)),
+            (clubs, trips),
+            "BY ACTIVITY as {who}: {j}"
+        );
+    }
+    // Two coordinators; one of them holds the role twice, then loses both.
+    let of = |tok: String| {
+        let w = &w;
+        async move {
+            let j = w.figure(&tok, "membership/members?by=role").await;
+            j["by"]["role"]["coordinator"]["value"].clone()
+        }
+    };
+    let twice = id();
+    for site in [a, b] {
+        w.db.bootstrap_member(w.tenant, ActorId(twice), site, "coordinator", &[site])
+            .await;
+    }
+    assert_eq!(of(w.manager.clone()).await, json!(3), "EACH PERSON ONCE");
+    w.db.exec(&format!(
+        "UPDATE memberships SET ends_at = now() WHERE tenant_id = '{t}' AND actor_id = '{twice}'"
+    ))
+    .await;
+    assert_eq!(of(w.manager.clone()).await, json!(2), "A ROLE THAT ENDED");
+    // Coordinators by their records (kind, status): a closed staff record takes the role away, another kind's does not.
+    for (records, n) in [
+        (&[("staff", "active")][..], 3),
+        (&[("staff", "archived")], 3),
+        (&[("staff", "suspended")], 3),
+        (&[("tutor", "archived"), ("staff", "active")], 4),
+        (&[("tutor", "archived")], 5),
+    ] {
+        let who = id();
+        w.db.bootstrap_member(w.tenant, ActorId(who), a, "coordinator", &[a])
+            .await;
+        for (kind, status) in records {
+            w.db.exec(&format!(
+                "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, status, actor_id)
+                 VALUES ('{t}', '{}', '{a}', 'Zoe', 'Roe', '{kind}', '{status}', '{who}')",
+                id()
+            ))
+            .await;
+        }
+        let got = of(w.manager.clone()).await;
+        assert_eq!(got, json!(n), "A CLOSED STAFF RECORD: {records:?}");
+    }
+    w.db.bootstrap_member(w.tenant, ActorId(id()), a, "tutor", &[])
+        .await;
+    let j = w.figure(&w.manager, "membership/members?by=role").await;
+    assert_eq!(j["by"]["role"]["tutor"], J::Null, "ONLY THE TEAM: {j}");
+}
