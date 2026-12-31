@@ -70,6 +70,7 @@ keys:
   site.assign_steps: { group: organisation, order: 133, risk: medium, help: registry.help.site.assign_steps, level: advanced }
   site.status_roles: { group: organisation, order: 141, risk: high, help: registry.help.site.status_roles, level: advanced }
   site.near_roles: { group: organisation, order: 134, risk: medium, help: registry.help.site.near_roles, level: advanced }
+  media.backgrounds_max: { group: organisation, order: 150, risk: low, help: registry.help.media.backgrounds_max, level: advanced }
   person.own_answers: { group: organisation, order: 129, risk: medium, help: registry.help.person.own_answers, level: advanced }
   site.department_table: { group: organisation, order: 131, risk: medium, help: registry.help.site.department_table, level: advanced }
   person.department_roles: { group: organisation, order: 130, risk: medium, help: registry.help.person.department_roles, level: advanced }

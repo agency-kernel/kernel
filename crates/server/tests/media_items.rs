@@ -14,13 +14,16 @@ use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use kernel::SystemClock;
 use kernel::testkit::TestDb;
-use kernel_api::{ActorId, Clock, TenantId, Uuid};
+use kernel_api::{ActorId, Clock, RequestCtx, TenantId, Uuid};
 use serde_json::{Value as J, json};
 use server::{AppState, DevAuth, Shared, app};
 use tower::ServiceExt;
 
 /// `coord`, `tutor`, `parent` and `child` are at the site, the manager on the network; `other` manages another agency.
-const PEOPLE: [&str; 6] = ["manager", "coord", "tutor", "parent", "child", "other"];
+/// `admin` coordinates the whole network, so sets the agency's settings.
+const PEOPLE: [&str; 7] = [
+    "manager", "coord", "tutor", "parent", "child", "admin", "other",
+];
 /// Every member who may read but not write.
 const READERS: [&str; 4] = ["coord", "tutor", "parent", "child"];
 /// Who reads them and keeps none.
@@ -28,7 +31,9 @@ const MEMBERS: [&str; 3] = ["tutor", "parent", "child"];
 
 struct W {
     s: Shared,
-    _db: TestDb,
+    db: TestDb,
+    /// `admin`, calling the kernel itself.
+    admin: RequestCtx,
     tok: BTreeMap<&'static str, String>,
 }
 
@@ -81,6 +86,7 @@ async fn world_on(man: &'static manifest::Manifest) -> Option<W> {
     for (who, unit, role, scope) in [
         ("manager", net, "manager", vec![]),
         ("coord", site, "coordinator", vec![site]),
+        ("admin", net, "coordinator", vec![net, site]),
         ("tutor", site, "tutor", vec![]),
         ("parent", site, "parent", vec![]),
         ("child", site, "learner", vec![]),
@@ -124,7 +130,8 @@ async fn world_on(man: &'static manifest::Manifest) -> Option<W> {
         let t = if who == "other" { other_tenant } else { tenant };
         tok.insert(who, s.auth.issue(t, ActorId(id[who]), 3600).unwrap());
     }
-    Some(W { s, _db: db, tok })
+    let admin = RequestCtx::user(tenant, ActorId(id["admin"]));
+    Some(W { s, db, admin, tok })
 }
 
 impl W {
@@ -177,7 +184,6 @@ impl W {
     }
 }
 
-/// Who keeps media items, and what an address may be.
 #[tokio::test]
 async fn who_keeps_media_items() {
     let Some(w) = world().await else { return };
@@ -934,4 +940,314 @@ async fn a_manager_reorders_media_items_and_every_list_follows() {
             "MEDIA: A NEW ORDER IS WHAT {who} LISTS: {j}"
         );
     }
+}
+/// The first bytes of a PNG, then the size and colour the upload check reads.
+fn png() -> Vec<u8> {
+    let mut b = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0".to_vec();
+    b.extend([0u8; 64]);
+    b
+}
+
+impl W {
+    /// A raw call on the item's picture.
+    async fn picture(&self, method: &str, id: &str, who: &str, bytes: Vec<u8>) -> (StatusCode, J) {
+        let req = Request::builder()
+            .method(method)
+            .uri(format!("/v1/files/media_item/{id}/picture?name=sky.png"))
+            .header("authorization", format!("Bearer {}", self.tok[who]))
+            .body(Body::from(bytes))
+            .unwrap();
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        let st = resp.status();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        (st, serde_json::from_slice(&bytes).unwrap_or(J::Null))
+    }
+
+    async fn post(&self, who: &str, body: J) -> (StatusCode, J) {
+        self.call("POST", "/v1/records/media_item", who, Some(body))
+            .await
+    }
+
+    async fn command(&self, id: &str, name: &str) -> (StatusCode, J) {
+        let path = format!("/v1/commands/media_items/{id}/{name}");
+        self.call("POST", &path, "manager", Some(json!({}))).await
+    }
+
+    /// The names of `kind` in the list's own order.
+    async fn names(&self, kind: &str) -> Vec<String> {
+        let path = format!("/v1/records/media_item?f.kind={kind}");
+        let (st, j) = self.call("GET", &path, "tutor", None).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        let items = j["items"].as_array().unwrap();
+        (items.iter())
+            .map(|i| i["name"].as_str().unwrap().to_string())
+            .collect()
+    }
+
+    async fn order_of(&self, id: &str) -> i64 {
+        let path = format!("/v1/records/media_item/{id}");
+        let (_, j) = self.call("GET", &path, "manager", None).await;
+        j["sort_order"].as_i64().unwrap()
+    }
+}
+
+/// A background takes an uploaded picture in place of an address: managers put it, every member of the agency reads
+/// it, another agency reaches nothing. A video has an address and no picture.
+#[tokio::test]
+async fn a_background_takes_an_uploaded_picture() {
+    let Some(w) = world().await else { return };
+    let bg = w
+        .create(
+            "manager",
+            "media_item",
+            json!({ "kind": "background", "name": "Sky" }),
+        )
+        .await;
+    let (st, j) = w.picture("PUT", &bg, "manager", png()).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    for who in READERS.iter().chain(["manager"].iter()) {
+        let (st, _) = w.picture("GET", &bg, who, vec![]).await;
+        assert_eq!(st, StatusCode::OK, "{who} reads the picture");
+    }
+    // Who keeps the item keeps its picture: the coordinators too.
+    let (st, j) = w.picture("PUT", &bg, "coord", png()).await;
+    assert_eq!(st, StatusCode::OK, "A COORDINATOR'S PICTURE: {j}");
+    for who in MEMBERS {
+        for method in ["PUT", "DELETE"] {
+            let (st, j) = w.picture(method, &bg, who, png()).await;
+            assert_eq!(
+                (st, W::code(&j)),
+                (StatusCode::FORBIDDEN, Some("access.forbidden")),
+                "picture: {who} {method}: {j}"
+            );
+        }
+    }
+    for method in ["GET", "PUT", "DELETE"] {
+        let (st, j) = w.picture(method, &bg, "other", png()).await;
+        assert_eq!(
+            st,
+            StatusCode::NOT_FOUND,
+            "picture: another agency {method}: {j}"
+        );
+    }
+    let (st, j) = w
+        .picture(
+            "PUT",
+            &bg,
+            "manager",
+            b"<svg onload=\"alert(1)\"></svg>".to_vec(),
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "picture: a script in place of a picture: {j}"
+    );
+    // One or the other, whichever comes second.
+    let url = json!({ "url": "https://example.org/sky.jpg" });
+    let (st, j) = w.patch("manager", "media_item", &bg, url.clone()).await;
+    assert_eq!(
+        (st, W::code(&j)),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("media_item.one_picture")
+        ),
+        "an address beside a picture: {j}"
+    );
+    let (st, j) = w.picture("DELETE", &bg, "manager", vec![]).await;
+    assert_eq!(st, StatusCode::NO_CONTENT, "{j}");
+    let (st, j) = w.patch("manager", "media_item", &bg, url).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (st, j) = w.picture("PUT", &bg, "manager", png()).await;
+    assert_eq!(
+        (st, W::code(&j)),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("media_item.one_picture")
+        ),
+        "a picture beside an address: {j}"
+    );
+    // A video: an address on create and after, never a picture.
+    let (st, j) = w
+        .post("manager", json!({ "kind": "video", "name": "Welcome" }))
+        .await;
+    assert_eq!(
+        (st, W::code(&j)),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("media_item.video_address")
+        ),
+        "a video with no address: {j}"
+    );
+    let video = w
+        .create(
+            "manager",
+            "media_item",
+            json!({ "kind": "video", "name": "Welcome", "url": "https://example.org/w.mp4" }),
+        )
+        .await;
+    let (st, j) = w.picture("PUT", &video, "manager", png()).await;
+    let codes = j.to_string();
+    assert!(
+        st == StatusCode::UNPROCESSABLE_ENTITY && codes.contains("media_item.picture_background"),
+        "a picture on a video: {st} {j}"
+    );
+}
+
+/// An item no one gave a place goes after the others of its kind, archived ones included; editing two orders changes
+/// the list.
+#[tokio::test]
+async fn a_new_item_goes_last_and_the_order_can_be_changed() {
+    let Some(w) = world().await else { return };
+    let bg = |name: &str| json!({ "kind": "background", "name": name });
+    let a = w.create("manager", "media_item", bg("A")).await;
+    let mut far = bg("Far");
+    far["sort_order"] = json!(7);
+    let far = w.create("manager", "media_item", far).await;
+    // The video before it is no neighbour, and another agency's items are not counted.
+    w.create("manager", "media_item", json!({ "kind": "video", "name": "V", "url": "https://example.org/v.mp4", "sort_order": 50 }))
+        .await;
+    let mut theirs = bg("Theirs");
+    theirs["sort_order"] = json!(90);
+    w.create("other", "media_item", theirs).await;
+    let b = w.create("manager", "media_item", bg("B")).await;
+    assert_eq!(
+        w.order_of(&b).await,
+        8,
+        "B goes after the last background of its agency"
+    );
+    // An archived item keeps its place, so it comes back where it was.
+    assert_eq!(w.command(&b, "archive").await.0, StatusCode::OK);
+    let c = w.create("manager", "media_item", bg("C")).await;
+    assert_eq!(w.order_of(&c).await, 9, "C goes after the archived B");
+    assert_eq!(w.command(&b, "reactivate").await.0, StatusCode::OK);
+    assert_eq!(
+        w.names("background").await,
+        ["A", "Far", "B", "C"],
+        "listed by place"
+    );
+    // Two orders swapped, the list follows.
+    let (first, last) = (w.order_of(&a).await, w.order_of(&c).await);
+    for (id, n) in [(&a, last), (&c, first)] {
+        let (st, j) = w
+            .patch("manager", "media_item", id, json!({ "sort_order": n }))
+            .await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+    }
+    assert_eq!(
+        w.names("background").await,
+        ["C", "Far", "B", "A"],
+        "the list follows two orders swapped"
+    );
+    // Of several creates at once, each has a place of its own.
+    let video = || json!({ "kind": "video", "name": "V", "url": "https://example.org/v.mp4" });
+    let (x, y, z) = tokio::join!(
+        w.post("manager", video()),
+        w.post("manager", video()),
+        w.post("manager", video()),
+    );
+    let mut places = vec![];
+    for (st, j) in [&x, &y, &z] {
+        assert_eq!(*st, StatusCode::CREATED, "{j}");
+        places.push(w.order_of(j["id"].as_str().unwrap()).await);
+    }
+    places.sort();
+    assert_eq!(places, [51, 52, 53], "at once: a place each");
+    // At the end of the numbers a create still finds a place.
+    let (st, j) = w
+        .patch(
+            "manager",
+            "media_item",
+            &far,
+            json!({ "sort_order": 100000 }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let d = w.create("manager", "media_item", bg("D")).await;
+    assert_eq!(w.order_of(&d).await, 100_000);
+}
+
+/// An agency keeps so many backgrounds in use: archived ones, videos and other agencies' do not count, a change of one
+/// already there stays free, and of several creates at once no more than the number stay.
+#[tokio::test]
+async fn an_agency_keeps_so_many_backgrounds_in_use() {
+    let Some(w) = world().await else { return };
+    let bg = |name: String| json!({ "kind": "background", "name": name });
+    let mut ids = vec![];
+    for n in 0..20 {
+        let id = w.create("manager", "media_item", bg(format!("B{n}"))).await;
+        ids.push(id);
+    }
+    let full = (
+        StatusCode::CONFLICT,
+        Some("media_item.too_many_backgrounds"),
+        Some(20),
+    );
+    let of = |(st, j): &(StatusCode, J)| {
+        (
+            *st,
+            j["code"].as_str().map(str::to_string),
+            j["params"]["max"].as_i64(),
+        )
+    };
+    let full = (full.0, full.1.map(str::to_string), full.2);
+    let over = w.post("manager", bg("Over".into())).await;
+    assert_eq!(of(&over), full, "one background too many: {over:?}");
+    // One archived leaves one place.
+    assert_eq!(w.command(&ids[1], "archive").await.0, StatusCode::OK);
+    // Another create has taken the last place and has not committed yet: this one waits for it, then has no room.
+    // Without the lock it counts the nineteen others, long before the other commits. (With an order given, so that nothing but the
+    // count makes it wait.)
+    let t = w.admin.tenant.0;
+    let held =
+        w.db.hold(&format!(
+            "SELECT pg_advisory_xact_lock(hashtextextended('{t}/placed/media_items', 0)); \
+             INSERT INTO media_items (tenant_id, id, kind, name, status) \
+             VALUES ('{t}', gen_random_uuid(), 'background', 'Last', 'active')"
+        ))
+        .await;
+    let ours = json!({ "kind": "background", "name": "Ours", "sort_order": 1 });
+    let (ours, ()) = tokio::join!(w.post("manager", ours), async {
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        held.release().await;
+    });
+    assert_eq!(
+        ours.0,
+        StatusCode::CONFLICT,
+        "at once: one place left: {ours:?}"
+    );
+    w.create(
+        "manager",
+        "media_item",
+        json!({ "kind": "video", "name": "V", "url": "https://example.org/v.mp4" }),
+    )
+    .await;
+    w.create("other", "media_item", bg("Theirs".into())).await;
+    // The agency lowers its own number: nothing goes, and what is there stays free to change.
+    let set = |n: i64| {
+        let key = "media.backgrounds_max";
+        w.s.kernel.set_tenant_setting(&w.admin, key, json!(n))
+    };
+    set(5).await.expect("the agency lowers it");
+    assert_eq!(
+        w.names("background").await.len(),
+        21,
+        "one of them archived"
+    );
+    let (st, j) = w
+        .patch(
+            "manager",
+            "media_item",
+            &ids[0],
+            json!({ "name": "Renamed" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "a full list stays free to change: {j}");
+    set(20).await.expect("and puts it back");
+    // One archived does not come back once the place is taken.
+    assert_eq!(w.command(&ids[0], "archive").await.0, StatusCode::OK);
+    w.create("manager", "media_item", bg("In its place".into()))
+        .await;
+    let back = w.command(&ids[0], "reactivate").await;
+    assert_eq!(of(&back), full, "one brought back too many: {back:?}");
 }

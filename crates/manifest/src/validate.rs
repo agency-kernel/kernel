@@ -2699,6 +2699,12 @@ fn blueprint(
         c.check(m, b)
             .map_err(|e| err(f, format!("coded {}: {e}", c.field)))?;
     }
+    for g in &b.goes_last {
+        g.check(b).map_err(|e| err(f, format!("goes_last: {e}")))?;
+    }
+    for a in &b.at_most {
+        a.check(m, b).map_err(|e| err(f, format!("at_most: {e}")))?;
+    }
     for c in &b.clears {
         c.check(m, b).map_err(|e| err(f, format!("clears: {e}")))?;
     }

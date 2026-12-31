@@ -12632,6 +12632,125 @@ fn a_file_stamp_and_what_a_command_clears_are_checked_at_load() {
     }
 }
 
+/// A place no one gave and the most there may be (`goes_last`, `at_most`): what a load refuses.
+#[test]
+fn a_last_place_and_a_most_are_checked_at_load() {
+    const MEDIA: &str = "packs/tutoring/blueprints/media_item.yaml";
+    let load = |from: &str, to: &str| {
+        tutoring_with(MEDIA, from, to)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    };
+    let last = "{ field: sort_order, within: [kind] }";
+    let most = "{ when: { kind: background, status: active }, setting: media.backgrounds_max, refused: media_item.too_many_backgrounds }";
+    load(last, "{ field: sort_order }").expect("one group");
+    let number =
+        "type: int, default: 0, label: field.media_item.sort_order, rules: { min: 0, max: 100000 }";
+    let when = "kind: background, status: active";
+    let (setting, refused) = ("media.backgrounds_max", "media_item.too_many_backgrounds }");
+    let everyone = "is not a required text field everyone reads";
+    for (from, to, why) in [
+        (last, "{ field: nonsense }", "unknown field nonsense"),
+        (
+            last,
+            "{ field: name }",
+            "name is not a whole number everyone reads",
+        ),
+        (
+            number,
+            &format!("nullable: true, {number}"),
+            "sort_order is not a whole number everyone reads",
+        ),
+        (
+            "  attrs:\n    tenant:",
+            "  internal: [sort_order]\n  attrs:\n    tenant:",
+            "sort_order is not a whole number everyone reads",
+        ),
+        (
+            last,
+            "{ field: sort_order, within: [nonsense] }",
+            "unknown field nonsense",
+        ),
+        (last, "{ field: sort_order, within: [mode] }", everyone),
+        (
+            number,
+            "type: int, default: 0, label: field.media_item.sort_order, rules: { min: 0 }",
+            "declares no min and max",
+        ),
+        (
+            number,
+            "type: int, label: field.media_item.sort_order, rules: { min: 0, max: 100000 }",
+            "has no default",
+        ),
+        (
+            last,
+            "{ field: sort_order }\n  - { field: sort_order, within: [kind] }",
+            "sort_order is placed twice",
+        ),
+        (
+            "label: field.media_item.kind,",
+            "default: background, label: field.media_item.kind,",
+            "within: kind has a default",
+        ),
+        (
+            "goes_last:\n",
+            "form_rules:\n  - { id: a, fields: [sort_order], required: \"true\" }\ngoes_last:\n",
+            "sort_order is in the form rule a",
+        ),
+        (most, &most.replace(when, ""), "names no field"),
+        (
+            most,
+            &most.replace(when, "nonsense: x"),
+            "unknown field nonsense",
+        ),
+        (most, &most.replace(when, "mode: remote"), everyone),
+        (
+            most,
+            &most.replace(when, "kind: sound"),
+            "sound is no value kind may hold",
+        ),
+        (
+            most,
+            &most.replace(when, "name: Sky"),
+            "Sky is no value name may hold",
+        ),
+        (
+            most,
+            &most.replace(when, "status: gone"),
+            "gone is no value status may hold",
+        ),
+        (
+            most,
+            &most.replace(setting, "media.nonsense"),
+            "undeclared key media.nonsense",
+        ),
+        (
+            most,
+            &most.replace(setting, "site.department_table"),
+            "site.department_table is not an int key of the tenant",
+        ),
+        (
+            most,
+            // A site may hold its own number of this one, which nothing would read.
+            &most.replace(setting, "series.retro_edit_days"),
+            "series.retro_edit_days is not an int key of the tenant",
+        ),
+        (
+            most,
+            &most.replace(refused, "media_item.nonsense }"),
+            "is not a declared 409 reason",
+        ),
+        (
+            most,
+            &most.replace(refused, "media_item.url }"),
+            "is not a declared 409 reason",
+        ),
+    ] {
+        let e = load(from, to).expect_err(&format!("{to} {why}"));
+        assert!(e.contains(why), "{to}: {e}");
+    }
+}
+
 /// Form rules (ADR 033): what a load refuses. Each case is one rule put in place of a good one.
 #[test]
 fn form_rules_are_checked_at_load() {
@@ -14241,6 +14360,23 @@ fn each_refusal_of_a_follow_stands_alone() {
                 )]
             },
         ),
+        (
+            "a count's field",
+            "billing_city decides which records are counted",
+            &|b| {
+                b.at_most = vec![y(
+                    "{ when: { billing_city: a }, setting: a.b, refused: a.b }",
+                )]
+            },
+        ),
+        (
+            "a place's group",
+            "billing_city decides which records are counted",
+            &|b| b.goes_last = vec![y("{ field: zone, within: [billing_city] }")],
+        ),
+        ("a place", "billing_city is already written", &|b| {
+            b.goes_last = vec![y("{ field: billing_city }")]
+        }),
         ("unique where", "billing_city may have to be unique", &|b| {
             b.indexes.push(y(
                 "{ name: x, columns: [tenant_id], unique: true, where: { billing_city: a } }",

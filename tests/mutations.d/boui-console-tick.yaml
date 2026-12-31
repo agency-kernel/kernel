@@ -6,8 +6,8 @@ mutations:
   - id: boui-tick-media-reorder
     rule: boui-64
     file: packs/tutoring/blueprints/media_item.yaml
-    search: "  fields: [name, url, mode, roles, subject_id, level_id, sort_order]"
-    replace: "  fields: [name, url, mode, roles, subject_id, level_id]"
+    search: "  fields: [name, url, picture, mode, roles, subject_id, level_id, sort_order]"
+    replace: "  fields: [name, url, picture, mode, roles, subject_id, level_id]"
     run: cargo test -p server --all-features --test media_items a_manager_reorders_media_items_and_every_list_follows
     fails_with: "the manager reorders"
     needs: [db]

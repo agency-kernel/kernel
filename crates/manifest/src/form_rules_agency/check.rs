@@ -139,6 +139,7 @@ fn written_for_them(m: &Manifest, b: &Blueprint) -> BTreeSet<String> {
     let alone = b.commands.values().filter(alone);
     out.extend(alone.flat_map(|c| c.fields.iter().cloned()));
     out.extend(b.coded.iter().map(|c| c.field.clone()));
+    out.extend(b.goes_last.iter().map(|g| g.field.clone()));
     // A module writes on its own what its writes and its commands take: which of it a person answered is not said here.
     let modules = b.create.iter().chain(&b.update).filter(|w| w.module_only);
     out.extend(modules.flat_map(|w| &w.fields).flatten().cloned());

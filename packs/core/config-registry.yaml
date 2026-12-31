@@ -3962,6 +3962,17 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.site.near_roles
+  # How many backgrounds an agency keeps in use (blueprint `at_most`); an agency may only lower it.
+  - key: media.backgrounds_max
+    owner: kernel
+    type: int
+    default: 20
+    min: 1
+    max: 200
+    ceiling: true
+    scopes: [platform, tenant]
+    consumers: [kernel]
+    label: config.media.backgrounds_max
   # The table a site's department is read from by its postal code (kernel `coded`); none: it is typed by hand.
   - key: site.department_table
     owner: kernel

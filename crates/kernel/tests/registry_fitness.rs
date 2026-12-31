@@ -145,6 +145,11 @@ fn config_keys_are_declared_and_consumed() {
         .flat_map(|b| &b.coded)
         .map(|c| c.setting.as_str())
         .collect();
+    // Named by a blueprint's `at_most`, read by the kernel's `placed` on the write that adds one.
+    let most_keys: BTreeSet<&str> = (m.blueprints.iter())
+        .flat_map(|b| &b.at_most)
+        .map(|a| a.setting.as_str())
+        .collect();
     // Named by a lookup's `shown_to`, read by the kernel when the record is read.
     let named_keys: BTreeSet<&str> = (m.blueprints.iter())
         .flat_map(|b| &b.read_model.lookups)
@@ -384,6 +389,7 @@ fn config_keys_are_declared_and_consumed() {
             let via_stamp =
                 stamp_keys.contains(k.key.as_str()) && src.contains("&t.create_from_settings");
             let via_coded = coded_keys.contains(k.key.as_str()) && src.contains("&c.setting");
+            let via_most = most_keys.contains(k.key.as_str()) && src.contains("&a.setting");
             let via_shorten = shorten_keys.contains(k.key.as_str()) && src.contains("&sh.values");
             let via_named = named_keys.contains(k.key.as_str()) && src.contains("&c.until");
             let via_spans = span_keys.contains(k.key.as_str()) && src.contains("&x.setting");
@@ -444,6 +450,7 @@ fn config_keys_are_declared_and_consumed() {
                     || via_params
                     || via_shorten
                     || via_coded
+                    || via_most
                     || via_stamp
                     || via_named
                     || via_spans
@@ -512,6 +519,7 @@ fn reason_codes_are_declared_used_and_labelled() {
         from_blueprints.extend(b.conflicts.iter().map(|c| c.refused.as_str()));
         from_blueprints.extend(b.shorten.iter().map(|sh| sh.refused.as_str()));
         from_blueprints.extend(b.coded.iter().map(|c| c.refused.as_str()));
+        from_blueprints.extend(b.at_most.iter().map(|a| a.refused.as_str()));
         from_blueprints.extend(b.unique_contacts.iter().map(|u| u.refused.as_str()));
         from_blueprints.extend(b.import.iter().map(|i| i.refused.as_str()));
         // Someone still expected at a session is not archived (kernel `leaving`).

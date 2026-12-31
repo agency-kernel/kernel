@@ -666,6 +666,14 @@ fn whatever_else_writes_a_field_keeps_its_value() {
         "AGENCY FATE COPY"
     );
 
+    // Given by the kernel to a create that names none.
+    let media = opened("media_item", &[]);
+    assert_eq!(
+        cleared(&media, "media_item", "sort_order"),
+        [Why::Fate],
+        "AGENCY FATE GOES LAST"
+    );
+
     // Read from another field, and written by a webhook alone.
     let site = opened("site_profile", &[]);
     assert_eq!(

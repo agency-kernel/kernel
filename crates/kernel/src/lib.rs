@@ -66,6 +66,7 @@ pub mod migrate;
 mod modules;
 mod org_scope;
 pub mod pack_upgrade;
+mod placed;
 pub mod placement;
 pub mod platform;
 mod policies;

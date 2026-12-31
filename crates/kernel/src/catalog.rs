@@ -460,6 +460,10 @@ pub struct Table {
     pub shorten: Vec<Shorten>,
     /// Codes read from another field (blueprint `coded`), on every create and update.
     pub coded: Vec<manifest::CodedDecl>,
+    /// Numbers a create that names none takes after the others' (blueprint `goes_last`, kernel `placed`).
+    pub goes_last: Vec<crate::placed::GoesLast>,
+    /// The most records of one sort (blueprint `at_most`, kernel `placed`).
+    pub at_most: Vec<manifest::AtMostDecl>,
     /// Fields an update empties when it makes a condition true (blueprint `clears`).
     pub clears: Vec<manifest::ClearsDecl>,
     /// Contacts kept to one person each (blueprint `unique_contacts`, kernel `contacts`).
@@ -1043,6 +1047,8 @@ fn internal(
         locks: vec![],
         shorten: vec![],
         coded: vec![],
+        goes_last: vec![],
+        at_most: vec![],
         clears: vec![],
         unique_contacts: None,
         honours: BTreeMap::new(),
@@ -2446,6 +2452,8 @@ impl Catalog {
                 cascades: b.cascades.clone(),
                 locks: b.locks.clone(),
                 coded: b.coded.clone(),
+                goes_last: crate::placed::GoesLast::of(b),
+                at_most: b.at_most.clone(),
                 clears: b.clears.clone(),
                 shorten: b
                     .shorten

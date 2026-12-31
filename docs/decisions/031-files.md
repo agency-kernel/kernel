@@ -80,12 +80,17 @@ none is used without the owner's yes.
    its update path, a field written once), with the settings read in the batch's own transaction. A record the
    batch creates before it is named by the id its create gives it. It answers the file's metadata.
 
+Added for media items (k-background-upload):
+
+- A background takes an uploaded picture (`media_item.picture`: png, jpeg or webp) in place of an address, never both.
+  Its readers are the item's: every member of the agency, signed in. It has no public address, like any other file.
+
 ## Alternatives considered
 
 - An object store (S3-compatible) with signed URLs: cheaper storage at volume, but a paid service, a second place
   to secure and back up, and a signed URL is readable by whoever holds it, outside the record's access.
 - Large objects (`lo_*`): outside the row, so RLS does not cover them and they need their own cleanup.
-- A URL field only (as media items): a person cannot attach their own document.
+- A URL field only (as media items were at first): a person cannot attach their own document.
 
 ## Consequences
 

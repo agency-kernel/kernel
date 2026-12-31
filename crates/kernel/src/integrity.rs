@@ -175,6 +175,8 @@ impl Kernel {
         let fields = &*self.shortened(s, ctx, t, None, fields).await?;
         // A code its number says is read, never typed otherwise (kernel `coded`).
         let fields = &*self.with_codes(s, ctx, t, None, fields).await?;
+        // A place no one gave is the last one (kernel `placed`).
+        let fields = &*self.placed_last(s, ctx, t, fields).await?;
         let mut derived = self.labels_for(s, ctx, t, fields).await?;
         // A `default: now` timestamp is the request's time (the tenant's clock), as a command's `set: now` (G33).
         let now = self.clock.now(ctx.tenant);
@@ -222,6 +224,7 @@ impl Kernel {
         // Each choice fits its declared source on the row as stored (ADR 035).
         self.check_sources(s, ctx, t, None, &rec).await?;
         self.check_definition_count(s, ctx, t, None, &rec).await?;
+        self.check_at_most(s, ctx, t, None, &rec).await?;
         // Overlap rules (step 4) on the same row, in the same transaction (an inverted range is left to the rules).
         self.check_conflicts(s, ctx, t, &rec, None, None).await?;
         self.check_roster(s, ctx, t, None, &rec).await?;
@@ -343,6 +346,7 @@ impl Kernel {
         self.check_sources(s, ctx, t, Some(cur), &rec).await?;
         self.check_definition_count(s, ctx, t, Some(cur), &rec)
             .await?;
+        self.check_at_most(s, ctx, t, Some(cur), &rec).await?;
         // Record rules hold on the row as stored, whichever path wrote it (GD15, steps 3b and 4).
         // The fields this write sets (the caller's, a command's `set` ones and its lifecycle field, a port's file).
         let written: BTreeSet<String> = fields.keys().chain(port.keys()).cloned().collect();

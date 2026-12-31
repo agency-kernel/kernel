@@ -209,6 +209,7 @@ config.person.import_columns: "Colonnes d'un fichier de personnes"
 config.person.import_duplicates: "Ce qui fait un doublon à l'import"
 config.person.own_answers: "Réponses qu'une personne donne elle-même avant la validation"
 config.site.department_table: "D'où vient le département d'un site"
+config.media.backgrounds_max: "Fonds utilisés en même temps"
 config.site.prospection_moves: "Étapes de prospection permises"
 config.site.assign_steps: "Qui peut être affecté à chaque étape de prospection"
 config.site.status_roles: "Qui suspend, rouvre et ferme un site"
@@ -1146,6 +1147,10 @@ reason.partner.sport_kind: "Choisissez un sport de la liste des sports de l'asso
 reason.partner.website: "Utilisez une adresse https pour le site web"
 # ---- médias (back-office, D11) ----
 reason.media_item.url: "Cette adresse pointe vers la machine de la personne qui regarde (localhost) : utilisez une adresse https publique ou un fichier du pack (asset:...)"
+reason.media_item.video_address: "Une vidéo a besoin d'une adresse"
+reason.media_item.picture_background: "Seul un fond accepte une image ; donnez une adresse à une vidéo"
+reason.media_item.one_picture: "Un fond a une adresse ou une image, pas les deux : retirez d'abord l'une des deux"
+reason.media_item.too_many_backgrounds: "Il y a déjà {max} fonds utilisés : archivez-en un d'abord"
 # ---- sites (back-office, lane KD5) ----
 reason.org_unit.parent_required: "Une nouvelle unité se place sous une unité parente"
 reason.site_profile.website: "Utilisez une adresse https pour le site web"
