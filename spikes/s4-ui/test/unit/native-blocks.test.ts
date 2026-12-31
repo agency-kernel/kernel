@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createElement as h } from 'react';
 import { parse } from 'yaml';
+import { loadCore } from '@s4/compiler';
 import { BLOCK_PROPS } from '@s4/schema';
 import { html, recordsCtx, STRINGS, textOf } from './native-render.ts';
 
@@ -53,6 +54,12 @@ const PENDING = new Set([
   // the person's own messages: native lands with the pupils' and parents' header bell (row f-bell-family, PC-M2)
   'inbox@1',
 ]);
+
+// A block the app draws and its client list leaves out is sent as "needs a newer version of the app" (kds-native-blocks).
+test('the newest app says it draws every block it draws, and no other', () => {
+  const newest = loadCore().clients.filter((c) => c.platform !== 'web')[0];
+  assert.deepEqual([...newest.blocks].sort(), [...NATIVE_BLOCKS].sort(), 'A BLOCK THE APP DRAWS IS NOT SENT TO IT');
+});
 
 test('every web block has a native block on the same data doors (or is a listed pending family)', () => {
   const missing: string[] = [];

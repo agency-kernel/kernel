@@ -52,7 +52,7 @@ test('an option is sent only when its ref is allowed; a chooser with none left i
   );
   // labels are localised in place; a build without the block gets no chooser
   assert.equal(node(docOf(bundle, ['manager']), 'create').props.options[0].label, 'A learner');
-  assert.equal(node(docOf(bundle, ['manager'], core.clients[1]), 'create')?.block === 'chooser@1', false);
+  assert.equal(node(docOf(bundle, ['manager'], core.clients.find((c) => c.id === 'native-1.0')!), 'create')?.block === 'chooser@1', false);
 });
 
 test('schema: one target per option, at most 12 options, columns 1–4', () => {

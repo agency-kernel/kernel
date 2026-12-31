@@ -1,0 +1,12 @@
+# Lane K-DS, kds/bundle-9 (rules: docs/lessons.d/kds-bundle-9.md).
+format: mutations/1
+mutations:
+  # The phone app draws the filter panel, but its client list leaves it out: the page says it needs a newer version.
+  - id: kds-b9-client-list
+    rule: kds-b9-1
+    file: spikes/s4-ui/fixtures/core/clients.yaml
+    search: "quiz@1, board@1, filter-panel@1, timeframe@1,"
+    replace: "quiz@1, board@1, timeframe@1,"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test test/unit/native-blocks.test.ts"
+    fails_with: "A BLOCK THE APP DRAWS IS NOT SENT TO IT"
