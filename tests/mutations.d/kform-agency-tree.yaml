@@ -1,0 +1,52 @@
+# Mutation checks of a condition as a tree and as its text (lane K-FORM,
+# ADR 033 decision 21; format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # A join inside another keeps its parentheses.
+  - id: kform-agency-tree-parens
+    rule: ADR-033-21
+    file: crates/manifest/src/form_rules_agency/tree.rs
+    search: "Ok(if within { format!(\"({out})\") } else { out })"
+    replace: "Ok(if within { out.clone() } else { out })"
+    run: cargo test -p manifest --lib agency_rules::tree
+    fails_with: "TREE OF record.a == 1 && .record.b"
+  # A quote in a value never ends it.
+  - id: kform-agency-tree-quotes
+    rule: ADR-033-21
+    file: crates/manifest/src/form_rules_agency/tree.rs
+    search: "'\\\\' | '\\'' => out.extend(['\\\\', c]),"
+    replace: "'\\\\' => out.extend(['\\\\', c]),"
+    run: cargo test -p manifest --lib agency_rules::tree
+    fails_with: "TREE QUOTES"
+  # What is read is a name, never an expression.
+  - id: kform-agency-tree-name
+    rule: ADR-033-21
+    file: crates/manifest/src/form_rules_agency/tree.rs
+    search: "let read = read.filter(|r| readable(r)).ok_or_else(bad)?;"
+    replace: "let read = read.ok_or_else(bad)?;"
+    run: cargo test -p manifest --lib agency_rules::tree
+    fails_with: "TREE NAME"
+  # A value written first is read from the other side.
+  - id: kform-agency-tree-flipped
+    rule: ADR-033-21
+    file: crates/manifest/src/form_rules_agency/tree.rs
+    search: "\"op\": back, \"value\": scalar(l)?"
+    replace: "\"op\": op, \"value\": scalar(l)?"
+    run: cargo test -p manifest --lib agency_rules::tree
+    fails_with: "TREE FLIPPED"
+  # A tree with more in it than is read is none.
+  - id: kform-agency-tree-known
+    rule: ADR-033-21
+    file: crates/manifest/src/form_rules_agency/tree.rs
+    search: "let value = o.get(\"value\").filter(|_| known(&[\"read\", \"op\", \"value\"]));"
+    replace: "let value = o.get(\"value\");"
+    run: cargo test -p manifest --lib agency_rules::tree
+    fails_with: "TREE NOT ONE"
+  # A text too long or too deep is not parsed: a stack overflow ends the process.
+  - id: kform-agency-tree-bounded
+    rule: ADR-033-21
+    file: crates/manifest/src/form_rules_agency/tree.rs
+    search: "cel::bounded(src, chars).ok()?;"
+    replace: "cel::bounded(src, chars * 100).ok()?;"
+    run: cargo test -p manifest --lib agency_rules::tree
+    fails_with: "TREE TOO LONG"

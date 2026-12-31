@@ -10,6 +10,7 @@ use crate::form_rules_agency::{Why, join, parse};
 mod check;
 mod live;
 mod prove;
+mod tree;
 
 const PUPIL: &str = "record.kind == 'learner'";
 
