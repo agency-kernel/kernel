@@ -361,11 +361,20 @@ impl AccessEngine {
         policies
             .merge(&extra, true)
             .map_err(|e| KernelError::Config(format!("cedar overlay: {e}")))?;
-        self.validated(policies)
+        // Strict validation holds each policy on its own and this set's were validated when it was made, so only the
+        // overlay's are validated again (#722); the role and internal-read checks still read the whole union.
+        self.validated_with(policies, &extra)
     }
 
     fn validated(&self, policies: PolicySet) -> Result<Self, KernelError> {
-        let res = Validator::new(self.schema.clone()).validate(&policies, ValidationMode::Strict);
+        let all = policies.clone();
+        self.validated_with(policies, &all)
+    }
+
+    /// `policies`, with `new` (the policies of it not validated yet) held to strict validation, and the whole set to
+    /// the role-attribute and internal-read checks.
+    fn validated_with(&self, policies: PolicySet, new: &PolicySet) -> Result<Self, KernelError> {
+        let res = Validator::new(self.schema.clone()).validate(new, ValidationMode::Strict);
         if !res.validation_passed() {
             let errs: Vec<String> = res.validation_errors().map(|e| e.to_string()).collect();
             return Err(KernelError::Config(format!(
@@ -715,14 +724,34 @@ impl AccessEngine {
         probes: &[PrincipalInfo],
         now: i64,
     ) -> Result<(), KernelError> {
+        self.check_publishable_on(catalog, probes, now, None)
+    }
+
+    /// [`Self::check_publishable`] on the exposed tables whose entity type is one of `only.0` and the actions of
+    /// `only.1`, every probe; `None` checks every table and action. For a tenant's overlay (ADR 004 (a)): its policies
+    /// each name one action and one entity type in their scope, so the residual of any other table or action is the
+    /// pack's own, held by the pack's checks.
+    pub fn check_publishable_on(
+        &self,
+        catalog: &Catalog,
+        probes: &[PrincipalInfo],
+        now: i64,
+        only: Option<(&BTreeSet<String>, &BTreeSet<String>)>,
+    ) -> Result<(), KernelError> {
         let (tenant, actor) = (TenantId(Uuid::nil()), ActorId(Uuid::nil()));
         for t in catalog.tables().filter(|t| t.exposed) {
             let map = t
                 .access
                 .as_ref()
                 .ok_or_else(|| KernelError::Config(format!("{} has no access map", t.name)))?;
+            if only.is_some_and(|(types, _)| !types.contains(map.entity_type)) {
+                continue;
+            }
             for p in probes {
                 for a in ACTIONS {
+                    if only.is_some_and(|(_, actions)| !actions.contains(a)) {
+                        continue;
+                    }
                     self.residual(map, tenant, actor, p, a, now)?;
                 }
             }

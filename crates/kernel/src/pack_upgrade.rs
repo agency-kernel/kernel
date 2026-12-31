@@ -384,10 +384,12 @@ pub fn dry_run(
         }
     }
     // A policy overlay the candidate refuses: reported before the upgrade goes live, naming the grant (ADR 004 (a)).
+    // The candidate first: the current pack is checked only when the candidate refuses (a grant that already failed
+    // is not the upgrade's doing), each check a translation of the tables the grants name.
     if let Some(g) = &t.access_grants
-        && crate::policy_overlay::check_on(current, t.platform_role_order.as_deref(), g).is_ok()
         && let Err(reason) =
             crate::policy_overlay::check_on(candidate, t.platform_role_order.as_deref(), g)
+        && crate::policy_overlay::check_on(current, t.platform_role_order.as_deref(), g).is_ok()
     {
         out.push(Finding {
             kind: Kind::AccessRefused,

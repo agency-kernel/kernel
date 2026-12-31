@@ -46,8 +46,8 @@ mutations:
   - id: kgap-overlay-gate-names-grant
     rule: ADR004
     file: crates/kernel/src/policy_overlay.rs
-    search: "        .find(|i| run(&grants[..=*i]).is_err())"
-    replace: "        .find(|_| true)"
+    search: "    let i = first_failing(grants.len(), |i| run(&grants[..=i]).is_err());"
+    replace: "    let i = first_failing(grants.len(), |_| true);"
     run: cargo test -p kernel --all-features --lib tests::policy_overlay::an_upgrade_that_breaks_a_stored_grant_is_reported_naming_it
     fails_with: "THE WRONG GRANT WAS NAMED"
 
@@ -201,3 +201,36 @@ mutations:
     replace: "        let mut when = \"true\".to_string();"
     run: cargo test -p kernel --all-features --lib tests::policy_overlay::a_unit_grant_validates_on_every_located_type
     fails_with: "A GRANT WITHOUT ITS AGENCY"
+  # #722: the overlay's publish check runs on the tables and actions its grants name. The set emptied: an
+  # untranslatable grant is published.
+  - id: kgap-overlay-narrow-empty
+    rule: ADR004
+    file: crates/kernel/src/policy_overlay.rs
+    search: "        types.insert(entity.to_string());\n"
+    replace: "        let _ = entity;\n"
+    run: cargo test -p kernel --all-features --lib tests::policy_overlay::an_overlay_is_checked_on_the_tables_and_actions_it_names
+    fails_with: "AN UNTRANSLATABLE permit WAS PUBLISHED"
+  # The narrowing dropped (the full check on every grant): a grant is held to a table it cannot change.
+  - id: kgap-overlay-narrow-wide
+    rule: ADR004
+    file: crates/kernel/src/policy_overlay.rs
+    search: "    let only = touched(&src);\n"
+    replace: "    let only = touched(&src).filter(|_| false);\n"
+    run: cargo test -p kernel --all-features --lib tests::policy_overlay::an_overlay_is_checked_on_the_tables_and_actions_it_names
+    fails_with: "THE CHECK WAS NOT NARROWED"
+  # The overlay's own policies not validated: an invalid one is accepted.
+  - id: kgap-overlay-validate-new
+    rule: ADR004
+    file: crates/kernel/src/access/mod.rs
+    search: "        let res = Validator::new(self.schema.clone()).validate(new, ValidationMode::Strict);\n"
+    replace: "        let res = Validator::new(self.schema.clone()).validate(&PolicySet::new(), ValidationMode::Strict);\n"
+    run: cargo test -p kernel --all-features --lib tests::policy_overlay::an_overlay_policy_is_validated_strictly
+    fails_with: "AN INVALID OVERLAY POLICY WAS ACCEPTED"
+  # The first failing grant searched past its prefix: the grant named is a later one.
+  - id: kgap-overlay-first-failing
+    rule: ADR004
+    file: crates/kernel/src/policy_overlay.rs
+    search: "            hi = mid;\n"
+    replace: "            hi = mid.saturating_sub(1);\n"
+    run: cargo test -p kernel --all-features --lib tests::policy_overlay::the_first_failing_grant_is_the_least_failing_prefix
+    fails_with: "THE HALVING NAMED ANOTHER GRANT"

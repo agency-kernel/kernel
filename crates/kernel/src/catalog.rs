@@ -2192,6 +2192,14 @@ impl Catalog {
     pub fn table(&self, name: &str) -> Option<&Table> {
         self.tables.get(name)
     }
+    /// Tests: the access map of the table holding `entity_type`, to break it on purpose.
+    #[cfg(test)]
+    pub(crate) fn access_of_mut(&mut self, entity_type: &str) -> Option<&mut AccessMap> {
+        self.tables
+            .values_mut()
+            .filter_map(|t| t.access.as_mut())
+            .find(|a| a.entity_type == entity_type)
+    }
     /// Tables in migration order.
     pub fn tables(&self) -> impl Iterator<Item = &Table> {
         self.order.iter().map(|n| &self.tables[n])
