@@ -202,6 +202,7 @@ fn takes(b: &Blueprint, c: &Field) -> Result<(), String> {
     let shortened = b.shorten.iter().any(|s| s.field == f)
         || b.coded.iter().any(|c| c.field == f)
         || b.goes_last.iter().any(|g| g.field == f)
+        || b.lands.iter().any(|l| l.field == f)
         || b.clears.iter().any(|c| has(&c.fields));
     // The kernel writes a copy without reading the codes again: one read from it would stay the old one.
     let read = |c: &CodedDecl| c.from == f || c.when.contains_key(f);

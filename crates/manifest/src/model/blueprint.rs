@@ -1131,6 +1131,9 @@ pub struct Blueprint {
     /// Fields an update empties when it makes a condition true (someone who comes back): see [`ClearsDecl`].
     #[serde(default)]
     pub clears: Vec<ClearsDecl>,
+    /// Where a change of a closed list ends (someone who comes back waits first): see [`LandsDecl`].
+    #[serde(default)]
+    pub lands: Vec<LandsDecl>,
     /// Contacts kept to one person each, as the tenant's setting says (`UniqueContactsDecl`).
     #[serde(default)]
     pub unique_contacts: Option<UniqueContactsDecl>,

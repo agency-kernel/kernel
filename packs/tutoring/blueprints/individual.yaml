@@ -305,6 +305,15 @@ rules:
   - { require: "record.status != 'archived' || (related.children_pairs_active.size() == 0 && related.children_pairs_paused.size() == 0)", refused: individual.archive_open_pair, on_set: [status] }
   # A learner comes back from the archive only with a guardian who is not archived.
   - { require: "record.kind != 'learner' || before.status != 'archived' || record.status == 'archived' || related.guardian_people.exists(g, g.status != 'archived')", refused: individual.reactivate_without_guardian, on_set: [status] }
+# A pupil who comes back is active when they came to enough sessions before; otherwise they wait, as an enrolled one does
+# (automations.yaml `pupil_becomes_active`).
+lands:
+  - field: status
+    from: archived
+    to: active
+    lands: pre_registered
+    when: "record.kind == 'learner'"
+    unless: { filter: "record.tutorials_attended >= settings.enough", settings: { enough: person.sessions_to_active } }
 # Whoever comes back has left no more: the exit date and reason go with the change of status (the history keeps them).
 clears:
   - { when: "before.status == 'archived' && record.status != 'archived'", fields: [exited_on, exit_reason_id, exit_reason] }

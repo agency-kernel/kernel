@@ -198,8 +198,18 @@ impl Kernel {
         tenant: kernel_api::TenantId,
         spec: &AutomationDecl,
     ) -> Result<std::collections::BTreeMap<String, i64>, KernelError> {
+        self.int_settings(tx, tenant, spec.trigger.settings()).await
+    }
+
+    /// The agency's values of the `int` settings a filter reads (`keys`: name to key).
+    pub(crate) async fn int_settings(
+        &self,
+        tx: &crate::db::tx::TenantTx,
+        tenant: kernel_api::TenantId,
+        keys: &std::collections::BTreeMap<String, String>,
+    ) -> Result<std::collections::BTreeMap<String, i64>, KernelError> {
         let mut out = std::collections::BTreeMap::new();
-        for (name, key) in spec.trigger.settings() {
+        for (name, key) in keys {
             let v = self.setting_in_str(tx, tenant, key).await?;
             let v = v
                 .as_i64()

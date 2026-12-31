@@ -84,14 +84,6 @@ fn read_before(b: &Blueprint, f: &str) -> Option<String> {
     if b.clears.iter().any(|c| by(&c.when)) {
         return Some("another clears".into());
     }
-    let coded = |c: &&CodedDecl| c.field == f || c.from == f || c.when.contains_key(f);
-    if let Some(c) = b.coded.iter().find(coded) {
-        return Some(format!("the code {}", c.field));
-    }
-    let short = |s: &&ShortenDecl| s.by == f || s.when.contains_key(f);
-    if let Some(s) = b.shorten.iter().find(short) {
-        return Some(format!("the short text {}", s.field));
-    }
     let reads = |src: &String| crate::form_rules::reads(&b.relations, src).contains(f);
     let asks = |r: &&crate::form_rules::FormRule| {
         [&r.visible, &r.required, &r.read_only]
@@ -101,6 +93,19 @@ fn read_before(b: &Blueprint, f: &str) -> Option<String> {
     };
     if let Some(r) = b.form_rules.iter().find(asks) {
         return Some(format!("the form rule {}", r.id));
+    }
+    decided_before(b, f)
+}
+
+/// The code, the short text or the list a write works out from field `f` as it was sent.
+pub(super) fn decided_before(b: &Blueprint, f: &str) -> Option<String> {
+    let coded = |c: &&CodedDecl| c.field == f || c.from == f || c.when.contains_key(f);
+    if let Some(c) = b.coded.iter().find(coded) {
+        return Some(format!("the code {}", c.field));
+    }
+    let short = |s: &&ShortenDecl| s.by == f || s.when.contains_key(f);
+    if let Some(s) = b.shorten.iter().find(short) {
+        return Some(format!("the short text {}", s.field));
     }
     let list = |x: &&Field| {
         let on = x.source.iter().flat_map(|s| &s.depends);

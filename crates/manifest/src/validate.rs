@@ -2754,6 +2754,13 @@ fn blueprint(
     for c in &b.clears {
         c.check(m, b).map_err(|e| err(f, format!("clears: {e}")))?;
     }
+    for l in &b.lands {
+        l.check(m, b).map_err(|e| err(f, format!("lands: {e}")))?;
+        if let Some(u) = &l.unless {
+            fanout_filter(m, b, &u.filter, &u.settings)
+                .map_err(|e| err(f, format!("lands: unless: {e}")))?;
+        }
+    }
     if let Some(u) = &b.unique_contacts {
         u.check(m, b)
             .map_err(|e| err(f, format!("unique_contacts: {e}")))?;
@@ -3048,6 +3055,11 @@ fn read_model(
                     c.name, b.entity
                 ),
             ));
+        }
+        // The kernel counts the people of a `meets` on their own (`count_expr`): it would leave `belongs_to` out.
+        if c.belongs_to.is_some() && c.meets.is_some() {
+            let n = &c.name;
+            return Err(err(f, format!("count {n}: belongs_to and meets together")));
         }
         // `belongs_to`: a visible reference of the counted entity to one record of an entity with access.
         let inside = match (&c.belongs_to, target) {

@@ -595,6 +595,71 @@ async fn a_pupil_becomes_active_after_enough_sessions() {
     );
 }
 
+/// A pupil put back from the archive as active is so when they came to the agency's number of sessions before
+/// (`person.sessions_to_active`); otherwise they wait as pre-registered. Everyone else is active, as asked.
+#[tokio::test]
+async fn a_pupil_who_comes_back_is_active_after_enough_sessions() {
+    let Some(w) = world().await else { return };
+    let k = &w.s.kernel;
+    let more = |n: i64| k.set_tenant_setting(&w.admin, "person.sessions_to_active", json!(n));
+    more(2).await.unwrap();
+    let status = async |id: &str| {
+        let path = format!("{PEOPLE}/{id}");
+        let (_, j) = w.call("GET", &path, &w.manager, None).await;
+        j["status"].as_str().unwrap_or_default().to_string()
+    };
+    let back = async |id: &str, to: &str| {
+        w.change(id, json!({ "status": "archived" })).await;
+        w.change(id, json!({ "status": to })).await;
+    };
+    // `came` sessions, and a guardian: no pupil comes back without one.
+    let pupil = async |came: usize| {
+        let (actor, _) = w.seated(&[("learner", w.near)]).await;
+        let id = w.person(w.near, "learner", json!({})).await;
+        let home = Uuid::new_v4();
+        w.db.add_guardian(w.admin.tenant, ActorId(home), w.near, &[actor])
+            .await;
+        let parent = w.person(w.near, "guardian", json!({})).await;
+        w.db.exec(&format!(
+            "UPDATE individuals SET actor_id = '{actor}' WHERE id = '{id}'; \
+             UPDATE individuals SET actor_id = '{home}' WHERE id = '{parent}'"
+        ))
+        .await;
+        for _ in 0..came {
+            let (t, o, near) = (w.admin.tenant.0, Uuid::new_v4(), w.near);
+            w.db.exec(&format!(
+                "INSERT INTO occurrences (tenant_id, id, site_id, provider_id, beneficiary_id, status, title, starts_at, ends_at) \
+                 VALUES ('{t}', '{o}', '{near}', '{}', '{actor}', 'done', 'Session', now(), now() + interval '1 hour'); \
+                 INSERT INTO participations (tenant_id, id, occurrence_id, site_id, party_id, role, attendance) \
+                 VALUES ('{t}', '{}', '{o}', '{near}', '{actor}', 'beneficiary', 'present')",
+                Uuid::new_v4(),
+                Uuid::new_v4()
+            ))
+            .await;
+        }
+        id
+    };
+    let (few, enough) = (pupil(1).await, pupil(2).await);
+    back(&few, "active").await;
+    assert_eq!(status(&few).await, "pre_registered", "ACTIVE AT ONCE");
+    let kept = w.newest(&few, &w.manager).await;
+    let line = "status: \"archived\" > \"pre_registered\"";
+    assert!(kept.iter().any(|k| k == line), "THE HISTORY: {kept:?}");
+    back(&enough, "active").await;
+    assert_eq!(status(&enough).await, "active", "ENOUGH BEFORE THEY LEFT");
+
+    // Whoever knows better says so afterwards, and another status is left as asked.
+    w.change(&few, json!({ "status": "active" })).await;
+    assert_eq!(status(&few).await, "active", "SET BY HAND");
+    back(&few, "suspended").await;
+    assert_eq!(status(&few).await, "suspended", "BACK AS SUSPENDED");
+    w.change(&few, json!({ "status": "active" })).await;
+    assert_eq!(status(&few).await, "active", "NOT FROM THE ARCHIVE");
+    let tutor = w.person(w.near, "tutor", json!({})).await;
+    back(&tutor, "active").await;
+    assert_eq!(status(&tutor).await, "active", "A TUTOR WAITS");
+}
+
 /// What counts towards `person.sessions_to_active`: a tutoring session that was held, once, for the pupil who had it.
 #[tokio::test]
 async fn only_tutoring_sessions_held_make_a_pupil_active() {

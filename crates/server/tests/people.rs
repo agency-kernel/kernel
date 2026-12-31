@@ -4003,7 +4003,7 @@ async fn archiving_holds_open_pairs_and_follows_the_guardian() {
     );
     assert_eq!(
         (status(&g_ind).await, status(&k_ind).await),
-        (json!("active"), json!("active")),
+        (json!("active"), json!("pre_registered")),
         "nothing written"
     );
 

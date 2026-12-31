@@ -17,7 +17,7 @@
 //!   instances with skewed clocks agree on what is due, and test tenants can still travel in time (ADR 023).
 pub mod doc;
 mod replan;
-mod run;
+pub(crate) mod run;
 mod schedule;
 pub(crate) mod time;
 pub(crate) mod tuning;

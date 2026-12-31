@@ -3187,6 +3187,46 @@ fn schedule_settings_are_checked() {
     refused(AUTO, filter, "", "settings are read by a filter");
 }
 
+/// Where a change ends is one of the list's own values, and nothing decides from the value it replaces before it lands.
+#[test]
+fn where_a_change_lands_is_checked() {
+    const PUPIL: &str = "packs/tutoring/blueprints/individual.yaml";
+    let on = "to: active\n    lands: pre_registered\n    when: \"record.kind == 'learner'\"\n";
+    let with = |to: &str| tutoring_with(PUPIL, on, to).err().map(|e| e.to_string());
+    let says = |to: &str, needle: &str, why: &str| {
+        let e = with(to).unwrap_or_default();
+        assert!(e.contains(needle), "{why}: {e}");
+    };
+    let to =
+        |lands: &str, when: &str| format!("to: active\n    lands: {lands}\n    when: \"{when}\"\n");
+    let pupil = "record.kind == 'learner'";
+    says(
+        &to("waiting", pupil),
+        "no option",
+        "A VALUE OFF THE LIST LANDS",
+    );
+    says(&to("active", pupil), "three values", "NOTHING CHANGES");
+    let own = "record.status == 'active'";
+    says(
+        &to("pre_registered", own),
+        "another visible field",
+        "ITS OWN FIELD IS READ",
+    );
+    let enough = "record.tutorials_attended >= settings.enough";
+    let asks = |filter: &str, needle: &str, why: &str| {
+        let e = tutoring_with(PUPIL, enough, filter).err();
+        let e = e.map(|e| e.to_string()).unwrap_or_default();
+        assert!(e.contains(needle), "{why}: {e}");
+    };
+    let hidden = format!("{enough} && record.city == 'x'");
+    asks(&hidden, "city is internal", "A HIDDEN FIELD DECIDES");
+    let own = format!("{enough} && record.status == 'archived'");
+    asks(&own, "status is the field", "THE STATUS DECIDES ITSELF");
+    let form = "required: \"record.status == 'archived' && 'exited_on' in settings.exit_asked\"";
+    let asks = "required: \"record.status == 'active' && 'exited_on' in settings.exit_asked\"";
+    refused(PUPIL, form, asks, "is read by the form rule exit_date");
+}
+
 /// `always_runs` is for a duty: live, and commands only, since a person may always refuse a message.
 #[test]
 fn an_automation_that_always_runs_is_live_and_sends_nothing() {
@@ -11523,6 +11563,14 @@ fn sums_ratios_and_ages_read_only_what_they_may() {
             "    - {{ name: left_for, entity: individual, by: managed_by, belongs_to: {{ on: exit_reason_id, where: {{ status: [active] }} }}, label: field.individual.tutorials_attended }}\n{COUNT}"
         ),
         "count left_for: belongs_to: exit_reason_id is not a visible reference of individual",
+    );
+    refused_as(
+        "BELONGS TO AND MEETS: ONE WOULD BE LEFT OUT",
+        HELD,
+        &format!(
+            "{HELD}, meets: {{ entity: availability, by: party_id, same: [weekday], holds: [start_minute, end_minute], days: [valid_from, valid_until] }}"
+        ),
+        "count tutorials_attended: belongs_to and meets together",
     );
     // A birth date is a date, and internal: the count would tell it.
     let count = "by: group_id, label: field.cohort.learner_count";

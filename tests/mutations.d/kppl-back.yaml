@@ -1,0 +1,69 @@
+# Mutation checks of a pupil who comes back from the archive (lane K-PPL, k-person-status).
+format: mutations/1
+mutations:
+  # Back is active, however few the sessions.
+  - id: kppl-back-lands
+    rule: ADR-033
+    file: crates/kernel/src/clears.rs
+    search: "        if steps.is_empty() {"
+    replace: "        if !steps.is_empty() || steps.is_empty() {"
+    run: cargo test -p server --all-features --test person_history a_pupil_who_comes_back
+    fails_with: "ACTIVE AT ONCE"
+    needs: [db]
+
+  # The sessions they came to before are not asked.
+  - id: kppl-back-count
+    rule: ADR-033
+    file: crates/kernel/src/clears.rs
+    search: "                && self.selects(s, ctx, t, cur, u).await?"
+    replace: "                && !self.selects(s, ctx, t, cur, u).await?\n                && false"
+    run: cargo test -p server --all-features --test person_history a_pupil_who_comes_back
+    fails_with: "ENOUGH BEFORE THEY LEFT"
+    needs: [db]
+
+  # Any change to active waits, wherever it comes from.
+  - id: kppl-back-from
+    rule: ADR-033
+    file: crates/kernel/src/clears.rs
+    search: "is(cur, &l.field, &l.from) && is(fields"
+    replace: "cur.contains_key(&l.field) && is(fields"
+    run: cargo test -p server --all-features --test person_history a_pupil_who_comes_back
+    fails_with: "SET BY HAND"
+    needs: [db]
+
+  # Everyone waits.
+  - id: kppl-back-pupil
+    rule: ADR-033
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "    lands: pre_registered\n    when: \"record.kind == 'learner'\""
+    replace: "    lands: pre_registered\n    when: \"record.kind != 'staff'\""
+    run: cargo test -p server --all-features --test person_history a_pupil_who_comes_back
+    fails_with: "A TUTOR WAITS"
+    needs: [db]
+
+  # A form rule answers for the value that was replaced.
+  - id: kppl-back-form
+    rule: ADR-033
+    file: crates/manifest/src/model/lands.rs
+    search: "if *v != self.to && *v != self.lands {"
+    replace: "if *v != self.lands {"
+    run: cargo test -p manifest --all-features --lib where_a_change_lands
+    fails_with: "no refusal: is read by the form rule"
+
+  # The status a write ends at tells a hidden field.
+  - id: kppl-back-hidden
+    rule: ADR-004
+    file: crates/manifest/src/model/lands.rs
+    search: "            if crate::sources::internal(b, &x) {"
+    replace: "            if false && crate::sources::internal(b, &x) {"
+    run: cargo test -p manifest --all-features --lib where_a_change_lands
+    fails_with: "A HIDDEN FIELD DECIDES"
+
+  # A count that says both leaves one out, and nothing says so.
+  - id: kppl-count-both
+    rule: ADR-004
+    file: crates/manifest/src/validate.rs
+    search: "        if c.belongs_to.is_some() && c.meets.is_some() {"
+    replace: "        if false && c.belongs_to.is_some() && c.meets.is_some() {"
+    run: cargo test -p manifest --all-features --lib sums_ratios_and_ages
+    fails_with: "BELONGS TO AND MEETS: ONE WOULD BE LEFT OUT: loaded"
