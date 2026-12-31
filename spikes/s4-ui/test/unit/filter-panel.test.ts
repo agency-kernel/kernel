@@ -297,5 +297,5 @@ test('G-PCL-11: panel tokens default to the block look, and the panel rule outra
   // `.filter-panel` alone ties with `.block` and loses to it (the shell's styles load later)
   assert.match(css, /\n\.block\.filter-panel \{ background: var\(--panel-background\); border-color: var\(--panel-border\); \}/);
   const web = readFileSync(join(import.meta.dirname, '..', '..', 'web', 'src', 'blocks', 'filter-panel', 'web.tsx'), 'utf8');
-  assert.equal(web.split('className="fp-chevron"').length - 1, 2, 'a chevron on the panel summary and on More filters');
+  assert.equal(web.split('className="fp-chevron"').length - 1, 3, 'a chevron on the panel summary, on More filters and on a values widget');
 });

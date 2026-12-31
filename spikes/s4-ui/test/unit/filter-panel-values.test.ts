@@ -37,14 +37,19 @@ test('VALUES: ITS OWN CHOICE DOES NOT NARROW ITS CHOICES, the other fields do', 
 test('VALUES: a chosen value the read left out stays, to be taken off; NO ID IS EVER SHOWN', () => {
   const group = fieldOf(meta, 'group_id')!;
   const read = [{ value: 'g1', label: 'Tuesday', count: 4 }];
-  assert.deepEqual(valueChoices(group, meta, read, ['g1', 'g2', 'g3'], { g2: 'Thursday' }, 'Chosen earlier'), [
+  assert.deepEqual(valueChoices(group, meta, read, ['g1', 'g2', 'g3'], { g2: 'Thursday' }, 'Chosen earlier', 'Not found'), [
     { value: 'g2', label: 'Thursday', count: null },
     { value: 'g3', label: 'Chosen earlier', count: null },
     { value: 'g1', label: 'Tuesday', count: 4 },
   ]);
   // a closed list and a status are worded by the metadata, a text by itself
-  const one = (f: string, value: string) => valueChoices(fieldOf(meta, f)!, meta, [{ value, label: null, count: 1 }], [], {}, '?')[0].label;
+  const one = (f: string, value: string) => valueChoices(fieldOf(meta, f)!, meta, [{ value, label: null, count: 1 }], [], {}, '?', 'Not found')[0].label;
   assert.deepEqual([one('level', 'high'), one('status', 'active'), one('city', 'Lyon')], ['High school', 'Active', 'Lyon']);
+});
+
+test('VALUES: A RECORD READ WITHOUT A NAME IS NOT CALLED CHOSEN', () => {
+  const got = valueChoices(fieldOf(meta, 'group_id')!, meta, [{ value: 'g9', label: null, count: 1 }], [], {}, 'Chosen earlier', 'Not found');
+  assert.deepEqual(got, [{ value: 'g9', label: 'Not found', count: 1 }]);
 });
 
 test('VALUES: a closed list has no search, which the server refuses on it', () => {

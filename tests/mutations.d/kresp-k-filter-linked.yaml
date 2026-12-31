@@ -1,0 +1,305 @@
+# Mutation checks of K-RESP's k-filter-ui part 2 (lane K-RESP; spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rule: docs/lessons.d/kresp-k-filter-linked.md. Browser checks run through test/e2e/serial.mjs.
+format: mutations/1
+mutations:
+  # A parent is named by its field; one left out narrows nothing.
+  - id: kresp-fl-by
+    rule: kresp-k-filter-linked-1
+    file: spikes/s4-ui/runtime/src/served-filters.ts
+    search: "    if (by && by !== p.f.field) p.f.served.by = by;"
+    replace: "    void by;"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-linked.test.ts'
+    fails_with: "LINKED: A PARENT IS NAMED BY ITS FIELD"
+  - id: kresp-fl-by-left-out
+    rule: kresp-k-filter-linked-1
+    file: spikes/s4-ui/runtime/src/served-filters.ts
+    search: "  for (const p of all) fieldOfId.set(String(p.x.id), p.f.field);"
+    replace: "  for (const x of items) fieldOfId.set(String(x.id), x.field);"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-linked.test.ts'
+    fails_with: "LINKED: A PARENT LEFT OUT NARROWS NOTHING"
+  # Choices are read under the parent's value.
+  - id: kresp-fl-term
+    rule: kresp-k-filter-linked-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "  return p ? termOf(p, state[p.field], typeOf(p.field)) : null;"
+    replace: "  return null;"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-linked.test.ts'
+    fails_with: "LINKED: THE PARENT'S VALUE IS THE TERM"
+  - id: kresp-fl-under
+    rule: kresp-k-filter-linked-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "  const terms = [pick, by].filter((t): t is Term => !!t);"
+    replace: "  const terms = [pick].filter((t): t is Term => !!t);"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-linked.test.ts'
+    fails_with: "LINKED: CHOICES ARE READ UNDER THE PARENT"
+  - id: kresp-fl-reads
+    rule: kresp-k-filter-linked-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "  if (f.served.values === 'in_use' || (f.served.by && narrowed)) return true;"
+    replace: "  if (f.served.values === 'in_use') return true;"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-linked.test.ts'
+    fails_with: "LINKED: A LINKED FILTER READS ITS CHOICES"
+  # A changed parent clears its children, down the chain, and only below.
+  - id: kresp-fl-clear
+    rule: kresp-k-filter-linked-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "      reached.add(f.field);\n      delete out[f.field];"
+    replace: "      reached.add(f.field);"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-linked.test.ts'
+    fails_with: "LINKED: A CHANGED PARENT CLEARS ITS CHILDREN"
+  - id: kresp-fl-clear-below
+    rule: kresp-k-filter-linked-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "  const moved = fields.filter((f) => !fixed(f) && term(f, prev) !== term(f, out)).map((f) => f.field);"
+    replace: "  const moved = fields.filter((f) => !fixed(f) && !f.served?.by && term(f, prev) !== term(f, out)).map((f) => f.field);"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-linked.test.ts'
+    fails_with: "LINKED: A CHANGED CHILD CLEARS ONLY BELOW IT"
+  # Each renderer reads the choices under the parent, and clears the child.
+  - id: kresp-fl-web-by
+    rule: kresp-k-filter-linked-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
+    search: "entity={entity} by={byTerm(f, fields, state, typeOf)} ctx={ctx}"
+    replace: "entity={entity} by={null} ctx={ctx}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "LINKED web 1440"'
+    fails_with: "LINKED: THE CHOICES FOLLOW THE PARENT"
+  - id: kresp-fl-web-clear
+    rule: kresp-k-filter-linked-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
+    search: "change(clearLinked(fields, state, { ...state, [f.field]: assign(state[f.field], v) }, typeOf, start))"
+    replace: "change({ ...state, [f.field]: assign(state[f.field], v) })"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "LINKED web 1440"'
+    fails_with: "LINKED: A CHANGED PARENT CLEARS ITS CHILD"
+  - id: kresp-fl-native-by
+    rule: kresp-k-filter-linked-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/native.tsx
+    search: "entity={entity} by={byTerm(f, fields, state, typeOf)} ctx={ctx}"
+    replace: "entity={entity} by={null} ctx={ctx}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "LINKED native"'
+    fails_with: "LINKED NATIVE: THE CHOICES FOLLOW THE PARENT"
+  - id: kresp-fl-native-clear
+    rule: kresp-k-filter-linked-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/native.tsx
+    search: "emit(clearLinked(fields, state, { ...state, [f.field]: assign(state[f.field], v) }, typeOf, start))"
+    replace: "emit({ ...state, [f.field]: assign(state[f.field], v) })"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "LINKED native"'
+    fails_with: "LINKED NATIVE: A CHANGED PARENT CLEARS ITS CHILD"
+  # not_in: drawn as choices, sent as not_in, read back only as not_in, said left out.
+  - id: kresp-fl-notin-term
+    rule: kresp-k-filter-linked-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "op: f.op === 'not_in' ? 'not_in' : type === 'many' ? 'contains_any' : 'in'"
+    replace: "op: type === 'many' ? 'contains_any' : 'in'"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-linked.test.ts'
+    fails_with: "NOT_IN: SENDS NOT_IN"
+  - id: kresp-fl-notin-read
+    rule: kresp-k-filter-linked-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "&& (x.kind !== 'chips' || (t.op === 'not_in') === (x.op === 'not_in')) "
+    replace: "&& true "
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-linked.test.ts'
+    fails_with: "NOT_IN: AN IN TERM IS NOT READ AS NOT_IN"
+  - id: kresp-fl-notin-many
+    rule: kresp-k-filter-linked-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "  if (kind === 'chips' && op === 'not_in') return t === 'many' ? [] : ['not_in'];"
+    replace: "  if (kind === 'chips' && op === 'not_in') return ['not_in'];"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-linked.test.ts'
+    fails_with: "NOT_IN: NOT ON A LIST OF VALUES"
+  - id: kresp-fl-notin-said
+    rule: kresp-k-filter-linked-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
+    search: "const said = [f.op === 'not_in' ? `${id}-out` : '', note ? `${id}-note` : '']"
+    replace: "const said = ['', note ? `${id}-note` : '']"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "LINKED web 1440"'
+    fails_with: "NOT_IN: SAID LEFT OUT"
+  # pre-review F1: one served filter per field.
+  - id: kresp-fl-one-per-field
+    rule: kresp-k-filter-linked-1
+    file: spikes/s4-ui/runtime/src/served-filters.ts
+    search: "&& !seen.has(p.f.field) && !!seen.add(p.f.field));"
+    replace: ");"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-linked.test.ts'
+    fails_with: "LINKED: ONE FILTER PER FIELD"
+  # pre-review F2/F3: the clearing goes past an empty link and stops at a locked one.
+  - id: kresp-fl-past-empty
+    rule: kresp-k-filter-linked-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "      if (f.served?.by !== p || reached.has(f.field) || fixed(f)) continue;"
+    replace: "      if (f.served?.by !== p || reached.has(f.field) || fixed(f) || !out[f.field]) continue;"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-linked.test.ts'
+    fails_with: "LINKED: THE CLEARING GOES PAST AN EMPTY LINK"
+  - id: kresp-fl-locked-stops
+    rule: kresp-k-filter-linked-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "  const fixed = (f: PanelField) => !!f.locked && !!start[f.field];"
+    replace: "  const fixed = (f: PanelField) => false && !!start[f.field];"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-linked.test.ts'
+    fails_with: "LINKED: A LOCKED LINK STOPS THE CLEARING"
+  # pre-review F5: nothing in the parent, the whole list.
+  - id: kresp-fl-narrowed
+    rule: kresp-k-filter-linked-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "(f.served.by && narrowed)"
+    replace: "f.served.by"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-linked.test.ts'
+    fails_with: "LINKED: NOTHING IN THE PARENT, THE WHOLE LIST"
+  # pre-review F4: no whole list while narrowed choices are read, and a busy read is asked again.
+  - id: kresp-fl-waiting
+    rule: kresp-k-filter-linked-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
+    search: "  const narrowing = need && !!by && read === null;"
+    replace: "  const narrowing = false;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "busy read"'
+    fails_with: "LINKED: NO WHOLE LIST WHILE THE NARROWED ONE IS READ"
+  - id: kresp-fl-busy
+    rule: kresp-k-filter-linked-1
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "        if (code !== 'filters.busy') break;"
+    replace: "        break;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "busy read"'
+    fails_with: "LINKED: A BUSY READ IS ASKED AGAIN"
+  # pre-review F6: on native the not_in note describes its group.
+  - id: kresp-fl-native-described
+    rule: kresp-k-filter-linked-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/native.tsx
+    search: "<View role=\"group\" aria-label={name} aria-describedby={described}"
+    replace: "<View role=\"group\" aria-label={name}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "LINKED native 375"'
+    fails_with: "NOT_IN NATIVE: THE GROUP IS DESCRIBED"
+  - id: kresp-fl-none-list-web
+    rule: kresp-k-filter-linked-2
+    file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
+    search: "onChange={(e) => set({ value: e.target.value })} aria-describedby={note ? `${id}-note` : undefined}>"
+    replace: "onChange={(e) => set({ value: e.target.value })}>"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "LINKED web 768: a parent value that leaves nothing"'
+    fails_with: "LINKED: A LIST LEFT WITH NOTHING SAYS SO"
+  - id: kresp-fl-none-chips-web
+    rule: kresp-k-filter-linked-2
+    file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
+    search: "      if (!opts.length && !note) return null;\n      const values = v.values ?? [];"
+    replace: "      if (!opts.length) return null;\n      const values = v.values ?? [];"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "LINKED web 768: a parent value that leaves nothing"'
+    fails_with: "LINKED: CHIPS LEFT WITH NOTHING SAY SO"
+  - id: kresp-fl-none-list-native
+    rule: kresp-k-filter-linked-2
+    file: spikes/s4-ui/web/src/blocks/filter-panel/native.tsx
+    search: "      if (!opts.length && !note) return null;\n      return (\n        <Group name={name} field={f.field} kind=\"ref\""
+    replace: "      if (!opts.length) return null;\n      return (\n        <Group name={name} field={f.field} kind=\"ref\""
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "LINKED native 375: a parent value that leaves nothing"'
+    fails_with: "LINKED NATIVE: A LIST LEFT WITH NOTHING SAYS SO"
+  - id: kresp-fl-none-chips-native
+    rule: kresp-k-filter-linked-2
+    file: spikes/s4-ui/web/src/blocks/filter-panel/native.tsx
+    search: "      // under its parent's value a linked filter may have nothing left: it says so rather than vanish\n      if (!opts.length && !note) return null;"
+    replace: "      // under its parent's value a linked filter may have nothing left: it says so rather than vanish\n      if (!opts.length) return null;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "LINKED native 375: a parent value that leaves nothing"'
+    fails_with: "LINKED NATIVE: CHIPS LEFT WITH NOTHING SAY SO"
+  - id: kresp-fl-locked-kept
+    rule: kresp-k-filter-linked-2
+    file: spikes/s4-ui/runtime/src/served-filters.ts
+    search: "(!fixed.has(p.f.field) || !!p.f.locked) && !seen.has"
+    replace: "!seen.has"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-linked.test.ts'
+    fails_with: "LINKED: A LOCKED FILTER IS THE ONE KEPT ON ITS FIELD"
+  - id: kresp-fl-slow-once
+    rule: kresp-k-filter-linked-2
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "        if (code !== 'filters.busy') break;"
+    replace: "        void code;"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-linked.test.ts'
+    fails_with: "LINKED: A TOO SLOW READ IS NOT ASKED AGAIN"
+  - id: kresp-fl-last-wait
+    rule: kresp-k-filter-linked-2
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "if (r?.status !== 503 || i === 2) break;"
+    replace: "if (r?.status !== 503) break;"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-linked.test.ts'
+    fails_with: "LINKED: NO WAIT AFTER THE LAST TRY"
+  - id: kresp-fl-failed
+    rule: kresp-k-filter-linked-2
+    file: spikes/s4-ui/web/src/blocks/filter-panel/hooks.ts
+    search: "  const failed = done && values === null;"
+    replace: "  const failed = false;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "LINKED web 1440: a narrowed read that failed"'
+    fails_with: "LINKED: A FAILED READ IS SAID"
+  - id: kresp-fl-failed-held
+    rule: kresp-k-filter-linked-2
+    file: spikes/s4-ui/web/src/blocks/filter-panel/hooks.ts
+    search: ": need && by ? holds : [];"
+    replace: ": [];"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "LINKED web 1440: a narrowed read that failed"'
+    fails_with: "LINKED: A FAILED READ STILL DRAWS THE HELD VALUE"
+  - id: kresp-fl-failed-native
+    rule: kresp-k-filter-linked-2
+    file: spikes/s4-ui/web/src/blocks/filter-panel/native.tsx
+    search: "<Group name={name} field={f.field} kind=\"ref\" described={note ? `fp-${f.field}-note` : undefined}>"
+    replace: "<Group name={name} field={f.field} kind=\"ref\">"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "LINKED native 375: a narrowed read that failed"'
+    fails_with: "LINKED NATIVE: A FAILED READ IS SAID"
+  - id: kresp-fl-failed-held-native
+    rule: kresp-k-filter-linked-2
+    file: spikes/s4-ui/web/src/blocks/filter-panel/native.tsx
+    search: "      const opts = optionsOf(f, fm, meta, rows, narrowing ? holding : read, held(v));\n      const note = noteOf(ctx, narrowing, failed, !opts.length && !!by && !!f.served?.by);\n      if (!opts.length && !note) return null;"
+    replace: "      const opts = optionsOf(f, fm, meta, rows, read, held(v));\n      const note = noteOf(ctx, narrowing, failed, !opts.length && !!by && !!f.served?.by);\n      if (!opts.length && !note) return null;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "LINKED native 375: a narrowed read that failed"'
+    fails_with: "LINKED NATIVE: A FAILED READ STILL DRAWS THE HELD VALUE"
+  # Review #469, 1: a read that fails after a good one keeps the choices and the choice.
+  - id: kresp-fl-keep-read
+    rule: kresp-k-filter-linked-2
+    file: spikes/s4-ui/web/src/blocks/filter-panel/hooks.ts
+    search: "setGot((g) => (r ? { key, values: r.values } : g?.key === key && g.values ? g : { key, values: null }))"
+    replace: "setGot({ key, values: r ? r.values : null })"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "a failed read again keeps"'
+    fails_with: "REVIEW 469: A FAILED READ AGAIN KEEPS THE CHOICES"
+  # Review #469, 3: a held record whose own read fails is named from the record.
+  - id: kresp-fl-held-refused
+    rule: kresp-k-filter-linked-2
+    file: spikes/s4-ui/web/src/blocks/filter-panel/hooks.ts
+    search: "setExtra({ key: `${key}|${want}`, values: r ? r.values : [] })"
+    replace: "r && setExtra({ key: `${key}|${want}`, values: r.values })"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "a held record whose own read fails"'
+    fails_with: "REVIEW 469: A HELD RECORD NOT READ BY VALUE IS NAMED FROM THE RECORD"
+  # Review #469, 2: a failed read is said on a filter with no parent too.
+  - id: kresp-fl-said-unlinked
+    rule: kresp-k-filter-linked-2
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "  if (failed) return ctx.s('filter.panel.unread', 'The choices could not be read.');\n  if (narrowing) return '…';"
+    replace: "  if (narrowing) return failed ? ctx.s('filter.panel.unread', 'The choices could not be read.') : '…';"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/served-linked.test.ts'
+    fails_with: "REVIEW 469: A FAILED READ IS SAID WITHOUT A PARENT"

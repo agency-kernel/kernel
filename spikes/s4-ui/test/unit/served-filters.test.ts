@@ -7,6 +7,8 @@ import { applyOverlay, kindOfServed, mergeLive, servedFields, type LiveOverlay, 
 import type { EntityMeta } from '@s4/runtime';
 import { withLockedFilter, valuesServed, filterOf, held, optionsOf, readsValues, shown, startOf, valuesFilter, withLocked, wireType, fieldOf, type PanelField } from '../../web/src/blocks/filter-panel/logic.ts';
 
+/** Each item as its own block's only filter: a panel takes one filter per field. */
+const each = (xs: ServedFilter[]) => xs.map((x) => servedFields([x]).fields[0]);
 const item = (x: Partial<ServedFilter> & { field: string; look: string; op: string }): ServedFilter => ({ id: `f_${x.field.replace('.', '_')}`, ...x });
 
 test('SERVED: each look is drawn by the widget that sends its operator; one the panel cannot draw is left out', () => {
@@ -25,7 +27,7 @@ test('SERVED: each look is drawn by the widget that sends its operator; one the 
   assert.equal(kindOfServed('slider', 'contains'), 'text');
   // not drawn yet, or never: left out
   assert.equal(kindOfServed('range', 'range'), null, 'SERVED: A NUMBER RANGE IS LEFT OUT UNTIL DRAWN');
-  assert.equal(kindOfServed('chips', 'not_in'), null);
+  assert.equal(kindOfServed('chips', 'is_empty'), null);
   assert.equal(kindOfServed('dates', 'relative'), null);
 });
 
@@ -130,12 +132,12 @@ test('SERVED: defaults are what the panel starts with, a locked one held to it',
 });
 
 test('SERVED: a served filter is shown when it fits its field, whatever the pack lists, since the server checked it', () => {
-  const [status, created, wrong] = servedFields([
+  const [status, created, wrong] = each([
     item({ field: 'first_name', look: 'text', op: 'contains' }),
     item({ field: 'created_at', look: 'dates', op: 'range' }),
     // a look the field does not take: nothing drawn
     item({ field: 'created_at', look: 'chips', op: 'in' }),
-  ]).fields as PanelField[];
+  ]) as PanelField[];
   assert.ok(shown(status, META), 'SERVED: A FILTER THE SERVER CHECKED IS SHOWN');
   assert.ok(shown(created, META));
   assert.equal(shown(wrong, META), null);
@@ -144,14 +146,14 @@ test('SERVED: a served filter is shown when it fits its field, whatever the pack
 });
 
 test('SERVED: choices are read from the server when in use or when the field has no list of its own; a picked set by its values', () => {
-  const [inUse, own, ref, pickRef, pickOwn, text] = servedFields([
+  const [inUse, own, ref, pickRef, pickOwn, text] = each([
     item({ field: 'level', look: 'chips', op: 'in', values: 'in_use' }),
     item({ field: 'level', look: 'chips', op: 'in' }),
     item({ field: 'group_id', look: 'list', op: 'eq' }),
     item({ field: 'group_id', look: 'list', op: 'in', values: { pick: ['g2', 'g1'] } }),
     item({ field: 'level', look: 'chips', op: 'in', values: { pick: ['high', 'primary'] } }),
     item({ field: 'first_name', look: 'text', op: 'contains' }),
-  ]).fields as PanelField[];
+  ]) as PanelField[];
   const fm = (n: string) => fieldOf(META, n);
   assert.equal(readsValues(inUse, fm('level'), META), true, 'SERVED: VALUES IN USE ARE READ');
   assert.equal(readsValues(own, fm('level'), META), false, 'a field\'s own list needs no read');
@@ -168,11 +170,11 @@ test('SERVED: choices are read from the server when in use or when the field has
 });
 
 test('SERVED: a date shortcut offers its default span; picked words of a field the values route cannot read are drawn as they are', () => {
-  const [joined, thirty, year] = servedFields([
+  const [joined, thirty, year] = each([
     item({ field: 'created_at', look: 'date_shortcuts', op: 'relative' }),
     item({ field: 'created_at', look: 'date_shortcuts', op: 'relative', default: { span: 'last_days', n: 30 } }),
     item({ field: 'created_at', look: 'date_shortcuts', op: 'relative', default: { span: 'this_year' } }),
-  ]).fields as PanelField[];
+  ]) as PanelField[];
   assert.deepEqual(joined.presets, ['today', 'this_week', 'this_month']);
   assert.deepEqual(thirty.presets, ['today', 'this_week', 'this_month', { span: 'last_days', n: 30 }], 'SERVED: A DEFAULT SPAN JOINS THE BUTTONS');
   assert.deepEqual(year.presets, ['today', 'this_week', 'this_month', 'this_year']);

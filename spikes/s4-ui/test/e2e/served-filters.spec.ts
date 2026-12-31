@@ -36,7 +36,7 @@ const ITEMS = [
 ];
 const START = { and: [{ field: 'level', op: 'in', values: ['high'] }, { field: 'mode', op: 'in', values: ['remote'] }] };
 
-type Opts = { views?: unknown[]; noMeta?: string[]; readModel?: unknown[]; heldMs?: number };
+type Opts = { views?: unknown[]; noMeta?: string[]; readModel?: unknown[]; busy?: number; heldMs?: number; emptyUnder?: boolean; refuse?: boolean; goodReads?: number; listFails?: boolean; refuseHeld?: boolean };
 async function setUp(page: Page, items: unknown[] | null = ITEMS, o: Opts = {}) {
   const files: any = structuredClone(loadTenant(TENANT));
   files.pages['page.learners'].layout.children.unshift(structuredClone(PANEL));
@@ -74,15 +74,32 @@ async function setUp(page: Page, items: unknown[] | null = ITEMS, o: Opts = {}) 
       const field = u.searchParams.get('field') ?? '';
       if (field.includes('.') || !meta(entity).fields.some((x: any) => x.name === field)) return json(route, 422, { code: 'list.not_filterable', params: { field } });
       const asked = JSON.parse(u.searchParams.get('filter') ?? 'null');
+      // review #469: the first `goodReads` reads of values are answered, the next ones are too slow
+      if (o.goodReads !== undefined && o.goodReads-- <= 0) return json(route, 503, { code: 'filters.values_too_slow', params: {} });
+      // review #469, 3: a held value read by itself is refused too
+      if (o.refuseHeld && asked?.field === field && asked.op === 'in') return json(route, 500, { code: 'internal.error', params: {} });
       // the stages in use: only high-school learners
-      if (field === 'level') return json(route, 200, { values: [{ value: 'high', label: 'high', count: 3 }].filter((x) => !(asked?.field === 'level') || asked.values.includes(x.value)), more: false });
+      if (field === 'level' && !JSON.stringify(asked ?? '').includes('"mode"')) return json(route, 200, { values: [{ value: 'high', label: 'high', count: 3 }].filter((x) => !(asked?.field === 'level') || asked.values.includes(x.value)), more: false });
       const all = [{ value: C2, label: 'Thursday group', count: 4 }, { value: C1, label: 'Tuesday group', count: 1 }, { value: C3, label: 'Friday group', count: 1 }];
       if (asked?.field === field && asked.op === 'in' && o.heldMs) await new Promise((r) => setTimeout(r, o.heldMs));
       if (asked?.field === field && asked.op === 'in') return json(route, 200, { values: all.filter((x) => asked.values.includes(x.value)), more: false });
+      // under a parent's value (`mode`), only the Tuesday group has such learners
+      if (JSON.stringify(asked ?? '').includes('"mode"')) {
+        // the agency's reads of values are all taken: the first `busy` narrowed reads are answered busy
+        if (o.busy && o.busy-- > 0) return json(route, 503, { code: 'filters.busy', params: {} });
+        // a narrowed read that fails for good, or a parent's value no learner has
+        if (o.refuse) return json(route, 500, { code: 'internal.error', params: {} });
+        if (o.emptyUnder) return json(route, 200, { values: [], more: false });
+        // a field with a list of its own: only adults are taught so
+        if (field === 'level') return json(route, 200, { values: [{ value: 'adult', label: 'adult', count: 2 }], more: false });
+        return json(route, 200, { values: [all[1]], more: false });
+      }
       return json(route, 200, { values: all.slice(0, 2), more: true });
     }
     if (kind === 'records' && id === 'count') return json(route, 200, { total: 0, by: {} });
     if (kind === 'records' && entity === 'learner' && !id) {
+      // the list's reads fail until the test says otherwise, so its Retry reads everything on the page again
+      if (o.listFails) return json(route, 500, { code: 'internal.error', params: {} });
       filters.push(u.searchParams.get('filter'));
       return json(route, 200, { items: [], total: 0, can: {} });
     }
@@ -426,5 +443,197 @@ test('SERVED native 375: a read-model picked set is drawn, a linked reference le
   await expect.poll(api.last, { message: 'SERVED NATIVE: ONLY DRAWN DEFAULTS APPLY' }).toEqual({ and: [{ field: 'programme_label', op: 'in', values: ['Maths'] }, { field: 'level', op: 'in', values: ['adult'] }] });
   const o = await horizontalOverflow(page);
   expect(o.scroll).toBe(o.client);
+  expect(errors).toEqual([]);
+});
+
+const LINKED = [
+  { id: 'f_mode', field: 'mode', look: 'chips', op: 'in', label: 'Taught' },
+  { id: 'f_group', field: 'group_id', look: 'list', op: 'eq', label: 'Class group', parent: 'f_mode' },
+  { id: 'f_out', field: 'level', look: 'chips', op: 'not_in', label: 'Leave out stage' },
+];
+
+for (const width of [768, 1440] as const)
+  test(`LINKED web ${width}: a linked filter's choices follow its parent, which clears it; a not_in filter says so and sends it`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const api = await setUp(page, LINKED);
+    const errors = await open(page, WEB);
+    const panel = page.getByRole('region', { name: 'Find learners' });
+    const group = panel.getByLabel('Class group');
+    await expect(group.locator('option')).toHaveText(['Any', 'Thursday group', 'Tuesday group']);
+    await panel.getByRole('group', { name: 'Taught' }).getByRole('button', { name: 'remote' }).click();
+    await expect(group.locator('option'), 'LINKED: THE CHOICES FOLLOW THE PARENT').toHaveText(['Any', 'Tuesday group']);
+    const under = api.values.map((q) => new URLSearchParams(q)).find((q) => q.get('field') === 'group_id' && (q.get('filter') ?? '').includes('remote'));
+    expect(JSON.parse(under!.get('filter')!), 'LINKED: READ UNDER THE PARENT\'S VALUE').toEqual({ field: 'mode', op: 'in', values: ['remote'] });
+    await group.selectOption({ label: 'Tuesday group' });
+    await expect.poll(api.last).toEqual({ and: [{ field: 'mode', op: 'in', values: ['remote'] }, { field: 'group_id', op: 'eq', value: C1 }] });
+    // the parent changes: the child is cleared
+    await panel.getByRole('group', { name: 'Taught' }).getByRole('button', { name: 'in_person' }).click();
+    await expect.poll(api.last, { message: 'LINKED: A CHANGED PARENT CLEARS ITS CHILD' }).toEqual({ field: 'mode', op: 'in', values: ['remote', 'in_person'] });
+    await expect(group).toHaveValue('');
+    // not_in: said to a screen reader, and sent
+    const out = panel.getByRole('group', { name: 'Leave out stage' });
+    await expect(out, 'NOT_IN: SAID LEFT OUT').toHaveAccessibleDescription('The chosen ones are left out.');
+    await out.getByRole('button', { name: 'adult' }).focus();
+    await page.keyboard.press('Space');
+    await expect.poll(async () => (await api.last())?.and?.[1], { message: 'NOT_IN: SENT' }).toEqual({ field: 'level', op: 'not_in', values: ['adult'] });
+    const o = await horizontalOverflow(page);
+    expect(o.scroll).toBe(o.client);
+    expect(errors).toEqual([]);
+  });
+
+test('LINKED web 375: in the sheet a linked filter follows its parent', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await setUp(page, LINKED);
+  const errors = await open(page, WEB);
+  await page.getByRole('button', { name: /Find learners/ }).click();
+  const sheet = page.getByRole('dialog', { name: 'Find learners' });
+  await sheet.getByRole('group', { name: 'Taught' }).getByRole('button', { name: 'remote' }).click();
+  await expect(sheet.getByLabel('Class group').locator('option'), 'LINKED: THE SHEET\'S CHOICES FOLLOW THE PARENT').toHaveText(['Any', 'Tuesday group']);
+  const o = await horizontalOverflow(page);
+  expect(o.scroll).toBe(o.client);
+  expect(errors).toEqual([]);
+});
+
+test('LINKED web 1440: a busy read of narrowed choices is asked again, and the whole list is never offered meanwhile', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // a child with a list of its own: the whole list could show before the narrowed one is read
+  const own = [LINKED[0], { id: 'f_level', field: 'level', look: 'chips', op: 'in', label: 'Stage', parent: 'f_mode' }];
+  const api = await setUp(page, own, { busy: 2 });
+  const errors = await open(page, WEB);
+  const panel = page.getByRole('region', { name: 'Find learners' });
+  const stage = panel.getByRole('group', { name: 'Stage' });
+  // nothing in the parent: the whole list, read from nobody
+  await expect(stage.getByRole('button')).not.toHaveCount(0);
+  const whole = await stage.getByRole('button').allTextContents();
+  expect(whole.length, 'LINKED: NOTHING IN THE PARENT, THE WHOLE LIST SHOWN').toBeGreaterThan(1);
+  await panel.getByRole('group', { name: 'Taught' }).getByRole('button', { name: 'remote' }).click();
+  // asked twice busy, the narrowed read takes most of a second: meanwhile the whole list is never offered
+  await page.waitForTimeout(300);
+  expect(await stage.getByRole('button').count(), 'LINKED: NO WHOLE LIST WHILE THE NARROWED ONE IS READ').toBe(0);
+  await expect(stage.getByRole('button'), 'LINKED: A BUSY READ IS ASKED AGAIN').toHaveText(['adult']);
+  expect(api.values.filter((q) => new URLSearchParams(q).get('field') === 'level').length).toBe(3);
+  expect(errors).toEqual([]);
+});
+
+// review #454: a parent's value that leaves nothing, and a narrowed read that fails, for a chips and a one-choice child
+const EMPTY_KIDS = [LINKED[0], LINKED[1], { id: 'f_level', field: 'level', look: 'chips', op: 'in', label: 'Stage', parent: 'f_mode' }];
+const HELD_KIDS = [{ ...LINKED[0], default: ['remote'] }, { ...LINKED[1], default: C1 }, { ...EMPTY_KIDS[2], default: ['adult'] }];
+const NOT_READ = 'The choices could not be read.';
+
+test('LINKED web 768: a parent value that leaves nothing is said, for a list and for chips', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 900 });
+  await setUp(page, EMPTY_KIDS, { emptyUnder: true });
+  const errors = await open(page, WEB);
+  const panel = page.getByRole('region', { name: 'Find learners' });
+  await panel.getByRole('group', { name: 'Taught' }).getByRole('button', { name: 'remote' }).click();
+  const group = panel.getByLabel('Class group');
+  await expect(group.locator('option')).toHaveText(['Any']);
+  await expect(group, 'LINKED: A LIST LEFT WITH NOTHING SAYS SO').toHaveAccessibleDescription('None for this choice.');
+  await expect(panel.getByRole('group', { name: 'Stage' }), 'LINKED: CHIPS LEFT WITH NOTHING SAY SO').toContainText('None for this choice.');
+  expect(errors).toEqual([]);
+});
+
+test('LINKED native 375: a parent value that leaves nothing is said, for a list and for chips', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 900 });
+  await setUp(page, EMPTY_KIDS, { emptyUnder: true });
+  const errors = await open(page, NATIVE);
+  const panel = page.getByRole('region', { name: 'Find learners' });
+  await panel.getByRole('group', { name: 'Taught' }).getByRole('button', { name: 'remote' }).click();
+  await expect(panel.getByRole('group', { name: 'Class group' }), 'LINKED NATIVE: A LIST LEFT WITH NOTHING SAYS SO').toContainText('None for this choice.');
+  await expect(panel.getByRole('group', { name: 'Stage' }), 'LINKED NATIVE: CHIPS LEFT WITH NOTHING SAY SO').toContainText('None for this choice.');
+  const o = await horizontalOverflow(page);
+  expect(o.scroll).toBe(o.client);
+  expect(errors).toEqual([]);
+});
+
+test('LINKED web 1440: a narrowed read that failed draws what each child holds, and says the choices could not be read', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const api = await setUp(page, HELD_KIDS, { refuse: true });
+  const errors = await open(page, WEB);
+  await expect.poll(api.last).toEqual({ and: [{ field: 'mode', op: 'in', values: ['remote'] }, { field: 'group_id', op: 'eq', value: C1 }, { field: 'level', op: 'in', values: ['adult'] }] });
+  const panel = page.getByRole('region', { name: 'Find learners' });
+  const group = panel.getByLabel('Class group');
+  await expect(group.locator('option:checked'), 'LINKED: A FAILED READ STILL DRAWS THE HELD VALUE').toHaveText('Tuesday group');
+  await expect(group, 'LINKED: A FAILED READ IS SAID').toHaveAccessibleDescription(NOT_READ);
+  const stage = panel.getByRole('group', { name: 'Stage' });
+  await expect(stage.getByRole('button', { name: 'adult' }), 'LINKED: FAILED CHIPS DRAW THE HELD VALUE').toHaveAttribute('aria-pressed', 'true');
+  await expect(stage, 'LINKED: FAILED CHIPS SAY SO').toHaveAccessibleDescription(NOT_READ);
+  expect(errors).toEqual([]);
+});
+
+// review #469, 1: a read of the choices that fails after one that was answered keeps the choices and the choice read
+// before; 2: a first read that fails on a filter with no parent says so; 3: a held record whose own read fails too is
+// named from the record
+for (const width of [768, 1440] as const)
+  test(`SERVED web ${width}: a failed read again keeps the choices read before, and the choice`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const o: Opts = { listFails: true };
+    const api = await setUp(page, [{ id: 'f_group', field: 'group_id', look: 'list', op: 'eq', label: 'Class group', default: C2 }], o);
+    const errors = await open(page, WEB);
+    const group = page.getByRole('region', { name: 'Find learners' }).getByLabel('Class group');
+    await expect(group.locator('option')).toHaveText(['Any', 'Thursday group', 'Tuesday group']);
+    const n = api.values.length;
+    // from now on the list is read and the choices are too slow
+    o.listFails = false;
+    o.goodReads = 0;
+    await page.locator('[data-node="list"] [data-retry]').click();
+    await expect.poll(() => api.values.length, { message: 'the choices are read again' }).toBeGreaterThan(n);
+    await expect.poll(api.last).toEqual({ field: 'group_id', op: 'eq', value: C2 });
+    await expect(group.locator('option'), 'REVIEW 469: A FAILED READ AGAIN KEEPS THE CHOICES').toHaveText(['Any', 'Thursday group', 'Tuesday group']);
+    await expect(group, 'REVIEW 469: A FAILED READ AGAIN KEEPS THE CHOICE').toHaveValue(C2);
+    expect(errors).toEqual([]);
+  });
+
+test('SERVED web 1440: a first read of the choices that fails, on a filter with no parent, says so', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await setUp(page, [{ id: 'f_group', field: 'group_id', look: 'list', op: 'eq', label: 'Class group' }], { goodReads: 0 });
+  const errors = await open(page, WEB);
+  const group = page.getByRole('region', { name: 'Find learners' }).getByLabel('Class group');
+  await expect(group, 'REVIEW 469: A FIRST FAILED READ IS SAID').toHaveAccessibleDescription(NOT_READ);
+  expect(errors).toEqual([]);
+});
+
+test('LINKED web 1440: a held record whose own read fails too is named from the record', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await setUp(page, [{ ...LINKED[0], default: ['remote'] }, { ...LINKED[1], default: C9 }], { refuse: true, refuseHeld: true });
+  const errors = await open(page, WEB);
+  const group = page.getByRole('region', { name: 'Find learners' }).getByLabel('Class group');
+  await expect(group.locator('option:checked'), 'REVIEW 469: A HELD RECORD NOT READ BY VALUE IS NAMED FROM THE RECORD').toHaveText('Saturday group');
+  await expect(group).toHaveAccessibleDescription(NOT_READ);
+  expect(errors).toEqual([]);
+});
+
+test('LINKED native 375: a narrowed read that failed draws what each child holds, and says so', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 900 });
+  await setUp(page, HELD_KIDS, { refuse: true });
+  const errors = await open(page, NATIVE);
+  const panel = page.getByRole('region', { name: 'Find learners' });
+  const group = panel.getByRole('group', { name: 'Class group' });
+  await expect(group.getByRole('button', { name: 'Tuesday group' }), 'LINKED NATIVE: A FAILED READ STILL DRAWS THE HELD VALUE').toHaveAttribute('aria-pressed', 'true');
+  await expect(group, 'LINKED NATIVE: A FAILED READ IS SAID').toHaveAccessibleDescription(NOT_READ);
+  await expect(panel.getByRole('group', { name: 'Stage' }).getByRole('button', { name: 'adult' })).toHaveAttribute('aria-pressed', 'true');
+  const o = await horizontalOverflow(page);
+  expect(o.scroll).toBe(o.client);
+  expect(errors).toEqual([]);
+});
+
+for (const width of [375, 768] as const)
+test(`LINKED native ${width}: a linked filter follows its parent and is cleared by it; not_in says so`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 });
+  await setUp(page, LINKED);
+  const errors = await open(page, NATIVE);
+  const panel = page.getByRole('region', { name: 'Find learners' });
+  const group = panel.getByRole('group', { name: 'Class group' });
+  await expect(group.getByRole('button')).toHaveText(['Thursday group', 'Tuesday group']);
+  await panel.getByRole('group', { name: 'Taught' }).getByRole('button', { name: 'remote' }).click();
+  await expect(group.getByRole('button'), 'LINKED NATIVE: THE CHOICES FOLLOW THE PARENT').toHaveText(['Tuesday group']);
+  await group.getByRole('button', { name: 'Tuesday group' }).click();
+  await expect(group.getByRole('button', { name: 'Tuesday group' })).toHaveAttribute('aria-pressed', 'true');
+  await panel.getByRole('group', { name: 'Taught' }).getByRole('button', { name: 'in_person' }).click();
+  await expect(group.getByRole('button', { name: 'Tuesday group' }), 'LINKED NATIVE: A CHANGED PARENT CLEARS ITS CHILD').toHaveAttribute('aria-pressed', 'false');
+  await expect(panel.getByText('The chosen ones are left out.'), 'NOT_IN NATIVE: SAID LEFT OUT').toBeVisible();
+  await expect(panel.getByRole('group', { name: 'Leave out stage' }), 'NOT_IN NATIVE: THE GROUP IS DESCRIBED').toHaveAccessibleDescription('The chosen ones are left out.');
+  const o = await horizontalOverflow(page);
+  expect(o.scroll, 'LINKED NATIVE: NO SIDEWAYS SCROLL').toBe(o.client);
   expect(errors).toEqual([]);
 });

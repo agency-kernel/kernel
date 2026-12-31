@@ -157,8 +157,8 @@ itself, or only the chosen values come back.
 - Only rows the reader sees count. A value held by hidden rows alone, and a reference to a hidden record, are absent. An
   internal field answers the values of the rows on which the reader reads it, and nothing of the others.
 - On a page: `filter-panel@1`, `{ field: <field>, kind: values }`. It reads when the reader opens it, so it costs the
-  page nothing; it asks for the list as it stands (its own filter, its tab, the panel's other fields, not the words typed
-  in the list's search), asks again up to three times while the server answers `filters.busy`, and sends the chosen
+  page nothing; it asks for the list as it stands (its own filter, its tab, the page's period, the panel's other fields, not the
+  words typed in the list's search) and again when that list is refreshed, asks again up to three times while the server answers `filters.busy`, and sends the chosen
   values as `in`. A stored text, a closed list or a reference; `ui.filter.values_not_listed` refuses any other field.
 - Not yet: a field the agency added (`x.<code>`), a field of a linked record, a looked-up text (`site_region`) and an id
   with no declared reference (`actor_id`).
@@ -242,8 +242,9 @@ only a control that cannot be cleared: the list asked without it answers every r
 `shown` first, then those under More filters, each in the order served, under the served label. A look is drawn by the
 widget that sends its operator (`chips`, and `list` or `search` with `in`: toggles; `list` or `search` with `eq`: one
 choice; `text`; `dates`: a date range; `date_shortcuts`: spans; `yes_no`); a look the renderer does not know falls back
-to a list of values or to text by its operator, and one it cannot draw (`range` on a number, `not_in`, a linked
-record's reference, whose ids it cannot name) is left out, and its default does not filter the list either.
+to a list of values or to text by its operator, and one it cannot draw (`range` on a number, a linked record's
+reference, whose ids it cannot name) is left out, and its default does not filter the list either. A `not_in` filter
+is drawn as choices that say they are left out.
 Choices are the field's own options, cut to a picked set in its order; those in use, and those of a field with no list
 of its own (a reference, a text), are read from `/v1/records/<entity>/values`, a picked set with its values as the
 filter. That route reads stored columns of the list only: a picked set on a linked record's field or a read-model
@@ -254,10 +255,20 @@ is read by itself, so it shows by name; one that no row holds is still drawn, wi
 reference the record's name, read by its id. Such a value is never shown by its id: "…" while it is read, "A record
 not found" when the reader cannot read it. Once unpressed, a value no row holds leaves the panel; Reset brings it back.
 
-Not yet in the panel: `parent` (a linked filter's choices are not narrowed by its parent), a number `range`, `not_in`,
-a linked record's reference, searching values past the first page, values in use of a linked record's or an agency's
-own field, and values in use narrowed by the other filters and the list's own (ADR 039 decision 7): a value offered may
-find nothing.
+A linked filter (one with a `parent` served beside it) reads its choices under the parent's value, as the values route
+takes it, and is cleared, with every filter linked below it, when that value changes; a locked one holding its default keeps it,
+and so does what is linked below it. While the narrowed choices are read only what the filter holds is offered, with
+"…", never the whole list; a busy answer (`filters.busy`) is asked again, twice, and a read that was too slow is not.
+When they cannot be read, what it holds stays drawn and the panel says the choices could not be read; when its
+parent's value leaves none, a list and chips alike say "None for this choice." The panel takes one filter per field: a
+second served on the same field is left out, unless it is locked, as what the agency fixed still filters the list
+(of two locked on one field, the first served is kept). Any served filter whose choices cannot be read says so; a read
+that fails after one that was answered, as the choices are read again after a command, keeps the choices and the
+choice read before.
+
+Not yet in the panel: a number `range`, a linked record's reference, searching values past the first page, values
+in use of a linked record's or an agency's own field, and values in use narrowed by the other filters and the list's
+own (ADR 039 decision 7; a linked filter's are narrowed by its parent): a value offered may find nothing.
 
 Not yet: the values of a linked record's field are not listed; a saved view takes no term on one; the settings' preview
 does not show the filters.

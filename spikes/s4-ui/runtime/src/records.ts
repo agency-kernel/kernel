@@ -195,14 +195,15 @@ export type Settings = { items: SettingItem[]; version: number };
 export type SettingsWrite = { ok: true; settings: Settings | null } | { ok: false; conflict: boolean; error: ReasonCode; errors: ReasonCode[] };
 export type ViewInput = { name?: string; role?: string | null; definition?: SavedView['definition'] };
 
-/** Args with these names are list controls (`filter`: the typed filter, JSON; `self`: `true` for the caller's own
- * records only, G89 "my profile"); `f.<field>` are equality filters; everything else is ignored by lists. */
-// `distinct` (G-PCA2-7): a count of the distinct values of a field instead of rows (a chart series' args)
 /** One value the rows of a list hold in a field: `label` is a referenced record's display (else null). */
 export type ValueInUse = { value: string; label: string | null; count: number };
 /** Further tries of a values read the server is too busy for, each after one wait more than the last. */
 const VALUES_TRIES = 3;
 const VALUES_WAIT_MS = 400;
+
+/** Args with these names are list controls (`filter`: the typed filter, JSON; `self`: `true` for the caller's own
+ * records only, G89 "my profile"); `f.<field>` are equality filters; everything else is ignored by lists. */
+// `distinct` (G-PCA2-7): a count of the distinct values of a field instead of rows (a chart series' args)
 const LIST_KEYS = new Set(['q', 'sort', 'offset', 'limit', 'by', 'distinct', 'filter', 'self']);
 // `audience` (`me`) and `audience_mode` (G108): only the rows meant for the reader (the blueprint's `list.audience`)
 for (const k of ['audience', 'audience_mode']) LIST_KEYS.add(k);
@@ -414,7 +415,20 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
       const q = new URLSearchParams({ field });
       if (p.filter) q.set('filter', p.filter);
       if (p.limit) q.set('limit', String(p.limit));
-      const r = await fetch(`${base}/v1/records/${encodeURIComponent(entity)}/values?${q}`, { headers: headers() }).catch(() => null);
+      // an agency has few such reads at a time: a busy answer (503 `filters.busy`) is asked again, twice, a little
+      // later; a read that was too slow is not (each try would hold one of the agency's turns as long again)
+      let r: Response | null = null;
+      for (let i = 0; i < 3; i++) {
+        r = await fetch(`${base}/v1/records/${encodeURIComponent(entity)}/values?${q}`, { headers: headers() }).catch(() => null);
+        if (r?.status !== 503 || i === 2) break;
+        const code = await r
+          .clone()
+          .json()
+          .then((j: any) => j?.code)
+          .catch(() => null);
+        if (code !== 'filters.busy') break;
+        await new Promise((ok) => setTimeout(ok, 250 * (i + 1)));
+      }
       const j = r?.ok ? await r.json().catch(() => null) : null;
       if (!Array.isArray(j?.values)) return null;
       const values = j.values

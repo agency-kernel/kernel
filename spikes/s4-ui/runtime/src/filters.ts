@@ -198,6 +198,19 @@ export function presetState(presets: TabPresets, active: TabPresets['items'][num
   return out;
 }
 
+/** The state `table` reads its rows under, for a block anywhere on the page: a strip hands its tab's preset only to what
+ * is inside it (`presetState`), so a block above the strip finds it here, from the page and its address. */
+export function stateOfTable(root: unknown, table: string, state: Record<string, string> | undefined, params: Record<string, unknown> | undefined): Record<string, string> {
+  let out = { ...state };
+  const visit = (n: any) => {
+    if (!n || typeof n !== 'object') return;
+    if (n.type === 'tabs' && n.presets?.target === table) out = presetState(n.presets, activePreset(n.presets, n.id, params), out);
+    for (const v of Object.values(n)) (Array.isArray(v) ? v : [v]).forEach(visit);
+  };
+  visit(root);
+  return out;
+}
+
 /** The filter a table sends from page state: its preset's ANDed with its controls', never one in place of the other,
  * and then with its timeframe's (`timeframe@1`, f-stats-period). */
 export function tableFilter(state: Record<string, string> | undefined, table: string): string {

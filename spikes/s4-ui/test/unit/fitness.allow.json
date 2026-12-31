@@ -115,6 +115,7 @@
       "what": "closed",
       "reason": "the shell's own line for a person whose access is closed (p-access-closed-page, the kernel's identity.access_closed): a generic UI phrase, not a pack status"
     },
-    { "rule": "H1", "file": "runtime/src/records.ts", "what": "open", "reason": "part of the kernel's route /v1/bookings/open, not a pack's command" }
+    { "rule": "H1", "file": "runtime/src/records.ts", "what": "open", "reason": "part of the kernel's route /v1/bookings/open, not a pack's command" },
+    { "rule": "H1", "file": "runtime/src/served-filters.ts", "what": "parent", "max": 2, "reason": "ADR 039's wire key `parent` of a served filter (the filter whose value narrows another's choices), not a role: read only here, as the narrowing field `by`" }
   ]
 }

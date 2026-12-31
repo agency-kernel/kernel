@@ -95,3 +95,13 @@ cases:
           - { field: level, kind: chips }
           - { field: mode, kind: chips }
           - { field: group_id, kind: ref, query: q.cohorts.list, value: id, option_label: name }
+  - id: values
+    title: 'The values the list holds in a field (`values`), read when the reader opens it, the most used first, with a search'
+    node:
+      type: block
+      id: panel
+      block: filter-panel@1
+      props:
+        targets: [list]
+        fields:
+          - { field: group_id, kind: values }

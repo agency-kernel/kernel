@@ -368,6 +368,15 @@ filter.panel.count.one: "{n} actif"
 filter.panel.custom: "Un filtre que ce panneau ne peut pas afficher est actif."
 filter.panel.last_days: "{n} derniers jours"
 filter.panel.next_days: "{n} prochains jours"
+filter.values.count: "{n} choisis"
+filter.values.count.one: "{n} choisi"
+filter.values.find: Rechercher
+filter.values.short: "Tapez au moins {min} lettres"
+filter.values.loading: Chargement…
+filter.values.none: Aucune valeur trouvée
+filter.values.failed: "Les choix n'ont pas pu être lus. Réessayez."
+filter.values.more: Voir plus
+filter.values.unnamed: Déjà choisi
 timeframe.label: Période
 timeframe.all: Depuis le début
 tile.trend.up: "{pct} % par rapport à la période précédente"
@@ -453,6 +462,9 @@ filter.panel.reset: Réinitialiser
 filter.panel.locked: Fixé
 filter.panel.naming: …
 filter.panel.unnamed: Un enregistrement introuvable
+filter.panel.not_in: Les choix sont exclus.
+filter.panel.none_left: Aucun pour ce choix.
+filter.panel.unread: Les choix n'ont pas pu être lus.
 import.background: Vous pouvez fermer cette fenêtre ; l'import continue.
 import.check: Vérifier
 import.columns: 'Colonnes : {columns}.'

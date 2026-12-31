@@ -51,8 +51,8 @@ mutations:
   - id: kresp-fb-chips-op
     rule: kresp-k-filter-bar-targets-2
     file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
-    search: "op: type === 'many' ? 'contains_any' : 'in', values"
-    replace: "op: 'in', values"
+    search: "'not_in' : type === 'many' ? 'contains_any' : 'in', values"
+    replace: "'not_in' : 'in', values"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/filter-targets.test.ts
     fails_with: "G-PCL-23: chips over a multi-select send contains_any"
@@ -60,8 +60,8 @@ mutations:
   - id: kresp-fb-chips-reads
     rule: kresp-k-filter-bar-targets-2
     file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
-    search: "  chips: ['in', 'contains_any'],\n"
-    replace: "  chips: ['in'],\n"
+    search: "  chips: ['in', 'contains_any', 'not_in'],\n"
+    replace: "  chips: ['in', 'not_in'],\n"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/filter-targets.test.ts
     fails_with: "G-PCL-23: a contains_any term reads back into its chips"
