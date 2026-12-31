@@ -3,7 +3,7 @@ import './no-eval.ts';
 import { StrictMode, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { ClientManifest, DocNavItem } from '@s4/schema';
-import { hashLocation, isSignedOut, keepWayBack, readSelection, signedOutAddress, signInAgainAddress, signOut, takeToken, toHash, useAppLanguages, useReports, useScreenHost, WAY_BACK_KEY, wayBackRoles } from '@s4/runtime/host';
+import { hashLocation, isSignedOut, keepWayBack, readSelection, signedOutAddress, signInAgainAddress, signOut, takeToken, toHash, useAppLanguages, useMore, useReports, useScreenHost, WAY_BACK_KEY, wayBackRoles } from '@s4/runtime/host';
 import { fetchRetrying, languageName, listenForCrashes, openingHeader, principalOf, shellText } from '@s4/runtime';
 import { webRegistry } from './registry.tsx';
 import { Icon, IconSetProvider } from './icons.tsx';
@@ -165,7 +165,7 @@ function App({ manifest }: { manifest: ClientManifest }) {
   const deploy = useWebDeploy(records, manifest);
   // the brand's logo, favicon and web fonts for the scheme shown (none when the tenant ships no assets)
   const brand = useBrand(sel.tenant, st.status === 'ready' ? st.theme['mode.scheme'] : undefined);
-  const [moreOpen, setMoreOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useMore(st.status === 'ready' && 'nav' in st.doc ? st.doc.page : '');
   // f-app-language: the agency's languages, the one shown settled among them once read
   const langs = useAppLanguages(st.status === 'ready' ? (st.ctx.api as any) : undefined);
   // k-client-diagnostics: what breaks is reported to our own server, naming the page shown, never the person

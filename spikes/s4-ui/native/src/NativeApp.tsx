@@ -8,7 +8,7 @@ import type { ClientManifest, DocNavItem } from '@s4/schema';
 import { useLanguageChoice, useShownLanguage } from './shell/use-language.ts';
 import { languageName, LAYOUT, openingHeader, shellText, type DeployState } from '@s4/runtime';
 import { Icon } from './theme/Icon.tsx';
-import { toHash, useDeploy, useReports, useScreenHost, type Loc, type Selection } from '@s4/runtime/host';
+import { toHash, useDeploy, useMore, useReports, useScreenHost, type Loc, type Selection } from '@s4/runtime/host';
 import { catchCrashes } from './shell/crashes';
 import { PageScrollView } from './scroll/PageScroll.tsx';
 import { buttonShape, sheetShape } from './button-shape.ts';
@@ -143,7 +143,7 @@ export function NativeApp({ base, sel: start, asked, manifest, location, onSignO
  *  has no sign-in yet); absent, the document's Sign out is not drawn. */
 export function NativeChrome({ st, Link, children, locale, onSignOut, languages, deploy }: { st: Host; deploy?: DeployState | null; Link: (p: NavLinkProps) => ReactNode; children?: ReactNode; locale?: string; languages?: { offered: string[]; choose: (l: string) => void }; onSignOut?: (endSession?: string) => void }) {
   const { height } = useWindowDimensions();
-  const [moreOpen, setMoreOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useMore(st.status === 'ready' && 'nav' in st.doc ? st.doc.page : '');
   const [groupChoices, setGroupChoices] = useState<GroupChoices>({});
   // a new page opens the group that holds it (the reader's earlier choice for that group is forgotten)
   const shown = st.status === 'ready' && 'nav' in st.doc ? st.doc : null;

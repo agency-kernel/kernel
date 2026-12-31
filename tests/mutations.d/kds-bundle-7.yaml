@@ -1,0 +1,52 @@
+# Follow-ups of a series that leaves a control's field out (G-PCL-34).
+format: mutations/1
+mutations:
+  # The rest of a `not` is sent without the term left out: it excludes more than the control asked.
+  - id: kds-b7-not
+    rule: kds-b7-1
+    file: spikes/s4-ui/runtime/src/filters.ts
+    search: "return leaves(o.not) ? OUT : { ...o, not: walk(o.not) };"
+    replace: "return walk(o.not) === OUT ? OUT : { ...o, not: walk(o.not) };"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test test/unit/chart-series-unnarrowed.test.ts"
+    fails_with: "G-PCL-34: A NOT WITH A LEFT OUT TERM IS DROPPED WHOLE"
+
+  # The tooltip gives the number without what it is not narrowed by.
+  - id: kds-b7-tip
+    rule: kds-b7-2
+    file: spikes/s4-ui/web/src/blocks/chart/web.tsx
+    search: "          <Unnarrowed ctx={ctx} on={s.unnarrowed} />"
+    replace: "          <Unnarrowed ctx={ctx} on={undefined} />"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off chart.spec.ts -g "web 1440: G-PCL-34 a series that leaves"'
+    fails_with: "G-PCL-34: A TOOLTIP SAYS A SERIES IS NOT NARROWED"
+
+  # Nor does the row's name.
+  - id: kds-b7-row
+    rule: kds-b7-2
+    file: spikes/s4-ui/web/src/blocks/chart/web.tsx
+    search: "${num(ctx, c.values[i])}${note(s.unnarrowed)}`"
+    replace: "${num(ctx, c.values[i])}`"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off chart.spec.ts -g "web 1440: G-PCL-34 a series that leaves"'
+    fails_with: "G-PCL-34: A ROW SAYS A SERIES IS NOT NARROWED"
+
+  # Escape does nothing.
+  - id: kds-b7-escape
+    rule: kds-b7-3
+    file: spikes/s4-ui/runtime/src/use-more.ts
+    search: "if (e.key !== 'Escape' || e.defaultPrevented) return;"
+    replace: "if (e.key !== 'F9' || e.defaultPrevented) return;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off nav-more.spec.ts -g "web: .More. closes"'
+    fails_with: "MORE STAYS OPEN AFTER ESCAPE, web"
+
+  # The menu stays open whatever page is shown.
+  - id: kds-b7-chosen
+    rule: kds-b7-3
+    file: spikes/s4-ui/runtime/src/use-more.ts
+    search: "const open = at === page;"
+    replace: "const open = at !== null;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off nav-more.spec.ts -g "web: .More. closes"'
+    fails_with: "MORE STAYS OPEN OVER THE PAGE CHOSEN, web"

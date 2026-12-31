@@ -29,6 +29,7 @@ function readJson(url: string): Promise<any> {
 export { useFormRules } from './form-rules-hook.ts';
 export { useRepeatRows, useTaken, useToldValues, withRoom } from './repeat-hook.ts';
 export { useHoldPopups, usePopups } from './popups-hook.ts';
+export { useMore } from './use-more.ts';
 
 /** `auto` follows the device: dark when it prefers dark, otherwise light. Any named scheme is taken as is. */
 export function resolveScheme(scheme: string, prefersDark: boolean): string {

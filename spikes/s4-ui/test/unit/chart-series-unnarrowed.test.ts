@@ -51,6 +51,11 @@ test('G-PCL-34: the terms on a field left out are not sent', () => {
   // an `or` holding a term left out no longer narrows: it is left out whole
   const or = { or: [period, { field: 'created_at', op: 'is_empty' }] };
   assert.deepEqual(JSON.parse(renameFilterFields(JSON.stringify({ and: [site, or] }), left)), site, 'G-PCL-34: AN OR WITH A LEFT OUT TERM IS DROPPED WHOLE');
+  // a `not` holding one, at any depth: the rest of it would leave out records the control keeps
+  const closed = { field: 'site_id', op: 'eq', value: 's2' };
+  for (const not of [period, { and: [period, closed] }, { or: [{ and: [closed, period] }, closed] }, { not: { and: [closed, period] } }])
+    assert.deepEqual(JSON.parse(renameFilterFields(JSON.stringify({ and: [site, { not }] }), left)), site, 'G-PCL-34: A NOT WITH A LEFT OUT TERM IS DROPPED WHOLE');
+  assert.deepEqual(JSON.parse(renameFilterFields(JSON.stringify({ not: { and: [closed, period] } }), { created_at: 'starts_at' })), { not: { and: [closed, { ...period, field: 'starts_at' }] } }, 'a not is renamed inside');
   assert.deepEqual(JSON.parse(renameFilterFields(JSON.stringify({ and: [site, period] }), { created_at: 'starts_at', site_id: 'site_id' })), { and: [site, { ...period, field: 'starts_at' }] }, 'renamed as before');
 });
 
