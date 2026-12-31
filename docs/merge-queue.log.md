@@ -1432,3 +1432,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-31 19:52 | `approved/kconn/erase-message/58c5d45b2df6` | 1 | conflict | kconn/erase-message does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53021523649 |
 | 2026-12-31 20:10 | `approved/kses/meeting-stages/f202ab6e3d9c` | 1 | conflict | kses/meeting-stages does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53030897903 |
 | 2026-12-31 20:10 | `approved/kmsg/message-still/d6717476a843` | 1 | conflict | kmsg/message-still does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53030897903 |
+| 2026-12-31 20:51 | `approved/kses/meeting-outcomes/c3267bebd400` | 1 | landed | main is now 4cac796f7d2f; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53030897903 |
