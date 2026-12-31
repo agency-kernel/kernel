@@ -1770,6 +1770,7 @@ CREATE TABLE IF NOT EXISTS tenant_fields (
   max_len int8 CHECK (max_len BETWEEN 1 AND 2000),
   list_id uuid,
   read_by jsonb CHECK (jsonb_typeof(read_by) = 'array' AND read_by <@ '["learner", "parent", "tutor", "referent", "remote_coordinator", "coordinator", "manager"]'::jsonb),
+  by_person boolean NOT NULL DEFAULT false,
   sort_order int8 NOT NULL DEFAULT 0 CHECK (sort_order BETWEEN 0 AND 100000),
   status text NOT NULL,
   version int8 NOT NULL DEFAULT 1,

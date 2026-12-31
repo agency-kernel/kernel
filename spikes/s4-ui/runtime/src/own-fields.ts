@@ -8,7 +8,7 @@ import { TABLE_MAX_COLUMNS, TABLE_OWN_FIELDS } from '@s4/schema';
 const MEMBER = 'x';
 const NAME = /^x\.([a-z][a-z0-9_]*)$/;
 /** One of a tenant's fields as `/v1/meta/<entity>` serves it. */
-type Served = { name: string; type: string; label: string; required: boolean; rules?: FieldMeta['rules'] & { scale?: number }; options?: FieldMeta['options'] };
+type Served = { name: string; type: string; label: string; required: boolean; by_person?: boolean; rules?: FieldMeta['rules'] & { scale?: number }; options?: FieldMeta['options'] };
 
 const DECIMALS = 4;
 /** A day with its year: the page does not know what the field means. */
@@ -18,7 +18,7 @@ export function withTenantFields(meta: EntityMeta & { own_fields?: Served[] }): 
   if (!meta?.own_fields?.length) return meta;
   const own = meta.own_fields.map((f): FieldMeta => {
     const many = f.type === 'choices';
-    const base = { name: f.name, label: f.label, required: f.required, nullable: !f.required, tenant: true };
+    const base = { name: f.name, label: f.label, required: f.required, nullable: !f.required, tenant: true, by_person: f.by_person === true };
     return { ...base, type: many ? 'json' : f.type === 'choice' ? 'text' : f.type, options: f.options ?? [], rules: { ...f.rules, ...(many ? { multiple: true } : {}), ...(f.type === 'decimal' ? { scale: DECIMALS } : {}) } };
   });
   return { ...meta, fields: [...meta.fields, ...own] };
@@ -63,16 +63,21 @@ const ownFields = (meta: EntityMeta, row: Record<string, unknown> | undefined) =
 type FormProps = FormWriteProps & { layout: any[]; own_fields?: Record<string, unknown> };
 /**
  * A form that shows the tenant's fields (`own_fields`: the group they are in): that group after its own. An edit
- * waits for its record, which says which of them the caller reads; a self edit has none. A retired choice is offered
- * only where the record holds it.
+ * waits for its record, which says which of them the caller reads. A self edit has those the agency gives to the
+ * person, theirs to send with their own fields. A retired choice is offered only where the record holds it.
  */
 export function tenantForm<P extends FormProps>(p: P, meta: EntityMeta | null, row: Record<string, unknown> | undefined): { p: P; meta: EntityMeta | null } {
-  if (!p.own_fields || !meta || (p.mode !== 'create' && !row) || formWrite(p, row as any) !== 'full') return { p, meta };
-  const own = ownFields(meta, p.mode === 'create' ? undefined : row);
+  if (!p.own_fields || !meta || (p.mode !== 'create' && !row)) return { p, meta };
+  const write = formWrite(p, row as any);
+  const theirs = write === 'self' && (row as any).can?.[`${p.entity}.self_update`] === true;
+  if (write !== 'full' && !theirs) return { p, meta };
+  const own = ownFields(meta, p.mode === 'create' ? undefined : row).filter((f) => write === 'full' || f.by_person);
   if (!own.length) return { p, meta };
   const held = (f: FieldMeta) => [row?.[f.name]].flat().map(String);
   const offered = (f: FieldMeta) => (f.tenant ? { ...f, options: f.options.filter((o) => !o.retired || held(f).includes(o.value)) } : f);
-  return { p: { ...p, layout: [...p.layout, { ...p.own_fields, fields: own.map((f) => f.name) }] }, meta: { ...meta, fields: meta.fields.map(offered) } };
+  const names = own.map((f) => f.name);
+  const sent = !theirs ? {} : p.self_answers ? { self_answers: { ...p.self_answers, own: [...p.self_answers.own, ...names] } } : { self_update: [...(p.self_update ?? []), ...names] };
+  return { p: { ...p, ...sent, layout: [...p.layout, { ...p.own_fields, fields: names }] }, meta: { ...meta, fields: meta.fields.map(offered) } };
 }
 
 /** A record page that shows the tenant's fields (`own_fields`: their section), after its own sections. */

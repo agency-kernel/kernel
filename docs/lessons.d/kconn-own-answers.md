@@ -1,0 +1,5 @@
+| ID | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| own-1 | An agency asks people a question of its own (may we share your experience?), and only staff could write the answer | A field the agency gives to the person is theirs on their own record alone, acting as themself, and never written beside a field that is not theirs | `a_person_answers_the_fields_given_to_them_and_no_other`; mutations `own-answers-*` | 038 | enforced |
+| own-2 | A guardian may change some fields of their child's record: a field given to the child, sent beside one of them, would have gone through on that right | Two grants on two sets of fields never add up: the row must be the person's own for every field the write names | the same test, "A PARENT ANSWERS FOR THEIR CHILD"; mutation `own-answers-guardian` | 038 | enforced |
+| own-3 | A form rule on a field shows whoever reads that field something about what the rule reads | When a field gains a reader, the check of the agency's rules counts them too | `a_field_the_person_answers_tells_them_nothing_else`; mutation `own-answers-rule-reader` | 033, 038 | enforced |

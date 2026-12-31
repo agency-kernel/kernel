@@ -28,6 +28,9 @@ fields:
   - { name: list_id, type: uuid, nullable: true, label: field.tenant_field.list_id, ref: option_list, source: { live: [active] } }
   # The roles that read it besides those who read the record's internal fields. None: staff with that right only.
   - { name: read_by, type: json, nullable: true, label: field.tenant_field.read_by, rules: { multiple: true, options: [learner, parent, tutor, referent, remote_coordinator, coordinator, manager] } }
+  # The person a record is about answers it themself on their own record: they read it and write it there, acting as
+  # themself, where they may change their own record at all. Off: a field is the staff's until the agency says so.
+  - { name: by_person, type: bool, default: false, label: field.tenant_field.by_person }
   - { name: sort_order, type: int, default: 0, label: field.tenant_field.sort_order, rules: { min: 0, max: 100000 } }
   - { name: status, type: text, label: field.common.status }
 indexes:
@@ -49,11 +52,13 @@ rules:
   - { require: "(record.min_value == null && record.max_value == null) || record.type == 'int' || record.type == 'decimal'", refused: tenant_field.bounds }
   - { require: "record.min_value == null || record.max_value == null || record.min_value <= record.max_value", refused: tenant_field.bounds }
   - { require: "record.max_len == null || record.type == 'text' || record.type == 'long_text'", refused: tenant_field.length }
+  # Only a person's own record has a person who changes it themself.
+  - { require: "!record.by_person || record.entity == 'individual'", refused: tenant_field.no_person }
 # What a stored value means never changes: its entity, code, type and list are fixed at creation.
 create:
-  fields: [entity, code, type, label, labels, required, min_value, max_value, max_len, list_id, read_by, sort_order]
+  fields: [entity, code, type, label, labels, required, min_value, max_value, max_len, list_id, read_by, by_person, sort_order]
 update:
-  fields: [label, labels, required, min_value, max_value, max_len, read_by, sort_order]
+  fields: [label, labels, required, min_value, max_value, max_len, read_by, by_person, sort_order]
 list:
   search: [label, code]
   filter: [entity, status, type, code]
@@ -66,4 +71,4 @@ access:
     status: { field: status, kind: string }
 # No record here belongs to a person the platform knows (ADR 048).
 erase:
-  stays: [entity, code, type, label, labels, required, min_value, max_value, max_len, list_id, read_by, sort_order]
+  stays: [entity, code, type, label, labels, required, min_value, max_value, max_len, list_id, read_by, by_person, sort_order]

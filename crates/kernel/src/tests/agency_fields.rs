@@ -392,6 +392,33 @@ async fn an_agencys_own_field_is_not_asked_of_a_self_edit() {
     assert_eq!(r, required("x.badge"));
 }
 
+/// A field the person answers themself is theirs to send, so a rule on it holds for their own edit; one beside it that
+/// they only read is not asked of them.
+#[tokio::test]
+async fn an_agencys_own_field_the_person_answers_is_asked_of_them() {
+    let Some(p) = open(&[]).await else { return };
+    add(&p, "badge", "text", json!({ "by_person": true })).await;
+    add(&p, "card", "text", json!({ "read_by": ["tutor"] })).await;
+    let id = p.made(&[]).await;
+    let me = p.w.tutor.actor.0;
+    p.put(id, &format!("actor_id = '{me}', kind = 'tutor'"))
+        .await;
+    a_tutor(&p);
+    let ask = json!({ "required": "record.first_name == 'Bell'" });
+    let set = json!([on("a", "x.badge", ask.clone()), on("b", "x.card", ask)]);
+    rules(&p, set).await;
+    let bell = [("first_name", text("Bell"))];
+    let r = p.update_as(&p.w.tutor, id, &bell).await;
+    assert_eq!(
+        answer(&r),
+        required("x.badge"),
+        "THEIR OWN ANSWER NOT ASKED"
+    );
+    let x = ("x", Value::Json(json!({ "badge": "b" })));
+    let r = p.update_as(&p.w.tutor, id, &[bell[0].clone(), x]).await;
+    assert_eq!(answer(&r), passes(), "THEIR OWN ANSWER REFUSED");
+}
+
 /// Every way to save a set reads the fields there are; one that goes takes its rule with it, never a record, and one
 /// that comes back brings it back though the set did not change.
 #[tokio::test]

@@ -1,7 +1,8 @@
 //! The values of the fields a tenant adds (ADR 038). They are kept in a table of their own, one row per record, and
 //! leave the kernel under one reader rule: who reads the record's internal fields, and a role in `read_by` on the rows
 //! that role alone lets its holder view. A write names only the codes it changes; one its writer does not read answers
-//! exactly as one that does not exist.
+//! exactly as one that does not exist. A field its definition gives to the record's own person (`by_person`) is read and
+//! written by that person too, on their own record alone.
 use std::collections::{BTreeMap, BTreeSet};
 
 use kernel_api::{Cause, ListQuery, Op, Reason, Record, RequestCtx, Value};
@@ -39,6 +40,8 @@ pub(crate) struct Def {
     pub rules: FieldRules,
     pub list: Option<Uuid>,
     pub(crate) read_by: Vec<String>,
+    /// The record's own person reads and writes it on their own record ([`Kernel::own_person_rows`]).
+    pub(crate) by_person: bool,
 }
 
 /// A checked write of a record's values, not yet stored.
@@ -52,18 +55,33 @@ pub(crate) struct Checked {
     pub(crate) emptied: BTreeSet<String>,
     /// The changed codes as the trail keeps them.
     pub told: Record,
+    /// The fields the record's own person may answer.
+    by_person: BTreeSet<String>,
+}
+
+/// The names of those of `defs` the record's own person may answer.
+pub(crate) fn answered<'a>(defs: impl IntoIterator<Item = &'a Def>) -> BTreeSet<String> {
+    let theirs = defs.into_iter().filter(|d| d.by_person);
+    theirs.map(|d| name(&d.code)).collect()
 }
 
 impl Checked {
     /// A row's values as they are stored, nothing changed.
-    pub(crate) fn of(row: Option<Uuid>, vals: Map<String, J>) -> Self {
+    pub(crate) fn of(row: Option<Uuid>, vals: Map<String, J>, defs: &[Def]) -> Self {
         Checked {
             row,
             vals,
             sent: BTreeSet::new(),
             emptied: BTreeSet::new(),
             told: Record::new(),
+            by_person: answered(defs),
         }
+    }
+
+    /// Does it send and change nothing but fields the record's own person may answer?
+    pub(crate) fn for_the_person(&self) -> bool {
+        let mut named = self.sent.iter().chain(self.told.keys());
+        named.all(|f| self.by_person.contains(f))
     }
 
     /// The refusal of the required fields it sends empty and shown.
@@ -202,6 +220,7 @@ impl Def {
                     .collect(),
                 _ => vec![],
             },
+            by_person: r.get("by_person") == Some(&Value::Bool(true)),
         })
     }
 
@@ -286,6 +305,24 @@ impl Catalog {
 }
 
 impl Kernel {
+    /// The rows of `t` whose own person is the caller, acting as themself, where a policy lets them change their own
+    /// record (`self_update`): where a `by_person` field is theirs. No row for anyone who acts for someone else.
+    pub(crate) fn own_person_rows(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+    ) -> Result<Residual, KernelError> {
+        let Some((by, _)) = &t.self_update else {
+            return Ok(Residual::Never);
+        };
+        if ctx.cause != Cause::User || ctx.subject != ctx.actor {
+            return Ok(Residual::Never);
+        }
+        let grant = self.residual(s, ctx, t, "self_update")?;
+        crate::access::own_rows(t, by, ctx.actor, grant)
+    }
+
     /// The active definitions of `t`, in the tenant's order; none for an entity tenants do not extend, and none in a look
     /// (docs/assisted-access.md): `read_by` gives a field to the person's role, not to a member who looks.
     pub(crate) async fn tenant_defs(
@@ -371,11 +408,21 @@ impl Kernel {
             let seen = self.seen_as(s, ctx, t, &me.only(role), ids).await?;
             by_role.insert(role, seen);
         }
+        let own = match defs.iter().any(|d| d.by_person) {
+            true => Self::ids_allowed(s, ctx, t, ids, &self.own_person_rows(s, ctx, t)?).await?,
+            false => BTreeSet::new(),
+        };
         Ok(defs
             .iter()
             .map(|d| {
                 let given = d.read_by.iter().filter_map(|r| by_role.get(r)).flatten();
-                internal.iter().chain(given).copied().collect()
+                let theirs = own.iter().filter(|_| d.by_person);
+                internal
+                    .iter()
+                    .chain(given)
+                    .chain(theirs)
+                    .copied()
+                    .collect()
             })
             .collect())
     }
@@ -425,11 +472,13 @@ impl Kernel {
         for role in &me.roles {
             held.insert(role, self.view_as(s, ctx, t, &me.only(role))?);
         }
+        let own = self.own_person_rows(s, ctx, t)?;
         let mut out = vec![];
         for d in defs {
             let given = d.read_by.iter().filter_map(|r| held.get(r));
             let on: Vec<Residual> = std::iter::once(&internal)
                 .chain(given)
+                .chain(d.by_person.then_some(&own))
                 .filter(|r| **r != Residual::Never)
                 .cloned()
                 .collect();
@@ -497,6 +546,32 @@ impl Kernel {
             out.push((name(&d.code), Some(n.first().map_or(0, |r| r.get(0)))));
         }
         Ok(out)
+    }
+
+    /// How many records the caller sees hold a value in the added field `field` where they read it; none for one they
+    /// read nowhere, as for one that does not exist.
+    pub(crate) async fn holding_added(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        field: &str,
+    ) -> Result<Option<i64>, KernelError> {
+        let defs = self.tenant_defs_read(s, ctx, t).await?;
+        if !defs.iter().any(|(d, _)| name(&d.code) == field) {
+            return Ok(None);
+        }
+        let term = Term {
+            field: field.to_string(),
+            op: TermOp::IsNotEmpty,
+        };
+        let plan = self.settle(Plan::Unsettled(term), &defs, self.internal(VALUES)?.name)?;
+        let f = self.compile_filter(s, ctx, t, plan).await?;
+        let view = self.residual(s, ctx, t, "view")?;
+        let all = ListQuery::default();
+        let q = query::count_list_of(t, ctx.tenant, &all, Some(&f), &view, &[], &[], None)?;
+        let n = s.tx.query(&q).await?;
+        Ok(Some(n.first().map_or(0, |r| r.get(0))))
     }
 
     fn settle(
@@ -713,6 +788,7 @@ impl Kernel {
             bad.push(Reason::new("tenant_field.values_too_large").with("max", max));
         }
         let sent = sent.vals.keys().map(|c| name(c)).collect();
+        let by_person = answered(seen.into_values());
         Ok((
             Checked {
                 row,
@@ -720,6 +796,7 @@ impl Kernel {
                 sent,
                 emptied,
                 told,
+                by_person,
             },
             bad,
         ))

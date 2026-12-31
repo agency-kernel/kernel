@@ -1,7 +1,7 @@
 // ADR 038 in the runtime: a tenant's fields are taken apart when they arrive and put together when they are sent.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cardColumns, changedOwn, fitting, flattened, nested, savedOver, tenantDetail, tenantForm, tenantTable, withTenantFields, type EntityMeta } from '@s4/runtime';
+import { cardColumns, changedOwn, fitting, flattened, formWrite, nested, savedOver, tenantDetail, tenantForm, tenantTable, withTenantFields, writeFields, type EntityMeta } from '@s4/runtime';
 import { TableProps } from '@s4/schema';
 
 const own = { name: 'x.badge', code: 'badge', type: 'text', label: 'Badge', required: false, rules: {}, options: [] };
@@ -17,7 +17,7 @@ test('a record is flattened and a write nested; one without such fields is the s
   assert.equal(flattened(plain), plain);
 });
 
-test('a form that does not ask for them, waits for its record or is a self edit shows none', () => {
+test('a form that does not ask for them, waits for its record or is a self edit of none given to the person shows none', () => {
   const row = { id: '1', 'x.badge': null, can };
   assert.deepEqual(tenantForm(form, meta, row).p.layout.at(-1), { group: 'More', fields: ['x.badge'] });
   const none = (p: any, r: any) => assert.equal(tenantForm(p, meta, r).p.layout.length, 1);
@@ -27,6 +27,20 @@ test('a form that does not ask for them, waits for its record or is a self edit 
   none({ ...form, self_update: ['name'] }, { ...row, can: { 'learner.self_update': true } });
   assert.equal(tenantForm({ ...form, mode: 'create', command: 'learner.create' }, meta, undefined).p.layout.length, 2);
   assert.equal(tenantDetail({ sections: [], own_fields: { label: 'More' } }, meta, { id: '1' }).p.sections!.length, 0);
+});
+
+test('a self edit shows the fields given to the person, and sends them with their own', () => {
+  const m = withTenantFields({ entity: 'learner', label: 'Learner', fields: [], states: [], commands: {}, own_fields: [own, { ...own, name: 'x.share', code: 'share', by_person: true }] } as unknown as EntityMeta);
+  const mine = { id: '1', 'x.badge': 'b', 'x.share': 's', can: { 'learner.self_update': true } };
+  const self = { ...form, self_update: ['name'] };
+  const at = (p: any, row: any) => { const r = tenantForm(p, m, row).p as any; return { shown: r.layout.at(-1).fields, sent: writeFields(r, formWrite(r, row), ['name', 'x.badge', 'x.share'], row) }; };
+  assert.deepEqual(at(self, mine), { shown: ['x.share'], sent: ['name', 'x.share'] }, 'NOT THEIRS ALONE');
+  assert.deepEqual(at({ ...form, self_answers: { own: ['name'], answers: ['city'] } }, mine), { shown: ['x.share'], sent: ['name', 'x.share'] });
+  // answers alone that close at a step: the record itself is not theirs to change, nor is an added field
+  const closed = { ...mine, can: { 'learner.self_answers': true } };
+  assert.equal(tenantForm({ ...form, self_answers: { own: ['name'], answers: ['city'] } }, m, closed).p.layout.length, 1, 'SHOWN WITHOUT THE RIGHT');
+  // staff see and send both
+  assert.deepEqual(at(self, { ...mine, can }), { shown: ['x.badge', 'x.share'], sent: ['name', 'x.badge', 'x.share'] });
 });
 
 test('an edit sends the fields that differ from what is stored; a create all it holds', () => {

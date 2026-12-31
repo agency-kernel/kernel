@@ -930,7 +930,7 @@ async fn meta(
                 Some(json!({ "entity": e.entity, "by": o.column, "list": o.list }))
             });
             json!({ "name": f.name, "code": f.code, "type": f.ty, "label": f.label, "required": f.required,
-                "rules": f.rules, "choices": from, "operators": f.operators,
+                "by_person": f.by_person, "rules": f.rules, "choices": from, "operators": f.operators,
                 // The agency's form rules on it (ADR 033 decision 17), for the reader's roles.
                 "form": forms.fields.get(&f.name),
                 "options": f.options.iter().map(|o| json!({ "value": o.value, "code": o.code, "label": o.label, "retired": o.retired })).collect::<Vec<_>>() })

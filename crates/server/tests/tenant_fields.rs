@@ -506,6 +506,227 @@ async fn a_field_is_read_by_who_is_given_it_and_nobody_else() {
     assert_eq!(w.read("manager", &own).await["x"], back);
 }
 
+/// ADR 038 point 5: a field the agency gives to the person (`by_person`) is read and written by that person, on their own
+/// record, acting as themself; off until the agency says so, and the console reads how many records hold a value first.
+#[tokio::test]
+async fn a_person_answers_the_fields_given_to_them_and_no_other() {
+    let Some(w) = world().await else { return };
+    let share = w.define("share", "text", json!({})).await;
+    w.define("secret", "text", json!({})).await;
+    w.define("badge", "text", json!({ "read_by": ["tutor", "parent"] }))
+        .await;
+    let person =
+        |kind: &str, who: &str, x: J| w.create("manager", "individual", w.person(kind, who, x));
+    let x = json!({ "share": "staff", "secret": "s", "badge": "b" });
+    let own = person("tutor", "both", x.clone()).await;
+    let mut theirs = w.person("learner", "child", json!({}));
+    theirs.as_object_mut().unwrap().remove("x");
+    let child = w.create("parent", "individual", theirs).await;
+    let r = w
+        .patch("manager", "individual", &child, json!({ "x": x }))
+        .await;
+    assert_eq!(r.0, StatusCode::OK, "{}", r.1);
+    let empty = person("learner", "nobody", json!({ "secret": "s" })).await;
+    let on = |x: J| json!({ "x": x });
+    let say = json!({ "share": "mine" });
+    let unknown = (422, "field.unknown");
+
+    let path = format!("/v1/records/tenant_field/{share}");
+    let (_, j) = w.call("GET", &path, "manager", None).await;
+    assert_eq!(j["by_person"], false, "GIVEN WITHOUT BEING ASKED: {j}");
+    // Off: nobody but the staff knows of it.
+    assert_eq!(
+        w.read("both", &own).await["x"],
+        json!({ "badge": "b" }),
+        "READ BEFORE IT IS GIVEN"
+    );
+    let r = w.patch("both", "individual", &own, on(say.clone())).await;
+    assert_eq!(refused(&r), unknown, "WRITTEN BEFORE IT IS GIVEN: {}", r.1);
+
+    // How many people would find a value there: for who may edit them, and of a field they read.
+    let count = async |who: &str, field: &str| {
+        let path = format!("/v1/usage/individual?field={field}");
+        let r = w.call("GET", &path, who, None).await;
+        match r.0 {
+            StatusCode::OK => r.1["fields"][0]["records"].to_string(),
+            _ => W::code(&r.1).unwrap_or("none").to_string(),
+        }
+    };
+    assert_eq!(
+        count("manager", "x.share").await,
+        "2",
+        "HOW MANY HOLD A VALUE"
+    );
+    assert_eq!(count("manager", "x.secret").await, "3");
+    assert_eq!(count("manager", "x.nowhere").await, "field.unknown");
+    for who in ["child", "both"] {
+        let r = count(who, "x.share").await;
+        assert!(r.parse::<i64>().is_err(), "THE COUNT IS TOLD TO {who}: {r}");
+    }
+
+    let given = json!({ "by_person": true });
+    let r = w.patch("manager", "tenant_field", &share, given).await;
+    assert_eq!(r.0, StatusCode::OK, "{}", r.1);
+
+    // Theirs to read, and offered as theirs.
+    let mine = json!({ "share": "staff", "badge": "b" });
+    assert_eq!(w.read("both", &own).await["x"], mine, "NOT THEIRS TO READ");
+    let (_, meta) = w.call("GET", "/v1/meta/individual", "both", None).await;
+    let offered: Vec<(&str, bool)> = meta["own_fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| (f["code"].as_str().unwrap(), f["by_person"] == true))
+        .collect();
+    assert_eq!(offered.len(), 2, "{offered:?}");
+    assert!(
+        offered.contains(&("share", true)) && offered.contains(&("badge", false)),
+        "{offered:?}"
+    );
+    // A pupil they view is not them.
+    for id in [&child, &empty] {
+        let j = w.read("both", id).await;
+        assert!(
+            j["x"].get("share").is_none(),
+            "ANOTHER PERSON'S ANSWER IS READ: {j}"
+        );
+        let r = w.patch("both", "individual", id, on(say.clone())).await;
+        assert_eq!(
+            refused(&r),
+            unknown,
+            "ANOTHER PERSON'S ANSWER IS WRITTEN: {}",
+            r.1
+        );
+    }
+
+    // Theirs to write: alone, or beside what else is theirs.
+    let r = w.patch("both", "individual", &own, on(say.clone())).await;
+    assert_eq!(r.0, StatusCode::OK, "NOT THEIRS TO WRITE: {}", r.1);
+    let both = json!({ "phone": "0102", "x": { "share": "again" } });
+    let r = w.patch("both", "individual", &own, both).await;
+    assert_eq!(r.0, StatusCode::OK, "{}", r.1);
+    assert_eq!(w.read("manager", &own).await["x"]["share"], "again");
+    // Never beside what is not: a field they only read, one they do not, a field of the pack.
+    let r = w
+        .patch(
+            "both",
+            "individual",
+            &own,
+            on(json!({ "share": "z", "badge": "z" })),
+        )
+        .await;
+    assert_eq!(
+        refused(&r),
+        (403, "access.forbidden"),
+        "A FIELD THEY ONLY READ IS WRITTEN: {}",
+        r.1
+    );
+    let r = w
+        .patch(
+            "both",
+            "individual",
+            &own,
+            on(json!({ "share": "z", "secret": "z" })),
+        )
+        .await;
+    assert_eq!(refused(&r), unknown, "{}", r.1);
+    let r = w
+        .patch(
+            "both",
+            "individual",
+            &own,
+            json!({ "last_name": "Z", "support_kind": "individual", "x": { "share": "z" } }),
+        )
+        .await;
+    assert_eq!(
+        refused(&r),
+        (403, "access.forbidden"),
+        "A FIELD OF THE STAFF IS WRITTEN: {}",
+        r.1
+    );
+    assert_eq!(w.read("manager", &own).await["x"]["share"], "again");
+
+    // The child answers for themself; a parent does not, neither for them nor beside what a guardian may change.
+    let r = w
+        .patch("child", "individual", &child, on(json!({ "share": "me" })))
+        .await;
+    assert_eq!(r.0, StatusCode::OK, "{}", r.1);
+    let read = json!({ "read_by": ["parent", "remote_coordinator"] });
+    let r = w.patch("manager", "tenant_field", &share, read).await;
+    assert_eq!(r.0, StatusCode::OK, "{}", r.1);
+    let city = json!({ "city": "Nantes" });
+    let r = w.patch("parent", "individual", &child, city).await;
+    assert_eq!(r.0, StatusCode::OK, "{}", r.1);
+    // A parent reads their child's row as a summary: the field is not there for them, and a write of it alone names
+    // nothing a guardian may change. Someone who reads the field as staff and is the child's guardian too is told no.
+    w._db
+        .add_guardian(w.tenant, ActorId(w.id["both"]), w.site, &[w.id["child"]])
+        .await;
+    let alone = on(json!({ "share": "p" }));
+    let beside = json!({ "city": "Lyon", "x": { "share": "p" } });
+    let (forbidden, not_found) = ((403, "access.forbidden"), (404, "record.not_found"));
+    let r = w
+        .patch("both", "individual", &child, json!({ "city": "Nice" }))
+        .await;
+    assert_eq!(r.0, StatusCode::OK, "{}", r.1);
+    let mut wrong = vec![];
+    for (body, by, id, acting, want) in [
+        (&beside, "both", &child, false, forbidden),
+        (&alone, "both", &child, false, forbidden),
+        (&beside, "parent", &child, false, unknown),
+        (&alone, "parent", &child, false, not_found),
+        (&beside, "parent", &child, true, not_found),
+        (&alone, "parent", &child, true, not_found),
+        // Their own record, while they act for their child.
+        (&alone, "both", &own, true, forbidden),
+    ] {
+        let path = format!("/v1/records/individual/{id}");
+        let (_, cur) = w.call("GET", &path, "manager", None).await;
+        let mut body = body.clone();
+        body["version"] = cur["version"].clone();
+        let mut b = Request::builder()
+            .method("PATCH")
+            .uri(&path)
+            .header("authorization", format!("Bearer {}", w.tok[by]))
+            .header("content-type", "application/json");
+        if acting {
+            b = b.header("x-acting-for", w.id["child"].to_string());
+        }
+        let req = b.body(Body::from(body.to_string())).unwrap();
+        let r = app(w.s.clone()).oneshot(req).await.unwrap();
+        let st = r.status();
+        let bytes = r.into_body().collect().await.unwrap().to_bytes();
+        let j: J = serde_json::from_slice(&bytes).unwrap_or(J::Null);
+        let who = match acting {
+            false => "A PARENT ANSWERS FOR THEIR CHILD",
+            true => "ANSWERED WHILE ACTING FOR SOMEONE",
+        };
+        let r = (st, j);
+        if refused(&r) != want {
+            wrong.push(format!("{who}: {by} {body} {} {}", r.0, r.1));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    assert_eq!(w.read("manager", &child).await["x"]["share"], "me");
+
+    // Only a person has a person. Taken back, it is the staff's again.
+    let mut other = def("own", "text", json!({ "by_person": true }));
+    other["entity"] = json!("learner");
+    let r = w
+        .call("POST", "/v1/records/tenant_field", "manager", Some(other))
+        .await;
+    let no_person = (422, "tenant_field.no_person");
+    assert_eq!(refused(&r), no_person, "GIVEN TO NOBODY: {}", r.1);
+    let back = json!({ "by_person": false, "read_by": null });
+    let r = w.patch("manager", "tenant_field", &share, back).await;
+    assert_eq!(r.0, StatusCode::OK, "{}", r.1);
+    assert_eq!(
+        w.read("both", &own).await["x"],
+        json!({ "badge": "b" }),
+        "STILL READ ONCE TAKEN BACK"
+    );
+}
+
 /// A value has its definition's type and rules, goes with its record (one version, one list of refusals, one preview),
 /// and a write changes only the codes it names.
 #[tokio::test]
