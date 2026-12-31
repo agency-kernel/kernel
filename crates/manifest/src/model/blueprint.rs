@@ -943,6 +943,9 @@ pub struct PersonStatus {
     pub roles: BTreeMap<String, Vec<String>>,
     /// How an erase leaves the record (ADR 048).
     pub erase: PersonErase,
+    /// What refuses that someone sets the value an erase sets ([`PersonErase::to`]): a session under way or to come.
+    #[serde(default)]
+    pub open: Vec<ToCome>,
 }
 
 /// Where an erase puts a person's records, and what refuses it. The record rules of [`PersonStatus::field`] (`on_set`)
@@ -957,14 +960,15 @@ pub struct PersonErase {
     pub to_come: Option<ToCome>,
 }
 
-/// A record in one of the states `where` gives whose `starts` is ahead, and that names the person in one of `by`, or in
+/// A record in one of the states `where` gives whose `starts` is ahead (without it, at any time), and that names the person in one of `by`, or in
 /// a record joined to it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ToCome {
     pub refused: String,
     pub entity: String,
-    pub starts: String,
+    #[serde(default)]
+    pub starts: Option<String>,
     #[serde(default, rename = "where")]
     pub where_eq: BTreeMap<String, String>,
     pub by: Vec<String>,

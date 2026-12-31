@@ -480,6 +480,20 @@ access:
         where: { status: planned }
         by: [provider_id, beneficiary_id, substitute_id]
         joined: { entity: participation, of: occurrence_id, by: party_id, where: { status: active } }
+    # Nor is anyone archived from a session under way or still to come: they are taken off it first. One that is over
+    # and was never closed does not count.
+    open:
+      - refused: individual.archive_open_session
+        entity: occurrence
+        where: { status: in_progress }
+        by: [provider_id, beneficiary_id, substitute_id]
+        joined: { entity: participation, of: occurrence_id, by: party_id, where: { status: active } }
+      - refused: individual.archive_open_session
+        entity: occurrence
+        starts: ends_at
+        where: { status: planned }
+        by: [provider_id, beneficiary_id, substitute_id]
+        joined: { entity: participation, of: occurrence_id, by: party_id, where: { status: active } }
   # A right staff give one tutor on their tutor record, read by the tutor's policies as
   # `Role::"tutor".rights.contains("adds_pupils")` (k-tutor-creates-pupil). A suspended or archived record gives none.
   person_rights:

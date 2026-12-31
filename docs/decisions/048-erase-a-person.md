@@ -154,6 +154,9 @@ A read of the whole schema (26 December) shows why this needs a decision and not
    The first two are the pack's: the record rules asked when the status is set, and `person_status.erase.to_come`. They
    are asked whatever the record holds, so one already archived is judged the same, and of someone who has a role and no
    record; the other rules are not, or an old record with a wrong postal code could never go. A child's own record is a request of its own.
+   Archiving someone is refused alike, by `person_status.open`: a session under way, or planned and not over, whoever
+   they are at it. It is asked of every write that leaves the record archived, a create too, and of whoever the record
+   named before it. A record already archived is asked only when it is linked to someone.
 10. **How long some things stay.** A `clear` can name a setting in days (`after: people.keep_report_days`). Those fields
     are emptied that long after the due time. Meanwhile only whoever may erase reads them. Each setting has a minimum
     and a maximum and defaults to 0: what the law of a country asks to keep is the agency's own decision, not one the

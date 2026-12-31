@@ -7,7 +7,7 @@
 //!   Everything that hangs on a record goes in the transaction that empties it. A step can run again: a second pass
 //!   changes nothing, and that is how the end is known.
 mod ask;
-mod close;
+pub(crate) mod close;
 mod gone;
 pub(crate) mod request;
 mod round;

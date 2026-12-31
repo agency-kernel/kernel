@@ -8910,6 +8910,13 @@ fn an_erase_puts_a_person_in_a_closed_state() {
             needle,
         );
     }
+    // What refuses the archive (`open`) is held to the same checks.
+    refused(
+        "starts: ends_at",
+        "starts: title",
+        "WHAT REFUSES AN ARCHIVE NAMES NOTHING AND LOADS",
+        "title is no timestamp",
+    );
     const FREE: &str = "packs/tutoring/blueprints/availability.yaml";
     let e = tutoring_with(FREE, "to: archived\n  stays", "to: gone\n  stays");
     let e = e

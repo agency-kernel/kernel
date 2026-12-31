@@ -308,6 +308,7 @@ reasons:
   - { code: individual.check_not_validated, status: 409 }
   - { code: individual.actor_not_member, status: 422 }
   - { code: individual.archive_open_pair, status: 409 }
+  - { code: individual.archive_open_session, status: 409 }
   - { code: individual.erase_open_session, status: 409 }
   - { code: individual.reactivate_without_guardian, status: 409 }
   - { code: individual.mode_required, status: 422, params: [field] }
