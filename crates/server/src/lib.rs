@@ -63,6 +63,7 @@ pub mod settings_automations;
 pub mod settings_connections;
 pub mod settings_drafts;
 pub mod settings_explain;
+pub mod settings_overlay;
 pub mod settings_secrets;
 pub mod sign_ins;
 pub mod signin;
@@ -569,6 +570,7 @@ fn routes(state: Shared, builds: ui::Builds) -> axum::Router<Shared> {
         .merge(settings_access::routes())
         .merge(settings_automations::routes())
         .merge(settings_drafts::routes())
+        .merge(settings_overlay::routes())
         .merge(settings_explain::routes())
         .merge(settings_secrets::routes())
         .merge(screens::routes())

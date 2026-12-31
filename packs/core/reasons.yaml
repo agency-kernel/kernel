@@ -239,6 +239,8 @@ reasons:
   - { code: access.overlay_kernel_action, status: 422, params: [grant, role, action, entity] }
   - { code: access.overlay_unknown_name, status: 422, params: [grant, role, action, entity] }
   - { code: access.overlay_no_unit, status: 422, params: [grant, role, action, entity] }
+  - { code: access.overlay_too_many, status: 422, params: [count, max] }
+  - { code: access.overlay_restore_replace, status: 409, params: [version] }
   - { code: access.unknown_name, status: 422, params: [what, name] }
   - { code: video.window, status: 409 }
   - { code: video.not_enabled, status: 409 }

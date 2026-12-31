@@ -7,8 +7,17 @@ use uuid::Uuid;
 use crate::access::{AccessEngine, PrincipalInfo, Residual};
 use crate::db::tx::TenantTx;
 use crate::error::refused;
-use crate::policy_overlay::{self, Grant};
+use crate::policy_overlay;
 use crate::{Kernel, KernelError, db, query, text_of};
+
+/// One agency's policy versions, one writer at a time until commit: two publishes at once would each read the same live
+/// version and the second would fail on the unique version as if its record were a duplicate.
+pub(crate) const POLICY_LOCK: &str = "SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text || '/kernel/access_policies', 0))";
+
+/// Fixed statements of this module (lint test).
+pub(crate) fn static_sql() -> Vec<&'static str> {
+    vec![POLICY_LOCK]
+}
 
 impl Kernel {
     /// The policy set for this tenant: its latest published version, else the pack's.
@@ -118,47 +127,8 @@ impl Kernel {
         self.finish(s, r).await
     }
 
-    /// Publishes a tenant's overlay (ADR 004, k-policy-overlay): `grants` added to the pack's set, stored as an `add`
-    /// row (its `source` empty; the text is compiled from the grants on this pack), live for the next request. Held to every check of [`policy_overlay::check`]
-    /// on the union. The caller is a tenant-wide admin, judged on the pack's set alone: neither a union that no
-    /// longer compiles nor an overlay that forbids settings edits stops the publish that repairs it.
-    pub async fn publish_overlay(&self, ctx: &RequestCtx, grants: &[Grant]) -> PortResult<i64> {
-        let s = self.open_on_pack(ctx).await?;
-        let r = async {
-            self.require_admin(&s)?;
-            let wide = self.require_tenant_wide(&s, ctx).await;
-            wide?;
-            let now = self.clock.now(ctx.tenant).timestamp();
-            let rights = self.catalog.person_rights();
-            let reads = self.all_read_scopes()?;
-            let people = self.people()?;
-            let checked = policy_overlay::check(
-                grants,
-                &self.access,
-                &self.catalog,
-                &people,
-                &reads,
-                &rights,
-                now,
-            );
-            checked.map_err(KernelError::Refused)?;
-            let grants =
-                serde_json::to_value(grants).map_err(|e| KernelError::Db(e.to_string()))?;
-            let rec = Record::from([
-                // Never the compiled grants: a binary that predates `kind` reads `source` as a whole set, and an
-                // empty one refuses everything (fail closed) where the grants alone would drop the pack's forbids.
-                ("source".to_string(), Value::Text(String::new())),
-                ("kind".to_string(), Value::Text("add".into())),
-                ("grants".to_string(), Value::Json(grants)),
-            ]);
-            self.write_version(&s.tx, ctx.tenant, rec).await
-        }
-        .await;
-        Ok(self.finish(s, r).await?)
-    }
-
     /// The roles people hold (`access.role_order`): the only roles an overlay grants to.
-    fn people(&self) -> Result<Vec<String>, KernelError> {
+    pub(crate) fn people(&self) -> Result<Vec<String>, KernelError> {
         let order = self.base_setting(crate::reach::ROLE_ORDER.0)?;
         Ok(policy_overlay::roles_of(Some(&order)))
     }
@@ -184,13 +154,15 @@ impl Kernel {
     }
 
     /// Writes `rec` as the tenant's next policy version.
-    async fn write_version(
+    pub(crate) async fn write_version(
         &self,
         tx: &TenantTx,
         tenant: TenantId,
         mut rec: Record,
     ) -> Result<i64, KernelError> {
         let t = self.internal("access_policies")?;
+        let lock = crate::org_scope::fixed(tenant, POLICY_LOCK, vec![]);
+        tx.query(&lock).await?;
         let version = match self.live_policies(tx, tenant).await? {
             Some(r) => match r.get("version") {
                 Some(Value::Int(v)) => v + 1,

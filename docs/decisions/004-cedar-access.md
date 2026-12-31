@@ -170,7 +170,10 @@ anyone who exists to every tutor of the site; it still holds for that add.
   set: the caller's right is the kernel's check (an admin who manages every org unit) evaluated on the pack's set
   alone, so an overlay that forbids Settings `edit`, or a union that no longer compiles, cannot lock its own repair
   out. A route (`routes.yaml`) and a registry entry let the console show
-  and edit it. `publish_policies` becomes the kernel half of that publish.
+  and edit it. `publish_policies` becomes the kernel half of that publish. (Code, branch 2: `policy_overlay_store`
+  and `/v1/settings/access/overlay`, its versions, `publish` and `restore`, each version with its reason, who
+  published it and the version a restore brought back; at most `access.overlay_max_grants` grants, a platform and
+  pack limit. The caller is checked before the version is read. The draft comes with the console.)
 - *When the union stops being valid.* A pack upgrade can break an untouched overlay: a field a grant names is
   dropped, or the pack permit that made a grant legal goes. Three rules:
   - (a) Before an upgrade goes live, every tenant's stored overlay is compiled and checked (`check_publishable`) on

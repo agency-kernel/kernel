@@ -251,7 +251,7 @@ async fn the_dry_run_reads_the_live_overlay_only() {
         )
         .await
         .unwrap();
-    let r = k.publish_overlay(&ctx(t.id, site.0), &[]).await;
+    let r = k.publish_overlay(&ctx(t.id, site.0), &[], "test").await;
     assert_eq!(
         r.map_err(|e| e.reason().code),
         Err("access.not_admin".to_string()),
@@ -265,7 +265,7 @@ async fn the_dry_run_reads_the_live_overlay_only() {
     };
     assert_eq!(read().await, None);
     let g = vec![grant("permit", "tutor", "view", "Series", "all")];
-    k.publish_overlay(&c, &g)
+    k.publish_overlay(&c, &g, "test")
         .await
         .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(
@@ -411,4 +411,42 @@ fn the_first_failing_grant_is_the_least_failing_prefix() {
             );
         }
     }
+}
+/// A tenant's policy versions are written one at a time: a second writer waits for the first to commit and then takes
+/// the next version, where it would otherwise read the same live version and fail on the unique one as a duplicate.
+#[tokio::test]
+async fn two_policy_writers_take_one_version_each() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let admin = db.admin().await;
+    let t = seed_tenant(&admin, "public").await;
+    add_tenant(&admin, t.id.0, "shared", None, None).await;
+    let k: Kernel = db
+        .kernel(Arc::new(StaticDirectory::default()), NOW, 4, &[])
+        .roles_from_tenant_data()
+        .unwrap();
+    let row = || {
+        kernel_api::Record::from([
+            ("source".to_string(), kernel_api::Value::Text(String::new())),
+            ("kind".to_string(), kernel_api::Value::Text("add".into())),
+            ("grants".to_string(), kernel_api::Value::Json(json!([]))),
+        ])
+    };
+    let first = k.begin(t.id, true).await.unwrap();
+    assert_eq!(k.write_version(&first, t.id, row()).await.unwrap(), 1);
+    let second = async {
+        let tx = k.begin(t.id, true).await.unwrap();
+        let v = k.write_version(&tx, t.id, row()).await;
+        if v.is_ok() {
+            tx.commit().await.unwrap();
+        }
+        v.map_err(|e| e.to_string())
+    };
+    let commit_first = async {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        first.commit().await.unwrap();
+    };
+    let (v, ()) = tokio::join!(second, commit_first);
+    assert_eq!(v, Ok(2), "TWO POLICY WRITERS TOOK THE SAME VERSION");
 }

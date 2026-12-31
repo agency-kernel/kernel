@@ -560,6 +560,17 @@ keys:
     scopes: [platform, pack]
     consumers: [kernel]
     label: config.access.role_order
+  # The most grants one tenant policy overlay holds (kernel `policy_overlay_store`, ADR 004): every grant is
+  # compiled and validated against the whole set on each request's access check. Platform and pack only.
+  - key: access.overlay_max_grants
+    owner: kernel
+    type: int
+    default: 50
+    min: 1
+    max: 200
+    scopes: [platform, pack]
+    consumers: [kernel]
+    label: config.access.overlay_max_grants
   # Roles whose memberships may list children (guardian authority: kernel `reach`, `membership.children_role`). An
   # actor acts for any child any of their memberships lists, so another role's membership naming a child is refused.
   # Platform and pack only.

@@ -69,6 +69,7 @@ pub mod placement;
 pub mod platform;
 mod policies;
 pub mod policy_overlay;
+pub mod policy_overlay_store;
 mod popups;
 mod popups_tenant;
 mod principal;

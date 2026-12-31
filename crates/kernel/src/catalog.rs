@@ -1888,6 +1888,10 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                     ..col("kind", Text, false)
                 },
                 col("grants", Jsonb, true),
+                // ADR 004 branch 2: the admin's reason, who published, and the version a restore brought back.
+                col("reason", Text, true),
+                col("published_by", Uuid, true),
+                col("restored_from", Int8, true),
             ],
             vec!["tenant_id", "id"],
             vec![Index {
