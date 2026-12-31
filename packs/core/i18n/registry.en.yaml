@@ -374,6 +374,7 @@ registry.help.occurrence.may_move: "The roles that give each kind of session ano
 registry.help.occurrence.may_cancel: "The roles that cancel each kind of session. A tutor cancels only the sessions they run. A kind with no role is cancelled by nobody."
 registry.help.occurrence.provider_removes_people: "Whether the tutor of an in-person session may take people off it themselves."
 registry.help.onboarding.step_max_people: "How many people staff may mark a step for in one go. Capped by the platform value."
+registry.help.onboarding.commitments_version: "Written on each signature. Raise it when the commitments change."
 registry.help.assignment.rules: "The rules that place a pupil with a tutor, in the order they run: their own tutor, the tutor they worked with most, then the tutor with the fewest pupils. A rule you leave out does not run. Staff can change the result before saving."
 registry.help.assignment.frequent_sessions: "From how many sessions together a pupil is placed with a tutor who is not their own."
 registry.help.assignment.pupils_max: "The proposal never gives a tutor more pupils than this. Staff may still do so."

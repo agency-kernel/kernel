@@ -17,6 +17,7 @@ use kernel_api::{
 use manifest::{JourneyDecl, Manifest, StepBy, StepKind, TrainingPeople};
 
 pub mod hand_in;
+pub mod sign;
 
 /// This module's id in the pack's module manifests: its routes are gated with it.
 pub const MODULE: &str = "onboarding";

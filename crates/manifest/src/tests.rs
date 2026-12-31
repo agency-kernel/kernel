@@ -4473,7 +4473,7 @@ fn onboarding_journeys_load() {
         .collect();
     assert_eq!(ids, ["guardian", "remote_tutor", "in_person_tutor"]);
     let g = m.onboarding.journey("guardian").expect("guardian journey");
-    assert_eq!(g.steps.len(), 3, "the guardian journey lost a step");
+    assert_eq!(g.steps.len(), 4, "the guardian journey lost a step");
     let e = tutoring_edited(
         &[(
             "packs/tutoring/onboarding.yaml",
@@ -4484,6 +4484,173 @@ fn onboarding_journeys_load() {
     )
     .expect_err("an unknown onboarding format loads");
     assert!(e.to_string().contains("format onboarding/9"), "{e}");
+}
+
+/// ADR 050 point 5: when a person is erased, their initials and the place go; the row stays to say a version was
+/// signed. The door's own test reads goes-or-stays from the pack, so this pins the pack's choice.
+#[test]
+fn an_erased_signer_loses_their_initials_and_place() {
+    let m = tutoring_edited(&[], &[]).expect("the tutoring pack loads");
+    let e = m
+        .blueprint("commitment_signature")
+        .and_then(|b| b.erase.as_ref())
+        .expect("an erase decision");
+    for way in &e.of {
+        for f in ["initials", "place"] {
+            assert!(
+                way.clear.iter().any(|c| c == f) && !e.stays.iter().any(|s| s == f),
+                "ERASED SIGNER: {f} stays when the person is erased"
+            );
+        }
+    }
+    assert!(!e.of.is_empty(), "nobody's erasure reaches a signature");
+}
+
+/// A sign step (ADR 050) is the person's alone and names a signature entity that nothing changes: created by a module
+/// only, no update field, no command, no lifecycle, the signature shape and a `ref` to the subject, a declared int
+/// setting for its version. Anything else is refused at load.
+#[test]
+fn onboarding_sign_steps_load() {
+    const O: &str = "packs/tutoring/onboarding.yaml";
+    const S: &str = "packs/tutoring/blueprints/commitment_signature.yaml";
+    let m = tutoring_edited(&[], &[]).expect("the tutoring pack loads");
+    let g = m.onboarding.journey("in_person_tutor").expect("declared");
+    let sign = g
+        .steps
+        .iter()
+        .find(|s| s.kind == StepKind::Sign)
+        .and_then(|s| s.sign.as_ref());
+    assert_eq!(
+        sign.map(|d| (d.entity.as_str(), d.in_person)),
+        Some(("commitment_signature", true))
+    );
+    let cases: &[((&str, &str, &str), &str)] = &[
+        (
+            (
+                O,
+                "by: [subject], kind: sign",
+                "by: [subject, staff], kind: sign",
+            ),
+            "a signature is by the subject only",
+        ),
+        (
+            (O, "kind: sign,", "kind: accept,"),
+            "only a signing step has signatures",
+        ),
+        (
+            (O, "record: individual_id", "record: person_id"),
+            "commitment_signature.person_id is no ref to individual",
+        ),
+        (
+            (
+                O,
+                "version: onboarding.commitments_version",
+                "version: tenant.time_zone",
+            ),
+            "tenant.time_zone is no declared int setting",
+        ),
+        (
+            (
+                O,
+                "sign: { entity: commitment_signature",
+                "sign: { entity: individual",
+            ),
+            "individual.individual_id is no ref",
+        ),
+        (
+            (
+                S,
+                "create:\n  module_only: true",
+                "create:\n  fields: [individual_id, person_id]",
+            ),
+            "signature is created by others than a module",
+        ),
+        (
+            (
+                S,
+                "update:\n  module_only: true\n  fields: []",
+                "update:\n  module_only: true\n  fields: [initials]",
+            ),
+            "signature can be changed",
+        ),
+        (
+            (
+                S,
+                "update:\n  module_only: true",
+                "update:\n  module_only: false",
+            ),
+            "signature can be changed",
+        ),
+        (
+            (
+                S,
+                "{ name: place, type: text, nullable: true,",
+                "{ name: place, type: text,",
+            ),
+            "signature has no nullable Text field place",
+        ),
+        (
+            (
+                S,
+                "{ name: commitments_version, type: int, label",
+                "{ name: commitments_version, type: int, nullable: true, label",
+            ),
+            "signature has no required Int field commitments_version",
+        ),
+        (
+            (
+                O,
+                "kind: sign,\n          sign: { entity: commitment_signature, record: individual_id, version: onboarding.commitments_version, in_person: false } }",
+                "kind: sign }",
+            ),
+            "a signing step names its signatures",
+        ),
+    ];
+    for (edit, want) in cases {
+        let e = tutoring_edited(&[*edit], &[]).expect_err(want);
+        assert!(e.to_string().contains(want), "{e} does not mention {want}");
+    }
+    // A command on the entity changes it: refused like an update field (added on the loaded manifest, as a
+    // command of its own would need a lifecycle to load at all).
+    let mut cmd = m.clone();
+    let b = cmd
+        .blueprints
+        .iter_mut()
+        .find(|b| b.entity == "commitment_signature")
+        .expect("declared");
+    let any = m
+        .blueprint("individual")
+        .and_then(|b| b.commands.get("onboarding_step"))
+        .cloned();
+    b.commands.insert("redo".into(), any.expect("a command"));
+    let e = crate::onboarding::validate(&cmd).expect_err("a command on the signatures");
+    assert!(e.contains("signature can be changed"), "{e}");
+    // A lifecycle moves a row from state to state, and an edge field rewrites its links: both change a signature.
+    let edited = |f: &dyn Fn(&mut crate::model::Blueprint)| {
+        let mut e = m.clone();
+        let b = e
+            .blueprints
+            .iter_mut()
+            .find(|b| b.entity == "commitment_signature")
+            .expect("declared");
+        f(b);
+        crate::onboarding::validate(&e)
+    };
+    let lifecycle = m
+        .blueprint("availability")
+        .and_then(|b| b.lifecycle.clone());
+    assert!(lifecycle.is_some(), "an availability has a lifecycle");
+    let e =
+        edited(&|b| b.lifecycle = lifecycle.clone()).expect_err("a lifecycle on the signatures");
+    assert!(e.contains("signature can be changed"), "LIFECYCLE: {e}");
+    let e = edited(&|b| {
+        if let Some(u) = b.update.as_mut() {
+            u.edge_fields = Some(vec!["individual_id".into()]);
+        }
+    })
+    .expect_err("an edge field on the signatures");
+    assert!(e.contains("signature can be changed"), "EDGE FIELD: {e}");
+    assert_eq!(edited(&|_| {}), Ok(()), "the signatures as declared load");
 }
 
 /// The hand-in checks (#120) load when they name journeys with an acceptance or a review, the subject's fields with
@@ -9206,7 +9373,7 @@ fn command_settings_are_checked() {
 #[test]
 fn a_self_update_names_a_person_and_their_own_plain_fields() {
     const IND: &str = "packs/tutoring/blueprints/individual.yaml";
-    const SU: &str = "self_update:\n    by: actor\n    fields: [first_name, last_name, phone, time_zone, share_phone, share_email, situation_id, sector_id, employer_id, employer_other, establishment_id, establishment_other, curriculum_id, establishment_department, address_line, postal_code, city, birth_date]\n    module_fields: [rules_accepted_on]\n    until: { set: record_validated_on, fields: [situation_id, sector_id, employer_id, employer_other, establishment_id, establishment_other, curriculum_id, establishment_department, address_line, postal_code, city, birth_date], open: person.own_answers }\n  # Sharing a contact is the person's own choice: staff who edit the rest of the record do not make it for them.\n  own_only: [share_phone, share_email]";
+    const SU: &str = "self_update:\n    by: actor\n    fields: [first_name, last_name, phone, time_zone, share_phone, share_email, situation_id, sector_id, employer_id, employer_other, establishment_id, establishment_other, curriculum_id, establishment_department, address_line, postal_code, city, birth_date]\n    module_fields: [rules_accepted_on, contract_signed_on]\n    until: { set: record_validated_on, fields: [situation_id, sector_id, employer_id, employer_other, establishment_id, establishment_other, curriculum_id, establishment_department, address_line, postal_code, city, birth_date], open: person.own_answers }\n  # Sharing a contact is the person's own choice: staff who edit the rest of the record do not make it for them.\n  own_only: [share_phone, share_email]";
     tutoring_with(IND, SU, SU).expect("the pack's self update loads");
     let cases = [
         (
@@ -13148,7 +13315,7 @@ fn every_role_on_a_session_has_its_words() {
 #[test]
 fn a_self_update_module_field_is_a_module_only_commands_alone() {
     const IND: &str = "packs/tutoring/blueprints/individual.yaml";
-    const SU: &str = "self_update:\n    by: actor\n    fields: [first_name, last_name, phone, time_zone, share_phone, share_email, situation_id, sector_id, employer_id, employer_other, establishment_id, establishment_other, curriculum_id, establishment_department, address_line, postal_code, city, birth_date]\n    module_fields: [rules_accepted_on]\n    until: { set: record_validated_on, fields: [situation_id, sector_id, employer_id, employer_other, establishment_id, establishment_other, curriculum_id, establishment_department, address_line, postal_code, city, birth_date], open: person.own_answers }";
+    const SU: &str = "self_update:\n    by: actor\n    fields: [first_name, last_name, phone, time_zone, share_phone, share_email, situation_id, sector_id, employer_id, employer_other, establishment_id, establishment_other, curriculum_id, establishment_department, address_line, postal_code, city, birth_date]\n    module_fields: [rules_accepted_on, contract_signed_on]\n    until: { set: record_validated_on, fields: [situation_id, sector_id, employer_id, employer_other, establishment_id, establishment_other, curriculum_id, establishment_department, address_line, postal_code, city, birth_date], open: person.own_answers }";
     const CMD: &str = "    fields: [info_meeting_on, rules_accepted_on, record_validated_on, contract_signed_on, certificate_on]";
     const CREATE: &str = "  fields: [site_id, first_name, last_name, kind, actor_id, status,";
     const UPDATE: &str = "  fields: [site_id, first_name, last_name, kind, status, actor_id,";

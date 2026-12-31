@@ -329,6 +329,7 @@ reasons:
   - { code: individual.employer_of_tutor_only, status: 422 }
   - { code: individual.specialty_of_learner_only, status: 422 }
   - { code: individual.offer_of_tutor_only, status: 422 }
+  - { code: individual.recognition_of_tutor_only, status: 422 }
   - { code: individual.department_missing, status: 422 }
   - { code: individual.contact_taken, status: 409 }
   - { code: individual.import_duplicate, status: 409, params: [like_item] }
@@ -557,6 +558,9 @@ reasons:
   - { code: onboarding.slots_over_read_max, status: 409 }
   - { code: onboarding.subject_only, status: 409 }
   - { code: onboarding.staff_only, status: 409 }
+  - { code: onboarding.sign.initials, status: 422, params: [max] }
+  - { code: onboarding.sign.place_required, status: 422 }
+  - { code: onboarding.sign.not_in_person, status: 422 }
   - { code: record.module_only, status: 422, params: [entity] }
   - { code: automation.paused, status: 409 }
   - { code: automation.shadow, status: 409, params: [would] }

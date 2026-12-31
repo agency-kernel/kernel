@@ -1,0 +1,222 @@
+# Mutation checks of area `kmod-onboarding-sign` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # The commitments are signed by the person alone, once the step is open, with 1 to 4 letters, the place in person
+  # (ADR 050, lessons kmod-onboarding-sign-1).
+  - id: sign-anyone-signs
+    rule: kmod-onboarding-sign-1
+    file: crates/mod-onboarding/src/sign.rs
+    search: "        if !is_own(ctx, j, raw) {\n"
+    replace: "        if false {\n"
+    run: cargo test -p server --all-features --test onboarding a_person_signs_their_commitments_alone
+    fails_with: "manager signs for the person"
+    needs: [db]
+
+  - id: sign-before-it-opens
+    rule: kmod-onboarding-sign-1
+    file: crates/mod-onboarding/src/sign.rs
+    search: "            Phase::Locked => return Err(PortError::refused(STEP_LOCKED)),\n            Phase::Available => {}\n        }\n        if !is_own"
+    replace: "            Phase::Locked | Phase::Available => {}\n        }\n        if !is_own"
+    run: cargo test -p server --all-features --test onboarding a_person_signs_their_commitments_alone
+    fails_with: "a signature before the team's validation"
+    needs: [db]
+
+  - id: sign-initials-any-length
+    rule: kmod-onboarding-sign-1
+    file: crates/mod-onboarding/src/sign.rs
+    search: "        if !(1..=4).contains(&letters) || "
+    replace: "        if "
+    run: cargo test -p server --all-features --test onboarding a_person_signs_their_commitments_alone
+    fails_with: "initials \"\""
+    needs: [db]
+
+  - id: sign-place-optional-in-person
+    rule: kmod-onboarding-sign-1
+    file: crates/mod-onboarding/src/sign.rs
+    search: "        if sign.in_person && place.is_none() {\n"
+    replace: "        if false {\n"
+    run: cargo test -p server --all-features --test onboarding an_in_person_signature_says_where
+    fails_with: "onboarding.sign.place_required"
+    needs: [db]
+
+  # Nothing changes a signature (lessons kmod-onboarding-sign-2): the loader refuses an entity that can be.
+  - id: sign-entity-may-change
+    rule: kmod-onboarding-sign-2
+    file: crates/manifest/src/onboarding.rs
+    search: "    if !b.update.as_ref().is_some_and(closed) || !b.commands.is_empty() || b.lifecycle.is_some() {\n"
+    replace: "    if b.lifecycle.is_some() {\n"
+    run: cargo test -p manifest --lib onboarding_sign_steps_load
+    fails_with: "signature can be changed"
+
+  - id: sign-staff-may-sign
+    rule: kmod-onboarding-sign-2
+    file: crates/manifest/src/onboarding.rs
+    search: "            (Some(d), true) if s.by == [StepBy::Subject] => {\n"
+    replace: "            (Some(d), true) => {\n"
+    run: cargo test -p manifest --lib onboarding_sign_steps_load
+    fails_with: "a signature is by the subject only"
+
+  # The row is written with its step's date in one unit of work, and it carries the agency's version of the
+  # commitments (first-pass review of kmod/onboarding-sign).
+  - id: sign-row-apart-from-step
+    rule: kmod-onboarding-sign-2
+    file: crates/mod-onboarding/src/sign.rs
+    search: "        self.records.batch(ctx, writes).await?;\n"
+    replace: "        for w in writes {\n            self.records.batch(ctx, vec![w]).await?;\n        }\n"
+    run: cargo test -p server --all-features --test onboarding a_signature_is_written_with_its_step_or_not_at_all
+    fails_with: "ONE UNIT: a refused signature left its row"
+    needs: [db]
+
+  - id: sign-version-fixed
+    rule: kmod-onboarding-sign-1
+    file: crates/mod-onboarding/src/sign.rs
+    search: "        let version = settings::int(&self.settings, ctx, ConfigKey(sign.version.as_str())).await?;\n"
+    replace: "        let version = 1i64;\n"
+    run: cargo test -p server --all-features --test onboarding an_in_person_signature_says_where
+    fails_with: "AGENCY VERSION: the row carries"
+    needs: [db]
+
+  - id: sign-image-rights-anywhere
+    rule: kmod-onboarding-sign-1
+    file: crates/mod-onboarding/src/sign.rs
+    search: "        if !sign.in_person && (body.place.is_some() || body.image_rights.is_some()) {\n"
+    replace: "        if !sign.in_person && body.place.is_some() {\n"
+    run: cargo test -p server --all-features --test onboarding a_person_signs_their_commitments_alone
+    fails_with: "IMAGE RIGHTS ALONE: given where"
+    needs: [db]
+
+  # Review notes on the entity, answered where the module writes a row (rev6, round 1 of the entity branch).
+  - id: sign-site-not-copied
+    rule: kmod-onboarding-sign-1
+    file: packs/tutoring/blueprints/commitment_signature.yaml
+    search: "  copy: { site_id: individual.site_id }\n"
+    replace: "  # the site is not copied\n"
+    run: cargo test -p server --all-features --test onboarding a_person_signs_their_commitments_alone
+    fails_with: "the person signs"
+    needs: [db]
+
+  - id: sign-initials-stay-on-erase
+    rule: kmod-onboarding-sign-1
+    file: packs/tutoring/blueprints/commitment_signature.yaml
+    search: "      clear: [initials, place]\n  stays: [individual_id, person_id, site_id, commitments_version, image_rights, signed_on]"
+    replace: "      clear: [place]\n  stays: [individual_id, person_id, site_id, commitments_version, image_rights, signed_on, initials]"
+    run: cargo test -p manifest --all-features an_erased_signer_loses_their_initials_and_place
+    fails_with: "ERASED SIGNER: initials stays"
+
+  # Round 1 of the tier-1 review (rev5): each refusal of the route and each load check has its entry.
+  - id: sign-wrong-kind
+    rule: kmod-onboarding-sign-1
+    file: crates/mod-onboarding/src/sign.rs
+    search: "        let (StepKind::Sign, Some(sign)) = (decl.kind, &decl.sign) else {\n            return Err(PortError::refused(STEP_KIND));\n"
+    replace: "        let (StepKind::Sign, Some(sign)) = (decl.kind, &decl.sign) else {\n            return Err(PortError::refused(STEP_LOCKED));\n"
+    run: cargo test -p server --all-features --test onboarding a_person_signs_their_commitments_alone
+    fails_with: "SIGN KIND: an acceptance is signed"
+    needs: [db]
+
+  - id: sign-unknown-step
+    rule: kmod-onboarding-sign-1
+    file: crates/mod-onboarding/src/sign.rs
+    search: "        let unknown = || PortError::Invalid(Reason::new(crate::UNKNOWN_STEP).with(\"step\", step));\n"
+    replace: "        let unknown = || PortError::refused(STEP_KIND);\n"
+    run: cargo test -p server --all-features --test onboarding a_person_signs_their_commitments_alone
+    fails_with: "SIGN UNKNOWN: a step of no journey"
+    needs: [db]
+
+  - id: sign-twice
+    rule: kmod-onboarding-sign-1
+    file: crates/mod-onboarding/src/sign.rs
+    search: "            Phase::Completed => return Err(PortError::refused(STEP_DONE)),\n"
+    replace: "            Phase::Completed => {}\n"
+    run: cargo test -p server --all-features --test onboarding a_person_signs_their_commitments_alone
+    fails_with: "signed once"
+    needs: [db]
+
+  - id: sign-place-anywhere
+    rule: kmod-onboarding-sign-1
+    file: crates/mod-onboarding/src/sign.rs
+    search: "        if !sign.in_person && (body.place.is_some() || body.image_rights.is_some()) {\n"
+    replace: "        if !sign.in_person && body.image_rights.is_some() {\n"
+    run: cargo test -p server --all-features --test onboarding a_person_signs_their_commitments_alone
+    fails_with: "a place where the signing is not in person"
+    needs: [db]
+
+  - id: sign-initials-any-character
+    rule: kmod-onboarding-sign-1
+    file: crates/mod-onboarding/src/sign.rs
+    search: " || !initials.chars().all(char::is_alphabetic) {\n"
+    replace: " {\n"
+    run: cargo test -p server --all-features --test onboarding a_person_signs_their_commitments_alone
+    fails_with: "initials \"G1\""
+    needs: [db]
+
+  - id: sign-place-stays-on-erase
+    rule: kmod-onboarding-sign-1
+    file: packs/tutoring/blueprints/commitment_signature.yaml
+    search: "      clear: [initials, place]\n  stays: [individual_id, person_id, site_id, commitments_version, image_rights, signed_on]"
+    replace: "      clear: [initials]\n  stays: [individual_id, person_id, site_id, commitments_version, image_rights, signed_on, place]"
+    run: cargo test -p manifest --all-features an_erased_signer_loses_their_initials_and_place
+    fails_with: "ERASED SIGNER: place stays"
+
+  - id: sign-entity-created-by-anyone
+    rule: kmod-onboarding-sign-2
+    file: crates/manifest/src/onboarding.rs
+    search: "    if !b.create.as_ref().is_some_and(|c| c.module_only) {\n"
+    replace: "    if false {\n"
+    run: cargo test -p manifest --lib onboarding_sign_steps_load
+    fails_with: "signature is created by others than a module"
+
+  - id: sign-entity-no-ref
+    rule: kmod-onboarding-sign-2
+    file: crates/manifest/src/onboarding.rs
+    search: "        Some(f) if f.ty == FieldType::Uuid && f.ref_to.as_deref() == Some(j.subject.as_str()) => {}\n"
+    replace: "        Some(_) => {}\n"
+    run: cargo test -p manifest --lib onboarding_sign_steps_load
+    fails_with: "commitment_signature.person_id is no ref to individual"
+
+  - id: sign-shape-nullable-any
+    rule: kmod-onboarding-sign-2
+    file: crates/manifest/src/onboarding.rs
+    search: "            Some(f) if f.ty == ty && f.nullable == nullable => {}\n"
+    replace: "            Some(f) if f.ty == ty => {}\n"
+    run: cargo test -p manifest --lib onboarding_sign_steps_load
+    fails_with: "signature has no nullable Text field place"
+
+  - id: sign-version-any-setting
+    rule: kmod-onboarding-sign-2
+    file: crates/manifest/src/onboarding.rs
+    search: "        Some(k) if k.ty == KeyType::Int => Ok(()),\n        _ => Err(format!(\"{} is no declared int setting\", d.version)),\n"
+    replace: "        _ => Ok(()),\n"
+    run: cargo test -p manifest --lib onboarding_sign_steps_load
+    fails_with: "tenant.time_zone is no declared int setting"
+
+  - id: sign-fields-on-any-step
+    rule: kmod-onboarding-sign-2
+    file: crates/manifest/src/onboarding.rs
+    search: "            (Some(_), false) => {\n                return Err(format!(\"step {}: only a signing step has signatures\", s.id));\n            }\n"
+    replace: "            (Some(_), false) => {}\n"
+    run: cargo test -p manifest --lib onboarding_sign_steps_load
+    fails_with: "only a signing step has signatures"
+
+  - id: sign-step-without-signatures
+    rule: kmod-onboarding-sign-2
+    file: crates/manifest/src/onboarding.rs
+    search: "            (None, true) => {\n                return Err(format!(\n                    \"step {}: a signing step names its signatures\",\n                    s.id\n                ));\n            }\n"
+    replace: "            (None, true) => {}\n"
+    run: cargo test -p manifest --lib onboarding_sign_steps_load
+    fails_with: "a signing step names its signatures"
+
+  - id: sign-entity-lifecycle
+    rule: kmod-onboarding-sign-2
+    file: crates/manifest/src/onboarding.rs
+    search: " || !b.commands.is_empty() || b.lifecycle.is_some() {\n"
+    replace: " || !b.commands.is_empty() {\n"
+    run: cargo test -p manifest --lib onboarding_sign_steps_load
+    fails_with: "a lifecycle on the signatures"
+
+  - id: sign-entity-edge-fields
+    rule: kmod-onboarding-sign-2
+    file: crates/manifest/src/onboarding.rs
+    search: "            && u.edge_fields.as_ref().is_none_or(Vec::is_empty)\n"
+    replace: "\n"
+    run: cargo test -p manifest --lib onboarding_sign_steps_load
+    fails_with: "an edge field on the signatures"

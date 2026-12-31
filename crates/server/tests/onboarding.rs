@@ -281,7 +281,8 @@ async fn a_dossier_follows_the_journey_of_the_person() {
             vec![
                 "info_meeting:available".into(),
                 "rules:locked".into(),
-                "validation:locked".into()
+                "validation:locked".into(),
+                "contract:locked".into()
             ]
         )
     );
@@ -341,7 +342,8 @@ async fn a_dossier_follows_the_journey_of_the_person() {
             vec![
                 "info_meeting:completed".into(),
                 "rules:completed".into(),
-                "validation:available".into()
+                "validation:available".into(),
+                "contract:locked".into()
             ]
         )
     );
@@ -458,7 +460,8 @@ async fn a_step_is_done_in_order_by_whom_it_is_for() {
             vec![
                 "info_meeting:completed".into(),
                 "rules:completed".into(),
-                "validation:available".into()
+                "validation:available".into(),
+                "contract:locked".into()
             ],
             json!(today)
         ),
@@ -1245,5 +1248,297 @@ async fn with_the_onboarding_module_off_everyone_is_a_member() {
         land().await,
         (json!("member"), json!("page.home_all")),
         "LANDING: THE MODULE OFF ONBOARDS NOBODY"
+    );
+}
+
+/// A signature as the manager reads it on the kernel port: (who signed, version, initials, place, image rights).
+async fn signatures(w: &W, person: &str) -> Vec<(J, J, J, J, J)> {
+    use kernel_api::{ListFilter, ListQuery, Records, Value};
+    let q = ListQuery::default().typed(ListFilter::Eq(
+        "individual_id".into(),
+        Value::Uuid(person.parse().unwrap()),
+    ));
+    let rows = Records::list(&*w.s.kernel, &w.manager, "commitment_signatures", q)
+        .await
+        .unwrap();
+    let j = |v: Option<&Value>| match v {
+        Some(Value::Uuid(u)) => json!(u),
+        Some(Value::Text(t)) => json!(t),
+        Some(Value::Int(i)) => json!(i),
+        Some(Value::Bool(b)) => json!(b),
+        _ => J::Null,
+    };
+    rows.iter()
+        .map(|r| {
+            let f = |k: &str| j(r.get(k));
+            (
+                f("person_id"),
+                f("commitments_version"),
+                f("initials"),
+                f("place"),
+                f("image_rights"),
+            )
+        })
+        .collect()
+}
+
+/// The commitments are signed by the person alone (ADR 050), once the team validated them: staff, another guardian
+/// and the guardian acting for her child are refused, and so are initials that are not 1 to 4 letters. The signature
+/// is a row of its own, with the step's date, and nothing changes it afterwards.
+#[tokio::test]
+async fn a_person_signs_their_commitments_alone() {
+    let Some(w) = world().await else { return };
+    let gina = w
+        .person(w.site_a, "guardian", json!({ "actor_id": w.id["gina"] }))
+        .await;
+    let code = |r: (StatusCode, J)| (r.0, r.1["code"].clone());
+    let refused = |c: &str| (StatusCode::CONFLICT, json!(c));
+    let invalid = |c: &str| (StatusCode::UNPROCESSABLE_ENTITY, json!(c));
+    let path = format!("/v1/onboarding/{gina}/sign/contract");
+    let sign = async |who: &str, body: J| code(w.call("POST", &path, who, Some(body)).await);
+    w.set(
+        &gina,
+        &[
+            ("info_meeting_on", "2026-10-01"),
+            ("rules_accepted_on", "2026-10-02"),
+        ],
+    )
+    .await;
+    assert_eq!(
+        sign("gina", json!({ "initials": "GP" })).await,
+        refused("onboarding.step_locked"),
+        "a signature before the team's validation"
+    );
+    w.set(&gina, &[("record_validated_on", "2026-10-03")]).await;
+    for who in ["manager", "coord_a"] {
+        assert_eq!(
+            sign(who, json!({ "initials": "GP" })).await,
+            refused("onboarding.subject_only"),
+            "{who} signs for the person"
+        );
+    }
+    assert_eq!(
+        sign("gus", json!({ "initials": "GP" })).await,
+        (StatusCode::NOT_FOUND, json!("record.not_found")),
+        "another guardian signs for gina"
+    );
+    // Another agency is told of gina what it is told of an id nobody has.
+    let body = || Some(json!({ "initials": "GP" }));
+    let nobody = format!("/v1/onboarding/{}/sign/contract", Uuid::new_v4());
+    let unknown = w.call("POST", &nobody, "other", body()).await;
+    assert_eq!(unknown.0, StatusCode::NOT_FOUND, "{}", unknown.1);
+    assert_eq!(
+        w.call("POST", &path, "other", body()).await,
+        unknown,
+        "ANOTHER AGENCY tells a hidden person from an unknown one"
+    );
+    let step = async |s: &str| {
+        let p = format!("/v1/onboarding/{gina}/sign/{s}");
+        code(w.call("POST", &p, "gina", body()).await)
+    };
+    assert_eq!(
+        step("rules").await,
+        refused("onboarding.step_kind_not_here"),
+        "SIGN KIND: an acceptance is signed"
+    );
+    assert_eq!(
+        step("nope").await,
+        invalid("onboarding.unknown_step"),
+        "SIGN UNKNOWN: a step of no journey is signed"
+    );
+    let acting = w
+        .call_for(
+            "POST",
+            &path,
+            "gina",
+            Some("kid"),
+            Some(json!({ "initials": "GP" })),
+        )
+        .await;
+    assert_eq!(
+        code(acting),
+        refused("onboarding.subject_only"),
+        "gina signs while acting for her child"
+    );
+    for bad in ["", "GPQRS", "G1", "  "] {
+        assert_eq!(
+            sign("gina", json!({ "initials": bad })).await,
+            invalid("onboarding.sign.initials"),
+            "initials {bad:?}"
+        );
+    }
+    assert_eq!(
+        sign("gina", json!({ "initials": "GP", "place": "North site" })).await,
+        invalid("onboarding.sign.not_in_person"),
+        "a place where the signing is not in person"
+    );
+    assert_eq!(
+        sign("gina", json!({ "initials": "GP", "image_rights": true })).await,
+        invalid("onboarding.sign.not_in_person"),
+        "IMAGE RIGHTS ALONE: given where the signing is not in person"
+    );
+    assert_eq!(
+        signatures(&w, &gina).await,
+        vec![],
+        "a refused signature left a row"
+    );
+    assert_eq!(
+        states(&w.dossier("manager", &gina).await.1)[3],
+        "contract:available"
+    );
+
+    let (st, j) = w
+        .call("POST", &path, "gina", Some(json!({ "initials": "Gé" })))
+        .await;
+    assert_eq!(st, StatusCode::OK, "the person signs: {j}");
+    let today = w.s.clock.now(w.manager.tenant).date_naive().to_string();
+    assert_eq!(
+        (states(&j)[3].as_str(), &j["steps"][3]["done_on"]),
+        ("contract:completed", &json!(today)),
+        "signed today"
+    );
+    let gid = json!(w.id["gina"]);
+    assert_eq!(
+        signatures(&w, &gina).await,
+        vec![(gid, json!(1), json!("Gé"), J::Null, J::Null)],
+        "one row: who signed, the version, the initials"
+    );
+    assert_eq!(
+        sign("gina", json!({ "initials": "GP" })).await,
+        refused("onboarding.step_done"),
+        "signed once: the step's date stays"
+    );
+    // Nothing changes a signature, not even its signer on the kernel port.
+    use kernel_api::{ListQuery, Record, RecordId, Records, RequestCtx, Value};
+    let row = Records::list(
+        &*w.s.kernel,
+        &w.manager,
+        "commitment_signatures",
+        ListQuery::default(),
+    )
+    .await
+    .unwrap()
+    .remove(0);
+    let Value::Uuid(id) = row["id"] else {
+        panic!("{row:?}")
+    };
+    assert_eq!(
+        row.get("site_id"),
+        Some(&Value::Uuid(w.site_a)),
+        "SIGNED AT THE PERSON'S SITE: the row's site is not the person's"
+    );
+    let fields = Record::from([
+        ("version".to_string(), row["version"].clone()),
+        ("initials".to_string(), Value::Text("XX".into())),
+    ]);
+    let as_gina = RequestCtx::user(w.tenant, kernel_api::ActorId(w.id["gina"]));
+    for who in [&as_gina, &w.manager] {
+        let r = Records::update(
+            &*w.s.kernel,
+            who,
+            "commitment_signatures",
+            RecordId(id),
+            fields.clone(),
+        )
+        .await;
+        assert!(r.is_err(), "a signature was changed: {r:?}");
+    }
+    assert_eq!(
+        signatures(&w, &gina).await[0].2,
+        json!("Gé"),
+        "the initials stay"
+    );
+}
+
+/// Signed in person, the place is required and image rights may be given; staff of the site read the signature.
+#[tokio::test]
+async fn an_in_person_signature_says_where() {
+    // Their background check is another rule's (`a_dossier_is_validated_after_the_check`).
+    let Some(w) = world_with(&[("background_check.dossier", json!(false))]).await else {
+        return;
+    };
+    let tess = w
+        .person(
+            w.site_a,
+            "tutor",
+            json!({ "actor_id": w.id["tess"], "modes": ["in_person"] }),
+        )
+        .await;
+    w.set(
+        &tess,
+        &[
+            ("info_meeting_on", "2026-10-01"),
+            ("rules_accepted_on", "2026-10-02"),
+            ("record_validated_on", "2026-10-03"),
+        ],
+    )
+    .await;
+    // The agency's own version of its commitments is the one written on the row, not the platform's.
+    w.s.kernel
+        .set_tenant_setting(&w.settings, "onboarding.commitments_version", json!(3))
+        .await
+        .unwrap();
+    let path = format!("/v1/onboarding/{tess}/sign/contract");
+    let (st, j) = w
+        .call("POST", &path, "tess", Some(json!({ "initials": "TS" })))
+        .await;
+    assert_eq!(
+        (st, &j["code"]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!("onboarding.sign.place_required")
+        ),
+        "{j}"
+    );
+    let body = json!({ "initials": "TS", "place": " North site ", "image_rights": true });
+    let (st, j) = w.call("POST", &path, "tess", Some(body)).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        signatures(&w, &tess).await,
+        vec![(
+            json!(w.id["tess"]),
+            json!(3),
+            json!("TS"),
+            json!("North site"),
+            json!(true)
+        )],
+        "AGENCY VERSION: the row carries the agency's version of the commitments"
+    );
+}
+
+/// The row and the step's date are one write: of two signatures sent at once, one is taken and the other refused
+/// whole, so no row is ever left without its step done.
+#[tokio::test]
+async fn a_signature_is_written_with_its_step_or_not_at_all() {
+    let Some(w) = world().await else { return };
+    let gina = w
+        .person(w.site_a, "guardian", json!({ "actor_id": w.id["gina"] }))
+        .await;
+    w.set(
+        &gina,
+        &[
+            ("info_meeting_on", "2026-10-01"),
+            ("rules_accepted_on", "2026-10-02"),
+            ("record_validated_on", "2026-10-03"),
+        ],
+    )
+    .await;
+    let path = format!("/v1/onboarding/{gina}/sign/contract");
+    let body = || Some(json!({ "initials": "GP" }));
+    let (a, b) = tokio::join!(
+        w.call("POST", &path, "gina", body()),
+        w.call("POST", &path, "gina", body())
+    );
+    let mut st = vec![a.0, b.0];
+    st.sort();
+    assert_eq!(
+        st,
+        vec![StatusCode::OK, StatusCode::CONFLICT],
+        "{a:?} {b:?}"
+    );
+    assert_eq!(
+        signatures(&w, &gina).await.len(),
+        1,
+        "ONE UNIT: a refused signature left its row"
     );
 }

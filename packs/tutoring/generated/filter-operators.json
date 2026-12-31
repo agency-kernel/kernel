@@ -806,6 +806,13 @@
       "is_empty",
       "is_not_empty"
     ],
+    "recognition": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
     "engagement_ends_on": [
       "range",
       "relative",

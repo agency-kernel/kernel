@@ -10,6 +10,7 @@ provides:
   routes:
     - { method: GET, path: "/v1/onboarding/{id}" }
     - { method: POST, path: "/v1/onboarding/{id}/steps/{step}" }
+    - { method: POST, path: "/v1/onboarding/{id}/sign/{step}" }
     - { method: POST, path: "/v1/onboarding/{id}/training" }
     - { method: POST, path: "/v1/onboarding/steps/{step}" }
   reasons:
@@ -23,12 +24,16 @@ provides:
     - training.not_for_them
     - onboarding.subject_only
     - onboarding.staff_only
+    - onboarding.sign.initials
+    - onboarding.sign.place_required
+    - onboarding.sign.not_in_person
     - onboarding.availabilities_short
     - onboarding.slot_outside_programme
     - onboarding.slots_over_read_max
   config_keys:
     - onboarding.hand_in_read_max
     - onboarding.step_max_people
+    - onboarding.commitments_version
     - person.slot_hours_start
     - person.slot_hours_end
 needs:

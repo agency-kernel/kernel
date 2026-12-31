@@ -23,6 +23,9 @@ journeys:
       - { id: info_meeting, label: onboarding.step.info_meeting, done: info_meeting_on, by: [subject, staff], kind: meeting }
       - { id: rules, label: onboarding.step.rules, done: rules_accepted_on, after: [info_meeting], by: [subject], kind: accept }
       - { id: validation, label: onboarding.step.validation, done: record_validated_on, after: [rules], by: [staff], kind: review }
+      # The commitments, signed by the person alone once the team validated them (ADR 050): a signature row, then the date.
+      - { id: contract, label: onboarding.step.contract, done: contract_signed_on, after: [validation], by: [subject], kind: sign,
+          sign: { entity: commitment_signature, record: individual_id, version: onboarding.commitments_version, in_person: false } }
     status:
       - { id: active, label: onboarding.status.active, when: "steps.validation" }
       - { id: to_validate, label: onboarding.status.to_validate, when: "steps.rules" }
@@ -37,6 +40,9 @@ journeys:
       - { id: welcome_meeting, label: onboarding.step.welcome_meeting, done: info_meeting_on, by: [subject, staff], kind: meeting }
       - { id: charter, label: onboarding.step.charter, done: rules_accepted_on, after: [welcome_meeting], by: [subject], kind: accept }
       - { id: validation, label: onboarding.step.validation, done: record_validated_on, after: [charter], by: [staff], kind: review }
+      # The commitments, signed by the person alone once the team validated them (ADR 050): a signature row, then the date.
+      - { id: contract, label: onboarding.step.contract, done: contract_signed_on, after: [validation], by: [subject], kind: sign,
+          sign: { entity: commitment_signature, record: individual_id, version: onboarding.commitments_version, in_person: false } }
     status:
       - { id: active, label: onboarding.status.active, when: "steps.validation" }
       - { id: to_validate, label: onboarding.status.to_validate, when: "steps.charter" }
@@ -51,6 +57,9 @@ journeys:
       - { id: info_meeting, label: onboarding.step.info_meeting, done: info_meeting_on, by: [subject, staff], kind: meeting }
       - { id: charter, label: onboarding.step.charter, done: rules_accepted_on, after: [info_meeting], by: [subject], kind: accept }
       - { id: validation, label: onboarding.step.validation, done: record_validated_on, after: [charter], by: [staff], kind: review }
+      # The commitments, signed by the person alone once the team validated them (ADR 050): a signature row, then the date.
+      - { id: contract, label: onboarding.step.contract, done: contract_signed_on, after: [validation], by: [subject], kind: sign,
+          sign: { entity: commitment_signature, record: individual_id, version: onboarding.commitments_version, in_person: true } }
     status:
       - { id: active, label: onboarding.status.active, when: "steps.validation" }
       - { id: to_validate, label: onboarding.status.to_validate, when: "steps.charter" }

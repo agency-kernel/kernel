@@ -341,6 +341,7 @@ keys:
   training.remind_times: { group: training, order: 29, risk: low, help: registry.help.training.remind_times, level: advanced }
   training.simulator_key: { group: training, order: 30, risk: low, help: registry.help.training.simulator_key, level: advanced }
   onboarding.step_max_people: { group: training, order: 31, risk: low, help: registry.help.onboarding.step_max_people, level: advanced }
+  onboarding.commitments_version: { group: training, order: 32, risk: low, help: registry.help.onboarding.commitments_version, level: advanced }
   secrets.value_max_bytes: { group: access, order: 50, risk: medium, help: registry.help.secrets.value_max_bytes, level: platform }
   connections.hold_recheck_seconds: { group: messaging, order: 120, risk: low, help: registry.help.connections.hold_recheck_seconds, level: platform }
   connections.hold_max_hours: { group: messaging, order: 130, risk: medium, help: registry.help.connections.hold_max_hours, level: platform }
