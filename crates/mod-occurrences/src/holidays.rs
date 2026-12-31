@@ -20,7 +20,7 @@ pub const PRINCIPAL: &str = "calendar";
 pub type Reader = fn(TenantId) -> RequestCtx;
 const CLOSED_DAYS: ConfigKey = ConfigKey("calendar.closed_days");
 const UNITS: &str = "org_units";
-const PROFILES: &str = "site_profiles";
+pub(crate) const PROFILES: &str = "site_profiles";
 const HOLIDAY: &str = "holiday";
 
 /// The local days from `from` to `to` (both included) on which `site` is closed; the setting's days whatever the range.

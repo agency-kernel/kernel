@@ -367,6 +367,7 @@ reasons:
   - { code: series.frequency_unsupported, status: 422, params: [freq] }
   - { code: series.closed_day_policy_unknown, status: 422, params: [policy] }
   - { code: occurrence.closed_day, status: 409, params: [day] }
+  - { code: occurrence.site_closed, status: 409 }
   - { code: occurrence.conflict, status: 409, params: [conflicts, hidden] }
   - { code: occurrence.provider_not_checked, status: 409 }
   - { code: occurrence.substitute_not_checked, status: 409 }

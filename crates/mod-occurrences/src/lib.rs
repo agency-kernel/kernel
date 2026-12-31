@@ -22,6 +22,7 @@ pub mod guests;
 pub mod holidays;
 pub mod idle;
 pub mod join;
+mod open;
 pub mod own_pairs;
 pub mod pairs;
 pub mod participants;
@@ -568,7 +569,11 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
             tutor: new.provider_id,
             pair: new.more.engagement_id,
         };
-        let outside = self.within(ctx, whose, new.starts_at).await;
+        let outside = match open::check(&self.records, self.calendar, ctx.tenant, new.site_id).await
+        {
+            Ok(()) => self.within(ctx, whose, new.starts_at).await,
+            shut => shut,
+        };
         let id = |v: Option<Uuid>| v.map_or(Value::Null, Value::Uuid);
         let mut session = new.more.details.clone();
         session.insert("site_id".into(), Value::Uuid(new.site_id));

@@ -627,6 +627,7 @@ reason.series.frequency_unsupported: "A series repeats at most daily ({freq} giv
 reason.series.no_occurrence: "The series has no session: every date is closed or outside its period"
 reason.series.closed_day_policy_unknown: "Unknown closed-day policy {policy}"
 reason.occurrence.closed_day: "{day} is a closed day"
+reason.occurrence.site_closed: "This school is suspended or closed: no session is planned there"
 reason.occurrence.conflict: "The room, the tutor or the learner is already booked at this time ({hidden} hidden)"
 reason.occurrence.provider_not_checked: "The tutor has no background check that holds for this session"
 reason.occurrence.substitute_not_checked: "The substitute has no background check that holds for this session"

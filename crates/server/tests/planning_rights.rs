@@ -1042,3 +1042,165 @@ async fn the_page_of_rights_says_what_a_listed_role_has() {
     assert_eq!(got, json!("when"), "the list names them");
     w.done().await;
 }
+
+/// The profile of `site`, in this state.
+/// People come to a site only once it is a partner, so the school of these tests is one, whatever its state.
+async fn site_is(w: &W, tenant: TenantId, site: Uuid, status: &str) {
+    let (t, i) = (tenant.0, Uuid::now_v7());
+    w.db.exec(&format!(
+        "DELETE FROM site_profiles WHERE org_unit_id = '{site}';
+         INSERT INTO site_profiles (tenant_id, id, org_unit_id, status, prospection_status)
+         VALUES ('{t}', '{i}', '{site}', '{status}', 'partner')"
+    ))
+    .await;
+}
+
+/// A school the agency suspended or closed takes no new session, by any path; what is there stays and is called off.
+#[tokio::test]
+async fn a_school_that_is_not_open_takes_no_new_session() {
+    let Some(w) = world().await else { return };
+    let a = &w.a;
+    let (st, held, _) = w
+        .plan(a, &a.staff, "2027-02-08", "tutorial", "in_person")
+        .await;
+    assert_eq!(st, 201, "a site without a profile is open: {held}");
+    let (tutor, child) = w.people(a).await;
+    let mut body = json!({ "site_id": a.site, "provider_id": tutor, "beneficiary_id": child, "period_id": a.period,
+        "title": "Maths", "starts_at": "2027-02-09T10:00:00Z", "time_zone": "Europe/Paris", "duration_minutes": 60,
+        "repeat": "weekly", "until_on": "2027-03-02" });
+    let series = w.ok(a, "POST", "/v1/series", Some(body.clone())).await;
+    let extend = format!(
+        "/v1/series/{}/extend",
+        series["series"]["id"].as_str().unwrap()
+    );
+    let one = series["occurrences"][0]["id"].as_str().unwrap();
+    let edit = format!("/v1/occurrences/{one}/edit");
+    let shut = |(st, j): (u16, J), what: &str| {
+        let told = (st, j["code"].as_str());
+        assert_eq!(told, (409, Some("occurrence.site_closed")), "{what}: {j}");
+    };
+    body["starts_at"] = json!("2027-02-10T15:00:00Z");
+    let longer = json!({ "until_on": "2027-03-16" });
+    for state in ["suspended", "closed"] {
+        site_is(&w, a.tenant, a.site, state).await;
+        let (st, j, _) = w
+            .plan(a, &a.staff, "2027-02-11", "tutorial", "remote")
+            .await;
+        shut((st, j), "A SESSION AT A SHUT SCHOOL");
+        let post = |path, b| send(&w.s, "POST", path, &a.staff, Some(b));
+        shut(
+            post("/v1/series", body.clone()).await,
+            "A SERIES AT A SHUT SCHOOL",
+        );
+        shut(post(&extend, longer.clone()).await, "A SERIES RUNS ON");
+        for scope in ["this", "following", "all"] {
+            let b = json!({ "scope": scope, "local_time": "15:00:00" });
+            shut(post(&edit, b).await, "A SERIES MOVES");
+        }
+        // The same day at another hour.
+        let moved = w.run(&a.staff, &held["id"], "move", "2027-02-08").await;
+        shut(moved, "A SESSION MOVES AT A SHUT SCHOOL");
+        // Earlier too, where it ends no later than it did.
+        let path = format!(
+            "/v1/commands/occurrences/{}/move",
+            held["id"].as_str().unwrap()
+        );
+        let b = json!({ "inputs": { "starts_at": "2027-02-08T08:00:00Z", "ends_at": "2027-02-08T09:00:00Z",
+            "reason": "schedule_change" } });
+        shut(post(&path, b).await, "A SESSION MOVES EARLIER");
+    }
+    // Neither longer sessions, nor a later last day that plans none, nor a session that allows closed days.
+    let post = |path, b| send(&w.s, "POST", path, &a.staff, Some(b));
+    let end = async |id: &str, at: &str| {
+        let path = format!("/v1/commands/occurrences/{id}/move");
+        let b = json!({ "inputs": { "starts_at": "2027-02-08T10:00:00Z", "ends_at": at, "reason": "schedule_change" } });
+        send(&w.s, "POST", &path, &a.staff, Some(b)).await
+    };
+    let there = held["id"].as_str().unwrap();
+    let longer_move = end(there, "2027-02-08T12:00:00Z").await;
+    shut(longer_move, "A SESSION MADE LONGER");
+    for scope in ["this", "all"] {
+        let b = json!({ "scope": scope, "duration_minutes": 120 });
+        shut(post(&edit, b).await, "A SERIES MADE LONGER");
+    }
+    let b = json!({ "until_on": "2027-03-08" });
+    shut(post(&extend, b).await, "A LATER LAST DAY");
+    w.db.exec(&format!(
+        "UPDATE occurrences SET closed_day_allowed = true WHERE id = '{there}'"
+    ))
+    .await;
+    let moved = w.run(&a.staff, &held["id"], "move", "2027-02-10").await;
+    shut(moved, "A SESSION THAT ALLOWS CLOSED DAYS");
+    let (st, j) = end(there, "2027-02-08T10:45:00Z").await;
+    assert_eq!(st, 200, "a shorter session: {j}");
+    // What is there keeps its place: a new title, and its end.
+    let b = json!({ "scope": "all", "title": "Algebra" });
+    w.ok(a, "POST", &edit, Some(b)).await;
+    let (st, j) = w.run(&a.staff, &held["id"], "cancel", "2027-02-08").await;
+    assert_eq!(st, 200, "CALLED OFF: {j}");
+    site_is(&w, a.tenant, a.site, "active").await;
+    w.ok(a, "POST", &extend, Some(longer)).await;
+    w.done().await;
+}
+
+/// Whoever may not plan at a school learns nothing of its state.
+#[tokio::test]
+async fn a_shut_school_is_told_only_to_who_plans_there() {
+    let Some(w) = world().await else { return };
+    let a = &w.a;
+    let other = Uuid::new_v4();
+    w.db.add_org(a.tenant, &[(other, None)]).await;
+    let near = Uuid::new_v4();
+    w.db.bootstrap_member(a.tenant, ActorId(near), a.site, "coordinator", &[a.site])
+        .await;
+    let near = w.token(a, near);
+    let (tutor, child) = w.people(a).await;
+    let ask = async |site: Uuid| {
+        let one = json!({ "site_id": site, "provider_id": tutor, "beneficiary_id": child, "title": "Maths",
+            "starts_at": "2027-02-08T10:00:00Z", "ends_at": "2027-02-08T11:00:00Z", "delivery_mode": "in_person" });
+        let many = json!({ "site_id": site, "provider_id": tutor, "beneficiary_id": child, "period_id": a.period,
+            "title": "Maths", "starts_at": "2027-02-09T10:00:00Z", "time_zone": "Europe/Paris",
+            "duration_minutes": 60, "repeat": "weekly" });
+        (
+            send(&w.s, "POST", "/v1/occurrences", &near, Some(one)).await,
+            send(&w.s, "POST", "/v1/series", &near, Some(many)).await,
+        )
+    };
+    let before = ask(other).await;
+    assert!((400..500).contains(&before.0.0) && (400..500).contains(&before.1.0));
+    site_is(&w, a.tenant, other, "closed").await;
+    assert_eq!(ask(other).await, before, "A SHUT SCHOOL IS TOLD");
+    w.done().await;
+}
+
+/// Nor do the people of a series, who read it and may not plan it.
+#[tokio::test]
+async fn a_shut_school_is_not_told_to_a_reader() {
+    let Some(w) = world().await else { return };
+    let a = &w.a;
+    let (tutor, child) = w.people(a).await;
+    let body = json!({ "site_id": a.site, "provider_id": tutor, "beneficiary_id": child, "period_id": a.period,
+        "title": "Maths", "starts_at": "2027-02-09T10:00:00Z", "time_zone": "Europe/Paris", "duration_minutes": 60,
+        "repeat": "weekly", "until_on": "2027-03-02" });
+    let series = w.ok(a, "POST", "/v1/series", Some(body)).await;
+    let extend = format!(
+        "/v1/series/{}/extend",
+        series["series"]["id"].as_str().unwrap()
+    );
+    let one = series["occurrences"][0]["id"].as_str().unwrap();
+    let edit = format!("/v1/occurrences/{one}/edit");
+    let tok = w.token(a, tutor);
+    let reader = async || {
+        let mut all = vec![];
+        let more = json!({ "until_on": "2027-03-16" });
+        all.push(send(&w.s, "POST", &extend, &tok, Some(more)).await);
+        let b = json!({ "scope": "all", "local_time": "15:00:00" });
+        all.push(send(&w.s, "POST", &edit, &tok, Some(b)).await);
+        all
+    };
+    let before = reader().await;
+    assert_eq!(before[0].0, 403, "the tutor reads the series: {before:?}");
+    site_is(&w, a.tenant, a.site, "closed").await;
+    assert_eq!(reader().await, before, "A SHUT SCHOOL IS TOLD TO A READER");
+    w.done().await;
+}

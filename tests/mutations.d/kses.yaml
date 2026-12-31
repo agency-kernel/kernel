@@ -2306,6 +2306,96 @@ mutations:
     fails_with: "ONE PAIR ENDS THE SWEEP"
     needs: [db]
 
+  - id: shut-school-create
+    rule: shs-1
+    file: crates/mod-occurrences/src/lib.rs
+    search: "            shut => shut,\n"
+    replace: "            _ => Ok(()),\n"
+    run: cargo test -p server --all-features --test planning_rights a_school_that_is_not_open_takes_no_new_session
+    fails_with: "A SESSION AT A SHUT SCHOOL"
+    needs: [db]
+
+  - id: shut-school-series
+    rule: shs-1
+    file: crates/mod-occurrences/src/commitment.rs
+    search: "if slots.iter().any(new) || writes"
+    replace: "if writes"
+    run: cargo test -p server --all-features --test planning_rights a_school_that_is_not_open_takes_no_new_session
+    fails_with: "A SERIES AT A SHUT SCHOOL"
+    needs: [db]
+
+  - id: shut-school-move
+    rule: shs-1
+    file: crates/mod-occurrences/src/closed.rs
+    search: "if longer || after.get(\"starts_at\") != call.before.get(\"starts_at\") {"
+    replace: "if longer {"
+    run: cargo test -p server --all-features --test planning_rights a_school_that_is_not_open_takes_no_new_session
+    fails_with: "A SESSION MOVES EARLIER"
+    needs: [db]
+
+  - id: shut-school-longer
+    rule: shs-1
+    file: crates/mod-occurrences/src/closed.rs
+    search: "if longer || after"
+    replace: "if after"
+    run: cargo test -p server --all-features --test planning_rights a_school_that_is_not_open_takes_no_new_session
+    fails_with: "A SESSION MADE LONGER"
+    needs: [db]
+
+  - id: shut-school-series-longer
+    rule: shs-1
+    file: crates/mod-occurrences/src/commitment.rs
+    search: "&& to.is_none_or(|t| t <= o.ends_at)"
+    replace: "&& to.is_none_or(|t| t <= o.ends_at || o.starts_at < t)"
+    run: cargo test -p server --all-features --test planning_rights a_school_that_is_not_open_takes_no_new_session
+    fails_with: "A SERIES MADE LONGER"
+    needs: [db]
+
+  - id: shut-school-last-day
+    rule: shs-1
+    file: crates/mod-occurrences/src/commitment.rs
+    search: " || writes.iter().any(runs_on)"
+    replace: " || writes.iter().any(runs_on) && writes.is_empty()"
+    run: cargo test -p server --all-features --test planning_rights a_school_that_is_not_open_takes_no_new_session
+    fails_with: "A LATER LAST DAY"
+    needs: [db]
+
+  - id: shut-school-any-day
+    rule: shs-1
+    file: crates/mod-occurrences/src/closed.rs
+    search: "if longer || after.get(\"starts_at\") != call.before.get(\"starts_at\") {"
+    replace: "if after.get(\"closed_day_allowed\") != Some(&Value::Bool(true))\n            && (longer || after.get(\"starts_at\") != call.before.get(\"starts_at\"))\n        {"
+    run: cargo test -p server --all-features --test planning_rights a_school_that_is_not_open_takes_no_new_session
+    fails_with: "A SESSION THAT ALLOWS CLOSED DAYS"
+    needs: [db]
+
+  - id: shut-school-reader
+    rule: shs-2
+    file: crates/mod-occurrences/src/commitment.rs
+    search: "                self.records.dry_run(ctx, writes.to_vec()).await?;\n"
+    replace: "                // told at once\n"
+    run: cargo test -p server --all-features --test planning_rights a_shut_school_is_not_told_to_a_reader
+    fails_with: "A SHUT SCHOOL IS TOLD TO A READER"
+    needs: [db]
+
+  - id: shut-school-commitment
+    rule: shs-3
+    file: crates/mod-occurrences/src/engagement.rs
+    search: "match self.open(ctx, &s).await {"
+    replace: "match self.open(ctx, &s).await.or(Ok::<(), PortError>(())) {"
+    run: cargo test -p server --all-features --test pair_extend nothing_runs_on_at_a_school_that_is_not_open
+    fails_with: "THE TUTOR'S DATES ARE STUCK"
+    needs: [db]
+
+  - id: shut-school-told
+    rule: shs-2
+    file: crates/mod-occurrences/src/lib.rs
+    search: "            shut => shut,\n"
+    replace: "            Err(why) => return Err(why),\n"
+    run: cargo test -p server --all-features --test planning_rights a_shut_school_is_told_only_to_who_plans_there
+    fails_with: "A SHUT SCHOOL IS TOLD"
+    needs: [db]
+
   - id: pair-quiet-failure-said
     rule: quiet-4
     file: crates/server/src/worker.rs
@@ -3261,8 +3351,8 @@ mutations:
   - id: within-new-series
     rule: foll-5
     file: crates/mod-occurrences/src/series.rs
-    search: "if let Err(why) = self.within(ctx, &draft, &[], &writes).await {"
-    replace: "if let (Err(why), false) = (self.within(ctx, &draft, &[], &writes).await, true) {"
+    search: "        self.within(ctx, &draft, &[], &writes).await?;"
+    replace: "        let _ = self.within(ctx, &draft, &[], &writes).await;"
     run: cargo test -p server --all-features --test pair_extend sessions_are_planned_within_the_commitment
     fails_with: "a series is planned outside the commitment"
     needs: [db]
@@ -3270,8 +3360,8 @@ mutations:
   - id: within-pair-extension
     rule: foll-5
     file: crates/mod-occurrences/src/pairs.rs
-    search: "                self.within(ctx, &s, &[], on.writes.iter().filter(own))\n                    .await?;"
-    replace: "                let _ = self.within(ctx, &s, &[], on.writes.iter().filter(own))\n                    .await;"
+    search: "                self.within(ctx, &s, &[], &own).await?;"
+    replace: "                let _ = self.within(ctx, &s, &[], &own).await;"
     run: cargo test -p server --all-features --test pair_extend sessions_are_planned_within_the_commitment
     fails_with: "an extension of the pair is planned outside the commitment"
     needs: [db]
@@ -4284,9 +4374,9 @@ mutations:
 
   - id: within-hidden-school-series
     rule: foll-6
-    file: crates/mod-occurrences/src/series.rs
-    search: "&writes).await {\n            self.records.dry_run(ctx, writes).await?;"
-    replace: "&writes).await {"
+    file: crates/mod-occurrences/src/commitment.rs
+    search: "                self.records.dry_run(ctx, writes.to_vec()).await?;\n"
+    replace: "                // told at once\n"
     run: cargo test -p server --all-features --test pair_extend the_commitment_does_not_tell_a_hidden_school_from_an_unknown_one
     fails_with: "a series tells of a hidden school"
     needs: [db]

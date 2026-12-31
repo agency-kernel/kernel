@@ -132,8 +132,8 @@ impl<R: Records, S: Settings> Planner<R, S> {
                 // The pair's own last day moves with them.
                 let mut s = s.clone();
                 s.engagement_id = None;
-                self.within(ctx, &s, &[], on.writes.iter().filter(own))
-                    .await?;
+                let own: Vec<Write> = on.writes.iter().filter(own).cloned().collect();
+                self.within(ctx, &s, &[], &own).await?;
             }
             writes.extend(on.writes);
             done.added = self.commit(ctx, writes).await?;
@@ -177,7 +177,12 @@ impl<R: Records, S: Settings> Planner<R, S> {
                     fields,
                 });
             }
-            if s.until_on.is_some_and(|u| u < until_on) {
+            let later = s.until_on.is_some_and(|u| u < until_on);
+            // No caller runs a series on at a school that is not open.
+            if later || plan.iter().any(|p: &Planned| p.series == i) {
+                self.open(ctx, s).await?;
+            }
+            if later {
                 let r = Record::from([("until_on".to_string(), Value::Date(until_on))]);
                 moved.push(update(ENTITY, s.id, s.version, r));
             }
