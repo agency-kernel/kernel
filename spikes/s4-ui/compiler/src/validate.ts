@@ -6,6 +6,7 @@ import { CONTEXT_KEYS, CONTEXT_ROOT } from '@s4/schema';
 import { Action, BOOKING_FIELDS, hostKey, FILTER_PANEL_OP, HISTORY_FIELDS, ONBOARDING_FIELDS, INT_WIDGETS, REF_FREE_KEYS, Navigation, Page, Search, Bell, UserMenu, pluginBlockSchema, Screens, SCOPE_ROOTS, SIZE_CLASSES, PackTheme, Tenant, ThemeOverlay, unwrap, walkValue, type ReasonCode, REPEAT_ITEM } from '@s4/schema';
 import { cascade, celCheck, celRoots, COMPILE_TIME_ROOTS, DIRECTORY_FIELDS, DIRECTORY_LINK_FIELDS, directoryArg, fieldOf, tableFilterControl } from '@s4/runtime';
 import { blockSchema, compileScreen, Compiler, countBlocks, docSize, type Bundle } from './compile.ts';
+import { type Reachable } from './reachable.ts';
 import { walk } from './overlay.ts';
 import { repeatProblems } from './form-repeat.ts';
 import { targetProblems } from './form-targets.ts';
@@ -1059,11 +1060,12 @@ export function validateBundle(b: Bundle): ReasonCode[] {
   // compiled checks. Coverage: every size class, union of roles, full client. Document size: the worst
   // case over every role set (and the union), size class, client build and locale; the union is not an
   // upper bound on its own, because screen variants select a different page per role set.
+  const reachable: Reachable = new Map();
   const allRoles = f.tenant.roles;
   const fullClient = core.clients[0];
   for (const pid of Object.keys(b.pages)) {
     for (const sc of SIZE_CLASSES) {
-      const { doc } = compileScreen(b, { roles: allRoles, size: sc, client: fullClient, locale: f.tenant.locales[0], route: pid });
+      const { doc } = compileScreen(b, { roles: allRoles, size: sc, client: fullClient, locale: f.tenant.locales[0], route: pid }, { reachable });
       if (doc.kind === 'screen' && countBlocks(doc.root) === 0) out.push({ code: 'ui.responsive.empty_at', params: { page: pid, size_class: sc } });
     }
   }
@@ -1075,7 +1077,7 @@ export function validateBundle(b: Bundle): ReasonCode[] {
       for (const client of core.clients)
         for (const locale of f.tenant.locales)
           for (const sc of SIZE_CLASSES) {
-            const { doc } = compileScreen(b, { roles, size: sc, client, locale, route });
+            const { doc } = compileScreen(b, { roles, size: sc, client, locale, route }, { reachable });
             if (doc.kind !== 'screen') continue;
             const gz = docSize(doc).gz;
             if (gz > worst.gz) worst = { gz, where: `${[...roles].sort().join('+')}/${client.id}/${locale}/${sc}` };
@@ -1093,7 +1095,7 @@ export function validateBundle(b: Bundle): ReasonCode[] {
   const navSets = f.tenant.role_sets?.length ? f.tenant.role_sets : [f.tenant.roles];
   for (const roles of navSets)
     for (const sc of SIZE_CLASSES) {
-      const n = new Compiler(b, { roles, size: sc, client: full, locale: f.tenant.locales[0] }).nav();
+      const n = new Compiler(b, { roles, size: sc, client: full, locale: f.tenant.locales[0] }, { reachable }).nav();
       const at = { roles: [...roles].sort().join('+'), size_class: sc, pattern: n.pattern };
       const groups = new Set(n.groups.map((g) => g.id));
       const list = (entries: { group?: string }[], where: string) => {

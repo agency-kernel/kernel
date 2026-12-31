@@ -12,6 +12,7 @@ import { dirname, join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { BLOCK_PROPS, HOME_ROUTE, SIZE_CLASSES } from '@s4/schema';
 import { buildBundle, compileScreen, countBlocks, docSize, splitTexts, walkDoc } from './compile.ts';
+import { type Reachable } from './reachable.ts';
 import { guestStrings } from './guest.ts';
 import { DEFAULT_PACK_ROOTS, FIXTURES, listTenants, loadCore, loadTenant, packFile } from './load.ts';
 import { BRAND_FONTS_CSS, brandFor, copyBrandFiles, fontFaceCss } from './brand.ts';
@@ -75,13 +76,14 @@ for (const name of ONLY ? [ONLY] : listTenants(TENANTS)) {
   const ts: any = { validate_ms: +validateMs.toFixed(1), docs: 0, compile_ms: 0, gz: [] as number[], bytes: [] as number[], fallbacks: 0 };
   // G-PCW-58: each locale's fixed runtime texts, written once (texts/<tenant>/<locale>-<hash>.json), not in every document
   const textsOf = new Map<string, { ref: string; text: string }>();
+  const reachable: Reachable = new Map();
   for (const roles of files.tenant.role_sets) {
     for (const client of core.clients) {
       for (const locale of files.tenant.locales) {
         for (const route of routes) {
           for (const size of SIZE_CLASSES) {
             const s = performance.now();
-            const { doc: whole } = compileScreen(bundle, { roles, size, client, locale, route });
+            const { doc: whole } = compileScreen(bundle, { roles, size, client, locale, route }, { reachable });
             const ms = performance.now() - s;
             const key = [...roles].sort().join('+');
             let doc = whole;
