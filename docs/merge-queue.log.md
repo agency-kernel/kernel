@@ -1430,3 +1430,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-31 19:48 | `approved/boui/ds-console-5/8612d6cae6e5` | 1 | landed | in a batch of 9; main is now c4034802ec7d; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53021523649 |
 | 2026-12-31 19:49 | `approved/ksrc/accents-2/dc7e0e98795a` | 1 | conflict | ksrc/accents-2 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53021523649 |
 | 2026-12-31 19:52 | `approved/kconn/erase-message/58c5d45b2df6` | 1 | conflict | kconn/erase-message does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53021523649 |
+| 2026-12-31 20:10 | `approved/kses/meeting-stages/f202ab6e3d9c` | 1 | conflict | kses/meeting-stages does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53030897903 |
