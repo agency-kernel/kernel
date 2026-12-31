@@ -20,11 +20,13 @@ provides:
     - report.form
     - report.short_form_kinds
     - report.short_form_activities_max
+    - report.pupil_reads_from
     - report.required_by_video
     - report.required_on_site
     - report.required_for_meetings
     - report.required_short_form
     - report.required_when_absent
+    - report.required_short_when_absent
     - report.validated_by
     - report.corrected_by
     - report.deleted_by
@@ -64,6 +66,7 @@ provides:
     - report_section.reminded_lately
     - report_section.pupil_absent
     - report_section.too_many_activities
+    - report_section.not_on_form
     - report_section.subject_invalid
     - report_section.locked
     - report_section.not_open

@@ -383,8 +383,8 @@ fn person_update(
 }
 
 /// A person view (`access.self_view`, `access.guardian_view`): a person attribute of type User and internal fields
-/// that no list sorts or searches (it would order or find rows by values the reader sees masked). A list may filter
-/// on one: the term matches only where the reader reads the field unmasked (owner decision V, ADR 004).
+/// that no list sorts (it would order rows by values the reader sees masked). A list may filter on one or search it: the
+/// term, or the search, matches only where the reader reads the field unmasked (owner decision V, ADR 004).
 fn person_view(
     f: &str,
     b: &Blueprint,
@@ -426,8 +426,8 @@ fn unlisted_internal(
     unlisted(f, b, a, name, fields, false)
 }
 
-/// Internal fields that no list sorts or searches, nor filters unless `filtered`: a person view's may be filtered on,
-/// the term matching only where the reader reads the field unmasked (owner decision V, ADR 004).
+/// Internal fields that no list sorts, nor filters or searches unless `filtered`: a person view's may be, the match
+/// holding only where the reader reads the field unmasked (owner decision V, ADR 004).
 fn unlisted(
     f: &str,
     b: &Blueprint,
@@ -439,10 +439,10 @@ fn unlisted(
     for x in fields {
         let listed = (!filtered && b.list.filter.contains(x))
             || b.list.sort.contains(x)
-            || b.list.search.contains(x);
+            || (!filtered && b.list.search.contains(x));
         if !a.internal.contains(x) || listed {
             let how = if filtered {
-                "sorts or searches"
+                "sorts"
             } else {
                 "filters, sorts or searches"
             };
@@ -1666,7 +1666,8 @@ fn blueprint(
         partial_index(m, b, ix)?;
     }
 
-    // `self_view` and `guardian_view`: a person attribute (type User) and internal fields that no list reads.
+    // `self_view` and `guardian_view`: a person attribute (type User) and internal fields that no list sorts (a filter
+    // and a search read them through the reader's mask).
     if let Some(a) = &b.access {
         if let Some(x) = a.sensitive.iter().find(|x| b.field(x).is_none()) {
             return Err(err(f, format!("access.sensitive: unknown field {x}")));

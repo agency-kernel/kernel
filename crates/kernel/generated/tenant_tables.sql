@@ -1608,6 +1608,7 @@ CREATE TABLE IF NOT EXISTS report_sections (
   occurrence_kind text CHECK (occurrence_kind IN ('tutorial', 'meeting', 'field_event', 'joint')),
   occurrence_mode text CHECK (occurrence_mode IN ('in_person', 'remote')),
   form text CHECK (form IN ('full', 'short')),
+  pupil_reads_from text CHECK (pupil_reads_from IN ('never', 'submitted', 'validated')),
   activities_other text,
   confidential_note text,
   due_at timestamptz NOT NULL,

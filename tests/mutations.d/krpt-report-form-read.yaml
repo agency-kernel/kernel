@@ -1,0 +1,130 @@
+format: mutations/1
+# Who reads a report on the short form: the pupil what it says of the lesson, a guardian the message, staff the note.
+mutations:
+  # Only the pupil it is about.
+  - id: pupil-report-own
+    rule: rpr-16
+    file: packs/tutoring/access/policies.cedar
+    search: "resource.beneficiary == principal &&\n  resource has form"
+    replace: "resource has form"
+    run: cargo test -p server --all-features --test reports a_pupil_reads_their_own_short_report_and_never_the_staff_note
+    fails_with: "ANOTHER PUPIL"
+    needs: [db]
+
+  # The full form stays closed to pupils.
+  - id: pupil-report-short-only
+    rule: rpr-16
+    file: packs/tutoring/access/policies.cedar
+    search: "resource has form && resource.form == \"short\" && resource has pupil_reads_from"
+    replace: "resource has form && resource has pupil_reads_from"
+    run: cargo test -p server --all-features --test reports a_pupil_reads_their_own_short_report_and_never_the_staff_note
+    fails_with: "THE FULL FORM"
+    needs: [db]
+
+  # Not before it is validated, unless the agency says so.
+  - id: pupil-report-validated
+    rule: rpr-16
+    file: packs/tutoring/access/policies.cedar
+    search: "(resource.status == \"submitted\" && resource.pupil_reads_from == \"submitted\")"
+    replace: "(resource.status == \"submitted\")"
+    run: cargo test -p server --all-features --test reports a_pupil_reads_their_own_short_report_and_never_the_staff_note
+    fails_with: "NOT VALIDATED YET"
+    needs: [db]
+
+  # Never the note for staff.
+  - id: pupil-report-staff-note
+    rule: rpr-16
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "rating_autonomy, activity_ids, activity_labels, activities_other] }"
+    replace: "rating_autonomy, activity_ids, activity_labels, activities_other, confidential_note] }"
+    run: cargo test -p server --all-features --test reports a_pupil_reads_their_own_short_report_and_never_the_staff_note
+    fails_with: "HIDDEN FROM THE PUPIL: confidential_note"
+    needs: [db]
+
+  # Nothing of the full form is written on it.
+  - id: pupil-report-off-form
+    rule: rpr-16
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "when: \"record.form == 'short'\", refused: report_section.not_on_form"
+    replace: "when: \"record.form == 'none'\", refused: report_section.not_on_form"
+    run: cargo test -p server --all-features --test reports a_pupil_reads_their_own_short_report_and_never_the_staff_note
+    fails_with: "OFF THE FORM"
+    needs: [db]
+
+  # The lock names every answer of the full form.
+  - id: pupil-report-off-form-each
+    rule: rpr-16
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "  - { fields: [progress, homework, next_steps, subject, rating_overall,"
+    replace: "  - { fields: [progress, homework, next_steps, subject,"
+    run: cargo test -p server --all-features --test reports a_pupil_reads_their_own_short_report_and_never_the_staff_note
+    fails_with: "OFF THE FORM, rating_overall"
+    needs: [db]
+
+  # What staff observed is staff's.
+  - id: pupil-report-observation
+    rule: rpr-16
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "rating_autonomy, activity_ids, activity_labels, activities_other] }"
+    replace: "rating_autonomy, activity_ids, activity_labels, activities_other, coordinator_observation] }"
+    run: cargo test -p server --all-features --test reports a_pupil_reads_their_own_short_report_and_never_the_staff_note
+    fails_with: "HIDDEN FROM THE PUPIL: coordinator_observation"
+    needs: [db]
+
+  # Read once handed in, it stays read once validated.
+  - id: pupil-report-stays-read
+    rule: rpr-16
+    file: packs/tutoring/access/policies.cedar
+    search: "(resource.status == \"validated\" && resource.pupil_reads_from == \"submitted\") ||"
+    replace: "(resource.status == \"validated\" && resource.pupil_reads_from == \"none\") ||"
+    run: cargo test -p server --all-features --test reports a_pupil_reads_their_own_short_report_and_never_the_staff_note
+    fails_with: "AND STILL once validated"
+    needs: [db]
+
+  # A pupil who is staff too reads their own as its pupil.
+  - id: pupil-report-staff-too
+    rule: rpr-16
+    file: packs/tutoring/access/policies.cedar
+    search: "when { resource has form && resource.form == \"short\" && resource.beneficiary == principal };"
+    replace: "when { resource has form && resource.form == \"none\" && resource.beneficiary == principal };"
+    run: cargo test -p server --all-features --test reports a_pupil_reads_their_own_short_report_and_never_the_staff_note
+    fails_with: "THE PUPIL, STAFF TOO, READS confidential_note"
+    needs: [db]
+
+  # The moment is the report's, whoever joins it later.
+  - id: pupil-report-one-moment
+    rule: rpr-16
+    file: crates/mod-reports/src/lib.rs
+    search: "(f::PUPIL_READS_FROM.into(), reads_from.clone()),"
+    replace: "(f::PUPIL_READS_FROM.into(), Value::Text(settings::text(&self.settings, sys, PUPIL_READS_FROM).await?)),"
+    run: cargo test -p server --all-features --test reports a_report_has_one_form_and_a_meeting_its_own
+    fails_with: "ONE MOMENT TO READ IT FROM"
+    needs: [db]
+
+  # The form asks nothing it refuses.
+  - id: short-form-asks-what-it-holds
+    rule: rpr-16
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "{ when: { occurrence_kind: [tutorial, null], form: [full, null] }, fields: [summary, comment,"
+    replace: "{ when: { occurrence_kind: [tutorial, null], form: [full, null, short] }, fields: [summary, comment,"
+    run: cargo test -p manifest --lib the_short_form_asks_only_what_it_holds
+    fails_with: "ASKED AND REFUSED"
+
+  # A search reads a person's field through the reader's mask.
+  - id: self-view-search-masked
+    rule: rpr-16
+    file: crates/kernel/src/query.rs
+    search: "cols.push(cond_col(t, col, masks, b)?);"
+    replace: "cols.push(col.to_string());"
+    run: cargo test -p server --all-features --test reports a_pupil_reads_their_own_short_report_and_never_the_staff_note
+    fails_with: "A SEARCH TELLS A PARENT"
+    needs: [db]
+
+  # ... but a contact shown for a whole role stays out of every search.
+  - id: contact-view-not-searched
+    rule: rpr-16
+    file: crates/manifest/src/validate.rs
+    search: "            || (!filtered && b.list.search.contains(x));"
+    replace: "            || (filtered && b.list.search.contains(x) && x.is_empty());"
+    run: cargo test -p manifest --all-features --lib a_contact_view_names_unlisted_internal_fields
+    fails_with: "no refusal: contact_view: email"

@@ -833,7 +833,7 @@ pub struct AccessDecl {
     #[serde(default)]
     pub sensitive: Vec<String>,
     /// Internal fields the record's own person reads too (G6): shown where `view_internal` is permitted, or where
-    /// `view` is and the record's `by` attribute (a `User`) is the caller. Never a filter, a sort or a search field.
+    /// `view` is and the record's `by` attribute (a `User`) is the caller. Never a filter or a sort; a search matches it as the reader sees it.
     #[serde(default)]
     pub self_view: Option<SelfView>,
     /// Internal fields a guardian reads of the record of a person they have legal authority for (f-guardian-child):

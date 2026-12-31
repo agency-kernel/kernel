@@ -1932,6 +1932,207 @@ when { resource.tenant == principal.tenant && resource.site in Role::"remote_coo
     w.done().await;
 }
 
+/// Who reads a report on the short form (G-PCW-14): the pupil it is about, once validated (or as the agency sets it),
+/// what it says of the lesson and never the note for staff or its author, in the row, a search or its history; a
+/// guardian the message alone; another pupil nothing. The full form stays closed to pupils, and the short form takes no
+/// answer of the full one.
+#[tokio::test]
+async fn a_pupil_reads_their_own_short_report_and_never_the_staff_note() {
+    let Some(w) = world().await else { return };
+    w.clock(at("2026-11-04T19:00:00Z")).await;
+    let parts = [("tutor", "provider"), ("child", "beneficiary")];
+    let set = async |key: &str, v: J| {
+        let k = &w.s.kernel;
+        k.set_tenant_setting(&w.ctx("admin"), key, v).await.unwrap();
+    };
+    let open = async |end: &str| {
+        let (_, rep) = w.session(w.site_a, "tutor", "child", &parts, end).await;
+        assert_eq!(w.open(rep, "tutor").await.0, StatusCode::OK);
+        w.sections(rep, "tutor").await["tutor"].clone()
+    };
+    let run = async |s: &J, cmd: &str, who: &str| {
+        let (st, j) = w.command(&s["id"], cmd, who, json!({})).await;
+        assert_eq!(st, StatusCode::OK, "{cmd}: {j}");
+    };
+    let read = async |s: &J, who: &str| w.get("report_section", &s["id"], who).await;
+    let done = w.option("report_work_done", "reading_aloud").await;
+    let answers = json!({
+        "summary": "Fractions reviewed", "activity_ids": [done], "activities_other": "A game", "message_to_pupil": "Well done",
+        "confidential_note": "Tired lately", "rating_understanding": 4, "rating_participation": 3, "rating_autonomy": 5
+    });
+    let write = async |s: &J| {
+        let (st, j) = w
+            .patch("report_section", &s["id"], "tutor", answers.clone())
+            .await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+    };
+
+    // The full form, validated: closed to its pupil.
+    let full = open("2026-11-04T10:00:00Z").await;
+    w.complete(&full, "tutor").await;
+    run(&full, "hand_in", "tutor").await;
+    run(&full, "approve", "coord_a").await;
+    assert_eq!(
+        read(&full, "child").await.0,
+        StatusCode::NOT_FOUND,
+        "THE FULL FORM"
+    );
+
+    set("report.form", json!("short")).await;
+    let own = open("2026-11-04T12:00:00Z").await;
+    let subject = json!(w.subject.to_string());
+    let felt = w.option("session_feeling", "calm").await;
+    let mut off = json!({ "message_to_parent": "Hello", "progress": "on_track", "homework": "x", "next_steps": "x",
+        "subject": "x", "activities": ["reading"], "cross_curricular": "x", "advice_to_pupil": "x", "comment": "x",
+        "subject_1_id": subject, "subject_2_id": subject, "subject_3_id": subject, "feeling": "good",
+        "feeling_id": felt });
+    for r in RATINGS {
+        if answers[r].is_null() {
+            off[r] = json!(3);
+        }
+    }
+    for (k, v) in off.as_object().unwrap() {
+        let (st, j) = w
+            .patch("report_section", &own["id"], "tutor", json!({ k: v }))
+            .await;
+        assert_eq!(
+            (st, code(&j)),
+            (StatusCode::CONFLICT, "report_section.not_on_form"),
+            "OFF THE FORM, {k}: {j}"
+        );
+    }
+    write(&own).await;
+    assert_eq!(
+        read(&own, "child").await.0,
+        StatusCode::NOT_FOUND,
+        "A DRAFT"
+    );
+    run(&own, "hand_in", "tutor").await;
+    assert_eq!(
+        read(&own, "child").await.0,
+        StatusCode::NOT_FOUND,
+        "NOT VALIDATED YET"
+    );
+    let seen_by_staff = json!({ "text": "Observed by staff" });
+    let (st, j) = w
+        .command(&own["id"], "observe", "coord_a", seen_by_staff)
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    run(&own, "approve", "coord_a").await;
+
+    let (st, seen) = read(&own, "child").await;
+    assert_eq!(st, StatusCode::OK, "THE PUPIL'S OWN: {seen}");
+    for (k, v) in answers.as_object().unwrap() {
+        if k != "confidential_note" {
+            assert_eq!(&seen[k], v, "THE PUPIL READS {k}");
+        }
+    }
+    let words = read(&own, "coord_a").await.1["activity_labels"].clone();
+    assert_eq!(words.as_array().map(Vec::len), Some(1), "{words}");
+    assert_eq!(seen["activity_labels"], words, "THE PUPIL READS THE WORDS");
+    let theirs =
+        |f: &str| f == "activity_labels" || f != "confidential_note" && !answers[f].is_null();
+    let staff = read(&own, "coord_a").await.1;
+    assert_eq!(staff["coordinator_observation"], json!("Observed by staff"));
+    for hidden in HIDDEN_FROM_FAMILIES {
+        if !theirs(hidden) {
+            assert_eq!(seen[hidden], J::Null, "HIDDEN FROM THE PUPIL: {hidden}");
+        }
+    }
+    assert!(!seen.to_string().contains("Tired"), "{seen}");
+    assert_eq!(
+        read(&own, "child2").await.0,
+        StatusCode::NOT_FOUND,
+        "ANOTHER PUPIL"
+    );
+    let (st, seen) = read(&own, "parent").await;
+    assert_eq!(st, StatusCode::OK, "{seen}");
+    assert_eq!(seen["message_to_pupil"], json!("Well done"));
+    for (k, _) in answers.as_object().unwrap() {
+        if k != "message_to_pupil" {
+            assert_eq!(seen[k], J::Null, "HIDDEN FROM A PARENT: {k}");
+        }
+    }
+    let words = &seen["activity_labels"];
+    assert_eq!(words, &J::Null, "HIDDEN FROM A PARENT: the words");
+
+    // A search finds it by what its reader sees; the history tells no more than the row.
+    let found = async |who: &str, text: &str| {
+        let q = format!("/v1/records/report_section?q={}", text.replace(' ', "%20"));
+        let (st, j) = w.call("GET", &q, who, None).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        j["items"].as_array().unwrap().len()
+    };
+    assert_eq!(found("coord_a", "Fractions reviewed").await, 1);
+    assert_eq!(found("child", "Fractions reviewed").await, 1);
+    assert_eq!(
+        found("parent", "Fractions reviewed").await,
+        0,
+        "A SEARCH TELLS A PARENT"
+    );
+    let path = format!("/v1/history/report_section/{}", own["id"].as_str().unwrap());
+    let (st, h) = w.call("GET", &path, "child", None).await;
+    assert_eq!(st, StatusCode::OK, "{h}");
+    assert!(!h.to_string().contains("Tired"), "THE HISTORY: {h}");
+    let entries = h["items"].as_array().unwrap();
+    assert!(
+        entries.iter().all(|e| e["inputs"].is_null()),
+        "THE HISTORY: {h}"
+    );
+
+    // The agency may let pupils read as soon as it is handed in, or never; each report keeps what it opened with.
+    set("report.pupil_reads_from", json!("submitted")).await;
+    let early = open("2026-11-04T14:00:00Z").await;
+    write(&early).await;
+    assert_eq!(read(&early, "child").await.0, StatusCode::NOT_FOUND);
+    run(&early, "hand_in", "tutor").await;
+    assert_eq!(
+        read(&early, "child").await.0,
+        StatusCode::OK,
+        "ONCE HANDED IN"
+    );
+    run(&early, "approve", "coord_a").await;
+    assert_eq!(
+        read(&early, "child").await.0,
+        StatusCode::OK,
+        "AND STILL once validated"
+    );
+    set("report.pupil_reads_from", json!("never")).await;
+    let never = open("2026-11-04T16:00:00Z").await;
+    write(&never).await;
+    run(&never, "hand_in", "tutor").await;
+    run(&never, "approve", "coord_a").await;
+    assert_eq!(
+        read(&never, "child").await.0,
+        StatusCode::NOT_FOUND,
+        "NEVER"
+    );
+
+    // A pupil who is also staff of the school reads their own report as its pupil does, and the others as staff.
+    let child = ActorId(w.id["child"]);
+    w.db.bootstrap_member(w.tenant, child, w.site_a, "coordinator", &[w.site_a])
+        .await;
+    let (st, seen) = read(&own, "child").await;
+    assert_eq!(st, StatusCode::OK, "{seen}");
+    assert_eq!(seen["summary"], answers["summary"], "{seen}");
+    let listed = w.call("GET", "/v1/records/report_section", "child", None);
+    let listed = listed.await.1["items"].clone();
+    let rows = listed.as_array().unwrap();
+    let find = |s: &J| rows.iter().find(|r| r["id"] == s["id"]).unwrap();
+    for row in [&seen, find(&own)] {
+        for hidden in ["confidential_note", "author_id", "coordinator_observation"] {
+            assert_eq!(row[hidden], J::Null, "THE PUPIL, STAFF TOO, READS {hidden}");
+        }
+    }
+    assert!(!find(&full)["author_id"].is_null(), "{listed}");
+    let (st, h) = w.call("GET", &path, "child", None).await;
+    assert_eq!(st, StatusCode::OK, "{h}");
+    for told in ["Tired", "Observed"] {
+        assert!(!h.to_string().contains(told), "THE HISTORY, STAFF TOO: {h}");
+    }
+    w.done().await;
+}
+
 /// The agency's form (`report.form`, G-PCW-14) is the one of the reports opened after it is set: one already open keeps
 /// its own. The short form asks its three ratings, or what the agency lists, and no score; a pupil who did not come is
 /// not rated on it, and what is written stays optional. The note for staff is no family's to read.
@@ -2101,13 +2302,17 @@ async fn a_new_report_takes_the_agencys_form_and_keeps_it() {
     let (occ, rep) = open("remote", "2026-11-04T16:00:00Z").await;
     let id = row(rep).await["id"].clone();
     let write = |b: J| w.patch("report_section", &id, "tutor", b);
-    let (st, j) = write(json!({ "rating_overall": 1 })).await;
+    let (st, j) = write(json!({ "rating_understanding": 1 })).await;
     assert_eq!(st, StatusCode::OK, "{j}");
     w.db.exec(&format!(
         "UPDATE occurrences SET status = 'beneficiary_absent' WHERE id = '{occ}'"
     ))
     .await;
-    for rating in RATINGS {
+    for rating in [
+        "rating_understanding",
+        "rating_participation",
+        "rating_autonomy",
+    ] {
         let (st, j) = write(json!({ rating: 2 })).await;
         assert_eq!(
             (st, code(&j)),
@@ -2115,6 +2320,18 @@ async fn a_new_report_takes_the_agencys_form_and_keeps_it() {
             "RATED WITHOUT THE PUPIL, {rating}: {j}"
         );
     }
+    set(
+        "report.required_when_absent",
+        json!(["comment", "homework"]),
+    )
+    .await;
+    set("report.required_short_when_absent", json!(["summary"])).await;
+    let (_, j) = hand_in(rep).await;
+    assert_eq!(
+        required_fields(&j),
+        ["summary"],
+        "ASKED OF THE SHORT FORM, nobody there: {j}"
+    );
     let (st, j) =
         write(json!({ "summary": "Nobody came", "confidential_note": "Second time" })).await;
     assert_eq!(st, StatusCode::OK, "{j}");
@@ -2124,7 +2341,7 @@ async fn a_new_report_takes_the_agencys_form_and_keeps_it() {
         "report_section.pupil_absent",
         "HANDED IN WITH A RATING OF BEFORE: {j}"
     );
-    let (st, j) = write(json!({ "rating_overall": null })).await;
+    let (st, j) = write(json!({ "rating_understanding": null })).await;
     assert_eq!(st, StatusCode::OK, "TAKEN OUT: {j}");
     let (st, j) = hand_in(rep).await;
     assert_eq!(st, StatusCode::OK, "{j}");
@@ -2160,11 +2377,20 @@ async fn a_report_has_one_form_and_a_meeting_its_own() {
     assert_eq!(forms(rep).await, [json!("full")]);
     set("report.form", json!("short")).await;
     w.part(occ, w.site_a, "tutor2", "provider").await;
+    set("report.pupil_reads_from", json!("submitted")).await;
     assert_eq!(
         forms(rep).await,
         [json!("full"), json!("full")],
         "ONE FORM FOR THE REPORT"
     );
+    let all = w.sections(rep, "coord_a").await;
+    for s in all.values() {
+        assert_eq!(
+            s["pupil_reads_from"],
+            json!("validated"),
+            "ONE MOMENT TO READ IT FROM"
+        );
+    }
 
     let (occ, rep) = session("2026-11-04T12:00:00Z").await;
     kind(occ, "meeting").await;

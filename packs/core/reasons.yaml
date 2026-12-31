@@ -581,6 +581,7 @@ reasons:
   - { code: report_section.reminded_lately, status: 409 }
   - { code: report_section.pupil_absent, status: 409 }
   - { code: report_section.too_many_activities, status: 422 }
+  - { code: report_section.not_on_form, status: 409 }
   - { code: report_section.locked, status: 409 }
   - { code: report_section.not_open, status: 409, params: [status] }
   - { code: report_section.no_participant, status: 409 }

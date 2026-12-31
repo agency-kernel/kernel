@@ -381,6 +381,24 @@ when { resource.tenant == principal.tenant && resource.site in Role::"coordinato
 permit (principal in Role::"parent", action == Action::"view", resource is ReportSection)
 when { resource.tenant == principal.tenant && Role::"parent".children.contains(resource.beneficiary) && resource.status == "validated" };
 
+// The pupil reads their own report on the short form, from when the agency lets them (`pupil_reads_from`, copied when it
+// was opened): validated by default. They read what it says of the lesson (`self_view`), no other internal field.
+@id("learner-own-short-report")
+permit (principal in Role::"learner", action in [Action::"view", Action::"view_self"], resource is ReportSection)
+when {
+  resource.tenant == principal.tenant && resource.beneficiary == principal &&
+  resource has form && resource.form == "short" && resource has pupil_reads_from &&
+  ((resource.status == "validated" && resource.pupil_reads_from == "validated") ||
+   (resource.status == "validated" && resource.pupil_reads_from == "submitted") ||
+   (resource.status == "submitted" && resource.pupil_reads_from == "submitted"))
+};
+
+// Never the note for staff nor who wrote it, whatever else they are here: a report on the short form is the pupil's to
+// read, so staff who are its pupil read it as its pupil does.
+@id("own-short-report-as-its-pupil")
+forbid (principal in Role::"learner", action == Action::"view_internal", resource is ReportSection)
+when { resource has form && resource.form == "short" && resource.beneficiary == principal };
+
 // A section staff deleted reads like an unknown id to the family, whatever else lets them read it, and to its author
 // (their own permit below leaves it out: a forbid may not read the author, an internal field). Staff in scope still see
 // it, state `deleted`; so does the module, which opens no second one in its place.

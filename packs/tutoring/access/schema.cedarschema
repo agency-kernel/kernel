@@ -185,6 +185,8 @@ entity Proposal {
 entity ReportSection {
   author: User,
   beneficiary: User,
+  form?: String,
+  pupil_reads_from?: String,
   session_report?: String,
   site: OrgUnit,
   status: String,
