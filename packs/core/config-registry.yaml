@@ -295,24 +295,24 @@ keys:
   - key: occurrence.may_plan
     owner: mod-occurrences
     type: text_list
-    default: ["coordinator:tutorial:in_person", "coordinator:tutorial:remote", "coordinator:meeting:in_person", "coordinator:meeting:remote", "coordinator:field_event:in_person", "coordinator:field_event:remote", "coordinator:joint:in_person", "coordinator:joint:remote"]
-    allowed: ["coordinator:tutorial:in_person", "coordinator:tutorial:remote", "coordinator:meeting:in_person", "coordinator:meeting:remote", "coordinator:field_event:in_person", "coordinator:field_event:remote", "coordinator:joint:in_person", "coordinator:joint:remote", "remote_coordinator:tutorial:in_person", "remote_coordinator:tutorial:remote", "remote_coordinator:meeting:in_person", "remote_coordinator:meeting:remote", "remote_coordinator:field_event:in_person", "remote_coordinator:field_event:remote", "remote_coordinator:joint:in_person", "remote_coordinator:joint:remote", "manager:tutorial:in_person", "manager:tutorial:remote", "manager:meeting:in_person", "manager:meeting:remote", "manager:field_event:in_person", "manager:field_event:remote", "manager:joint:in_person", "manager:joint:remote", "tutor:tutorial:in_person", "tutor:tutorial:remote", "tutor:meeting:in_person", "tutor:meeting:remote", "tutor:field_event:in_person", "tutor:field_event:remote", "tutor:joint:in_person", "tutor:joint:remote"]
+    default: ["coordinator:tutorial:in_person", "coordinator:tutorial:remote", "coordinator:meeting:in_person", "coordinator:meeting:remote", "coordinator:field_event:in_person", "coordinator:field_event:remote", "coordinator:joint:in_person", "coordinator:joint:remote", "coordinator:drop_in:in_person", "coordinator:drop_in:remote"]
+    allowed: ["coordinator:tutorial:in_person", "coordinator:tutorial:remote", "coordinator:meeting:in_person", "coordinator:meeting:remote", "coordinator:field_event:in_person", "coordinator:field_event:remote", "coordinator:joint:in_person", "coordinator:joint:remote", "remote_coordinator:tutorial:in_person", "remote_coordinator:tutorial:remote", "remote_coordinator:meeting:in_person", "remote_coordinator:meeting:remote", "remote_coordinator:field_event:in_person", "remote_coordinator:field_event:remote", "remote_coordinator:joint:in_person", "remote_coordinator:joint:remote", "manager:tutorial:in_person", "manager:tutorial:remote", "manager:meeting:in_person", "manager:meeting:remote", "manager:field_event:in_person", "manager:field_event:remote", "manager:joint:in_person", "manager:joint:remote", "tutor:tutorial:in_person", "tutor:tutorial:remote", "tutor:meeting:in_person", "tutor:meeting:remote", "tutor:field_event:in_person", "tutor:field_event:remote", "tutor:joint:in_person", "tutor:joint:remote", "coordinator:drop_in:in_person", "coordinator:drop_in:remote", "remote_coordinator:drop_in:in_person", "remote_coordinator:drop_in:remote", "manager:drop_in:in_person", "manager:drop_in:remote", "tutor:drop_in:in_person", "tutor:drop_in:remote"]
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.occurrence.may_plan
   - key: occurrence.may_move
     owner: mod-occurrences
     type: text_list
-    default: ["coordinator:tutorial:in_person", "coordinator:tutorial:remote", "coordinator:meeting:in_person", "coordinator:meeting:remote", "coordinator:field_event:in_person", "coordinator:field_event:remote", "coordinator:joint:in_person", "coordinator:joint:remote", "remote_coordinator:tutorial:remote", "remote_coordinator:meeting:remote", "remote_coordinator:field_event:remote", "remote_coordinator:joint:remote", "tutor:tutorial:in_person", "tutor:tutorial:remote", "tutor:meeting:in_person", "tutor:meeting:remote", "tutor:field_event:in_person", "tutor:field_event:remote", "tutor:joint:in_person", "tutor:joint:remote"]
-    allowed: ["coordinator:tutorial:in_person", "coordinator:tutorial:remote", "coordinator:meeting:in_person", "coordinator:meeting:remote", "coordinator:field_event:in_person", "coordinator:field_event:remote", "coordinator:joint:in_person", "coordinator:joint:remote", "remote_coordinator:tutorial:in_person", "remote_coordinator:tutorial:remote", "remote_coordinator:meeting:in_person", "remote_coordinator:meeting:remote", "remote_coordinator:field_event:in_person", "remote_coordinator:field_event:remote", "remote_coordinator:joint:in_person", "remote_coordinator:joint:remote", "manager:tutorial:in_person", "manager:tutorial:remote", "manager:meeting:in_person", "manager:meeting:remote", "manager:field_event:in_person", "manager:field_event:remote", "manager:joint:in_person", "manager:joint:remote", "tutor:tutorial:in_person", "tutor:tutorial:remote", "tutor:meeting:in_person", "tutor:meeting:remote", "tutor:field_event:in_person", "tutor:field_event:remote", "tutor:joint:in_person", "tutor:joint:remote"]
+    default: ["coordinator:tutorial:in_person", "coordinator:tutorial:remote", "coordinator:meeting:in_person", "coordinator:meeting:remote", "coordinator:field_event:in_person", "coordinator:field_event:remote", "coordinator:joint:in_person", "coordinator:joint:remote", "remote_coordinator:tutorial:remote", "remote_coordinator:meeting:remote", "remote_coordinator:field_event:remote", "remote_coordinator:joint:remote", "tutor:tutorial:in_person", "tutor:tutorial:remote", "tutor:meeting:in_person", "tutor:meeting:remote", "tutor:field_event:in_person", "tutor:field_event:remote", "tutor:joint:in_person", "tutor:joint:remote", "coordinator:drop_in:in_person", "coordinator:drop_in:remote", "remote_coordinator:drop_in:in_person", "remote_coordinator:drop_in:remote", "tutor:drop_in:in_person", "tutor:drop_in:remote"]
+    allowed: ["coordinator:tutorial:in_person", "coordinator:tutorial:remote", "coordinator:meeting:in_person", "coordinator:meeting:remote", "coordinator:field_event:in_person", "coordinator:field_event:remote", "coordinator:joint:in_person", "coordinator:joint:remote", "remote_coordinator:tutorial:in_person", "remote_coordinator:tutorial:remote", "remote_coordinator:meeting:in_person", "remote_coordinator:meeting:remote", "remote_coordinator:field_event:in_person", "remote_coordinator:field_event:remote", "remote_coordinator:joint:in_person", "remote_coordinator:joint:remote", "manager:tutorial:in_person", "manager:tutorial:remote", "manager:meeting:in_person", "manager:meeting:remote", "manager:field_event:in_person", "manager:field_event:remote", "manager:joint:in_person", "manager:joint:remote", "tutor:tutorial:in_person", "tutor:tutorial:remote", "tutor:meeting:in_person", "tutor:meeting:remote", "tutor:field_event:in_person", "tutor:field_event:remote", "tutor:joint:in_person", "tutor:joint:remote", "coordinator:drop_in:in_person", "coordinator:drop_in:remote", "remote_coordinator:drop_in:in_person", "remote_coordinator:drop_in:remote", "manager:drop_in:in_person", "manager:drop_in:remote", "tutor:drop_in:in_person", "tutor:drop_in:remote"]
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.occurrence.may_move
   - key: occurrence.may_cancel
     owner: mod-occurrences
     type: text_list
-    default: ["coordinator:tutorial:in_person", "coordinator:tutorial:remote", "coordinator:meeting:in_person", "coordinator:meeting:remote", "coordinator:field_event:in_person", "coordinator:field_event:remote", "coordinator:joint:in_person", "coordinator:joint:remote", "remote_coordinator:tutorial:remote", "remote_coordinator:meeting:remote", "remote_coordinator:field_event:remote", "remote_coordinator:joint:remote", "tutor:tutorial:in_person", "tutor:tutorial:remote", "tutor:meeting:in_person", "tutor:meeting:remote", "tutor:field_event:in_person", "tutor:field_event:remote", "tutor:joint:in_person", "tutor:joint:remote"]
-    allowed: ["coordinator:tutorial:in_person", "coordinator:tutorial:remote", "coordinator:meeting:in_person", "coordinator:meeting:remote", "coordinator:field_event:in_person", "coordinator:field_event:remote", "coordinator:joint:in_person", "coordinator:joint:remote", "remote_coordinator:tutorial:in_person", "remote_coordinator:tutorial:remote", "remote_coordinator:meeting:in_person", "remote_coordinator:meeting:remote", "remote_coordinator:field_event:in_person", "remote_coordinator:field_event:remote", "remote_coordinator:joint:in_person", "remote_coordinator:joint:remote", "manager:tutorial:in_person", "manager:tutorial:remote", "manager:meeting:in_person", "manager:meeting:remote", "manager:field_event:in_person", "manager:field_event:remote", "manager:joint:in_person", "manager:joint:remote", "tutor:tutorial:in_person", "tutor:tutorial:remote", "tutor:meeting:in_person", "tutor:meeting:remote", "tutor:field_event:in_person", "tutor:field_event:remote", "tutor:joint:in_person", "tutor:joint:remote"]
+    default: ["coordinator:tutorial:in_person", "coordinator:tutorial:remote", "coordinator:meeting:in_person", "coordinator:meeting:remote", "coordinator:field_event:in_person", "coordinator:field_event:remote", "coordinator:joint:in_person", "coordinator:joint:remote", "remote_coordinator:tutorial:remote", "remote_coordinator:meeting:remote", "remote_coordinator:field_event:remote", "remote_coordinator:joint:remote", "tutor:tutorial:in_person", "tutor:tutorial:remote", "tutor:meeting:in_person", "tutor:meeting:remote", "tutor:field_event:in_person", "tutor:field_event:remote", "tutor:joint:in_person", "tutor:joint:remote", "coordinator:drop_in:in_person", "coordinator:drop_in:remote", "remote_coordinator:drop_in:in_person", "remote_coordinator:drop_in:remote", "tutor:drop_in:in_person", "tutor:drop_in:remote"]
+    allowed: ["coordinator:tutorial:in_person", "coordinator:tutorial:remote", "coordinator:meeting:in_person", "coordinator:meeting:remote", "coordinator:field_event:in_person", "coordinator:field_event:remote", "coordinator:joint:in_person", "coordinator:joint:remote", "remote_coordinator:tutorial:in_person", "remote_coordinator:tutorial:remote", "remote_coordinator:meeting:in_person", "remote_coordinator:meeting:remote", "remote_coordinator:field_event:in_person", "remote_coordinator:field_event:remote", "remote_coordinator:joint:in_person", "remote_coordinator:joint:remote", "manager:tutorial:in_person", "manager:tutorial:remote", "manager:meeting:in_person", "manager:meeting:remote", "manager:field_event:in_person", "manager:field_event:remote", "manager:joint:in_person", "manager:joint:remote", "tutor:tutorial:in_person", "tutor:tutorial:remote", "tutor:meeting:in_person", "tutor:meeting:remote", "tutor:field_event:in_person", "tutor:field_event:remote", "tutor:joint:in_person", "tutor:joint:remote", "coordinator:drop_in:in_person", "coordinator:drop_in:remote", "remote_coordinator:drop_in:in_person", "remote_coordinator:drop_in:remote", "manager:drop_in:in_person", "manager:drop_in:remote", "tutor:drop_in:in_person", "tutor:drop_in:remote"]
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.occurrence.may_cancel
@@ -416,6 +416,44 @@ keys:
     consumers: [mod-occurrences]
     label: config.booking.default_places
   # Meetings offered per type, soonest first.
+  # Drop-in sessions (f-permanences): one nobody closed is closed by the clock this long after its planned end; a person
+  # is offered at most this many, soonest first.
+  # The kinds of session that are drop-ins (the pack's), and the field of a person's record that names the staff person
+  # who follows them (empty: nobody follows anyone, and no drop-in is offered).
+  - key: queue.kinds
+    owner: mod-occurrences
+    type: text_list
+    default: []
+    scopes: [platform, pack]
+    consumers: [mod-occurrences]
+    label: config.queue.kinds
+  - key: queue.followed_by
+    owner: mod-occurrences
+    type: text
+    default: ""
+    scopes: [platform, pack]
+    consumers: [mod-occurrences]
+    label: config.queue.followed_by
+  - key: queue.close_after_minutes
+    owner: mod-occurrences
+    type: int
+    unit: minutes
+    default: 120
+    min: 0
+    max: 1440
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.queue.close_after_minutes
+  - key: queue.listed_max
+    owner: mod-occurrences
+    type: int
+    default: 50
+    min: 1
+    max: 200
+    ceiling: true
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.queue.listed_max
   - key: booking.slots_max
     owner: mod-occurrences
     type: int

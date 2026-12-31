@@ -15,6 +15,7 @@ pub mod checks;
 pub mod closed;
 mod commitment;
 pub mod derived;
+pub mod drop_in;
 pub mod engagement;
 pub mod event_guests;
 pub mod groups;

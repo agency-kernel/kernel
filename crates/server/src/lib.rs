@@ -19,6 +19,7 @@ pub mod contact_codes;
 mod content;
 pub mod devices;
 pub mod diagnostics;
+mod drop_in;
 pub mod edge;
 pub mod erasures;
 pub mod failed_messages;
@@ -539,6 +540,7 @@ fn routes(state: Shared, builds: ui::Builds) -> axum::Router<Shared> {
         .merge(pairs::routes())
         .merge(lookup::routes())
         .merge(booking::routes())
+        .merge(drop_in::routes())
         .merge(activity::routes())
         .merge(popularity::routes())
         .merge(assignment::routes())

@@ -40,7 +40,7 @@ fields:
   - { name: delivery_mode, type: text, default: in_person, label: field.occurrence.delivery_mode, rules: { options: [in_person, remote] } }
   # Fixed at creation, with `delivery_mode`: together they choose the lifecycle variant (`variants`), never a copy
   # of the entity per kind or mode (GD18). An update or a command that names either is refused (`field.immutable`).
-  - { name: kind, type: text, default: tutorial, label: field.occurrence.kind, rules: { options: [tutorial, meeting, field_event, joint] } }
+  - { name: kind, type: text, default: tutorial, label: field.occurrence.kind, rules: { options: [tutorial, meeting, field_event, joint, drop_in] } }
   # Parent/child (planning step 8): a joint session (kind `joint`) is the parent occurrence of one slot, with one child
   # occurrence per provider. A child moved on its own leaves its group (the move command clears this field). Attaching
   # to a joint session changes it, so the writer must be able to change that session, not only see it (`ref_edit`).
@@ -115,6 +115,9 @@ fields:
   - { name: pupil_alert, type: text, nullable: true, label: field.occurrence.pupil_alert, rules: { options: [missing] } }
   # When it was cancelled: what "cancelled too often" counts by. Empty when the closed reason `site_closed` was given.
   - { name: cancel_counted_at, type: timestamp, nullable: true, label: field.occurrence.cancel_counted_at }
+  # A drop-in session (f-permanences): when one of its animators closed it, before the clock does (`drop_in_closes_at`).
+  # Written by the module's close only; its state follows it (cascade `rederive` below).
+  - { name: closed_at, type: timestamp, nullable: true, label: field.occurrence.closed_at }
 read_model:
   labels:
     - { name: theme_label, of: theme_id, label: field.occurrence.theme_label }
@@ -382,6 +385,27 @@ variants:
             when: "related.children.size() > 0 && related.children.all(c, c.status != 'planned' && c.status != 'in_progress')"
           - state: in_progress
             when: "related.children.exists(c, c.status == 'in_progress') && (status == 'planned' || status == 'in_progress')"
+    # Drop-in session (f-permanences), by video only: nobody books it; whoever it is for queues while it is under way
+    # and its animators let them in one at a time. Under way from its start, and still after its planned end until an
+    # animator closes it or the clock does (`drop_in_closes_at`). Held when one of its animators and one visitor both
+    # connected.
+    - applies_when: { kind: drop_in }
+      transitions:
+        - { from: planned, to: in_progress, by: [timer] }
+        - { from: planned, to: done, by: [timer] }
+        - { from: in_progress, to: done, by: [timer] }
+        - { from: planned, to: missed, by: [timer] }
+        - { from: in_progress, to: missed, by: [timer] }
+      derived:
+        applies_in: [planned, in_progress]
+        at: [starts_at, drop_in_closes_at]
+        rules:
+          - state: done
+            when: "(closed_at != null || now >= drop_in_closes_at) && participations.exists(p, p.role == 'organiser' && p.joined) && participations.exists(p, p.role == 'beneficiary' && p.joined)"
+          - state: missed
+            when: "closed_at != null || now >= drop_in_closes_at"
+          - state: in_progress
+            when: "now >= starts_at"
     # Field event (field work, a workshop), in either mode: done by the clock once its end and the overrun grace have
     # passed; nobody's attendance is needed for it to have taken place.
     - applies_when: { kind: field_event }
@@ -407,6 +431,8 @@ instants:
   # The organisers of a meeting prepare its room before the others come in.
   - { name: organiser_opens_at, field: starts_at, before: true, offset_key: occurrence.organiser_early_minutes }
   - { name: closes_at, field: ends_at, offset_key: occurrence.overrun_grace_minutes }
+  # A drop-in session nobody closed is closed by the clock this long after its planned end.
+  - { name: drop_in_closes_at, field: ends_at, offset_key: queue.close_after_minutes }
   # From when someone who has not joined a remote tutorial is missing.
   - { name: provider_due_at, field: starts_at, offset_key: occurrence.late_alert_minutes }
   - { name: pupil_due_at, field: starts_at, offset_key: occurrence.pupil_late_minutes }
@@ -472,6 +498,8 @@ cascades:
   - { relation: parent, rederive: true }
   # An answer that the session took place opens its report, as the clock does (`on_enter` of the derived status).
   - { relation: itself, rederive: true, on_set: [justified_at] }
+  # ... and closing a drop-in session settles it at once.
+  - { relation: itself, rederive: true, on_set: [closed_at] }
 commands:
   # Absence justification (f-absence-justify): a settled remote tutorial is answered for, "it took place" or who was absent
   # and why. Its provider answers once, within the agency's window (`justify_until`); staff who may edit it answer or correct at any
@@ -695,7 +723,10 @@ rules:
   # The agency says which of its reasons need a detail (`needs_detail` of the value).
   - { require: "record.cancel_reason_needs_detail != true || record.cancel_explained == true", refused: occurrence.cancel_detail_required, on_set: [cancel_reason_id] }
   # A session is for someone; a meeting and an event may be planned with nobody named (k-collective-plan).
-  - { require: "record.beneficiary_id != null || record.kind in ['meeting', 'field_event']", refused: occurrence.beneficiary_required, on_set: [beneficiary_id, kind] }
+  - { require: "record.beneficiary_id != null || record.kind in ['meeting', 'field_event', 'drop_in']", refused: occurrence.beneficiary_required, on_set: [beneficiary_id, kind] }
+  # A drop-in session is by video, for one audience, with a number of visits (f-permanences); only it is ever closed.
+  - { require: "record.kind != 'drop_in' || (record.delivery_mode == 'remote' && record.audience != null && record.max_participants != null)", refused: occurrence.drop_in_incomplete, on_set: [kind, delivery_mode, audience, max_participants] }
+  - { require: "record.closed_at == null || record.kind == 'drop_in'", refused: occurrence.not_drop_in, on_set: [closed_at] }
   # A meeting type is a meeting's (D12).
   - { require: "record.meeting_type == null || record.kind == 'meeting'", refused: occurrence.meeting_type_not_meeting, on_set: [meeting_type, kind] }
   # ... and each reference names an item of its own kind (D12, inbox #2).
@@ -847,5 +878,5 @@ erase:
           kind, parent_id, meeting_type, audience, max_participants, target_situation_ids, theme_id, event_type_id,
           activity_id, budget_other, staff_fte, staff_unit_cost, programme_id, level_ids, subject_ids, specialty_ids,
           class_name, absent_party, absence_reason, absence_reason_id, cancel_reason_id, cancel_explained, justified_at,
-          rejustify_allowed, has_report, report_state, phase, provider_alert, pupil_alert, cancel_counted_at,
+          rejustify_allowed, has_report, report_state, phase, provider_alert, pupil_alert, cancel_counted_at, closed_at,
           report_asked_at]

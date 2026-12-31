@@ -325,6 +325,9 @@ routes:
   - { method: GET, path: "/v1/bookings/{id}", action: view, entity: occurrence, kind: detail }
   # Staff: the people a meeting is meant for who have no place on it.
   - { method: GET, path: "/v1/bookings/{id}/invited", action: view, entity: occurrence, kind: list }
+  # Drop-in sessions offered to the caller (f-permanences): read as the module principal, like bookings.
+  - { method: GET, path: "/v1/drop-ins", action: view, entity: occurrence }
+  - { method: GET, path: "/v1/drop-ins/{id}", action: view, entity: occurrence, kind: detail }
   - { method: POST, path: "/v1/bookings/{id}", action: view, entity: occurrence, kind: write, preview: true }
   - { method: POST, path: "/v1/bookings/{id}/cancel", action: view, entity: occurrence, kind: write, preview: true }
   # Staff confirm that someone came (or take it back): their attendance and the day of their onboarding step.

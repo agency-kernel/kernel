@@ -70,7 +70,7 @@ impl<R: Records, S: Settings> Booking<R, S> {
     }
 
     /// The people and their user field: the subject of the pack's journeys.
-    fn people(&self) -> PortResult<(&'static Blueprint, String)> {
+    pub(crate) fn people(&self) -> PortResult<(&'static Blueprint, String)> {
         let journeys = &self.manifest.onboarding.journeys;
         let mut found: BTreeSet<_> = journeys.iter().map(|j| (&j.subject, &j.actor)).collect();
         let one = found.pop_first().filter(|_| found.is_empty());

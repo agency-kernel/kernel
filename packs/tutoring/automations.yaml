@@ -22,6 +22,8 @@ principals:
   - { id: booking, label: principal.booking }
   # Lets in a sign-up of a type the agency opens at once (blueprints/signup.yaml `open`, kernel `identity::signup_open`).
   - { id: signup_open, label: principal.signup_open }
+  # Reads the drop-in sessions offered to a person and who animates them (crates/mod-occurrences/src/drop_in.rs).
+  - { id: queue, label: principal.queue }
   # Reads the holidays that close a site's days (crates/mod-occurrences/src/holidays.rs).
   - { id: calendar, label: principal.calendar }
   # Writes the one-off session a provider plans for their own pair (crates/mod-occurrences/src/own_pairs.rs).

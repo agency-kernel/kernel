@@ -53,6 +53,8 @@ provides:
     - { method: POST, path: "/v1/bookings/{id}" }
     - { method: POST, path: "/v1/bookings/{id}/cancel" }
     - { method: POST, path: "/v1/bookings/{id}/attendance" }
+    - { method: GET, path: "/v1/drop-ins" }
+    - { method: GET, path: "/v1/drop-ins/{id}" }
     - { method: GET, path: "/v1/periods" }
     - { method: POST, path: "/v1/periods" }
     - { method: GET, path: "/v1/programmes/{id}/slot-popularity" }
@@ -111,6 +113,10 @@ provides:
     - booking.closes_hours
     - booking.default_places
     - booking.slots_max
+    - queue.kinds
+    - queue.followed_by
+    - queue.close_after_minutes
+    - queue.listed_max
     - event_guest.enabled
     - event_guest.contacts
     - event_guest.keep_days
