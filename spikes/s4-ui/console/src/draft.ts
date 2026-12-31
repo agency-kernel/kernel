@@ -70,6 +70,9 @@ export function useDraft(tenant: string, token?: string) {
   const held = (t: string) => drafts.current[t] ?? (FIXTURES ? read<Draft>(storeKey(t), {}) : {});
   // a publish or a restore made a new version: pages that read the versions ask again
   const [published, setPublished] = useState(0);
+  // the draft as the server last took it (the tab's in the fixtures build): a page whose answer the server works out
+  // from its stored draft (the automations' burst) reads again once a change is there
+  const [saved, setSaved] = useState<Draft>({});
   // the agencies with a publish or a restore running: one at a time each, whatever the button does
   const running = useRef(new Set<string>());
   const [busy, setBusy] = useState<readonly string[]>([]);
@@ -92,6 +95,7 @@ export function useDraft(tenant: string, token?: string) {
     // shown at once, not the last agency's draft while this one's loads
     setDraft(FIXTURES ? read<Draft>(storeKey(tenant), {}) : {});
     setOutState(read<string[]>(outKey(tenant), []));
+    setSaved({});
     if (!FIXTURES) setServer({ state: 'loading' });
   }
   // `before`: the draft as it was when what needs the reload began. A change made since is not shown over: its own save
@@ -108,6 +112,7 @@ export function useDraft(tenant: string, token?: string) {
         drafts.current[tenant] = doc.draft?.changes ?? {};
         setDraft(drafts.current[tenant]);
       }
+      setSaved(doc.draft?.changes ?? {});
       setServer({ state: 'ok', base: doc.version });
     } catch (e) {
       if (shown.current !== tenant) return;
@@ -137,6 +142,7 @@ export function useDraft(tenant: string, token?: string) {
           // the server keeps no empty draft: the last change taken out discards it
           if (Object.keys(next).length) await call('PUT', '/v1/settings/draft', token, tenant, { base_version: bases.current[tenant] ?? 0, changes: next });
           else await call('DELETE', '/v1/settings/draft', token, tenant);
+          if (shown.current === tenant) setSaved(next);
           // not the refusal of a list saved alone: this save is not its answer
           setRefused((r) => (r?.why.key ? r : null));
         } catch (e) {
@@ -160,8 +166,10 @@ export function useDraft(tenant: string, token?: string) {
       else next[key] = value;
       drafts.current[tenant] = next;
       setDraft(next);
-      if (FIXTURES) keep(storeKey(tenant), next);
-      else void save(next);
+      if (FIXTURES) {
+        keep(storeKey(tenant), next);
+        setSaved(next);
+      } else void save(next);
       // a change taken out of the draft takes its left-out mark with it: a new change to that key is listed again
       if (value === undefined)
         setOutState((o) => {
@@ -277,5 +285,5 @@ export function useDraft(tenant: string, token?: string) {
     }
   };
   const connected = FIXTURES || server.state === 'ok';
-  return { connected, server, refusal, draft, set, out, setOut, publish, restore, confirmNow, heard, published, busy: busy.includes(tenant) };
+  return { connected, server, refusal, draft, set, out, setOut, publish, restore, confirmNow, heard, published, saved, busy: busy.includes(tenant) };
 }

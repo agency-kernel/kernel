@@ -96,8 +96,8 @@ for (const width of WIDTHS)
         await page.evaluate((x) => (location.hash = x), h);
         await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
         // one page body, directly in the page (the overview's cards and the publish page's tables, its diff and the
-        // agency's activity, the Support page's team and its requests, and the platform home's numbers and log, the Versions page's packs and its try, and the Popups page's list, editor and save, carry their own states inside it)
-        await expect(page.locator('main.content').locator(':is([data-state="not-connected"], .card.error, table, .settings, .theme, .modules, .messages, .publish, .overview, .screens, .support-page, .platform-home, .packs, .roles-page, .popups-page):not(:is(.overview, .screens, .publish, .support-page, .platform-home, .packs, .roles-page, .popups-page) *)')).toHaveCount(1);
+        // agency's activity, the Support page's team and its requests, and the platform home's numbers and log, the Versions page's packs and its try, the Popups page's list, editor and save, and the Messages page's texts and its automatic messages, carry their own states inside it)
+        await expect(page.locator('main.content').locator(':is([data-state="not-connected"], .card.error, table, .settings, .theme, .modules, .messages-page, .publish, .overview, .screens, .support-page, .platform-home, .packs, .roles-page, .popups-page):not(:is(.messages-page, .overview, .screens, .publish, .support-page, .platform-home, .packs, .roles-page, .popups-page) *)')).toHaveCount(1);
         expect(await noSidewaysScroll(page), h).toBe(true);
       }
     });
@@ -113,7 +113,7 @@ test('every page at 390 px in a wider font (fixtures build): no sideways scroll'
   for (const h of hashes) {
     await page.evaluate((x) => (location.hash = x), h);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-    await expect(page.locator('main.content').locator(':is([data-state="not-connected"], .card.error, table, .settings, .theme, .modules, .messages, .publish, .overview, .screens, .support-page, .platform-home, .packs, .roles-page, .popups-page):not(:is(.overview, .screens, .publish, .support-page, .platform-home, .packs, .roles-page, .popups-page) *)')).toHaveCount(1);
+    await expect(page.locator('main.content').locator(':is([data-state="not-connected"], .card.error, table, .settings, .theme, .modules, .messages-page, .publish, .overview, .screens, .support-page, .platform-home, .packs, .roles-page, .popups-page):not(:is(.messages-page, .overview, .screens, .publish, .support-page, .platform-home, .packs, .roles-page, .popups-page) *)')).toHaveCount(1);
     expect(await noSidewaysScroll(page), `EVERY PAGE STAYS INSIDE 390 PX IN A WIDER FONT: ${h}`).toBe(true);
   }
 });
