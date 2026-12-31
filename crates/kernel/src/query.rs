@@ -908,6 +908,22 @@ pub(crate) fn lookup_expr(
         None => outer.id_column,
         Some(f) => outer.column(f).ok_or_else(|| cfg(f))?.name,
     };
+    let display = shown_sql(c, b)?;
+    Ok(format!(
+        "(SELECT {display} FROM {rel} AS _lk WHERE _lk.{tc} = {t1} AND _lk.{by} = {o}.{on}{access}{consent} \
+         ORDER BY _lk.{id} LIMIT 1)",
+        rel = c.table.name,
+        tc = c.table.tenant_column,
+        t1 = Binder::TENANT,
+        o = outer.name,
+        id = c.table.id_column,
+    ))
+}
+
+/// What a lookup shows of a row `_lk` of its table: its display, or the field it names. Read, searched and offered as a
+/// value through here alone, so nothing is found by what is not shown.
+fn shown_sql(c: &Lookup, b: &mut Binder) -> Result<String, KernelError> {
+    let cfg = |what: &str| KernelError::Config(format!("lookup {}: {what}", c.name));
     let display = match c.field {
         None => display_sql(c.table, "_lk", b)?,
         Some(f) => {
@@ -925,22 +941,66 @@ pub(crate) fn lookup_expr(
     };
     // G-PCW-8: an internal field shows on the rows where staff read it on the record itself (`view_internal`, or
     // `view_contact` for a contact field: `InternalViews::as_staff`); never the person's own view or a guardian's.
-    let display = match &c.internal {
+    Ok(match &c.internal {
         None | Some(Residual::Always) => display,
         Some(Residual::Never) => format!("NULL::{}", c.ty.sql()),
         Some(Residual::Conditional(r)) => {
             format!("CASE WHEN ({}) THEN {display} END", render(r, b)?)
         }
+    })
+}
+
+/// `<lookup_expr> ILIKE pattern`, asked of the looked-up table once and not once a row: the ids whose first row (in id
+/// order, among those the reader may see) shows a match, then the listed rows that point at one. A row that names the
+/// reader is held to every row of the table instead, as its value is. `None` for a value its person shares, which
+/// depends on the listed row.
+pub(crate) fn lookup_like(
+    c: &Lookup,
+    outer: &Table,
+    pattern: &str,
+    b: &mut Binder,
+) -> Result<Option<String>, KernelError> {
+    if c.shared.is_some() || c.list {
+        return Ok(None);
+    }
+    let cfg = |what: &str| KernelError::Config(format!("lookup {}: {what}", c.name));
+    let by = c.table.column(c.by).ok_or_else(|| cfg(c.by))?.name;
+    let on = match c.on {
+        None => outer.id_column,
+        Some(f) => outer.column(f).ok_or_else(|| cfg(f))?.name,
     };
-    Ok(format!(
-        "(SELECT {display} FROM {rel} AS _lk WHERE _lk.{tc} = {t1} AND _lk.{by} = {o}.{on}{access}{consent} \
-         ORDER BY _lk.{id} LIMIT 1)",
-        rel = c.table.name,
-        tc = c.table.tenant_column,
-        t1 = Binder::TENANT,
-        o = outer.name,
-        id = c.table.id_column,
-    ))
+    let among = |access: String, b: &mut Binder| -> Result<String, KernelError> {
+        Ok(format!(
+            "{o}.{on} IN (SELECT _by FROM (SELECT DISTINCT ON (_lk.{by}) _lk.{by} AS _by, {display} AS _shown \
+             FROM {rel} AS _lk WHERE _lk.{tc} = {t1}{access} ORDER BY _lk.{by}, _lk.{id}) AS _first \
+             WHERE _shown ILIKE {pattern})",
+            o = outer.name,
+            display = shown_sql(c, b)?,
+            rel = c.table.name,
+            tc = c.table.tenant_column,
+            t1 = Binder::TENANT,
+            id = c.table.id_column,
+            pattern = b.bind(Param::Text(pattern.to_string())),
+        ))
+    };
+    let seen = match &c.view {
+        Residual::Always => return Ok(Some(format!("({})", among(String::new(), b)?))),
+        Residual::Never => "false".to_string(),
+        Residual::Conditional(r) => {
+            c.table.access.as_ref().ok_or(KernelError::Forbidden)?;
+            let access = format!(" AND ({})", render(r, b)?);
+            among(access, b)?
+        }
+    };
+    if c.named.is_empty() {
+        return Ok(Some(format!("({seen})")));
+    }
+    let named: Result<Vec<_>, _> = c.named.iter().map(|n| n.sql(outer, b)).collect();
+    let any = among(String::new(), b)?;
+    Ok(Some(format!(
+        "(CASE WHEN {} THEN {any} ELSE {seen} END)",
+        named?.join(" OR ")
+    )))
 }
 
 /// `[{id, label}, ...]` for the ids of the listed row's ref list `by`, in its order, each label the display of that row

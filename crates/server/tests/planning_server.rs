@@ -4540,6 +4540,16 @@ async fn participations_name_their_party_and_session() {
         vec![json!("Bob Doe")],
         "without row-level security, the lookup's tenant clause keeps another agency's name out: {theirs:?}"
     );
+    // Nor is the row found by it.
+    for (words, n) in [("bob%20far", 0), ("bob%20doe", 1)] {
+        let one = format!("f.occurrence_id={}&f.party_id={c}", uuid(&early["id"]));
+        let theirs = rows(ttok.clone(), format!("{one}&q={words}")).await;
+        assert_eq!(
+            theirs.len(),
+            n,
+            "ANOTHER AGENCY'S NAME, {words}: {theirs:?}"
+        );
+    }
     w.db.exec("SELECT kernel_protect('individuals'::regclass)")
         .await;
     // A narrower reader: the site-A coordinator reads the rows, and the name of a person whose record now sits at a

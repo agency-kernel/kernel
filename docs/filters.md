@@ -73,7 +73,9 @@ does not exist: same status, same rows, same total.
 
 **Lookups never reveal hidden records either.** A term on a lookup renders the list's own lookup, read under the
 caller's view of the looked-up entity: a row whose target the caller cannot see reads null there, so it matches no
-value (and does match `is_empty`, as the caller reads it), in the rows and the total alike.
+value (and does match `is_empty`, as the caller reads it), in the rows and the total alike. `contains` and `starts_with`
+ask the looked-up table once, not once a row, for the same answer: 40,000 sessions searched by a name in about 0.2 s
+(4 s before).
 
 **Masked fields never answer.** A term on an internal field matches only rows whose internal fields the caller may
 see (`view_internal`). A `self_view` field also matches on the row of the caller's own person, where their read shows

@@ -292,7 +292,7 @@ pub struct CountThrough {
 /// any such record reads null, so a lookup never shows more than the record itself would (G73: a membership's person
 /// and unit). Nothing is stored, so `by` need not be unique (a person's user id on `individual`) and nothing goes
 /// stale. Sortable and filterable (G-PCC-PW1: units by their site's city): the masked output is sorted, and a filter
-/// term renders the same masked read, so a hidden target matches no value. Never searched. Reads null for a tenant
+/// term renders the same masked read, so a hidden target matches no value; a text one may be searched. Reads null for a tenant
 /// with the target's module off.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
