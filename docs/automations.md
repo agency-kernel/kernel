@@ -89,7 +89,7 @@ exactly one of `minutes` or `days`; `at` is `HH:MM`; principal ids are not cause
 
 ## Versions are immutable
 
-Several versions of one automation may be listed; the highest is live. `packs/<pack>/automations.lock` pins each
+Several versions of one automation may be listed; the highest is live. `packs/<pack>/automations.lock` (and `messaging.d/<id>.lock`) pins each
 listed version's fingerprint (`manifest::check_automation_lock`, test `automation_versions_match_the_lock`): a
 definition changed under the same version is refused (`changed without a new version`); a new version is added to
 the lock with `MANIFEST_WRITE_LOCK=1 cargo test -p manifest lock`, which never rewrites a locked line. A job copies

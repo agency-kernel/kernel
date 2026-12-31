@@ -1,11 +1,32 @@
 // `media-card@1` on native: the same cards in one column. An image shows with its caption as accessibility label; a
 // video shows a play button that opens its address (no inline player in the harness); a refused address shows none.
 // Pack assets (`asset:`) are not loaded on native: a device has no base to resolve them against, so they show the note.
+import { useEffect, useState } from 'react';
 import { Image, Linking, Pressable, View } from 'react-native';
 import { Text } from '../../../../native/src/text.tsx';
-import type { NodeProps } from '@s4/runtime/host';
+import type { NodeProps, RenderCtx } from '@s4/runtime/host';
 import { useT } from '../../../../native/src/registry.tsx';
-import { useCards } from './hooks.ts';
+import { useCards, usePicture, type PictureAt } from './hooks.ts';
+
+/** An uploaded picture, read as the person signed in and shown from memory. */
+function Uploaded({ ctx, at, caption }: { ctx: RenderCtx; at: PictureAt; caption: string }) {
+  const th = useT();
+  const blob = usePicture(ctx, at);
+  const [uri, setUri] = useState<string | null>(null);
+  const [bad, setBad] = useState(false);
+  useEffect(() => {
+    if (!blob) return;
+    let live = true;
+    const r = new FileReader();
+    r.onload = () => live && setUri(String(r.result));
+    r.onerror = () => live && setBad(true);
+    r.readAsDataURL(blob);
+    return () => void (live = false);
+  }, [blob]);
+  if (blob === false || bad)
+    return <Text style={{ color: th.c('text.muted'), fontFamily: th.family, fontSize: th.small, padding: th.space(3) }}>{ctx.s('media.unreadable', 'This picture could not be loaded.')}</Text>;
+  return uri ? <Image source={{ uri }} onError={() => setBad(true)} accessibilityLabel={caption} style={{ width: '100%', aspectRatio: 16 / 9 }} /> : <View style={{ aspectRatio: 16 / 9 }} />;
+}
 
 export function NativeMediaCards({ node, ctx }: NodeProps) {
   const th = useT();
@@ -21,7 +42,11 @@ export function NativeMediaCards({ node, ctx }: NodeProps) {
       <View role="list" style={{ gap: th.space(2) }}>
         {m.cards.map((c) => (
           <View role="listitem" key={c.id} style={{ borderWidth: 1, borderColor: th.c('surface.border'), borderRadius: th.radius, overflow: 'hidden', backgroundColor: th.c('surface.base') }}>
-            {!c.src ? (
+            {c.at ? (
+              <Uploaded key={c.at.digest} ctx={ctx} at={c.at} caption={c.caption} />
+            ) : c.empty ? (
+              <Text style={{ ...text, color: th.c('text.muted'), fontSize: th.small, padding: th.space(3) }}>{ctx.s('media.none', 'No picture yet.')}</Text>
+            ) : !c.src ? (
               <Text style={{ ...text, color: th.c('text.muted'), fontSize: th.small, padding: th.space(3) }}>{ctx.s('media.blocked', 'Not shown: this address is not allowed here.')}</Text>
             ) : c.video ? (
               <Pressable role="button" aria-label={`${ctx.s('media.play', 'Play')} ${c.caption}`} onPress={() => Linking.openURL(c.src!)} style={{ minHeight: th.control * 2, alignItems: 'center', justifyContent: 'center' }}>

@@ -199,8 +199,8 @@ test('the panel is validated, sent with a target the reader may read, and a deni
   // the validator applies the filter contract: a field the list does not filter on is refused
   const bad = bundleFor(t, (f) => (withPanel(f), f.pages['page.learners'].layout.children[0].props.fields.push({ field: 'notes', kind: 'chips' })));
   assert.ok(bad.errors.some((e) => e.code === 'ui.filter.not_filterable' && e.params.field === 'notes'), JSON.stringify(bad.errors));
-  // a build without the block gets no panel (the update notice instead)
-  assert.ok(![...blocks(docOf(ok.bundle, ['manager'], core.clients[1])).values()].some((n) => n.block === 'filter-panel@1'));
+  // an older app without the block gets no panel (the update notice instead)
+  assert.ok(![...blocks(docOf(ok.bundle, ['manager'], core.clients.find((c) => c.id === 'native-1.0')!)).values()].some((n) => n.block === 'filter-panel@1'));
   assert.deepEqual(validateBundle(ok.bundle), []);
 });
 

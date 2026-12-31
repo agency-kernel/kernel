@@ -15,6 +15,7 @@ mod config_unit;
 pub mod connections;
 pub mod content;
 pub mod crm;
+mod entries;
 pub mod erase;
 pub mod expr;
 mod facts;
@@ -103,7 +104,7 @@ impl Manifest {
     /// `packs/core/reasons.yaml`, `packs/core/connections.yaml` (ADR 037), `packs/core/ai-features.yaml`, `packs/core/i18n/<lang>.yaml`, `packs/<pack>/pack.yaml`,
     /// `packs/<pack>/blueprints/<entity>.yaml`, `packs/<pack>/config.yaml`, `packs/<pack>/i18n/<lang>.yaml`,
     /// `packs/<pack>/access/policies.cedar` (then `access/policies.d/*.cedar`, joined by `join_policies`, and the permits of `access/grants.d/*.yaml`, `grants`),
-    /// `packs/<pack>/messaging.yaml`, `packs/<pack>/targets.yaml`,
+    /// `packs/<pack>/messaging.yaml`, `packs/<pack>/messaging.d/<message>.yaml`, `packs/<pack>/targets.yaml`,
     /// `packs/<pack>/ui/screens.yaml`, `packs/<pack>/ui/overlays.yaml`, `packs/<pack>/ui/pages/<page>.yaml`,
     /// `packs/<pack>/modules/<id>.yaml`, `packs/<pack>/matching.yaml`, `packs/<pack>/metrics.yaml`,
     /// `packs/<pack>/onboarding.yaml`, `packs/<pack>/popups.yaml`, `packs/<pack>/calendar.yaml`, `packs/<pack>/crm.yaml`,
@@ -125,6 +126,7 @@ impl Manifest {
         let mut offer_files: BTreeMap<String, grants::OffersFile> = BTreeMap::new();
         let mut schemas = BTreeMap::new();
         let mut messaging: Option<MessagingFile> = None;
+        let mut entries = vec![];
         let mut modules: BTreeMap<String, Module> = BTreeMap::new();
         let mut automations: Option<AutomationsFile> = None;
         let mut matching = MatchingFile::default();
@@ -224,6 +226,7 @@ impl Manifest {
                     }
                     messaging = Some(mf);
                 }
+                [_, _, "messaging.d", f] if f.ends_with(".yaml") => entries.push((*path, *text)),
                 [_, _, "modules", f] if f.ends_with(".yaml") => {
                     let md: Module = yaml(path, text)?;
                     if md.format != "module/1" {
@@ -327,10 +330,23 @@ impl Manifest {
         if let Some(c) = &content {
             c.check(&ordered)?;
         }
+        let mut messaging = messaging.unwrap_or_default();
+        let mut automations = automations.unwrap_or_default();
+        let field = |entity: &str, field: &str| entries::variable(&ordered, entity, field);
+        entries::expand(
+            &entries,
+            &mut entries::Into {
+                messaging: &mut messaging,
+                automations: &mut automations,
+                labels: &mut labels,
+                translations: &mut translations,
+                seen: Default::default(),
+                field: &field,
+            },
+        )?;
         // The messages an agency names a provider's template for are the pack's.
         if let Some(k) = registry.iter_mut().find(|k| k.key == PROVIDER_TEMPLATES) {
-            let templates = messaging.iter().flat_map(|m| &m.templates);
-            k.allowed = templates.map(|t| t.key.clone()).collect();
+            k.allowed = messaging.templates.iter().map(|t| t.key.clone()).collect();
         }
         let m = Manifest {
             pack: pack.id,
@@ -353,10 +369,10 @@ impl Manifest {
             policies,
             offers: vec![],
             schemas,
-            messaging: messaging.unwrap_or_default(),
+            messaging,
             modules: ordered_modules,
             terms: pack.terms,
-            automations: automations.unwrap_or_default(),
+            automations,
             targets: targets::Vocabulary {
                 sources: validate::dimension_sources(targeting.targets)?,
                 values: BTreeMap::new(),

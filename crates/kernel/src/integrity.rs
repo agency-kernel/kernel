@@ -279,6 +279,8 @@ impl Kernel {
         // As on a create: what the tenant keeps short is cut before anything is written (kernel `shorten`).
         let fields = &*self.shortened(s, ctx, t, Some(cur), fields).await?;
         let fields = &*self.with_codes(s, ctx, t, Some(cur), fields).await?;
+        // Where this change ends (kernel `clears`), before anything is judged on the written row.
+        let fields = &*self.with_lands(s, ctx, t, cur, fields).await?;
         // What this change empties, whatever was sent for it (kernel `clears`).
         let fields = &*self.with_clears(ctx, t, cur, fields);
         let view = self.residual(s, ctx, t, "view")?;

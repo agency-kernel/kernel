@@ -254,6 +254,9 @@ does not load otherwise.
   most 60 characters, no control or invisible character: an adapter puts it in a header.
 - A step goes out on its `channel` and on each one in `also: [email]`: one message on each, with its own contact point,
   quiet hours, hourly limit and text. A step with an `address` has no `also`.
+- `offered: [email]` on a step: those of its channels it goes out on only once an agency asks, `"email": "email"` in
+  `messaging.channels`. A copy for staff offers all its channels: it is off until then, and
+  leaves no line in the record's history (its run is skipped, `automation.not_asked`). A `required` template cannot.
 - `messaging.channels` `{ template: { one of the pack's channels: the agency's } }`: another channel, a list of them
   (`"in_app": ["in_app", "email"]`), or `[]` for none in place of that one. Each channel gets the message once, whatever
   names it. It is applied when the message is queued. Refused: an undeclared template or channel
@@ -530,3 +533,40 @@ this change keep their old unnamed indexes next to the new named ones (redundant
   synthetic flag (GM9) is not built; provider delivery events (GM3 second half) are not built.
 - Rows in `unknown`/`checking` do not count towards the hourly limit (they may or may not have arrived).
 - Messages carry template keys, variants and params; the gate of a channel renders the text (`Channels::render`).
+
+## One message in one file (`messaging.d`)
+
+`packs/<pack>/messaging.d/<id>.yaml` holds a message whole: its rule, its people, its channels, its words in each
+language. The loader (`manifest::entries`) writes it out as the automation, templates and labels described above, so
+every check and every rule of sending is theirs. Its lock is beside it (`<id>.lock`): a new message changes no file that
+another branch changes.
+
+```yaml
+format: message/1
+id: pair_matched                     # the file's name, and the automation's
+version: 1
+name: { en: "A pair is made", fr: "Un binôme est formé" }
+run_as: reminders
+trigger: { record_created: { entity: engagement } }
+rule: { when: "record.status == 'active'" }   # any other field of an automation
+each:                                # fields every message below has, unless its `step` says otherwise
+  purpose: session_updates
+  names: { pupil_name: beneficiary_label, tutor_name: provider_label }
+send:
+  - id: tell
+    to: [family_in_app, tutor]       # by name: `audiences` in messaging.yaml, per record
+    channels: [in_app]
+    text: { en: "{pupil_name} and {tutor_name} will work together.", fr: "..." }
+  - id: tell_family
+    to: [family]                     # `family_of`: outside the app a pupil is reached through their guardians
+    offered: [email]                 # off until an agency asks
+    text: { en: "{pupil_name} has a tutor: {tutor_name}.", fr: "..." }
+    step: { while_in: [active] }     # any other field of a step
+```
+
+- A message takes from `each` only the variables its words use; their types are the fields'. `template` gives another key
+  than `message.<id>.<send id>`; without `text` it names a template declared elsewhere, in any file (the same words on another step).
+- Refused: an audience nobody declared or uses, a contact channel (email, sms) that would reach someone beside their
+  guardians, a variable nothing gives, a message on no channel.
+- A changed rule is a new version: the old file becomes `<id>.v<version>.yaml`, without `name` and `text`, until its
+  jobs have run.

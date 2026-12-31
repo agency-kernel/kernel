@@ -1,0 +1,42 @@
+# Lane K-DS, kds/fast-compile (rules: docs/lessons.d/kds-fast-compile.md).
+format: mutations/1
+mutations:
+  # Nothing is kept: every document asks again.
+  - id: kds-fc-keep
+    rule: kds-fc-1
+    file: spikes/s4-ui/compiler/src/reachable.ts
+    search: "this.own.get(page) ?? this.kept?.get(page);"
+    replace: "this.own.get(page);"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test test/unit/reachable.test.ts"
+    fails_with: "A CERTAIN ANSWER IS ASKED AGAIN"
+
+  # A page that rests on a closed one taken for open is kept as open.
+  - id: kds-fc-hope
+    rule: kds-fc-1
+    file: spikes/s4-ui/compiler/src/reachable.ts
+    search: "if ([...this.assumed].some((p) => !this.own.get(p))) this.rests('hoped');"
+    replace: "void this.assumed.size;"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test test/unit/reachable.test.ts"
+    fails_with: "A HOPE IS KEPT AS CERTAIN"
+
+  # What rests on an answer not decided yet is kept.
+  - id: kds-fc-undecided
+    rule: kds-fc-1
+    file: spikes/s4-ui/compiler/src/reachable.ts
+    search: "(this.doubt === 'hoped' && !ok)"
+    replace: "!ok"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test test/unit/reachable.test.ts"
+    fails_with: "AN UNDECIDED ANSWER IS KEPT"
+
+  # One role set gets the answers of another.
+  - id: kds-fc-reader
+    rule: kds-fc-2
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "JSON.stringify([sel.roles, sel.size, sel.client.id, sel.locale])"
+    replace: "JSON.stringify([sel.size, sel.client.id, sel.locale])"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test test/unit/reachable.test.ts"
+    fails_with: "KEPT ANSWERS CHANGE A DOCUMENT"

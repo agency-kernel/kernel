@@ -47,10 +47,26 @@ test('rows become cards: caption, video by kind, status; rows without an id are 
     { name: 'No id', url: 'asset:x.jpg' },
   ];
   assert.deepEqual(cardsOf(rows, { url: 'url', caption: 'name', kind: 'kind', status: 'status' }, { hosts: H, assetBase: 'assets/' }), [
-    { id: 'm1', caption: 'Sky', src: 'assets/sky.jpg', video: false, status: 'active' },
-    { id: 'm2', caption: 'Welcome', src: 'https://media.example.test/w.mp4', video: true, status: 'archived' },
-    { id: 'm3', caption: '', src: null, video: false, status: null },
+    { id: 'm1', caption: 'Sky', src: 'assets/sky.jpg', picture: null, empty: false, video: false, status: 'active' },
+    { id: 'm2', caption: 'Welcome', src: 'https://media.example.test/w.mp4', picture: null, empty: false, video: true, status: 'archived' },
+    { id: 'm3', caption: '', src: null, picture: null, empty: false, video: false, status: null },
   ]);
+});
+
+test('an uploaded picture stands in for an address, never beside one, and only where the block names its field', () => {
+  const file = { name: 'sky.png', type: 'png', size: 68, sha256: 'd1' };
+  const f = { url: 'url', picture: 'picture', caption: 'name', kind: 'kind' };
+  const card = (row: Record<string, unknown>, fields: typeof f | Omit<typeof f, 'picture'> = f) => {
+    const [c] = cardsOf([{ id: 'm1', name: 'Sky', kind: 'background', ...row }], fields, { hosts: H });
+    return [c.src, c.picture, c.empty];
+  };
+  assert.deepEqual(card({ url: null, picture: file }), [null, 'd1', false]);
+  // a refused address keeps its note: the picture never hides it
+  assert.deepEqual(card({ url: 'https://evil.example.test/x.jpg', picture: file }), [null, null, false], 'an address wins');
+  assert.deepEqual(card({ url: null, picture: null }), [null, null, true], 'neither: empty');
+  assert.deepEqual(card({ url: null, picture: file, kind: 'video' }), [null, null, true], 'no picture for a video');
+  assert.deepEqual(card({ url: null, picture: 'data:image/png;base64,AA' }), [null, null, true], 'not a file value');
+  assert.deepEqual(card({ url: null, picture: file }, { url: 'url', caption: 'name', kind: 'kind' }), [null, null, true]);
 });
 
 test('schema: exact lowercase hosts, a relative asset base', () => {

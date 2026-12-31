@@ -1,0 +1,25 @@
+# A pair is made, by hand or from a proposal: the pupil, their guardians and the tutor learn who they will work with.
+# Its sessions are announced when they are planned. A pair that began over a week ago is not news: an agency's
+# existing pairs are loaded without a word, and one entered a few days late is still told.
+format: message/1
+id: pair_matched
+version: 1
+name: { en: "A pair is made", fr: "Un binôme est formé" }
+run_as: reminders
+trigger: { record_created: { entity: engagement } }
+rule:
+  when: "record.status == 'active' && timestamp(record.starts_on + 'T23:59:59Z') > now - duration('168h')"
+each:
+  purpose: session_updates
+  payload: { starts_on: starts_on }
+  names: { pupil_name: beneficiary_label, tutor_name: provider_label }
+  settings: { help_link: help.link }
+send:
+  - id: tell
+    to: [family_in_app, tutor]
+    channels: [in_app]
+    template: message.pair.matched
+    name: { en: "New tutor and pupil", fr: "Nouveau binôme tuteur et élève" }
+    text:
+      en: "{pupil_name} and {tutor_name} will work together from {starts_on}. You will hear about the sessions as they are planned. Help: {help_link}"
+      fr: "{pupil_name} et {tutor_name} vont travailler ensemble à partir du {starts_on}. Vous serez prévenus des séances dès leur planification. Aide : {help_link}"

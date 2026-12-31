@@ -243,11 +243,20 @@ pub(crate) fn fanout_plan(
     else {
         return Ok(None);
     };
+    filter_plan(k, t, src, now, settings).map(Some)
+}
+
+/// The checked list filter of `src` at `now`, with the agency's `settings`. The error is why it does not check.
+pub(crate) fn filter_plan(
+    k: &Kernel,
+    t: &crate::catalog::Table,
+    src: &str,
+    now: DateTime<Utc>,
+    settings: &BTreeMap<String, i64>,
+) -> Result<crate::filter::Plan, String> {
     let wire = manifest::fanout::to_filter(src, now, settings)?;
     let f = crate::filter::parse(&wire).map_err(|e| format!("{e:?}"))?;
-    crate::filter::check(t, &f, &k.limits.filter)
-        .map(Some)
-        .map_err(|e| format!("{e:?}"))
+    crate::filter::check(t, &f, &k.limits.filter).map_err(|e| format!("{e:?}"))
 }
 
 /// Runs the durable jobs: automations, and the timer jobs of modules through `H`. Several runners (instances) may
@@ -716,6 +725,9 @@ impl<H: TimerHandler> Automations<H> {
                 }
                 return Ok(skipped("automation.stale"));
             }
+        }
+        if k.unasked(s, ctx, spec).await? {
+            return Ok(skipped("automation.not_asked"));
         }
         if matches!(spec.trigger, Trigger::EraseAsked { .. })
             && !k

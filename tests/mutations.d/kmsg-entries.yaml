@@ -1,0 +1,111 @@
+# Mutation checks of lane K-MSG: a message in one file (`crates/manifest/src/entries.rs`) and the channels a pack only
+# offers. Format and rules: tests/mutations.d/README.md.
+format: mutations/1
+mutations:
+  - id: kmsg-offered-waits
+    rule: ment-2
+    file: crates/kernel/src/messaging/channels.rs
+    search: "None if self.offered.contains(c) => &[],"
+    replace: "None if false && self.offered.contains(c) => &[],"
+    run: cargo test -p kernel --all-features --lib tests::message_channels::an_offered_channel_waits_for_the_agency
+    fails_with: "a channel only OFFERED"
+    needs: [db]
+
+  - id: kmsg-offered-copy-off
+    rule: ment-2
+    file: crates/kernel/src/messaging/channels.rs
+    search: "all.filter(|c| !self.offered.contains(c))"
+    replace: "all.filter(|c| !self.offered.contains(c) || true)"
+    run: cargo test -p kernel --all-features --lib tests::message_channels::an_offered_channel_waits_for_the_agency
+    fails_with: "a copy NOBODY ASKED FOR"
+    needs: [db]
+
+  - id: kmsg-offered-required
+    rule: ment-2
+    file: crates/manifest/src/validate.rs
+    search: "if on.is_empty() && (always || n.address.is_some()) {"
+    replace: "if on.is_empty() && n.address.is_some() {"
+    run: cargo test -p manifest --lib tests::entries::a_message_file_says_what_is_wrong_with_it
+    fails_with: "no refusal: is always sent"
+
+  - id: kmsg-entry-family
+    rule: ment-3
+    file: crates/manifest/src/entries.rs
+    search: "const CONTACT: [&str; 2] = [\"email\", \"sms\"];"
+    replace: "const CONTACT: [&str; 2] = [\"fax\", \"sms\"];"
+    run: cargo test -p manifest --lib tests::entries::a_message_file_says_what_is_wrong_with_it
+    fails_with: "no refusal: email would reach"
+
+  - id: kmsg-entry-uses
+    rule: ment-1
+    file: crates/manifest/src/entries.rs
+    search: "vars.retain(|v, _| uses.contains(v));"
+    replace: "vars.retain(|v, _| uses.contains(v) || true);"
+    run: cargo test -p manifest --lib tests::entries::a_copy_takes_what_its_words_use
+    fails_with: "a VARIABLE its words do not use"
+
+  - id: kmsg-entry-unused-audience
+    rule: ment-1
+    file: crates/manifest/src/entries.rs
+    search: "!into.seen.used.contains(&(entity.clone(), (*a).clone()))"
+    replace: "(false && !into.seen.used.contains(&(entity.clone(), (*a).clone())))"
+    run: cargo test -p manifest --lib tests::entries::a_message_file_says_what_is_wrong_with_it
+    fails_with: "is used by no message"
+  - id: kmsg-offered-copy-no-history
+    rule: ment-2
+    file: crates/kernel/src/automations/run.rs
+    search: "if k.unasked(s, ctx, spec).await? {"
+    replace: "if false && k.unasked(s, ctx, spec).await? {"
+    run: cargo test -p kernel --all-features --lib tests::message_channels::an_offered_channel_waits_for_the_agency
+    fails_with: "the HISTORY tells of a copy nobody asked for"
+    needs: [db]
+
+  - id: kmsg-offered-page-adds-up
+    rule: ment-4
+    file: crates/server/src/config_messages.rs
+    search: "let all = on.entry(from).or_default();"
+    replace: "let all = on.entry(from).or_default(); all.clear();"
+    run: cargo test -p server --all-features --lib config_messages::tests::a_copy_only_offered_hides_no_message
+    fails_with: "the message is HIDDEN by its copy"
+
+  - id: kmsg-offered-page-none
+    rule: ment-4
+    file: crates/server/src/config_messages.rs
+    search: "_ if s.offered.contains(c) => vec![],"
+    replace: "_ if false && s.offered.contains(c) => vec![],"
+    run: cargo test -p server --all-features --lib config_messages::tests::a_copy_only_offered_hides_no_message
+    fails_with: "a channel NOBODY ASKED FOR shows"
+
+  - id: kmsg-offered-beside-message
+    rule: ment-4
+    file: crates/kernel/src/messaging/channels.rs
+    search: "                _ => return Ok(false),\n            }\n        }\n        if steps"
+    replace: "                _ => {}\n            }\n        }\n        if steps"
+    run: cargo test -p kernel --all-features --lib tests::message_channels::a_copy_nobody_asked_for_stops_nothing_else_of_its_rule
+    fails_with: "the MESSAGE beside a copy is not sent"
+    needs: [db]
+
+  - id: kmsg-offered-beside-command
+    rule: ment-4
+    file: crates/kernel/src/messaging/channels.rs
+    search: "            let Action::Notify(n) = a else {\n                return Ok(false);"
+    replace: "            let Action::Notify(n) = a else {\n                continue;"
+    run: cargo test -p kernel --all-features --lib tests::message_channels::a_copy_nobody_asked_for_stops_nothing_else_of_its_rule
+    fails_with: "the COMMAND beside a copy is not run"
+    needs: [db]
+
+  - id: kmsg-entry-twice
+    rule: ment-1
+    file: crates/manifest/src/entries.rs
+    search: "if out.insert(var.clone(), VarType::Text).is_some() {"
+    replace: "if out.insert(var.clone(), VarType::Text).is_some() && false {"
+    run: cargo test -p manifest --lib tests::entries::a_message_file_says_what_is_wrong_with_it
+    fails_with: "does not mention pupil_name is given twice"
+
+  - id: kmsg-offered-address
+    rule: ment-2
+    file: crates/manifest/src/validate.rs
+    search: "if on.is_empty() && (always || n.address.is_some()) {"
+    replace: "if on.is_empty() && always {"
+    run: cargo test -p manifest --lib tests::entries::a_message_file_says_what_is_wrong_with_it
+    fails_with: "no refusal: an ADDRESS step only offered"

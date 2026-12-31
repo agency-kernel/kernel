@@ -100,6 +100,29 @@ test('typed key by key, an offset is saved as typed and the field keeps the focu
   await expect(flow(page, 'session_reminder').getByTestId('flow-timing')).toHaveText('When: 12 days before');
 });
 
+test('product build: a flow timed in days or minutes shows only the unit its timing uses', async ({ page }) => {
+  const saved = await product(page, (r) => {
+    const doc = fixture('settings-automations');
+    // the pack's reminders take either unit
+    for (const f of doc.flows) if (f.id === 'session_reminder') f.changeable.offset.minutes = { min: -180, max: -1 };
+    return r.fulfill({ json: doc });
+  });
+  await open(page, LIVE, MESSAGES, 1280);
+  const reminder = flow(page, 'session_reminder');
+  const days = reminder.getByRole('spinbutton', { name: /^Days from the date/ });
+  const minutes = reminder.getByRole('spinbutton', { name: /^Minutes from the time/ });
+  await expect(days).toHaveValue('-1');
+  await expect(minutes).toHaveValue('');
+  await minutes.fill('-60');
+  await expect.poll(() => JSON.stringify(saved.at(-1))).toContain('"minutes":-60');
+  await expect(reminder.getByTestId('flow-timing')).toHaveText('When: 1 hour before');
+  await expect(days, 'AUTOMATIC MESSAGES: A UNIT NO LONGER USED SHOWS NO NUMBER').toHaveValue('');
+  // back to the day before, the declared timing: nothing is drafted for the flow any more
+  await days.fill('-1');
+  await expect(reminder.getByTestId('flow-timing')).toHaveText('When: the day before');
+  await expect(minutes, 'AUTOMATIC MESSAGES: A UNIT NO LONGER USED SHOWS NO NUMBER').toHaveValue('');
+});
+
 test('typed key by key, a time is saved as typed and the field keeps the focus', async ({ page }) => {
   await open(page, FIXTURES, MESSAGES, 1280);
   const at = flow(page, 'evening_reminder').getByLabel('Time, from 16:00 to 20:00');

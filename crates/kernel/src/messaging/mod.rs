@@ -60,6 +60,8 @@ pub(crate) struct StepDecl {
     pub channel: String,
     /// The pack's other channels for it.
     pub also: Vec<String>,
+    /// Those of them it goes out on only for an agency that asks.
+    pub offered: Vec<String>,
     pub template: String,
     pub purpose: String,
     pub fallback: Fallback,
@@ -138,6 +140,7 @@ impl Declarations {
                     StepDecl {
                         channel: s.notify.channel.clone(),
                         also: s.notify.also.clone(),
+                        offered: s.notify.offered.clone(),
                         template: s.notify.template.clone(),
                         purpose: s.notify.purpose.clone(),
                         fallback: s.notify.fallback,

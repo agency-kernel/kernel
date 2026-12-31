@@ -58,8 +58,8 @@ mutations:
   - id: kmsg-channels-never-none
     rule: mchan-2
     file: crates/kernel/src/messaging/channels.rs
-    search: "if steps.any(|s| s.own_channels(&moved).is_empty()) {"
-    replace: "if steps.any(|s| s.own_channels(&moved).is_empty() && false) {"
+    search: "if steps.any(|s| s.silenced_by(&moved)) {"
+    replace: "if steps.any(|s| s.silenced_by(&moved) && false) {"
     run: cargo test -p kernel --all-features --lib tests::message_channels::the_packs_own_channels_are_changed_one_by_one
     fails_with: "a value that says NOTHING CLEAR"
     needs: [db]
@@ -92,8 +92,8 @@ mutations:
   - id: kmsg-channels-page
     rule: mchan-1
     file: crates/server/src/config_messages.rs
-    search: ".flat_map(|s| std::iter::once(&s.notify.channel).chain(&s.notify.also))"
-    replace: ".flat_map(|s| std::iter::once(&s.notify.channel))"
+    search: "let all = std::iter::once(&n.channel).chain(&n.also);"
+    replace: "let all = std::iter::once(&n.channel);"
     run: cargo test -p server --all-features --lib config_messages::tests
     fails_with: "a channel BESIDE THE FIRST is missing"
 

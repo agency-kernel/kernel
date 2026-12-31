@@ -5806,11 +5806,12 @@ async fn history_leaves_out_writes_that_may_set_a_hidden_field_and_their_transac
         let (st, j) = w.command(&s["id"], cmd, who, json!({})).await;
         assert_eq!(st, StatusCode::OK, "{cmd}: {j}");
     }
-    // An automation's run entry in the approval's transaction (same time), as the runner writes it.
+    // An entry no other rule hides, in the approval's transaction (same time) and once more after it: the second shows
+    // that the time alone hides the first.
     w.db.exec(&format!(
         "INSERT INTO trail (tenant_id, id, entity, record_id, action, actor_id, subject_id, cause, at) \
-         SELECT tenant_id, gen_random_uuid(), entity, record_id, 'automation.probe@v1', actor_id, subject_id, 'timer', at \
-         FROM trail WHERE record_id = '{}' AND action = 'approve'",
+         SELECT tenant_id, gen_random_uuid(), entity, record_id, 'probe', actor_id, subject_id, 'timer', at + later \
+         FROM trail, (VALUES (interval '0'), (interval '1 second')) v(later) WHERE record_id = '{}' AND action = 'approve'",
         s["id"].as_str().unwrap()
     ))
     .await;
@@ -5828,8 +5829,10 @@ async fn history_leaves_out_writes_that_may_set_a_hidden_field_and_their_transac
                 .collect::<Vec<_>>()
         }
     };
+    let probes = |l: &[String]| l.iter().filter(|a| *a == "probe").count();
     let staff = actions("coord_a").await;
-    for a in ["approve", "automation.probe@v1", "hand_in"] {
+    assert_eq!(probes(&staff), 2, "{staff:?}");
+    for a in ["approve", "hand_in"] {
         assert!(
             staff.iter().any(|x| x == a),
             "staff history lacks {a}: {staff:?}"
@@ -5841,9 +5844,15 @@ async fn history_leaves_out_writes_that_may_set_a_hidden_field_and_their_transac
         !parent.iter().any(|x| x == "approve"),
         "parent reads a command whose fields may set a hidden field: {parent:?}"
     );
-    assert!(
-        !parent.iter().any(|x| x == "automation.probe@v1"),
+    assert_ne!(
+        probes(&parent),
+        2,
         "parent reads an entry of a hidden write's transaction: {parent:?}"
+    );
+    assert_eq!(
+        probes(&parent),
+        1,
+        "the probe is hidden for another reason than its time, so this test shows nothing: {parent:?}"
     );
     w.done().await;
 }

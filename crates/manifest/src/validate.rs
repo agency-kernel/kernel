@@ -2755,6 +2755,13 @@ fn blueprint(
     for c in &b.clears {
         c.check(m, b).map_err(|e| err(f, format!("clears: {e}")))?;
     }
+    for l in &b.lands {
+        l.check(m, b).map_err(|e| err(f, format!("lands: {e}")))?;
+        if let Some(u) = &l.unless {
+            fanout_filter(m, b, &u.filter, &u.settings)
+                .map_err(|e| err(f, format!("lands: unless: {e}")))?;
+        }
+    }
     if let Some(u) = &b.unique_contacts {
         u.check(m, b)
             .map_err(|e| err(f, format!("unique_contacts: {e}")))?;
@@ -3049,6 +3056,11 @@ fn read_model(
                     c.name, b.entity
                 ),
             ));
+        }
+        // The kernel counts the people of a `meets` on their own (`count_expr`): it would leave `belongs_to` out.
+        if c.belongs_to.is_some() && c.meets.is_some() {
+            let n = &c.name;
+            return Err(err(f, format!("count {n}: belongs_to and meets together")));
         }
         // `belongs_to`: a visible reference of the counted entity to one record of an entity with access.
         let inside = match (&c.belongs_to, target) {
@@ -4802,6 +4814,18 @@ fn notify_step(
         if !on.insert(c) {
             return Err(err(f, format!("step {step}: channel {c} is named twice")));
         }
+    }
+    if let Some(c) = n.offered.iter().find(|c| !on.remove(c)) {
+        let why = "is offered and is no other channel of the step";
+        return Err(err(f, format!("step {step}: channel {c} {why}")));
+    }
+    let always = m.template(&n.template).is_some_and(|t| t.required);
+    if on.is_empty() && (always || n.address.is_some()) {
+        let why = "is always sent, and every channel of it is only offered";
+        return Err(err(
+            f,
+            format!("step {step}: template {} {why}", n.template),
+        ));
     }
     if !mf.purposes.contains(&n.purpose) {
         return Err(err(

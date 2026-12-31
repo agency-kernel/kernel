@@ -1,0 +1,35 @@
+# Lane K-DS, kds/settings-words (rules: docs/lessons.d/kds-settings-words.md).
+format: mutations/1
+mutations:
+  - id: kds-sw-ticks
+    rule: kds-sw-1
+    file: spikes/s4-ui/web/src/settings-block.tsx
+    search: 'checked={value.includes(o.value)}'
+    replace: 'checked={value[0] === o.value}'
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off settings.spec -g "a setting of several choices"'
+    fails_with: 'EVERY CHOSEN VALUE IS TICKED'
+  - id: kds-sw-whole
+    rule: kds-sw-1
+    file: spikes/s4-ui/web/src/settings-block.tsx
+    search: 'e.target.checked ? [...value, o.value]'
+    replace: 'e.target.checked ? [o.value]'
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off settings.spec -g "a setting of several choices"'
+    fails_with: 'In this order: The usual pair, Even share, Pairs'
+  - id: kds-sw-words
+    rule: kds-sw-2
+    file: spikes/s4-ui/fixtures/core/i18n.fr.yaml
+    search: 'word.even_load: "Répartition équilibrée"'
+    replace: 'word.even_loads: "Répartition équilibrée"'
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/settings-words.test.ts'
+    fails_with: 'A CHOICE HAS ITS WORDS'
+  - id: kds-sw-only
+    rule: kds-sw-2
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: '(settings && k.startsWith(''word.''))'
+    replace: 'k.startsWith(''word.'')'
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/settings-words.test.ts'
+    fails_with: 'NO OTHER PAGE CARRIES THE WORDS'

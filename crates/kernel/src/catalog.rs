@@ -466,6 +466,8 @@ pub struct Table {
     pub at_most: Vec<manifest::AtMostDecl>,
     /// Fields an update empties when it makes a condition true (blueprint `clears`).
     pub clears: Vec<manifest::ClearsDecl>,
+    /// Where a change of a closed list ends (blueprint `lands`).
+    pub lands: Vec<manifest::LandsDecl>,
     /// Contacts kept to one person each (blueprint `unique_contacts`, kernel `contacts`).
     pub unique_contacts: Option<UniqueContacts>,
     /// What a sign-up opened at once creates (blueprint `open`, kernel `identity::signup_open`), and the table of its
@@ -1054,6 +1056,7 @@ fn internal(
         goes_last: vec![],
         at_most: vec![],
         clears: vec![],
+        lands: vec![],
         unique_contacts: None,
         honours: BTreeMap::new(),
         open: None,
@@ -2463,6 +2466,7 @@ impl Catalog {
                 goes_last: crate::placed::GoesLast::of(b),
                 at_most: b.at_most.clone(),
                 clears: b.clears.clone(),
+                lands: b.lands.clone(),
                 shorten: b
                     .shorten
                     .iter()

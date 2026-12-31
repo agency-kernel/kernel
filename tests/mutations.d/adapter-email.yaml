@@ -245,8 +245,8 @@ mutations:
   - id: email-template-choices
     rule: c-email-hubspot
     file: crates/manifest/src/lib.rs
-    search: "k.allowed = templates.map(|t| t.key.clone()).collect();"
-    replace: "k.pack_choices = templates.count() == 0;"
+    search: "k.allowed = messaging.templates.iter().map(|t| t.key.clone()).collect();"
+    replace: "k.pack_choices = messaging.templates.is_empty();"
     run: cargo test -p manifest a_providers_template_is_named_for_a_message_of_the_pack
     fails_with: "A TEMPLATE FOR A MESSAGE THE PACK DOES NOT HAVE"
 

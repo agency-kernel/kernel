@@ -93,3 +93,12 @@ mutations:
     dir: spikes/s4-ui/console
     run: 'npm run -s build:fixtures && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off messages-automations.spec.ts -g "a time is saved"'
     fails_with: "AUTOMATIC MESSAGES: THE TIME KEEPS THE FOCUS WHILE TYPING"
+  # A unit the timing no longer uses keeps its old number: the field shows a timing that is not drafted.
+  - id: boui-auto-unused-unit-empty
+    rule: boui-69
+    file: spikes/s4-ui/console/src/pages/automations.tsx
+    search: "setText((x) => (value === undefined ? '' : x !== ''"
+    replace: "setText((x) => (value === undefined ? x : x !== ''"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off messages-automations.spec.ts -g "only the unit its timing uses"'
+    fails_with: "AUTOMATIC MESSAGES: A UNIT NO LONGER USED SHOWS NO NUMBER"

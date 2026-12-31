@@ -11,6 +11,7 @@ import { layersOf } from './look.ts';
 import { sizesOf } from './tokens.ts';
 import type { Core, TenantFiles } from './load.ts';
 import { readsQuery } from './reads.ts';
+import { Reach, type Reachable } from './reachable.ts';
 
 export type Bundle = {
   core: Core;
@@ -52,6 +53,8 @@ export type CompileOptions = {
    * `ignore_modules` keeps what modules that are off provide.
    */
   unsafeMutation?: 'allow_all' | 'skip_prop_walk' | 'skip_target_binding' | 'ignore_modules';
+  /** Many documents of one bundle: which pages each principal may open, kept from one to the next (reachable.ts). */
+  reachable?: Reachable;
 };
 
 // Compiled documents name every reference under its kind (the schema fitness test holds every reference prop to
@@ -117,9 +120,16 @@ function isLabel(v: any): v is { t: string } {
   return v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 1 && typeof v.t === 'string';
 }
 
+/** The answers kept for this principal; none for a compile that drops rules, whose answers are not theirs. */
+function keptFor(sel: Omit<Selection, 'route'>, o: CompileOptions) {
+  if (!o.reachable || o.stripPresentationRules || o.unsafeMutation) return undefined;
+  const who = JSON.stringify([sel.roles, sel.size, sel.client.id, sel.locale]);
+  if (!o.reachable.has(who)) o.reachable.set(who, new Map());
+  return o.reachable.get(who);
+}
+
 export class Compiler {
-  private routeMemo = new Map<string, boolean>();
-  private inProgress = new Set<string>();
+  private readonly reach: Reach;
   readonly principal: Principal;
   readonly fallbacks: ScreenDoc['fallbacks'] = [];
   readonly pruned: { node: string; reason: string }[] = [];
@@ -132,6 +142,7 @@ export class Compiler {
     readonly opts: CompileOptions = {},
   ) {
     this.principal = principalFor(b.files.cedar, sel.roles);
+    this.reach = new Reach(keptFor(sel, opts));
     const on = new Set<string>(b.files.tenant.modules ?? []);
     const offMods = Object.values(b.core.modules ?? {}).filter((m) => !on.has(m.id));
     this.off = { entities: new Set(offMods.flatMap((m) => m.entities)), blocks: new Set(offMods.flatMap((m) => m.blocks)) };
@@ -319,7 +330,9 @@ export class Compiler {
    * that does not exist.
    */
   landing(): string {
+    if (this.deciding) this.reach.rests('undecided');
     if (this.landed !== undefined) return this.landed;
+    this.deciding = true;
     this.landed = Object.keys(this.b.pages)[0] ?? HOME_ROUTE; // while deciding: no loop through a nav link home
     const home = this.b.files.screens.home;
     const declared = home && home !== HOME_ROUTE ? this.resolveRoute(home) : null;
@@ -327,9 +340,11 @@ export class Compiler {
     const navRoutes = (this.b.files.navigation?.items ?? []).map((i: any) => i.route).filter((x: unknown): x is string => typeof x === 'string' && x !== HOME_ROUTE);
     const firstReadable = [home, ...navRoutes].find((rt) => rt && rt !== HOME_ROUTE && known(this.resolveRoute(rt)) && this.routeOk(rt));
     this.landed = firstReadable ? this.resolveRoute(firstReadable) : known(declared) ? declared : this.landed;
+    this.deciding = false;
     return this.landed;
   }
   private landed: string | undefined;
+  private deciding = false;
 
   /**
    * A route is reachable when its page still shows this principal something access-controlled: a block
@@ -339,17 +354,13 @@ export class Compiler {
   routeOk(route: string): boolean {
     if (this.allowAll) return true;
     const page = this.resolveRoute(route);
-    if (this.routeMemo.has(page)) return this.routeMemo.get(page)!;
-    if (this.inProgress.has(page)) return true;
-    this.inProgress.add(page);
-    const p = this.b.pages[page];
-    const resolved = p ? this.resolvePage(p, { record: false }) : null;
-    // a page is worth linking when its tree still holds something this principal may use: a binding, or an action
-    // (a page header's included) it may run
-    const ok = !!resolved && !!resolved.root && hasBinding(withoutPersonal(resolved.root, this.personal));
-    this.inProgress.delete(page);
-    this.routeMemo.set(page, ok);
-    return ok;
+    return this.reach.ok(page, () => {
+      const p = this.b.pages[page];
+      const resolved = p ? this.resolvePage(p, { record: false }) : null;
+      // a page is worth linking when its tree still holds something this principal may use: a binding, or an action
+      // (a page header's included) it may run
+      return !!resolved && !!resolved.root && hasBinding(withoutPersonal(resolved.root, this.personal));
+    });
   }
 
   /**
@@ -849,11 +860,14 @@ export const RUNTIME_FAMILIES = /^(runtime|dashboard|toast|reason|notice|form|ta
 function runtimeStrings(all: Record<string, string>, root: DocNode): Record<string, string> {
   const commands = namedOf(root, 'command');
   const calls = namedOf(root, 'call');
+  // the words of the settings' choices: only a page that shows the settings carries them
+  const settings = namedOf(root, 'block').has('settings@1');
   const callOf = (k: string) => [...calls].some((c) => k === `call.${c}` || k.startsWith(`call.${c}.`));
   return Object.fromEntries(
     Object.entries(all).filter(
       ([k]) =>
         RUNTIME_FAMILIES.test(k) ||
+        (settings && k.startsWith('word.')) ||
         (k.startsWith('command.') && commands.has(k.slice('command.'.length))) ||
         (k.startsWith('call.') && callOf(k)),
     ),

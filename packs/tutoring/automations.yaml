@@ -463,27 +463,6 @@ automations:
           purpose: session_updates
           honours: { entity: notification_setting, party: actor_id, field: report_reminders }
           payload: { title: title }
-  # A pair is made, by hand or from a proposal: the pupil, their guardians and the tutor learn who they will work with.
-  # Its sessions are announced when they are planned. A pair that began over a week ago is not news: an agency's
-  # existing pairs are loaded without a word, and one entered a few days late is still told.
-  - id: pair_matched
-    version: 1
-    label: automation.pair_matched
-    run_as: reminders
-    trigger: { record_created: { entity: engagement } }
-    when: "record.status == 'active' && timestamp(record.starts_on + 'T23:59:59Z') > now - duration('168h')"
-    actions:
-      - notify:
-          id: tell
-          recipients: [{ field: beneficiary_id }, { guardians_of: beneficiary_id }, { field: provider_id }]
-          channel: in_app
-          template: message.pair.matched
-          purpose: session_updates
-          payload: { starts_on: starts_on }
-          names:
-            pupil_name: beneficiary_label
-            tutor_name: provider_label
-          settings: { help_link: help.link }
   # A series is announced once, never session by session. The new half of a split ("this and following") is an edit of
   # a series people already know, not a new one; nor is one that began over a week ago, as when an agency loads its own.
   - id: series_planned
