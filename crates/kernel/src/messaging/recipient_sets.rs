@@ -15,11 +15,12 @@
 //! Where each person is reached (contact points, opt-out, guardian fallback) stays [`super::recipients`]'s decision,
 //! at send time.
 use kernel_api::{ActorId, ConfigKey, Reason, Record, RequestCtx, TenantId, Value};
-use manifest::{Manifest, Notify, RecipientSet};
+use manifest::{Honours, Manifest, Notify, RecipientSet};
 use uuid::Uuid;
 
 use super::recipients::{GUARDIANS, Request};
 use crate::access::Residual;
+use crate::catalog::Table;
 use crate::db::tx::TenantTx;
 use crate::db::{self, Param};
 use crate::query::{self, Binder, Built};
@@ -97,7 +98,7 @@ pub(crate) fn unless(m: &Manifest, n: &Notify) -> Vec<Done> {
 
 /// A person's own choice about the step's message (`manifest::Honours`), its entity resolved to its table and the
 /// field's declared default.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Choice {
     table: String,
     party: String,
@@ -105,9 +106,13 @@ pub(crate) struct Choice {
     default: bool,
 }
 
-/// The choice a step honours. An entity, field or default the pack does not have was refused at load.
+/// The choice a step honours.
 pub(crate) fn honours(m: &Manifest, n: &Notify) -> Option<Choice> {
-    let h = n.honours.as_ref()?;
+    choice(m, n.honours.as_ref()?)
+}
+
+/// A declared choice, resolved. An entity, field or default the pack does not have was refused at load.
+pub(crate) fn choice(m: &Manifest, h: &Honours) -> Option<Choice> {
     let b = m.blueprint(&h.entity)?;
     let default = match b.field(&h.field)?.default.as_ref()? {
         serde_yaml_ng::Value::Bool(v) => *v,
@@ -239,15 +244,43 @@ impl Kernel {
         if let Some(c) = &decl.honours
             && !out.is_empty()
         {
-            let t = self.internal(&c.table)?;
-            let q = query::turned_off(t, tenant, (&c.party, &c.field), out.clone(), c.default)?;
-            let off = (tx.query(&q).await?.iter())
-                .map(|r| r.try_get::<_, Uuid>(0))
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|e| KernelError::Db(e.to_string()))?;
+            let off = self.turned_off(tx, tenant, c, out.clone()).await?;
             out.retain(|p| !off.contains(p));
         }
         Ok(out)
+    }
+
+    /// Those of `people` who turned `c` off.
+    async fn turned_off(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        c: &Choice,
+        people: Vec<Uuid>,
+    ) -> Result<Vec<Uuid>, KernelError> {
+        let t = self.internal(&c.table)?;
+        let q = query::turned_off(t, tenant, (&c.party, &c.field), people, c.default)?;
+        (tx.query(&q).await?.iter())
+            .map(|r| r.try_get::<_, Uuid>(0))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| KernelError::Db(e.to_string()))
+    }
+
+    /// Has the person `command` of `t` reaches turned such messages off (`CommandDecl::honours`)? Nobody named: no.
+    pub(crate) async fn asks_not_to_be_told(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        (t, command): (&Table, &str),
+        who: Option<&Value>,
+    ) -> Result<bool, KernelError> {
+        let Some(Value::Uuid(who)) = who else {
+            return Ok(false);
+        };
+        let c = (t.honours.get(command))
+            .ok_or_else(|| KernelError::Config(format!("{command}: no such choice")))?;
+        let off = self.turned_off(tx, tenant, c, vec![*who]).await?;
+        Ok(!off.is_empty())
     }
 
     /// May `person` view the record `id` now, under their own live access (their memberships, the agency's policies)?

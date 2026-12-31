@@ -60,6 +60,8 @@ pub struct ConnectionView {
     pub label: String,
     pub recipients: bool,
     pub providers: Vec<String>,
+    /// What each of those asks: its settings and keys.
+    pub offers: Vec<super::Offer>,
     /// What an admin must confirm before one of those providers is used.
     pub confirm: Vec<Confirm>,
     /// For each of those that writes messages from templates of its own: the messages it has none for yet.
@@ -245,6 +247,12 @@ impl Kernel {
                 .iter()
                 .filter(|p| p.kind == k.id)
                 .map(|p| p.id.to_string())
+                .collect(),
+            offers: self
+                .providers
+                .iter()
+                .filter(|p| p.kind == k.id)
+                .map(|p| self.offer(p))
                 .collect(),
             confirm: self
                 .providers

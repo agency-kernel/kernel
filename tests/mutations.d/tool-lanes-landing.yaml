@@ -61,7 +61,7 @@ mutations:
   - id: ll-in-flight
     rule: proc-ll-2
     file: tools/lanes-landing/land.py
-    search: '        if self.in_flight() >= cfg["max_in_flight"] and branch not in self.holds.priority:'
+    search: '        if branch not in self.prs and self.taken >= cfg["max_open"] and branch not in self.holds.priority:'
     replace: '        if False:'
     run: python3 tools/lanes-landing/selftest.py
     fails_with: "FAIL in flight: the first ports, the others wait"
@@ -353,3 +353,123 @@ mutations:
     replace: "                well or self.turn.release(well)"
     run: python3 tools/lanes-landing/selftest.py
     fails_with: "FAIL lease: a finished run gives it back"
+
+  - id: ll-checks-green
+    rule: ll-checks-1
+    file: tools/lanes-landing/land.py
+    search: '        if state != "green":'
+    replace: '        if state == "red":'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL checks pending: not approved"
+
+  - id: ll-checks-red
+    rule: ll-checks-1
+    file: tools/lanes-landing/land.py
+    search: '        if state != "green":'
+    replace: '        if state == "pending":'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL checks red: not approved"
+
+  - id: ll-checks-none
+    rule: ll-checks-1
+    file: tools/lanes-landing/land.py
+    search: 'return "green" if runs and all('
+    replace: 'return "green" if all('
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL api: no check at all is not green"
+
+  - id: ll-returned
+    rule: ll-checks-1
+    file: tools/lanes-landing/land.py
+    search: '        if tag in self.returned:'
+    replace: '        if False:'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL refused by the queue: the same commit"
+
+  - id: ll-closed
+    rule: ll-checks-1
+    file: tools/lanes-landing/land.py
+    search: '        if self.api and branch not in self.prs and self.api.closed(branch, sha):'
+    replace: '        if False:'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL closed by hand: not ported again"
+
+  - id: ll-kept-out
+    rule: ll-checks-1
+    file: tools/lanes-landing/land.py
+    search: '        if any(b == branch and inbox.same(sha, port) for b, sha in self.holds.excluded):'
+    replace: '        if False:'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL a commit kept out of the queue"
+
+  - id: ll-fork-branch
+    rule: ll-checks-1
+    file: tools/lanes-landing/land.py
+    search: '.get("full_name", "").lower() == self.repo.lower()]'
+    replace: '.get("full_name", "")]'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL api: every page, drafts marked, no fork"
+
+  - id: ll-green-free
+    rule: ll-checks-1
+    file: tools/lanes-landing/land.py
+    search: 'return len(busy) + max(0, green - self.cfg["green_free"])'
+    replace: 'return len(busy)'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL in flight: a green one past green_free"
+
+  - id: ll-live-needs-checks
+    rule: ll-checks-1
+    file: tools/lanes-landing/land.py
+    search: '        if live and not api:'
+    replace: '        if False:'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL switch on without the pull requests"
+
+  - id: ll-checks-of-the-port
+    rule: ll-checks-1
+    file: tools/lanes-landing/land.py
+    search: ' if self.prs[branch]["sha"] == port else "pending"'
+    replace: ' if True else "pending"'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL green, of a commit pushed since the fetch"
+
+  - id: ll-checks-only-failure
+    rule: ll-checks-1
+    file: tools/lanes-landing/land.py
+    search: 'c["conclusion"] not in GREEN'
+    replace: 'c["conclusion"] in ("failure",)'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL api: a check that ended without a success"
+
+  - id: ll-draft-held
+    rule: ll-checks-1
+    file: tools/lanes-landing/land.py
+    search: '        if self.checks.get(branch) == "draft":'
+    replace: '        if False:'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL a draft: held, not pushed again"
+
+  - id: ll-draft-seen
+    rule: ll-checks-1
+    file: tools/lanes-landing/land.py
+    search: '"draft": bool(p.get("draft"))}'
+    replace: '"draft": False}'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL api: every page, drafts marked"
+
+  - id: ll-unknown-head
+    rule: ll-checks-1
+    file: tools/lanes-landing/land.py
+    search: '(not self.git.ref(p["sha"]) or'
+    replace: '(False or'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL in flight: a commit the run did not fetch"
+
+  - id: ll-dry-token
+    rule: ll-checks-1
+    file: .github/workflows/lanes-landing.yml
+    search: "          permission-contents: ${{ vars.LANES_LANDING == 'on' && 'write' || 'read' }}"
+    replace: "          permission-contents: write"
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL workflow: the kernel token asks"

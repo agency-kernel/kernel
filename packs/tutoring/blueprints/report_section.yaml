@@ -1,6 +1,7 @@
 # One participant's part of an occurrence's report (planning step 13, G13): each party who takes a role listed in
 # `report.section_roles` (a provider, both providers of a group) writes their own section. Sections are opened by
-# the reporting module from the occurrence's participations (`POST /v1/reports/{id}/sections`) and then written
+# the reporting module from the occurrence's participations, and its own provider and beneficiary while nobody came in their role:
+# once the session is settled, or on demand (`POST /v1/reports/{id}/sections`). They are then written
 # through the generic records edge. Validation and correction (G14–G16): the author submits (their own act), a
 # member of staff who may edit it validates or sends it back with a reason, a validated section can be reopened for a
 # correction with a reason. Nobody validates, sends back or reopens a section they wrote (four eyes): with Cedar's
@@ -61,6 +62,12 @@ fields:
   # The session's delivery mode, copied when the section is opened (fixed at the session's creation): it chooses the
   # form the hand-in requires (G67). Sections opened before the copy hold none and keep the remote form.
   - { name: occurrence_mode, type: text, nullable: true, label: field.report_section.occurrence_mode, rules: { options: [in_person, remote] } }
+  # The form this report is written on, the agency's (`report.form`) when the section was opened: a later change moves no
+  # open report. Sections opened before the copy hold none: the full form.
+  - { name: form, type: text, nullable: true, label: field.report_section.form, rules: { options: [full, short] } }
+  # The short form: what else was worked on, beside the choices, and a word for staff only.
+  - { name: activities_other, type: text, nullable: true, label: field.report_section.activities_other, rules: { max_len: 200 } }
+  - { name: confidential_note, type: text, nullable: true, label: field.report_section.confidential_note, rules: { max_len: 2000 } }
   # When the section is due: the occurrence's end plus `report.section_due_days` local days, fixed when the
   # section is opened (a later change of the key moves no open deadline; the reminder is keyed by this instant).
   - { name: due_at, type: timestamp, label: field.report_section.due_at }
@@ -69,6 +76,8 @@ fields:
   # The last send-back or reopening: why the section came back to its author.
   - { name: returned_reason, type: text, nullable: true, label: field.report_section.returned_reason, rules: { options: [incomplete, inaccurate, correction, other] } }
   - { name: returned_at, type: timestamp, nullable: true, label: field.report_section.returned_at }
+  # When staff last asked its author for it (command `remind`): between staff and the author, as a return is.
+  - { name: reminded_at, type: timestamp, nullable: true, label: field.report_section.reminded_at }
 indexes:
   - { name: report_sections_once, columns: [tenant_id, report_id, author_id], unique: true }
   - { name: report_sections_site_status, columns: [tenant_id, site_id, status] }
@@ -99,16 +108,21 @@ commands:
     requires_when:
       # Which of them are required is the agency's choice per form (`fields_key`; the defaults are the ones above). A
       # meeting has a form of its own, whatever its mode.
-      - { when: { occurrence_mode: [remote, null], occurrence_kind: [tutorial, field_event, joint, null] }, fields: [subject, summary, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, homework, next_steps, comment], only_if: "related.occurrence.status != 'beneficiary_absent'", fields_key: report.required_by_video }
-      - { when: { occurrence_mode: [in_person], occurrence_kind: [tutorial, field_event, joint, null] }, fields: [subject_1_id, feeling, comment, summary, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, homework, next_steps], only_if: "related.occurrence.status != 'beneficiary_absent'", fields_key: report.required_on_site }
+      - { when: { occurrence_mode: [remote, null], occurrence_kind: [tutorial, field_event, joint, null], form: [full, null] }, fields: [subject, summary, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, homework, next_steps, comment], only_if: "related.occurrence.status != 'beneficiary_absent'", fields_key: report.required_by_video }
+      - { when: { occurrence_mode: [in_person], occurrence_kind: [tutorial, field_event, joint, null], form: [full, null] }, fields: [subject_1_id, feeling, comment, summary, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, homework, next_steps], only_if: "related.occurrence.status != 'beneficiary_absent'", fields_key: report.required_on_site }
+      # The short form, whatever the mode; a meeting is never on it (`report.short_form_kinds`).
+      - { when: { form: [short] }, fields: [activity_ids, rating_understanding, rating_participation, rating_autonomy, summary, message_to_pupil], only_if: "related.occurrence.status != 'beneficiary_absent'", fields_key: report.required_short_form }
       - { when: { occurrence_kind: [meeting] }, fields: [subject_1_id, feeling, comment, summary, rating_overall, rating_engagement, next_steps], fields_key: report.required_for_meetings }
       # The pupil did not come: what a report of the lesson asks is not, only what the agency lists for this case.
       - { when: { occurrence_kind: [tutorial, null] }, fields: [summary, comment, homework, next_steps, subject, subject_1_id], only_if: "related.occurrence.status == 'beneficiary_absent'", fields_key: report.required_when_absent }
-    # What was done and how it felt: from the choices here or from the agency's own list, either one is the answer.
-    given_by: { activities: activity_ids, feeling: feeling_id }
+    # What was done and how it felt: from the choices here or from the agency's own list, either one is the answer. On
+    # the short form, one to three of the list or a few words of one's own.
+    given_by: { activities: activity_ids, feeling: feeling_id, activity_ids: activities_other }
     guards:
-      # A pupil who did not come is not scored.
-      - { require: "related.occurrence.status == 'beneficiary_absent' || related.scores.all(s, s.score != null || s.removed_at != null)", refused: report_section.incomplete }
+      # The short form of a session the pupil did not come to goes in without a rating, given before it was known too.
+      - { require: "record.form != 'short' || related.occurrence.status != 'beneficiary_absent' || (record.rating_overall == null && record.rating_attention == null && record.rating_engagement == null && record.rating_participation == null && record.rating_understanding == null && record.rating_focus == null && record.rating_motivation == null && record.rating_autonomy == null)", refused: report_section.pupil_absent }
+      # A pupil who did not come is not scored; the short form has no scores.
+      - { require: "record.form == 'short' || related.occurrence.status == 'beneficiary_absent' || related.scores.all(s, s.score != null || s.removed_at != null)", refused: report_section.incomplete }
     set:
       submitted_at: now
   approve:
@@ -156,6 +170,24 @@ commands:
     from: [submitted]
     to: draft
     by: [flow]
+  # Staff ask its author for a report that is not handed in, one by one or in bulk: a message of its own beside the
+  # one at the deadline, and never twice within the agency's pause. An author who turned report reminders off is not
+  # written to: whoever asks is told so, and reaches them another way.
+  remind:
+    label: command.report_section.remind
+    from: [draft]
+    to: draft
+    by: [user]
+    roles_key: report.reminded_by
+    guards:
+      - { require: "record.author_id != actor", refused: report_section.own_section }
+    honours:
+      who: author_id
+      choice: { entity: notification_setting, party: actor_id, field: report_reminders }
+      refused: report_section.reminders_off
+    not_again: { since: reminded_at, within_key: report.remind_pause_minutes, refused: report_section.reminded_lately }
+    set:
+      reminded_at: now
   # A report opened by mistake or for nothing: staff delete it before it is validated, one by one or in bulk. A
   # validated one stays. It is never opened again for the same session and author.
   discard:
@@ -205,9 +237,20 @@ rules:
   - { require: "record.subject_1_id == null || (related.subject_1.kind == 'subject' && related.subject_1.status == 'active')", refused: report_section.subject_invalid, on_set: [subject_1_id] }
   - { require: "record.subject_2_id == null || (related.subject_2.kind == 'subject' && related.subject_2.status == 'active')", refused: report_section.subject_invalid, on_set: [subject_2_id] }
   - { require: "record.subject_3_id == null || (related.subject_3.kind == 'subject' && related.subject_3.status == 'active')", refused: report_section.subject_invalid, on_set: [subject_3_id] }
+  # The short form of a session the pupil did not come to: nothing is rated. A rating given before may be taken out.
+  - { require: "record.rating_overall == null || record.form != 'short' || related.occurrence.status != 'beneficiary_absent'", refused: report_section.pupil_absent, on_set: [rating_overall] }
+  - { require: "record.rating_attention == null || record.form != 'short' || related.occurrence.status != 'beneficiary_absent'", refused: report_section.pupil_absent, on_set: [rating_attention] }
+  - { require: "record.rating_engagement == null || record.form != 'short' || related.occurrence.status != 'beneficiary_absent'", refused: report_section.pupil_absent, on_set: [rating_engagement] }
+  - { require: "record.rating_participation == null || record.form != 'short' || related.occurrence.status != 'beneficiary_absent'", refused: report_section.pupil_absent, on_set: [rating_participation] }
+  - { require: "record.rating_understanding == null || record.form != 'short' || related.occurrence.status != 'beneficiary_absent'", refused: report_section.pupil_absent, on_set: [rating_understanding] }
+  - { require: "record.rating_focus == null || record.form != 'short' || related.occurrence.status != 'beneficiary_absent'", refused: report_section.pupil_absent, on_set: [rating_focus] }
+  - { require: "record.rating_motivation == null || record.form != 'short' || related.occurrence.status != 'beneficiary_absent'", refused: report_section.pupil_absent, on_set: [rating_motivation] }
+  - { require: "record.rating_autonomy == null || record.form != 'short' || related.occurrence.status != 'beneficiary_absent'", refused: report_section.pupil_absent, on_set: [rating_autonomy] }
+  # ... and it takes a few items of the agency's list, as many as the agency says. The full form has no limit.
+  - { require: "record.form != 'short' || record.activity_ids == null || size(record.activity_ids) <= settings.most", refused: report_section.too_many_activities, on_set: [activity_ids], settings: { most: report.short_form_activities_max } }
 # Handed in or validated: the written fields are frozen until it is returned or reopened.
 locks:
-  - { fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, activity_ids, comment], when: "record.status != 'draft'", refused: report_section.locked }
+  - { fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, activities_other, confidential_note, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, activity_ids, comment], when: "record.status != 'draft'", refused: report_section.locked }
   # A report may open while its session is under way (`report.opens_in`), and that session may still be cancelled:
   # nothing more is written or handed in then, as on the report itself.
   - { when: "related.occurrence.status == 'cancelled'", refused: occurrence.cancelled }
@@ -218,12 +261,12 @@ locks:
 # No `create` list: the module writes a section and its score rows in one unit of work, so it gives the section's
 # id. Nobody but the flow principal may create one (no create policy for any role; probed in the reports tests).
 update:
-  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, activity_ids, comment]
+  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, activities_other, confidential_note, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, activity_ids, comment]
 list:
   # Internal fields filter, search, group and sort through their mask: a reader who may not see them finds nothing
   # by them (ADR 004 field masks).
   search: [summary, returned_reason]
-  filter: [report_id, occurrence_id, site_id, author_id, beneficiary_id, status, due_at, submitted_at, validated_at, returned_reason, occurrence_kind, occurrence_mode, feeling, feeling_id]
+  filter: [report_id, occurrence_id, site_id, author_id, beneficiary_id, status, due_at, submitted_at, validated_at, returned_reason, occurrence_kind, occurrence_mode, feeling, feeling_id, form]
   sort: [due_at, submitted_at, validated_at, returned_at, occurrence_title, occurrence_starts_at]
   default_sort: due_at
   measure: [rating_overall]
@@ -270,16 +313,17 @@ access:
   # in-person form's subjects, feeling and comment, and the session's kind and mode, G58/G61/G67). A
   # family reading their child's validated section sees only what is written for them: the advice and messages to
   # the pupil and the parent, with the section's state and dates (ADR 004 field masks).
-  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, feeling_label, feeling_code, activity_ids, activity_labels, comment, occurrence_kind, occurrence_mode]
+  internal: [author_id, returned_reason, returned_at, reminded_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, activities_other, confidential_note, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, feeling_label, feeling_code, activity_ids, activity_labels, comment, occurrence_kind, occurrence_mode]
 # When a person is erased (ADR 048): what goes, and what stays with an id that names nobody.
 erase:
   of:
     - by: [beneficiary_id]
       clear: [summary, progress, homework, next_steps, cross_curricular, advice_to_pupil, message_to_pupil,
-              message_to_parent, coordinator_observation, comment, returned_reason]
+              message_to_parent, coordinator_observation, comment, returned_reason, activities_other, confidential_note]
     - by: [author_id]
       clear: [returned_reason]
   stays: [report_id, occurrence_id, site_id, author_id, beneficiary_id, role, subject, rating_overall,
           rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus,
           rating_motivation, rating_autonomy, activities, activity_ids, subject_1_id, subject_2_id, subject_3_id,
-          feeling, feeling_id, occurrence_kind, occurrence_mode, due_at, submitted_at, validated_at, returned_at]
+          feeling, feeling_id, occurrence_kind, occurrence_mode, due_at, submitted_at, validated_at, returned_at,
+          reminded_at, form]

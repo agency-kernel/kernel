@@ -300,7 +300,8 @@ read a record about that person (`access.readers` of a blueprint, one tenant set
     relation's `to` key on its target (each would show which record a hidden reference points at). An
     automation's run is on its record's trail: one whose trigger follows an internal field (an instant from it, a
     change of it, of any field or of a field a write that may set it also writes, a command or a state reached by
-    such a write) or whose condition or
+    such a write; one that follows such a command and only sends messages, each to one person an internal field of the
+    record names, loads, and the history keeps its runs from a reader without `view_internal`) or whose condition or
     fan-out filter reads one (or whose condition reads the changed fields) is refused at load, and so is a cascade that
     follows such a write onto related records (a command cascade, a copied field, a rederive) or writes a hidden field
     of its target (a `run` that sets or checks one there, a copy onto one) or whose `when` reads one there, by name or

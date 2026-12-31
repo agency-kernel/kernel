@@ -484,15 +484,3 @@ async fn a_failure_is_a_code_and_marks_the_connection_only_when_it_is_to_blame()
         "A PERSON'S VALUES CAN REACH A LOG: {shown}"
     );
 }
-
-/// HubSpot is not on offer yet (`main.rs`): the core pack takes its declaration all the same.
-#[tokio::test]
-async fn the_core_pack_takes_the_declaration_not_yet_on_offer() {
-    let Some(db) = TestDb::new().await else {
-        return;
-    };
-    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
-    let kernel = db.kernel(clock).with_manifest(manifest::tutoring());
-    let taken = kernel.with_providers(vec![adapter_crm_hubspot::DECLARATION]);
-    assert!(taken.is_ok(), "{:?}", taken.err());
-}

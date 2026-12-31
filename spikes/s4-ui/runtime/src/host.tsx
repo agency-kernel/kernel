@@ -8,6 +8,7 @@ import { setReportSink } from './diagnostics.ts';
 import { forgetOffline, type Flushed } from './offline.ts';
 import { flushedText, mergeFlushed, outboxApi, sentToastKept } from './offline-host.ts';
 import { fetchRetrying } from './retry.ts';
+import { forgetLanding, homeDoc, landingPage } from './landing.ts';
 import { forgetRemembered, listMemory, principalOf, tabStore, type ListMemory } from './remember.ts';
 import { createContext, createElement, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import type { DocAction, DocNode, PrimitiveType, ScopeRoot, ScreenDoc, SizeClass, UpdateRequiredDoc } from '@s4/schema';
@@ -271,11 +272,29 @@ export function useScreenHost(opts: {
     // k-ui-refused-read-no-crash: a refused read is asked again (429) and never kept as the data, screen or theme
     readJson(`${base}/data/${sel.tenant}.json`).then(setTenantData, (e) => setError(String(e)));
   }, [base, sel.tenant, attempt]);
-  const docUrl = `${base}/docs/${sel.tenant}/${sel.client}/${sel.locale}/${rolesKey(sel.roles)}/${loc.page}/${sizeClass}.json`;
+  const urlOf = (page: string) => `${base}/docs/${sel.tenant}/${sel.client}/${sel.locale}/${rolesKey(sel.roles)}/${page}/${sizeClass}.json`;
+  // fx-scr-landing: the home opens on the page the agency names for the person's sign-up state. Asked once per opening
+  // of the home, of the records API, which comes with the tenant data (`landing.api`); `landed`: what the home shows
+  const landing = useRef<{ api: Promise<DataApi>; ready(a: DataApi): void; asked: { loc: Loc; page: Promise<string | null> } | null }>(null!);
+  if (!landing.current) {
+    let ready = (_: DataApi) => {};
+    landing.current = { api: new Promise((ok) => (ready = ok)), ready, asked: null };
+  }
+  const [landed, setLanded] = useState<string | null>(null);
+  const [relanded, setRelanded] = useState(0);
+  // a home that goes on to another page is another address to read (the fragment is never sent)
+  const docUrl = urlOf(loc.page) + (relanded ? `#${relanded}` : '');
+  const askLanding = async (waitMs?: number) => {
+    const api = await landing.current.api;
+    return api.kind === 'records' ? landingPage(() => (api as RecordsApi).landing(), sel.tenant, principalOf(sel.token, sel.roles), { waitMs }) : null;
+  };
   useEffect(() => {
     let live = true;
     const asked = loc.page;
-    readJson(docUrl)
+    const own = readJson(docUrl);
+    const at = landing.current;
+    if (asked === opts.home && at.asked?.loc !== loc) at.asked = { loc, page: askLanding() };
+    (asked === opts.home ? homeDoc(own, at.asked!.page, (page) => readJson(urlOf(page))).then((h) => (live && setLanded(h.landed), h.doc)) : own)
       .then(
         (d) => {
           if (!live) return;
@@ -336,6 +355,26 @@ export function useScreenHost(opts: {
           : createMockApi(tenantData, sel.roles),
     [tenantData, sel.roles.join('+'), sel.token, sel.locale, registry.platform],
   );
+  useEffect(() => {
+    if (api) landing.current.ready(api);
+  }, [api]);
+  // a write on the landing page may be the step that ends it: the home then goes on by itself, without a reload.
+  // Nothing waits on this answer, so it may be slow: given up after 1.5 s, the person would stay on a step that is done
+  const written = useRef(tick);
+  useEffect(() => {
+    if (written.current === tick) return;
+    written.current = tick;
+    if (!landed || loc.page !== opts.home) return;
+    let live = true;
+    void askLanding(60_000).then((page) => {
+      if (!live || page === landed) return;
+      landing.current.asked = { loc, page: Promise.resolve(page) };
+      setRelanded((n) => n + 1);
+    });
+    return () => {
+      live = false;
+    };
+  }, [tick]);
   // k-offline-queue: a write of a form the agency lets wait is kept on the phone without network and sent when it is
   // back (or at the next start); what such a send did is told once, a dropped write with its reason.
   const [flushed, setFlushed] = useState<Flushed | null>(null);
@@ -599,6 +638,7 @@ function stored(w: { sessionStorage: Storage }): string | undefined {
  */
 export function signOut(w: { sessionStorage: Pick<Storage, 'removeItem'>; location: { pathname: string; assign(url: string): void } }, endSession?: string, keys: readonly string[] = [], start?: string): void {
   setReportSink(null); // k-client-diagnostics: no report leaves with the API of who signed out (rev6 kmob #265 NIT 3)
+  forgetLanding();
   void forgetOffline(); // k-offline-queue: no write of who signed out waits on the phone
   forgetRemembered(w.sessionStorage);
   for (const k of [TOKEN_KEY, ...keys]) {

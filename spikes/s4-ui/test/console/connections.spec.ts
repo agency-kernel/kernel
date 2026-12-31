@@ -26,6 +26,8 @@ async function serve(page: Page, answer: (a: Ask) => { status: number; json?: un
   return asks;
 }
 const row = (page: Page, k: string) => page.locator(`tr[data-kind="${k}"]`);
+/** A provider's settings, on a card of its own. */
+const formCard = (page: Page) => page.locator('[data-section="provider-form"]');
 const key = (page: Page) => page.locator('li[data-key="sms.api_key"]');
 
 test('each kind with its provider and state, and each key set or not, never its value: with the token and X-Tenant', async ({ page }) => {
@@ -46,8 +48,8 @@ test("another provider: it says the old one's keys go, sends no settings, and re
   const asks = await serve(page);
   await open(page, LIVE, at, 1280);
   await row(page, 'sms').getByLabel('Another provider').selectOption('sms-b');
-  await expect(row(page, 'sms')).toContainText('Its keys are deleted: those of sms-a serve it only.');
-  await row(page, 'sms').getByRole('button', { name: 'Use it' }).click();
+  await expect(formCard(page)).toContainText('Its keys are deleted: those of sms-a serve it only.');
+  await formCard(page).getByRole('button', { name: 'Use it' }).click();
   await expect.poll(() => asks.filter((a) => a.method === 'GET').length).toBe(4);
   expect(asks.filter((a) => a.method === 'PUT')).toEqual([{ method: 'PUT', path: '/v1/settings/connections/sms', body: { provider: 'sms-b', settings: {} }, auth: 'Bearer test-token', tenant: T1 }]);
 });
@@ -166,8 +168,8 @@ test('a refusal says why in words where it can, and changes nothing shown', asyn
   await serve(page, (a) => (a.path.includes('/secrets/') ? { status: 403, json: { code: 'access.denied', params: {}, status: 403 } } : { status: 422, json: { code: 'connection.missing_setting', params: { setting: 'sender' }, status: 422 } }));
   await open(page, LIVE, at, 1280);
   await row(page, 'sms').getByLabel('Another provider').selectOption('sms-b');
-  await row(page, 'sms').getByRole('button', { name: 'Use it' }).click();
-  await expect(row(page, 'sms').getByRole('alert')).toHaveText('This provider needs settings this page cannot set yet.');
+  await formCard(page).getByRole('button', { name: 'Use it' }).click();
+  await expect(formCard(page).getByRole('alert')).toHaveText('Fill in every setting this provider asks for.');
   await expect(row(page, 'sms')).toContainText('sms-a');
   await key(page).getByLabel('Replace it with').fill('refused-key-value');
   await key(page).getByRole('button', { name: 'Save the key' }).click();
@@ -269,7 +271,7 @@ test('a test answer goes as soon as anything changes: another provider, a key, o
   await pass();
   answer = (a) => ({ status: 200, json: { ...SMS, ...(a.body as object), state: 'testing' } });
   await row(page, 'sms').getByLabel('Another provider').selectOption('sms-b');
-  await row(page, 'sms').getByRole('button', { name: 'Use it' }).click();
+  await formCard(page).getByRole('button', { name: 'Use it' }).click();
   await expect(passed).toHaveCount(0);
   // a key saved
   await pass();
@@ -392,4 +394,97 @@ test('fixtures build: the sample log and a test that passes', async ({ page }) =
   await expect(row(page, 'ai').locator('.chip')).toHaveText('On');
   await row(page, 'ai').getByRole('button', { name: 'Test it' }).click();
   await expect(row(page, 'ai').locator('[data-tested="passed"]')).toBeVisible();
+});
+
+// k-channels-offer: a provider's settings, its confirmation and the messages it has no template for (`offers`, `confirm`
+// and `templates` of GET /v1/settings/connections), drawn from what the provider declares
+const asked = (setting: string, type: string, en: string, over: object = {}) => ({ setting, type, required: true, drops_keys: false, retest: false, texts: { en, fr: `${en} (fr)` }, ...over });
+const ASKS = {
+  offers: [
+    { provider: 'sms-a', settings: [asked('host', 'host', 'Server', { drops_keys: true }), asked('sender', 'text', 'Sender')], keys: ['sms.api_key'] },
+    { provider: 'sms-b', settings: [asked('port', 'int', 'Port'), asked('eu', 'bool', 'Data stays in the EU'), asked('note', 'text', 'Label', { required: false })], keys: ['sms.api_key'] },
+  ],
+  confirm: [{ provider: 'sms-b', setting: 'follows', texts: { en: 'It records who opens each message and who follows a link in it, and keeps everyone who gets one as a contact. We agree.', fr: 'Il note qui ouvre un message.' } }],
+  templates: [{ provider: 'sms-b', key: 'sms.provider_templates', missing: [{ message: 'message.code', required: true }, { message: 'message.occurrence.reminder', required: false }] }],
+};
+const puts = (asks: Ask[]) => asks.filter((a) => a.method === 'PUT').map((a) => a.body);
+const OK = (a: Ask) => ({ status: 200, json: { ...SMS, ...(a.body as object) } });
+
+test('a new provider: its settings by type, its words to confirm in full, and nothing sent before both are there', async ({ page }) => {
+  const asks = await health(page, { ...SMS, ...ASKS }, OK);
+  await open(page, LIVE, at, 1280);
+  await row(page, 'sms').getByLabel('Another provider').selectOption('sms-b');
+  const form = page.locator('[data-form="sms-b"]');
+  const use = form.getByRole('button', { name: 'Use it' });
+  // read whole on a phone too: nothing of them runs past the window
+  await page.setViewportSize({ width: 390, height: 900 });
+  const box = await form.locator('[data-confirm="follows"]').boundingBox();
+  expect(box!.x + box!.width, 'THE WORDS TO CONFIRM ARE CUT ON A PHONE').toBeLessThanOrEqual(390);
+  await expect(form.locator('[data-confirm="follows"]')).toContainText('It records who opens each message and who follows a link in it, and keeps everyone who gets one as a contact. We agree.');
+  await expect(form.locator('[data-needs-keys]')).toHaveText('Then enter below: Key of the text message provider.');
+  await expect(form.locator('[data-templates] li')).toHaveText(['message.code (cannot be switched off)', 'Session reminder']);
+  await form.getByLabel('Port').fill('587');
+  await expect(use, 'A PROVIDER CAN BE USED BEFORE ITS WORDS ARE CONFIRMED').toBeDisabled();
+  await form.locator('[data-confirm="follows"] input').check();
+  await expect(use).toBeEnabled();
+  await form.getByLabel('Port').fill('');
+  await expect(use, 'A PROVIDER CAN BE USED WITHOUT A SETTING IT NEEDS').toBeDisabled();
+  await form.getByLabel('Port').fill('587');
+  await form.getByLabel('Data stays in the EU').check();
+  await use.click();
+  await expect.poll(() => puts(asks)).toEqual([{ provider: 'sms-b', settings: { port: 587, eu: true, follows: true } }]);
+});
+
+test('a box that is required and left as it is goes as a no, and one that is not required is not sent', async ({ page }) => {
+  const [first, second] = ASKS.offers;
+  const offers = [first, { ...second, settings: [...second.settings, asked('erase', 'bool', 'Erase for good', { required: false })] }];
+  const asks = await health(page, { ...SMS, ...ASKS, offers }, OK);
+  await open(page, LIVE, at, 1280);
+  await row(page, 'sms').getByLabel('Another provider').selectOption('sms-b');
+  const form = page.locator('[data-form="sms-b"]');
+  await expect(form.getByLabel('Data stays in the EU')).not.toBeChecked();
+  await form.getByLabel('Port').fill('587');
+  await form.locator('[data-confirm="follows"] input').check();
+  await form.getByRole('button', { name: 'Use it' }).click();
+  await expect.poll(() => puts(asks), 'A BOX LEFT AS IT IS IS NOT SENT').toEqual([{ provider: 'sms-b', settings: { port: 587, eu: false, follows: true } }]);
+});
+
+test("the settings of the provider in use: shown as they are, saved whole, and it says when a change deletes its keys", async ({ page }) => {
+  const asks = await health(page, { ...SMS, ...ASKS, settings: { host: 'a.example.test', sender: 'Agency' } }, OK);
+  await open(page, LIVE, at, 1280);
+  await row(page, 'sms').getByRole('button', { name: 'Its settings' }).click();
+  const form = page.locator('[data-form="sms-a"]');
+  await expect(form.getByLabel('Server')).toHaveValue('a.example.test');
+  await form.getByLabel('Sender').fill('Agency 2');
+  await expect(form.locator('[data-needs-keys]')).toHaveCount(0);
+  await form.getByLabel('Server').fill('b.example.test');
+  await expect(form.locator('[data-needs-keys]'), 'THE KEYS GO AND THE PAGE DOES NOT SAY SO').toContainText('This deletes its keys');
+  await form.getByRole('button', { name: 'Save its settings' }).click();
+  await expect.poll(() => puts(asks)).toEqual([{ provider: 'sms-a', settings: { host: 'b.example.test', sender: 'Agency 2' } }]);
+  await expect(form).toHaveCount(0);
+});
+
+test('a provider that gained its confirmation: off, saying why, and turned back on only after the yes', async ({ page }) => {
+  let sms: object = { ...SMS, ...ASKS, provider: 'sms-b', state: 'off', settings: { port: 1 } };
+  const asks: Ask[] = [];
+  await page.route(/\/v1\/settings\/(connections|secrets)/, async (r) => {
+    const a: Ask = { method: r.request().method(), path: new URL(r.request().url()).pathname, body: r.request().postDataJSON() };
+    asks.push(a);
+    if (a.method === 'PUT') sms = { ...sms, version: 4, settings: (a.body as { settings: object }).settings };
+    await r.fulfill({ json: a.path.endsWith('secrets') ? KEYS : a.method === 'GET' ? { items: [kind('email'), sms] } : sms });
+  });
+  await open(page, LIVE, at, 1280);
+  const on = row(page, 'sms').getByRole('button', { name: 'Turn back on' });
+  await expect(row(page, 'sms').locator('[data-unconfirmed]')).toContainText('reads what this provider does');
+  await expect(on, 'IT CAN BE TURNED ON BEFORE THE YES').toBeDisabled();
+  await row(page, 'sms').getByRole('button', { name: 'Its settings' }).click();
+  const form = page.locator('[data-form="sms-b"]');
+  await form.locator('[data-confirm="follows"] input').check();
+  await form.getByRole('button', { name: 'Save its settings' }).click();
+  await expect(row(page, 'sms').locator('[data-unconfirmed]')).toHaveCount(0);
+  await on.click();
+  await expect.poll(() => puts(asks)).toEqual([
+    { provider: 'sms-b', settings: { port: 1, eu: false, follows: true } },
+    { provider: 'sms-b', settings: { port: 1, eu: false, follows: true }, off: false },
+  ]);
 });

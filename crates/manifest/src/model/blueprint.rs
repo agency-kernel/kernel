@@ -364,6 +364,10 @@ pub struct CommandDecl {
     /// Predicates that must hold before anything is written (409 with the guard's reason code otherwise).
     #[serde(default)]
     pub guards: Vec<GuardDecl>,
+    /// Not twice on one record within a pause of the agency's (a reminder), read after the guards.
+    pub not_again: Option<NotAgainDecl>,
+    /// Not to a person who turned such messages off: whoever runs it is told so, and nothing is written.
+    pub honours: Option<HonoursDecl>,
     /// Fields the command sets, each from a CEL expression of the field's type (same variables as guards),
     /// for example `signed_at: now`.
     #[serde(default)]
@@ -390,6 +394,27 @@ pub struct CommandDecl {
     /// (`provides.checks`). A refusal answers 409 with the check's reason, like a guard.
     #[serde(default)]
     pub checks: Vec<String>,
+}
+
+/// The pause of a command on one record: refused (409, `refused`) until the minutes `within_key` gives have passed since
+/// `since`, the timestamp the command itself stamps (`set: now`). A record it never ran on has none.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NotAgainDecl {
+    pub since: String,
+    pub within_key: String,
+    pub refused: String,
+}
+
+/// The choice of the person a command reaches: refused (409, `refused`) while the one the uuid field `who` names has
+/// turned `choice` off in their own settings. The row's flag does not follow it: a person's setting is told to whoever may
+/// run the command, when they run it, and to nobody who only reads the row.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HonoursDecl {
+    pub who: String,
+    pub choice: Honours,
+    pub refused: String,
 }
 
 /// One conditional `requires` entry of a command: `fields` are required when the record's `when` fields each hold
@@ -678,7 +703,8 @@ pub struct OnEnter {
     /// A module effect id, for example `report.draft`.
     pub effect: String,
     /// The entity one record of which [`OnEnter::OPEN`] creates, once: it names the record that entered the state and
-    /// nothing else, and its blueprint's create fills the rest (`copy`, `from_settings`).
+    /// nothing else, and its blueprint's create fills the rest (`copy`, `from_settings`). On another effect, the entity
+    /// whose own module opens its records after it, in the same kind of job, which that module declares.
     pub opens: Option<String>,
 }
 
@@ -686,6 +712,8 @@ impl OnEnter {
     /// The effect that opens a record of the entity `opens` names, in a job of its own ([`Blueprint::open_job`]): what
     /// refuses that record leaves the state it follows as it is.
     pub const OPEN: &'static str = "record.open";
+    /// The effects after which another module opens the records `opens` names.
+    pub const BEFORE_OTHERS: [&'static str; 1] = ["report.draft"];
 }
 
 /// See [`OnEnter::listed`] and [`OnEnter::setting`].

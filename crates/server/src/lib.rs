@@ -49,6 +49,7 @@ pub mod platform;
 mod popularity;
 pub mod popups;
 pub mod prefs;
+pub mod providers;
 pub mod rating;
 pub mod records;
 pub mod reports;
@@ -120,8 +121,33 @@ pub type AppPlanner = Planner<Arc<Kernel>, Arc<Kernel>>;
 pub type AppReporting = mod_reports::Reporting<Arc<Kernel>, Arc<Kernel>, Arc<dyn Clock>>;
 /// The derived-status runner as wired here (its messages go to the kernel outbox).
 pub type AppDerivation = Derivation<Arc<Kernel>, Arc<Kernel>>;
-/// The durable job runner as wired here: automations, and the occurrence module's timer jobs.
-pub type AppRunner = kernel::Automations<OccurrenceTimers>;
+/// The durable job runner as wired here: automations, and the modules' timer jobs.
+pub type AppRunner = kernel::Automations<AppTimers>;
+
+/// The modules' timer jobs: each kind is taken by the module that declares it.
+pub struct AppTimers {
+    occurrences: OccurrenceTimers,
+    sections: mod_reports::settled::SectionTimers,
+}
+
+impl kernel_api::TimerHandler for AppTimers {
+    fn handles(&self, kind: &str) -> bool {
+        self.occurrences.handles(kind) || self.sections.handles(kind)
+    }
+
+    async fn run<U: kernel_api::Records + kernel_api::Settings>(
+        &self,
+        unit: &U,
+        ctx: &kernel_api::RequestCtx,
+        job: &kernel_api::TimerJob,
+    ) -> Result<(), PortError> {
+        if self.sections.handles(&job.kind) {
+            self.sections.run(unit, ctx, job).await
+        } else {
+            self.occurrences.run(unit, ctx, job).await
+        }
+    }
+}
 
 /// The pack's templates (`messaging.yaml`) with their texts (`i18n`), for the channels' adapters.
 pub struct PackTexts(pub &'static Manifest);
@@ -194,7 +220,7 @@ impl AppState {
             self.kernel.clone(),
             Box::new(PackTexts(self.manifest)),
             Box::new(looks),
-            vec![Box::new(email::simulator::shared())],
+            providers::emails(),
         )
     }
     /// The outbox dispatcher: SMS, email and push over the tenant's connections, capture for every other channel until
@@ -205,18 +231,9 @@ impl AppState {
         install_checks(&self.kernel);
         let capture: Arc<dyn kernel_api::Channels> = self.channels.clone();
         let texts = || Box::new(PackTexts(self.manifest));
-        let sms = sms::Gate::new(
-            self.kernel.clone(),
-            texts(),
-            vec![Box::new(sms::simulator::shared())],
-        );
-        let push = adapter_channels::push::Gate::new(
-            self.kernel.clone(),
-            texts(),
-            vec![Box::new(
-                adapter_channels::push::simulator::Simulator::shared(),
-            )],
-        );
+        let sms = sms::Gate::new(self.kernel.clone(), texts(), providers::texts());
+        let push =
+            adapter_channels::push::Gate::new(self.kernel.clone(), texts(), providers::pushes());
         Ok(Dispatcher::new(self.kernel.clone(), capture)?
             .with_adapter("sms", Arc::new(sms))
             .with_adapter("email", Arc::new(self.email()))
@@ -310,7 +327,10 @@ impl AppState {
     /// The durable job runner: automation jobs and the modules' timer jobs, from the kernel's job table.
     pub fn runner(&self) -> Result<AppRunner, PortError> {
         install_checks(&self.kernel);
-        let timers = OccurrenceTimers::new(self.clock.clone(), self.manifest)?;
+        let timers = AppTimers {
+            occurrences: OccurrenceTimers::new(self.clock.clone(), self.manifest)?,
+            sections: mod_reports::settled::SectionTimers::new(self.clock.clone(), self.manifest)?,
+        };
         Ok(kernel::Automations::new(self.kernel.clone()).with_timers(timers))
     }
 

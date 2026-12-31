@@ -21,6 +21,7 @@ import type { Paging } from './pager.ts';
 import { popupAnswerOf, type MarkAnswer, type PopupAnswer, type PopupMark } from './popups.ts';
 import { DIRECTORY_REFUSED, peopleDirectory, presentOf, routeTransport, type DirectoryTransport } from './people.ts';
 import { offlineSettingsOf, type OfflineSettings } from './offline.ts';
+import { landingOf } from './landing.ts';
 
 export type QueryDecl = { entity: string; kind?: 'list' | 'one' | 'count' | 'metric' | 'history' | 'settings' | 'directory' | 'inbox' | 'onboarding' | 'bookings'; metric?: string; measure?: string; fields: string[]; args?: Record<string, string> };
 /** A tenant as the renderer knows it. `cedar` (the spike's mock Cedar answers) is the tests' only: the product app
@@ -678,6 +679,12 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
         }
       })();
       return prefsRead;
+    },
+    /** fx-scr-landing: the page the agency opens the app on for this person's sign-up state (`GET /v1/me/landing`; null:
+     *  the home); undefined when the server does not say. */
+    async landing(): Promise<string | null | undefined> {
+      const r = await fetch(`${base}/v1/me/landing`, { headers: headers() });
+      return r.ok ? landingOf(await r.json()) : undefined;
     },
     /** Keeps a change of the person's own preferences (`PUT /v1/me/prefs`: each key set, or removed with null); false
      *  when it was not kept, so the caller can keep it to send again. Each write goes once the one before it has

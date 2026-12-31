@@ -1,6 +1,7 @@
 //! Table metadata. The query builder reads it to add the tenant predicate, check fields and types, and map Cedar
 //! attributes to columns; the schema generator reads it to write migrations. Pack tables come from blueprints
 //! (`manifest`); the kernel's own tables (closure, trail, config, policies, contact points, outbox, jobs) are declared here.
+use crate::messaging::recipient_sets::{Choice, choice};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::{Mutex, OnceLock};
 
@@ -433,6 +434,8 @@ pub struct Table {
     pub variants: Option<Variants>,
     /// Named commands (blueprint).
     pub commands: BTreeMap<String, CommandDecl>,
+    /// The choice each command that `honours` one reads, by command.
+    pub(crate) honours: BTreeMap<String, Choice>,
     /// Records guards and locks may read (blueprint `relations`), by name.
     pub relations: BTreeMap<String, Relation>,
     /// Instants guards may read (blueprint `instants`): a field plus or minus a declared setting.
@@ -1040,6 +1043,7 @@ fn internal(
         coded: vec![],
         clears: vec![],
         unique_contacts: None,
+        honours: BTreeMap::new(),
         open: None,
         history: None,
         import: None,
@@ -2469,6 +2473,9 @@ impl Catalog {
                 open: (b.open.iter())
                     .map(|o| (o.clone(), table_of(&o.entity).unwrap_or_default()))
                     .next(),
+                honours: (b.commands.iter())
+                    .filter_map(|(n, c)| Some((n.clone(), choice(m, &c.honours.as_ref()?.choice)?)))
+                    .collect(),
                 unique_contacts: b.unique_contacts.as_ref().map(|u| UniqueContacts {
                     fields: u.fields.iter().map(|(f, k)| (intern(f), *k)).collect(),
                     proven: u

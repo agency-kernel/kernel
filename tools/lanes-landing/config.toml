@@ -5,8 +5,14 @@ target = "main"
 tag_prefix = "approved/"
 short_sha_len = 12
 
-# Ported and not yet landed, at most (kernel approval tags still present count; AGENTS.md work-in-progress limit).
-max_in_flight = 4
+# Open pull requests that may use the runners at once. Not counted: a red one and one that conflicts with main (they wait
+# for their lane), and up to green_free green ones (they only wait for the queue).
+max_open = 6
+green_free = 6
+
+# The merge queue's log (tools/merge-queue/config.toml): a commit it refused is not approved again.
+queue_log_ref = "merge-queue-log"
+queue_log_file = "docs/merge-queue.log.md"
 
 # Where approvals come from: branches and files of the transport repository (README "Where approvals come from").
 inbox_ref = "briefs/inbox"

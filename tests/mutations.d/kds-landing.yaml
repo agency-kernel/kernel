@@ -1,0 +1,72 @@
+# Where a person lands (spikes/s4-ui/runtime/src/landing.ts, host.tsx).
+format: mutations/1
+mutations:
+  # The app never asks: everybody opens on the same home, whatever their sign-up still needs.
+  - id: kds-ld-asked
+    rule: kds-ld-1
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "landingPage(() => (api as RecordsApi).landing(), sel.tenant, principalOf(sel.token, sel.roles), { waitMs }) : null;"
+    replace: "null : null;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off landing-by-state.spec.ts -g "landing web: the home opens"'
+    fails_with: "THE HOME IS NOT THE PAGE OF THE STATE"
+
+  # Any address is replaced by the landing page.
+  - id: kds-ld-link
+    rule: kds-ld-1
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "    (asked === opts.home ? homeDoc("
+    replace: "    at.asked ??= { loc, page: askLanding() };\n    (asked ? homeDoc("
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off landing-by-state.spec.ts -g "landing web: an address"'
+    fails_with: "A LINK FOLLOWED IS REPLACED BY THE LANDING PAGE"
+
+  # The last step is done and the home still shows the sign-up until the page is loaded again.
+  - id: kds-ld-goes-on
+    rule: kds-ld-1
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "      setRelanded((n) => n + 1);"
+    replace: "      void setRelanded;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off landing-by-state.spec.ts -g "landing web: the step"'
+    fails_with: "THE SIGN-UP IS DONE AND THE HOME STAYS ON IT"
+
+  # A page the reader may see nothing of is shown empty in place of their home.
+  - id: kds-ld-empty
+    rule: kds-ld-1
+    file: spikes/s4-ui/runtime/src/landing.ts
+    search: "if (doc && holdsSomething(doc))"
+    replace: "if (doc)"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test test/unit/landing-by-state.test.ts"
+    fails_with: "SOMEBODY LANDS ON A PAGE WITH NOTHING FOR THEM"
+
+  # The page kept on the device is anybody's.
+  - id: kds-ld-kept
+    rule: kds-ld-1
+    file: spikes/s4-ui/runtime/src/landing.ts
+    search: "[tenant, who].map(encodeURIComponent)"
+    replace: "[tenant].map(encodeURIComponent)"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test test/unit/landing-by-state.test.ts"
+    fails_with: "A LANDING PAGE KEPT FOR SOMEBODY ELSE IS USED"
+
+  # The answer after the last step is given up after 1.5 s: the person stays on a sign-up that is done.
+  - id: kds-ld-slow
+    rule: kds-ld-1
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "void askLanding(60_000).then("
+    replace: "void askLanding().then("
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off landing-by-state.spec.ts -g "landing web: it goes on"'
+    fails_with: "A SLOW ANSWER LEAVES THE PERSON ON A SIGN-UP THAT IS DONE"
+
+  # Signing out leaves the landing page of the person on the device.
+  - id: kds-ld-out
+    rule: kds-ld-1
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "  forgetLanding();"
+    replace: "  void forgetLanding;"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test test/unit/landing-by-state.test.ts"
+    fails_with: "SIGNING OUT LEAVES THE LANDING PAGE ON THE DEVICE"

@@ -15,8 +15,10 @@ use crate::targets::AppliesWhen;
 mod check;
 mod live;
 mod prove;
+mod tree;
 pub use check::{AgencyField, AgencyFields, check, kept_fields, required_fields};
 pub use live::{Joined, live, read};
+pub use tree::{text, tree};
 
 pub(crate) use check::may_open;
 
@@ -124,6 +126,14 @@ fn whole(why: Why, detail: String) -> Vec<Refusal> {
 
 fn limit(m: &Manifest, key: ConfigKey) -> Result<usize, Vec<Refusal>> {
     m.limit(key).map_err(|e| whole(Why::Limit, e))
+}
+
+/// How long a condition of `set` may be to be read at all, whatever is wrong with its rule; none is of a set too long.
+pub fn readable(m: &Manifest, set: &Json) -> Option<usize> {
+    let bytes = m.limit(ConfigKey("forms.agency_rules_max_bytes")).ok()?;
+    let fits = set.to_string().len() <= bytes;
+    let chars = m.limit(ConfigKey("forms.expression_max_length"));
+    chars.ok().filter(|_| fits)
 }
 
 /// Reads a stored or proposed set. Everything wrong with its format, never what its rules mean ([`check`]).

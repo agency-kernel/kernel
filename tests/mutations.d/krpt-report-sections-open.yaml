@@ -1,0 +1,208 @@
+format: mutations/1
+# A session's report opens with what its people write in it (k-report-sections-open).
+mutations:
+  # The state that opens a report asks for what is written in it.
+  - id: sections-open-planned
+    rule: rpr-28
+    file: crates/mod-occurrences/src/derived.rs
+    search: "                    if e.opens.is_some() {\n"
+    replace: "                    if e.opens.is_none() {\n"
+    run: cargo test -p server --all-features --test report_rules a_settled_session_opens_what_its_tutor_writes
+    fails_with: "HELD in the room"
+    needs: [db]
+
+  # ... and the module that declares the job runs it, not the one whose prefix it has.
+  - id: sections-open-by-their-module
+    rule: rpr-28
+    file: crates/manifest/src/modules.rs
+    search: "        by(&|j| j == kind).or_else(|| "
+    replace: "        by(&|_| false).or_else(|| "
+    run: cargo test -p manifest --lib an_effect_names_only_what_a_module_says_it_opens
+    fails_with: "tutoring pack: manifest occurrence: on_enter: report_section needs"
+
+  # An effect names no entity whose module does not open it.
+  - id: opens-by-a-module-declared
+    rule: rpr-28
+    file: crates/manifest/src/variants.rs
+    search: "        x.provides.jobs.contains(&job) && "
+    replace: "        !job.is_empty() && "
+    run: cargo test -p manifest --lib an_effect_names_only_what_a_module_says_it_opens
+    fails_with: "no refusal: on_enter: participation needs the effect"
+
+  # Nobody has come: the session is its own tutor's and pupil's.
+  - id: sections-own-people
+    rule: rpr-29
+    file: crates/mod-reports/src/lib.rs
+    search: "            if let Some(person) = own\n"
+    replace: "            if let Some(person) = own.filter(|_| false)\n"
+    run: cargo test -p server --all-features --test report_rules a_settled_session_opens_what_its_tutor_writes
+    fails_with: "PUPIL ABSENT"
+    needs: [db]
+
+  # ... and only then: whoever came in a role has it.
+  - id: sections-who-came-first
+    rule: rpr-29
+    file: crates/mod-reports/src/lib.rs
+    search: "                && !came.contains(role)\n"
+    replace: "                && true\n"
+    run: cargo test -p server --all-features --test report_rules only_who_is_on_the_session_writes_or_is_scored
+    fails_with: "WHO CAME"
+    needs: [db]
+
+  # Having come is told by the attendance too ...
+  - id: sections-came-by-attendance
+    rule: rpr-29
+    file: crates/mod-reports/src/lib.rs
+    search: "attendance.is_some_and(|a| CAME.contains(&a.as_str()))"
+    replace: "attendance.is_some_and(|_| false)"
+    run: cargo test -p server --all-features --test report_rules the_sessions_own_people_count_until_someone_came_in_their_role
+    fails_with: "SECOND PROVIDER Some\\(\"present\"\\)"
+    needs: [db]
+
+  # ... and an absence is none.
+  - id: sections-absence-is-none
+    rule: rpr-29
+    file: crates/mod-reports/src/lib.rs
+    search: "attendance.is_some_and(|a| CAME.contains(&a.as_str()))"
+    replace: "attendance.is_some()"
+    run: cargo test -p server --all-features --test report_rules the_sessions_own_people_count_until_someone_came_in_their_role
+    fails_with: "SECOND PROVIDER Some\\(\"absent_excused\"\\)"
+    needs: [db]
+
+  # A stand-in the session names has the role.
+  - id: sections-stand-in
+    rule: rpr-29
+    file: crates/mod-reports/src/lib.rs
+    search: "                own = read::opt_uuid(occ, field)?.or(own);\n"
+    replace: "                own = own.or(read::opt_uuid(occ, field)?);\n"
+    run: cargo test -p server --all-features --test report_rules the_sessions_own_people_count_until_someone_came_in_their_role
+    fails_with: "ITS STAND-IN"
+    needs: [db]
+
+  # A report opened late is not late at once.
+  - id: sections-due-from-opening
+    rule: rpr-28
+    file: crates/mod-reports/src/lib.rs
+    search: "            past if past <= now => "
+    replace: "            past if past <= now && false => "
+    run: cargo test -p server --all-features --test report_rules the_sessions_own_people_count_until_someone_came_in_their_role
+    fails_with: "NOT LATE AT ONCE"
+    needs: [db]
+
+  # Nor is the module being off.
+  - id: sections-module-off
+    rule: rpr-30
+    file: crates/mod-reports/src/settled.rs
+    search: "[NO_PARTICIPANT, MODULE_OFF]"
+    replace: "[NO_PARTICIPANT, \"none\"]"
+    run: cargo test -p server --all-features --test report_rules nothing_opens_while_the_reporting_module_is_off
+    fails_with: "REFUSED: .*route.not_found"
+    needs: [db]
+
+  # Someone opens the same ones at once: the job runs again.
+  - id: sections-opened-twice
+    rule: rpr-30
+    file: crates/mod-reports/src/settled.rs
+    search: "                Err(PortError::Refused(Reason::new(AGAIN)))\n"
+    replace: "                Err(PortError::Refused(r))\n"
+    run: cargo test -p server --all-features --test report_rules sections_opened_twice_at_once_are_opened_once
+    fails_with: "TAKEN UP AGAIN"
+    needs: [db]
+
+  # No effect that plans nothing names what opens.
+  - id: opens-after-an-effect-that-plans
+    rule: rpr-28
+    file: crates/manifest/src/variants.rs
+    search: "OnEnter::BEFORE_OTHERS.contains(&o.effect.as_str())"
+    replace: "(o.effect != OnEnter::OPEN)"
+    run: cargo test -p manifest --lib an_effect_names_only_what_a_module_says_it_opens
+    fails_with: "no refusal: on_enter: report_section needs"
+
+  # No module declares such a job that nothing plans for it.
+  - id: opens-job-planned
+    rule: rpr-28
+    file: crates/manifest/src/variants.rs
+    search: "                if md.provides.jobs.contains(&job)\n"
+    replace: "                if false\n"
+    run: cargo test -p manifest --lib an_effect_names_only_what_a_module_says_it_opens
+    fails_with: "no refusal: jobs: occurrence.starts.session_feedback"
+
+  # A pupil who may still come is not scored without their place.
+  - id: sections-score-once-over
+    rule: rpr-29
+    file: crates/mod-reports/src/lib.rs
+    search: "        let expected = over && "
+    replace: "        let expected = (over || true) && "
+    run: cargo test -p server --all-features --test report_rules a_report_open_from_the_start_waits_for_who_comes
+    fails_with: "NOT SCORED before it is over"
+    needs: [db]
+
+  # A meeting scores nobody who has no place in it.
+  - id: sections-meeting-scores-nobody-absent
+    rule: rpr-29
+    file: crates/mod-reports/src/lib.rs
+    search: "read::opt_text(&occ, f::MEETING_TYPE)?.is_none();"
+    replace: "read::opt_text(&occ, f::MEETING_TYPE).is_ok();"
+    run: cargo test -p server --all-features --test report_rules only_who_is_on_the_session_writes_or_is_scored
+    fails_with: "A MEETING scores nobody absent"
+    needs: [db]
+
+  # A section handed in takes nothing more.
+  - id: sections-handed-in-closed
+    rule: rpr-28
+    file: crates/mod-reports/src/lib.rs
+    search: "            if read::text(s, &t.section_draft.0)? != t.section_draft.1 {\n"
+    replace: "            if read::text(s, &t.section_draft.0)?.is_empty() {\n"
+    run: cargo test -p server --all-features --test report_rules a_report_open_from_the_start_waits_for_who_comes
+    fails_with: "HANDED IN BEFORE the end"
+    needs: [db]
+
+  # The job sees the sections of a report out of sight, or it would open them a second time.
+  - id: sections-timer-sees-withheld
+    rule: rpr-30
+    file: packs/tutoring/access/policies.cedar
+    search: "  principal in Role::\"system_flow\" || principal in Role::\"system_session_roster\" || principal in Role::\"system_timer\"\n};\n\n// Its scores are seen as it is.\n@id"
+    replace: "  principal in Role::\"system_flow\" || principal in Role::\"system_session_roster\"\n};\n\n// Its scores are seen as it is.\n@id"
+    run: cargo test -p server --all-features --test report_rules the_sections_job_looks_again_when_it_runs
+    fails_with: "SECTIONS JOB NOT DONE"
+    needs: [db]
+
+  # A session called off since opens nothing.
+  - id: sections-called-off
+    rule: rpr-30
+    file: crates/mod-reports/src/settled.rs
+    search: "        if t.session_closed\n            .contains(&read::text(&occ, &t.session_status)?)\n        {\n"
+    replace: "        if false {\n"
+    run: cargo test -p server --all-features --test report_rules the_sections_job_looks_again_when_it_runs
+    fails_with: "REFUSED: .*occurrence.cancelled"
+    needs: [db]
+
+  # The timer opens sections and score rows by rights of its own.
+  - id: sections-timer-right
+    rule: rpr-30
+    file: packs/tutoring/access/policies.cedar
+    search: "permit (principal in Role::\"system_timer\", action in [Action::\"create\", Action::\"view_internal\"], resource is ReportSection)"
+    replace: "permit (principal in Role::\"system_timer\", action == Action::\"view_internal\", resource is ReportSection)"
+    run: cargo test -p server --all-features --test report_rules a_settled_session_opens_what_its_tutor_writes
+    fails_with: "REFUSED: .*access.forbidden"
+    needs: [db]
+
+  # ... and the score rows.
+  - id: sections-timer-score-right
+    rule: rpr-30
+    file: packs/tutoring/access/policies.cedar
+    search: "permit (principal in Role::\"system_timer\", action == Action::\"create\", resource is ReportScore)"
+    replace: "permit (principal in Role::\"system_timer\", action == Action::\"view\", resource is ReportScore)"
+    run: cargo test -p server --all-features --test report_rules a_report_open_from_the_start_waits_for_who_comes
+    fails_with: "REFUSED: .*access.forbidden.*"
+    needs: [db]
+
+  # The job reads a setting on a second connection: with none left it waits for ever.
+  - id: sections-open-one-connection
+    rule: rpr-28
+    file: crates/kernel/src/automations/unit.rs
+    search: "        let tx = &self.session.tx;\n        Ok(self.kernel.setting_for_in(tx, ctx, key, t).await?)"
+    replace: "        Ok(self.kernel.k_setting_for(ctx, key, t).await?)"
+    run: cargo test -p server --all-features --test report_rules sections_open_on_the_only_connection_there_is
+    fails_with: "SECTIONS CONNECTION: THE JOB WAITS FOR A SECOND CONNECTION"
+    needs: [db]

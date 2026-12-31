@@ -9,7 +9,6 @@
 //! another provider is answered `ai.not_connected`. The feature is off until the agency lists `help_chat` in
 //! `ai.features`, and the gate refuses before anything is sent when it is off, unconnected or over the month's limit.
 use adapter_ai::Gate;
-use adapter_ai::simulator::Simulator;
 use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
 use axum::http::HeaderMap;
@@ -123,7 +122,7 @@ async fn ask(
     // the body: only its kind is answered.
     let Json(b) = body.map_err(not_a_conversation)?;
     let request = request(b)?;
-    let gate = Gate::new(s.kernel.clone(), vec![Box::new(Simulator)]);
+    let gate = Gate::new(s.kernel.clone(), crate::providers::ai());
     let a = gate.ask(&c, &request).await?;
     // `cut_short`: the answer stopped at the longest one allowed.
     Ok(Json(json!({ "text": a.text, "cut_short": !a.complete })))

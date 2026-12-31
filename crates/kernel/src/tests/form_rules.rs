@@ -91,6 +91,7 @@ fn the_shared_cases_hold_on_the_server() {
     let cases = file["cases"].as_array().unwrap();
     assert!(cases.len() > 30);
     let cel = |j: &serde_json::Value| crate::command::cel_of(&Value::Json(j.clone()));
+    let drawn_cases = std::cell::Cell::new(0);
     let wrong: Vec<&str> = cases
         .iter()
         .filter(|c| {
@@ -99,11 +100,20 @@ fn the_shared_cases_hold_on_the_server() {
                 .with("related", cel(&c["related"]))
                 .with("settings", cel(&c["settings"]))
                 .with("today", cel(&file["today"]));
-            env.form_holds(c["expr"].as_str().unwrap()) != c["holds"].as_bool().unwrap()
+            let src = c["expr"].as_str().unwrap();
+            // Drawn as a tree and written back, it says the same.
+            let drawn = manifest::form_rules_agency::tree(src, 1000);
+            let back = drawn.map(|t| manifest::form_rules_agency::text(&t).unwrap());
+            drawn_cases.set(drawn_cases.get() + usize::from(back.is_some()));
+            [src, back.as_deref().unwrap_or(src)]
+                .iter()
+                .any(|src| env.form_holds(src) != c["holds"].as_bool().unwrap())
         })
         .map(|c| c["name"].as_str().unwrap())
         .collect();
     assert!(wrong.is_empty(), "FORM CASES: {wrong:?}");
+    let drawn = drawn_cases.get();
+    assert!(drawn > 30, "FORM CASES DRAWN: {drawn} of {}", cases.len());
 }
 
 pub(super) struct People {

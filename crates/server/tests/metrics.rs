@@ -56,12 +56,6 @@ fn pack_with(measures: &str) -> &'static manifest::Manifest {
                 .to_string(),
         ),
         (
-            "packs/tutoring/blueprints/report_section.yaml",
-            "  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention,",
-            "  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall,"
-                .to_string(),
-        ),
-        (
             "packs/tutoring/blueprints/individual.yaml",
             "  measure: [engagement_months, attendance_rate]\n",
             "  measure: [hours_target, engagement_months, attendance_rate]\n".to_string(),
@@ -80,6 +74,14 @@ fn pack_with(measures: &str) -> &'static manifest::Manifest {
             for (_, from, to) in edits.iter().filter(|(path, _, _)| p == path) {
                 assert!(text.contains(from), "{p} has no {from:?}");
                 text = text.replacen(from, to, 1);
+            }
+            // the rating leaves the internal list, whatever other fields the list names
+            if p.ends_with("/report_section.yaml") {
+                let line = (text.lines().find(|l| l.starts_with("  internal: [")))
+                    .expect("the internal list");
+                let open = line.replacen(" rating_attention,", "", 1);
+                assert_ne!(line, open, "rating_attention is not internal any more");
+                text = text.replacen(line, &open, 1);
             }
             (*p, text)
         })

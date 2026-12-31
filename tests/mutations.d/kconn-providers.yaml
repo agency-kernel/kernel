@@ -1,0 +1,50 @@
+# The one list of the providers an agency may connect (ADR 037, server::providers).
+format: mutations/1
+mutations:
+  - id: providers-only-simulators
+    rule: ADR 037
+    file: crates/adapter-channels/src/sms/simulator.rs
+    search: 'pub const ID: &str = "sms-simulator";'
+    replace: 'pub const ID: &str = "sms-live";'
+    run: cargo test -p server --all-features --test providers only_simulators
+    fails_with: "ON OFFER WITHOUT THE OWNER'S YES"
+
+  - id: providers-simulator-calls-nothing
+    rule: ADR 037
+    file: crates/server/src/providers.rs
+    search: "Self::Crm(make) => make().declaration(),"
+    replace: "Self::Crm(make) => ProviderDecl { hosts: &[\"crm.example.test\"], ..make().declaration() },"
+    run: cargo test -p server --all-features --test providers only_simulators
+    fails_with: 'A SIMULATOR THAT CALLS A HOST'
+
+  - id: providers-kind
+    rule: ADR 037
+    file: crates/server/src/providers.rs
+    search: 'Self::Push(_) => "push",'
+    replace: 'Self::Push(_) => "sms",'
+    run: cargo test -p server --all-features --test providers every_provider_serves
+    fails_with: 'ANOTHER KIND: push-simulator'
+
+  - id: providers-own-check
+    rule: ADR 037
+    file: crates/server/src/providers.rs
+    search: "tester: Some(|| Arc::new(adapter_crm::simulator::Simulator::default())),"
+    replace: "tester: Some(|| Arc::new(adapter_ai::simulator::Simulator)),"
+    run: cargo test -p server --all-features --test providers every_provider_serves
+    fails_with: 'THE CHECK OF ANOTHER PROVIDER'
+
+  - id: providers-none-forgotten
+    rule: ADR 037
+    file: crates/server/src/providers.rs
+    search: "    OFFERED.iter().map(|o| o.serves.declaration()).collect()"
+    replace: "    OFFERED.iter().skip(1).map(|o| o.serves.declaration()).collect()"
+    run: cargo test -p server --all-features --test providers every_adapter
+    fails_with: 'AN ADAPTER IN NO LIST'
+
+  - id: providers-one-place
+    rule: ADR 037
+    file: crates/server/src/content.rs
+    search: "crate::providers::content()"
+    replace: "vec![Box::new(adapter_content::simulator::Simulator)]"
+    run: cargo test -p server --all-features --test providers no_other_place
+    fails_with: 'A PROVIDER MADE IN'

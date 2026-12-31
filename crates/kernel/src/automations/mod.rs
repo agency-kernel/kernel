@@ -180,6 +180,9 @@ pub(crate) struct Declarations {
     pub live: Vec<AutomationDecl>,
     /// Those whose live version `always_runs`: no `flow_set` key may name one, and a run reads none for it.
     pub always: std::collections::BTreeSet<String>,
+    /// The flow of each automation that follows a command (any version), its table and the commands: the history hides
+    /// its runs from who may not see that such a command ran.
+    pub after: Vec<(String, String, Vec<String>)>,
     /// The flows of `internal` automations (any version): their trail entries tell an internal field.
     pub internal: std::collections::BTreeSet<String>,
     /// Reason codes declared `rerun_cures` (`reasons.yaml`): a job refused with one is retried, never
@@ -239,6 +242,15 @@ impl Declarations {
         d.offset_keys = offsets
             .filter_map(|t| match t {
                 Trigger::RelativeTime { offset, .. } => offset.key().map(String::from),
+                _ => None,
+            })
+            .collect();
+        d.after = (m.automations.automations.iter())
+            .filter_map(|a| match &a.trigger {
+                Trigger::CommandRun { entity, commands } => {
+                    let table = d.tables.get(entity)?;
+                    Some((a.flow(), table.clone(), commands.clone()))
+                }
                 _ => None,
             })
             .collect();

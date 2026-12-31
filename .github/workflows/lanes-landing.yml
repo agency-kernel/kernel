@@ -1,8 +1,8 @@
 # Lanes landing (tools/lanes-landing/README.md): ports reviewed lane branches from the transport repository to kernel
 # pull requests and approves them for the merge queue, with no orchestrator turn.
 #
-# Kill switch: the repository variable LANES_LANDING. Unset or anything but `on`, the job is skipped (no minutes);
-# land.py also refuses to push unless LANES_LANDING=on reaches it. Schedule and dispatch only: both run main's copy of
+# Kill switch: the repository variable LANES_LANDING. `on` lands; `dry` runs the same round and pushes nothing; unset or
+# anything else, the job is skipped (no minutes). land.py also refuses to push unless LANES_LANDING=on reaches it. Schedule and dispatch only: both run main's copy of
 # this file, never a branch's, so the app key is only ever given to reviewed code on main.
 # Needs, set by the owner: variables LANES_LANDING, LANDING_APP_CLIENT_ID, LANES_TRANSPORT_REPO (the transport
 # repository's name, same owner); secret LANDING_APP_KEY (the bot app, installed on this repository with contents + pull requests write, and on
@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   land:
-    if: ${{ vars.LANES_LANDING == 'on' && github.ref == 'refs/heads/main' }}
+    if: ${{ (vars.LANES_LANDING == 'on' || vars.LANES_LANDING == 'dry') && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -37,8 +37,8 @@ jobs:
         with:
           client-id: ${{ vars.LANDING_APP_CLIENT_ID }}
           private-key: ${{ secrets.LANDING_APP_KEY }}
-          permission-contents: write
-          permission-pull-requests: write
+          permission-contents: ${{ vars.LANES_LANDING == 'on' && 'write' || 'read' }}
+          permission-pull-requests: ${{ vars.LANES_LANDING == 'on' && 'write' || 'read' }}
       - id: transport
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:

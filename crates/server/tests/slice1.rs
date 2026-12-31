@@ -1069,6 +1069,10 @@ async fn same_tenant_scope_probes() {
             "no report section in this world: covered by reports.rs staff_delete_a_report_before_it_is_validated",
         ),
         (
+            "/v1/commands/report_sections/{id}/remind",
+            "staff only: covered by reports.rs staff_remind_an_author_and_not_twice_in_a_row",
+        ),
+        (
             "/v1/commands/report_sections/{id}/send_back",
             "no report section in this world: covered by reports.rs who_reads_and_corrects_sections",
         ),
