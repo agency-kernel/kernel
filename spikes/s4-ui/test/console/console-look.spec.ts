@@ -163,3 +163,13 @@ test('the buttons, tabs, choices and fields are the shared components: each read
   await page.locator('.layout').evaluate((e) => (e as HTMLElement).style.setProperty('--field-radius', '3px'));
   expect(await field.evaluate((e) => getComputedStyle(e).borderTopLeftRadius), "A FIELD'S CORNER IS THE FIELD TOKEN").toBe('3px');
 });
+
+test("a setting's own field reads the field's ground, as a field in a sentence does", async ({ page }) => {
+  await open(page, FIXTURES, `#/agency/${T1}/settings`, 1280);
+  await page.getByRole('navigation', { name: 'Areas' }).getByRole('button', { name: /^Matching/ }).click();
+  await page.getByRole('button', { name: /^Show advanced settings/ }).click();
+  const field = page.locator('[data-key="matching.proposals_max"] .control input');
+  await expect(field).toBeVisible();
+  await page.locator('.layout').evaluate((e) => (e as HTMLElement).style.setProperty('--field-background', 'rgb(9, 8, 7)'));
+  expect(await field.evaluate((e) => getComputedStyle(e).backgroundColor), "A SETTING'S FIELD READS THE FIELD TOKEN'S GROUND").toBe('rgb(9, 8, 7)');
+});

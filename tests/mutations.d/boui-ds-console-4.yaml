@@ -20,6 +20,15 @@ mutations:
     dir: spikes/s4-ui/console
     run: 'npm run -s build:fixtures && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off console-look.spec.ts -g "shared components"'
     fails_with: "A FIELD'S CORNER IS THE FIELD TOKEN"
+  # Review 347 SHOULD 1: a setting's own field sets its ground twice, and the surface colour wins over the field token.
+  - id: boui-ds-components-field-ground
+    rule: boui-66
+    file: spikes/s4-ui/console/src/styles.css
+    search: "font: inherit; font-size: var(--font-size-caption); width: 170px;"
+    replace: "font: inherit; font-size: var(--font-size-caption); background: var(--color-surface-base); width: 170px;"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off console-look.spec.ts -g "own field"'
+    fails_with: "A SETTING'S FIELD READS THE FIELD TOKEN'S GROUND"
   # A sentence card's line is no longer kept inside the card: in a wider font the time zone's field pushes the page
   # past 390 px (the CI runner's fonts, ds-console-5 run of 30 Dec).
   - id: boui-ds-sentence-in-card

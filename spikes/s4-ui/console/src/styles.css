@@ -61,7 +61,8 @@ td.num { text-align: right; }
 .chip { padding: 2px var(--space-2); border-radius: var(--radius-pill); font-size: var(--font-size-caption); background: var(--color-surface-raised); }
 .status-live { background: var(--color-status-successSoft); color: var(--color-status-success); }
 .status-suspended { background: var(--color-status-dangerSoft); color: var(--color-status-danger); }
-/* every field is the shared field (ds-components), at no specificity: a page's own rule still sets its width or height */
+/* every field is the shared field (ds-components), at no specificity: a page's own rule still sets its width, and a
+   height above the field's; none is lower than the field's height (`min-height`), as on web */
 :where(input:not([type='checkbox'], [type='radio'], [type='color'], [type='range']), select, textarea) { min-height: var(--field-height); box-sizing: border-box; padding: 0 var(--field-paddingX); border: 1px solid var(--field-border); border-radius: var(--field-radius); background: var(--field-background); color: inherit; font: inherit; }
 :where(textarea) { padding-block: var(--space-2); }
 .btn { display: inline-flex; align-items: center; min-height: var(--control-height-md); padding: 0 var(--button-paddingX); border-radius: var(--button-radius); font-weight: var(--button-weight); font-size: var(--font-size-caption); text-decoration: none; }
@@ -117,7 +118,7 @@ td.num { text-align: right; }
 .chain b { font-weight: 600; }
 .org { margin: 0; font-size: var(--font-size-caption); color: var(--color-category-2); }
 .control { flex: 0 1 auto; min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); align-items: flex-end; }
-.control input, .control select { height: var(--field-height); padding: 0 var(--field-paddingX); border: 1px solid var(--field-border); border-radius: var(--field-radius); background: var(--field-background); font: inherit; font-size: var(--font-size-caption); background: var(--color-surface-base); width: 170px; max-width: 100%; }
+.control input, .control select { height: var(--field-height); padding: 0 var(--field-paddingX); border: 1px solid var(--field-border); border-radius: var(--field-radius); background: var(--field-background); font: inherit; font-size: var(--font-size-caption); width: 170px; max-width: 100%; }
 .control input[aria-invalid='true'], .setting.sentence .said input[aria-invalid='true'] { border-color: var(--field-invalid-border); }
 @media (hover: hover) { :is(.control, .setting.sentence .said) :is(input, select):not(:disabled, [aria-invalid='true']):hover, .field textarea:not(:disabled, [aria-invalid='true']):hover { border-color: var(--field-hover); } }
 .control .yes-no { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 38px; font-size: var(--font-size-caption); }
