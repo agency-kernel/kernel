@@ -1406,3 +1406,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-31 14:06 | `approved/boui/message-flows/8e14f14452f2` | 1 | landed | in a batch of 6; main is now babecb1c17c0; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52972292335 |
 | 2026-12-31 14:06 | `approved/bos/filters-start/68b60639bff3` | 1 | landed | in a batch of 6; main is now babecb1c17c0; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52972292335 |
 | 2026-12-31 14:06 | `approved/kgap/agency-layer-adr/8dbdfaebc8cb` | 1 | landed | in a batch of 6; main is now babecb1c17c0; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52972292335 |
+| 2026-12-31 14:08 | `approved/boui/filter-values-later/32d31705db4a` | 1 | conflict | boui/filter-values-later does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/52972292335 |
