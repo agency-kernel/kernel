@@ -297,6 +297,27 @@ pub(crate) struct Count<'a> {
     pub measure: Measure<'a>,
 }
 
+impl Count<'_> {
+    /// Whether the caller may see none of the records it counts, or of those it counts them through or by.
+    pub(crate) fn unseen(&self) -> bool {
+        let never = |v: &Residual| *v == Residual::Never;
+        let through = self.through.as_ref().is_some_and(|t| never(&t.view));
+        let meets = self.meets.as_ref().is_some_and(|m| {
+            never(&m.view) || m.person.as_ref().is_some_and(|(_, view)| never(view))
+        });
+        never(&self.view)
+            || through
+            || meets
+            || match &self.measure {
+                Measure::Ratio(of, over) => of.unseen() || over.unseen(),
+                Measure::Fill { of, over, room, .. } => {
+                    of.unseen() || over.unseen() || room.as_ref().is_some_and(|r| r.unseen())
+                }
+                _ => false,
+            }
+    }
+}
+
 /// The days `[from, to)`, with the first instant of each in the tenant's zone.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Days {

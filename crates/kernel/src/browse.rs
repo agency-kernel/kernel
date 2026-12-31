@@ -385,6 +385,13 @@ impl Kernel {
                     Some(p) => Some(self.compile_filter(&s, ctx, t, p).await?),
                     None => None,
                 };
+                // A part among records the caller may never see is not known, which a share of 0 would deny.
+                if part.as_ref().is_some_and(filter::Compiled::unseen) {
+                    return Ok(Page {
+                        can_create,
+                        ..Page::default()
+                    });
+                }
                 let run = async |by: Option<&str>| {
                     let built = query::measured(
                         t,

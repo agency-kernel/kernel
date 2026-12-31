@@ -176,6 +176,9 @@ A count, a ratio of counts or an age is measured as the list shows it, each rela
 worked out once per record. The number on a hidden row is not in it, so two readers may get two averages, as their lists
 show two numbers. A ratio of counts is a percentage: it has an average and a median, and its sum is refused.
 
+A share whose `part` asks about related records, or counts them, is empty, never 0, for a reader who may
+see none of those records, or once their module is off: what they may not know is not told as "none".
+
 A ratio divides the sums, never averages the records' own ratios: a tutor with ten places weighs ten times one with a
 single place. A record where either number is missing, or masked from the reader, adds to neither sum.
 

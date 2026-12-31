@@ -1,6 +1,36 @@
 # The dashboard's figures (ADR 025): what each leaves out is part of its meaning.
 format: mutations/1
 mutations:
+  # A pupil whose attendance was not taken is no absence.
+  - id: attendance-taken-only
+    rule: C99
+    file: packs/tutoring/metrics.yaml
+    search: "{ field: status, op: eq, value: active }, { field: attendance, op: is_not_empty }] }"
+    replace: "{ field: status, op: eq, value: active }] }"
+    run: cargo test -p server --all-features --test metrics the_dashboard_figures
+    fails_with: "HAND COUNT of participation/attendance_share as manager"
+    needs: [db]
+
+  # A deleted report is not one still to write.
+  - id: reports-asked-for-only
+    rule: C99
+    file: packs/tutoring/metrics.yaml
+    search: "filter: { field: status, op: in, values: [draft, submitted, validated] }"
+    replace: "filter: { field: status, op: in, values: [draft, submitted, validated, deleted] }"
+    run: cargo test -p server --all-features --test metrics the_dashboard_figures
+    fails_with: "HAND COUNT of report_section/reports_written_share as manager"
+    needs: [db]
+
+  # A closed site aims for nothing.
+  - id: targets-of-open-sites
+    rule: C99
+    file: packs/tutoring/metrics.yaml
+    search: "    of: target_volunteers\n    filter: { field: status, op: eq, value: active }\n"
+    replace: "    of: target_volunteers\n"
+    run: cargo test -p server --all-features --test metrics the_dashboard_figures
+    fails_with: "A CLOSED SITE still counts"
+    needs: [db]
+
   # A percentage has an average, never a sum.
   - id: percentages-not-summed
     rule: C99
@@ -19,3 +49,22 @@ mutations:
     replace: "let mut all = counts.chain(ratios).chain(ages).chain(self.fills.iter().map(|c| (&c.name, &c.label)));"
     run: cargo test -p manifest --lib measures_are_checked_at_load
     fails_with: "matching_status cannot be measured"
+
+  # Whoever may see no feedback is told that none was sent.
+  - id: share-of-the-unseen
+    rule: S66
+    file: crates/kernel/src/browse.rs
+    search: "if part.as_ref().is_some_and(filter::Compiled::unseen) {"
+    replace: "if part.as_ref().is_some_and(|p| p.unseen() && t.name.is_empty()) {"
+    run: cargo test -p server --all-features --test metrics the_dashboard_figures
+    fails_with: "A SHARE NOT KNOWN to a remote coordinator"
+    needs: [db]
+
+  - id: share-by-an-unseen-count
+    rule: S66
+    file: crates/kernel/src/filter.rs
+    search: "            || (self.counts.iter()).any(|c| c.unseen() && self.plan.reads_count(c.name))\n"
+    replace: "            || (self.counts.iter()).any(|c| c.unseen() && self.plan.reads_count(c.table.name))\n"
+    run: cargo test -p server --all-features --test metrics the_dashboard_figures
+    fails_with: "A SHARE NOT KNOWN to a manager, by a count of a module off"
+    needs: [db]
