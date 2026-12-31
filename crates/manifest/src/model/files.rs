@@ -25,6 +25,8 @@ pub struct Manifest {
     pub translations: BTreeMap<String, BTreeMap<String, String>>,
     /// The pack's default Cedar policies.
     pub policies: String,
+    /// What an agency may give away on top of them (`access/offers.d/*.yaml`).
+    pub offers: Vec<crate::grants::Offer>,
     /// Declared shapes of `json` fields (`packs/<pack>/schemas.yaml`), by name (H9).
     pub schemas: BTreeMap<String, JsonSchema>,
     /// Channels, contact purposes and templates (`messaging.yaml`).

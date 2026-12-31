@@ -122,6 +122,7 @@ impl Manifest {
         let mut policies = String::new();
         let mut policy_blocks: BTreeMap<String, String> = BTreeMap::new();
         let mut grant_files: BTreeMap<String, grants::GrantsFile> = BTreeMap::new();
+        let mut offer_files: BTreeMap<String, grants::OffersFile> = BTreeMap::new();
         let mut schemas = BTreeMap::new();
         let mut messaging: Option<MessagingFile> = None;
         let mut modules: BTreeMap<String, Module> = BTreeMap::new();
@@ -200,6 +201,14 @@ impl Manifest {
                         return Err(err(path, format!("format {}", g.format)));
                     }
                     grant_files.insert((*f).to_string(), g);
+                }
+                // The most an agency may give away, one file per area.
+                [_, _, "access", "offers.d", f] if f.ends_with(".yaml") => {
+                    let o: grants::OffersFile = yaml(path, text)?;
+                    if o.format != grants::OFFERS_FORMAT {
+                        return Err(err(path, format!("format {}", o.format)));
+                    }
+                    offer_files.insert((*f).to_string(), o);
                 }
                 [_, _, "schemas.yaml"] => {
                     let f: SchemasFile = yaml(path, text)?;
@@ -342,6 +351,7 @@ impl Manifest {
             labels,
             translations,
             policies,
+            offers: vec![],
             schemas,
             messaging: messaging.unwrap_or_default(),
             modules: ordered_modules,
@@ -372,6 +382,7 @@ impl Manifest {
         let roles: Vec<&str> = roles.filter_map(|r| r.as_str()).collect();
         let rows = grants::compile(&grant_files, &m.blueprints, &roles)?;
         m.policies.push_str(&rows);
+        m.offers = grants::offers(offer_files, &m.blueprints, &roles)?;
         crm::check(&m)?;
         calendar::check(&m)?;
         i18n::check(&m)?;

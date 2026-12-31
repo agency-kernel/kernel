@@ -563,10 +563,10 @@ async fn an_overlay_adds_to_the_pack_set_for_its_tenant_only() {
             _ => format!("status {st}: {d}"),
         }
     };
-    assert_ne!(decision(&t, "tutor", "Series", "view").await, "always");
+    assert_ne!(decision(&t, "tutor", "SchoolClass", "view").await, "always");
     let kept = decision(&t, "coordinator", "Occurrence", "view").await;
     assert_ne!(kept, "never");
-    let all = [grant("permit", "tutor", "view", "Series", "all")];
+    let all = [grant("permit", "tutor", "view", "SchoolClass", "all")];
     w.s.kernel
         .publish_overlay(&t.boss, &all, "test")
         .await
@@ -577,21 +577,21 @@ async fn an_overlay_adds_to_the_pack_set_for_its_tenant_only() {
         "THE OVERLAY REPLACED THE PACK'S RULES"
     );
     assert_eq!(
-        decision(&t, "tutor", "Series", "view").await,
+        decision(&t, "tutor", "SchoolClass", "view").await,
         "always",
         "THE OVERLAY'S GRANT DID NOT APPLY"
     );
     assert_ne!(
-        decision(&other, "tutor", "Series", "view").await,
+        decision(&other, "tutor", "SchoolClass", "view").await,
         "always",
         "ANOTHER TENANT GOT THE GRANT"
     );
-    let unit = [grant("permit", "tutor", "view", "Series", "unit")];
+    let unit = [grant("permit", "tutor", "view", "SchoolClass", "unit")];
     w.s.kernel
         .publish_overlay(&t.boss, &unit, "test")
         .await
         .unwrap_or_else(|e| panic!("{e}"));
-    let d = decision(&t, "tutor", "Series", "view").await;
+    let d = decision(&t, "tutor", "SchoolClass", "view").await;
     assert!(
         d != "always" && d != "never",
         "A UNIT GRANT REACHED THE WHOLE AGENCY: {d}"
@@ -620,7 +620,7 @@ async fn an_overlay_grant_is_refused_by_name() {
     let t = w.tenant().await;
     let k = &w.s.kernel;
     for a in kernel::policy_overlay::KERNEL_ACTIONS {
-        let ok = grant("permit", "tutor", "view", "Series", "all");
+        let ok = grant("permit", "tutor", "view", "SchoolClass", "all");
         let r = k
             .publish_overlay(
                 &t.boss,
@@ -681,6 +681,61 @@ async fn an_overlay_grant_is_refused_by_name() {
         code, "access.policy_invalid",
         "an action the schema does not have"
     );
+    // Beyond what the pack offers: records nobody may be given, a role or an action its records do not list, and a
+    // wider reach. The same words as a forbid only take away, so they pass.
+    let ok = grant("permit", "coordinator", "edit", "SchoolClass", "unit");
+    for (role, action, entity, reach) in [
+        ("tutor", "view", "Individual", "unit"),
+        ("tutor", "view", "SpecialNeed", "all"),
+        ("learner", "view", "SchoolClass", "unit"),
+        ("tutor", "edit", "SchoolClass", "unit"),
+        ("coordinator", "edit", "SchoolClass", "all"),
+        ("coordinator", "view", "SchoolClass", "all"),
+    ] {
+        let beyond = grant("permit", role, action, entity, reach);
+        let (code, p) = refusal(
+            k.publish_overlay(&t.boss, &[ok.clone(), beyond], "test")
+                .await,
+            &format!("BEYOND THE OFFER: {role} {action} {entity} {reach}"),
+        );
+        assert_eq!(
+            (code.as_str(), &p["grant"]),
+            ("access.overlay_not_offered", &json!("1"))
+        );
+    }
+    // The whole list, so a new row is a decision and never a slip: nobody's own records, and no role that is not staff
+    // but a tutor's sight of classes and rooms.
+    let offers = &manifest::tutoring().offers;
+    let given: std::collections::BTreeSet<_> = offers.iter().map(|o| o.records.as_str()).collect();
+    assert_eq!(
+        given.into_iter().collect::<Vec<_>>(),
+        [
+            "Classroom",
+            "MediaItem",
+            "OrgUnitRecord",
+            "Partner",
+            "Period",
+            "Programme",
+            "RefItem",
+            "SchoolClass",
+            "ServiceType",
+            "SiteContact",
+            "SiteProfile",
+        ],
+        "RECORDS AN AGENCY MAY GIVE AWAY"
+    );
+    let staff = ["coordinator", "remote_coordinator", "referent"];
+    for o in offers {
+        let seen = ["Classroom", "SchoolClass"].contains(&o.records.as_str())
+            && o.actions == [manifest::grants::Act::View]
+            && o.roles == ["tutor"];
+        let theirs = o.roles.iter().all(|r| staff.contains(&r.as_str()));
+        assert!(seen || theirs, "OFFERED TO MORE THAN STAFF: {o:?}");
+    }
+    let less = grant("forbid", "learner", "view", "Individual", "all");
+    k.publish_overlay(&t.boss, &[ok, less], "test")
+        .await
+        .unwrap_or_else(|e| panic!("A FORBID ASKED FOR AN OFFER: {e}"));
 }
 
 /// A union that no longer holds (here a stored grant this pack cannot compile) refuses the tenant's every request and
@@ -699,13 +754,24 @@ async fn a_broken_overlay_refuses_its_tenant_and_its_admin_repairs_it() {
         .await
         .expect("A FORBID ON SETTINGS LOCKED THE REPAIR OUT");
     let tenant = t.boss.tenant.0;
+    // Stored while the pack offered it, and no longer offered: refused where it is applied too.
+    w.db.exec(&format!(
+        "INSERT INTO access_policies (tenant_id, id, version, source, kind, grants) VALUES ('{tenant}', '{}', 98, '', \
+         'add', '[{{\"effect\": \"permit\", \"role\": \"tutor\", \"action\": \"view\", \"entity\": \"Individual\", \"reach\": \"all\"}}]')",
+        Uuid::new_v4()
+    ))
+    .await;
+    let (st, b) = w.get("/v1/settings", &t.admin).await;
+    assert_eq!(st, 403, "A GRANT NO LONGER OFFERED APPLIED: {b}");
     w.db.exec(&format!(
         "INSERT INTO access_policies (tenant_id, id, version, source, kind, grants) VALUES ('{tenant}', '{}', 99, '', \
          'add', '[{{\"effect\": \"permit\", \"role\": \"tutor\", \"action\": \"view\", \"entity\": \"Gone\", \"reach\": \"all\"}}]')",
         Uuid::new_v4()
     ))
     .await;
-    let (st, b) = w.get(&check("tutor", "Series", "view"), &t.admin).await;
+    let (st, b) = w
+        .get(&check("tutor", "SchoolClass", "view"), &t.admin)
+        .await;
     assert_eq!(st, 403, "A BROKEN UNION ANSWERED: {b}");
     let (st, b) = w.get("/v1/settings", &t.admin).await;
     assert_eq!(st, 403, "A BROKEN UNION ANSWERED: {b}");
@@ -717,10 +783,13 @@ async fn a_broken_overlay_refuses_its_tenant_and_its_admin_repairs_it() {
     assert_eq!(kept, 1, "THE OVERLAY WAS DROPPED");
     // every operation is judged on the pack's set: a broken union never hides its versions or locks a restore out
     let seen = k.overlay_versions(&t.boss).await;
-    assert_eq!(seen.expect("A BROKEN UNION HID THE VERSIONS").len(), 3);
+    assert_eq!(seen.expect("A BROKEN UNION HID THE VERSIONS").len(), 4);
     // a restore goes through every check again: the broken version is not brought back
     let back = k.restore_overlay(&t.boss, 99, "test").await;
     assert!(back.is_err(), "A RESTORE SKIPPED THE CHECK: {back:?}");
+    let back = k.restore_overlay(&t.boss, 98, "test").await;
+    let (code, _) = refusal(back, "A RESTORE GAVE WHAT IS NOT OFFERED");
+    assert_eq!(code, "access.overlay_not_offered");
     let v = k.restore_overlay(&t.boss, 2, "test").await;
     assert_eq!(v.expect("A BROKEN UNION REFUSED THE RESTORE"), 100);
     // broken again: the restore made the union sound, and the publish below is the repair (review round 2)
@@ -737,7 +806,9 @@ async fn a_broken_overlay_refuses_its_tenant_and_its_admin_repairs_it() {
         .await
         .expect("THE REPAIR WAS REFUSED");
     assert_eq!(v, 102);
-    let (st, b) = w.get(&check("tutor", "Series", "view"), &t.admin).await;
+    let (st, b) = w
+        .get(&check("tutor", "SchoolClass", "view"), &t.admin)
+        .await;
     assert_eq!(st, 200, "{b}");
 }
 
@@ -749,7 +820,7 @@ const OVERLAY: &str = "/v1/settings/access/overlay";
 async fn an_overlay_is_published_with_a_reason_and_restored_as_a_new_version() {
     let Some(w) = world().await else { return };
     let t = w.tenant().await;
-    let g = json!([{"effect": "permit", "role": "tutor", "action": "view", "entity": "Series", "reach": "all"}]);
+    let g = json!([{"effect": "permit", "role": "tutor", "action": "view", "entity": "SchoolClass", "reach": "all"}]);
     let (st, b) = w
         .post(
             &format!("{OVERLAY}/publish"),
@@ -824,7 +895,9 @@ async fn an_overlay_is_published_with_a_reason_and_restored_as_a_new_version() {
         items[0]["published_by"].as_str(),
         Some(t.boss.actor.0.to_string().as_str())
     );
-    let (st, b) = w.get(&check("tutor", "Series", "view"), &t.admin).await;
+    let (st, b) = w
+        .get(&check("tutor", "SchoolClass", "view"), &t.admin)
+        .await;
     assert_eq!(
         (st, b["decision"].as_str()),
         (200, Some("always")),
@@ -882,7 +955,7 @@ async fn a_whole_set_version_is_listed_and_never_restored() {
 async fn an_overlay_write_is_limited_and_walled() {
     let Some(w) = world().await else { return };
     let (t, other) = (w.tenant().await, w.tenant().await);
-    let one = json!({"effect": "permit", "role": "tutor", "action": "view", "entity": "Series", "reach": "all"});
+    let one = json!({"effect": "permit", "role": "tutor", "action": "view", "entity": "SchoolClass", "reach": "all"});
     let max = 50;
     let (st, b) = w
         .post(

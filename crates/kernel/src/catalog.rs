@@ -979,6 +979,8 @@ pub struct Catalog {
     tables: BTreeMap<&'static str, Table>,
     /// The pack's declared json schemas (H9).
     schemas: BTreeMap<String, manifest::JsonSchema>,
+    /// The most an agency may give away through its policy overlay.
+    pub(crate) offers: Vec<manifest::grants::Offer>,
 }
 
 /// Interns names read from blueprints. Catalogs are built a handful of times per process (one per pack load),
@@ -3175,6 +3177,7 @@ impl Catalog {
             order: tables.iter().map(|t| t.name).collect(),
             tables: tables.into_iter().map(|t| (t.name, t)).collect(),
             schemas: m.schemas.clone(),
+            offers: m.offers.clone(),
         }
     }
 

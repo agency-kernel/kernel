@@ -1,0 +1,19 @@
+format: offers/1
+# The most an agency may give away of the records that describe it, not its people: its schools and what they hold, its
+# partners, programmes, lists, periods and media (ADR 004, `grants::Offer`). Its own grants stay inside a row, whoever
+# publishes them; records with no row here (people, their sessions, reports, health answers, settings) take none.
+# Managers are in no row: they have these rights already.
+offers:
+  - { records: OrgUnitRecord, roles: [coordinator, remote_coordinator, referent], actions: [view, edit], reach: unit }
+  - { records: SiteProfile, roles: [coordinator, remote_coordinator, referent], actions: [view, edit, create], reach: unit }
+  - { records: SiteContact, roles: [coordinator, remote_coordinator, referent], actions: [view, edit, create], reach: unit }
+  - { records: SchoolClass, roles: [coordinator, remote_coordinator, referent], actions: [view, edit, create], reach: unit }
+  - { records: SchoolClass, roles: [tutor], actions: [view], reach: all }
+  - { records: Classroom, roles: [coordinator, remote_coordinator, referent], actions: [view, edit, create], reach: unit }
+  - { records: Classroom, roles: [tutor], actions: [view], reach: unit }
+  - { records: Period, roles: [coordinator, remote_coordinator], actions: [view, edit, create], reach: unit }
+  - { records: Partner, roles: [coordinator, remote_coordinator, referent], actions: [view, edit, create], reach: all }
+  - { records: MediaItem, roles: [coordinator, remote_coordinator, referent], actions: [view, edit, create], reach: all }
+  - { records: Programme, roles: [coordinator, remote_coordinator, referent], actions: [view, edit, create], reach: all }
+  - { records: RefItem, roles: [coordinator, remote_coordinator, referent], actions: [view, edit, create], reach: all }
+  - { records: ServiceType, roles: [coordinator, remote_coordinator], actions: [view, edit, create], reach: all }
