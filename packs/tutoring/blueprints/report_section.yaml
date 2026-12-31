@@ -266,7 +266,7 @@ list:
   # Internal fields filter, search, group and sort through their mask: a reader who may not see them finds nothing
   # by them (ADR 004 field masks).
   search: [summary, returned_reason]
-  filter: [report_id, occurrence_id, site_id, author_id, beneficiary_id, status, due_at, submitted_at, validated_at, returned_reason, occurrence_kind, occurrence_mode, feeling, feeling_id, form]
+  filter: [report_id, occurrence_id, site_id, author_id, beneficiary_id, status, due_at, submitted_at, validated_at, returned_reason, occurrence_kind, occurrence_mode, feeling, feeling_id, form, session_at]
   sort: [due_at, submitted_at, validated_at, returned_at, occurrence_title, occurrence_starts_at]
   default_sort: due_at
   measure: [rating_overall]
@@ -295,6 +295,9 @@ read_model:
   # What was done, in the agency's own words (activity_ids). Internal like the list.
   list_labels:
     - { name: activity_labels, of: activity_ids, label: field.report_section.activity_labels }
+  lookups:
+    # ... its start as a filter reads it: under the reader's view of the session (a label is never a filter).
+    - { name: session_at, entity: occurrence, by: id, on: occurrence_id, field: starts_at, label: field.report_section.occurrence_starts_at }
   counts:
     - { name: score_count, entity: report_score, by: section_id, label: field.report_section.score_count }
     # ... and those not scored yet: scoring completeness (D13).

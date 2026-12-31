@@ -12,6 +12,7 @@ use crate::browse::Browse;
 use crate::catalog::{SqlType, Table};
 use crate::filter::{self, Compiled, Filter};
 use crate::query::{Binder, Count, LabelMask, cond_col, count_expr};
+use crate::session::Session;
 use crate::{Kernel, KernelError};
 
 /// Decimals of an average, a median or a span; of a share.
@@ -78,6 +79,14 @@ pub struct Figure {
 pub struct Measured {
     pub total: Figure,
     pub groups: BTreeMap<String, BTreeMap<String, Figure>>,
+}
+
+/// A measure of the reader's whole catalogue ([`Kernel::all_metrics`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ListedMetric {
+    pub decl: MetricDecl,
+    /// Its goal is the agency's (`metrics.goals`), not the pack's.
+    pub goal_own: bool,
 }
 
 fn bad(d: &MetricDecl, at: &str) -> KernelError {
@@ -455,30 +464,77 @@ impl Kernel {
         let r = async {
             let t = self.exposed(table)?;
             self.module_gate(&s.tx, ctx.tenant, t).await?;
-            let v = self.read_view(&s, ctx, t)?;
-            if v.full == Residual::Never && !v.summary_only {
+            if !self.lists_some(&s, ctx, t)? {
                 return Ok(vec![]);
             }
-            let own = self.setting_in(&s.tx, ctx.tenant, OWN_METRICS).await?;
-            let own = MetricDecl::own_set(&own).unwrap_or_default();
-            let goals = self.setting_in(&s.tx, ctx.tenant, GOALS).await?;
-            let goals = Goal::set(&goals).unwrap_or_default();
-            Ok(self
-                .pack_metrics()
-                .iter()
-                .filter(|(of, _)| of == table)
-                .map(|(_, d)| MetricDecl {
-                    goal: goals.get(&d.id).copied().or(d.goal),
-                    ..d.clone()
-                })
-                .chain(
-                    own.into_iter()
-                        .filter(|d| self.own_metric(d).is_ok_and(|of| of == table)),
-                )
-                .collect())
+            let all = self.tenant_metrics(&s, ctx).await?;
+            let of = all.into_iter().filter(|(of, _)| of == table);
+            Ok(of.map(|(_, m)| m.decl).collect())
         }
         .await;
         Ok(self.finish(s, r).await?)
+    }
+
+    /// Every measure the caller may read, whatever its entity, as [`Kernel::metrics`] answers entity by entity: nothing
+    /// of an entity whose module is off, or whose records they may not see.
+    pub async fn all_metrics(&self, ctx: &RequestCtx) -> PortResult<Vec<ListedMetric>> {
+        let s = self.open(ctx, false).await?;
+        let r = async {
+            let mut seen: BTreeMap<String, bool> = BTreeMap::new();
+            let mut out = vec![];
+            for (of, m) in self.tenant_metrics(&s, ctx).await? {
+                let sees = match seen.get(&of) {
+                    Some(sees) => *sees,
+                    None => {
+                        let t = self.exposed(&of)?;
+                        let sees = self.module_on(&s.tx, ctx.tenant, t).await?
+                            && self.lists_some(&s, ctx, t)?;
+                        seen.insert(of, sees);
+                        sees
+                    }
+                };
+                if sees {
+                    out.push(m);
+                }
+            }
+            Ok(out)
+        }
+        .await;
+        Ok(self.finish(s, r).await?)
+    }
+
+    /// Whether the caller may see any record of `t`, in full or in summary.
+    fn lists_some(&self, s: &Session, ctx: &RequestCtx, t: &Table) -> Result<bool, KernelError> {
+        let v = self.read_view(s, ctx, t)?;
+        Ok(v.full != Residual::Never || v.summary_only)
+    }
+
+    /// The pack's measures with the agency's goals, then its own that still fit, each with its entity's table. Not yet
+    /// narrowed to what the caller may read.
+    async fn tenant_metrics(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+    ) -> Result<Vec<(String, ListedMetric)>, KernelError> {
+        let own = self.setting_in(&s.tx, ctx.tenant, OWN_METRICS).await?;
+        let own = MetricDecl::own_set(&own).unwrap_or_default();
+        let goals = self.setting_in(&s.tx, ctx.tenant, GOALS).await?;
+        let goals = Goal::set(&goals).unwrap_or_default();
+        let pack = self.pack_metrics().iter().map(|(of, d)| {
+            let goal = goals.get(&d.id).copied();
+            let decl = MetricDecl {
+                goal: goal.or(d.goal),
+                ..d.clone()
+            };
+            let goal_own = goal.is_some();
+            (of.clone(), ListedMetric { decl, goal_own })
+        });
+        let own = own.into_iter().filter_map(|decl| {
+            let of = self.own_metric(&decl).ok()?.to_string();
+            let goal_own = false;
+            Some((of, ListedMetric { decl, goal_own }))
+        });
+        Ok(pack.chain(own).collect())
     }
 
     /// The figure of measure `id` over the records `b` asks for, cut by `b.group_by`. An unknown measure, one of

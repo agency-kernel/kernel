@@ -54,7 +54,7 @@ test('a field the list does not take yet says its values come once it is publish
   await add(page, 'Email');
   await shown(page).filter({ hasText: 'Email' }).click();
   await page.getByLabel('How it looks').selectOption({ label: 'A list to choose from' });
-  await expect(page.getByTestId('start').getByRole('status'), 'filters-values: a field not taken yet is said').toHaveText('Its values can be listed once this filter is published.');
+  await expect(page.getByTestId('start').getByRole('status'), 'filters-values: a field not taken yet is said').toHaveText('Before this filter is published, only someone who may publish the agency\'s filters sees its values.');
   await expect(mode(page).locator('option'), 'filters-values: in use is offered on an own field').toHaveText(['All its values', 'Only those in use']);
   await mode(page).selectOption({ label: 'Only those in use' });
   await expect.poll(async () => (await last(page))?.values, { message: 'filters-values: the values chosen are saved' }).toBe('in_use');

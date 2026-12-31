@@ -971,10 +971,10 @@ fn shown_sql(c: &Lookup, b: &mut Binder) -> Result<String, KernelError> {
     })
 }
 
-/// `<lookup_expr> ILIKE pattern`, asked of the looked-up table once and not once a row: the ids whose first row (in id
-/// order, among those the reader may see) shows a match, then the listed rows that point at one. A row that names the
-/// reader is held to every row of the table instead, as its value is. `None` for a value its person shares, which
-/// depends on the listed row.
+/// [`folded::like`](crate::folded::like) of `<lookup_expr>`, asked of the looked-up table once and not once a row: the
+/// ids whose first row (in id order, among those the reader may see) shows a match, then the listed rows that point at
+/// one. A row that names the reader is held to every row of the table instead, as its value is. `None` for a value its
+/// person shares, which depends on the listed row.
 pub(crate) fn lookup_like(
     c: &Lookup,
     outer: &Table,
@@ -994,14 +994,14 @@ pub(crate) fn lookup_like(
         Ok(format!(
             "{o}.{on} IN (SELECT _by FROM (SELECT DISTINCT ON (_lk.{by}) _lk.{by} AS _by, {display} AS _shown \
              FROM {rel} AS _lk WHERE _lk.{tc} = {t1}{access} ORDER BY _lk.{by}, _lk.{id}) AS _first \
-             WHERE _shown ILIKE {pattern})",
+             WHERE {shown})",
             o = outer.name,
             display = shown_sql(c, b)?,
             rel = c.table.name,
             tc = c.table.tenant_column,
             t1 = Binder::TENANT,
             id = c.table.id_column,
-            pattern = b.bind(Param::Text(pattern.to_string())),
+            shown = crate::folded::like("_shown", &b.bind(Param::Text(pattern.to_string()))),
         ))
     };
     let seen = match &c.view {
@@ -1126,21 +1126,14 @@ pub(crate) fn search_words(text: &str, max_terms: u32) -> Result<(), KernelError
     Ok(())
 }
 
-/// `%text%` for `ILIKE`, with the pattern characters of `text` escaped (they match literally).
+/// The pattern of [`folded::like`](crate::folded::like) for the values that hold `text`, each character matched literally.
 pub(crate) fn like_pattern(text: &str) -> String {
-    format!("%{}%", like_escaped(text))
+    crate::folded::pattern(text.trim(), false)
 }
 
-/// `text%` for `ILIKE`: the values beginning with `text`, its pattern characters matched literally.
+/// ... and for the values that begin with `text`.
 pub(crate) fn prefix_pattern(text: &str) -> String {
-    format!("{}%", like_escaped(text))
-}
-
-fn like_escaped(text: &str) -> String {
-    text.trim()
-        .replace('\\', "\\\\")
-        .replace('%', "\\%")
-        .replace('_', "\\_")
+    crate::folded::pattern(text.trim(), true)
 }
 
 /// `SELECT <id> FROM <t> WHERE tenant = $1 AND (access)`: the ids of `t` the caller can see (reference filters).
@@ -1196,7 +1189,7 @@ fn list_conditions(
         // first name Chloé, last name Laurent); the caller bounds the words (`search_words`).
         for word in text.split_whitespace() {
             let ph = b.bind(Param::Text(like_pattern(word)));
-            let ors: Vec<String> = cols.iter().map(|c| format!("{c} ILIKE {ph}")).collect();
+            let ors: Vec<String> = cols.iter().map(|c| crate::folded::like(c, &ph)).collect();
             extra.push(format!("({})", ors.join(" OR ")));
         }
     }
@@ -1709,7 +1702,7 @@ pub(crate) fn values_in_use(
     if let Some(x) = find {
         let ph = b.bind(Param::Text(like_pattern(x)));
         let on = if target.is_some() { &label } else { "_used._v" };
-        conds.push(format!("{on} ILIKE {ph}"));
+        conds.push(crate::folded::like(on, &ph));
     }
     let limit = b.bind(Param::Int8(i64::from(limit) + 1));
     let offset = b.bind(Param::Int8(offset.into()));

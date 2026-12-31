@@ -135,6 +135,7 @@ impl Kernel {
                     ty: d.ty.clone(),
                     options,
                     read_by: d.read_by.iter().cloned().collect(),
+                    by_person: d.by_person,
                 }
             });
             out.seen.insert(entity.to_string(), fields.collect());
@@ -255,7 +256,7 @@ impl Kernel {
                 if cleared.is_empty() {
                     return Ok(ruled.refused);
                 }
-                let x = x.get_or_insert_with(|| Checked::of(stored.0, stored.1));
+                let x = x.get_or_insert_with(|| Checked::of(stored.0, stored.1, defs));
                 for f in &cleared {
                     x.clear(f, filled(&before, f));
                 }

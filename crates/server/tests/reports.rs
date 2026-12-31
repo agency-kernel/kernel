@@ -6218,6 +6218,40 @@ async fn a_filter_through_an_internal_reference_tells_nothing_of_it() {
     w.done().await;
 }
 
+/// Reports and participants are filtered by the day of their session, for each reader among the rows they see.
+#[tokio::test]
+async fn lists_are_filtered_by_the_day_of_their_session() {
+    let Some(w) = world().await else { return };
+    w.clock(at("2026-10-24T17:00:00Z")).await;
+    for (site, tutor, child, ended) in [
+        (w.site_a, "tutor", "child", "2026-10-24T16:00:00Z"),
+        (w.site_b, "tutor_b", "child2", "2026-10-20T16:00:00Z"),
+    ] {
+        let parts = [(tutor, "provider"), (child, "beneficiary")];
+        let (_, rep) = w.session(site, tutor, child, &parts, ended).await;
+        assert_eq!(w.open(rep, "admin").await.0, StatusCode::OK);
+    }
+    for (entity, field) in [
+        ("report_section", "session_at"),
+        ("participation", "occurrence_starts_at"),
+    ] {
+        let mut seen = vec![];
+        for who in ["admin", "coord_a"] {
+            for (from, to) in [("2026-10-20", "2026-10-21"), ("2026-10-24", "2026-10-25")] {
+                let filter = format!(
+                    "%7B%22field%22:%22{field}%22,%22op%22:%22range%22,%22from%22:%22{from}T00:00:00Z%22,%22to%22:%22{to}T00:00:00Z%22%7D"
+                );
+                let path = format!("/v1/records/{entity}?limit=100&filter={filter}");
+                let j = w.ok("GET", &path, who, None).await;
+                seen.push(j["total"].as_i64().unwrap());
+            }
+        }
+        // one report or two participants a session; North's coordinator sees nothing of the South one
+        let n = if entity == "participation" { 2 } else { 1 };
+        assert_eq!(seen, [n, n, 0, n], "THE DAY OF THE SESSION on {entity}");
+    }
+}
+
 /// k-list-search-2: pairs, sessions and reports are found by a person's name, as far as the reader reads the name on the
 /// row. In a pack where a parent may open every person's record, the author of a report stays hidden from them all the
 /// same: neither shown nor found.

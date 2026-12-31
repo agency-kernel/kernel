@@ -161,7 +161,8 @@ Not built yet: versions and the lock, day, week and month grains, the synthetic 
 2 to 5 stand for them, and they read this catalogue when they come.
 
 How the kernel computes one (`Browse.measure`): its records are the reader's list, and every column is read through the
-reader's masks; there is no other path to a figure. `GET /v1/metrics/{entity}` lists the measures and
+reader's masks; there is no other path to a figure. `GET /v1/metrics/{entity}` lists the measures (`GET /v1/metrics` those
+of every entity the reader may see, each with its `entity` and whether its goal is the agency's, `goal_own`) and
 `GET /v1/metrics/{entity}/{id}` answers one, narrowed by the list's own parameters and cut by its declared fields. A
 field hidden from the reader has one empty category, never its values. Start-up refuses a pack whose measure does not fit
 its table.

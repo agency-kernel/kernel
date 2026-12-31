@@ -132,10 +132,26 @@ pub fn compile(
     Ok(out)
 }
 
+/// The first grant beyond what the pack lets an agency give away (`access/offers.d/`), refused by its place. A forbid
+/// only takes away, so it needs no offer.
+pub fn within_offers(grants: &[Grant], catalog: &Catalog) -> Result<(), Reason> {
+    for (i, g) in grants.iter().enumerate() {
+        let all = g.reach == Reach::All;
+        let mut offers = catalog.offers.iter();
+        if g.effect == Effect::Permit
+            && !offers.any(|o| o.covers(&g.role, &g.action, &g.entity, all))
+        {
+            return Err(grant_reason("access.overlay_not_offered", i, g));
+        }
+    }
+    Ok(())
+}
+
 /// The pack's set with `grants` added, held to every check a published set has, on the union: strict validation,
 /// role attributes, internal reads (`access.policy_invalid`) and a translatable residual for every role the union
-/// names (`access.policy_untranslatable`). `reads` and `rights` are what the probes hold: every read scope an agency
-/// may give, every person right. The compiled text on success.
+/// names (`access.policy_untranslatable`), and to what the pack offers (`access.overlay_not_offered`). `reads` and
+/// `rights` are what the probes hold: every read scope an agency may give, every person right. The compiled text on
+/// success.
 pub fn check(
     grants: &[Grant],
     pack: &AccessEngine,
@@ -149,6 +165,7 @@ pub fn check(
     let eng = pack
         .with_overlay(&src)
         .map_err(|e| Reason::new("access.policy_invalid").with("detail", e.to_string()))?;
+    within_offers(grants, catalog)?;
     let mut probes = vec![PrincipalInfo::default()];
     let roles = eng
         .role_names()

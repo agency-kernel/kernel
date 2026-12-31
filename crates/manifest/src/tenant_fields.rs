@@ -33,7 +33,7 @@ pub enum TenantFields {
 }
 
 /// The fields of a definition the kernel reads, and whether each is fixed at creation.
-const READ: [(&str, FieldType, bool); 11] = [
+const READ: [(&str, FieldType, bool); 12] = [
     ("entity", FieldType::Text, true),
     ("code", FieldType::Text, true),
     ("type", FieldType::Text, true),
@@ -45,6 +45,7 @@ const READ: [(&str, FieldType, bool); 11] = [
     ("max_value", FieldType::Int, false),
     ("max_len", FieldType::Int, false),
     ("read_by", FieldType::Json, false),
+    ("by_person", FieldType::Bool, false),
 ];
 
 fn options<'a>(b: &'a Blueprint, field: &str) -> BTreeSet<&'a str> {

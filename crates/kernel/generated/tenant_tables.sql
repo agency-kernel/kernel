@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0170_background_upload.sql
+-- Newest migration when written: 0173_assisted_reason.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -256,6 +256,16 @@ SELECT kernel_protect('assisted_requests');
 REVOKE ALL ON assisted_requests FROM kernel_app;
 GRANT SELECT, INSERT ON assisted_requests TO kernel_app;
 GRANT UPDATE (answered_at, answered_by, accepted, ends_at, ended_at, ended_by) ON assisted_requests TO kernel_app;
+-- An erase (ADR 048) leaves no typed reason: the one word that may take its place, and nothing else.
+CREATE OR REPLACE FUNCTION assisted_requests_reason() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'a reason becomes the word of an erase and nothing else' USING CONSTRAINT = 'assisted_requests_reason';
+END $$;
+REVOKE ALL ON FUNCTION assisted_requests_reason() FROM PUBLIC;
+DROP TRIGGER IF EXISTS assisted_requests_reason ON assisted_requests;
+CREATE TRIGGER assisted_requests_reason BEFORE UPDATE OF reason ON assisted_requests
+  FOR EACH ROW WHEN (NEW.reason <> 'forgotten') EXECUTE FUNCTION assisted_requests_reason();
+GRANT UPDATE (reason) ON assisted_requests TO kernel_app;
 
 CREATE TABLE IF NOT EXISTS org_closure (
   tenant_id uuid NOT NULL,
@@ -1325,6 +1335,7 @@ CREATE TABLE IF NOT EXISTS individuals (
   club_label text,
   display_name text GENERATED ALWAYS AS (((coalesce(first_name, '') || ' ') || coalesce(last_name, ''))) STORED,
   engagement_ends_on date GENERATED ALWAYS AS ((CASE WHEN (engagement_custom_end_on IS NOT NULL) THEN engagement_custom_end_on ELSE (CASE WHEN ((engagement_starts_on IS NULL) OR (engagement_months IS NULL)) THEN NULL ELSE ((engagement_starts_on + make_interval(months => engagement_months::int))::date) END) END)) STORED,
+  left_early boolean GENERATED ALWAYS AS (((exited_on IS NOT NULL) AND (CASE WHEN (engagement_custom_end_on IS NOT NULL) THEN (exited_on < engagement_custom_end_on) ELSE (CASE WHEN ((engagement_starts_on IS NOT NULL) AND (engagement_months IS NOT NULL)) THEN (exited_on < ((engagement_starts_on + make_interval(months => engagement_months::int))::date)) ELSE false END) END))) STORED,
   onboarding_steps int8 GENERATED ALWAYS AS ((((((CASE WHEN (info_meeting_on IS NOT NULL) THEN 1 ELSE 0 END) + (CASE WHEN (rules_accepted_on IS NOT NULL) THEN 1 ELSE 0 END)) + (CASE WHEN (record_validated_on IS NOT NULL) THEN 1 ELSE 0 END)) + (CASE WHEN (contract_signed_on IS NOT NULL) THEN 1 ELSE 0 END)) + (CASE WHEN (certificate_on IS NOT NULL) THEN 1 ELSE 0 END))) STORED,
   onboarding_done jsonb GENERATED ALWAYS AS (('{' || '"info_meeting":' || CASE WHEN (info_meeting_on IS NOT NULL) THEN 'true' ELSE 'false' END || ',' || '"rules":' || CASE WHEN (rules_accepted_on IS NOT NULL) THEN 'true' ELSE 'false' END || ',' || '"record":' || CASE WHEN (record_validated_on IS NOT NULL) THEN 'true' ELSE 'false' END || ',' || '"contract":' || CASE WHEN (contract_signed_on IS NOT NULL) THEN 'true' ELSE 'false' END || ',' || '"certificate":' || CASE WHEN (certificate_on IS NOT NULL) THEN 'true' ELSE 'false' END || '}')::jsonb) STORED,
   version int8 NOT NULL DEFAULT 1,
@@ -1770,6 +1781,7 @@ CREATE TABLE IF NOT EXISTS tenant_fields (
   max_len int8 CHECK (max_len BETWEEN 1 AND 2000),
   list_id uuid,
   read_by jsonb CHECK (jsonb_typeof(read_by) = 'array' AND read_by <@ '["learner", "parent", "tutor", "referent", "remote_coordinator", "coordinator", "manager"]'::jsonb),
+  by_person boolean NOT NULL DEFAULT false,
   sort_order int8 NOT NULL DEFAULT 0 CHECK (sort_order BETWEEN 0 AND 100000),
   status text NOT NULL,
   version int8 NOT NULL DEFAULT 1,

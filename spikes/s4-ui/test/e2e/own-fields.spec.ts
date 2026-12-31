@@ -23,8 +23,8 @@ const FIELDS = [
 ];
 const X = { badge: 'B1', fee: '10.5000', keen: true, since: '2026-03-02', colour: 'c-old', shades: ['c-red'] };
 
-/** `x`: what the reader reads of the record; `fields`: what the metadata offers them; `stays`: the edit form stays open after its save. */
-async function setUp(page: Page, more: { x?: object; fields?: object[]; stays?: boolean; columns?: number; file?: string[] } = {}) {
+/** `x`: what the reader reads of the record; `fields`: what the metadata offers them; `stays`: the edit form stays open after its save; `self`: the reader is the record's own person, who changes these fields. */
+async function setUp(page: Page, more: { x?: object; fields?: object[]; stays?: boolean; self?: string[]; columns?: number; file?: string[] } = {}) {
   const files: any = structuredClone(loadTenant(TENANT));
   const find = (n: any, is: (x: any) => boolean): any => (Array.isArray(n) ? n.map((x) => find(x, is)).find(Boolean) : n && typeof n === 'object' ? (is(n) ? n : Object.values(n).map((x) => find(x, is)).find(Boolean)) : undefined);
   const learners = files.pages['page.learners'];
@@ -42,7 +42,10 @@ async function setUp(page: Page, more: { x?: object; fields?: object[]; stays?: 
   await page.route(`**/docs/${TENANT}/web-1/**/*.json`, (route) => {
     const parts = new URL(route.request().url()).pathname.split('/');
     const size = parts.pop()!.replace('.json', '');
-    return json(route, 200, compileScreen(bundle, { roles: ['manager'], size: size as any, client, locale: 'en', route: parts.pop()! }).doc);
+    const { doc } = compileScreen(bundle, { roles: ['manager'], size: size as any, client, locale: 'en', route: parts.pop()! });
+    const mine = more.self && find(doc, (n) => n.id === 'edit_form');
+    if (mine) mine.props.self_update = more.self;
+    return json(route, 200, doc);
   });
   await page.route(`**/data/${TENANT}.json`, (route) => json(route, 200, data));
   const record = { id: 'l5', version: 3, status: 'active', first_name: 'Ola', last_name: 'Learner', x: more.x ?? X };
@@ -62,7 +65,7 @@ async function setUp(page: Page, more: { x?: object; fields?: object[]; stays?: 
       const rec = { ...record, ...body, x: { ...record.x, ...body.x } };
       return json(route, 200, dry ? { record: rec } : rec);
     }
-    if (kind === 'records' && entity === 'learner' && id === 'l5') return json(route, 200, { ...record, _can: { edit: true } });
+    if (kind === 'records' && entity === 'learner' && id === 'l5') return json(route, 200, { ...record, _can: more.self ? { edit: false, self_update: true } : { edit: true } });
     if (kind === 'records' && entity === 'learner' && !id && more.columns) return json(route, 200, { items: [record, { id: 'l6', version: 1, status: 'active', first_name: 'Pia', last_name: 'Learner', x: {} }], total: 2, can: { create: true } });
     if (kind === 'records' && id === 'count') return json(route, 200, { total: 0, by: {} });
     return json(route, 200, { items: [], total: 0, can: { create: true } });
@@ -91,6 +94,22 @@ test('ADR 038: an edit shows the values the reader reads, and sends what changed
   expect(sent[0].x).toEqual({ badge: null, keen: false, colour: 'c-blue', shades: ['c-red', 'c-blue'] });
   expect(Object.keys(sent[0]).filter((k) => k.startsWith('x.')), 'none beside x').toEqual([]);
 });
+
+for (const [name, base] of [['web', WEB], ['native', NATIVE]] as const) {
+  test(`ADR 038 ${name}: a person is shown the fields given to them on their own record, and sends those alone`, async ({ page }) => {
+    const share = own('share', 'text', 'May we tell your story?', { by_person: true });
+    const sent = await setUp(page, { self: ['first_name'], fields: [...FIELDS, share], x: { badge: 'B1', share: 'no' } });
+    await go(page, base, 'edit=l5');
+    const answer = page.getByRole('textbox', { name: 'May we tell your story?' });
+    await expect(answer).toHaveValue('no');
+    await expect(page.getByRole('textbox', { name: 'Badge number' }), "A FIELD THEY ONLY READ IS ASKED").toHaveCount(0);
+    await answer.fill('yes');
+    await page.getByRole('button', { name: 'Save', exact: true }).last().click();
+    await expect.poll(() => sent.length).toBe(1);
+    const { version, ...body } = sent[0];
+    expect(body, 'SENT MORE THAN THEIRS').toEqual({ first_name: 'Ola', x: { share: 'yes' } });
+  });
+}
 
 test('ADR 038: a create asks for a required field at that field, and leaves out what is empty', async ({ page }) => {
   const sent = await setUp(page);

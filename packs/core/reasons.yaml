@@ -241,6 +241,7 @@ reasons:
   - { code: access.overlay_kernel_action, status: 422, params: [grant, role, action, entity] }
   - { code: access.overlay_unknown_name, status: 422, params: [grant, role, action, entity] }
   - { code: access.overlay_no_unit, status: 422, params: [grant, role, action, entity] }
+  - { code: access.overlay_not_offered, status: 422, params: [grant, role, action, entity] }
   - { code: access.overlay_too_many, status: 422, params: [count, max] }
   - { code: access.overlay_restore_replace, status: 409, params: [version] }
   - { code: access.unknown_name, status: 422, params: [what, name] }
@@ -612,6 +613,7 @@ reasons:
   - { code: tenant_field.bounds, status: 422 }
   - { code: tenant_field.length, status: 422 }
   - { code: tenant_field.list, status: 422 }
+  - { code: tenant_field.no_person, status: 422 }
   - { code: tenant_field.too_many, status: 422, params: [max] }
   - { code: tenant_field.values_too_large, status: 422, params: [max] }
   - { code: ref_item.parent_kind, status: 422 }
@@ -730,11 +732,15 @@ reasons:
   - { code: connection.none_chosen, status: 409, params: [] }
   - { code: connection.switched_off, status: 409, params: [] }
   - { code: connection.no_test, status: 409, params: [] }
+  - { code: connection.no_test_recipient, status: 409, params: [] }
   - { code: connection.missing_secret, status: 409, params: [key] }
   - { code: connection.no_log, status: 409, params: [kind] }
   # What an adapter says of a connection that failed: shown to the admin beside it.
   - { code: connection.key_refused, status: 409, params: [] }
   - { code: connection.no_answer, status: 503, params: [] }
+  - { code: connection.sender_refused, status: 409, params: [] }
+  - { code: connection.no_template, status: 409, params: [] }
+  - { code: connection.test_refused, status: 409, params: [] }
   # The outbox behind a connection (ADR 037 decision 1): held while a proven connection is tested, refused when
   # it is off, untested or the hold ended (`why`: off, untested, expired, moved), put back when it changed.
   - { code: connection.held, status: 409, params: [] }

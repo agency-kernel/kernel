@@ -9,7 +9,7 @@
 //! A row whose step is no longer in the manifest names no entity to check, so it is not listed (fail closed).
 use std::collections::BTreeMap;
 
-use kernel_api::{PortResult, Reason, Record, RequestCtx, Uuid, Value};
+use kernel_api::{PortResult, Reason, Record, RecordId, RequestCtx, Uuid, Value};
 use serde_json::{Value as J, json};
 
 use super::DELIVERIES;
@@ -116,6 +116,7 @@ impl Kernel {
         let t = self.internal(DELIVERIES)?;
         let cap = max as usize;
         let want = max.saturating_add(1);
+        let erase = self.erase_flows();
         let mut left = self.limits.inbox_scan;
         let (mut items, mut after, mut cut) = (vec![], None, false);
         loop {
@@ -138,6 +139,13 @@ impl Kernel {
                 .filter_map(|r| Some((uuid_of(r.get("id"))?, r.clone())))
                 .collect();
             for seen in self.under_view(s, ctx, rows).await? {
+                // That somebody is to be erased is read by who may erase them (ADR 048).
+                if let Some(table) = erase.get(&seen.step.0) {
+                    let id = RecordId(seen.record_id);
+                    if !self.is_told_of_erase(s, ctx, table, id).await? {
+                        continue;
+                    }
+                }
                 items.extend(by_id.remove(&seen.id).map(|r| (seen, r)));
             }
             if items.len() > cap || !full || after.is_none() {

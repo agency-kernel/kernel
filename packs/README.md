@@ -12,6 +12,7 @@ values, messaging, targets, UI and module manifests. Layout of one pack director
   access/policies.cedar     config.yaml  messaging.yaml  schemas.yaml  targets.yaml  automations.yaml
   access/policies.d/<name>.cedar   more rules blocks, one file each, read after policies.cedar in file-name order
   access/grants.d/<area>.yaml      rights without a condition of their own: roles, actions, records, reach (unit or all)
+  access/offers.d/<area>.yaml      the most an agency may give away in its own overlay: records, roles, actions, reach
   automations.lock          one line per automation version (ADR 008), required when the pack has automations
   metrics.yaml              measures (ADR 025): figures the kernel computes under each reader's own list access
   modules/<id>.yaml  ui/screens.yaml  ui/overlays.yaml  ui/pages/<page>.yaml

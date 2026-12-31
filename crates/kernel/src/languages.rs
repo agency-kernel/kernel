@@ -6,7 +6,7 @@ use kernel_api::{ConfigKey, PortResult, RequestCtx};
 use crate::{Kernel, KernelError};
 
 const LANGUAGES: ConfigKey = ConfigKey("tenant.languages");
-const DEFAULT_LANGUAGE: ConfigKey = ConfigKey("tenant.default_language");
+pub(crate) const DEFAULT_LANGUAGE: ConfigKey = ConfigKey("tenant.default_language");
 
 /// The reader's agency's languages.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]

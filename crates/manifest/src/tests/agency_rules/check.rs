@@ -22,6 +22,7 @@ pub(super) fn fields() -> AgencyFields {
         ty: ty.into(),
         options: options.iter().map(|o| o.to_string()).collect(),
         read_by: read_by.iter().map(|o| o.to_string()).collect(),
+        by_person: false,
     };
     let own = vec![
         f("funding", "choice", &["town", "state"], &[]),
@@ -899,6 +900,31 @@ fn a_condition_tells_no_one_what_they_may_not_read() {
         reads,
         "AGENCY READS ITS OWN FOR AN INPUT"
     );
+}
+
+/// A field the person answers themself is read by them: a rule on it may not read what they do not, and one on a field
+/// of the staff may read it.
+#[test]
+fn a_field_the_person_answers_tells_them_nothing_else() {
+    let m = open();
+    let mut own = fields();
+    let of = own.get_mut("individual").unwrap();
+    of.iter_mut().find(|f| f.code == "since").unwrap().by_person = true;
+    let on = |on: &str, reads: &str| {
+        let set = json!([rule(
+            "a",
+            on,
+            json!({ "visible": format!("record.{reads} != null") })
+        )]);
+        check(&m, &parse(&m, &set).unwrap(), &own).len()
+    };
+    assert_eq!(on("x.agreed", "x.rate"), 0, "both are the staff's");
+    assert_eq!(
+        on("x.since", "x.rate"),
+        1,
+        "THE PERSON IS TOLD OF A FIELD OF THE STAFF"
+    );
+    assert_eq!(on("x.agreed", "x.since"), 0, "the staff read it too");
 }
 
 /// An input tells its question to whoever runs the command, whatever field of the record has its name.

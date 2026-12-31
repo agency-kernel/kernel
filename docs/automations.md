@@ -26,6 +26,8 @@ automations:
 
 - **Triggers** (closed list): `record_created { entity }`, `record_changed { entity, fields? }`,
   `state_entered { entity, states }`, `relative_time { entity, field, offset: { minutes | days | before | after }, where? }`,
+  `erase_asked { entity }` (someone asked to erase the person the record is about, ADR 048: once for each request, and
+  not when it was called off before the job ran; its payload alone may read `event.due_at`, the day the erase begins),
   `schedule { at: "HH:MM", days?, for_each: entity, filter?, settings? }`. Anything else is a load error.
 - **Delay as a setting** (`before: <key>`, `after: <key>`): the minutes an `int` key with a `min` of 0 or more gives, so
   each agency chooses how long before or after, inside the key's limits, and never on which side. Changing the setting
@@ -114,7 +116,8 @@ the frozen `0002_tenant_tables.sql`; closed lists and the lease invariant in `00
 | `planned_at` | when the job was meant to run; claims take due jobs in this order (`LeasedTable::ordered_by`) |
 | `attempts`, `next_at`, `lease_owner`, `lease_until`, `reason` | the lease core's columns |
 
-Job keys: `ev/<automation>/<kind>/<record>/<event id>` for record events, `rt/<automation>/<record>/<instant>` for
+Job keys: `ev/<automation>/<kind>/<record>/<event id>` for record events, `ev/<automation>/<request>/<person>` for an
+asked erase, `ev/<automation>/<request>` for an asked erase, `rt/<automation>/<record>/<instant>` for
 relative times (by instant, not version: saving the record again or publishing a version adds no second run for the
 same instant), `sc/<automation>/<local date and time>` for a schedule firing (a zone change does not fire the same
 local time twice), `.../r/<record>` for its per-record jobs and

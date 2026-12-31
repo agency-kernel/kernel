@@ -81,7 +81,18 @@ is refused as untranslatable; only a concrete decision (the settings check) erro
 role and joined to the pack's policies, so every check on those holds for it, and the tenant is in each. The kernel's
 own actions, any other condition and every forbid stay Cedar. A row says who may act; what a command also asks
 (`access.doers`, guards, four-eyes) and what a reader may not see hold as before. The rows are what an agency will
-switch off or add to, within a ceiling the pack sets (next branches); the older policies stay where they are.
+switch off or add to, within a ceiling the pack sets (below); the older policies stay where they are.
+
+**Added 30 Dec 2026 (what an agency may give away, owner decision of that day):** the pack says how far an agency's own
+permits go, in `access/offers.d/<area>.yaml`: `{ records, roles, actions, reach }`, the widest of each. A permit of the
+overlay that no single row covers is refused (`access.overlay_not_offered`), when it is published or restored, in the
+upgrade dry run on the new pack, and where the stored overlay is applied. The tutoring pack offers its coordinators,
+remote coordinators and referents the sites, classes and rooms of their own units, and the partners, programmes, media
+and lists, which sit in no unit; its coordinators the periods of their units and the service types; its tutors the sight
+of classes and rooms. Records with no row take no permit: people, their sessions, reports, calls and messages, health
+answers, background checks, memberships, invitations, settings. A forbid only takes away and needs no row. The offers
+limit the agency, not the pack, and no setting changes them.
+
 **Added 24 Dec 2026 (lists):** an access attribute may be a list of the record: `kind: list` on a multi-select with
 options, `Set<String>` in the schema. A policy asks it `contains("x")` or `isEmpty()`; a comparison, `containsAny`
 or `containsAll` is an unknown shape and denies. An optional list is read under

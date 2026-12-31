@@ -11,6 +11,7 @@ pub(crate) mod close;
 mod gone;
 pub(crate) mod request;
 mod round;
+mod tell;
 
 pub(crate) use ask::TOLD;
 pub use ask::{EraseAct, EraseStatus};
@@ -51,6 +52,7 @@ pub(crate) fn static_sql() -> Vec<&'static str> {
         .chain(close::SQL)
         .chain(gone::SQL)
         .chain(round::SQL)
+        .chain(tell::SQL)
         .collect()
 }
 
@@ -201,9 +203,15 @@ pub(crate) const TABLES: &[(&str, What)] = &[
     ),
     (
         "assisted_requests",
-        What::Elsewhere(
-            "its reason is the owner's to empty: an owner's function, still to come (ADR 048 point 3)",
-        ),
+        // Asked by them or about them: the words of the one name the other. The database takes this word alone.
+        // One table for every agency, one with a schema of its own too, whose search path has no `public`.
+        What::Goes {
+            sql: "UPDATE public.assisted_requests SET reason = 'forgotten' WHERE tenant_id = $1 AND id IN (SELECT id \
+                  FROM public.assisted_requests WHERE tenant_id = $1 AND (helper_id = ANY($2) OR person_id = ANY($2)) \
+                  AND reason <> 'forgotten' ORDER BY id LIMIT $3) RETURNING id",
+            busy: None,
+            closed: &["helper_role"],
+        },
     ),
     (
         "audit_log",

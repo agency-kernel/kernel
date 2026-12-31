@@ -3,14 +3,17 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use kernel_api::connections::ProviderDecl;
+use kernel_api::connections::{Connection, ConnectionTester, Outcome, ProviderDecl, Tested, Trial};
+use kernel_api::secrets::OpenedSecrets;
 use kernel_api::training::Trainee;
-use kernel_api::{ConfigKey, Uuid};
+use kernel_api::{ConfigKey, Reason, Uuid};
 
 use crate::service::{Account, Failure, Groups, Reply, Service};
 
 pub const ID: &str = "training-simulator";
 pub const KEY: ConfigKey = ConfigKey("training.simulator_key");
+/// The account the platform does not accept, to show what a refused key looks like.
+pub const REFUSED_KEY: &str = "refused";
 
 pub const DECLARATION: ProviderDecl = ProviderDecl {
     kind: crate::KIND,
@@ -92,5 +95,28 @@ impl Service for Simulator {
         self.change(&account, |people| {
             people.remove(&person);
         })
+    }
+}
+
+impl ConnectionTester for Simulator {
+    fn provider(&self) -> &'static str {
+        ID
+    }
+
+    fn test<'a>(
+        &'a self,
+        _: &'a Connection,
+        secrets: &'a OpenedSecrets,
+        _: Option<&'a Trial>,
+    ) -> Tested<'a> {
+        let known = secrets
+            .get(KEY.0)
+            .is_some_and(|k| k.expose() != REFUSED_KEY);
+        let outcome = if known {
+            Outcome::Succeeded
+        } else {
+            Outcome::Failed(Reason::new("connection.key_refused"))
+        };
+        Box::pin(async { outcome })
     }
 }

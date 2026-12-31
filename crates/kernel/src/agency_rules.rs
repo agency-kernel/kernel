@@ -221,13 +221,13 @@ impl Kernel {
         };
         for f in all.fields.agencys() {
             let sends = match write {
-                // Beside the closed lists (ADR 038): with whoever may edit the row, never a self edit or a command.
+                // Beside the closed lists (ADR 038): with whoever may edit the row and, where the field is theirs to
+                // answer, its own person; never a command.
                 Sends::Create if is_own(f) => true,
-                Sends::Update(_) if is_own(f) => own.is_none(),
                 Sends::Create => t.create_fields.as_ref().is_none_or(|l| has(l, f)),
                 Sends::Update(_) => match &own {
                     Some(own) => own.contains(f),
-                    None => t.update_fields.as_ref().is_none_or(|l| has(l, f)),
+                    None => is_own(f) || t.update_fields.as_ref().is_none_or(|l| has(l, f)),
                 },
                 Sends::Command(_, c) => has(&c.fields, f),
             };
@@ -266,11 +266,13 @@ impl Kernel {
             Err(KernelError::Forbidden) => {}
             Err(e) => return Err(e),
         }
+        let (added, wanted): (BTreeSet<&str>, BTreeSet<&str>) =
+            wanted.iter().copied().partition(|f| is_own(f));
         // Fields that the same grants hold alike are one question, which the update itself would ask.
         let open = self.open_answers(s, ctx, t).await?;
         let until = t.self_update_until.as_ref();
         let mut alike: BTreeMap<_, Vec<&str>> = BTreeMap::new();
-        for f in wanted.iter().copied() {
+        for f in wanted {
             let person = t.self_update.as_ref().is_some_and(|(_, l)| l.contains(&f));
             let guardian = t.guardian_update.as_ref();
             let guardian = guardian.is_some_and(|(_, l)| l.contains(&f));
@@ -279,6 +281,18 @@ impl Kernel {
             alike.entry(grants).or_default().push(f);
         }
         let mut own = BTreeSet::new();
+        if !added.is_empty() {
+            let theirs = self.own_person_rows(s, ctx, t)?;
+            match self.may_edit(s, ctx, t, id, &theirs).await {
+                Ok(()) => {
+                    let defs = self.tenant_defs(s, ctx, t).await?;
+                    let theirs = crate::tenant_fields::answered(&defs);
+                    own.extend(added.into_iter().filter(|f| theirs.contains(*f)));
+                }
+                Err(KernelError::Forbidden) => {}
+                Err(e) => return Err(e),
+            }
+        }
         for asked in alike.into_values() {
             let sent = asked.iter().map(|f| (f.to_string(), Value::Null));
             let how = SelfWrite::Plain {

@@ -370,6 +370,7 @@ impl Kernel {
         self.check_writes(s, ctx, t, Some(cur), &rec).await?;
         self.check_not_erased(s, ctx.tenant, t, Some(cur), &rec)
             .await?;
+        self.erase_tell_linked(s, ctx.tenant, t, cur, &rec).await?;
         Ok(rec)
     }
 

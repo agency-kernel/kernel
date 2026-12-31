@@ -169,12 +169,20 @@ impl Kernel {
             if self.residual(&s, ctx, t, "edit")? == Residual::Never {
                 return Err(KernelError::Forbidden);
             }
-            if b.field(field).is_none() {
+            // One the agency added: how many records hold a value, before who reads or answers it widens (ADR 038).
+            let added = match crate::tenant_fields::names_one(t, field) {
+                true => self.holding_added(&s, ctx, t, field).await?,
+                false => None,
+            };
+            if b.field(field).is_none() && added.is_none() {
                 return Err(KernelError::Invalid(
                     Reason::new("field.unknown").with("field", field),
                 ));
             }
-            let records = self.holders(&s, ctx, t, field, Holds::Any).await?;
+            let records = match added {
+                Some(n) => Some(n),
+                None => self.holders(&s, ctx, t, field, Holds::Any).await?,
+            };
             let views = self
                 .views_naming(&s, ctx.tenant, Some(t.name), field)
                 .await?;

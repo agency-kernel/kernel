@@ -16,7 +16,7 @@ use kernel::secrets::{Keyring, SecretValue};
 use kernel::testkit::{ContactPoint, TestDb};
 use kernel::{Dispatcher, Kernel, SystemClock};
 use kernel_api::Channels;
-use kernel_api::connections::SettingValue;
+use kernel_api::connections::{ConnectionState, Connections, SettingValue};
 use kernel_api::messaging::Environment;
 use kernel_api::targets::Targets;
 use kernel_api::{
@@ -211,6 +211,21 @@ async fn a_lost_answer_is_asked_again_and_the_message_is_sent_once() {
     w.out.drain(a.tenant).await.unwrap();
     assert_eq!(w.db.deliveries(a.tenant).await[0].state, "sent");
     assert_eq!(w.sms.messages("key-a").len(), 1);
+}
+
+/// The kernel takes only its own codes from an adapter: one it does not know would leave the connection `on`.
+#[tokio::test]
+async fn a_refused_sender_shows_on_the_connection() {
+    let Some(w) = world().await else { return };
+    let a = w.agency(Some("key-a")).await;
+    w.sms.fail_next(Failure::SenderRefused);
+    w.send(&a, "+33639980012").await;
+    let c = w.k.connection(&a, "sms").await.unwrap().unwrap();
+    assert_eq!(
+        c.state,
+        ConnectionState::Failing,
+        "A REFUSED SENDER WAS NOT TOLD"
+    );
 }
 
 /// A longer text costs more, so the platform's number holds whatever the agency saved before it was lowered.

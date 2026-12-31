@@ -2,7 +2,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use kernel_api::connections::{Connection, ConnectionTester, Outcome, ProviderDecl, Tested};
+use kernel_api::connections::{Connection, ConnectionTester, Outcome, ProviderDecl, Tested, Trial};
 use kernel_api::secrets::OpenedSecrets;
 use kernel_api::{ConfigKey, Reason, Uuid};
 
@@ -80,7 +80,12 @@ impl ConnectionTester for Simulator {
         ID
     }
 
-    fn test<'a>(&'a self, _: &'a Connection, secrets: &'a OpenedSecrets) -> Tested<'a> {
+    fn test<'a>(
+        &'a self,
+        _: &'a Connection,
+        secrets: &'a OpenedSecrets,
+        _: Option<&'a Trial>,
+    ) -> Tested<'a> {
         let key = secrets.get(KEY.0).map(|k| k.expose());
         let outcome = match key {
             Some(k) if k != REFUSED_KEY => Outcome::Succeeded,

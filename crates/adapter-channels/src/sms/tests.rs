@@ -183,7 +183,7 @@ async fn each_answer_of_a_provider() {
             Failure::SenderRefused,
             true,
             "sms.sender_refused",
-            failed("sms.sender_refused"),
+            failed("connection.sender_refused"),
         ),
         (
             Failure::NotReached,

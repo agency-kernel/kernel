@@ -45,8 +45,8 @@ fn an_upgrade_that_breaks_a_stored_grant_is_reported_naming_it() {
     candidate.policies = candidate
         .policies
         .replace("Role::\"referent\"", "Role::\"mentor\"");
-    let ok = grant("permit", "tutor", "view", "Series", "all");
-    let broken = grant("permit", "referent", "view", "Series", "all");
+    let ok = grant("permit", "tutor", "view", "SchoolClass", "all");
+    let broken = grant("permit", "referent", "view", "SchoolClass", "unit");
     let t = with_grants(vec![ok.clone(), broken.clone()]);
     assert!(
         dry_run(current, current, &t).unwrap().is_empty(),
@@ -85,6 +85,21 @@ fn an_upgrade_that_breaks_a_stored_grant_is_reported_naming_it() {
     assert!(
         dry_run(current, &bare, &t).unwrap().is_empty(),
         "THE PLATFORM'S ROLE ORDER WAS NOT READ"
+    );
+    // A pack that offers less than an agency already gave: the upgrade waits, naming the grant.
+    let mut less = current.clone();
+    less.offers.retain(|o| o.records != "SchoolClass");
+    let f = dry_run(
+        current,
+        &less,
+        &with_grants(vec![grant("permit", "tutor", "view", "SchoolClass", "all")]),
+    )
+    .unwrap();
+    let cause = f.first().map(|x| x.reason.params["cause"].clone());
+    assert_eq!(
+        cause,
+        Some(json!("access.overlay_not_offered")),
+        "A NARROWER OFFER WENT LIVE: {f:?}"
     );
     let before = with_grants(vec![grant("permit", "nobody", "view", "Series", "all")]);
     assert!(
@@ -264,7 +279,7 @@ async fn the_dry_run_reads_the_live_overlay_only() {
         g
     };
     assert_eq!(read().await, None);
-    let g = vec![grant("permit", "tutor", "view", "Series", "all")];
+    let g = vec![grant("permit", "tutor", "view", "SchoolClass", "all")];
     k.publish_overlay(&c, &g, "test")
         .await
         .unwrap_or_else(|e| panic!("{e}"));
@@ -308,6 +323,12 @@ fn an_overlay_is_checked_on_the_tables_and_actions_it_names() {
         series.attrs.remove("tenant").is_some(),
         "Series maps its tenant"
     );
+    // Offered here, so the translation alone is judged (the pack offers neither).
+    for records in ["Series", "Occurrence"] {
+        let offer =
+            json!({"records": records, "roles": ["tutor"], "actions": ["view"], "reach": "all"});
+        cat.offers.push(serde_json::from_value(offer).unwrap());
+    }
     let people = crate::policy_overlay::roles_of(m.pack_config.get("access.role_order"));
     let reads = crate::readers::all_read_scopes_of(&m.registry);
     let rights = cat.person_rights();

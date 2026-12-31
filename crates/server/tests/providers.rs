@@ -66,9 +66,11 @@ fn every_provider_serves_the_kind_it_declares() {
     for o in OFFERED {
         let d = o.serves.declaration();
         assert_eq!(d.kind, o.serves.kind(), "ANOTHER KIND: {}", d.id);
-        if let Some(t) = o.tester {
-            assert_eq!(t().provider(), d.id, "THE CHECK OF ANOTHER PROVIDER");
-        }
+        assert_eq!(
+            (o.tester)().provider(),
+            d.id,
+            "THE CHECK OF ANOTHER PROVIDER"
+        );
     }
 }
 

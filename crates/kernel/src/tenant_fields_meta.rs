@@ -21,6 +21,8 @@ pub struct TenantField {
     /// In the language asked, else the default one.
     pub label: String,
     pub required: bool,
+    /// The record's own person may answer it themself.
+    pub by_person: bool,
     pub rules: FieldRules,
     pub choices: Option<Choices>,
     /// The choices the caller sees, in their own order (at most a list page of them).
@@ -79,6 +81,7 @@ impl Kernel {
                 label,
                 mut labels,
                 required,
+                by_person,
                 rules,
                 list,
                 ..
@@ -102,6 +105,7 @@ impl Kernel {
                 ty,
                 label: locale.and_then(|l| labels.remove(l)).unwrap_or(label),
                 required,
+                by_person,
                 rules,
                 choices,
             });

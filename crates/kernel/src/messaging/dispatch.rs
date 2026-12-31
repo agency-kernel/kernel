@@ -46,7 +46,7 @@ use crate::query::Binder;
 use crate::{Kernel, KernelError};
 
 /// The app's address that links in messages open (platform only: no agency sends people elsewhere).
-const TEST_RECIPIENTS: ConfigKey = ConfigKey("messaging.test_recipients");
+pub(crate) const TEST_RECIPIENTS: ConfigKey = ConfigKey("messaging.test_recipients");
 pub(crate) const INBOX_CHANNELS: ConfigKey = ConfigKey("messaging.inbox_channels");
 const QUIET_START: ConfigKey = ConfigKey("messaging.quiet_hours_start");
 const QUIET_END: ConfigKey = ConfigKey("messaging.quiet_hours_end");

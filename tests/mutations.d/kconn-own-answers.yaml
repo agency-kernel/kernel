@@ -1,0 +1,93 @@
+# Mutation checks of area `kconn-own-answers` (format and rules: tests/mutations.d/README.md): a field an agency gives to
+# the person is theirs on their own record alone (ADR 038 point 5).
+format: mutations/1
+mutations:
+
+  - id: own-answers-off
+    rule: ADR 038
+    file: crates/kernel/src/tenant_fields.rs
+    search: "by_person: r.get(\"by_person\") == Some(&Value::Bool(true)),"
+    replace: "by_person: r.contains_key(\"by_person\"),"
+    run: cargo test -p server --all-features --test tenant_fields a_person_answers_the_fields_given_to_them_and_no_other
+    needs: [db]
+    fails_with: "READ BEFORE IT IS GIVEN"
+
+  - id: own-answers-default
+    rule: ADR 038
+    file: crates/kernel/migrations/0171_field_by_person.sql
+    search: "by_person boolean NOT NULL DEFAULT false;"
+    replace: "by_person boolean NOT NULL DEFAULT true;"
+    run: cargo test -p server --all-features --test tenant_fields a_person_answers_the_fields_given_to_them_and_no_other
+    needs: [db]
+    fails_with: "GIVEN WITHOUT BEING ASKED"
+
+  - id: own-answers-person-only
+    rule: ADR 038
+    file: packs/tutoring/blueprints/tenant_field.yaml
+    search: "!record.by_person || record.entity == 'individual'"
+    replace: "!record.by_person || record.entity != ''"
+    run: cargo test -p server --all-features --test tenant_fields a_person_answers_the_fields_given_to_them_and_no_other
+    needs: [db]
+    fails_with: "GIVEN TO NOBODY"
+
+  - id: own-answers-own-record
+    rule: ADR 038
+    file: crates/kernel/src/tenant_fields.rs
+    search: "        crate::access::own_rows(t, by, ctx.actor, grant)\n"
+    replace: "        let _ = (by, grant);\n        Ok(Residual::Always)\n"
+    run: cargo test -p server --all-features --test tenant_fields a_person_answers_the_fields_given_to_them_and_no_other
+    needs: [db]
+    fails_with: "ANOTHER PERSON'S ANSWER IS READ"
+
+  - id: own-answers-as-themself
+    rule: ADR 038
+    file: crates/kernel/src/tenant_fields.rs
+    search: "ctx.cause != Cause::User || ctx.subject != ctx.actor"
+    replace: "ctx.cause != Cause::User"
+    run: cargo test -p server --all-features --test tenant_fields a_person_answers_the_fields_given_to_them_and_no_other
+    needs: [db]
+    fails_with: "ANSWERED WHILE ACTING FOR SOMEONE"
+
+  - id: own-answers-only-theirs
+    rule: ADR 038
+    file: crates/kernel/src/tenant_fields.rs
+    search: "        named.all(|f| self.by_person.contains(f))\n"
+    replace: "        named.any(|f| self.by_person.contains(f))\n"
+    run: cargo test -p server --all-features --test tenant_fields a_person_answers_the_fields_given_to_them_and_no_other
+    needs: [db]
+    fails_with: "A FIELD THEY ONLY READ IS WRITTEN"
+
+  - id: own-answers-guardian
+    rule: ADR 038
+    file: crates/kernel/src/records.rs
+    search: "crate::access::either(edit, crate::access::both(theirs, own))"
+    replace: "crate::access::either(edit, { let _ = own; theirs })"
+    run: cargo test -p server --all-features --test tenant_fields a_person_answers_the_fields_given_to_them_and_no_other
+    needs: [db]
+    fails_with: "A PARENT ANSWERS FOR THEIR CHILD"
+
+  - id: own-answers-beside-staff
+    rule: ADR 038
+    file: crates/kernel/src/records.rs
+    search: "crate::access::either(edit, crate::access::both(theirs, own))"
+    replace: "crate::access::either(edit, crate::access::either(theirs, own))"
+    run: cargo test -p server --all-features --test tenant_fields a_person_answers_the_fields_given_to_them_and_no_other
+    needs: [db]
+    fails_with: "A FIELD OF THE STAFF IS WRITTEN"
+
+  - id: own-answers-asked
+    rule: ADR 038
+    file: crates/kernel/src/agency_rules.rs
+    search: "added.into_iter().filter(|f| theirs.contains(*f))"
+    replace: "added.into_iter().filter(|f| !theirs.contains(*f))"
+    run: cargo test -p kernel --lib an_agencys_own_field_the_person_answers_is_asked_of_them
+    needs: [db]
+    fails_with: "THEIR OWN ANSWER NOT ASKED"
+
+  - id: own-answers-rule-reader
+    rule: ADR 038
+    file: crates/manifest/src/form_rules_agency/check.rs
+    search: "x.by_person.then_some(\"$self\")"
+    replace: "x.by_person.then_some(\"$self\").filter(|_| false)"
+    run: cargo test -p manifest --lib a_field_the_person_answers_tells_them_nothing_else
+    fails_with: "THE PERSON IS TOLD OF A FIELD OF THE STAFF"

@@ -37,8 +37,8 @@ mutations:
   - id: kppl-grant-misnamed
     rule: ADR-004
     file: crates/manifest/src/pack_files.rs
-    search: "[\"policies.d\", \"grants.d\"]"
-    replace: "[\"policies.d\"]"
+    search: "[\"policies.d\", \"grants.d\", \"offers.d\"]"
+    replace: "[\"policies.d\", \"offers.d\"]"
     run: cargo test -p manifest --all-features --lib a_grant_row_is_checked_at_load
     fails_with: "SKIPPED UNREAD"
 

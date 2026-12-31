@@ -194,7 +194,7 @@ mutations:
   - id: kform-agency-write-update-list
     rule: ADR-033-17
     file: crates/kernel/src/agency_rules.rs
-    search: "None => t.update_fields.as_ref().is_none_or(|l| has(l, f)),"
+    search: "None => is_own(f) || t.update_fields.as_ref().is_none_or(|l| has(l, f)),"
     replace: "None => true,"
     run: cargo test -p kernel --lib tests::agency_rules
     fails_with: "AGENCY ASKS A CHANGE"

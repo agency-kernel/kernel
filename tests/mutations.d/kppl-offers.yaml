@@ -1,0 +1,111 @@
+# Mutation checks of what an agency may give away (lane K-PPL, `access/offers.d/`).
+format: mutations/1
+mutations:
+  # No limit when an overlay is published, restored or checked against a new pack.
+  - id: kppl-offer-asked
+    rule: offers-1
+    file: crates/kernel/src/policy_overlay.rs
+    search: "    within_offers(grants, catalog)?;"
+    replace: "    let _ = within_offers(grants, catalog);"
+    run: cargo test -p server --all-features --test settings_access an_overlay_grant_is_refused_by_name
+    fails_with: "BEYOND THE OFFER: tutor view Individual"
+    needs: [db]
+
+  # A stored permit the pack no longer offers applied.
+  - id: kppl-offer-applied
+    rule: offers-2
+    file: crates/kernel/src/policies.rs
+    search: ".filter(|_| policy_overlay::within_offers(&g, &self.catalog).is_ok())"
+    replace: ".filter(|_| true)"
+    run: cargo test -p server --all-features --test settings_access a_broken_overlay
+    fails_with: "A GRANT NO LONGER OFFERED APPLIED"
+    needs: [db]
+
+  # A forbid held to the offers too: an agency could not take a right away.
+  - id: kppl-offer-forbid
+    rule: offers-1
+    file: crates/kernel/src/policy_overlay.rs
+    search: "if g.effect == Effect::Permit\n            && !offers"
+    replace: "if !offers"
+    run: cargo test -p server --all-features --test settings_access an_overlay_grant_is_refused_by_name
+    fails_with: "A FORBID ASKED FOR AN OFFER"
+    needs: [db]
+
+  # The role of an offer not read.
+  - id: kppl-offer-role
+    rule: offers-1
+    file: crates/manifest/src/grants.rs
+    search: "self.roles.iter().any(|r| r == role)"
+    replace: "!self.roles.is_empty()"
+    run: cargo test -p server --all-features --test settings_access an_overlay_grant_is_refused_by_name
+    fails_with: "BEYOND THE OFFER: learner view SchoolClass"
+    needs: [db]
+
+  # The actions of an offer not read.
+  - id: kppl-offer-action
+    rule: offers-1
+    file: crates/manifest/src/grants.rs
+    search: "self.actions.iter().any(|a| a.name() == action)"
+    replace: "!self.actions.is_empty()"
+    run: cargo test -p server --all-features --test settings_access an_overlay_grant_is_refused_by_name
+    fails_with: "BEYOND THE OFFER: tutor edit SchoolClass"
+    needs: [db]
+
+  # The reach of an offer not read.
+  - id: kppl-offer-reach
+    rule: offers-1
+    file: crates/manifest/src/grants.rs
+    search: "&& (self.reach == Reach::All || !agency_wide)"
+    replace: "&& (self.reach == Reach::All || !agency_wide || agency_wide)"
+    run: cargo test -p server --all-features --test settings_access an_overlay_grant_is_refused_by_name
+    fails_with: "BEYOND THE OFFER: coordinator edit SchoolClass"
+    needs: [db]
+
+  # An offer to a role nobody holds loaded.
+  - id: kppl-offer-names
+    rule: offers-1
+    file: crates/manifest/src/grants.rs
+    search: "if let Some(r) = o.roles.iter().find(|r| !roles.contains(&r.as_str())) {"
+    replace: "if let Some(r) = o.roles.iter().find(|_| false) {"
+    run: cargo test -p manifest --all-features --lib an_offer_is_checked
+    fails_with: "AN OFFER OF Partner TO \\[nobody\\]"
+
+  # The records of an offer not read.
+  - id: kppl-offer-records
+    rule: offers-1
+    file: crates/manifest/src/grants.rs
+    search: "self.records == records"
+    replace: "!self.records.is_empty()"
+    run: cargo test -p server --all-features --test settings_access an_overlay_grant_is_refused_by_name
+    fails_with: "BEYOND THE OFFER: tutor view Individual unit"
+    needs: [db]
+
+  # No limit when an older version is brought back.
+  - id: kppl-offer-restored
+    rule: offers-1
+    file: crates/kernel/src/policy_overlay.rs
+    search: "    within_offers(grants, catalog)?;"
+    replace: "    let _unasked = within_offers(grants, catalog);"
+    run: cargo test -p server --all-features --test settings_access a_broken_overlay
+    fails_with: "A RESTORE GAVE WHAT IS NOT OFFERED"
+    needs: [db]
+
+  # A new pack that offers less goes live over a grant given before.
+  - id: kppl-offer-upgrade
+    rule: offers-1
+    file: crates/kernel/src/policy_overlay.rs
+    search: "    within_offers(grants, catalog)?;"
+    replace: "    let _skipped = within_offers(grants, catalog);"
+    run: cargo test -p kernel --all-features --lib an_upgrade_that_breaks_a_stored_grant
+    fails_with: "A NARROWER OFFER WENT LIVE"
+    needs: [db]
+
+  # Staff may be given every class of the agency, not only those of their units.
+  - id: kppl-offer-classes
+    rule: offers-1
+    file: packs/tutoring/access/offers.d/organisation.yaml
+    search: "roles: [tutor], actions: [view], reach: all"
+    replace: "roles: [coordinator, tutor], actions: [view], reach: all"
+    run: cargo test -p server --all-features --test settings_access an_overlay_grant_is_refused_by_name
+    fails_with: "BEYOND THE OFFER: coordinator view SchoolClass all"
+    needs: [db]

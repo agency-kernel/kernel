@@ -65,6 +65,10 @@ A read of the whole schema (26 December) shows why this needs a decision and not
    - `accounts` (issuer and subject of a login) is shared by all agencies. The row stays while another agency links it.
      When none does, it is deleted by a function of the database owner that takes only an account no link names, under
      a lock that a new link takes too, and answers nothing: an agency does not learn that another one knows the person.
+     Not built, and not decided: it asks for a right to delete that the application does not have.
+   - `assisted_requests`: the typed reason, of a request the person made or one about them, becomes the word `forgotten`. The
+     owner agreed on 29 Dec 2026 to an UPDATE grant on that one column for it. A trigger refuses any other text, so the
+     application cannot rewrite what somebody typed; the rest of the row stays as the proof of who looked.
    - `client_diagnostics` names nobody by design and goes after its own retention. An unquoted name in an error's words
      can stay until then; nothing says whose report it is, so an erase cannot find it.
    - The `people` of a popup (ADR 036) loses the id, in the draft and in the live document, unless it is the only one. In the trail of its
@@ -89,7 +93,7 @@ A read of the whole schema (26 December) shows why this needs a decision and not
 
    | State | Meaning |
    |---|---|
-   | `waiting` | Until the due time nothing changes. The person gets a message at once and sees the date; staff see it too. Either can cancel, signed in as themself |
+   | `waiting` | Until the due time nothing changes. The person gets a message at once (the automation of a pack, trigger `erase_asked`) and sees the date; staff see it too. Either can cancel, signed in as themself |
    | `held` | Staff with the right stopped it, with a reason. It waits until they let it go |
    | `running` | Can no longer be cancelled |
    | `keeping` | Only the fields of point 10 are left |
@@ -137,8 +141,8 @@ A read of the whole schema (26 December) shows why this needs a decision and not
    The last look comes an hour after the start at the earliest: a device registered or a preference saved by a request let
    in just before the start does not ask the lock of point 7, and is found then. A table that refuses the emptying is an
    error the worker reports, not a refusal.
-   Not built yet: the state `blocked`, and the owner's functions of point 3 (`accounts`, `assisted_requests`). Requests
-   that ended before those exist left these two behind, so the functions come with a pass over the ended ones.
+   Not built yet: the state `blocked`, and the owner's function of point 3 (`accounts`). Requests that ended before it
+   exists left that row behind, so the function comes with a pass over the ended ones.
 9. **Who may ask.** For themself: whoever has a role in `people.erase_self_roles` (none by default), signed in as
    themself, never while acting for someone. For someone else: the action `erase` on the record, which a pack gives to
    its administrators only, within their reach. Staff cannot use it on themself, nor while acting for someone.
@@ -146,6 +150,9 @@ A read of the whole schema (26 December) shows why this needs a decision and not
    That an erase was asked, held or called off, and why, is read in the history only by who may erase the person: the
    person sees the date of their erase, never that it is on hold, also when they are staff. A hold put on a record before it was
    linked to the account is shown with the request it keeps waiting, and is let go there. Nothing more is asked or held once it is done.
+   The same goes for what told the person: the run in the history and the message among those staff read.
+   Whose record gets an account after the request is told then. Calling off takes back what still waits to be sent; who
+   was told already is not told that it was called off (not built).
    What would refuse the erase when it is due refuses the request at once: the closing is run and undone. Staff who hold
    a request type why; that goes from the trail with the rest when the person is erased.
    Refused, with the reason: a pair still open (as archiving is) or a session still to come, given or received; the last

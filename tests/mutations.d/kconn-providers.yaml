@@ -28,8 +28,8 @@ mutations:
   - id: providers-own-check
     rule: ADR 037
     file: crates/server/src/providers.rs
-    search: "tester: Some(|| Arc::new(adapter_crm::simulator::Simulator::default())),"
-    replace: "tester: Some(|| Arc::new(adapter_ai::simulator::Simulator)),"
+    search: "tester: || Arc::new(adapter_crm::simulator::Simulator::default()),"
+    replace: "tester: || Arc::new(adapter_ai::simulator::Simulator),"
     run: cargo test -p server --all-features --test providers every_provider_serves
     fails_with: 'THE CHECK OF ANOTHER PROVIDER'
 
@@ -48,3 +48,19 @@ mutations:
     replace: "vec![Box::new(adapter_content::simulator::Simulator)]"
     run: cargo test -p server --all-features --test providers no_other_place
     fails_with: 'A PROVIDER MADE IN'
+
+  - id: providers-testers-given
+    rule: ADR 037
+    file: crates/server/src/providers.rs
+    search: "    OFFERED.iter().map(|o| (o.tester)()).collect()"
+    replace: "    OFFERED.iter().skip(1).map(|o| (o.tester)()).collect()"
+    run: cargo test -p server --all-features --lib whatever_is_on_offer
+    fails_with: 'A PROVIDER THAT NO TEST REACHES'
+
+  - id: providers-services-given
+    rule: ADR 037
+    file: crates/server/src/providers.rs
+    search: "Serves::$serves(make) => Some(make()),"
+    replace: "Serves::$serves(make) => Some(make()).filter(|_| o.serves.kind().len() > 3),"
+    run: cargo test -p server --all-features --lib whatever_is_on_offer
+    fails_with: 'OFFERED AND NEVER USED'

@@ -1,0 +1,22 @@
+# Mutation checks of area `kconn-own-answers-form` (format and rules: tests/mutations.d/README.md): a self edit shows and
+# sends the added fields the agency gives to the person, no other (ADR 038 point 5).
+format: mutations/1
+mutations:
+
+  - id: own-answers-form-theirs
+    rule: ADR 038
+    file: spikes/s4-ui/runtime/src/own-fields.ts
+    search: "write === 'full' || f.by_person"
+    replace: "write === 'full' || !!f"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/own-fields.test.ts
+    fails_with: "NOT THEIRS ALONE"
+
+  - id: own-answers-form-right
+    rule: ADR 038
+    file: spikes/s4-ui/runtime/src/own-fields.ts
+    search: "const theirs = write === 'self' && (row as any).can?.[`${p.entity}.self_update`] === true;"
+    replace: "const theirs = write === 'self';"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/own-fields.test.ts
+    fails_with: "SHOWN WITHOUT THE RIGHT"

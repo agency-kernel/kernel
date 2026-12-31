@@ -43,7 +43,7 @@
 .el-moves { display: flex; flex-direction: column; gap: 3px; }
 .el-moves .icon { min-width: 28px; min-height: 26px; padding: 0; }
 .el-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
-.el-main input { height: 34px; padding: 0 var(--space-2); border: 1px solid var(--field-border); border-radius: var(--radius-sm); font: inherit; font-size: var(--font-size-caption); width: 100%; box-sizing: border-box; }
+.el-main input { padding: 0 var(--space-2); border: 1px solid var(--field-border); border-radius: var(--radius-sm); font: inherit; font-size: var(--font-size-caption); width: 100%; box-sizing: border-box; }
 .el-main input.own { border-color: var(--accent); }
 .el-name { font-size: var(--font-size-caption); font-weight: 600; }
 .el-note { font-size: var(--font-size-caption); color: var(--muted); }
@@ -59,7 +59,7 @@
 .term h2 { margin: 0; font-size: var(--font-size-small); }
 .term-words { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3); }
 .term-words label { display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--font-size-caption); color: var(--muted); }
-.term-words input { height: 34px; padding: 0 var(--space-2); border: 1px solid var(--field-border); border-radius: var(--radius-sm); font: inherit; font-size: var(--font-size-caption); color: var(--ink); }
+.term-words input { padding: 0 var(--space-2); border: 1px solid var(--field-border); border-radius: var(--radius-sm); font: inherit; font-size: var(--font-size-caption); color: var(--ink); }
 .term-words input.own { border-color: var(--accent); }
 .term-samples { margin: 0; padding-left: var(--space-4); font-size: var(--font-size-caption); display: flex; flex-direction: column; gap: var(--space-1); }
 .term-samples mark { background: var(--color-status-warningSoft); border-radius: 3px; padding: 0 2px; }
@@ -74,7 +74,7 @@
 .question.off b { color: var(--muted); text-decoration: line-through; }
 .form-question h2, .form-question h3 { margin: 0; font-size: var(--font-size-small); }
 .form-question .lab { display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--font-size-caption); font-weight: 600; }
-.form-question .lab input { height: 38px; padding: 0 var(--space-2); border: 1px solid var(--field-border); border-radius: var(--radius-sm); font: inherit; font-size: var(--font-size-small); }
+.form-question .lab input { padding: 0 var(--space-2); border: 1px solid var(--field-border); border-radius: var(--radius-sm); font: inherit; font-size: var(--font-size-small); }
 .form-question .sec { display: flex; flex-direction: column; gap: var(--space-1); border-top: 1px solid var(--line); padding-top: var(--space-2); }
 .form-question .sec p { margin: 0; }
 .form-question .moves { display: flex; gap: var(--space-2); flex-wrap: wrap; }
@@ -89,7 +89,7 @@
 .values-table th { text-align: left; font-size: var(--font-size-caption); color: var(--muted); padding: var(--space-2); border-bottom: 1px solid var(--line); }
 .values-table td { padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--color-surface-border); vertical-align: middle; }
 .values-table tr.off { background: var(--color-surface-raised); }
-.values-table input { width: 100%; box-sizing: border-box; height: 36px; padding: 0 var(--space-2); border: 1px solid var(--field-border); border-radius: var(--radius-sm); font: inherit; font-size: var(--font-size-caption); }
+.values-table input { width: 100%; box-sizing: border-box; padding: 0 var(--space-2); border: 1px solid var(--field-border); border-radius: var(--radius-sm); font: inherit; font-size: var(--font-size-caption); }
 .values-table input[readonly] { background: transparent; border-color: transparent; }
 .pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .pages nav { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
@@ -103,7 +103,7 @@
 .list-form { display: flex; flex-direction: column; gap: var(--space-2); padding-top: var(--space-2); }
 .list-form.row { flex-direction: row; flex-wrap: wrap; align-items: flex-end; border-top: 1px solid var(--line); }
 .list-form label { display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--font-size-caption); color: var(--muted); flex: 1 1 180px; }
-.list-form input { height: 36px; padding: 0 var(--space-2); border: 1px solid var(--field-border); border-radius: var(--radius-sm); font: inherit; font-size: var(--font-size-caption); color: var(--ink); }
+.list-form input { padding: 0 var(--space-2); border: 1px solid var(--field-border); border-radius: var(--radius-sm); font: inherit; font-size: var(--font-size-caption); color: var(--ink); }
 .list-form .btn { min-height: 40px; }
 /* Filters (board L1): the list's filter bar as people see it; the chosen filter's settings beside it. */
 .list-frame { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--color-surface-base); }
@@ -126,6 +126,6 @@
 .filter-add p { margin: 0; }
 .filter-add .btn { align-self: flex-start; }
 .filter-add .lab { display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--font-size-small); font-weight: 600; }
-.filter-add select, .form-question .lab select { height: 38px; max-width: 100%; padding: 0 var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--card); font: inherit; font-size: var(--font-size-small); }
+.filter-add select, .form-question .lab select { max-width: 100%; padding: 0 var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--card); font: inherit; font-size: var(--font-size-small); }
 .filter-ticks { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); min-width: 0; margin: 0; padding: 0; border: 0; }
 .filter-ticks label, .form-question label.check { display: flex; align-items: center; gap: var(--space-1); font-size: var(--font-size-small); font-weight: 400; }

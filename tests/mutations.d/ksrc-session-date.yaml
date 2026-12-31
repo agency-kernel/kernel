@@ -1,0 +1,12 @@
+# A list is filtered by the day of a related record (docs/filters.md).
+format: mutations/1
+mutations:
+  # A looked-up instant filtered as text: no day can be asked of it.
+  - id: looked-up-instant-as-one
+    rule: C99
+    file: crates/kernel/src/filter.rs
+    search: "                true => SqlType::Timestamptz,\n                false => k.ty,"
+    replace: "                true => k.ty,\n                false => k.ty,"
+    run: cargo test -p server --all-features --test reports lists_are_filtered_by_the_day_of_their_session
+    fails_with: "filter.bad_operator"
+    needs: [db]

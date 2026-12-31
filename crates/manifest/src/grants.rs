@@ -60,6 +60,69 @@ pub enum Reach {
     All,
 }
 
+/// The most an agency may give away (`access/offers.d/<area>.yaml`): a permit of its policy overlay stays inside one
+/// row, or it is refused. Records without a row take no permit. It limits the agency, never the pack.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OffersFile {
+    pub format: String,
+    pub offers: Vec<Offer>,
+}
+
+pub const OFFERS_FORMAT: &str = "offers/1";
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Offer {
+    /// The `access.entity_type` of a blueprint.
+    pub records: String,
+    /// Roles of `access.role_order`.
+    pub roles: Vec<String>,
+    pub actions: Vec<Act>,
+    /// The widest reach: `all` allows `unit` too.
+    pub reach: Reach,
+}
+
+impl Offer {
+    /// Whether it lets an agency give `role` the right to do `action` on `records`, agency-wide or not.
+    pub fn covers(&self, role: &str, action: &str, records: &str, agency_wide: bool) -> bool {
+        self.records == records
+            && self.roles.iter().any(|r| r == role)
+            && self.actions.iter().any(|a| a.name() == action)
+            && (self.reach == Reach::All || !agency_wide)
+    }
+}
+
+/// The rows of `files` (file name to rows), in file order: each names a blueprint's records and roles people hold.
+pub(crate) fn offers(
+    files: BTreeMap<String, OffersFile>,
+    blueprints: &[Blueprint],
+    roles: &[&str],
+) -> Result<Vec<Offer>, ManifestError> {
+    let mut out = Vec::new();
+    for (name, file) in files {
+        let path = format!("access/offers.d/{name}");
+        for o in file.offers {
+            let bad = |why: String| err(&path, format!("offer of {}: {why}", o.records));
+            if o.roles.is_empty() || o.actions.is_empty() {
+                return Err(bad("at least one role and one action".into()));
+            }
+            if let Some(r) = o.roles.iter().find(|r| !roles.contains(&r.as_str())) {
+                return Err(bad(format!("{r} is not a role of access.role_order")));
+            }
+            let b = blueprints
+                .iter()
+                .find(|b| (b.access.as_ref()).is_some_and(|a| a.entity_type == o.records))
+                .ok_or_else(|| bad("no blueprint has such records".into()))?;
+            if o.reach == Reach::Unit && unit_attr(b).is_none() {
+                return Err(bad("they sit in no org unit: reach all".into()));
+            }
+            out.push(o);
+        }
+    }
+    Ok(out)
+}
+
 /// The attribute that places a record of `b` in the org tree, and whether it may be empty: one that is always set first.
 fn unit_attr(b: &Blueprint) -> Option<(&str, bool)> {
     let attrs = b.access.iter().flat_map(|a| &a.attrs);
@@ -262,5 +325,35 @@ mod tests {
             crate::pack_files::is_pack_file("packs/x/access/grants.d", "zz.yml"),
             "SKIPPED UNREAD"
         );
+    }
+
+    /// An offer names records and roles that exist, and a reach its records can have.
+    #[test]
+    fn an_offer_is_checked_at_load() {
+        const AT: &str = "packs/tutoring/access/offers.d/zz.yaml";
+        let offer = |records: &str, roles: &str, reach: &str| {
+            with(
+                AT,
+                &format!(
+                    "format: offers/1\noffers:\n  - {{ records: {records}, roles: [{roles}], actions: [view], reach: {reach} }}\n"
+                ),
+            )
+        };
+        for (records, roles, reach, why) in [
+            ("Nothing", "tutor", "all", "no blueprint has such records"),
+            ("Partner", "nobody", "all", "nobody is not a role"),
+            ("Partner", "tutor", "unit", "they sit in no org unit"),
+            ("Partner", "", "all", "at least one role"),
+        ] {
+            let e = offer(records, roles, reach).err();
+            assert!(
+                e.as_ref().is_some_and(|e| e.contains(why)),
+                "AN OFFER OF {records} TO [{roles}] LOADED: {e:?}"
+            );
+        }
+        let m = offer("SchoolClass", "learner", "unit").unwrap();
+        let o = m.offers.iter().find(|o| o.roles == ["learner"]).unwrap();
+        assert!(o.covers("learner", "view", "SchoolClass", false));
+        assert!(!o.covers("learner", "view", "SchoolClass", true), "WIDER");
     }
 }

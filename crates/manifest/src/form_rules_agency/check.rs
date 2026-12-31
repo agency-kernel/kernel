@@ -26,6 +26,8 @@ pub struct AgencyField {
     pub options: Vec<String>,
     /// Beside whoever reads the record's internal fields.
     pub read_by: BTreeSet<String>,
+    /// The record's own person answers it themself, so they read it too.
+    pub by_person: bool,
 }
 
 /// The agency's fields, by entity.
@@ -117,7 +119,8 @@ fn env(m: &Manifest, b: &Blueprint, c: Option<&CommandDecl>) -> cel::Env {
 fn readers<'a>(b: &'a Blueprint, own: &'a [AgencyField], f: &str) -> Option<BTreeSet<&'a str>> {
     let code = f.strip_prefix(PREFIX).and_then(|c| c.strip_prefix('.'));
     if let Some(x) = code.and_then(|c| own.iter().find(|x| x.code == c)) {
-        return Some(x.read_by.iter().map(String::as_str).collect());
+        let own = x.by_person.then_some("$self");
+        return Some(x.read_by.iter().map(String::as_str).chain(own).collect());
     }
     let a = b.access.as_ref().filter(|_| internal(b, f))?;
     let shown = [("$self", &a.self_view), ("$guardian", &a.guardian_view)];

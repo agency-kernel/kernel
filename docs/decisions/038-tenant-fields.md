@@ -27,6 +27,7 @@ validation, masking, filtering and export that forgets a wall the first one has.
    | `rules` | `required`, `min`/`max`, `max_len`: the pack's own rule names, closed | checked on later writes only |
    | `list_id` | for `choice` and `choices`: the option list it takes values from (ADR 035) | never |
    | `read_by` | roles that read it, besides those who read internal fields | by the same writers |
+   | `by_person` | the person the record is about answers it themself (point 5); off by default, on a person only | by the same writers |
    | `sort_order`, `status` | order in a form; `active` or `archived` | freely |
 
    No expression, no reference to a pack's records, no format of the tenant's own: each is a later decision.
@@ -47,12 +48,19 @@ validation, masking, filtering and export that forgets a wall the first one has.
    that role; no value follows from it. The same reader rule holds wherever a value leaves the kernel: a record's
    history shows the change of a tenant field only to who reads that field there, an outbox event names the changed
    codes and never a value, and a message template cannot use one. The record's own person reads it only through a
-   role in `read_by`.
-   Widening `read_by` opens values already stored: the console says so, with how many records hold one, before it
-   saves, and the trail keeps the old and the new list.
+   role in `read_by`, or where it is theirs to answer (point 5).
+   Widening `read_by`, or giving a field to the person, opens values already stored: the console says so, with how many
+   records hold one (`GET /v1/usage/{entity}?field=x.<code>`, to who may edit such records and reads the field), before
+   it saves, and the trail keeps the old and the new list.
 5. **Written by who may edit the record and reads the field.** Both, on the row as it is stored: a person who cannot
    read a field cannot overwrite it blind. A person's own `self_update` is not such an edit: it covers the fields its
-   blueprint lists, and a tenant field is never one, whatever `read_by` says. The value goes in the same unit of work
+   blueprint lists, and a tenant field is not one, whatever `read_by` says, with one exception (owner, 30 Dec 2026).
+   **A field the agency marks `by_person` is answered by the person themself.** The record's own person then reads and
+   writes it, on their own record alone, acting as themself, wherever the policies let them change that record at all
+   (`self_update`). Nobody else gains anything: not another person of the same role, not a guardian or anyone who acts
+   for them, and staff keep what they had. Such a write may name fields that are the person's and no other. It is off
+   until the agency turns it on, and turning it off takes both rights back; the values stay. The department of a person
+   is no such field: it opens them beyond their site, so it stays with the staff (ADR 004). The value goes in the same unit of work
    as the record: same version check, same trail, same refusal list. An unknown, archived or hidden code gets one
    answer, `field.unknown`.
 6. **`required` binds a person who can fill it, on the next write.** A create is refused without the field only when a
@@ -99,7 +107,8 @@ validation, masking, filtering and export that forgets a wall the first one has.
 - Kernel tests with a mutation each: a new field unseen by every role without `view_internal`; a person with two
   roles, one of them in `read_by`, reads the field on that role's rows and not on the other's, in the answer, a
   filter and the history; another tenant's definition and values; a hidden code and an unknown one answered alike on
-  write, filter and sort; a required field refused to a person who reads it, while a timer's create and a create by a
+  write, filter and sort; a field given to the person read and written by them alone, on their own record, and never
+  beside a field that is not theirs; a required field refused to a person who reads it, while a timer's create and a create by a
   person who cannot read it go through without a value and without a word of it; a `self_update` that sends a tenant
   field; a value kept through archive and reactivate.
 - The write-path fitness check covers the values table: only the kernel's record writes touch it.

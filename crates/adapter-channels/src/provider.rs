@@ -131,7 +131,7 @@ impl<P: Connections + Secrets, M: Send + Sync> Link<P, M> {
             Ok(_) if c.state == ConnectionState::Failing => Some(Outcome::Succeeded),
             Err(Failure::KeyRefused) => failed("connection.key_refused"),
             Err(Failure::NotReached | Failure::NoAnswer) => failed("connection.no_answer"),
-            Err(Failure::SenderRefused) => failed(self.codes.sender_refused),
+            Err(Failure::SenderRefused) => failed("connection.sender_refused"),
             // The connection works: this message, or this moment, does not.
             Ok(_)
             | Err(

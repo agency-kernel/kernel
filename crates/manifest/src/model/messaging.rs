@@ -346,15 +346,15 @@ impl FlowStep<'_> {
     /// Payload variables with their types (from the fields of the blueprint, or of the parent they name).
     pub fn payload_types(&self, m: &Manifest) -> BTreeMap<String, FieldType> {
         let field = |source: &str| match source.split_once('.') {
-            None => self.blueprint.field(source),
-            Some((name, field)) => {
-                let parent = m.blueprint(&self.blueprint.relations.get(name)?.entity)?;
-                parent.field(field)
-            }
+            None => Some(self.blueprint.field(source)?.ty),
+            Some((name, field)) => match self.blueprint.relations.get(name) {
+                Some(parent) => Some(m.blueprint(&parent.entity)?.field(field)?.ty),
+                None => (source == ERASE_DUE).then_some(FieldType::Timestamp),
+            },
         };
         let payload = self.notify.payload.iter();
         payload
-            .filter_map(|(v, f)| Some((v.clone(), field(f)?.ty)))
+            .filter_map(|(v, f)| Some((v.clone(), field(f)?)))
             .collect()
     }
 }

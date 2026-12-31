@@ -635,6 +635,32 @@ async fn requests_without_an_answer_are_counted() {
     w.db.drop_db().await;
 }
 
+/// What an erase does to the reason, and the application nothing more: any other text is refused by the database.
+#[tokio::test]
+async fn the_database_takes_no_other_reason_than_the_word_of_an_erase() {
+    let Some(w) = world().await else { return };
+    let id = w.ask().await.id;
+    let set = async |to: &str| {
+        let tx = w.k.begin(w.t, true).await.expect("transaction");
+        let sql = format!(
+            "UPDATE public.assisted_requests SET reason = '{to}' WHERE id = '{id}' RETURNING reason"
+        );
+        let r = tx.raw().query_one(&sql, &[]).await;
+        let _ = tx.rollback().await;
+        r.map(|r| r.get::<_, String>(0)).map_err(|e| {
+            e.as_db_error()
+                .and_then(|e| e.constraint().map(String::from))
+        })
+    };
+    assert_eq!(
+        set("Somebody typed this").await,
+        Err(Some("assisted_requests_reason".to_string())),
+        "THE DATABASE TOOK ANOTHER REASON"
+    );
+    assert_eq!(set("forgotten").await, Ok("forgotten".to_string()));
+    w.db.drop_db().await;
+}
+
 /// What no code may loosen is held by the database, whatever the app role sends.
 #[tokio::test]
 async fn the_database_refuses_an_answer_that_is_not_the_persons() {

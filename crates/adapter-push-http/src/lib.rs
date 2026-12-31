@@ -10,7 +10,7 @@ use adapter_channels::push::{Failure, Line, Push, Reply, Service};
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use kernel_api::connections::{
     Connection, ConnectionTester, Outcome, ProviderDecl, SettingDecl, SettingType, SettingValue,
-    Tested,
+    Tested, Trial,
 };
 use kernel_api::secrets::{OpenedSecrets, SecretValue};
 use kernel_api::{ConfigKey, Reason};
@@ -342,7 +342,12 @@ impl ConnectionTester for Firebase {
         ID
     }
 
-    fn test<'a>(&'a self, connection: &'a Connection, secrets: &'a OpenedSecrets) -> Tested<'a> {
+    fn test<'a>(
+        &'a self,
+        connection: &'a Connection,
+        secrets: &'a OpenedSecrets,
+        _: Option<&'a Trial>,
+    ) -> Tested<'a> {
         Box::pin(async move {
             let line = Line {
                 settings: &connection.settings,

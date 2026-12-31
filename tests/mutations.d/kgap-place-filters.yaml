@@ -6,19 +6,19 @@ mutations:
   - id: kgap-place-filters-prefix
     rule: kgap-person-place-filters-1
     file: crates/kernel/src/query.rs
-    search: "    format!(\"{}%\", like_escaped(text))"
-    replace: "    format!(\"%{}%\", like_escaped(text))"
+    search: "    crate::folded::pattern(text.trim(), true)"
+    replace: "    crate::folded::pattern(text.trim(), false)"
     run: cargo test -p server --all-features --test people people_filter_on_city_and_postcode_start
     fails_with: "PLACE FILTER: a department's postcodes are not found"
     needs: [db]
-  # A prefix's pattern characters read as a pattern: `%` matches every postcode.
+  # A prefix's pattern characters read as a pattern: `.` matches every postcode.
   - id: kgap-place-filters-literal
     rule: kgap-person-place-filters-1
-    file: crates/kernel/src/query.rs
-    search: "        .replace('%', \"\\\\%\")\n"
-    replace: "\n"
+    file: crates/kernel/src/folded.rs
+    search: "if c.is_ascii() && !c.is_ascii_alphanumeric() {"
+    replace: "if c.is_ascii() && !c.is_ascii_alphanumeric() && c != '.' {"
     run: cargo test -p server --all-features --test people people_filter_on_city_and_postcode_start
-    fails_with: "PLACE FILTER: \"%\" is read as a pattern"
+    fails_with: "PLACE FILTER: \".\" is read as a pattern"
     needs: [db]
   # A term on a self-viewed field matched under `view_internal` alone: the person no longer finds their own row by
   # their own city, which their read shows them (owner decision V).

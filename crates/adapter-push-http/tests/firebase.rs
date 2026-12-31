@@ -281,9 +281,15 @@ async fn the_connection_test() {
     };
     let secrets = OpenedSecrets::new([(KEY.0.to_string(), account())]);
     let (s, f) = Stand::start().await;
-    assert_eq!(f.test(&connection, &secrets).await, Outcome::Succeeded);
+    assert_eq!(
+        f.test(&connection, &secrets, None).await,
+        Outcome::Succeeded
+    );
     s.with(|s| s.fcm_says.push(error(400, "INVALID_ARGUMENT")));
-    assert_eq!(f.test(&connection, &secrets).await, Outcome::Succeeded);
+    assert_eq!(
+        f.test(&connection, &secrets, None).await,
+        Outcome::Succeeded
+    );
     let (_, body) = s.with(|s| s.pushes[0].clone());
     assert_eq!(
         body["validate_only"], true,
@@ -297,7 +303,7 @@ async fn the_connection_test() {
     });
     let refused = Outcome::Failed(kernel_api::Reason::new("connection.key_refused"));
     assert_eq!(
-        f.test(&connection, &secrets).await,
+        f.test(&connection, &secrets, None).await,
         refused,
         "PUSH: A REFUSED KEY PASSED THE TEST"
     );
@@ -336,7 +342,7 @@ async fn the_connection_test_fails_on_another_project() {
         let (s, f) = Stand::start().await;
         s.with(|s| s.fcm_says.push(said.clone()));
         assert_eq!(
-            f.test(&connection, &secrets).await,
+            f.test(&connection, &secrets, None).await,
             refused,
             "PUSH: ANOTHER PROJECT PASSED THE TEST: {said:?}"
         );

@@ -7,7 +7,7 @@ use std::future::Future;
 use std::pin::Pin;
 
 use crate::secrets::OpenedSecrets;
-use crate::{PortResult, Reason, RequestCtx};
+use crate::{ConfigKey, Json, PortResult, Reason, RequestCtx};
 
 pub mod host;
 
@@ -141,9 +141,35 @@ pub trait ConnectionTester: Send + Sync {
     /// The provider's id ([`ProviderDecl`]).
     fn provider(&self) -> &'static str;
 
-    /// Asks the provider whether it accepts this account. No person's data leaves, and it ends in bounded time: an
-    /// admin waits for it.
-    fn test<'a>(&'a self, connection: &'a Connection, secrets: &'a OpenedSecrets) -> Tested<'a>;
+    /// The settings its test message is made from, for a provider whose test sends one. `None`: it asks about the account
+    /// and sends nothing.
+    fn sends(&self) -> Option<&'static [ConfigKey]> {
+        None
+    }
+
+    /// Asks the provider whether it accepts this account, with `trial` when it [`sends`](Self::sends). No person's data
+    /// leaves, and it ends in bounded time: an admin waits for it.
+    fn test<'a>(
+        &'a self,
+        connection: &'a Connection,
+        secrets: &'a OpenedSecrets,
+        trial: Option<&'a Trial>,
+    ) -> Tested<'a>;
+}
+
+/// Settings a test reads, by key.
+pub type TrialSettings = BTreeMap<&'static str, Json>;
+
+/// The message a test sends, to the agency's own test recipients only (`messaging.test_recipients`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Trial {
+    /// New for each test.
+    pub key: String,
+    /// In the agency's language.
+    pub subject: String,
+    pub text: String,
+    /// What [`ConnectionTester::sends`] named.
+    pub settings: TrialSettings,
 }
 
 /// The tenant's connections, read by adapters; the tenant is always `ctx`'s.

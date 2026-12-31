@@ -44,6 +44,8 @@ export type FieldMeta = {
   options: { value: string; label: string; retired?: boolean }[];
   /** A field the tenant added (`x.<code>`, ADR 038). */
   tenant?: boolean;
+  /** One of a tenant's that the record's own person may answer. */
+  by_person?: boolean;
   /** A reference field: the target entity, and the read-model column holding the target's label. */
   ref?: string | null;
   label_column?: string | null;

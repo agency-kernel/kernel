@@ -22,6 +22,7 @@ use crate::KernelError;
 use crate::access::{Residual, render};
 use crate::catalog::{SqlType, Table};
 use crate::db::Param;
+use crate::folded::like;
 use crate::query::{Binder, like_pattern, prefix_pattern, visible_ids};
 
 /// A filter as a client sends it or a saved view stores it. Values stay JSON until [`check`] types them.
@@ -462,7 +463,10 @@ pub(crate) fn operand(t: &Table, field: &str) -> Option<Operand> {
     if let Some(k) = t.lookups.iter().find(|k| k.name == field && !k.list) {
         return Some(Operand::Lookup {
             name: k.name,
-            ty: k.ty,
+            ty: match k.instant {
+                true => SqlType::Timestamptz,
+                false => k.ty,
+            },
         });
     }
     let c = t
@@ -1791,13 +1795,17 @@ impl Compiled<'_> {
                     .ok_or_else(|| KernelError::Config(format!("count {name} not read")))?;
                 crate::query::count_expr(c, self.outer, b)?
             }
-            Operand::Lookup { name, .. } => {
+            Operand::Lookup { name, ty } => {
                 let c = self
                     .lookups
                     .iter()
                     .find(|c| c.name == name)
                     .ok_or_else(|| KernelError::Config(format!("lookup {name} not read")))?;
-                crate::query::lookup_expr(c, self.outer, &[], b)?
+                let shown = crate::query::lookup_expr(c, self.outer, &[], b)?;
+                match ty {
+                    SqlType::Timestamptz => format!("({shown})::timestamptz"),
+                    _ => shown,
+                }
             }
             Operand::Own { ty } => {
                 let own = l.own.as_ref().ok_or(KernelError::Forbidden)?;
@@ -1852,9 +1860,11 @@ impl Compiled<'_> {
             }
             Test::Empty(true) => format!("({col} IS NULL)"),
             Test::Empty(false) => format!("({col} IS NOT NULL)"),
-            Test::Contains(s) => format!("({col} ILIKE {})", b.bind(Param::Text(like_pattern(s)))),
+            Test::Contains(s) => {
+                format!("({})", like(col, &b.bind(Param::Text(like_pattern(s)))))
+            }
             Test::StartsWith(s) => {
-                format!("({col} ILIKE {})", b.bind(Param::Text(prefix_pattern(s))))
+                format!("({})", like(col, &b.bind(Param::Text(prefix_pattern(s)))))
             }
             Test::ContainsAny(vs) if l.target.is_some() => {
                 // A list of references: one of its ids is among the values AND visible to the reader (fail closed:

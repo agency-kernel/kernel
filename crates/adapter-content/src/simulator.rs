@@ -3,15 +3,17 @@
 //! it closes cannot be changed.
 use std::fmt::Write;
 
-use kernel_api::connections::ProviderDecl;
-use kernel_api::secrets::SecretValue;
-use kernel_api::{ConfigKey, DateTime, Utc};
+use kernel_api::connections::{Connection, ConnectionTester, Outcome, ProviderDecl, Tested, Trial};
+use kernel_api::secrets::{OpenedSecrets, SecretValue};
+use kernel_api::{ConfigKey, DateTime, Reason, Utc};
 use ring::hmac;
 
 use crate::service::{Account, Reply, Service};
 
 pub const ID: &str = "content-simulator";
 pub const KEY: ConfigKey = ConfigKey("content.simulator_key");
+/// The account the platform does not accept, to show what a refused key looks like.
+pub const REFUSED_KEY: &str = "refused";
 
 pub const DECLARATION: ProviderDecl = ProviderDecl {
     kind: crate::KIND,
@@ -101,5 +103,28 @@ impl Service for Simulator {
             hex(tag.as_ref())
         );
         Box::pin(async { Ok(url) })
+    }
+}
+
+impl ConnectionTester for Simulator {
+    fn provider(&self) -> &'static str {
+        ID
+    }
+
+    fn test<'a>(
+        &'a self,
+        _: &'a Connection,
+        secrets: &'a OpenedSecrets,
+        _: Option<&'a Trial>,
+    ) -> Tested<'a> {
+        let known = secrets
+            .get(KEY.0)
+            .is_some_and(|k| k.expose() != REFUSED_KEY);
+        let outcome = if known {
+            Outcome::Succeeded
+        } else {
+            Outcome::Failed(Reason::new("connection.key_refused"))
+        };
+        Box::pin(async { outcome })
     }
 }

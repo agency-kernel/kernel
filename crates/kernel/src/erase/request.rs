@@ -204,6 +204,7 @@ impl Kernel {
         let Some(ended) = one(s, CALL_OFF, ctx.tenant, by).await? else {
             return Err(self.why_not(s, ctx.tenant, person).await?);
         };
+        self.erase_untell(s, ctx.tenant, person).await?;
         if let Some((held_by, held_at)) = ended.held {
             let stop = stop(ended.whom, ended.known_as.clone(), held_by, held_at);
             one(s, HOLD, ctx.tenant, stop).await?;

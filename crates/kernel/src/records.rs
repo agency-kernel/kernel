@@ -919,10 +919,15 @@ impl Kernel {
         let act = crate::doers::Act::Update(&sends);
         let edit = self.edit_residual(s, ctx, t, act, &cur)?;
         // G6 self edit: the row's own person may set its `self_update` fields (and only those) without `edit`.
-        // A tenant's field is never one of them.
-        let edit = match &beside {
-            Some(_) => edit,
-            None => {
+        // A tenant's field is one of them only where its definition says that the person answers it (ADR 038).
+        let own = match &beside {
+            Some(x) if x.for_the_person() => Some(self.own_person_rows(s, ctx, t)?),
+            _ => None,
+        };
+        let edit = match (&beside, own) {
+            (Some(_), None) => edit,
+            (_, Some(own)) if sent.is_empty() => crate::access::either(edit, own),
+            (_, own) => {
                 // An answer the form rules clear (ADR 033), not one the caller sent: cleared for the person as for
                 // staff, whether or not the agency opens it to them (it closes all the same).
                 let cleared: Vec<&str> = (sent.iter())
@@ -930,18 +935,28 @@ impl Kernel {
                     .map(|(k, _)| k.as_str())
                     .collect();
                 let outgrown = self.outgrown(s, ctx, t, &cur, &after, &given).await?;
-                self.update_residual(
-                    s,
-                    ctx,
-                    t,
-                    &sent,
-                    crate::self_edit::SelfWrite::Plain {
-                        cleared: &cleared,
-                        outgrown: &outgrown,
-                    },
-                    edit,
-                )
-                .await?
+                // Beside such a field, only on the caller's own record: a guardian's grant on their child's never adds it.
+                let base = match own {
+                    Some(_) => Residual::Never,
+                    None => edit.clone(),
+                };
+                let theirs = self
+                    .update_residual(
+                        s,
+                        ctx,
+                        t,
+                        &sent,
+                        crate::self_edit::SelfWrite::Plain {
+                            cleared: &cleared,
+                            outgrown: &outgrown,
+                        },
+                        base,
+                    )
+                    .await?;
+                match own {
+                    Some(own) => crate::access::either(edit, crate::access::both(theirs, own)),
+                    None => theirs,
+                }
             }
         };
         // The agency's own list of who changes these fields of such a record (`access.doers`).

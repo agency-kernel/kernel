@@ -8,7 +8,7 @@ mod address;
 mod look;
 pub mod simulator;
 
-use kernel_api::connections::{Connections, SettingDecl, SettingType};
+use kernel_api::connections::{Connections, SettingDecl, SettingType, Trial};
 use kernel_api::messaging::{ChannelMode, Channels, LookupFuture, Message, SendFuture, TextFormat};
 use kernel_api::secrets::Secrets;
 use kernel_api::{ConfigKey, PortError, PortResult, RequestCtx, Settings};
@@ -18,6 +18,7 @@ pub use address::Address;
 pub use look::{Logo, Look, LookFuture, Looks};
 
 use crate::provider::{Codes, Link};
+use crate::trial::{NotTried, RECIPIENTS, Tried, list};
 use crate::wording::Texts;
 use crate::{key_present, live_only};
 
@@ -87,6 +88,31 @@ pub struct EmailGate<P> {
     link: Link<P, Email>,
     texts: Box<dyn Texts>,
     looks: Box<dyn Looks>,
+}
+
+impl Tried for Email {
+    const READS: &'static [ConfigKey] = &[RECIPIENTS, TEMPLATES];
+
+    fn tried(trial: &Trial, line: &Line<'_>) -> Result<Self, NotTried> {
+        let to = list(&trial.settings, RECIPIENTS).find_map(Address::parse);
+        let from = Address::parse(line.text(SENDER_ADDRESS)).ok_or(NotTried::NoSender)?;
+        // Any the agency named: each shows the text it is given.
+        let named = list(&trial.settings, TEMPLATES).find_map(|p| p.split_once('='));
+        let name = one_line(line.text(SENDER_NAME));
+        Ok(Self {
+            key: trial.key.clone(),
+            to: to.ok_or(NotTried::NoRecipient)?,
+            reply_to: None,
+            subject: one_line(&trial.subject),
+            // The connection is what is tried, not the agency's look.
+            html: Look::default().html(&trial.text, &name, &from),
+            text: trial.text.clone(),
+            template: named.map(|(_, template)| template.to_string()),
+            logo: None,
+            from_name: name,
+            from,
+        })
+    }
 }
 
 /// On one line: a line break would end the header it stands in.

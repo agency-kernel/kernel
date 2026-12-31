@@ -34,8 +34,8 @@ use manifest::targets::{Dimension, Vocabulary};
 use manifest::{Fallback, FieldType, Manifest, TemplateDecl};
 use uuid::Uuid;
 
-pub(crate) use dispatch::INBOX_CHANNELS;
 pub use dispatch::{Claimed, DispatchReport, Dispatcher, Outcome};
+pub(crate) use dispatch::{INBOX_CHANNELS, TEST_RECIPIENTS};
 pub use failed::{FailedMessage, FailedPage};
 
 use crate::{Kernel, KernelError, Session, query};
@@ -158,9 +158,14 @@ impl Declarations {
                         names: s.notify.names.clone(),
                         settings: s.notify.settings.clone(),
                         internal: internal.contains(s.flow()),
-                        // A person written to at the record's own address (an invited one) has no access yet.
+                        // A person written to at the record's own address (an invited one) has no access yet. Whose erase
+                        // was asked may have none left, and their guardian never sees their record: the message holds
+                        // the day alone, checked when the pack loads.
                         viewers_only: s.notify.address.is_none()
-                            && m.automations.automations.iter().any(|a| a.flow() == s.flow),
+                            && m.automations.automations.iter().any(|a| {
+                                a.flow() == s.flow
+                                    && !matches!(a.trigger, manifest::Trigger::EraseAsked { .. })
+                            }),
                     },
                 )
             })

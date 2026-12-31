@@ -70,6 +70,7 @@ fn trigger_kind(t: &Trigger) -> &'static str {
         Trigger::CommandRun { .. } => "command_run",
         Trigger::RelativeTime { .. } => "relative_time",
         Trigger::Schedule { .. } => "schedule",
+        Trigger::EraseAsked { .. } => "erase_asked",
     }
 }
 

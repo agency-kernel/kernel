@@ -49,6 +49,7 @@ impl Kernel {
         let e = match policy_overlay::stored(&r).map_err(|_| KernelError::Forbidden)? {
             Some(g) => policy_overlay::compile(&g, &self.access, &self.catalog, &self.people()?)
                 .ok()
+                .filter(|_| policy_overlay::within_offers(&g, &self.catalog).is_ok())
                 .and_then(|src| self.access.with_overlay(&src).ok())
                 .ok_or(KernelError::Forbidden)?,
             None => self

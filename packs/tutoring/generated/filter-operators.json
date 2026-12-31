@@ -117,7 +117,17 @@
       "is_empty",
       "is_not_empty"
     ],
+    "ends_at": [
+      "range",
+      "relative",
+      "is_empty",
+      "is_not_empty"
+    ],
     "partners_this_year": [
+      "eq",
+      "range"
+    ],
+    "staff_closed": [
       "eq",
       "range"
     ],
@@ -489,6 +499,12 @@
     "occurrence_label": [
       "contains"
     ],
+    "occurrence_starts_at": [
+      "range",
+      "relative",
+      "is_empty",
+      "is_not_empty"
+    ],
     "occurrence_mode": [
       "eq",
       "in",
@@ -825,6 +841,11 @@
     "engagement_ends_on": [
       "range",
       "relative",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "left_early": [
+      "eq",
       "is_empty",
       "is_not_empty"
     ],
@@ -1401,6 +1422,12 @@
       "is_empty",
       "is_not_empty",
       "contains"
+    ],
+    "session_at": [
+      "range",
+      "relative",
+      "is_empty",
+      "is_not_empty"
     ]
   },
   "report_score": {
@@ -1474,6 +1501,12 @@
     "created_at": [
       "range",
       "relative"
+    ],
+    "session_at": [
+      "range",
+      "relative",
+      "is_empty",
+      "is_not_empty"
     ]
   },
   "ref_item": {
@@ -2308,6 +2341,12 @@
     "created_at": [
       "range",
       "relative"
+    ],
+    "session_at": [
+      "range",
+      "relative",
+      "is_empty",
+      "is_not_empty"
     ]
   },
   "event_guest": {

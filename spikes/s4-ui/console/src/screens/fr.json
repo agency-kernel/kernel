@@ -71,7 +71,7 @@
   "filters.values.in_use": "Seulement celles utilisées",
   "filters.values.pick": "Seulement celles-ci, dans cet ordre",
   "filters.values_error": "Les valeurs n'ont pas pu être lues. Réessayez plus tard.",
-  "filters.values_later": "Ses valeurs pourront être listées une fois ce filtre publié.",
+  "filters.values_later": "Avant la publication de ce filtre, seule une personne qui peut publier les filtres de l'agence voit ses valeurs.",
   "filters.values_more": "Seules les valeurs les plus utilisées sont listées.",
   "filters.values_none": "Aucune ligne n'a encore de valeur.",
   "filters.which": "Quelle liste ?",

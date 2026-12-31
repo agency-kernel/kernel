@@ -61,7 +61,7 @@ indexes:
 list:
   # Searched by who takes part and by the session's title (G-PCL-13), each name as the reader sees it on the row.
   search: [party_label, occurrence_label]
-  filter: [occurrence_id, party_id, role, attendance, attendance_state, site_id, status, occurrence_mode]
+  filter: [occurrence_id, party_id, role, attendance, attendance_state, site_id, status, occurrence_mode, occurrence_starts_at]
   sort: [role, attendance, party_label, occurrence_starts_at]
   default_sort: role
 # A manager and a remote coordinator name its people while they plan a session, and add nobody to one that is there.

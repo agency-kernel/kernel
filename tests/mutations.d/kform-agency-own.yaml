@@ -87,8 +87,8 @@ mutations:
   - id: kform-agency-own-self-edit
     rule: ADR-033-17
     file: crates/kernel/src/agency_rules.rs
-    search: "Sends::Update(_) if is_own(f) => own.is_none(),"
-    replace: "Sends::Update(_) if is_own(f) => true,"
+    search: "own.extend(added.into_iter().filter(|f| theirs.contains(*f)));"
+    replace: "own.extend(added.into_iter().filter(|_| !theirs.contains(\"\")));"
     run: cargo test -p kernel --lib tests::agency_fields::an_agencys_own_field_is_not_asked_of_a_self_edit
     fails_with: "OWN ASKED OF A SELF EDIT"
     needs: [db]

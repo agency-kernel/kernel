@@ -611,3 +611,194 @@ async fn a_hold_from_before_the_link_is_shown_and_let_go() {
     assert_eq!(j, asked);
     w.done().await;
 }
+
+/// Told once for each request, in the app and by email, with the day it begins.
+#[tokio::test]
+async fn the_person_is_told_the_day_unless_it_was_called_off() {
+    let Some(w) = world().await else { return };
+    let (who, record) = w.tutor().await;
+    let jobs = Jobs::new(&w.s).unwrap();
+    let told = format!("deliveries WHERE recipient_id = '{who}'");
+
+    // Called off before a worker came.
+    for method in ["POST", "DELETE"] {
+        let (st, j) = w.send(w.admin, method, &of(record), None).await;
+        assert_eq!(st, 200, "{j}");
+    }
+    assert_eq!(jobs.round().await, Vec::<String>::new());
+    assert_eq!(w.count(&told).await, 0, "TOLD OF WHAT WAS CALLED OFF");
+
+    let (_, asked) = w.ask(w.admin, record).await;
+    let day = asked["request"]["due_at"].as_str().unwrap_or_default();
+    let day = chrono::DateTime::parse_from_rfc3339(day).unwrap();
+    assert_eq!(jobs.round().await, Vec::<String>::new());
+    let right = format!(
+        "{told} AND template = 'message.account.erase_asked' \
+         AND (params->>'due_at')::timestamptz = '{}'",
+        day.to_rfc3339()
+    );
+    for channel in ["in_app", "email"] {
+        let by = format!("{right} AND channel = '{channel}'");
+        assert_eq!(w.count(&by).await, 1, "NOT TOLD THE DAY, {channel}");
+    }
+
+    // Asked again, the request and its day are the same.
+    let (st, _) = w.ask(w.admin, record).await;
+    assert_eq!(st, 200);
+    assert_eq!(jobs.round().await, Vec::<String>::new());
+    assert_eq!(w.count(&told).await, 2, "TOLD TWICE OF ONE REQUEST");
+    drop(jobs);
+    w.done().await;
+}
+
+/// The run that told them and a message that did not leave say what the history hides: only who may erase reads them.
+#[tokio::test]
+async fn what_told_the_person_is_read_by_who_may_erase_them() {
+    let Some(w) = world().await else { return };
+    let (_, record) = w.tutor().await;
+    let manager = Uuid::new_v4();
+    w.seat(manager, "manager", w.net, &[w.net]).await;
+    let (st, j) = w.ask(w.admin, record).await;
+    assert_eq!(st, 200, "{j}");
+    let planned = format!("jobs WHERE record_id = '{record}'");
+    assert_eq!(
+        w.count(&planned).await,
+        1,
+        "AN ERASE STARTS OTHER AUTOMATIONS"
+    );
+    let by = format!("{planned} AND event->>'actor' = '{}'", w.admin);
+    assert_eq!(w.count(&by).await, 1, "NOBODY KNOWS WHO ASKED");
+    let jobs = Jobs::new(&w.s).unwrap();
+    assert_eq!(jobs.round().await, Vec::<String>::new());
+    // They have no address, so the email did not leave.
+    let history = format!("/v1/history/individual/{record}");
+    // The history names the automation, the message its template.
+    let names = ["tell_of_erase", "erase_asked"];
+    for (path, name) in [
+        (history.as_str(), names[0]),
+        ("/v1/messages/failed", names[1]),
+    ] {
+        let (st, j) = w.send(w.admin, "GET", path, None).await;
+        assert!(st == 200 && j.to_string().contains(name), "{path}: {j}");
+        let (st, j) = w.send(manager, "GET", path, None).await;
+        assert_eq!(st, 200, "{path}: {j}");
+        assert!(
+            !names.iter().any(|n| j.to_string().contains(n)),
+            "A MANAGER READS OF AN ERASE, {path}: {j}"
+        );
+    }
+    drop(jobs);
+    w.done().await;
+}
+
+/// Asked while the record had no account: they are told as soon as it has one, whether the job ran before or not.
+#[tokio::test]
+async fn who_gets_an_account_later_is_told_then() {
+    let Some(w) = world().await else { return };
+    let jobs = Jobs::new(&w.s).unwrap();
+    for ran in [false, true] {
+        let (who, record) = w.tutor().await;
+        w.db.exec(&format!(
+            "UPDATE individuals SET actor_id = NULL WHERE id = '{record}'"
+        ))
+        .await;
+        let (st, j) = w.ask(w.admin, record).await;
+        assert_eq!(st, 200, "{j}");
+        if ran {
+            assert_eq!(jobs.round().await, Vec::<String>::new());
+        }
+        let path = format!("/v1/records/individual/{record}");
+        let (_, cur) = w.send(w.admin, "GET", &path, None).await;
+        let set = json!({ "actor_id": who, "version": cur["version"] });
+        let (st, j) = w.send(w.admin, "PATCH", &path, Some(set)).await;
+        assert_eq!(st, 200, "{j}");
+        assert_eq!(jobs.round().await, Vec::<String>::new());
+        let told = format!("deliveries WHERE recipient_id = '{who}' AND channel = 'in_app'");
+        let got = w.count(&told).await;
+        assert!(got > 0, "ERASED WITHOUT A WORD, the job ran before: {ran}");
+        assert_eq!(got, 1, "TOLD ONCE MORE FOR THE ACCOUNT");
+    }
+    drop(jobs);
+    w.done().await;
+}
+
+/// The request is called off while the job that tells of it is writing: the call waits, then takes the messages back.
+#[tokio::test]
+async fn a_request_called_off_during_the_job_tells_nobody() {
+    let Some(w) = world().await else { return };
+    let (who, record) = w.tutor().await;
+    w.ask(w.admin, record).await;
+    w.db.exec(
+        "CREATE FUNCTION slow_write() RETURNS trigger LANGUAGE plpgsql AS \
+         $$ BEGIN PERFORM pg_sleep(2); RETURN NEW; END $$",
+    )
+    .await;
+    w.db.exec(
+        "CREATE TRIGGER slow_write BEFORE INSERT ON deliveries \
+         FOR EACH STATEMENT EXECUTE FUNCTION slow_write()",
+    )
+    .await;
+    let runner = w.s.runner().unwrap();
+    let path = of(record);
+    let ((st, j), ()) = tokio::join!(
+        async {
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            w.send(w.admin, "DELETE", &path, None).await
+        },
+        async { drop(runner.run_all().await) }
+    );
+    assert_eq!(
+        (st, &j["request"]["called_off"]),
+        (200, &json!(true)),
+        "{j}"
+    );
+    let told = format!("deliveries WHERE recipient_id = '{who}'");
+    assert_eq!(
+        w.count(&told).await,
+        0,
+        "TOLD OF WHAT WAS CALLED OFF MEANWHILE"
+    );
+    w.done().await;
+}
+
+/// A message that waits is taken back with the request.
+#[tokio::test]
+async fn a_request_called_off_takes_its_messages_back() {
+    let Some(w) = world().await else { return };
+    let (who, record) = w.tutor().await;
+    w.ask(w.admin, record).await;
+    w.s.runner().unwrap().run_all().await;
+    let waits = format!("deliveries WHERE recipient_id = '{who}'");
+    assert_eq!(w.count(&waits).await, 2);
+    // Another message about them stays, and one that has left does too.
+    w.db.exec(&format!(
+        "UPDATE deliveries SET flow = 'other' WHERE recipient_id = '{who}' AND channel = 'email'"
+    ))
+    .await;
+    let (st, _) = w.send(w.admin, "DELETE", &of(record), None).await;
+    assert_eq!(st, 200);
+    let left = format!("{waits} AND flow <> 'other'");
+    assert_eq!(
+        w.count(&left).await,
+        0,
+        "TOLD OF WHAT IS CALLED OFF ALREADY"
+    );
+    assert_eq!(w.count(&waits).await, 1, "ANOTHER MESSAGE WENT WITH IT");
+    let (sent, theirs) = w.tutor().await;
+    w.ask(w.admin, theirs).await;
+    w.s.runner().unwrap().run_all().await;
+    w.db.exec(&format!(
+        "UPDATE deliveries SET state = 'sent', sent_at = now() WHERE recipient_id = '{sent}' AND channel = 'in_app'"
+    ))
+    .await;
+    w.send(w.admin, "DELETE", &of(theirs), None).await;
+    let theirs = format!("deliveries WHERE recipient_id = '{sent}'");
+    assert_eq!(w.count(&theirs).await, 1, "WHAT WAS SENT IS TAKEN BACK");
+    // Asked anew and started before the worker came: too late to tell.
+    w.ask(w.admin, record).await;
+    w.db.exec("UPDATE erasures SET started_at = due_at WHERE ended_at IS NULL")
+        .await;
+    w.s.runner().unwrap().run_all().await;
+    assert_eq!(w.count(&left).await, 0, "TOLD OF THE DAY AFTER IT CAME");
+    w.done().await;
+}

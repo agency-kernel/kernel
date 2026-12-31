@@ -1346,7 +1346,7 @@ impl Kernel {
     }
 
     /// Those of `ids` that `r` allows.
-    async fn ids_allowed(
+    pub(crate) async fn ids_allowed(
         s: &crate::Session,
         ctx: &RequestCtx,
         t: &Table,

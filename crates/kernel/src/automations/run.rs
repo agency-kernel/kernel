@@ -12,7 +12,7 @@ use kernel_api::{
     Cause, ConfigKey, Dir, ListQuery, NoTimers, Op, PortError, PortResult, Reason, Record,
     RecordId, RequestCtx, TenantId, TimerHandler, TimerJob, Value, settings,
 };
-use manifest::{Action, AutomationDecl, Repeated, RunMode, Trigger};
+use manifest::{Action, AutomationDecl, ERASE_DUE, Repeated, RunMode, Trigger};
 use uuid::Uuid;
 
 use super::{
@@ -717,6 +717,13 @@ impl<H: TimerHandler> Automations<H> {
                 return Ok(skipped("automation.stale"));
             }
         }
+        if matches!(spec.trigger, Trigger::EraseAsked { .. })
+            && !k
+                .erase_still_asked(s, ctx.tenant, t, &rec, (&job.key, &job.event))
+                .await?
+        {
+            return Ok(skipped("automation.stale"));
+        }
         if let Some(w) = &spec.when {
             // The parents it reads (checked at load: `read: kernel` links only), as guards read them.
             let names = crate::command::relations_read(std::iter::once(w.as_str()));
@@ -780,6 +787,10 @@ impl<H: TimerHandler> Automations<H> {
                     }
                     let mut params = serde_json::Map::new();
                     for (var, f) in &n.payload {
+                        if f == ERASE_DUE && job.event.kind == EventKind::EraseAsked {
+                            params.insert(var.clone(), serde_json::json!(job.event.at));
+                            continue;
+                        }
                         let v = match f.split_once('.') {
                             Some((parent, f)) => k.parent_field(s, ctx, t, &rec, parent, f).await?,
                             None => rec.get(f).cloned(),

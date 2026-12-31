@@ -1,0 +1,32 @@
+# Mutation checks of krpt/metrics-list (row k-metrics-list; format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # The list without an entity names a measure of records its reader may not see.
+  - id: metrics-list-unseen
+    rule: GK5
+    file: crates/kernel/src/metrics.rs
+    search: "                if sees {\n"
+    replace: "                if sees || !sees {\n"
+    run: cargo test -p server --all-features --test metrics the_whole_catalogue_is_each_entitys_own_list
+    fails_with: "A MEASURE OF RECORDS THEY MAY NOT SEE"
+    needs: [db]
+
+  # And those of a module the agency has off.
+  - id: metrics-list-module-off
+    rule: GK5
+    file: crates/kernel/src/metrics.rs
+    search: "let sees = self.module_on(&s.tx, ctx.tenant, t).await?\n"
+    replace: "let sees = (self.module_on(&s.tx, ctx.tenant, t).await? || true)\n"
+    run: cargo test -p server --all-features --test metrics the_whole_catalogue_is_each_entitys_own_list
+    fails_with: "OF A MODULE THAT IS OFF"
+    needs: [db]
+
+  # A goal of the pack is said to be the agency's.
+  - id: metrics-list-whose-goal
+    rule: C99
+    file: crates/kernel/src/metrics.rs
+    search: "let goal_own = goal.is_some();"
+    replace: "let goal_own = goal.or(d.goal).is_some();"
+    run: cargo test -p server --all-features --test metrics the_whole_catalogue_is_each_entitys_own_list
+    fails_with: "WHOSE GOAL"
+    needs: [db]

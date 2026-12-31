@@ -1,0 +1,54 @@
+# The test of a provider that sends to people (ADR 037 decision 3): one message, to a test recipient only.
+format: mutations/1
+mutations:
+  - id: trial-allowed-number
+    rule: ADR 037
+    file: crates/adapter-channels/src/sms/mod.rs
+    search: "Mobile::parse(n, country.unwrap_or_default(), &allowed).ok());"
+    replace: "Mobile::parse(n, country.unwrap_or_default(), &[\"+33\".to_string(), allowed.concat()]).ok());"
+    run: cargo test -p adapter-channels --lib trial::tests::without_someone
+    fails_with: 'A TEST WENT TO A NUMBER THE AGENCY DOES NOT ALLOW'
+
+  - id: trial-production-only
+    rule: ADR 037
+    file: crates/kernel/src/connections/test.rs
+    search: "let live = self.environment(ctx.tenant).await? == Environment::Production;"
+    replace: "let live = self.environment(ctx.tenant).await? == Environment::Production || true;"
+    run: cargo test -p server --all-features --test connection_trial outside_production
+    fails_with: 'A TEST AGENCY SENT A REAL MESSAGE'
+    needs: [db]
+
+  - id: trial-named-recipient
+    rule: ADR 037
+    file: crates/kernel/src/connections/test.rs
+    search: "if to.as_array().is_none_or(Vec::is_empty) {"
+    replace: "if to.is_null() {"
+    run: cargo test -p server --all-features --test connection_trial outside_production
+    fails_with: 'A TEST WITHOUT A RECIPIENT ASKED THE PROVIDER'
+    needs: [db]
+
+  - id: trial-language
+    rule: ADR 037
+    file: crates/kernel/src/connections/test.rs
+    search: "t.get(language).or_else(|| t.values().next())"
+    replace: "t.values().next()"
+    run: cargo test -p server --all-features --test connection_trial an_email_or_sms
+    fails_with: "A TEST NOT IN THE AGENCY'S LANGUAGE"
+    needs: [db]
+
+  - id: trial-says-why
+    rule: ADR 037
+    file: crates/adapter-channels/src/trial.rs
+    search: 'Failure::NoTemplate => "connection.no_template",'
+    replace: 'Failure::NoTemplate => "connection.key_refused",'
+    run: cargo test -p adapter-channels --lib trial::tests::each_answer
+    fails_with: 'A FAILED TEST SAYS THE WRONG THING'
+
+  - id: trial-sender-reported
+    rule: ADR 037
+    file: crates/adapter-channels/src/provider.rs
+    search: 'Err(Failure::SenderRefused) => failed("connection.sender_refused"),'
+    replace: 'Err(Failure::SenderRefused) => failed(self.codes.sender_refused),'
+    run: cargo test -p server --all-features --test sms a_refused_sender
+    fails_with: 'A REFUSED SENDER WAS NOT TOLD'
+    needs: [db]

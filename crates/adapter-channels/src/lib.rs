@@ -9,6 +9,7 @@
 //!   provider is required to: one effect per idempotency key, live refuses non-production tenants. Tests inject
 //!   outages, refusals, timeouts with an unknown result and slow sends with it.
 //! - [`http`]: one HTTPS request to a provider, for the adapters that speak HTTP.
+//! - [`trial`]: the test of a provider that sends to people.
 //! - [`push::Gate`]: the `push` channel over the tenant's connection (ADR 045); `push-simulator` is one provider.
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -32,6 +33,7 @@ pub mod provider;
 pub mod push;
 pub mod simulated;
 pub mod sms;
+pub mod trial;
 pub mod wording;
 
 fn poisoned() -> PortError {

@@ -41,7 +41,7 @@ keys are refused. A term's field must be in the blueprint's `list.filter` (or, f
 | any nullable field | `is_empty`, `is_not_empty` (a list with nothing in it is empty, like one never filled) |
 | related set (`list.related`, G-PCW-18) | `exists` (`where`: a filter on the child rows, naming only the set's `fields`; at least one child row the reader may view, holding the set's fixed `where`, matches it) |
 | read-model count | `eq`, `range` (the list's own count under the reader's view) |
-| read-model lookup (`read_model.lookups`) | as its `field`'s type above, plus `is_empty`, `is_not_empty` (it reads null where the reader sees no target); the display, and a timestamp field (RFC 3339 text), as text: `eq`, `in`, `not_in` (G-PCC-PW1: a unit by its site profile's city, its rooms by `range`) |
+| read-model lookup (`read_model.lookups`) | as its `field`'s type above, plus `is_empty`, `is_not_empty` (it reads null where the reader sees no target); a timestamp field as the instant it is (`range`, `relative`), though a list shows it as RFC 3339 text; the display as text: `eq`, `in`, `not_in` (G-PCC-PW1: a unit by its site profile's city, its rooms by `range`) |
 
 - `exists`: `{ "field": "availability", "op": "exists", "where": { "and": [ { "field": "weekday", "op": "eq", "value": "mon" }, { "field": "start_minute", "op": "range", "to": 961 } ] } }`.
   The inner filter is checked against the child blueprint's list contract with the same limits (its terms count with
@@ -76,6 +76,11 @@ caller's view of the looked-up entity: a row whose target the caller cannot see 
 value (and does match `is_empty`, as the caller reads it), in the rows and the total alike. `contains` and `starts_with`
 ask the looked-up table once, not once a row, for the same answer: 40,000 sessions searched by a name in about 0.2 s
 (4 s before).
+
+A search, `contains` and `starts_with` read a text without its accents, ligatures and curly apostrophe, on both sides:
+`helene` finds Hélène and `coeur` finds Cœur (`crates/kernel/src/folded.rs`). A text over 100 characters is compared as
+written, and `eq` always is. The letters come from Unicode: every accented Latin letter and ligature is read as the
+plain ones. An accent alone asks for nothing, and does not count for the least number of letters of `find`.
 
 **Masked fields never answer.** A term on an internal field matches only rows whose internal fields the caller may
 see (`view_internal`). A `self_view` field also matches on the row of the caller's own person, where their read shows

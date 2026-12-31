@@ -5,6 +5,7 @@
 //! `tests/providers.rs`) until it is put on offer; then it is a dependency and a line here.
 use std::sync::Arc;
 
+use adapter_channels::trial::TestSend;
 use adapter_channels::{email, push, sms};
 use kernel_api::connections::{ConnectionTester, ProviderDecl};
 
@@ -26,42 +27,42 @@ pub enum Serves {
 /// One provider on offer.
 pub struct Offered {
     pub serves: Serves,
-    /// Its connection check (ADR 037 decision 3). None: a new connection of it stays in `testing`.
-    pub tester: Option<fn() -> Arc<dyn ConnectionTester>>,
+    /// Its test (ADR 037 decision 3): without one a new connection of it would stay in `testing` for ever.
+    pub tester: fn() -> Arc<dyn ConnectionTester>,
 }
 
 pub const OFFERED: &[Offered] = &[
     Offered {
         serves: Serves::Ai(|| Box::new(adapter_ai::simulator::Simulator)),
-        tester: Some(|| Arc::new(adapter_ai::simulator::Simulator)),
+        tester: || Arc::new(adapter_ai::simulator::Simulator),
     },
     Offered {
         serves: Serves::Calendar(|| Box::new(adapter_calendar::simulator::Simulator::default())),
-        tester: Some(|| Arc::new(adapter_calendar::simulator::Simulator::default())),
+        tester: || Arc::new(adapter_calendar::simulator::Simulator::default()),
     },
     Offered {
         serves: Serves::Content(|| Box::new(adapter_content::simulator::Simulator)),
-        tester: None,
+        tester: || Arc::new(adapter_content::simulator::Simulator),
     },
     Offered {
         serves: Serves::Crm(|| Box::new(adapter_crm::simulator::Simulator::default())),
-        tester: Some(|| Arc::new(adapter_crm::simulator::Simulator::default())),
+        tester: || Arc::new(adapter_crm::simulator::Simulator::default()),
     },
     Offered {
         serves: Serves::Email(|| Box::new(email::simulator::shared())),
-        tester: None,
+        tester: || Arc::new(TestSend::new(email::simulator::shared())),
     },
     Offered {
         serves: Serves::Push(|| Box::new(push::simulator::Simulator::shared())),
-        tester: None,
+        tester: || Arc::new(push::simulator::Simulator::shared()),
     },
     Offered {
         serves: Serves::Sms(|| Box::new(sms::simulator::shared())),
-        tester: None,
+        tester: || Arc::new(TestSend::new(sms::simulator::shared())),
     },
     Offered {
         serves: Serves::Training(|| Box::new(adapter_training::simulator::Simulator::default())),
-        tester: None,
+        tester: || Arc::new(adapter_training::simulator::Simulator::default()),
     },
 ];
 
@@ -101,11 +102,7 @@ pub fn declared() -> Vec<ProviderDecl> {
 }
 
 pub fn testers() -> Vec<Arc<dyn ConnectionTester>> {
-    OFFERED
-        .iter()
-        .filter_map(|o| o.tester)
-        .map(|t| t())
-        .collect()
+    OFFERED.iter().map(|o| (o.tester)()).collect()
 }
 
 macro_rules! services {
@@ -128,4 +125,32 @@ services! {
     pushes: Push => dyn push::Service;
     texts: Sms => dyn sms::Service<sms::Sms>;
     training: Training => dyn adapter_training::Service;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A tester or a service that the list gives nowhere is seen by nobody: the connection then stays in `testing`, or
+    /// the outside system is never asked.
+    #[test]
+    fn whatever_is_on_offer_is_handed_out() {
+        let ids: Vec<&str> = declared().iter().map(|d| d.id).collect();
+        let tested: Vec<&str> = testers().iter().map(|t| t.provider()).collect();
+        assert_eq!(tested, ids, "A PROVIDER THAT NO TEST REACHES");
+        let given = [
+            ("ai", ai().len()),
+            ("content", content().len()),
+            ("crm", crm().len()),
+            ("email", emails().len()),
+            ("push", pushes().len()),
+            ("sms", texts().len()),
+            ("training", training().len()),
+        ];
+        for (kind, n) in given {
+            let offered = OFFERED.iter().filter(|o| o.serves.kind() == kind).count();
+            assert!(offered > 0, "{kind} has no provider on offer");
+            assert_eq!(n, offered, "OFFERED AND NEVER USED: {kind}");
+        }
+    }
 }

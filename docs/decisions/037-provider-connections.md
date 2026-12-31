@@ -91,8 +91,13 @@ connector row waits on it.
      (`ConnectionTester`); a provider without one cannot be tested. The kernel reads the connection and its secrets
      together, under the tenant's connections lock, hands them to that test alone and asks outside any transaction.
      A connection changed, set `off` or left without its key meanwhile keeps nothing of the answer
-     (`connection.changed`). A kind without recipients checks the account only. The test send of a kind that sends to
-     people comes with its first provider.
+     (`connection.changed`). A kind without recipients checks the account only.
+   - **The test send** (29 Dec 2026, k-channels-offer): `TestSend` tests any email or SMS provider by sending one
+     message through the same service as the others, so it proves the key, the sender and a template at once. It goes to
+     the first of `messaging.test_recipients` the channel reaches (an SMS under the agency's own prefixes), says in
+     the agency's language that it is a test, and names nobody. Without a recipient (`connection.no_test_recipient`),
+     or for an agency that is not in production, nothing is sent. It is one message of the agency's own account, not in
+     the delivery log and not counted in `sms.monthly_max`.
    - `POST /v1/settings/connections/{kind}/clear-failure` takes the last failure off, for an admin who has read it.
      The state stays: only the provider's answer turns `failing` into `on`. The change row keeps the code.
    - `GET /v1/settings/connections/{kind}/deliveries`: the newest messages of a kind that sends to people, each

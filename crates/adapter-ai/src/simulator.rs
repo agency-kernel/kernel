@@ -1,7 +1,7 @@
 //! A provider that calls nothing: for demonstrations and tests. It answers a fixed text and counts tokens in a
 //! simple, declared way (four bytes of question each, one per word of the answer).
 use kernel_api::assistant::{AiAnswer, AiUse};
-use kernel_api::connections::{Connection, ConnectionTester, Outcome, ProviderDecl, Tested};
+use kernel_api::connections::{Connection, ConnectionTester, Outcome, ProviderDecl, Tested, Trial};
 use kernel_api::secrets::OpenedSecrets;
 use kernel_api::{ConfigKey, Reason};
 
@@ -62,7 +62,12 @@ impl ConnectionTester for Simulator {
         ID
     }
 
-    fn test<'a>(&'a self, _: &'a Connection, secrets: &'a OpenedSecrets) -> Tested<'a> {
+    fn test<'a>(
+        &'a self,
+        _: &'a Connection,
+        secrets: &'a OpenedSecrets,
+        _: Option<&'a Trial>,
+    ) -> Tested<'a> {
         let key = secrets.get(KEY.0).map(|k| k.expose());
         let outcome = match key {
             Some(k) if k != REFUSED_KEY => Outcome::Succeeded,

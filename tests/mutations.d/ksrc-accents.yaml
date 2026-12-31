@@ -1,0 +1,111 @@
+# A search and a filter by words read a text without its accents (docs/filters.md).
+format: mutations/1
+mutations:
+  - id: accents-in-the-text
+    rule: C99
+    file: crates/kernel/src/folded.rs
+    search: "        out.push_str(w);"
+    replace: "        out.push_str(&w[..0]);"
+    run: cargo test -p server --all-features --test people a_search_reads_names_without_their_accents
+    fails_with: "WITHOUT ITS ACCENTS: helene"
+    needs: [db]
+
+  - id: accents-in-the-words
+    rule: C99
+    file: crates/kernel/src/folded.rs
+    search: "let letters: Vec<char> = plain(text).chars().collect();"
+    replace: "let letters: Vec<char> = text.chars().collect();"
+    run: cargo test -p server --all-features --test people a_search_reads_names_without_their_accents
+    fails_with: "WITHOUT ITS ACCENTS: Éloïse"
+    needs: [db]
+
+  # Words someone types are letters to look for, never the operators of a pattern.
+  - id: words-are-no-pattern
+    rule: S68
+    file: crates/kernel/src/folded.rs
+    search: "if c.is_ascii() && !c.is_ascii_alphanumeric() {"
+    replace: "if c.is_ascii() && !c.is_ascii_alphanumeric() && false {"
+    run: cargo test -p server --all-features --test people a_search_reads_names_without_their_accents
+    fails_with: "WITHOUT ITS ACCENTS: h.l.ne"
+    needs: [db]
+
+  # A long text costs no more than its length.
+  - id: long-text-as-written
+    rule: C99
+    file: crates/kernel/src/folded.rs
+    search: "if text.chars().count() > MOST {"
+    replace: "if text.chars().count() > MOST && false {"
+    run: cargo test -p kernel --all-features --lib folded
+    fails_with: "A LONG TEXT is widened"
+
+  # ... and the longest text that is widened is one of 100.
+  - id: long-text-from-101
+    rule: C99
+    file: crates/kernel/src/folded.rs
+    search: "if text.chars().count() > MOST {"
+    replace: "if text.chars().count() >= MOST {"
+    run: cargo test -p kernel --all-features --lib folded
+    fails_with: "A TEXT OF 100 is not widened"
+
+  - id: operators-are-letters
+    rule: S68
+    file: crates/kernel/src/folded.rs
+    search: "if c.is_ascii() && !c.is_ascii_alphanumeric() {"
+    replace: "if c.is_ascii() && !c.is_ascii_alphanumeric() && !\"+?{}$\".contains(c) {"
+    run: cargo test -p kernel --all-features --lib folded
+    fails_with: "\\$ IS AN OPERATOR"
+
+  # The letters come from Unicode, not from a list by hand.
+  - id: accents-of-every-letter
+    rule: C99
+    file: crates/kernel/src/folded.rs
+    search: "for x in c.to_lowercase().nfkd().filter(|x| !is_mark(*x)) {"
+    replace: "for x in c.to_lowercase().nfkd().filter(|x| !is_mark(*x) || *x == '\\u{323}') {"
+    run: cargo test -p kernel --all-features --lib folded
+    fails_with: "NOT READ as"
+
+  # An accent alone would leave nothing to look for, which every text holds.
+  - id: accent-alone-finds-nobody
+    rule: C99
+    file: crates/kernel/src/folded.rs
+    search: "        true => text.into(),"
+    replace: "        true => out,"
+    run: cargo test -p server --all-features --test people a_filter_reads_words_without_their_accents
+    fails_with: "FILTER city starts_with [^a-z]"
+    needs: [db]
+
+  - id: accent-alone-is-too-short
+    rule: C99
+    file: crates/kernel/src/filter_values.rs
+    search: "if crate::folded::letters(find) < find_min as usize {"
+    replace: "if find.trim().chars().count() < find_min as usize {"
+    run: cargo test -p server --all-features --test people a_filter_reads_words_without_their_accents
+    fails_with: "ONE LETTER"
+    needs: [db]
+
+  - id: contains-without-accents
+    rule: C99
+    file: crates/kernel/src/filter.rs
+    search: "like(col, &b.bind(Param::Text(like_pattern(s))))"
+    replace: "like(col, &b.bind(Param::Text(regex::escape(s))))"
+    run: cargo test -p server --all-features --test people a_filter_reads_words_without_their_accents
+    fails_with: "FILTER last_name contains stefa"
+    needs: [db]
+
+  - id: lookup-contains-without-accents
+    rule: C99
+    file: crates/kernel/src/filter.rs
+    search: "Test::Contains(s) => Some(like_pattern(s)),"
+    replace: "Test::Contains(s) => Some(regex::escape(s)),"
+    run: cargo test -p server --all-features --test people a_filter_reads_words_without_their_accents
+    fails_with: "LOOKED UP ada stef"
+    needs: [db]
+
+  - id: values-without-accents
+    rule: C99
+    file: crates/kernel/src/query.rs
+    search: "let ph = b.bind(Param::Text(like_pattern(x)));"
+    replace: "let ph = b.bind(Param::Text(regex::escape(x)));"
+    run: cargo test -p server --all-features --test people a_filter_reads_words_without_their_accents
+    fails_with: "VALUES BY WORDS"
+    needs: [db]

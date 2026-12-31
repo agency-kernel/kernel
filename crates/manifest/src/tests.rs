@@ -1590,6 +1590,8 @@ fn flow_steps_and_template_variants() {
             "automation.session_reminder_remote_family_first/v1.tell",
             "automation.session_reminder_remote_family_second/v1.tell",
             "automation.background_check_renew_soon/v1.tell_person",
+            "automation.tell_of_erase/v1.tell_person",
+            "automation.tell_of_erase/v1.write_person",
         ]
     );
     let t = m.template("message.occurrence.provider_late").unwrap();
@@ -2927,12 +2929,46 @@ fn the_guests_of_an_event_fit_one_read() {
     assert!(most < page, "AN EVENT WITH {most} GUESTS CANNOT MOVE");
 }
 
+/// Its messages leave whatever the reader may view: a step of `erase_asked` reaches the person alone, with the day alone.
+#[test]
+fn a_step_that_tells_of_an_erase_holds_nothing_else() {
+    let last = "          fallback: guardian\n          payload: { due_at: event.due_at }";
+    let with = |more: &str| format!("{last}\n          {more}");
+    for (what, from, to) in [
+        (
+            "OTHER PEOPLE ARE TOLD",
+            "          to: actor_id\n          channel: in_app\n          template: message.account.erase_asked",
+            "          recipients: [{ field: actor_id }]\n          channel: in_app\n          template: message.account.erase_asked"
+                .to_string(),
+        ),
+        (
+            "MORE THAN THE DAY IS TOLD",
+            "payload: { due_at: event.due_at }",
+            "payload: { due_at: record.created_at }".to_string(),
+        ),
+        ("A REPLY ADDRESS IS TOLD", last, with("reply_to: { field: actor_id }")),
+        ("A NAME IS TOLD", last, with("names: { who: record.label }")),
+        ("A STEP HOLDS MORE THAN IT NEEDS", last, with("once: true")),
+        ("A STEP GOES OUT ON MORE CHANNELS", last, with("also: [email]")),
+        (
+            "WHO TURNED IT OFF IS NOT TOLD",
+            last,
+            "          payload: { due_at: event.due_at }\n          honours: { entity: notification_setting, party: actor_id, field: session_reminders }"
+                .to_string(),
+        ),
+    ] {
+        let e = tutoring_with(AUTO, from, &to).err();
+        let e = e.unwrap_or_else(|| panic!("{what}")).to_string();
+        assert!(e.contains("tells somebody else, or more than the day"), "{what}: {e}");
+    }
+}
+
 /// Automations name only what the pack declares: entities, fields, states, commands a flow may run, principals,
 /// templates; conditions parse; offsets are exactly one kind.
 #[test]
 fn automations_resolve_in_the_pack() {
     let m = tutoring();
-    assert_eq!(m.live_automations().len(), 69);
+    assert_eq!(m.live_automations().len(), 70);
     assert_eq!(m.principal("planning").unwrap().role(), "system_planning");
     refused(
         AUTO,
@@ -3025,6 +3061,19 @@ fn automations_resolve_in_the_pack() {
         "commands: [move]",
         "commands: [move, move]",
         "commands [\"move\", \"move\"] of occurrence",
+    );
+    // `erase_asked` is of a person, and it alone knows the day of an erase.
+    refused(
+        AUTO,
+        "trigger: { erase_asked: { entity: individual } }",
+        "trigger: { erase_asked: { entity: occurrence } }",
+        "occurrence is no person with an erase",
+    );
+    refused(
+        AUTO,
+        "trigger: { erase_asked: { entity: individual } }",
+        "trigger: { record_created: { entity: individual } }",
+        "payload due_at: event is no single read",
     );
     refused(
         AUTO,
@@ -9927,8 +9976,8 @@ fn a_lookup_matches_and_shows_no_internal_field() {
     match tutoring_with_all(&[
         (
             MEMBERSHIP,
-            "entity: individual, by: actor_id,",
-            "entity: report_section, by: author_id,",
+            "name: person_label, entity: individual, by: actor_id,",
+            "name: person_label, entity: report_section, by: author_id,",
         ),
         (
             "packs/tutoring/blueprints/report_section.yaml",
@@ -9954,8 +10003,8 @@ fn a_lookup_matches_and_shows_no_internal_field() {
     refused_as(
         "a lookup on a field that is no uuid",
         MEMBERSHIP,
-        "by: actor_id, on: actor_id,",
-        "by: actor_id, on: role,",
+        "name: person_label, entity: individual, by: actor_id, on: actor_id,",
+        "name: person_label, entity: individual, by: actor_id, on: role,",
         "lookup person_label: on role is not a uuid field of membership",
     );
     // `on` an internal uuid of the record (a field added for the case): each row's label would tell what it holds.
@@ -9965,8 +10014,8 @@ fn a_lookup_matches_and_shows_no_internal_field() {
         "  - { name: org_unit_id, type: uuid, label: field.membership.org_unit, ref: org_unit }\n  - { name: buddy_id, type: uuid, nullable: true, label: field.membership.actor }\n",
     ), (
         MEMBERSHIP,
-        "by: actor_id, on: actor_id,",
-        "by: actor_id, on: buddy_id,",
+        "name: person_label, entity: individual, by: actor_id, on: actor_id,",
+        "name: person_label, entity: individual, by: actor_id, on: buddy_id,",
     ), (
         MEMBERSHIP,
         "    actor: { field: actor_id, ref: User }\n",
@@ -10007,8 +10056,8 @@ fn a_lookup_matches_and_shows_no_internal_field() {
     refused_as(
         "a lookup of an internal field searched",
         MEMBERSHIP,
-        "entity: individual, by: actor_id,",
-        "entity: individual, by: actor_id, field: email,",
+        "name: person_label, entity: individual, by: actor_id,",
+        "name: person_label, entity: individual, by: actor_id, field: email,",
         "list.search: person_label shows an internal field, which is shown only",
     );
     // The list's own line as the pack has it now (other branches extend it), replaced whole.
@@ -10192,8 +10241,8 @@ fn a_lookup_matches_and_shows_no_internal_field() {
     refused_as(
         "a lookup shown to a masked person",
         "packs/tutoring/blueprints/report_section.yaml",
-        "\nread_model:\n",
-        "\nread_model:\n  lookups:\n    - { name: about_label, entity: individual, by: actor_id, on: beneficiary_id, \
+        "\n  lookups:\n",
+        "\n  lookups:\n    - { name: about_label, entity: individual, by: actor_id, on: beneficiary_id, \
          shown_to: [{ field: author_id, role: tutor }], label: field.report.author }\n",
         "shown_to author_id is not a person of report_section (or it is internal)",
     );
@@ -10226,8 +10275,8 @@ fn a_lookup_matches_and_shows_no_internal_field() {
     refused_as(
         "a lookup shown until a masked time",
         "packs/tutoring/blueprints/report_section.yaml",
-        "\nread_model:\n",
-        "\nread_model:\n  lookups:\n    - { name: about_label, entity: individual, by: actor_id, on: beneficiary_id, \
+        "\n  lookups:\n",
+        "\n  lookups:\n    - { name: about_label, entity: individual, by: actor_id, on: beneficiary_id, \
          shown_to: [{ field: beneficiary_id, role: learner, until: { field: returned_at, key: names.provider_past_days } }], \
          label: field.report.author }\n",
         "shown_to beneficiary_id: returned_at is not a visible time of report_section",
@@ -11716,8 +11765,8 @@ fn a_lookup_filters_and_a_field_lookup_needs_no_display() {
     const OCC: &str = "packs/tutoring/blueprints/occurrence.yaml";
     tutoring_with(
         "packs/tutoring/blueprints/membership.yaml",
-        "filter: [actor_id, org_unit_id, role, annual_goal, partners_this_year]",
-        "filter: [actor_id, org_unit_id, role, annual_goal, partners_this_year, person_label]",
+        "filter: [actor_id, org_unit_id, role, annual_goal, partners_this_year, ends_at, staff_closed]",
+        "filter: [actor_id, org_unit_id, role, annual_goal, partners_this_year, ends_at, staff_closed, person_label]",
     )
     .expect("G-PCC-PW1: a lookup in list.filter");
     // A text lookup is searched too; a list of labels is not, nor a lookup of another type.
