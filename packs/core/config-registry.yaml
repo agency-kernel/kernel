@@ -2507,6 +2507,16 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [mod-onboarding]
     label: config.onboarding.step_max_people
+  # The version of the agency's commitments a person signs (ADR 050): written on each signature. Not a limit.
+  - key: onboarding.commitments_version
+    owner: mod-onboarding
+    type: int
+    default: 1
+    min: 1
+    max: 10000
+    scopes: [platform, pack, tenant]
+    consumers: [mod-onboarding]
+    label: config.onboarding.commitments_version
   - key: training.simulator_key
     owner: adapter-training
     type: text

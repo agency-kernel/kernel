@@ -104,6 +104,25 @@ pub struct StepDecl {
     /// The subject fields a `form` step writes, checked by the subject blueprint's own rules.
     #[serde(default)]
     pub fields: Vec<String>,
+    /// A `sign` step's signatures (ADR 050); only a `sign` step has one.
+    #[serde(default)]
+    pub sign: Option<SignDecl>,
+}
+
+/// Where a `sign` step keeps its signatures (ADR 050). Each signature is a new row of `entity`, of the signature shape
+/// (`onboarding::SIGNATURE_SHAPE`), created by the module alone and never changed: the entity has no update fields
+/// and no command. Signing again after a renewal adds a row; the earlier rows stay.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SignDecl {
+    pub entity: String,
+    /// Its uuid field naming the subject record (a `ref` to the journey's subject).
+    pub record: String,
+    /// The declared int setting: the version of the commitments the person signs, written on the row.
+    pub version: String,
+    /// Signed in person: a place is required and image rights may be given. Otherwise the body has neither.
+    #[serde(default)]
+    pub in_person: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
@@ -128,6 +147,8 @@ pub enum StepKind {
     Wishes,
     /// A second contact checked by a code (the identity lane's sign-up); declared now, done once it lands.
     ContactCheck,
+    /// The person signs the commitments with their initials (ADR 050): a signature row, then the date.
+    Sign,
 }
 
 /// One dossier status and when it holds.

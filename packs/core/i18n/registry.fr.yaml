@@ -368,6 +368,7 @@ registry.help.occurrence.may_move: "Les rôles qui changent l'horaire de chaque 
 registry.help.occurrence.may_cancel: "Les rôles qui annulent chaque type de séance. Un tuteur n'annule que les séances qu'il anime. Un type sans rôle n'est annulé par personne."
 registry.help.occurrence.provider_removes_people: "Si le tuteur d'une séance en présentiel peut en retirer lui-même des personnes."
 registry.help.onboarding.step_max_people: "Pour combien de personnes le personnel peut valider une étape en une fois. Plafonné par la valeur de la plateforme."
+registry.help.onboarding.commitments_version: "Inscrite sur chaque signature. Augmentez-la quand les engagements changent."
 registry.help.assignment.rules: "Les règles qui placent un élève avec un tuteur, dans leur ordre : son propre tuteur, le tuteur avec qui il a le plus travaillé, puis le tuteur qui a le moins d'élèves. Une règle absente ne s'applique pas. L'équipe peut changer le résultat avant d'enregistrer."
 registry.help.assignment.frequent_sessions: "À partir de combien de séances ensemble un élève est placé avec un tuteur qui n'est pas le sien."
 registry.help.assignment.pupils_max: "La proposition ne donne jamais plus d'élèves que cela à un tuteur. L'équipe peut le faire."

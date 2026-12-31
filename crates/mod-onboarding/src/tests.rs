@@ -26,13 +26,19 @@ fn steps_lock_in_order_and_the_status_follows_the_precedence() {
     let d = derive(journey(), &rec(&[])).unwrap();
     assert_eq!(
         (d.status.as_str(), phases(&d)),
-        ("pre_registered", vec!["available", "locked", "locked"]),
+        (
+            "pre_registered",
+            vec!["available", "locked", "locked", "locked"]
+        ),
         "a step opened before the steps it comes after"
     );
     let d = derive(journey(), &rec(&[("info_meeting_on", "2026-10-01")])).unwrap();
     assert_eq!(
         (d.status.as_str(), phases(&d)),
-        ("pre_registered", vec!["completed", "available", "locked"])
+        (
+            "pre_registered",
+            vec!["completed", "available", "locked", "locked"]
+        )
     );
     let d = derive(
         journey(),
@@ -44,13 +50,19 @@ fn steps_lock_in_order_and_the_status_follows_the_precedence() {
     .unwrap();
     assert_eq!(
         (d.status.as_str(), phases(&d)),
-        ("to_validate", vec!["completed", "completed", "available"])
+        (
+            "to_validate",
+            vec!["completed", "completed", "available", "locked"]
+        )
     );
     // A later date set out of order (staff typed it before) is done, and the earlier step still reads open.
     let d = derive(journey(), &rec(&[("record_validated_on", "2026-10-03")])).unwrap();
     assert_eq!(
         (d.status.as_str(), phases(&d)),
-        ("active", vec!["available", "locked", "completed"])
+        (
+            "active",
+            vec!["available", "locked", "completed", "available"]
+        )
     );
     assert_eq!(d.steps[2].done_on, Some("2026-10-03".parse().unwrap()));
     // Every step done: both `active` and `to_validate` hold, and the first declared wins.

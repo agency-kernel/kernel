@@ -20,6 +20,7 @@ pub fn routes() -> Router<Shared> {
     Router::new()
         .route("/v1/onboarding/{id}", get(dossier))
         .route("/v1/onboarding/{id}/steps/{step}", post(step))
+        .route("/v1/onboarding/{id}/sign/{step}", post(sign))
         .route("/v1/onboarding/steps/{step}", post(step_many))
         .route("/v1/onboarding/{id}/training", post(trained))
 }
@@ -28,6 +29,16 @@ pub fn routes() -> Router<Shared> {
 #[serde(deny_unknown_fields)]
 struct Many {
     ids: Vec<Uuid>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Signed {
+    initials: String,
+    #[serde(default)]
+    place: Option<String>,
+    #[serde(default)]
+    image_rights: Option<bool>,
 }
 
 /// `{journey, status, label, status_label, steps: [{id, state, done_on, by, kind, needs_training, label}]}`, the steps in the
@@ -58,6 +69,31 @@ async fn step(
     let c = ctx(&s, &h, signed.as_deref()).await?;
     let today = s.clock.now(c.tenant).date_naive();
     let d = s.onboarding(&c).await?.step(&c, id, &step, today).await?;
+    answer(&s, &c, &d, &p).await
+}
+
+/// The person signs step `step` today (ADR 050, `mod_onboarding::Onboarding::sign`): `{initials, place?,
+/// image_rights?}`, the place and the image rights only on a journey signed in person. Answers the new dossier.
+async fn sign(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Path((id, step)): Path<(Uuid, String)>,
+    Query(p): Query<BTreeMap<String, String>>,
+    Json(b): Json<Signed>,
+) -> Result<Json<J>, Problem> {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let today = s.clock.now(c.tenant).date_naive();
+    let body = mod_onboarding::sign::Signing {
+        initials: b.initials,
+        place: b.place,
+        image_rights: b.image_rights,
+    };
+    let d = s
+        .onboarding(&c)
+        .await?
+        .sign(&c, id, &step, &body, today)
+        .await?;
     answer(&s, &c, &d, &p).await
 }
 

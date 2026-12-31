@@ -265,6 +265,12 @@ fn config_keys_are_declared_and_consumed() {
         .flat_map(|h| h.in_person_hours.iter())
         .flat_map(|x| [x.start.as_str(), x.end.as_str()])
         .collect();
+    // Named by a sign step's `version` (ADR 050), read by the onboarding module's `sign`.
+    let sign_keys: BTreeSet<&str> = (m.onboarding.journeys.iter())
+        .flat_map(|j| &j.steps)
+        .filter_map(|s| s.sign.as_ref())
+        .map(|s| s.version.as_str())
+        .collect();
     // Named by a blueprint's `unique_contacts`, `history` or `import`, read by the kernel's `contacts`, `history` and
     // `bulk`.
     let person_keys: BTreeSet<&str> = m
@@ -395,6 +401,8 @@ fn config_keys_are_declared_and_consumed() {
             let via_doers = doer_keys.contains(k.key.as_str()) && src.contains("in d.keys()");
             let via_hand_in =
                 hand_in_keys.contains(k.key.as_str()) && src.contains("&h.in_person_hours");
+            let via_sign =
+                sign_keys.contains(k.key.as_str()) && src.contains("sign.version.as_str()");
             let via_person = person_keys.contains(k.key.as_str())
                 && src.contains("&u.setting")
                 && src.contains("&u.free")
@@ -423,6 +431,7 @@ fn config_keys_are_declared_and_consumed() {
                     || via_told
                     || via_creators
                     || via_hand_in
+                    || via_sign
                     || via_person
                     || via_record_rule
                     || via_command_set

@@ -693,6 +693,10 @@ async fn same_tenant_scope_probes() {
             "no list route for individuals in this world (the generic edge serves them): covered by onboarding.rs a_hidden_person_takes_no_step (another site's coordinator, another tenant)",
         ),
         (
+            "/v1/onboarding/{id}/sign/{step}",
+            "no list route for individuals in this world (the generic edge serves them): covered by onboarding.rs a_person_signs_their_commitments_alone (another guardian reads it as unknown; staff, a coordinator and a guardian acting for a child are refused)",
+        ),
+        (
             "/v1/onboarding/steps/{step}",
             "its people are ids in the body, not the path: covered by onboarding.rs a_step_for_several_people_judges_each_as_the_single_one (another site's person, an unknown id, another agency's member)",
         ),

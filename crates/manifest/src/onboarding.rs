@@ -6,7 +6,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::cel::{Env, Ty, check_bool, record_ty};
-use crate::model::{FieldType, HandInDecl, JourneyDecl, KeyType, Manifest, StepBy, StepKind};
+use crate::model::{
+    FieldType, HandInDecl, JourneyDecl, KeyType, Manifest, SignDecl, StepBy, StepKind,
+};
 
 /// The variables of a journey's `when`: the subject record.
 pub fn when_env(subject: &crate::model::Blueprint) -> Env {
@@ -150,6 +152,58 @@ pub(crate) fn hand_in(m: &Manifest, h: &HandInDecl) -> Result<(), String> {
     Ok(())
 }
 
+/// The signature shape (ADR 050): the fields the module writes on each row, with their types and whether they may be
+/// null (the place and the image rights, in person only). The row holds who signed it (`person_id`, their user).
+pub const SIGNATURE_SHAPE: [(&str, FieldType, bool); 6] = [
+    ("person_id", FieldType::Uuid, false),
+    ("commitments_version", FieldType::Int, false),
+    ("initials", FieldType::Text, false),
+    ("place", FieldType::Text, true),
+    ("image_rights", FieldType::Bool, true),
+    ("signed_on", FieldType::Date, false),
+];
+
+/// A sign step's entity has the signature shape and a `ref` to the subject, only a module creates a row, and nothing
+/// changes one: no update field, no command. Its version is a declared int setting.
+fn sign(m: &Manifest, j: &JourneyDecl, d: &SignDecl) -> Result<(), String> {
+    let b = m
+        .blueprint(&d.entity)
+        .ok_or_else(|| format!("{} is not an entity", d.entity))?;
+    match b.field(&d.record) {
+        Some(f) if f.ty == FieldType::Uuid && f.ref_to.as_deref() == Some(j.subject.as_str()) => {}
+        _ => {
+            return Err(format!(
+                "{}.{} is no ref to {}",
+                b.entity, d.record, j.subject
+            ));
+        }
+    }
+    for (name, ty, nullable) in SIGNATURE_SHAPE {
+        match b.field(name) {
+            Some(f) if f.ty == ty && f.nullable == nullable => {}
+            _ => {
+                let null = if nullable { "nullable" } else { "required" };
+                return Err(format!("{} has no {null} {ty:?} field {name}", b.entity));
+            }
+        }
+    }
+    if !b.create.as_ref().is_some_and(|c| c.module_only) {
+        return Err(format!("{} is created by others than a module", b.entity));
+    }
+    let closed = |u: &crate::model::UpdateDecl| {
+        u.module_only
+            && u.fields.as_ref().is_some_and(Vec::is_empty)
+            && u.edge_fields.as_ref().is_none_or(Vec::is_empty)
+    };
+    if !b.update.as_ref().is_some_and(closed) || !b.commands.is_empty() || b.lifecycle.is_some() {
+        return Err(format!("{} can be changed: a signature never is", b.entity));
+    }
+    match m.key(&d.version) {
+        Some(k) if k.ty == KeyType::Int => Ok(()),
+        _ => Err(format!("{} is no declared int setting", d.version)),
+    }
+}
+
 /// The state of a member with no onboarding dossier (k-landing-by-state, `GET /v1/me/landing`): no journey status may
 /// take this name, so a dossier status never reads like having none.
 pub const NO_DOSSIER: &str = "member";
@@ -207,6 +261,24 @@ fn journey(m: &Manifest, j: &JourneyDecl, step_dates: &BTreeSet<&str>) -> Result
         }
         if s.kind == StepKind::Review && s.by != [StepBy::Staff] {
             return Err(format!("step {}: a review is by staff only", s.id));
+        }
+        match (&s.sign, s.kind == StepKind::Sign) {
+            (Some(d), true) if s.by == [StepBy::Subject] => {
+                sign(m, j, d).map_err(|e| format!("step {}: {e}", s.id))?;
+            }
+            (Some(_), true) => {
+                return Err(format!("step {}: a signature is by the subject only", s.id));
+            }
+            (None, true) => {
+                return Err(format!(
+                    "step {}: a signing step names its signatures",
+                    s.id
+                ));
+            }
+            (Some(_), false) => {
+                return Err(format!("step {}: only a signing step has signatures", s.id));
+            }
+            (None, false) => {}
         }
         match (s.kind, s.fields.is_empty()) {
             (StepKind::Form, true) => return Err(format!("step {}: a form writes no field", s.id)),
