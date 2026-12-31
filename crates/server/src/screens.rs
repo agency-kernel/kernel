@@ -36,7 +36,7 @@ pub fn routes() -> Router<Shared> {
         .route("/v1/help", get(help))
 }
 
-/// `GET /v1/help?locale=` (ADR 030 decision 12): where the caller gets help. The published link and phone (empty:
+/// `GET /v1/help?locale=&mode=` (ADR 030 decision 12): where the caller gets help. The published link and phone (empty:
 /// not set) and the help texts of the caller's own audiences in `locale`, the tenant's live wording applied; `chat`:
 /// the agency offers the help chat (f-ai-help-chat, `POST /v1/help/chat`).
 async fn help(
@@ -47,7 +47,8 @@ async fn help(
 ) -> Res {
     let c = ctx(&s, &h, signed.as_deref()).await?;
     let locale = p.get("locale").map(String::as_str);
-    let help = s.kernel.help(&c, s.manifest, locale).await?;
+    let mode = p.get("mode").map(String::as_str);
+    let help = s.kernel.help(&c, s.manifest, locale, mode).await?;
     let chat = crate::help_chat::offered(&s, &c).await?;
     Ok(Json(
         json!({ "link": help.link, "phone": help.phone, "texts": help.texts, "chat": chat }),

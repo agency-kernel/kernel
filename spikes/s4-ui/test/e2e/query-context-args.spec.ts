@@ -26,6 +26,7 @@ const SWITCH = {
 async function setUp(page: Page, base: string) {
   const files: any = structuredClone(loadTenant(TENANT));
   files.navigation.mode_switch = SWITCH;
+  files.navigation.items.push({ id: 'help', label: 'Help', icon: 'help', kind: 'help', href: 'https://help.example.test' });
   const list = files.pages['page.learners'].layout.children.find((n: any) => n.id === 'list');
   // as the server takes it: `audience_mode` with `audience=me` (records.rs refuses one without the other)
   list.props.args = { ...(list.props.args ?? {}), audience: "'me'", audience_mode: 'context.mode' };
@@ -49,6 +50,7 @@ async function setUp(page: Page, base: string) {
     const [, kind, entity, id] = u.pathname.split('/').filter(Boolean);
     if (kind === 'screens') return json(route, 200, { version: 1, nodes: [], labels: {}, menu: { hidden: [], order: [] } });
     if (kind === 'meta') return blueprints[entity] ? json(route, 200, meta(entity)) : json(route, 404, {});
+    if (kind === 'help') return json(route, 200, { link: '', phone: u.searchParams.get('mode') === 'online' ? '+33 5 55 55 55 55' : '+33 1 23 45 67 89', texts: {} });
     if (kind === 'views') return json(route, 200, { items: [] });
     // the server refuses a mode asked without audience=me (field.wrong_type)
     if (kind === 'records' && u.searchParams.has('audience_mode') && u.searchParams.get('audience') !== 'me') return json(route, 400, { code: 'field.wrong_type', params: { field: 'audience_mode' } });
@@ -103,4 +105,19 @@ for (const width of [375, 768, 1440] as const)
 test('k-query-context-args native at 375 px: a list reads the mode chosen in the shell', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 900 });
   await run(page, NATIVE, 'native');
+});
+
+test('PERM-0349 web: the help panel shows the number of the mode the app is in', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await setUp(page, WEB);
+  await marked(page, 'online');
+  const help = async (phone: string) => {
+    await page.getByRole('link', { name: 'Help' }).or(page.getByRole('button', { name: 'Help' })).first().click();
+    await expect(page.getByRole('dialog').getByRole('link', { name: phone }), "HELP MODE: ANOTHER MODE'S NUMBER SHOWS").toBeVisible();
+    await page.keyboard.press('Escape');
+  };
+  await help('+33 5 55 55 55 55');
+  await page.getByRole('navigation', { name: 'Mode' }).getByRole('link', { name: 'In person' }).click();
+  await marked(page, 'in_person');
+  await help('+33 1 23 45 67 89');
 });

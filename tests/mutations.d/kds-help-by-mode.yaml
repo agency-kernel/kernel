@@ -1,0 +1,32 @@
+# The help page and number of the app's remote mode (PERM-0349).
+format: mutations/1
+mutations:
+  # The mode the app names is not read: a group on it gives nothing.
+  - id: kds-hm-common
+    rule: kds-hm-1
+    file: crates/kernel/src/ui_overlays/help.rs
+    search: "Some(v) => at.mode = Some(v.to_string()),"
+    replace: "Some(_) => drop(at.absent.insert(Dimension::Mode)),"
+    run: cargo test -p server --all-features --test help
+    fails_with: "HELP MODE: the group's number is not read"
+    needs: [db]
+
+  # A mode the pack does not know refuses the whole answer.
+  - id: kds-hm-empty
+    rule: kds-hm-1
+    file: crates/kernel/src/ui_overlays/help.rs
+    search: "mode.filter(|v| m.targets.allows(Dimension::Mode, v))"
+    replace: "mode.filter(|v| !v.is_empty())"
+    run: cargo test -p server --all-features --test help
+    fails_with: "HELP MODE: any other mode reads the common number"
+    needs: [db]
+
+  # The app does not say which mode it is in.
+  - id: kds-hm-asked
+    rule: kds-hm-1
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "...(mode ? { mode } : {})"
+    replace: "...(mode ? {} : {})"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test test/unit/shell-help.test.ts"
+    fails_with: "HELP MODE: THE SERVER IS NOT TOLD THE MODE"

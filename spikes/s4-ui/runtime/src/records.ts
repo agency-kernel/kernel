@@ -706,8 +706,9 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
       return { items: Array.isArray(j?.items) ? j.items.map(inboxItemOf) : [], more: j?.more === true, ...(typeof j?.refresh_seconds === 'number' ? { refresh_seconds: j.refresh_seconds } : {}) };
     },
     /** Where the caller gets help (`GET /v1/help`), in the reader's language: the kernel answers only their own texts. */
-    async help(): Promise<Help | { error: ReasonCode }> {
-      const lang = locale ? `?locale=${encodeURIComponent(locale)}` : '';
+    async help(mode?: string): Promise<Help | { error: ReasonCode }> {
+      const asked = new URLSearchParams({ ...(locale ? { locale } : {}), ...(mode ? { mode } : {}) }).toString();
+      const lang = asked && `?${asked}`;
       const r = await fetch(`${base}/v1/help${lang}`, { headers: headers() });
       if (!r.ok) return { error: await problem(r) };
       const j = await r.json().catch(() => null);

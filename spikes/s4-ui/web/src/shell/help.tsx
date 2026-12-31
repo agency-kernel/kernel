@@ -15,7 +15,8 @@ export const HelpOpener = createContext<(() => void) | null>(null);
 export const useHelpOpener = () => useContext(HelpOpener);
 
 
-type Props = { api: HelpApi; strings: Record<string, string>; onClose: () => void };
+/** `mode`: the app's mode the person is in (`context.mode`); an agency may give one a number of its own. */
+type Props = { api: HelpApi; mode?: string; strings: Record<string, string>; onClose: () => void };
 
 export function HelpPanel({ shown, ...p }: Props & { shown: boolean }) {
   return shown ? <HelpDialog {...p} /> : null;
@@ -23,20 +24,20 @@ export function HelpPanel({ shown, ...p }: Props & { shown: boolean }) {
 
 /** Mounted only while open: the drawer's `useModal` holds Tab inside, closes on Escape wherever focus is in it, and
  * gives focus back to the item that opened it. */
-function HelpDialog({ api, strings, onClose }: Props) {
+function HelpDialog({ api, mode, strings, onClose }: Props) {
   const s = (k: string) => strings[k] ?? k;
   const [got, setGot] = useState<Help | 'loading' | 'error'>('loading');
   const ref = useRef<HTMLDivElement>(null);
   useModal(ref, onClose);
   useEffect(() => {
     let on = true;
-    (api.help ? api.help() : Promise.resolve({ error: 'none' }))
+    (api.help ? api.help(mode) : Promise.resolve({ error: 'none' }))
       .then((h) => on && setGot('error' in h ? 'error' : h))
       .catch(() => on && setGot('error'));
     return () => {
       on = false;
     };
-  }, [api]);
+  }, [api, mode]);
   return (
     <div className="help-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div ref={ref} className="help-dialog" role="dialog" aria-modal="true" aria-labelledby="shell-help-title" tabIndex={-1}>

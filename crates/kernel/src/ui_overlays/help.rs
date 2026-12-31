@@ -7,7 +7,8 @@
 //! help, and a system cause has none. Nothing here widens a view: it reads no record.
 use std::collections::BTreeMap;
 
-use kernel_api::{ConfigKey, PortResult, RequestCtx, settings};
+use kernel_api::targets::Targets;
+use kernel_api::{ConfigKey, PortError, PortResult, RequestCtx, Settings};
 use manifest::Manifest;
 use manifest::targets::Dimension;
 
@@ -45,12 +46,15 @@ pub fn audiences_of<'a>(m: &'a Manifest, roles: &[String]) -> Vec<&'a str> {
 }
 
 impl Kernel {
-    /// The help a signed-in caller reads (module doc): Cedar `view` on `Help` first, nothing told otherwise.
+    /// The help a signed-in caller reads (module doc): Cedar `view` on `Help` first, nothing told otherwise. `mode`:
+    /// the app's mode they are in, for an agency whose groups give one its own page or number (PERM-0349); one the
+    /// pack does not declare counts as none.
     pub async fn help(
         &self,
         ctx: &RequestCtx,
         m: &Manifest,
         locale: Option<&str>,
+        mode: Option<&str>,
     ) -> PortResult<Help> {
         // A user acting under another cause has no principal (`Kernel::principal`); system principals are the pack's.
         let s = self.open(ctx, false).await?;
@@ -74,11 +78,27 @@ impl Kernel {
         }
         .await;
         let texts = self.finish(s, r).await?;
+        let mut at = Targets::default();
+        match mode.filter(|v| m.targets.allows(Dimension::Mode, v)) {
+            Some(v) => at.mode = Some(v.to_string()),
+            None => drop(at.absent.insert(Dimension::Mode)),
+        }
         Ok(Help {
-            link: settings::text(self, ctx, LINK).await?,
-            phone: settings::text(self, ctx, PHONE).await?,
+            link: self.help_setting(ctx, LINK, &at).await?,
+            phone: self.help_setting(ctx, PHONE, &at).await?,
             texts,
         })
+    }
+
+    async fn help_setting(
+        &self,
+        ctx: &RequestCtx,
+        key: ConfigKey,
+        at: &Targets,
+    ) -> PortResult<String> {
+        let v = self.setting_for(ctx, key, at).await?;
+        let text = v.as_str().map(String::from);
+        text.ok_or_else(|| PortError::Internal(format!("config {}: not text", key.0)))
     }
 
     /// Whether the caller may ask the help chat (f-ai-help-chat): whoever reads the agency's help, by the same Cedar
