@@ -33,6 +33,10 @@ connector row waits on it.
      authentication mode: a mode decides whether a password crosses in clear), as `routes_credential`, and
      the settings that need a new test (a sender address) as `retest`. Others, such as a sender's display name,
      change nothing else.
+   - **On offer** is one list, `server::providers::OFFERED`, one line per provider: what makes it, and its connection
+     check. Start-up, the outbox, the worker's rounds and the routes read it, so a provider is on offer everywhere or
+     nowhere. It is a table in code, not a setting: a real provider enters it with the owner's yes, and its adapter is
+     not in the server's binary before. So far it holds the simulators.
    - **State:** `off`, `testing`, `on`, `failing`.
      - A new connection starts in `testing`. It also returns to `testing`, with a new version, when its provider
        changes, when a `retest` or `routes_credential` setting changes, and when one of its provider's secrets is

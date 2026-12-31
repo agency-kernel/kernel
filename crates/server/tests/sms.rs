@@ -468,22 +468,3 @@ async fn an_email_takes_what_every_mailbox_shows_and_leaves_in_time() {
     held.release().await;
     drop(w.db);
 }
-
-/// Twilio, SendGrid and SMTP are not on offer yet; what they declare (kinds and secret keys) is what the core pack knows.
-#[tokio::test]
-async fn the_core_pack_takes_the_declarations_not_yet_on_offer() {
-    let Some(db) = TestDb::new().await else {
-        return;
-    };
-    let k = db
-        .kernel(Arc::new(SystemClock))
-        .with_manifest(manifest::tutoring())
-        .with_providers(vec![
-            DECLARED,
-            adapter_sms_twilio::DECLARATION,
-            adapter_email_sendgrid::DECLARATION,
-            adapter_email_smtp::DECLARATION,
-            adapter_email_hubspot::DECLARATION,
-        ]);
-    assert!(k.is_ok(), "{:?}", k.err());
-}

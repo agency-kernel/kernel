@@ -5,7 +5,6 @@
 use std::sync::Arc;
 
 use adapter_content::Gate;
-use adapter_content::simulator::Simulator;
 use axum::Router;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
@@ -77,7 +76,7 @@ impl Asked {
 }
 
 fn gate(s: &Shared) -> Gate<Arc<Kernel>> {
-    Gate::new(s.kernel.clone(), vec![Box::new(Simulator)])
+    Gate::new(s.kernel.clone(), crate::providers::content())
 }
 
 /// `{url, expires_at}`.

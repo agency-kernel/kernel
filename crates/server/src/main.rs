@@ -126,25 +126,10 @@ fn state(
     .with_packs(packs, candidates)
     .roles_from_tenant_data()
     .unwrap_or_else(|e| panic!("kernel: {e}"));
-    // The providers a tenant may connect (ADR 037), each declared by its adapter.
+    // The providers a tenant may connect (ADR 037), all in one list.
     let kernel = kernel
-        .with_providers(vec![
-            adapter_ai::simulator::DECLARATION,
-            adapter_calendar::simulator::DECLARATION,
-            adapter_crm::simulator::DECLARATION,
-            adapter_channels::sms::simulator::DECLARATION,
-            adapter_training::simulator::DECLARATION,
-            adapter_content::simulator::DECLARATION,
-            adapter_channels::push::simulator::DECLARATION,
-            adapter_channels::email::simulator::DECLARATION,
-        ])
-        .and_then(|k| {
-            k.with_testers(vec![
-                Arc::new(adapter_ai::simulator::Simulator),
-                Arc::new(adapter_calendar::simulator::Simulator::default()),
-                Arc::new(adapter_crm::simulator::Simulator::default()),
-            ])
-        })
+        .with_providers(server::providers::declared())
+        .and_then(|k| k.with_testers(server::providers::testers()))
         .unwrap_or_else(|e| panic!("kernel: {e}"));
     // Tenant secrets (ADR 034): sealed with the deployment's keys; unset, none is stored. Invalid keys stop start-up.
     let kernel = match std::env::var("AP_SECRETS_KEYS")
