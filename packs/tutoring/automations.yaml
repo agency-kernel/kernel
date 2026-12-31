@@ -1446,6 +1446,27 @@ automations:
           payload: { starts_at: starts_at }
           names:
             pupil_name: beneficiary_label
+  # Each guardian reads it in the app too when the tutor cancels, at a distance or not, beside the text message or the
+  # email above: those reach one address of the family, this one everyone who follows the child. Not when the pair ends,
+  # nor for a tutor who is a guardian themself.
+  - id: session_cancelled_guardians
+    version: 1
+    label: automation.session_cancelled_guardians
+    run_as: reminders
+    trigger: { state_entered: { entity: occurrence, states: [cancelled] } }
+    when: "event.actor == record.provider_id && record.kind != 'joint' && !(has(event.cascade) && event.cascade == 'engagement.end_pair')"
+    actions:
+      - notify:
+          id: tell
+          recipients: [{ guardians_of: beneficiary_id }]
+          except_actor: true
+          channel: in_app
+          template: message.occurrence.cancelled_by_lead
+          purpose: session_updates
+          payload: { starts_at: starts_at }
+          names:
+            pupil_name: beneficiary_label
+            tutor_name: provider_label
   # The volunteers on civic service who take part in a session on site, a joint one too: they are on its own roster. The
   # tutor and the pupil are told above, whatever their roles. An ended pair counts as well: nothing else tells the
   # volunteers. Whoever only takes part in a field event may not view it, so is not written to.

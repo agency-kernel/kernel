@@ -1572,6 +1572,7 @@ fn flow_steps_and_template_variants() {
             "automation.session_cancelled_remote/v1.tell_beneficiary",
             "automation.session_cancelled_remote/v1.tell_family",
             "automation.session_cancelled_remote/v1.tell_provider",
+            "automation.session_cancelled_guardians/v1.tell",
             "automation.session_cancelled_volunteers/v1.tell",
             "automation.training_reminder/v1.tell_person",
             "automation.daily_report_ready/v1.tell",
@@ -2931,7 +2932,7 @@ fn the_guests_of_an_event_fit_one_read() {
 #[test]
 fn automations_resolve_in_the_pack() {
     let m = tutoring();
-    assert_eq!(m.live_automations().len(), 68);
+    assert_eq!(m.live_automations().len(), 69);
     assert_eq!(m.principal("planning").unwrap().role(), "system_planning");
     refused(
         AUTO,

@@ -332,7 +332,7 @@ async fn a_remote_cancel_writes_to_the_family_and_to_the_tutor_apart() {
     let second = w.session(&p, 9, remote()).await;
     assert_eq!(
         w.cancelled_by(p.tutor, second).await,
-        want([pupil, family]),
+        want([pupil, family, ("cancelled_by_lead", p.parent, "in_app")]),
         "the tutor cancels a remote session"
     );
     w.done().await;
@@ -434,7 +434,13 @@ async fn a_cancel_on_site_tells_the_tutor_and_the_service_volunteers() {
     let other = ("cancelled_volunteer", elsewhere, "in_app");
     assert_eq!(
         w.cancelled_by(p.tutor, second).await,
-        want([pupil, family, volunteer, other]),
+        want([
+            pupil,
+            family,
+            volunteer,
+            other,
+            ("cancelled_by_lead", p.parent, "in_app")
+        ]),
         "the tutor cancels a session on site"
     );
     w.done().await;
@@ -508,14 +514,14 @@ async fn the_family_s_sms_is_for_whatever_is_no_remote_tutorial() {
     let meeting = w.session(&p, 9, remote()).await;
     assert_eq!(
         w.cancelled_by(p.tutor, meeting).await,
-        want([pupil, family]),
+        want([pupil, family, ("cancelled_by_lead", p.parent, "in_app")]),
         "the tutor cancels a remote meeting"
     );
     let joint = w.session(&p, 10, json!({ "kind": "joint" })).await;
     w.session(&p, 10, json!({ "parent_id": joint })).await;
     assert_eq!(
         w.cancelled_by(p.tutor, joint).await,
-        want([pupil, family]),
+        want([pupil, family, ("cancelled_by_lead", p.parent, "in_app")]),
         "the tutor cancels a joint session"
     );
     w.done().await;

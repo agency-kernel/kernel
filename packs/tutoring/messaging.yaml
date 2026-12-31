@@ -60,6 +60,11 @@ templates:
     variables: { starts_at: time, pupil_name: text, tutor_name: text }
     variants:
       - { id: default, text: message.occurrence.cancelled_family }
+  - key: message.occurrence.cancelled_by_lead
+    label: message_name.occurrence.cancelled_by_lead
+    variables: { starts_at: time, pupil_name: text, tutor_name: text }
+    variants:
+      - { id: default, text: message.occurrence.cancelled_by_lead }
   - key: message.occurrence.cancelled_provider
     label: message_name.occurrence.cancelled_provider
     variables: { starts_at: time, pupil_name: text }
