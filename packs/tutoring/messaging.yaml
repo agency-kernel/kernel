@@ -226,6 +226,14 @@ templates:
     shows: [confirmation_link]
     variants:
       - { id: default, text: message.account.email_change }
+  - key: message.account.erase_asked
+    label: message_name.account.erase_asked
+    required: true
+    variables: { due_at: time }
+    shows: [due_at]
+    variants:
+      - { id: for_guardian, applies_when: { audience: guardian }, text: message.account.erase_asked_guardian_text }
+      - { id: default, text: message.account.erase_asked }
   - key: message.account.access_code
     label: message_name.account.access_code
     required: true

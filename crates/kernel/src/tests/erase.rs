@@ -279,7 +279,11 @@ impl Plant<'_> {
             let What::Goes { closed, sql, .. } = what else {
                 continue;
             };
-            let t = self.table(name);
+            // Not a table of the catalog: planted below.
+            let Some(t) = self.w.c.table(name) else {
+                assert_eq!(*name, "assisted_requests", "ERASE: NOBODY PLANTS {name}");
+                continue;
+            };
             for by in [
                 "actor_id",
                 "party_id",
@@ -301,6 +305,26 @@ impl Plant<'_> {
                     self.row(t, &fixed, &stays).await;
                 }
             }
+        }
+        // Asked by them, and about them.
+        for by in ["helper_id", "person_id"] {
+            let (id, other) = (Uuid::new_v4(), Uuid::new_v4());
+            let to = if by == "helper_id" {
+                "person_id"
+            } else {
+                "helper_id"
+            };
+            let word = format!("assisted_requests:reason:{}:{id}", self.who);
+            let sql = format!(
+                "INSERT INTO public.assisted_requests (id, tenant_id, {by}, {to}, helper_role, reason, minutes, lapses_at) \
+                 VALUES ('{id}', '{}', {me}, '{other}', 'coordinator', '{word}', 5, now())",
+                self.tenant.0
+            );
+            self.w
+                .db
+                .batch_execute(&sql)
+                .await
+                .expect("plant a request");
         }
         // The agency's list, whoever made it.
         let shared = [("owner_id", me.as_str()), ("role", "'coordinator'")];

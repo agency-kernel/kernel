@@ -1171,6 +1171,15 @@ fn automations(
         };
         match &a.trigger {
             Trigger::RecordCreated { .. } => {}
+            Trigger::EraseAsked { .. } => {
+                let status = b.access.as_ref().and_then(|a| a.person_status.as_ref());
+                if status.is_none() {
+                    return Err(err(
+                        f,
+                        format!("{what}: {entity} is no person with an erase"),
+                    ));
+                }
+            }
             Trigger::RecordChanged { fields, .. } => {
                 for fd in fields {
                     field(fd, None)?;
@@ -1307,7 +1316,22 @@ fn automations(
                     }
                     crate::recipients::check(m, b, n, Some(&a.trigger))
                         .map_err(|e| err(f, format!("{what}: notify {}: {e}", n.id)))?;
-                    notify_step(m, b, &format!("{}/{}", a.flow(), a.step(&n.id)), n, true)?;
+                    if matches!(a.trigger, Trigger::EraseAsked { .. }) && !of_the_erased(b, n) {
+                        return Err(err(
+                            f,
+                            format!(
+                                "{what}: notify {} tells somebody else, or more than the day",
+                                n.id
+                            ),
+                        ));
+                    }
+                    notify_step(
+                        m,
+                        b,
+                        &format!("{}/{}", a.flow(), a.step(&n.id)),
+                        n,
+                        Some(&a.trigger),
+                    )?;
                 }
             }
         }
@@ -1344,6 +1368,27 @@ fn repeated(m: &Manifest, b: &Blueprint, r: &crate::model::Repeated) -> Result<(
         }
     }
     Ok(())
+}
+
+/// All that a step of `erase_asked` may hold.
+const ERASE_STEP: [&str; 7] = [
+    "id", "to", "channel", "template", "purpose", "fallback", "payload",
+];
+
+/// Whether a step of `erase_asked` reaches the person themself and says the day alone. It is sent whatever they may view
+/// (the kernel's `viewers_only`): who lost their access is told too, and a guardian of a pupil without an address. So
+/// every field of a step is decided here, and all but what it needs stay empty: a reply address would give away whose.
+fn of_the_erased(b: &Blueprint, n: &Notify) -> bool {
+    let access = b.access.as_ref();
+    let attr = access.and_then(|a| a.attrs.get(&a.person_status.as_ref()?.by));
+    let them = attr.is_some_and(|x| n.to.as_ref() == Some(&x.field));
+    // As the step is written: a field added to steps later is refused here until it is named in the list.
+    let written = serde_json::to_value(n).unwrap_or_default();
+    let needed = written.as_object().is_some_and(|held| {
+        held.keys()
+            .all(|field| ERASE_STEP.contains(&field.as_str()))
+    });
+    them && needed && n.payload.values().all(|source| source == ERASE_DUE)
 }
 
 /// A schedule's fan-out filter: a boolean over `record`, `now` and the declared `settings` (type-checked like every expression), in the
@@ -2292,7 +2337,7 @@ fn blueprint(
             }
             crate::recipients::check(m, b, n, None)
                 .map_err(|e| err(f, format!("timer {}: notify {}: {e}", t.id, n.id)))?;
-            notify_step(m, b, &format!("{}.{}", t.id, n.id), n, false)?;
+            notify_step(m, b, &format!("{}.{}", t.id, n.id), n, None)?;
         }
     }
     for (role, fields) in &b.participants {
@@ -4672,6 +4717,56 @@ fn hidden_run(m: &Manifest, b: &Blueprint, a: &crate::model::AutomationDecl) -> 
     }
 }
 
+/// The field a payload variable reads, with its type.
+fn payload_field(
+    m: &Manifest,
+    b: &Blueprint,
+    step: &str,
+    (var, source): (&String, &String),
+    automation: bool,
+) -> Result<(String, FieldType), ManifestError> {
+    let f = b.entity.as_str();
+    let (b, field) = match source.split_once('.') {
+        None => (b, source.clone()),
+        Some((name, field)) => {
+            let kernel = |r: &&RelationDecl| r.read == RelationRead::Kernel && !r.many;
+            let parent = (b.relations.get(name).filter(kernel))
+                .filter(|_| automation)
+                .and_then(|r| m.blueprint(&r.entity));
+            let parent = parent.ok_or_else(|| {
+                let why = "is no single read: kernel relation of an automation's record";
+                err(f, format!("step {step}: payload {var}: {name} {why}"))
+            })?;
+            (parent, field.to_string())
+        }
+    };
+    let field = &field;
+    // ADR 004 field masks: a message carries the value to its recipient, whose `view_internal` on the record
+    // the loader cannot prove (Cedar decides it per principal at run time): no payload reads an internal field.
+    if b.access
+        .as_ref()
+        .is_some_and(|a| a.internal.contains(field))
+    {
+        return Err(err(
+            f,
+            format!("step {step}: payload {var} reads internal field {field}"),
+        ));
+    }
+    let fd = b.field(field).ok_or_else(|| {
+        err(
+            f,
+            format!("step {step}: payload {var} reads unknown field {field}"),
+        )
+    })?;
+    if fd.nullable {
+        return Err(err(
+            f,
+            format!("step {step}: payload {var} reads nullable field {field}"),
+        ));
+    }
+    Ok((field.clone(), fd.ty))
+}
+
 /// Does the automation only send messages, each to one person named by an internal field of the record?
 fn only_tells_hidden_people(a: &crate::model::AutomationDecl, internal: &[String]) -> bool {
     a.actions.iter().all(|x| match x {
@@ -4687,13 +4782,14 @@ fn only_tells_hidden_people(a: &crate::model::AutomationDecl, internal: &[String
 
 /// A sending step: declared channel, purpose and template, and a payload whose types equal the template's
 /// variables (publish-time check, GM6). An automation's payload may also read a field of a parent of its record
-/// (`<relation>.<field>`), through a fixed `read: kernel` link as a condition does; a blueprint timer's may not.
+/// (`<relation>.<field>`), through a fixed `read: kernel` link as a condition does; a blueprint timer's may not. One that
+/// `erase_asked` starts may read [`ERASE_DUE`].
 fn notify_step(
     m: &Manifest,
     b: &Blueprint,
     step: &str,
     n: &Notify,
-    automation: bool,
+    trigger: Option<&Trigger>,
 ) -> Result<(), ManifestError> {
     let f = b.entity.as_str();
     let mf = &m.messaging;
@@ -4719,44 +4815,12 @@ fn notify_step(
         )
     })?;
     for (var, source) in &n.payload {
-        let (b, field) = match source.split_once('.') {
-            None => (b, source.clone()),
-            Some((name, field)) => {
-                let kernel = |r: &&RelationDecl| r.read == RelationRead::Kernel && !r.many;
-                let parent = (b.relations.get(name).filter(kernel))
-                    .filter(|_| automation)
-                    .and_then(|r| m.blueprint(&r.entity));
-                let parent = parent.ok_or_else(|| {
-                    let why = "is no single read: kernel relation of an automation's record";
-                    err(f, format!("step {step}: payload {var}: {name} {why}"))
-                })?;
-                (parent, field.to_string())
-            }
+        let of_erase = source == ERASE_DUE && matches!(trigger, Some(Trigger::EraseAsked { .. }));
+        let (field, of) = if of_erase {
+            (source.clone(), FieldType::Timestamp)
+        } else {
+            payload_field(m, b, step, (var, source), trigger.is_some())?
         };
-        let field = &field;
-        // ADR 004 field masks: a message carries the value to its recipient, whose `view_internal` on the record
-        // the loader cannot prove (Cedar decides it per principal at run time): no payload reads an internal field.
-        if b.access
-            .as_ref()
-            .is_some_and(|a| a.internal.contains(field))
-        {
-            return Err(err(
-                f,
-                format!("step {step}: payload {var} reads internal field {field}"),
-            ));
-        }
-        let fd = b.field(field).ok_or_else(|| {
-            err(
-                f,
-                format!("step {step}: payload {var} reads unknown field {field}"),
-            )
-        })?;
-        if fd.nullable {
-            return Err(err(
-                f,
-                format!("step {step}: payload {var} reads nullable field {field}"),
-            ));
-        }
         match t.variables.get(var) {
             None => {
                 return Err(err(
@@ -4767,12 +4831,12 @@ fn notify_step(
                     ),
                 ));
             }
-            Some(ty) if ty.field_type() != Some(fd.ty) => {
+            Some(ty) if ty.field_type() != Some(of) => {
                 return Err(err(
                     f,
                     format!(
                         "step {step}: variable {var} is {ty:?} in template {} but field {field} is {:?}",
-                        t.key, fd.ty
+                        t.key, of
                     ),
                 ));
             }

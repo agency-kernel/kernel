@@ -987,6 +987,190 @@ mutations:
     run: cargo test -p server --all-features --test erase
     fails_with: 'THE REASON OF A STOP IS NOWHERE'
 
+  - id: erase-tell-still
+    rule: ADR 048
+    file: crates/kernel/src/erase/tell.rs
+    search: 'Ok(waits.and_then(|e| e.due_at).map(|d| d.to_rfc3339()) == ev.at)'
+    replace: 'Ok(waits.is_none() || ev.at.is_some())'
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'TOLD OF WHAT WAS CALLED OFF'
+
+  - id: erase-tell-race
+    rule: ADR 048
+    file: crates/kernel/src/erase/tell.rs
+    search: "     FOR SHARE\";"
+    replace: "     \";"
+    needs: [db]
+    run: cargo test -p server --all-features --test erase during_the_job
+    fails_with: 'TOLD OF WHAT WAS CALLED OFF MEANWHILE'
+
+  - id: erase-tell-sent-stays
+    rule: ADR 048
+    file: crates/kernel/src/erase/tell.rs
+    search: "AND state = 'pending' RETURNING id"
+    replace: "RETURNING id"
+    needs: [db]
+    run: cargo test -p server --all-features --test erase takes_its_messages_back
+    fails_with: 'WHAT WAS SENT IS TAKEN BACK'
+
+  - id: erase-tell-reply
+    rule: ADR 048
+    file: crates/manifest/src/validate.rs
+    search: 'const ERASE_STEP: [&str; 7] = ['
+    replace: 'const ERASE_STEP: [&str; 8] = [ "reply_to",'
+    run: cargo test -p manifest --lib
+    fails_with: 'A REPLY ADDRESS IS TOLD'
+
+  - id: erase-tell-names
+    rule: ADR 048
+    file: crates/manifest/src/validate.rs
+    search: 'const ERASE_STEP: [&str; 7] = ['
+    replace: 'const ERASE_STEP: [&str; 8] = [ "names",'
+    run: cargo test -p manifest --lib
+    fails_with: 'A NAME IS TOLD'
+
+  - id: erase-tell-once
+    rule: ADR 048
+    file: crates/kernel/src/erase/tell.rs
+    search: 'key: format!("ev/{}/{}/{who}", a.id, e.id),'
+    replace: 'key: format!("ev/{}/{}/{who}", a.id, Uuid::new_v4()),'
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'TOLD TWICE OF ONE REQUEST'
+
+  - id: erase-tell-day
+    rule: ADR 048
+    file: crates/kernel/src/erase/tell.rs
+    search: 'let (Some(d), Some((by, at)), Some(due)) = (self.automation_decls(), e.asked, e.due_at)'
+    replace: 'let (Some(d), Some((by, at)), Some(due)) = (self.automation_decls(), e.asked, e.asked.map(|a| a.1))'
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'NOT TOLD THE DAY, in_app'
+
+  - id: erase-tell-person
+    rule: ADR 048
+    file: crates/manifest/src/validate.rs
+    search: "                if status.is_none() {\n                    return Err(err(\n                        f,\n                        format!(\"{what}: {entity} is no person"
+    replace: "                if status.is_none() && what.is_empty() {\n                    return Err(err(\n                        f,\n                        format!(\"{what}: {entity} is no person"
+    run: cargo test -p manifest --lib
+    fails_with: 'occurrence is no person with an erase'
+
+  - id: erase-tell-day-source
+    rule: ADR 048
+    file: crates/manifest/src/validate.rs
+    search: 'let of_erase = source == ERASE_DUE && matches!(trigger, Some(Trigger::EraseAsked { .. }));'
+    replace: 'let of_erase = source == ERASE_DUE;'
+    run: cargo test -p manifest --lib
+    fails_with: 'payload due_at: event is no single read'
+
+  - id: erase-tell-only-its-own
+    rule: ADR 048
+    file: crates/kernel/src/erase/tell.rs
+    search: "of_table.filter(|a| matches!(a.trigger, Trigger::EraseAsked { .. }))"
+    replace: "of_table.filter(|a| !a.id.is_empty())"
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'AN ERASE STARTS OTHER AUTOMATIONS'
+
+  - id: erase-tell-who-asked
+    rule: ADR 048
+    file: crates/kernel/src/erase/tell.rs
+    search: "actor: Some(by),"
+    replace: "actor: Some(by).filter(uuid::Uuid::is_nil),"
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'NOBODY KNOWS WHO ASKED'
+
+  - id: erase-tell-history
+    rule: ADR 048
+    file: crates/kernel/src/history.rs
+    search: '.map(|flow| format!("{flow}@")),'
+    replace: '.filter(|_| false).map(|flow| format!("{flow}@")),'
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'A MANAGER READS OF AN ERASE, /v1/history'
+
+  - id: erase-tell-failed
+    rule: ADR 048
+    file: crates/kernel/src/messaging/failed.rs
+    search: "if let Some(table) = erase.get(&seen.step.0) {"
+    replace: "if let Some(table) = erase.get(&seen.template) {"
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'A MANAGER READS OF AN ERASE, /v1/messages'
+
+  - id: erase-tell-guardian
+    rule: ADR 048
+    file: crates/kernel/src/messaging/mod.rs
+    search: "&& !matches!(a.trigger, manifest::Trigger::EraseAsked { .. })"
+    replace: "&& !a.id.is_empty()"
+    needs: [db]
+    run: cargo test -p kernel --lib --all-features whose_erase_was_asked_is_told
+    fails_with: 'NOT TOLD, FOR THEY MAY NOT VIEW IT'
+
+  - id: erase-tell-day-only
+    rule: ADR 048
+    file: crates/manifest/src/validate.rs
+    search: "&& n.payload.values().all(|source| source == ERASE_DUE)"
+    replace: "&& n.payload.values().all(|source| !source.is_empty())"
+    run: cargo test -p manifest --lib
+    fails_with: 'MORE THAN THE DAY IS TOLD'
+
+  - id: erase-tell-linked
+    rule: ADR 048
+    file: crates/kernel/src/integrity.rs
+    search: "self.erase_tell_linked(s, ctx.tenant, t, cur, &rec).await?;"
+    replace: "self.erase_tell_linked(s, ctx.tenant, t, cur, cur).await?;"
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'ERASED WITHOUT A WORD, the job ran before: false'
+
+  - id: erase-tell-any-id
+    rule: ADR 048
+    file: crates/kernel/src/erase/tell.rs
+    search: "let last = self.erase_last(s, tenant, &ids).await?;\n        let waits"
+    replace: "let last = self.erase_last(s, tenant, &[who]).await?;\n        let waits"
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'ERASED WITHOUT A WORD'
+
+  - id: erase-tell-back
+    rule: ADR 048
+    file: crates/kernel/src/erase/tell.rs
+    search: "AND state = 'pending' RETURNING id"
+    replace: "AND state = 'pending' AND false RETURNING id"
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'TOLD OF WHAT IS CALLED OFF ALREADY'
+
+  - id: erase-tell-back-its-own
+    rule: ADR 048
+    file: crates/kernel/src/erase/tell.rs
+    search: "AND flow = ANY($2) AND record_id"
+    replace: "AND cardinality($2::text[]) > 0 AND record_id"
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'ANOTHER MESSAGE WENT WITH IT'
+
+  - id: erase-tell-too-late
+    rule: ADR 048
+    file: crates/kernel/src/erase/tell.rs
+    search: "e.ended_at.is_none() && e.started_at.is_none()"
+    replace: "e.ended_at.is_none()"
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'TOLD OF THE DAY AFTER IT CAME'
+
+  - id: erase-tell-its-account
+    rule: ADR 048
+    file: crates/kernel/src/erase/tell.rs
+    search: "if !key.ends_with(&who.to_string()) {"
+    replace: "if key.is_empty() {"
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'TOLD ONCE MORE FOR THE ACCOUNT'
+
   - id: erase-round-settled
     rule: ADR 048
     file: crates/kernel/src/erase/round.rs
@@ -1240,6 +1424,60 @@ mutations:
     needs: [db]
     run: cargo test -p server --all-features --test erase a_hold_from_before
     fails_with: 'A HOLD NOBODY CAN LET GO'
+
+  - id: erase-word-only
+    rule: ADR 048
+    file: crates/kernel/migrations/NEXT_assisted_reason.sql
+    search: "WHEN (NEW.reason <> 'forgotten')"
+    replace: "WHEN (NEW.reason = 'nobody types this')"
+    needs: [db]
+    run: cargo test -p kernel --all-features --lib tests::assisted::the_database_takes_no_other_reason
+    fails_with: 'THE DATABASE TOOK ANOTHER REASON'
+
+  - id: erase-word-grant-width
+    rule: ADR 048
+    file: crates/kernel/migrations/NEXT_assisted_reason.sql
+    search: "GRANT UPDATE (reason) ON"
+    replace: "GRANT UPDATE (reason, minutes) ON"
+    needs: [db]
+    run: cargo test -p kernel --all-features --lib tests::app_role
+    fails_with: 'column grant to the app role on public.assisted_requests.minutes: UPDATE'
+
+  - id: erase-word-both-sides
+    rule: ADR 048
+    file: crates/kernel/src/erase.rs
+    search: "(helper_id = ANY($2) OR person_id = ANY($2))"
+    replace: "helper_id = ANY($2)"
+    needs: [db]
+    run: cargo test -p kernel --all-features --lib tests::erase::an_erase_leaves_no_word
+    fails_with: 'assisted_requests:reason:gone'
+
+  - id: erase-word-own-schema
+    rule: ADR 048
+    file: crates/kernel/src/erase.rs
+    search: "UPDATE public.assisted_requests SET reason"
+    replace: "UPDATE assisted_requests SET reason"
+    needs: [db]
+    run: cargo test -p kernel --all-features --lib tests::erase::an_agency_with_a_schema_of_its_own
+    fails_with: 'step: Db'
+
+  # A person who asked for their erase is told on the one channel of the step, never on more of them.
+  - id: erase-told-one-channel
+    rule: ADR048
+    file: crates/manifest/src/validate.rs
+    search: 'const ERASE_STEP: [&str; 7] = ['
+    replace: 'const ERASE_STEP: [&str; 8] = [ "also",'
+    run: cargo test -p manifest --lib a_step_that_tells_of_an_erase_holds_nothing_else
+    fails_with: "A STEP GOES OUT ON MORE CHANNELS"
+
+  # Who turned a kind of message off is told of their erase all the same.
+  - id: erase-told-whatever-is-off
+    rule: ADR048
+    file: crates/manifest/src/validate.rs
+    search: 'const ERASE_STEP: [&str; 7] = ['
+    replace: 'const ERASE_STEP: [&str; 8] = [ "honours",'
+    run: cargo test -p manifest --lib a_step_that_tells_of_an_erase_holds_nothing_else
+    fails_with: "WHO TURNED IT OFF IS NOT TOLD"
 
   # Only the pack's rules say who may erase a person: no agency grants it.
   - id: erase-not-granted

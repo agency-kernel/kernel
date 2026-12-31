@@ -330,7 +330,7 @@ async fn wall_problems(c: &tokio_postgres::Client) -> Vec<String> {
                AND NOT (n.nspname = 'public' AND c.relname = 'tenants' AND a.attname IN ('id', 'name', 'environment')
                  AND x.privilege_type = 'INSERT' AND x.grantee = 'kernel_app'::regrole)
                AND NOT (n.nspname = 'public' AND c.relname = 'assisted_requests' AND a.attname IN ('answered_at',
-                 'answered_by', 'accepted', 'ends_at', 'ended_at', 'ended_by')
+                 'answered_by', 'accepted', 'ends_at', 'ended_at', 'ended_by', 'reason')
                  AND x.privilege_type = 'UPDATE' AND x.grantee = 'kernel_app'::regrole)
                AND NOT (n.nspname = 'public' AND c.relname = 'support_grants' AND a.attname IN ('approved_by',
                  'approved_email', 'starts_at', 'ends_at', 'ended_at', 'ended_by', 'ended_by_operator')

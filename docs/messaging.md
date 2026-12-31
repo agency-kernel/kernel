@@ -160,7 +160,9 @@ follow it, so the button stays and says why. The message honours the same choice
 Being named is not being allowed. When an automation's message is sent, whoever it reaches must be able to view its
 record under their own live access, a guardian under theirs and not the child's; else the row is `refused` with
 `messaging.recipient_not_allowed`. A person with no membership views nothing. Blueprint timers and the kernel's own
-sends (sign-up codes) are not held to it.
+sends (sign-up codes) are not held to it, nor is what an `erase_asked` automation sends: it reaches the person alone, or
+their guardian in their place, and says the day alone: a step with anything else (a name, a link, a reply address, an
+address or a setting) is refused at load.
 
 So a set reaches no further than the pack's policies. In the tutoring pack a session is viewed by its own tutor and pupil
 (a guardian for theirs), by its staff and by the people on its roster, but for a field event, whose record holds its

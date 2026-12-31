@@ -56,8 +56,8 @@ mutations:
   - id: kmsg-parent-internal
     rule: kmsg-onb-3
     file: crates/manifest/src/validate.rs
-    search: "        if b.access\n            .as_ref()\n            .is_some_and(|a| a.internal.contains(field))\n        {\n            return Err(err(\n                f,\n                format!(\"step {step}: payload {var} reads internal"
-    replace: "        if !source.contains('.') && b.access\n            .as_ref()\n            .is_some_and(|a| a.internal.contains(field))\n        {\n            return Err(err(\n                f,\n                format!(\"step {step}: payload {var} reads internal"
+    search: "    if b.access\n        .as_ref()\n        .is_some_and(|a| a.internal.contains(field))\n    {\n        return Err(err(\n            f,\n            format!(\"step {step}: payload {var} reads internal"
+    replace: "    if !source.contains('.') && b.access\n        .as_ref()\n        .is_some_and(|a| a.internal.contains(field))\n    {\n        return Err(err(\n            f,\n            format!(\"step {step}: payload {var} reads internal"
     run: cargo test -p manifest --lib a_message_shows_a_visible_field_of_a_fixed_parent_only
     fails_with: "an internal field of the parent is told"
 

@@ -176,7 +176,7 @@ impl Kernel {
             };
             // ... nor the runs that follow one: they come later, in a transaction of their own.
             let declared = self.config.as_ref().map(|c| &c.automations.after);
-            let after: Vec<String> = (declared.into_iter().flatten())
+            let mut after: Vec<String> = (declared.into_iter().flatten())
                 .filter(|(_, table, cmds)| {
                     *table == t.name && cmds.iter().any(|c| hidden.contains(c.as_str()))
                 })
@@ -194,8 +194,14 @@ impl Kernel {
                 !inputs_shown && flows.is_some_and(|a| a.internal.contains(flow) || retired(a))
             };
             // Nor that somebody asked to erase the person or stopped it, unless the reader may erase them.
+            // The runs of the automations that told them say so too, shadow ones as well: `<flow>@v<n>`.
             if t.person_status.is_some() && !self.is_told_of_erase(&s, ctx, t.name, id).await? {
                 hidden.extend(crate::erase::TOLD);
+                after.extend(
+                    self.erase_flows()
+                        .into_keys()
+                        .map(|flow| format!("{flow}@")),
+                );
             }
             let is_hidden = |action: &str| {
                 hidden.contains(action) || after.iter().any(|f| action.starts_with(f))

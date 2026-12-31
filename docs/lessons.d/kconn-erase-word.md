@@ -1,0 +1,4 @@
+| ID | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| erase-40 | The reason typed for an assisted look named people, and an erase could not empty it: the application has no right on that column | A right given for one purpose is held to it by the database: one column, and a trigger that takes one word | `the_database_takes_no_other_reason_than_the_word_of_an_erase`; mutations `erase-word-only`, `erase-word-grant-width`, `erase-word-both-sides` | 048 | enforced |
+| erase-41 | The step that empties the reason named the table without its schema: an agency with a schema of its own could not be erased from at all | A table the kernel keeps once for every agency is named with `public.` | `an_agency_with_a_schema_of_its_own_is_erased_the_same`; mutation `erase-word-own-schema` | 048 | enforced |
