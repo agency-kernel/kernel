@@ -344,7 +344,7 @@ async fn coordinator_lists_their_site_manager_the_agency() {
         (json!(3), json!({ "tutor": 2, "learner": 1 })),
         "{j}"
     );
-    // The site label is the coordinator's own site; a coordinator may change these people but not add one.
+    // The site label is the coordinator's own site; a coordinator changes these people and adds others.
     let (_, j) = w
         .call("GET", "/v1/records/individual", &w.coord_a, None)
         .await;
@@ -356,12 +356,12 @@ async fn coordinator_lists_their_site_manager_the_agency() {
             .all(|r| r["site_label"] == "North site" && r["_can"]["edit"] == true),
         "{j}"
     );
-    assert_eq!(j["can"]["create"], false, "{j}");
+    assert_eq!(j["can"]["create"], true, "{j}");
     let (_, j) = w
         .call("GET", "/v1/records/individual", &w.manager, None)
         .await;
     assert_eq!(j["can"]["create"], true, "{j}");
-    // A remote coordinator reads the whole agency, read only: no row is editable and nobody can be added.
+    // A remote coordinator reads the whole agency, edits no row there and adds people who take part at a distance.
     assert_eq!(w.names(&w.remote, "").await.1, 5);
     let (_, j) = w
         .call("GET", "/v1/records/individual", &w.remote, None)
@@ -374,7 +374,7 @@ async fn coordinator_lists_their_site_manager_the_agency() {
             .all(|r| r["_can"]["edit"] == false),
         "a remote coordinator may change an individual: {j}"
     );
-    assert_eq!(j["can"]["create"], false, "{j}");
+    assert_eq!(j["can"]["create"], true, "{j}");
     let first = j["items"][0]["id"].as_str().unwrap().to_string();
     let (st, j) = w
         .call(
@@ -661,8 +661,9 @@ async fn hidden_and_unknown_people_are_refused_alike() {
         moves[0], moves[1],
         "a hidden site is refused unlike an unknown one"
     );
-    // A coordinator does not add people; the refusal does not depend on the site named.
-    for site in [w.site_a, w.site_b] {
+    // A coordinator adds nobody at a site they do not see, whether it exists or not.
+    let mut adds = vec![];
+    for site in [w.site_b, Uuid::now_v7()] {
         let (st, j) = w
             .call(
                 "POST",
@@ -671,8 +672,13 @@ async fn hidden_and_unknown_people_are_refused_alike() {
                 Some(json!({ "site_id": site, "first_name": "New", "last_name": "Person", "kind": "tutor" })),
             )
             .await;
-        assert_eq!(st, StatusCode::FORBIDDEN, "{j}");
+        adds.push((st, j["code"].clone()));
     }
+    assert_eq!(adds[0].0, StatusCode::NOT_FOUND, "A HIDDEN SITE: {adds:?}");
+    assert_eq!(
+        adds[0], adds[1],
+        "a hidden site is told from an unknown one"
+    );
     assert_eq!(w.names(&w.manager, "?q=Person").await.1, 0);
 }
 

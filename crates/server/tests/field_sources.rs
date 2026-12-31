@@ -193,16 +193,6 @@ form_rules:
             .expect("the end of the self_update fields");
     f.1.insert_str(end, ", own_id, pen_id, nib_id, ink_id");
     f.1 = manifest::erase::decided(&f.1);
-    // Out of the pack only managers add people; here coordinators do too, who see fewer people than a manager.
-    let config = files
-        .iter_mut()
-        .find(|(_, t)| t.contains("people.create_teaching_roles: [manager]"))
-        .unwrap();
-    config.1 = config.1.replacen(
-        "people.create_teaching_roles: [manager]",
-        "people.create_teaching_roles: [manager, coordinator]",
-        1,
-    );
     let m = manifest::Manifest::from_sources(&manifest::Sources {
         files: files
             .iter()
