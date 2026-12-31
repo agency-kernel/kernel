@@ -63,6 +63,31 @@ async fn drain(a: &Automations, tenant: TenantId) -> crate::RunReport {
     panic!("drain did not finish in {MAX_ROUNDS} rounds: {total:?}");
 }
 
+/// The header of the live (highest) version of `flow` in the tutoring pack: a test's `tenant:` block goes on the
+/// version that runs, whichever version main adds next (rev8 #369).
+pub(super) fn live(flow: &str) -> String {
+    let sources = manifest::tutoring_sources();
+    let text = sources
+        .files
+        .iter()
+        .find(|(p, _)| *p == AUTO)
+        .unwrap_or_else(|| panic!("no {AUTO}"))
+        .1;
+    let head = format!("  - id: {flow}\n    version: ");
+    let n = text
+        .match_indices(&head)
+        .filter_map(|(i, _)| {
+            text[i + head.len()..]
+                .split('\n')
+                .next()?
+                .parse::<u32>()
+                .ok()
+        })
+        .max()
+        .unwrap_or_else(|| panic!("no {flow} in {AUTO}"));
+    format!("{head}{n}\n")
+}
+
 /// The tutoring pack with text replaced in some files (a new automation version, a variant for one test).
 fn pack_with(edits: &[(&str, &str, &str)]) -> &'static Manifest {
     let mut owned: Vec<(String, String)> = manifest::tutoring_sources()
@@ -2091,18 +2116,20 @@ async fn release_held_gives_back_only_the_stopping_workers_jobs() {
 /// (the pack as shipped) lets a tenant change nothing.
 #[tokio::test]
 async fn a_tenant_changes_only_what_the_live_version_allows() {
-    const REL: &str = "  - id: session_reminder\n    version: 3\n";
-    const SCH: &str = "  - id: evening_reminder\n    version: 4\n";
+    let rel = live("session_reminder");
+    let sch = live("evening_reminder");
     let tuned = pack_with(&[
         (
             AUTO,
-            REL,
-            "  - id: session_reminder\n    version: 3\n    tenant: { can_turn_off: true, offset: { days: { min: -3, max: -1 } } }\n",
+            &rel,
+            &format!(
+                "{rel}    tenant: {{ can_turn_off: true, offset: {{ days: {{ min: -3, max: -1 }} }} }}\n"
+            ),
         ),
         (
             AUTO,
-            SCH,
-            "  - id: evening_reminder\n    version: 4\n    tenant: { at: { from: \"16:00\", to: \"20:00\" } }\n",
+            &sch,
+            &format!("{sch}    tenant: {{ at: {{ from: \"16:00\", to: \"20:00\" }} }}\n"),
         ),
     ]);
     let Some(w) = world_on(tuned).await else {
@@ -2235,17 +2262,11 @@ async fn a_tenant_changes_only_what_the_live_version_allows() {
 /// The tutoring pack with a `tenant:` block on the live session reminder (relative time, a day offset) and on the live
 /// evening reminder (schedule, time and days).
 fn tuned(rel: &str, sch: &str) -> &'static Manifest {
+    let r = live("session_reminder");
+    let s = live("evening_reminder");
     pack_with(&[
-        (
-            AUTO,
-            "  - id: session_reminder\n    version: 3\n",
-            &format!("  - id: session_reminder\n    version: 3\n    tenant: {rel}\n"),
-        ),
-        (
-            AUTO,
-            "  - id: evening_reminder\n    version: 4\n",
-            &format!("  - id: evening_reminder\n    version: 4\n    tenant: {sch}\n"),
-        ),
+        (AUTO, &r, &format!("{r}    tenant: {rel}\n")),
+        (AUTO, &s, &format!("{s}    tenant: {sch}\n")),
     ])
 }
 
@@ -2670,17 +2691,11 @@ async fn the_console_read_counts_each_flows_burst_and_flags_what_is_ignored() {
                  actions:\n      - notify:\n          id: tell_beneficiary\n          to: beneficiary_id\n          \
                  channel: in_app\n          template: message.occurrence.reminder\n          purpose: session_updates\n          \
                  payload: { title: title, starts_at: starts_at }\n  - id: report_nudge\n    version: 2\n";
+    let r = live("session_reminder");
+    let s = live("evening_reminder");
     let m = pack_with(&[
-        (
-            AUTO,
-            "  - id: session_reminder\n    version: 3\n",
-            &format!("  - id: session_reminder\n    version: 3\n    tenant: {REL_TUNED}\n"),
-        ),
-        (
-            AUTO,
-            "  - id: evening_reminder\n    version: 4\n",
-            &format!("  - id: evening_reminder\n    version: 4\n    tenant: {SCH_TUNED}\n"),
-        ),
+        (AUTO, &r, &format!("{r}    tenant: {REL_TUNED}\n")),
+        (AUTO, &s, &format!("{s}    tenant: {SCH_TUNED}\n")),
         (AUTO, "  - id: report_nudge\n    version: 2\n", other),
     ]);
     let Some(w) = world_on(m).await else {

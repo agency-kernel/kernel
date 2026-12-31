@@ -530,16 +530,16 @@ fn a_groups_values_and_conditions_are_checked_against_the_candidate() {
 #[test]
 fn a_narrower_tenant_block_reports_the_stored_off_and_timing() {
     const AUTOS: &str = "packs/tutoring/automations.yaml";
-    const REL: &str = "  - id: session_reminder\n    version: 3\n";
-    let with = |block: &str| format!("{REL}    tenant: {block}\n");
+    let rel = super::automations::live("session_reminder");
+    let with = |block: &str| format!("{rel}    tenant: {block}\n");
     let cur = candidate(&[(
         AUTOS,
-        REL,
+        &rel,
         &with("{ can_turn_off: true, offset: { days: { min: -3, max: -1 } } }"),
     )]);
     let cand = candidate(&[(
         AUTOS,
-        REL,
+        &rel,
         &with("{ offset: { days: { min: -1, max: -1 } } }"),
     )]);
     let t = changes(json!({
