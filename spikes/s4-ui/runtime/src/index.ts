@@ -3,6 +3,7 @@ export * from './api.ts';
 export * from './landing.ts';
 export * from './languages.ts';
 export * from './timed-notice.ts';
+export * from './history.ts';
 export * from "./layout.ts";
 export * from "./dashboard.ts";
 export * from "./records.ts";

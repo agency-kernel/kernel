@@ -2,11 +2,12 @@
 // label comes from the entity metadata (command, input, option and state labels) or the platform strings (plain
 // writes, causes), as the web history block (web/src/history-block.tsx); the block names no entity, command or state.
 import { View } from 'react-native';
-import { bothTimes, formatValue, interpolate, type EntityMeta, type Row } from '@s4/runtime';
-import type { NodeProps, RenderCtx } from '@s4/runtime/host';
+import { bothTimes, changeFormat, changeText, formatValue, interpolate, namesNeeded, shownChanges, type EntityMeta, type FieldChange, type Row } from '@s4/runtime';
+import { useRecordNames, type NodeProps, type RenderCtx } from '@s4/runtime/host';
+import { display, formatOptions, labelOf } from './logic.ts';
 import { BlockState, Card, ErrorState, H, Txt, useMeta, useRecords, useT, type Records } from '../kit.tsx';
 
-type Entry = Row & { id: string; at: string; action: string; by_me: boolean; cause: string; from_state?: string | null; to_state?: string | null; inputs?: Record<string, string> | null };
+type Entry = Row & { id: string; at: string; action: string; by_me: boolean; cause: string; from_state?: string | null; to_state?: string | null; inputs?: Record<string, string> | null; changes?: FieldChange[] };
 
 const stateLabel = (meta: EntityMeta | null, s: string | null | undefined) => (s ? (meta?.states.find((x) => x.value === s)?.label ?? s) : '');
 
@@ -26,6 +27,8 @@ export function HistoryView({ node, ctx, meta, data }: { node: any; ctx: RenderC
   const p = node.props;
   const th = useT();
   const rows = (data.res.rows as Entry[]).filter((e) => !p.actions || p.actions.includes(e.action));
+  const names = useRecordNames(ctx.api, namesNeeded(rows, meta));
+  const value = (c: FieldChange, side: 'from' | 'to') => changeText(meta, c, side, names, (f, v) => display(meta, f, v, changeFormat(f, meta), ctx.locale, formatOptions(ctx.doc)), ctx.s('history.unnamed', '(not shown)'));
   const truncated = (data.res.total ?? 0) > data.res.rows.length;
   const actionLabel = (a: string) => meta?.commands[a]?.label ?? ctx.s(`history.action.${a}`, a);
   let body;
@@ -48,6 +51,9 @@ export function HistoryView({ node, ctx, meta, data }: { node: any; ctx: RenderC
               {changed ? <Txt>{interpolate(ctx.s('history.state', '{before} → {after}'), { before: stateLabel(meta, e.from_state), after: stateLabel(meta, e.to_state) })}</Txt> : null}
               {keys.map((k) => (
                 <Txt key={k} style={{ fontSize: th.small }}>{`${(meta?.commands[e.action]?.inputs ?? []).find((i) => i.name === k)?.label ?? k}: ${inputValue(meta, e.action, k, e.inputs![k], ctx.locale)}`}</Txt>
+              ))}
+              {shownChanges(e, meta).map((c) => (
+                <Txt key={`change-${c.field}`} style={{ fontSize: th.small }}>{`${labelOf(ctx.doc.strings, meta, c.field)}: ${interpolate(ctx.s('history.state', '{before} → {after}'), { before: value(c, 'from'), after: value(c, 'to') })}`}</Txt>
               ))}
             </View>
           );

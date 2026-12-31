@@ -110,6 +110,21 @@ impl W {
         v
     }
 
+    /// Who was told in the app that the tutor cancelled.
+    async fn guardians_told(&self) -> Vec<String> {
+        let j = self.ok("/test/messages", None).await;
+        let of = |m: &&J| m["template"] == "message.occurrence.cancelled_by_lead";
+        let told = j["items"].as_array().unwrap().iter().filter(of);
+        let mut to: Vec<String> = told
+            .map(|m| {
+                assert_eq!(m["channel"], json!("in_app"), "{m}");
+                m["to"].as_str().unwrap_or_default().to_string()
+            })
+            .collect();
+        to.sort();
+        to
+    }
+
     async fn done(self) {
         let W { db, s, .. } = self;
         drop(s);
@@ -134,6 +149,12 @@ async fn family_told_of_a_provider_cancel_not_of_a_staff_cancel() {
         )
         .await;
     let (parent, child) = (uuid(&f["parent"]), uuid(&f["child"]));
+    // A second guardian, and a tutor who is one too: each reads it in the app but whoever cancelled.
+    let other = Uuid::new_v4();
+    for g in [other, tutor] {
+        w.db.add_guardian(w.tenant, ActorId(g), w.site, &[child])
+            .await;
+    }
     // The child has no phone: the family SMS goes to the parent (fallback `guardian`).
     w.db.add_contact_point(
         w.tenant,
@@ -172,6 +193,13 @@ async fn family_told_of_a_provider_cancel_not_of_a_staff_cancel() {
         want,
         "a provider cancel tells the family"
     );
+    let mut guardians = vec![parent.to_string(), other.to_string()];
+    guardians.sort();
+    assert_eq!(
+        w.guardians_told().await,
+        guardians,
+        "EACH GUARDIAN IS TOLD IN THE APP, ONCE, AND NOT WHO CANCELLED"
+    );
 
     // The staff cancel the other session: the pupil and the tutor are told, the family is not.
     let (path, body) = cancel(by_staff, "site_closed");
@@ -184,6 +212,11 @@ async fn family_told_of_a_provider_cancel_not_of_a_staff_cancel() {
         w.cancellations().await,
         want2,
         "a staff cancel does not tell the family"
+    );
+    assert_eq!(
+        w.guardians_told().await,
+        guardians,
+        "A STAFF CANCEL IS NOT THE TUTOR'S: NO GUARDIAN IS TOLD"
     );
     w.done().await;
 }

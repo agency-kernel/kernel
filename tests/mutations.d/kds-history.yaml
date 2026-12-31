@@ -1,0 +1,82 @@
+# The old and new values in a record's history (spikes/s4-ui/runtime/src/history.ts).
+format: mutations/1
+mutations:
+  # An id stands where the reader has no name to read.
+  - id: kds-hi-id
+    rule: kds-hi-1
+    file: spikes/s4-ui/runtime/src/history.ts
+    search: "names[nameKey(entity, id)] || hidden)"
+    replace: "names[nameKey(entity, id)] || String(id))"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test test/unit/history-changes.test.ts"
+    fails_with: "AN ID IS SHOWN FOR A RECORD WITHOUT A NAME"
+
+  # A long history asks the server for every name in it.
+  - id: kds-hi-many
+    rule: kds-hi-1
+    file: spikes/s4-ui/runtime/src/history.ts
+    search: "return [...out].slice(0, NAMES_MAX);"
+    replace: "return [...out];"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test test/unit/history-changes.test.ts"
+    fails_with: "A LONG HISTORY ASKS FOR EVERY NAME"
+
+  # The state's change is said by its line and again by its field.
+  - id: kds-hi-twice
+    rule: kds-hi-1
+    file: spikes/s4-ui/runtime/src/history.ts
+    search: "!(said && c.field === meta?.status_field)"
+    replace: "c.field !== ''"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test test/unit/history-changes.test.ts"
+    fails_with: "THE STATE IS SAID TWICE"
+
+  # The phone leaves out what the server sent.
+  - id: kds-hi-phone
+    rule: kds-hi-1
+    file: spikes/s4-ui/native/src/blocks/records/history.tsx
+    search: "              {shownChanges(e, meta).map((c) => ("
+    replace: "              {shownChanges({}, meta).map((c) => ("
+    dir: spikes/s4-ui
+    run: "node --import tsx --test test/unit/history-changes.test.ts"
+    fails_with: "THE PHONE LEAVES THE CHANGES OUT"
+
+  # ... and so does the web.
+  - id: kds-hi-web
+    rule: kds-hi-1
+    file: spikes/s4-ui/web/src/history-block.tsx
+    search: "              {shownChanges(e, meta).length > 0 && ("
+    replace: "              {shownChanges({}, meta).length > 0 && ("
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off history-changes.spec.ts -g "history web"'
+    fails_with: "THE HISTORY LEAVES OUT WHAT CHANGED"
+
+  # The web writes a kept value as the server stores it.
+  - id: kds-hi-raw-web
+    rule: kds-hi-1
+    file: spikes/s4-ui/web/src/history-block.tsx
+    search: "(f, v) => display(meta, f, v, changeFormat(f, meta), ctx.locale, formatOptions(ctx.doc))"
+    replace: "(f, v) => (changeFormat(f, meta), formatOptions(ctx.doc), display(null, f, v, undefined, ctx.locale))"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off history-changes.spec.ts -g "history web"'
+    fails_with: "A TIME IS SHOWN AS THE SERVER STORES IT, web"
+
+  # ... and so does the phone.
+  - id: kds-hi-raw-phone
+    rule: kds-hi-1
+    file: spikes/s4-ui/native/src/blocks/records/history.tsx
+    search: "display(meta, f, v, changeFormat(f, meta), ctx.locale"
+    replace: "display(meta, f, v, changeFormat(f, null), ctx.locale"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off history-changes.spec.ts -g "history native"'
+    fails_with: "A TIME IS SHOWN AS THE SERVER STORES IT, native"
+
+  # A date without its year: a changed year reads as no change.
+  - id: kds-hi-year
+    rule: kds-hi-1
+    file: spikes/s4-ui/runtime/src/history.ts
+    search: "type === 'date' ? 'date-numeric'"
+    replace: "type === 'date' ? 'date'"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test test/unit/history-changes.test.ts"
+    fails_with: "A CHANGED YEAR IS NOT SHOWN"

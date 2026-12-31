@@ -1,0 +1,21 @@
+# Mutation checks of the guardians' notice of a cancel by the tutor (lane K-PPL, f-support-notifs part 2).
+format: mutations/1
+mutations:
+  # Told of every cancel, the staff's too.
+  - id: kppl-guardians-told-by-tutor
+    rule: kmsg-can-1
+    file: packs/tutoring/automations.yaml
+    search: "\"event.actor == record.provider_id && record.kind != 'joint' && !(has(event.cascade)"
+    replace: "\"record.kind != 'joint' && !(has(event.cascade)"
+    run: cargo test -p server --all-features --test event_actor family_told
+    fails_with: "A STAFF CANCEL IS NOT THE TUTOR'S: NO GUARDIAN IS TOLD"
+    needs: [db]
+  # A tutor who is a guardian too reads their own act.
+  - id: kppl-guardians-told-but-actor
+    rule: kmsg-can-1
+    file: packs/tutoring/automations.yaml
+    search: "recipients: [{ guardians_of: beneficiary_id }]\n          except_actor: true\n"
+    replace: "recipients: [{ guardians_of: beneficiary_id }]\n"
+    run: cargo test -p server --all-features --test event_actor family_told
+    fails_with: "EACH GUARDIAN IS TOLD IN THE APP, ONCE, AND NOT WHO CANCELLED"
+    needs: [db]
