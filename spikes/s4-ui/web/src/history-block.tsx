@@ -1,12 +1,13 @@
 // The history block: the trail of one record (newest first) as the records API serves it, for any entity. Every
 // label comes from the entity metadata (command and input labels, option and state labels) or the platform strings
 // (plain writes, causes); the block names no entity, command, input or state.
-import { bothTimes, formatValue, interpolate, type EntityMeta, type Row } from '@s4/runtime';
-import { useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
+import { bothTimes, changeFormat, changeText, formatValue, interpolate, namesNeeded, shownChanges, type EntityMeta, type FieldChange, type Row } from '@s4/runtime';
+import { useBinding, useRecordNames, type NodeProps, type RenderCtx } from '@s4/runtime/host';
+import { display, formatOptions, labelOf } from '../../native/src/blocks/records/logic.ts';
 import { useMeta } from './records-blocks.tsx';
 import { BlockState, ErrorState } from './block-state.tsx';
 
-type Entry = Row & { id: string; at: string; action: string; by_me: boolean; cause: string; from_state?: string | null; to_state?: string | null; inputs?: Record<string, string> | null };
+type Entry = Row & { id: string; at: string; action: string; by_me: boolean; cause: string; from_state?: string | null; to_state?: string | null; inputs?: Record<string, string> | null; changes?: FieldChange[] };
 
 const stateLabel = (meta: EntityMeta | null, s: string | null | undefined) => (s ? (meta?.states.find((x) => x.value === s)?.label ?? s) : '');
 
@@ -27,6 +28,8 @@ export const HistoryBlock = ({ node, ctx }: NodeProps) => {
   const meta = useMeta(ctx, p.query);
   const { res, loading } = useBinding(p, ctx);
   const rows = (res.rows as Entry[]).filter((e) => !p.actions || p.actions.includes(e.action));
+  const names = useRecordNames(ctx.api, namesNeeded(rows, meta));
+  const value = (c: FieldChange, side: 'from' | 'to') => changeText(meta, c, side, names, (f, v) => display(meta, f, v, changeFormat(f, meta), ctx.locale, formatOptions(ctx.doc)), ctx.s('history.unnamed', '(not shown)'));
   const truncated = (res.total ?? 0) > res.rows.length;
   return (
     <section className="block history" data-node={node.id} aria-label={p.title ?? ctx.s('history.title', 'History')} aria-busy={loading || undefined}>
@@ -61,6 +64,16 @@ export const HistoryBlock = ({ node, ctx }: NodeProps) => {
                     <div key={k} data-input={k}>
                       <dt>{(meta?.commands[e.action]?.inputs ?? []).find((i) => i.name === k)?.label ?? k}</dt>
                       <dd>{inputValue(meta, e.action, k, e.inputs![k], ctx.locale)}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+              {shownChanges(e, meta).length > 0 && (
+                <dl className="history-inputs">
+                  {shownChanges(e, meta).map((c) => (
+                    <div key={c.field} data-change={c.field}>
+                      <dt>{labelOf(ctx.doc.strings, meta, c.field)}</dt>
+                      <dd>{interpolate(ctx.s('history.state', '{before} → {after}'), { before: value(c, 'from'), after: value(c, 'to') })}</dd>
                     </div>
                   ))}
                 </dl>

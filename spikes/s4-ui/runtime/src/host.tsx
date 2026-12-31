@@ -3,6 +3,7 @@
 // their registries (and shell).
 export { useAppLanguages } from './use-languages.ts';
 export { useReports } from './use-reports.ts';
+export { useRecordNames } from './history-hook.ts';
 export { useDeploy } from './use-deploy.ts';
 import { setReportSink } from './diagnostics.ts';
 import { forgetOffline, type Flushed } from './offline.ts';

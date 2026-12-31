@@ -179,6 +179,7 @@ history.title: History
 history.empty: No changes yet
 history.by_me: You
 history.state: "{before} → {after}"
+history.unnamed: "(not shown)"
 history.truncated: Older changes are not shown.
 history.action.create: Created
 history.action.update: Changed
