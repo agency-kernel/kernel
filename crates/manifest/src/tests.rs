@@ -7723,10 +7723,11 @@ fn a_command_requires_fields_by_declared_values() {
     const MEETING: &str = "      - { when: { occurrence_kind: [meeting] }, fields: [subject_1_id, feeling, comment, summary, rating_overall, rating_engagement, next_steps], fields_key: report.required_for_meetings }";
     let b = tutoring().blueprint("report_section").cloned().unwrap();
     let rw = &b.commands["hand_in"].requires_when;
-    assert_eq!(rw.len(), 5);
+    assert_eq!(rw.len(), 6);
     // Nothing is asked of a session the pupil did not come to, unless the agency lists it.
     let absent = Some("related.occurrence.status == 'beneficiary_absent'");
     assert_eq!(rw[4].only_if.as_deref(), absent);
+    assert_eq!(rw[5].only_if.as_deref(), absent);
     assert_eq!(
         tutoring()
             .key("report.required_when_absent")
@@ -8548,8 +8549,35 @@ fn a_count_through_a_list_names_a_uuid_list() {
     }
 }
 
+/// An agency may ask of the short form nothing that form refuses, or its author could neither write it nor hand it in.
+#[test]
+fn the_short_form_asks_only_what_it_holds() {
+    let b = tutoring().blueprint("report_section").unwrap();
+    let off = (b.locks.iter())
+        .find(|l| l.refused.as_deref() == Some("report_section.not_on_form"))
+        .unwrap();
+    let short = Some("short".to_string());
+    let (mut on_short, mut asked) = (0, vec![]);
+    for w in &b.commands["hand_in"].requires_when {
+        // A meeting is never on the short form.
+        let meeting = [Some("meeting".to_string())];
+        if w.when_in
+            .get("occurrence_kind")
+            .is_some_and(|k| *k == meeting)
+        {
+            continue;
+        }
+        if w.when_in.get("form").is_none_or(|f| f.contains(&short)) {
+            on_short += 1;
+            asked.extend(w.fields.iter().filter(|f| off.fields.contains(f)));
+        }
+    }
+    assert!(asked.is_empty(), "ASKED AND REFUSED: {asked:?}");
+    assert_eq!(on_short, 2);
+}
+
 /// `access.self_view` (G6): the person attribute is a `User` reference, and every field is internal and read by no
-/// list sort or search (a filter may read it, owner decision V).
+/// list sort. A filter or a search may read one: it goes through the reader's mask (owner decision V).
 #[test]
 fn a_self_view_names_a_person_and_unlisted_internal_fields() {
     const IND: &str = "packs/tutoring/blueprints/individual.yaml";
@@ -8589,24 +8617,19 @@ fn a_self_view_names_a_person_and_unlisted_internal_fields() {
         ),
     ])
     .expect("a self-viewed list filter is refused");
-    // A sorted field may not: the pack's `engagement_ends_on` sort, made internal and self-viewed.
+    // A sorted field may not: the pack's `created_at` sort, which nothing else reads, made internal and self-viewed.
     let e = tutoring_with_all(&[
-        (
-            IND,
-            "internal: [email,",
-            "internal: [engagement_ends_on, email,",
-        ),
+        (IND, "internal: [email,", "internal: [created_at, email,"),
         (
             IND,
             "self_view: { by: actor, fields: [email,",
-            "self_view: { by: actor, fields: [engagement_ends_on, email,",
+            "self_view: { by: actor, fields: [created_at, email,",
         ),
     ])
     .expect_err("a self-viewed list sort loads");
     assert!(
-        e.to_string().contains(
-            "self_view: engagement_ends_on is not an internal field, or a list sorts or searches it"
-        ),
+        e.to_string()
+            .contains("self_view: created_at is not an internal field, or a list sorts it"),
         "{e}"
     );
 }
@@ -8646,6 +8669,12 @@ fn a_contact_view_names_unlisted_internal_fields() {
         "contact_view: [email, phone]",
         "contact_view: [email, last_name]",
         "contact_view: last_name is not an internal field",
+    );
+    refused(
+        "packs/tutoring/blueprints/individual.yaml",
+        "  search: [first_name, last_name]\n",
+        "  search: [first_name, last_name, email]\n",
+        "contact_view: email is not an internal field",
     );
     // A person view's internal field may be filtered on (owner decision V); a contact view's may not.
     refused(
@@ -10296,7 +10325,9 @@ fn the_names_of_an_internal_reference_are_internal() {
         (
             " activity_labels, comment,",
             " comment,",
-            "list_labels activity_labels: activity_ids is internal, so the labels must be in access.internal too",
+            // The pupil's own view names them too, and is checked first; `list_labels_name_a_visible_ref_list` has the
+            // list's own refusal.
+            "self_view: activity_labels is not an internal field",
         ),
         // Any other read-model column is no field to mask, and nor is the label of a reference everyone reads.
         (
@@ -10326,14 +10357,19 @@ fn the_names_of_an_internal_reference_are_internal() {
 #[test]
 fn a_person_view_shows_a_name_only_with_its_reference() {
     const SECTION: &str = "packs/tutoring/blueprints/report_section.yaml";
+    // The pack's own `self_view` of a report, which the one of a case stands in for.
+    let own = (tutoring_sources().files.iter())
+        .find(|(p, _)| *p == SECTION)
+        .and_then(|(_, t)| t.lines().find(|l| l.starts_with("  self_view:")))
+        .expect("a report has a view of its pupil")
+        .to_string();
     let with = |view: &str, fields: &str| {
-        tutoring_with(
-            SECTION,
-            "  internal: [author_id,",
-            &format!(
-                "  {view}: {{ by: beneficiary, fields: [{fields}] }}\n  internal: [author_id,"
-            ),
-        )
+        let case = format!("  {view}: {{ by: beneficiary, fields: [{fields}] }}");
+        let to = match view {
+            "self_view" => case,
+            _ => format!("{own}\n{case}"),
+        };
+        tutoring_with(SECTION, &own, &to)
     };
     for view in ["self_view", "guardian_view"] {
         for (name, of) in [

@@ -335,8 +335,8 @@ read a record about that person (`access.readers` of a blueprint, one tenant set
     list, export); `view_self` is a fifth kernel action, granted by a pack's self policies only, so no other `view`
     grant lends a person their own fields; the other internal fields keep the plain mask, and history entries of writes
     that may set an internal field stay hidden from a reader without `view_internal`. The fields are read by no list
-    sort or search (checked at load). A list may filter on them (owner decision V, 26 Dec 2026, G-PCW-17): a term on
-    one matches only rows where the field reads unmasked to the caller, under this view's mask, so a filter never
+    sort (checked at load). A list may filter on them (owner decision V, 26 Dec 2026, G-PCW-17) and search them: a term
+    on one, or a search, matches only rows where the field reads unmasked to the caller, under this view's mask, so it never
     answers from a value the reader sees as null. A filter field also groups and counts (`count?by=`, `?distinct=`):
     those read under the same mask, so a masked place counts as empty, never by its value.
     A role's `units` (the org units of the caller's memberships in that role)

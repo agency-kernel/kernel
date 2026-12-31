@@ -3313,6 +3313,15 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.report.short_form_activities_max
+  # When a pupil reads a report on the short form about them: once validated, as soon as it is handed in, or never.
+  - key: report.pupil_reads_from
+    owner: mod-reports
+    type: text
+    default: validated
+    allowed: [never, submitted, validated]
+    scopes: [platform, pack, tenant]
+    consumers: [mod-reports]
+    label: config.report.pupil_reads_from
   # What handing in a report requires, per form: a session by video, one on site, a meeting (blueprint `fields_key`).
   - key: report.required_by_video
     owner: kernel
@@ -3355,6 +3364,14 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.report.required_when_absent
+  - key: report.required_short_when_absent
+    owner: kernel
+    type: text_list
+    default: []
+    allowed: [summary, message_to_pupil]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.report.required_short_when_absent
   # Who validates, observes or returns a report handed in, and who reopens one validated (blueprint `roles_key`).
   # Among the people the agency's access rules let edit the report, and never its author.
   - key: report.validated_by

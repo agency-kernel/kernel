@@ -190,7 +190,9 @@ keys:
   report.form: { group: reports, order: 35, risk: medium, help: registry.help.report.form, level: advanced }
   report.short_form_kinds: { group: reports, order: 43, risk: medium, help: registry.help.report.short_form_kinds, level: advanced }
   report.short_form_activities_max: { group: reports, order: 44, risk: low, help: registry.help.report.short_form_activities_max, level: advanced }
+  report.pupil_reads_from: { group: reports, order: 55, risk: high, help: registry.help.report.pupil_reads_from, level: advanced }
   report.required_short_form: { group: reports, order: 40, risk: medium, help: registry.help.report.required_short_form, level: advanced }
+  report.required_short_when_absent: { group: reports, order: 56, risk: medium, help: registry.help.report.required_short_when_absent, level: advanced }
   report.required_when_absent: { group: reports, order: 41, risk: medium, help: registry.help.report.required_when_absent, level: advanced }
   report.validated_by: { group: reports, order: 39, risk: high, help: registry.help.report.validated_by, level: advanced }
   report.corrected_by: { group: reports, order: 45, risk: high, help: registry.help.report.corrected_by, level: advanced }

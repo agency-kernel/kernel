@@ -65,7 +65,9 @@ fields:
   # The form this report is written on, the agency's (`report.form`) when the section was opened: a later change moves no
   # open report. Sections opened before the copy hold none: the full form.
   - { name: form, type: text, nullable: true, label: field.report_section.form, rules: { options: [full, short] } }
-  # The short form: what else was worked on, beside the choices, and a word for staff only.
+  # The short form: from when its pupil reads it (`report.pupil_reads_from` when it was opened), what else was worked on
+  # beside the choices, and a word for staff only.
+  - { name: pupil_reads_from, type: text, nullable: true, label: field.report_section.pupil_reads_from, rules: { options: [never, submitted, validated] } }
   - { name: activities_other, type: text, nullable: true, label: field.report_section.activities_other, rules: { max_len: 200 } }
   - { name: confidential_note, type: text, nullable: true, label: field.report_section.confidential_note, rules: { max_len: 2000 } }
   # When the section is due: the occurrence's end plus `report.section_due_days` local days, fixed when the
@@ -114,13 +116,15 @@ commands:
       - { when: { form: [short] }, fields: [activity_ids, rating_understanding, rating_participation, rating_autonomy, summary, message_to_pupil], only_if: "related.occurrence.status != 'beneficiary_absent'", fields_key: report.required_short_form }
       - { when: { occurrence_kind: [meeting] }, fields: [subject_1_id, feeling, comment, summary, rating_overall, rating_engagement, next_steps], fields_key: report.required_for_meetings }
       # The pupil did not come: what a report of the lesson asks is not, only what the agency lists for this case.
-      - { when: { occurrence_kind: [tutorial, null] }, fields: [summary, comment, homework, next_steps, subject, subject_1_id], only_if: "related.occurrence.status == 'beneficiary_absent'", fields_key: report.required_when_absent }
+      - { when: { occurrence_kind: [tutorial, null], form: [full, null] }, fields: [summary, comment, homework, next_steps, subject, subject_1_id], only_if: "related.occurrence.status == 'beneficiary_absent'", fields_key: report.required_when_absent }
+      # ... on the short form, of the answers it holds.
+      - { when: { occurrence_kind: [tutorial, null], form: [short] }, fields: [summary, message_to_pupil], only_if: "related.occurrence.status == 'beneficiary_absent'", fields_key: report.required_short_when_absent }
     # What was done and how it felt: from the choices here or from the agency's own list, either one is the answer. On
     # the short form, one to three of the list or a few words of one's own.
     given_by: { activities: activity_ids, feeling: feeling_id, activity_ids: activities_other }
     guards:
       # The short form of a session the pupil did not come to goes in without a rating, given before it was known too.
-      - { require: "record.form != 'short' || related.occurrence.status != 'beneficiary_absent' || (record.rating_overall == null && record.rating_attention == null && record.rating_engagement == null && record.rating_participation == null && record.rating_understanding == null && record.rating_focus == null && record.rating_motivation == null && record.rating_autonomy == null)", refused: report_section.pupil_absent }
+      - { require: "record.form != 'short' || related.occurrence.status != 'beneficiary_absent' || (record.rating_understanding == null && record.rating_participation == null && record.rating_autonomy == null)", refused: report_section.pupil_absent }
       # A pupil who did not come is not scored; the short form has no scores.
       - { require: "record.form == 'short' || related.occurrence.status == 'beneficiary_absent' || related.scores.all(s, s.score != null || s.removed_at != null)", refused: report_section.incomplete }
     set:
@@ -238,19 +242,16 @@ rules:
   - { require: "record.subject_2_id == null || (related.subject_2.kind == 'subject' && related.subject_2.status == 'active')", refused: report_section.subject_invalid, on_set: [subject_2_id] }
   - { require: "record.subject_3_id == null || (related.subject_3.kind == 'subject' && related.subject_3.status == 'active')", refused: report_section.subject_invalid, on_set: [subject_3_id] }
   # The short form of a session the pupil did not come to: nothing is rated. A rating given before may be taken out.
-  - { require: "record.rating_overall == null || record.form != 'short' || related.occurrence.status != 'beneficiary_absent'", refused: report_section.pupil_absent, on_set: [rating_overall] }
-  - { require: "record.rating_attention == null || record.form != 'short' || related.occurrence.status != 'beneficiary_absent'", refused: report_section.pupil_absent, on_set: [rating_attention] }
-  - { require: "record.rating_engagement == null || record.form != 'short' || related.occurrence.status != 'beneficiary_absent'", refused: report_section.pupil_absent, on_set: [rating_engagement] }
   - { require: "record.rating_participation == null || record.form != 'short' || related.occurrence.status != 'beneficiary_absent'", refused: report_section.pupil_absent, on_set: [rating_participation] }
   - { require: "record.rating_understanding == null || record.form != 'short' || related.occurrence.status != 'beneficiary_absent'", refused: report_section.pupil_absent, on_set: [rating_understanding] }
-  - { require: "record.rating_focus == null || record.form != 'short' || related.occurrence.status != 'beneficiary_absent'", refused: report_section.pupil_absent, on_set: [rating_focus] }
-  - { require: "record.rating_motivation == null || record.form != 'short' || related.occurrence.status != 'beneficiary_absent'", refused: report_section.pupil_absent, on_set: [rating_motivation] }
   - { require: "record.rating_autonomy == null || record.form != 'short' || related.occurrence.status != 'beneficiary_absent'", refused: report_section.pupil_absent, on_set: [rating_autonomy] }
   # ... and it takes a few items of the agency's list, as many as the agency says. The full form has no limit.
   - { require: "record.form != 'short' || record.activity_ids == null || size(record.activity_ids) <= settings.most", refused: report_section.too_many_activities, on_set: [activity_ids], settings: { most: report.short_form_activities_max } }
 # Handed in or validated: the written fields are frozen until it is returned or reopened.
 locks:
   - { fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, activities_other, confidential_note, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, activity_ids, comment], when: "record.status != 'draft'", refused: report_section.locked }
+  # The short form holds its own answers only: its pupil reads the row, and nothing else may be on it.
+  - { fields: [progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_focus, rating_motivation, activities, cross_curricular, advice_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, comment], when: "record.form == 'short'", refused: report_section.not_on_form }
   # A report may open while its session is under way (`report.opens_in`), and that session may still be cancelled:
   # nothing more is written or handed in then, as on the report itself.
   - { when: "related.occurrence.status == 'cancelled'", refused: occurrence.cancelled }
@@ -311,12 +312,17 @@ access:
     beneficiary: { field: beneficiary_id, ref: User }
     status: { field: status, kind: string }
     session_report: { field: session_report, kind: string }
+    form: { field: form, kind: string }
+    pupil_reads_from: { field: pupil_reads_from, kind: string }
   # Shown only where `view_internal` is permitted (the author, staff, the module's principals): staff identity, the
   # internal review, and the form's assessment (summary, ratings, activities, the coordinator's observation; the
   # in-person form's subjects, feeling and comment, and the session's kind and mode, G58/G61/G67). A
   # family reading their child's validated section sees only what is written for them: the advice and messages to
   # the pupil and the parent, with the section's state and dates (ADR 004 field masks).
   internal: [author_id, returned_reason, returned_at, reminded_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, activities_other, confidential_note, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, feeling_label, feeling_code, activity_ids, activity_labels, comment, occurrence_kind, occurrence_mode]
+  # The pupil of a report on the short form reads what it says of the lesson (`learner-own-short-report`), never the
+  # note for staff nor who wrote it.
+  self_view: { by: beneficiary, fields: [summary, rating_understanding, rating_participation, rating_autonomy, activity_ids, activity_labels, activities_other] }
 # When a person is erased (ADR 048): what goes, and what stays with an id that names nobody.
 erase:
   of:
@@ -329,4 +335,4 @@ erase:
           rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus,
           rating_motivation, rating_autonomy, activities, activity_ids, subject_1_id, subject_2_id, subject_3_id,
           feeling, feeling_id, occurrence_kind, occurrence_mode, due_at, submitted_at, validated_at, returned_at,
-          reminded_at, form]
+          reminded_at, form, pupil_reads_from]

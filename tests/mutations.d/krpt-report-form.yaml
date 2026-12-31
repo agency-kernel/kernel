@@ -25,10 +25,10 @@ mutations:
   - id: report-form-absent-not-rated
     rule: rpr-15
     file: packs/tutoring/blueprints/report_section.yaml
-    search: "record.rating_focus == null || record.form != 'short' || related.occurrence.status != 'beneficiary_absent'"
-    replace: "record.rating_focus == null || record.form != 'short' || related.occurrence.status != 'archived'"
+    search: "record.rating_autonomy == null || record.form != 'short' || related.occurrence.status != 'beneficiary_absent'"
+    replace: "record.rating_autonomy == null || record.form != 'short' || related.occurrence.status != 'archived'"
     run: cargo test -p server --all-features --test reports a_new_report_takes_the_agencys_form_and_keeps_it
-    fails_with: "RATED WITHOUT THE PUPIL, rating_focus"
+    fails_with: "RATED WITHOUT THE PUPIL, rating_autonomy"
     needs: [db]
 
   # The full form keeps the rule it had.
@@ -45,7 +45,7 @@ mutations:
   - id: report-form-absent-hand-in
     rule: rpr-15
     file: packs/tutoring/blueprints/report_section.yaml
-    search: "|| (record.rating_overall == null && "
+    search: "|| (record.rating_understanding == null && "
     replace: "|| ("
     run: cargo test -p server --all-features --test reports a_new_report_takes_the_agencys_form_and_keeps_it
     fails_with: "HANDED IN WITH A RATING OF BEFORE"

@@ -50,6 +50,7 @@ const FORM: ConfigKey = ConfigKey("report.form");
 const SHORT_FORM_KINDS: ConfigKey = ConfigKey("report.short_form_kinds");
 /// The form every session has.
 const FULL: &str = "full";
+const PUPIL_READS_FROM: ConfigKey = ConfigKey("report.pupil_reads_from");
 const DUE_DAYS: ConfigKey = ConfigKey("report.section_due_days");
 const READ_MAX: ConfigKey = ConfigKey("report.sections_read_max");
 pub(crate) const DIGEST_READ_MAX: ConfigKey = ConfigKey("report.digest_read_max");
@@ -82,6 +83,8 @@ pub(crate) mod f {
     pub const MODE: &str = "delivery_mode";
     /// The form a section is written on, the agency's when it was opened.
     pub const FORM: &str = "form";
+    /// From when its pupil reads it, the agency's when it was opened.
+    pub const PUPIL_READS_FROM: &str = "pupil_reads_from";
     pub const BENEFICIARY: &str = "beneficiary_id";
     pub const PARTY: &str = "party_id";
     pub const STARTS: &str = "starts_at";
@@ -354,10 +357,17 @@ impl<R: Records, S: Settings, C: kernel_api::Clock> Reporting<R, S, C> {
             .records
             .list(sys, &t.sections, list(f::REPORT, report))
             .await?;
-        // One form for the whole report: the one it was opened with, whoever joins later.
-        let form = match existing.first() {
-            Some(s) => read::opt_text(s, f::FORM)?.map_or(Value::Null, Value::Text),
-            None => Value::Text(self.form(sys, read::opt_text(&occ, f::KIND)?).await?),
+        // One form for the whole report, and one moment its pupil reads it from: what it was opened with, whoever
+        // joins later.
+        let (form, reads_from) = match existing.first() {
+            Some(s) => (
+                read::opt_text(s, f::FORM)?.map_or(Value::Null, Value::Text),
+                read::opt_text(s, f::PUPIL_READS_FROM)?.map_or(Value::Null, Value::Text),
+            ),
+            None => (
+                Value::Text(self.form(sys, read::opt_text(&occ, f::KIND)?).await?),
+                Value::Text(settings::text(&self.settings, sys, PUPIL_READS_FROM).await?),
+            ),
         };
         let mut sections: BTreeMap<Uuid, Uuid> = BTreeMap::new(); // author -> section
         // Handed in, a section is as its author left it: nothing is added to it.
@@ -396,6 +406,7 @@ impl<R: Records, S: Settings, C: kernel_api::Clock> Reporting<R, S, C> {
                         read::opt_text(&occ, f::MODE)?.map_or(Value::Null, Value::Text),
                     ),
                     (f::FORM.into(), form.clone()),
+                    (f::PUPIL_READS_FROM.into(), reads_from.clone()),
                 ]),
             });
         }
