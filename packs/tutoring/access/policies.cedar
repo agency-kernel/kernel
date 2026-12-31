@@ -120,6 +120,13 @@ when { resource.tenant == principal.tenant };
 permit (principal in Role::"system_webhook", action == Action::"view", resource is Occurrence)
 when { resource.tenant == principal.tenant };
 
+// The video server's signed close of a call sets when a remote session settles (`call_settles_at`, k-video-webhooks
+// part 2, owner's choice on #496): an edit of remote sessions only, in the webhook's own agency. The code writes that
+// field alone, with the version.
+@id("system-webhook-settles-remote-occurrences")
+permit (principal in Role::"system_webhook", action == Action::"edit", resource is Occurrence)
+when { resource.mode == "remote" && resource.tenant == principal.tenant };
+
 @id("system-flow")
 permit (principal in Role::"system_flow", action in [Action::"view", Action::"edit"], resource is Occurrence)
 when { resource.tenant == principal.tenant };

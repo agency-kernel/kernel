@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 use std::time::Instant;
 
 use adapter_inbound::{Denied, Entry, InboundRequest, check_size, refused, simulator::Simulator};
-use adapter_video::livekit::webhook::{NotGenuine, Presence};
+use adapter_video::livekit::webhook::{Call, NotGenuine, Presence};
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
@@ -36,6 +36,10 @@ const REFUSED_PER_MINUTE: ConfigKey = ConfigKey("inbound.refused_per_minute_addr
 const JOINED: &str = "participant.joined";
 /// A person left a session's room.
 const LEFT: &str = "participant.left";
+/// A session's call started (again).
+const STARTED: &str = "call.started";
+/// The video server closed a session's call.
+const FINISHED: &str = "call.finished";
 /// The provider name a video server's events are kept under (their ids are unique per provider).
 const VIDEO: &str = "livekit";
 /// Someone completed their training on the agency's platform (ADR 044).
@@ -143,6 +147,31 @@ async fn video_event(
             return Err(Problem(refused()));
         }
     };
+    if let Some(call) = event.call() {
+        let Some((tenant, occurrence)) = event.session else {
+            return Ok(Json(json!({ "status": "ignored" })));
+        };
+        let ctx = RequestCtx::system(tenant, Cause::Webhook);
+        let message = InboundMessage {
+            id: event.id,
+            kind: match call {
+                Call::Started => STARTED,
+                Call::Finished => FINISHED,
+            }
+            .to_string(),
+            signed_at: event.at,
+            data: json!({ "occurrence_id": occurrence, "at": event.at }),
+        };
+        let handler = Handler {
+            s: &s,
+            children: BTreeSet::new(),
+        };
+        let done = s
+            .kernel
+            .receive_inbound(&ctx, VIDEO, &message, &handler)
+            .await?;
+        return Ok(Json(json!({ "status": done.as_str() })));
+    }
     let kind = match event.presence() {
         Some(Presence::Joined) => JOINED,
         Some(Presence::Left) => LEFT,
@@ -231,6 +260,13 @@ struct Handler<'a> {
     children: BTreeSet<Uuid>,
 }
 
+/// A session's call started or closed, at `at`.
+#[derive(Deserialize)]
+struct CallEvent {
+    occurrence_id: Uuid,
+    at: DateTime<Utc>,
+}
+
 #[derive(Deserialize)]
 struct Joined {
     occurrence_id: Uuid,
@@ -307,6 +343,8 @@ impl InboundHandler for Handler<'_> {
     fn handles(&self, kind: &str) -> bool {
         kind == JOINED
             || kind == LEFT
+            || kind == STARTED
+            || kind == FINISHED
             || (kind == TRAINED && !self.s.manifest.training.entity.is_empty())
     }
 
@@ -319,8 +357,17 @@ impl InboundHandler for Handler<'_> {
         if message.kind == TRAINED {
             return self.trained(unit, ctx, message).await;
         }
-        let j: Joined = data(message)?;
         let s = self.s;
+        if message.kind == STARTED || message.kind == FINISHED {
+            let c: CallEvent = data(message)?;
+            let d = Derivation::new(unit, unit, s.clock.clone(), s.manifest)?;
+            let o = RecordId(c.occurrence_id);
+            return match message.kind == FINISHED {
+                true => d.call_finished(ctx, o, c.at).await,
+                false => d.call_started(ctx, o, c.at).await,
+            };
+        }
+        let j: Joined = data(message)?;
         if message.kind == LEFT {
             return Derivation::new(unit, unit, s.clock.clone(), s.manifest)?
                 .left(ctx, RecordId(j.occurrence_id), j.party_id, j.at)

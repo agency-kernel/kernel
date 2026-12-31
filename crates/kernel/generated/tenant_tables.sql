@@ -1003,6 +1003,7 @@ CREATE TABLE IF NOT EXISTS occurrences (
   provider_alert text CHECK (provider_alert IN ('missing')),
   pupil_alert text CHECK (pupil_alert IN ('missing')),
   cancel_counted_at timestamptz,
+  call_settles_at timestamptz,
   theme_label text,
   event_type_label text,
   activity_label text,

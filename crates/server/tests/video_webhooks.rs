@@ -337,8 +337,8 @@ async fn who_joined_and_left_a_call_is_kept_from_the_video_servers_signed_events
     );
 
     // Other events, and rooms the platform did not name, are ignored.
-    let started = json!({ "id": "EV_started", "event": "room_started", "createdAt": joined_at, "room": { "name": room } });
-    assert_eq!(w.genuine(&started).await.1, "ignored");
+    let other = json!({ "id": "EV_other", "event": "track_published", "createdAt": joined_at, "room": { "name": room } });
+    assert_eq!(w.genuine(&other).await.1, "ignored");
     let stray = event(
         "EV_stray",
         "participant_joined",
@@ -353,6 +353,14 @@ async fn who_joined_and_left_a_call_is_kept_from_the_video_servers_signed_events
     );
     assert_eq!(w.presence(o, child).await.0, None);
 
+    // A join older than the leave, delivered late, does not bring them back (review rev7 #495).
+    let old = event("EV_old", "participant_joined", &room, tutor, left_at - 5);
+    assert_eq!(w.genuine(&old).await.1, "handled");
+    assert_eq!(
+        w.presence(o, tutor).await.1.as_deref(),
+        Some("2027-02-01T16:40:00+00:00"),
+        "A JOIN OLDER THAN THE LEAVE BRINGS THEM BACK"
+    );
     // Back in the call after a drop: no time they left until they leave again (review rev7 #487).
     let back = event("EV_back", "participant_joined", &room, tutor, left_at + 10);
     assert_eq!(w.genuine(&back).await.1, "handled");
@@ -360,6 +368,22 @@ async fn who_joined_and_left_a_call_is_kept_from_the_video_servers_signed_events
         w.presence(o, tutor).await,
         (joined.0.clone(), None),
         "SOMEONE BACK IN THE CALL IS STILL GONE"
+    );
+    // The video server's times are whole seconds: back in the same second they left (a page reloaded) is back too.
+    let again = event("EV_left2", "participant_left", &room, tutor, left_at + 20);
+    w.genuine(&again).await;
+    let reload = event(
+        "EV_reload",
+        "participant_joined",
+        &room,
+        tutor,
+        left_at + 20,
+    );
+    assert_eq!(w.genuine(&reload).await.1, "handled");
+    assert_eq!(
+        w.presence(o, tutor).await,
+        (joined.0.clone(), None),
+        "SOMEONE BACK IN THE SAME SECOND IS STILL GONE"
     );
     // A leave older than the join, delivered late, keeps nothing.
     let pupil_in = event(
@@ -394,5 +418,126 @@ async fn who_joined_and_left_a_call_is_kept_from_the_video_servers_signed_events
         w.genuine(&big).await.1,
         "inbound.too_large",
         "A BODY OVER THE LIMIT IS TAKEN"
+    );
+}
+
+fn room_event(id: &str, kind: &str, room: &str, at: i64) -> J {
+    json!({ "id": id, "event": kind, "createdAt": at, "room": { "name": room, "sid": "RM_1" } })
+}
+
+impl W {
+    async fn status(&self, o: Uuid) -> String {
+        let (st, _, j) = self
+            .req(&format!("/v1/occurrences/{o}"), &self.admin.clone(), None)
+            .await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        j["status"].as_str().unwrap_or_default().to_string()
+    }
+
+    async fn at(&self, t: &str) {
+        self.ok("/test/clock", json!({ "set": t })).await;
+        self.ok("/test/timers/run", json!({})).await;
+    }
+}
+
+/// A remote session whose call the video server closed after its start settles `video.settle_after_minutes` (2) later,
+/// by who joined, before its planned end (k-video-webhooks, RULE-CORE2-051). A close before its start changes nothing,
+/// and the call started again settles at its end again.
+#[tokio::test]
+async fn a_remote_session_settles_soon_after_the_video_server_closes_its_call() {
+    let Some((_db, w)) = world().await else {
+        return;
+    };
+    w.ok("/test/clock", json!({ "set": "2026-12-01T10:00:00Z" }))
+        .await;
+    let tutor = uuid(
+        &w.ok("/test/scenarios/provider_ready", json!({ "site": w.site }))
+            .await["tutor"],
+    );
+    let child = uuid(
+        &w.ok(
+            "/test/scenarios/family_with_child",
+            json!({ "site": w.site }),
+        )
+        .await["child"],
+    );
+    let plan = |day: &str| {
+        json!({ "site_id": w.site, "provider_id": tutor, "beneficiary_id": child, "title": "Maths",
+            "starts_at": format!("2027-02-0{day}T16:00:00Z"), "ends_at": format!("2027-02-0{day}T17:00:00Z"),
+            "delivery_mode": "remote" })
+    };
+    let early = uuid(&w.ok("/v1/occurrences", plan("1")).await["id"]);
+    let again = uuid(&w.ok("/v1/occurrences", plan("2")).await["id"]);
+    let room = |o: Uuid| format!("{}_{}", w.tenant.0.simple(), o.simple());
+    let (day1, day2) = (1_801_497_600_i64, 1_801_584_000_i64); // 16:00 on 1 and 2 Feb 2027
+    let min = 60;
+
+    w.at("2027-02-01T16:01:00Z").await;
+    for (who, id) in [(tutor, "EV_t1"), (child, "EV_c1")] {
+        let j = event(id, "participant_joined", &room(early), who, day1 + min);
+        assert_eq!(w.genuine(&j).await.1, "handled");
+    }
+    let closed = room_event("EV_fin1", "room_finished", &room(early), day1 + 20 * min);
+    assert_eq!(
+        w.genuine(&closed).await.1,
+        "handled",
+        "THE CLOSE OF A CALL IS NOT TAKEN"
+    );
+    w.at("2027-02-01T16:21:00Z").await;
+    assert_eq!(
+        w.status(early).await,
+        "in_progress",
+        "SETTLED BEFORE ITS WAIT"
+    );
+    w.at("2027-02-01T16:22:30Z").await;
+    assert_eq!(
+        w.status(early).await,
+        "done",
+        "A SESSION WHOSE CALL CLOSED EARLY DOES NOT SETTLE"
+    );
+
+    // Closed before its start (an empty room put away): it settles at its end, not before.
+    let before = room_event("EV_fin2", "room_finished", &room(again), day2 - 30 * min);
+    assert_eq!(w.genuine(&before).await.1, "handled");
+    w.at("2027-02-02T16:05:00Z").await;
+    assert_eq!(
+        w.status(again).await,
+        "in_progress",
+        "A CLOSE BEFORE THE START SETTLES IT"
+    );
+    // Closed after its start, then started again: it settles at its end again.
+    let j = event(
+        "EV_t2",
+        "participant_joined",
+        &room(again),
+        tutor,
+        day2 + 5 * min,
+    );
+    w.genuine(&j).await;
+    let closed = room_event("EV_fin3", "room_finished", &room(again), day2 + 10 * min);
+    w.genuine(&closed).await;
+    let reopened = room_event("EV_start", "room_started", &room(again), day2 + 11 * min);
+    assert_eq!(w.genuine(&reopened).await.1, "handled");
+    w.at("2027-02-02T16:15:00Z").await;
+    assert_eq!(
+        w.status(again).await,
+        "in_progress",
+        "A CALL STARTED AGAIN STILL SETTLES EARLY"
+    );
+    w.at("2027-02-02T17:20:00Z").await;
+    assert_eq!(w.status(again).await, "beneficiary_absent");
+
+    // An in-person session has no call: a signed close naming one is refused. The webhook
+    // edits remote sessions only (policy `system-webhook-settles-remote-occurrences`, #496).
+    let mut on_site = plan("3");
+    on_site["delivery_mode"] = json!("in_person");
+    let on_site = uuid(&w.ok("/v1/occurrences", on_site).await["id"]);
+    let day3 = day2 + 24 * 60 * min;
+    w.at("2027-02-03T16:01:00Z").await;
+    let closed = room_event("EV_fin4", "room_finished", &room(on_site), day3 + min);
+    assert_ne!(
+        w.genuine(&closed).await.1,
+        "handled",
+        "THE WEBHOOK CHANGES AN IN-PERSON SESSION"
     );
 }

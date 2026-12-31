@@ -39,6 +39,8 @@ pub struct Event {
 /// LiveKit's names of the events the platform keeps.
 const PARTICIPANT_JOINED: &str = "participant_joined";
 const PARTICIPANT_LEFT: &str = "participant_left";
+const ROOM_STARTED: &str = "room_started";
+const ROOM_FINISHED: &str = "room_finished";
 
 /// What a participant's event says about who is in the call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,7 +49,26 @@ pub enum Presence {
     Left,
 }
 
+/// What a room's event says about the call itself: it started, or the video server closed it (the last one left
+/// and its empty timeout passed, or it was closed).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Call {
+    Started,
+    Finished,
+}
+
 impl Event {
+    /// Whether the call started or was closed; `None` for every other event.
+    pub fn call(&self) -> Option<Call> {
+        if self.kind == ROOM_STARTED {
+            Some(Call::Started)
+        } else if self.kind == ROOM_FINISHED {
+            Some(Call::Finished)
+        } else {
+            None
+        }
+    }
+
     /// Whether someone joined or left; `None` for every other event.
     pub fn presence(&self) -> Option<Presence> {
         if self.kind == PARTICIPANT_JOINED {

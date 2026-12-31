@@ -731,10 +731,12 @@ impl<R: Records, S: Settings> Derivation<R, S> {
         }
         match &row {
             // Someone back after they left is in the call again: no time they left until they leave again (review
-            // rev7 #487), so nothing reads them as gone. A join older than the leave changes nothing.
+            // rev7 #487), so nothing reads them as gone. The video server's times are whole seconds: a join in the same
+            // second as the leave (a page reloaded) is a return too (rev7 #495). A join older than the leave changes
+            // nothing.
             Some(p) if read::opt_time(p, "joined_at")?.is_some() => {
                 match read::opt_time(p, "left_at")? {
-                    Some(left) if at > left => {
+                    Some(left) if at >= left => {
                         let set = Record::from([
                             ("left_at".to_string(), Value::Null),
                             (
@@ -841,6 +843,78 @@ impl<R: Records, S: Settings> Derivation<R, S> {
             .update(ctx, PARTICIPATIONS, RecordId(read::uuid(&p, "id")?), set)
             .await
             .map(|_| ())
+    }
+}
+
+/// How long after the video server closed a session's call, once it started, the session settles.
+const SETTLE_AFTER: ConfigKey = ConfigKey("video.settle_after_minutes");
+/// The field a session's early settle is kept in (k-video-webhooks): read by the blueprint's rules.
+const SETTLES_AT: &str = "call_settles_at";
+
+impl<R: Records, S: Settings> Derivation<R, S> {
+    /// The video server closed the call of `occurrence` at `at` (its signed "room finished"). Once the session started,
+    /// it settles `video.settle_after_minutes` later, by who joined until then: the time is kept on the session and a
+    /// derivation is planned for it. A close before its start (an empty room put away), or a later close of a call
+    /// already settling, changes nothing. Read and written as `ctx`, the video server's webhook principal: its unit of
+    /// work admits no other.
+    pub async fn call_finished(
+        &self,
+        ctx: &RequestCtx,
+        occurrence: RecordId,
+        at: DateTime<Utc>,
+    ) -> PortResult<()> {
+        let o = self.records.get(ctx, ENTITY, occurrence).await?;
+        if at < read::time(&o, "starts_at")? {
+            return Ok(());
+        }
+        let after = settings::int(&self.settings, ctx, SETTLE_AFTER).await?;
+        let settles = at + TimeDelta::minutes(after);
+        if read::opt_time(&o, SETTLES_AT)?.is_some_and(|t| t <= settles) {
+            return Ok(());
+        }
+        self.set_settles(ctx, &o, Value::Time(settles)).await?;
+        let job = TimerJob {
+            tenant: ctx.tenant,
+            at: settles,
+            kind: self.blueprint.derive_job(),
+            record: occurrence,
+        };
+        self.records
+            .batch(ctx, vec![Write::Timer(job)])
+            .await
+            .map(|_| ())
+    }
+
+    /// The video server started the call of `occurrence` again at `at` (its signed "room started"): a settle planned
+    /// from an earlier close is dropped, and the session settles at its end again. A start older than that close (a late
+    /// delivery) changes nothing.
+    pub async fn call_started(
+        &self,
+        ctx: &RequestCtx,
+        occurrence: RecordId,
+        at: DateTime<Utc>,
+    ) -> PortResult<()> {
+        let o = self.records.get(ctx, ENTITY, occurrence).await?;
+        let Some(settles) = read::opt_time(&o, SETTLES_AT)? else {
+            return Ok(());
+        };
+        let after = settings::int(&self.settings, ctx, SETTLE_AFTER).await?;
+        if at < settles - TimeDelta::minutes(after) {
+            return Ok(());
+        }
+        self.set_settles(ctx, &o, Value::Null).await
+    }
+
+    async fn set_settles(&self, ctx: &RequestCtx, o: &Record, to: Value) -> PortResult<()> {
+        let set = Record::from([
+            (SETTLES_AT.to_string(), to),
+            (
+                manifest::VERSION.to_string(),
+                Value::Int(read::int(o, manifest::VERSION)?),
+            ),
+        ]);
+        let id = RecordId(read::uuid(o, "id")?);
+        self.records.update(ctx, ENTITY, id, set).await.map(|_| ())
     }
 }
 

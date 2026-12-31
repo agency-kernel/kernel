@@ -795,6 +795,18 @@ keys:
     scopes: [platform, pack]
     consumers: [mod-occurrences]
     label: config.video.room_modes
+  # How long after the video server closed the call of a remote session, once it started, the session settles
+  # (k-video-webhooks): who joined by then decides, as at its end. 0: as soon as it closes.
+  - key: video.settle_after_minutes
+    owner: mod-occurrences
+    type: int
+    unit: minutes
+    default: 2
+    min: 0
+    max: 60
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.video.settle_after_minutes
   - key: video.watch.roles
     owner: mod-occurrences
     type: text_list
