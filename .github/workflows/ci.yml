@@ -275,6 +275,13 @@ jobs:
         env:
           CRATES: ${{ steps.changes.outputs.crates }}
         run: python3 tools/ci/test_scope.py --crates "$CRATES"
+      # The queue's merge run builds two archives and extracts one into the checkout: free the runner's disk first.
+      - name: free disk (the queue's merge run)
+        if: steps.changes.outputs.rust == 'true'
+        env:
+          MERGE_RUN: ${{ (inputs.merge_sha || github.event_name == 'merge_group') && 'true' || 'false' }}
+        # A pull request's run extracts nothing and keeps its time (ADR 028).
+        run: if [ "$MERGE_RUN" = true ]; then tools/ci/free-disk.sh; fi
       - name: tests (unit, Cedar property, architecture; database tests on the queue's merge run and nightly)
         if: steps.changes.outputs.rust == 'true'
         env:
@@ -353,6 +360,8 @@ jobs:
           head: ${{ inputs.head }}
           branch: ${{ inputs.branch }}
           merge_sha: ${{ inputs.merge_sha }}
+      - name: free disk (both archives are downloaded, then extracted into the checkout)
+        run: tools/ci/free-disk.sh
       - uses: actions/download-artifact@v4
         with:
           name: nextest-${{ inputs.merge_sha || github.run_id }}

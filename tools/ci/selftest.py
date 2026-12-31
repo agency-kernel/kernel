@@ -184,6 +184,16 @@ def wiring() -> None:
     tests = [s for s in tsteps if "cargo test" in s.get("run", "")]
     expect(len(tests) == 1 and tests[0].get("if") == GATE, "ci.yml: the tests run under the gate, not unconditionally off")
 
+    # Free disk (orch #196): the merge run's archives are extracted on a hosted runner's disk, so both jobs that
+    # extract one free it first, before any step that runs nextest.
+    for job in ("test", "test-shard"):
+        js = ci["jobs"][job]["steps"]
+        free = [i for i, s in enumerate(js) if "tools/ci/free-disk.sh" in s.get("run", "")]
+        nx = [i for i, s in enumerate(js) if "nextest.sh" in s.get("run", "")]
+        expect(len(free) == 1 and nx and free[0] < min(nx), f"ci.yml: `{job}` frees the disk before nextest")
+    fd = (ROOT / "tools/ci/free-disk.sh").read_text()
+    expect("/usr/share/dotnet" in fd and "df -h" in fd, "free-disk.sh removes unused toolsets and logs the free space")
+
     # Smoke gate (ADR 028): a pull request's tests run without the database; the queue's merge run keeps it.
     run = tests[0].get("run", "") if tests else ""
     expect("unset KERNEL_TEST_DB KERNEL_REQUIRE_DB" in run and "inputs.merge_sha" in str(tests[0].get("env", {}))

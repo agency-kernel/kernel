@@ -98,6 +98,9 @@ release, checked against its sha256):
    job had it: tests that start a binary use `env!("CARGO_BIN_EXE_server")`, a path fixed at compile time. With
    nextest's default temporary extraction that path did not exist, and every `server::startup` and `server::roles`
    test failed in each shard (4 Dec, every merge on main 202229a).
+   Before an archive is extracted, both jobs run `free-disk.sh`. It removes toolsets no job uses (.NET, Android,
+   GHC, CodeQL) and logs `df -h`. The merge run's `test` job ran out of space twice on 31 Dec while it extracted
+   `all.tar.zst`. A pull request's `test` job extracts nothing, so it skips the step.
 3. Right after `archive`, `test` runs `nextest.sh smoke <dir>`: with its own `target/` moved aside, the
    `server::startup` tests run from the `--all-features` archive exactly as a shard runs them, then `target/` is put
    back. A broken extraction fails once there, before any shard starts.
