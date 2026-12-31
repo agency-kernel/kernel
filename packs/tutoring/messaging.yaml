@@ -86,6 +86,11 @@ templates:
     variables: { due_at: time }
     variants:
       - { id: default, text: message.report.section_overdue }
+  - key: message.report.section_asked
+    label: message_name.report.section_asked
+    variables: { due_at: time }
+    variants:
+      - { id: default, text: message.report.section_asked }
   - key: message.report.daily_digest
     label: message_name.report.daily_digest
     variables: {}

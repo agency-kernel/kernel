@@ -1299,6 +1299,22 @@ automations:
           purpose: session_updates
           honours: { entity: notification_setting, party: actor_id, field: report_reminders }
           payload: { due_at: due_at }
+  # Staff ask for a report that is not handed in (command `remind`).
+  - id: report_section_asked
+    version: 1
+    label: automation.report_section_asked
+    run_as: reminders
+    trigger: { command_run: { entity: report_section, commands: [remind] } }
+    when: "record.status == 'draft'"
+    actions:
+      - notify:
+          id: tell_author
+          to: author_id
+          channel: in_app
+          template: message.report.section_asked
+          honours: { entity: notification_setting, party: actor_id, field: report_reminders }
+          purpose: session_updates
+          payload: { due_at: due_at }
   # Staff validated a section: whoever wrote it is told, each time it is.
   - id: report_validated
     version: 1

@@ -88,7 +88,7 @@ fn unless(m: &Manifest, b: &Blueprint, d: &AlreadyDone) -> Result<(), String> {
 
 /// A settings record: its `party` a uuid field, its `field` a bool with a declared default, which holds for a person
 /// with no row.
-fn honours(m: &Manifest, h: &Honours) -> Result<(), String> {
+pub(crate) fn honours(m: &Manifest, h: &Honours) -> Result<(), String> {
     let of = (m.blueprint(&h.entity)).ok_or_else(|| format!("unknown entity {}", h.entity))?;
     typed(of, &h.party, FieldType::Uuid)?;
     typed(of, &h.field, FieldType::Bool)?;

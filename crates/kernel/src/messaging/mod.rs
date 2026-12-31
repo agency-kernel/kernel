@@ -20,7 +20,7 @@ pub(crate) mod links;
 mod names;
 pub(crate) mod once;
 pub(crate) mod policy;
-mod recipient_sets;
+pub(crate) mod recipient_sets;
 pub(crate) mod recipients;
 pub(crate) mod switch;
 pub(crate) mod texts;

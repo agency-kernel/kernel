@@ -141,6 +141,22 @@ reminders honour `session_reminders` and its report reminders `report_reminders`
 planned before a new version adds `honours` still reaches everyone it named until it runs; only jobs planned after it
 leave anybody out (a timing change re-plans pending jobs; adding `honours` does not).
 
+A command that writes to one person may honour their choice too:
+
+```yaml
+honours:
+  who: author_id
+  choice: { entity: notification_setting, party: actor_id, field: report_reminders }
+  refused: report_section.reminders_off
+```
+
+It is refused (409) with that reason while the person `who` names has the choice off. The choice is read after the
+caller's right to run the command on that record, so whoever may only read it gets the same refusal (403) either way,
+and before anything is written. So staff who ask an author for a report (`remind`) read that nothing was sent and reach
+them another way; in bulk that line alone is refused, and no pause starts. This is the one place where somebody learns
+of another person's setting: who may run the command on that record, when they run it. The row's `_can` flag does not
+follow it, so the button stays and says why. The message honours the same choice, should it change in between.
+
 Being named is not being allowed. When an automation's message is sent, whoever it reaches must be able to view its
 record under their own live access, a guardian under theirs and not the child's; else the row is `refused` with
 `messaging.recipient_not_allowed`. A person with no membership views nothing. Blueprint timers and the kernel's own

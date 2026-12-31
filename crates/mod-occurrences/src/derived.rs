@@ -464,29 +464,36 @@ impl<R: Records, S: Settings> Derivation<R, S> {
                 REPORT_DRAFT => {
                     opens = true;
                     crate::reports::draft(&self.records, ctx, r).await?;
+                    // What its people write in it opens after it, by the module of those records.
+                    if e.opens.is_some() {
+                        self.plan_open(ctx, r, e).await?;
+                    }
                 }
                 REPORT_WITHHOLD => withholds = true,
                 SUMMARY_OPEN => {
                     crate::summaries::open(&self.records, ctx, r).await?;
                 }
-                OnEnter::OPEN => {
-                    // In a unit of work of its own: whatever refuses the record, the new state stands. A right an
-                    // agency's own policies do not give shows on the job, with its reason.
-                    let job = TimerJob {
-                        tenant: ctx.tenant,
-                        at: self.clock.now(ctx.tenant),
-                        kind: self
-                            .blueprint
-                            .open_job(e.opens.as_deref().unwrap_or_default()),
-                        record: RecordId(read::uuid(r, "id")?),
-                    };
-                    self.records.batch(ctx, vec![Write::Timer(job)]).await?;
-                }
+                OnEnter::OPEN => self.plan_open(ctx, r, e).await?,
                 other => return Err(PortError::Internal(format!("unknown effect {other}"))),
             }
         }
         let withheld = withholds && !opens;
         crate::reports::mark(&self.records, ctx, r, self.clock.now(ctx.tenant), withheld).await?;
+        Ok(())
+    }
+
+    /// Plans the job that opens what `e` names for the session `r`. In a unit of work of its own: whatever refuses the
+    /// record, the new state stands. A right an agency's own policies do not give shows on the job, with its reason.
+    async fn plan_open(&self, ctx: &RequestCtx, r: &Record, e: &OnEnter) -> PortResult<()> {
+        let job = TimerJob {
+            tenant: ctx.tenant,
+            at: self.clock.now(ctx.tenant),
+            kind: self
+                .blueprint
+                .open_job(e.opens.as_deref().unwrap_or_default()),
+            record: RecordId(read::uuid(r, "id")?),
+        };
+        self.records.batch(ctx, vec![Write::Timer(job)]).await?;
         Ok(())
     }
 
@@ -872,9 +879,12 @@ impl OccurrenceTimers {
 impl TimerHandler for OccurrenceTimers {
     fn handles(&self, kind: &str) -> bool {
         let prefixes = [&self.timer_prefix, &self.open_prefix];
-        kind == self.derive
+        let own = kind == self.derive
             || kind == self.marks
-            || prefixes.iter().any(|p| kind.starts_with(p.as_str()))
+            || prefixes.iter().any(|p| kind.starts_with(p.as_str()));
+        // Another module may open its own records for a session, and declares that job.
+        let theirs = self.manifest.module_of_job(kind);
+        own && theirs.is_none_or(|m| m.id == crate::MODULE)
     }
 
     async fn run<U: Records + Settings>(

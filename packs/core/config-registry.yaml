@@ -3251,6 +3251,34 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.report.low_rating_max
+  # The form a new report of a lesson is written on: the full one, or the short one (three ratings, a word for the pupil
+  # and one for staff). Only the kinds of `report.short_form_kinds` take the short one: a meeting keeps its own.
+  - key: report.form
+    owner: mod-reports
+    type: text
+    default: full
+    allowed: [full, short]
+    scopes: [platform, pack, tenant]
+    consumers: [mod-reports]
+    label: config.report.form
+  - key: report.short_form_kinds
+    owner: mod-reports
+    type: text_list
+    default: [tutorial, field_event, joint]
+    allowed: [tutorial, field_event, joint]
+    scopes: [platform, pack, tenant]
+    consumers: [mod-reports]
+    label: config.report.short_form_kinds
+  # The items of the agency's list a report on the short form takes at most.
+  - key: report.short_form_activities_max
+    owner: kernel
+    type: int
+    default: 3
+    min: 1
+    max: 20
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.report.short_form_activities_max
   # What handing in a report requires, per form: a session by video, one on site, a meeting (blueprint `fields_key`).
   - key: report.required_by_video
     owner: kernel
@@ -3276,6 +3304,14 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.report.required_for_meetings
+  - key: report.required_short_form
+    owner: kernel
+    type: text_list
+    default: [activity_ids, rating_understanding, rating_participation, rating_autonomy]
+    allowed: [activity_ids, rating_understanding, rating_participation, rating_autonomy, summary, message_to_pupil]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.report.required_short_form
   # The report of a session the pupil did not come to: nothing is asked unless the agency lists it.
   - key: report.required_when_absent
     owner: kernel
@@ -3312,6 +3348,25 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.report.deleted_by
+  - key: report.reminded_by
+    owner: kernel
+    type: text_list
+    default: [coordinator, remote_coordinator, referent, manager]
+    allowed: [coordinator, remote_coordinator, referent, manager]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.report.reminded_by
+  # How long before the author of a report is asked for it again by staff.
+  - key: report.remind_pause_minutes
+    owner: kernel
+    type: int
+    unit: minutes
+    default: 1440
+    min: 60
+    max: 43200
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.report.remind_pause_minutes
   # Participations read to open the sections of one report.
   - key: report.sections_read_max
     owner: mod-reports

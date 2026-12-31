@@ -59,8 +59,11 @@ fn form(mut extra: J) -> J {
 }
 
 /// What a family never reads on a report section (`access.internal`): the author, the review, the assessment.
-const HIDDEN_FROM_FAMILIES: [&str; 31] = [
+const HIDDEN_FROM_FAMILIES: [&str; 34] = [
+    "activities_other",
+    "confidential_note",
     "author_id",
+    "reminded_at",
     "returned_reason",
     "returned_at",
     "summary",
@@ -505,16 +508,25 @@ impl W {
 
     /// The id of a new value `code` of the agency's list `list`.
     async fn option(&self, list: &str, code: &str) -> J {
+        self.options(list, &[code]).await.remove(0)
+    }
+
+    /// The agency's list `list` with these values.
+    async fn options(&self, list: &str, codes: &[&str]) -> Vec<J> {
         let on = json!({ "code": list, "label": list });
         let on = self
             .call("POST", "/v1/records/option_list", "manager", Some(on))
             .await;
-        let v = json!({ "list_id": on.1["id"], "code": code, "label": code });
-        let (st, v) = self
-            .call("POST", "/v1/records/option_value", "manager", Some(v))
-            .await;
-        assert_eq!(st, StatusCode::CREATED, "{list}: {v}");
-        v["id"].clone()
+        let mut ids = vec![];
+        for code in codes {
+            let v = json!({ "list_id": on.1["id"], "code": code, "label": code });
+            let (st, v) = self
+                .call("POST", "/v1/records/option_value", "manager", Some(v))
+                .await;
+            assert_eq!(st, StatusCode::CREATED, "{list}: {v}");
+            ids.push(v["id"].clone());
+        }
+        ids
     }
 
     async fn command(&self, id: &J, command: &str, who: &str, inputs: J) -> (StatusCode, J) {
@@ -1265,7 +1277,8 @@ async fn opening_sections_refusals() {
         "a refused open writes nothing"
     );
     assert_eq!(w.open(rep, "tutor").await.0, StatusCode::OK);
-    // A roster with no party in a section role.
+    // Nobody on the roster but the pupil: the session's own tutor writes it. None, where the agency lists a role nobody
+    // has in it.
     let (_, lonely) = w
         .session(
             w.site_a,
@@ -1275,12 +1288,24 @@ async fn opening_sections_refusals() {
             "2026-11-02T16:00:00Z",
         )
         .await;
+    let list = async |roles: J| {
+        let k = &w.s.kernel;
+        let admin = w.ctx("admin");
+        k.set_tenant_setting(&admin, "report.section_roles", roles)
+            .await
+            .unwrap();
+    };
+    list(json!(["organiser"])).await;
     let (st, j) = w.open(lonely, "coord_a").await;
     assert_eq!(
         (st, code(&j)),
         (StatusCode::CONFLICT, "report_section.no_participant"),
         "{j}"
     );
+    list(json!(["provider"])).await;
+    let (st, j) = w.open(lonely, "coord_a").await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(j["items"][0]["author_id"], json!(w.id["tutor"]), "{j}");
     // A signed report takes no new section (positive case above: its draft took one).
     let (_, signed) = w
         .session(w.site_a, "tutor", "child", &parts, "2026-11-02T16:00:00Z")
@@ -1477,6 +1502,10 @@ async fn an_agency_chooses_what_each_form_requires() {
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{j}");
     let body = json!({ "rating_overall": 5, "subject_1_id": w.subject, "comment": "Fractions" });
     let (st, j) = w.patch("report_section", &sec["id"], "tutor", body).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let score = w.scores(sec, "tutor").await[0].clone();
+    let secure = json!({ "score": "secure" });
+    let (st, j) = w.patch("report_score", &score["id"], "tutor", secure).await;
     assert_eq!(st, StatusCode::OK, "{j}");
     let row = w.sections(*rep, "tutor").await["tutor"].clone();
     assert_eq!(
@@ -1900,6 +1929,495 @@ when { resource.tenant == principal.tenant && resource.site in Role::"remote_coo
     let (st, j) = plain.command(&sec, "approve", "coord_a", json!({})).await;
     assert_eq!(st, StatusCode::OK, "{j}");
     plain.done().await;
+    w.done().await;
+}
+
+/// The agency's form (`report.form`, G-PCW-14) is the one of the reports opened after it is set: one already open keeps
+/// its own. The short form asks its three ratings, or what the agency lists, and no score; a pupil who did not come is
+/// not rated on it, and what is written stays optional. The note for staff is no family's to read.
+#[tokio::test]
+async fn a_new_report_takes_the_agencys_form_and_keeps_it() {
+    let Some(w) = world().await else { return };
+    w.clock(at("2026-11-04T19:00:00Z")).await;
+    let parts = [("tutor", "provider"), ("child", "beneficiary")];
+    let set = async |key: &str, v: J| {
+        let k = &w.s.kernel;
+        k.set_tenant_setting(&w.ctx("admin"), key, v).await.unwrap();
+    };
+    let open = async |mode: &str, end: &str| {
+        let (occ, rep) = w
+            .session_in(mode, w.site_a, "tutor", "child", &parts, end)
+            .await;
+        assert_eq!(w.open(rep, "tutor").await.0, StatusCode::OK);
+        (occ, rep)
+    };
+    let row = async |rep: Uuid| w.sections(rep, "tutor").await["tutor"].clone();
+    let hand_in = async |rep: Uuid| {
+        let sec = row(rep).await;
+        w.command(&sec["id"], "hand_in", "tutor", json!({})).await
+    };
+    let three =
+        json!({ "rating_understanding": 4, "rating_participation": 3, "rating_autonomy": 5 });
+    let codes = ["reading_aloud", "exercises", "a_game", "revision"];
+    let done = w.options("report_work_done", &codes).await;
+
+    let (first, before) = open("remote", "2026-11-04T10:00:00Z").await;
+    set("report.form", json!("short")).await;
+    assert_eq!(w.open(before, "tutor").await.0, StatusCode::OK);
+    assert_eq!(
+        row(before).await["form"],
+        json!("full"),
+        "AN OPEN REPORT KEEPS ITS FORM"
+    );
+    let (_, j) = hand_in(before).await;
+    assert_eq!(
+        required_fields(&j).len(),
+        11,
+        "the full form asks what it did: {j}"
+    );
+    // The short form's limit and its rule on absence are its own.
+    let id = row(before).await["id"].clone();
+    let (st, j) = w
+        .patch(
+            "report_section",
+            &id,
+            "tutor",
+            json!({ "activity_ids": done }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "THE FULL FORM HAS NO LIMIT: {j}");
+    w.db.exec(&format!(
+        "UPDATE occurrences SET status = 'beneficiary_absent' WHERE id = '{first}'"
+    ))
+    .await;
+    let (st, j) = w.patch("report_section", &id, "tutor", three.clone()).await;
+    assert_eq!(st, StatusCode::OK, "THE FULL FORM IS AS IT WAS: {j}");
+    w.db.exec(&format!(
+        "UPDATE occurrences SET status = 'done' WHERE id = '{first}'"
+    ))
+    .await;
+    // A report of before the forms is on the full one.
+    w.db.exec(&format!(
+        "UPDATE report_sections SET form = NULL WHERE report_id = '{before}'"
+    ))
+    .await;
+    let (_, j) = hand_in(before).await;
+    assert!(
+        required_fields(&j).contains(&"rating_overall".to_owned()),
+        "A REPORT WITHOUT A FORM ASKS THE FULL ONE: {j}"
+    );
+
+    for (mode, end) in [
+        ("remote", "2026-11-04T12:00:00Z"),
+        ("in_person", "2026-11-04T14:00:00Z"),
+    ] {
+        let (_, rep) = open(mode, end).await;
+        let sec = row(rep).await;
+        assert_eq!(sec["form"], json!("short"), "THE AGENCY'S FORM, {mode}");
+        assert_eq!(sec["_can"]["hand_in"], json!(false));
+        let (_, j) = hand_in(rep).await;
+        let mut asked = required_fields(&j);
+        asked.sort();
+        let ratings = [
+            "activity_ids",
+            "rating_autonomy",
+            "rating_participation",
+            "rating_understanding",
+        ];
+        assert_eq!(asked, ratings, "SHORT FORM, {mode}: {j}");
+        // What was worked on: a few words of one's own, or one to three of the agency's list.
+        let set_done = |b: J| w.patch("report_section", &sec["id"], "tutor", b);
+        let (st, j) = set_done(json!({ "activities_other": "A game" })).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        let (_, j) = hand_in(rep).await;
+        let mut asked = required_fields(&j);
+        asked.sort();
+        assert_eq!(asked, ratings[1..], "OWN WORDS ANSWER, {mode}: {j}");
+        let (st, j) = set_done(three.clone()).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        assert_eq!(
+            row(rep).await["_can"]["hand_in"],
+            json!(true),
+            "NO SCORE ASKED"
+        );
+        let (_, j) = set_done(json!({ "activity_ids": done })).await;
+        assert_eq!(
+            code(&j),
+            "report_section.too_many_activities",
+            "AT MOST THREE: {j}"
+        );
+        let (st, j) =
+            set_done(json!({ "activity_ids": done[..3], "activities_other": null })).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        assert_eq!(row(rep).await["_can"]["hand_in"], json!(true), "the list");
+        // What it asks is the agency's.
+        set("report.required_short_form", json!(["message_to_pupil"])).await;
+        let (_, j) = hand_in(rep).await;
+        assert_eq!(required_fields(&j), ["message_to_pupil"], "{mode}: {j}");
+        let long = json!({ "activities_other": "a".repeat(201) });
+        let (st, j) = w.patch("report_section", &sec["id"], "tutor", long).await;
+        assert_eq!(
+            (st, code(&j)),
+            (StatusCode::UNPROCESSABLE_ENTITY, "field.too_long"),
+            "{j}"
+        );
+        let body = json!({
+            "message_to_pupil": "Well done", "activities_other": "A game", "confidential_note": "Tired lately"
+        });
+        let (st, j) = w.patch("report_section", &sec["id"], "tutor", body).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        let (st, j) = hand_in(rep).await;
+        assert_eq!(st, StatusCode::OK, "{mode}: {j}");
+        set(
+            "report.required_short_form",
+            json!([
+                "activity_ids",
+                "rating_understanding",
+                "rating_participation",
+                "rating_autonomy"
+            ]),
+        )
+        .await;
+
+        // Staff read the note; a parent of a validated report reads what is written for them, and no trace of it.
+        let (st, j) = w.command(&sec["id"], "approve", "coord_a", json!({})).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        assert_eq!(j["confidential_note"], json!("Tired lately"));
+        let (st, seen) = w.get("report_section", &sec["id"], "parent").await;
+        assert_eq!(st, StatusCode::OK, "{seen}");
+        assert_eq!(seen["message_to_pupil"], json!("Well done"));
+        for hidden in [
+            "confidential_note",
+            "activity_ids",
+            "activities_other",
+            "rating_autonomy",
+        ] {
+            assert_eq!(seen[hidden], J::Null, "HIDDEN FROM A PARENT: {hidden}");
+        }
+    }
+
+    // The pupil did not come: nothing is rated, what was rated before that was known is taken out, the rest may be
+    // written, and it is handed in as it is.
+    let (occ, rep) = open("remote", "2026-11-04T16:00:00Z").await;
+    let id = row(rep).await["id"].clone();
+    let write = |b: J| w.patch("report_section", &id, "tutor", b);
+    let (st, j) = write(json!({ "rating_overall": 1 })).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    w.db.exec(&format!(
+        "UPDATE occurrences SET status = 'beneficiary_absent' WHERE id = '{occ}'"
+    ))
+    .await;
+    for rating in RATINGS {
+        let (st, j) = write(json!({ rating: 2 })).await;
+        assert_eq!(
+            (st, code(&j)),
+            (StatusCode::CONFLICT, "report_section.pupil_absent"),
+            "RATED WITHOUT THE PUPIL, {rating}: {j}"
+        );
+    }
+    let (st, j) =
+        write(json!({ "summary": "Nobody came", "confidential_note": "Second time" })).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (_, j) = hand_in(rep).await;
+    assert_eq!(
+        code(&j),
+        "report_section.pupil_absent",
+        "HANDED IN WITH A RATING OF BEFORE: {j}"
+    );
+    let (st, j) = write(json!({ "rating_overall": null })).await;
+    assert_eq!(st, StatusCode::OK, "TAKEN OUT: {j}");
+    let (st, j) = hand_in(rep).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    w.done().await;
+}
+
+/// A report has one form, whoever joins it later; and only the kinds of session the agency lists take the short one,
+/// a meeting never: it asks its own list and its scores.
+#[tokio::test]
+async fn a_report_has_one_form_and_a_meeting_its_own() {
+    let Some(w) = world().await else { return };
+    w.clock(at("2026-11-04T19:00:00Z")).await;
+    let parts = [("tutor", "provider"), ("child", "beneficiary")];
+    let set = async |key: &str, v: J| {
+        let k = &w.s.kernel;
+        k.set_tenant_setting(&w.ctx("admin"), key, v).await.unwrap();
+    };
+    let session = async |end: &str| {
+        w.session_in("remote", w.site_a, "tutor", "child", &parts, end)
+            .await
+    };
+    let kind = async |occ: Uuid, kind: &str| {
+        let sql = format!("UPDATE occurrences SET kind = '{kind}' WHERE id = '{occ}'");
+        w.db.exec(&sql).await;
+    };
+    let forms = async |rep: Uuid| -> Vec<J> {
+        assert_eq!(w.open(rep, "tutor").await.0, StatusCode::OK);
+        let all = w.sections(rep, "coord_a").await;
+        all.values().map(|s| s["form"].clone()).collect()
+    };
+
+    let (occ, rep) = session("2026-11-04T10:00:00Z").await;
+    assert_eq!(forms(rep).await, [json!("full")]);
+    set("report.form", json!("short")).await;
+    w.part(occ, w.site_a, "tutor2", "provider").await;
+    assert_eq!(
+        forms(rep).await,
+        [json!("full"), json!("full")],
+        "ONE FORM FOR THE REPORT"
+    );
+
+    let (occ, rep) = session("2026-11-04T12:00:00Z").await;
+    kind(occ, "meeting").await;
+    assert_eq!(
+        forms(rep).await,
+        [json!("full")],
+        "A MEETING KEEPS ITS OWN FORM"
+    );
+    let sec = w.sections(rep, "tutor").await["tutor"].clone();
+    set("report.required_for_meetings", json!([])).await;
+    let (_, j) = w.command(&sec["id"], "hand_in", "tutor", json!({})).await;
+    assert_eq!(code(&j), "report_section.incomplete", "ITS SCORES: {j}");
+
+    set("report.short_form_kinds", json!(["field_event"])).await;
+    let (_, rep) = session("2026-11-04T14:00:00Z").await;
+    assert_eq!(
+        forms(rep).await,
+        [json!("full")],
+        "A KIND THE AGENCY LEFT OUT"
+    );
+    let (occ, rep) = session("2026-11-04T16:00:00Z").await;
+    kind(occ, "field_event").await;
+    assert_eq!(forms(rep).await, [json!("short")]);
+    w.done().await;
+}
+
+/// Staff ask the author of a report that is not handed in for it (G-PCW-16), one by one or in bulk: a message of its
+/// own, and none twice within the agency's pause, which the row's flag tells. Only the roles the agency lists, in their
+/// own schools, and never for a report already handed in.
+#[tokio::test]
+async fn staff_remind_an_author_and_not_twice_in_a_row() {
+    let Some(w) = world().await else { return };
+    w.clock(at("2026-11-04T17:00:00Z")).await;
+    let parts = [("tutor", "provider"), ("child", "beneficiary")];
+    let mut secs = vec![];
+    for end in ["10:00", "12:00", "14:00"] {
+        let end = format!("2026-11-04T{end}:00Z");
+        let (_, rep) = w.session(w.site_a, "tutor", "child", &parts, &end).await;
+        assert_eq!(w.open(rep, "tutor").await.0, StatusCode::OK);
+        secs.push((rep, w.sections(rep, "tutor").await["tutor"].clone()));
+    }
+    let id = |i: usize| secs[i].1["id"].clone();
+    let remind = async |i: usize, who: &str| w.command(&id(i), "remind", who, json!({})).await;
+    let set = async |key: &str, v: J| {
+        let k = &w.s.kernel;
+        k.set_tenant_setting(&w.ctx("admin"), key, v).await.unwrap();
+    };
+    let sent = async || {
+        w.run_timers().await;
+        w.sent("message.report.section_asked").await
+    };
+    let flag = async |i: usize| {
+        let j = w.get("report_section", &id(i), "coord_a").await.1;
+        j["_can"]["remind"].clone()
+    };
+
+    for who in ["tutor", "parent"] {
+        let (st, j) = remind(0, who).await;
+        assert_ne!(st, StatusCode::OK, "REMINDED BY {who}: {j}");
+    }
+    let end = "2026-11-04T16:00:00Z";
+    let far = [("tutor_b", "provider"), ("child2", "beneficiary")];
+    let (_, rep) = w.session(w.site_b, "tutor_b", "child2", &far, end).await;
+    assert_eq!(w.open(rep, "tutor_b").await.0, StatusCode::OK);
+    let far = w.sections(rep, "tutor_b").await["tutor_b"]["id"].clone();
+    let (st, j) = w.command(&far, "remind", "coord_a", json!({})).await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "another site: {j}");
+    set("report.reminded_by", json!(["manager"])).await;
+    let (st, j) = remind(0, "coord_a").await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "A ROLE NOT LISTED: {j}");
+    set("report.reminded_by", json!(["coordinator"])).await;
+
+    assert_eq!(flag(0).await, json!(true));
+    let (st, j) = remind(0, "coord_a").await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let got = sent().await;
+    assert_eq!(got.len(), 1, "THE AUTHOR IS ASKED: {got:?}");
+    assert_eq!(got[0].0, w.id["tutor"]);
+    // Within the pause nobody asks again, in bulk either: that row alone is refused.
+    let lately = (StatusCode::CONFLICT, "report_section.reminded_lately");
+    let (st, j) = remind(0, "coord_a").await;
+    assert_eq!((st, code(&j)), lately, "TWICE IN A ROW: {j}");
+    assert_eq!(flag(0).await, json!(false), "FLAG: asked lately");
+    let items = json!({ "items": [{ "id": id(0) }, { "id": id(1) }] });
+    let path = "/v1/bulk/report_section/remind";
+    let (st, job) = w.call("POST", path, "coord_a", Some(items)).await;
+    assert_eq!(st, StatusCode::ACCEPTED, "{job}");
+    assert_eq!(sent().await.len(), 2, "one more, for the other report");
+    // The pause is the agency's.
+    set("report.remind_pause_minutes", json!(60)).await;
+    w.clock(at("2026-11-04T18:01:00Z")).await;
+    assert_eq!(flag(0).await, json!(true), "THE PAUSE IS OVER");
+    let (st, j) = remind(0, "coord_a").await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(sent().await.len(), 3);
+    // Handed in: nobody is asked for it.
+    w.complete(&secs[2].1, "tutor").await;
+    let (st, j) = w.command(&id(2), "hand_in", "tutor", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (st, j) = remind(2, "coord_a").await;
+    assert_eq!(st, StatusCode::CONFLICT, "HANDED IN: {j}");
+    // ... even when it was asked for just before.
+    let (st, j) = remind(1, "coord_a").await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    w.complete(&secs[1].1, "tutor").await;
+    let (st, j) = w.command(&id(1), "hand_in", "tutor", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(sent().await.len(), 3, "ASKED FOR WHAT IS HANDED IN");
+    // An author who is staff too asks nobody for their own: that would keep the others from asking.
+    let (user, site) = (w.id["tutor"], w.site_a);
+    w.db.bootstrap_member(
+        w.tenant,
+        kernel_api::ActorId(user),
+        site,
+        "coordinator",
+        &[],
+    )
+    .await;
+    w.clock(at("2026-11-04T20:00:00Z")).await;
+    let (st, j) = remind(0, "tutor").await;
+    let own = (StatusCode::CONFLICT, "report_section.own_section");
+    assert_eq!((st, code(&j)), own, "THEIR OWN: {j}");
+    let j = w.get("report_section", &id(0), "tutor").await.1;
+    assert_eq!(j["_can"]["remind"], json!(false), "FLAG: their own");
+    w.done().await;
+}
+
+/// An author who turned report reminders off is not written to when staff ask for their report: whoever asks is told so,
+/// one by one and in bulk, the report counts as not asked for, and nobody else learns of the setting.
+#[tokio::test]
+async fn staff_learn_that_an_author_turned_reminders_off() {
+    let Some(w) = world().await else { return };
+    w.clock(at("2026-11-04T17:00:00Z")).await;
+    let mut ids = vec![];
+    for (site, tutor, child, end) in [
+        (w.site_a, "tutor", "child", "10:00"),
+        (w.site_b, "tutor_b", "child2", "12:00"),
+    ] {
+        let parts = [(tutor, "provider"), (child, "beneficiary")];
+        let end = format!("2026-11-04T{end}:00Z");
+        let (_, rep) = w.session(site, tutor, child, &parts, &end).await;
+        assert_eq!(w.open(rep, tutor).await.0, StatusCode::OK);
+        ids.push(w.sections(rep, tutor).await[tutor]["id"].clone());
+    }
+    let remind = async |who: &str| w.command(&ids[0], "remind", who, json!({})).await;
+    let sent = async || {
+        w.run_timers().await;
+        w.sent("message.report.section_asked").await
+    };
+    let choose = async |on: bool| {
+        w.db.exec(&format!(
+            "DELETE FROM notification_settings WHERE actor_id = '{0}'; \
+             INSERT INTO notification_settings (tenant_id, id, actor_id, report_reminders) \
+             VALUES ('{1}', '{2}', '{0}', {on})",
+            w.id["tutor"],
+            w.tenant.0,
+            Uuid::new_v4(),
+        ))
+        .await;
+    };
+    choose(false).await;
+    let off = (StatusCode::CONFLICT, "report_section.reminders_off");
+    let (st, j) = remind("coord_a").await;
+    assert_eq!((st, code(&j)), off, "ASKED IN SPITE OF THEIR SETTING: {j}");
+    let row = w.get("report_section", &ids[0], "coord_a").await.1;
+    assert_eq!(row["reminded_at"], J::Null, "SAID TO BE ASKED: {row}");
+    assert_eq!(row["_can"]["remind"], json!(true), "THE ROW TELLS IT");
+    // Who may not ask learns nothing of it.
+    for who in ["tutor", "parent"] {
+        let (st, j) = remind(who).await;
+        assert_ne!(st, StatusCode::OK, "{j}");
+        assert_ne!(code(&j), off.1, "TOLD OF THE SETTING: {who}");
+    }
+    // In bulk that line alone is refused, with the reason; the other author is written to.
+    let items = json!({ "items": [{ "id": ids[0] }, { "id": ids[1] }] });
+    let path = "/v1/bulk/report_section/remind";
+    let (st, job) = w.call("POST", path, "admin", Some(items)).await;
+    assert_eq!(st, StatusCode::ACCEPTED, "{job}");
+    let got: Vec<_> = sent().await.into_iter().map(|m| m.0).collect();
+    assert_eq!(got, [w.id["tutor_b"]], "IN BULK");
+    let path = format!(
+        "/v1/bulk/report_section/jobs/{}",
+        job["id"].as_str().unwrap()
+    );
+    let (_, done) = w.call("GET", &path, "admin", None).await;
+    assert!(done.to_string().contains(off.1), "WHY NOT, IN BULK: {done}");
+    // Turned on again: asked at once, no pause was started.
+    choose(true).await;
+    let (st, j) = remind("coord_a").await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(sent().await.len(), 2, "ASKED AGAIN");
+    w.done().await;
+}
+
+/// Who may read a report and not ask its author for it gets one refusal, whatever the author chose: a manager of the
+/// shipped pack, who reads every report and changes none, and a coordinator where the agency lists managers only.
+#[tokio::test]
+async fn only_who_may_ask_learns_that_reminders_are_off() {
+    let Some(w) = world().await else { return };
+    w.clock(at("2026-11-04T17:00:00Z")).await;
+    let parts = [("tutor", "provider"), ("child", "beneficiary")];
+    let end = "2026-11-04T10:00:00Z";
+    let (_, rep) = w.session(w.site_a, "tutor", "child", &parts, end).await;
+    assert_eq!(w.open(rep, "tutor").await.0, StatusCode::OK);
+    let id = w.sections(rep, "tutor").await["tutor"]["id"].clone();
+    let listed = async |roles: J| {
+        let (k, by) = (&w.s.kernel, "report.reminded_by");
+        k.set_tenant_setting(&w.ctx("admin"), by, roles)
+            .await
+            .unwrap();
+    };
+    for (who, roles) in [
+        ("manager", json!(["coordinator"])),
+        ("coord_a", json!(["manager"])),
+    ] {
+        listed(roles).await;
+        let (st, _) = w.get("report_section", &id, who).await;
+        assert_eq!(st, StatusCode::OK, "{who} reads it");
+        for on in [false, true] {
+            w.db.exec(&format!(
+                "DELETE FROM notification_settings WHERE actor_id = '{0}'; \
+                 INSERT INTO notification_settings (tenant_id, id, actor_id, report_reminders) \
+                 VALUES ('{1}', '{2}', '{0}', {on})",
+                w.id["tutor"],
+                w.tenant.0,
+                Uuid::new_v4(),
+            ))
+            .await;
+            let (st, j) = w.command(&id, "remind", who, json!({})).await;
+            assert_eq!(
+                st,
+                StatusCode::FORBIDDEN,
+                "THE REFUSAL TELLS THE SETTING: {who}, {on}: {j}"
+            );
+            let items = json!({ "items": [{ "id": id }] });
+            let path = "/v1/bulk/report_section/remind";
+            let (st, job) = w.call("POST", path, who, Some(items)).await;
+            if st == StatusCode::ACCEPTED {
+                w.run_timers().await;
+                let job = job["id"].as_str().unwrap();
+                let path = format!("/v1/bulk/report_section/jobs/{job}");
+                let (_, done) = w.call("GET", &path, who, None).await;
+                assert!(
+                    !done.to_string().contains("reminders_off"),
+                    "THE REFUSAL TELLS THE SETTING, IN BULK: {who}: {done}"
+                );
+            } else {
+                assert_eq!(st, StatusCode::FORBIDDEN, "IN BULK: {who}, {on}: {job}");
+            }
+        }
+    }
+    let sent = w.sent("message.report.section_asked").await;
+    assert_eq!(sent.len(), 0, "SENT BY WHO MAY NOT ASK");
     w.done().await;
 }
 
@@ -2574,7 +3092,9 @@ async fn daily_report_counts_the_local_day_across_dst() {
         );
     }
     // Two drafts: one due 24 Oct 18:00 local (ends 23 Oct + 1 day), one due 26 Oct 01:30 local... the second
-    // ends 25 Oct 00:30 local, so it is due 26 Oct 00:30 local (23:30Z on the 25th): not due on the 25th.
+    // ends 25 Oct 00:30 local, so it is due 26 Oct 00:30 local (23:30Z on the 25th): not due on the 25th. Each is
+    // opened before it is due: one opened later is due from then.
+    w.clock(at("2026-10-23T17:00:00Z")).await;
     let (_, d1) = w
         .session(w.site_a, "tutor", "child", &parts, "2026-10-23T16:00:00Z")
         .await;
@@ -3631,6 +4151,9 @@ async fn families_read_validated_sections_without_internal_fields() {
         )
         .await;
     assert_eq!(st, StatusCode::OK, "{j}");
+    // Staff asked for it, and its author was told: between them, never the family's to read.
+    run(&own, "remind", "coord_a", json!({})).await;
+    w.run_timers().await;
     // Own child's section: handed in, returned with a reason, handed in again, observed, validated. The other:
     // validated.
     run(&own, "hand_in", "tutor", json!({})).await;
@@ -3670,6 +4193,7 @@ async fn families_read_validated_sections_without_internal_fields() {
         "{staff}"
     );
     assert!(staff["returned_at"].is_string(), "{staff}");
+    assert!(staff["reminded_at"].is_string(), "{staff}");
     assert_eq!(
         (
             &staff["summary"],
@@ -4000,6 +4524,13 @@ async fn families_read_validated_sections_without_internal_fields() {
         !actions.contains(&"observe"),
         "parent reads the observation in the history: {actions:?}"
     );
+    // ... nor that staff asked for it, nor the run that told its author, a transaction of its own.
+    assert!(
+        !actions
+            .iter()
+            .any(|a| *a == "remind" || a.contains("section_asked")),
+        "PARENT READS THAT STAFF ASKED: {actions:?}"
+    );
     assert!(actions.contains(&"approve"), "{actions:?}");
     for e in &ph {
         assert_eq!(e["inputs"], J::Null, "parent reads history inputs: {e}");
@@ -4007,13 +4538,18 @@ async fn families_read_validated_sections_without_internal_fields() {
     // Every other entry is there, the same (its time, its states): only the writes that may set an internal field
     // are left out (the return, the observation, and plain updates, whose list names the assessment).
     let ids = |items: &[J]| -> Vec<J> { items.iter().map(|e| e["id"].clone()).collect() };
+    let asked = "automation.report_section_asked@v1";
     let staff_items: Vec<J> = h["items"]
         .as_array()
         .unwrap()
         .iter()
-        .filter(|e| !["send_back", "observe", "update"].contains(&e["action"].as_str().unwrap()))
+        .filter(|e| {
+            let a = e["action"].as_str().unwrap();
+            !["send_back", "observe", "update", "remind"].contains(&a) && a != asked
+        })
         .cloned()
         .collect();
+    assert!(h.to_string().contains(asked), "staff read the run: {h}");
     assert!(
         h["items"]
             .as_array()
@@ -4092,8 +4628,8 @@ async fn staff_without_view_internal_learn_nothing_from_a_write() {
         ),
         (
             "packs/tutoring/blueprints/report_section.yaml",
-            "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, activity_ids, comment]",
-            "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, activity_ids, comment, returned_reason]",
+            "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, activities_other, confidential_note, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, activity_ids, comment]",
+            "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, activities_other, confidential_note, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, activity_ids, comment, returned_reason]",
         ),
         (
             "packs/tutoring/blueprints/report_section.yaml",
@@ -4580,6 +5116,7 @@ async fn flags_and_writes_agree_where_checks_read_a_hidden_field() {
     // section of `a` with the participation of `b`'s row (a fresh pair, every reference visible to the manager).
     let mut row = w.scores(&a, "coord_a").await[0].clone();
     row["participation_id"] = score["participation_id"].clone();
+    row["beneficiary_id"] = score["beneficiary_id"].clone();
     let mut create = json!({});
     for f in [
         "section_id",
@@ -4753,6 +5290,7 @@ async fn a_command_reading_a_related_hidden_field_is_refused_and_off() {
         create[f] = row[f].clone();
     }
     create["participation_id"] = theirs["participation_id"].clone();
+    create["beneficiary_id"] = theirs["beneficiary_id"].clone();
     let (st, j) = w
         .call("POST", "/v1/records/report_score", "manager", Some(create))
         .await;
@@ -4887,8 +5425,8 @@ async fn a_unique_index_naming_a_hidden_field_answers_alike() {
         ),
         (
             "packs/tutoring/blueprints/report_section.yaml",
-            "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, activity_ids, comment]",
-            "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, activity_ids, comment, returned_reason]",
+            "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, activities_other, confidential_note, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, activity_ids, comment]",
+            "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, activities_other, confidential_note, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, activity_ids, comment, returned_reason]",
         ),
         (
             "packs/tutoring/blueprints/report_section.yaml",

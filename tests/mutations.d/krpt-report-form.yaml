@@ -1,0 +1,122 @@
+format: mutations/1
+# The agency's form of a new report (`report.form`), kept by the report it opened.
+mutations:
+  # The form is the agency's when the report opens.
+  - id: report-form-stamped
+    rule: rpr-15
+    file: crates/mod-reports/src/lib.rs
+    search: "                    (f::FORM.into(), form.clone()),\n"
+    replace: "                    // not said\n"
+    run: cargo test -p server --all-features --test reports a_new_report_takes_the_agencys_form_and_keeps_it
+    fails_with: "AN OPEN REPORT KEEPS ITS FORM"
+    needs: [db]
+
+  # The short form has no scores to fill.
+  - id: report-form-no-scores
+    rule: rpr-15
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "\"record.form == 'short' || related.occurrence.status == 'beneficiary_absent' ||"
+    replace: "\"related.occurrence.status == 'beneficiary_absent' ||"
+    run: cargo test -p server --all-features --test reports a_new_report_takes_the_agencys_form_and_keeps_it
+    fails_with: "NO SCORE ASKED"
+    needs: [db]
+
+  # Nobody rates a pupil who did not come, on any of the ratings.
+  - id: report-form-absent-not-rated
+    rule: rpr-15
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "record.rating_focus == null || record.form != 'short' || related.occurrence.status != 'beneficiary_absent'"
+    replace: "record.rating_focus == null || record.form != 'short' || related.occurrence.status != 'archived'"
+    run: cargo test -p server --all-features --test reports a_new_report_takes_the_agencys_form_and_keeps_it
+    fails_with: "RATED WITHOUT THE PUPIL, rating_focus"
+    needs: [db]
+
+  # The full form keeps the rule it had.
+  - id: report-form-absent-short-only
+    rule: rpr-15
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "record.rating_understanding == null || record.form != 'short' ||"
+    replace: "record.rating_understanding == null ||"
+    run: cargo test -p server --all-features --test reports a_new_report_takes_the_agencys_form_and_keeps_it
+    fails_with: "THE FULL FORM IS AS IT WAS"
+    needs: [db]
+
+  # A rating given before the absence was known does not go in.
+  - id: report-form-absent-hand-in
+    rule: rpr-15
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "|| (record.rating_overall == null && "
+    replace: "|| ("
+    run: cargo test -p server --all-features --test reports a_new_report_takes_the_agencys_form_and_keeps_it
+    fails_with: "HANDED IN WITH A RATING OF BEFORE"
+    needs: [db]
+
+  # A report of before the forms still asks what it did.
+  - id: report-form-none-is-full
+    rule: rpr-15
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "{ occurrence_mode: [remote, null], occurrence_kind: [tutorial, field_event, joint, null], form: [full, null] }"
+    replace: "{ occurrence_mode: [remote, null], occurrence_kind: [tutorial, field_event, joint, null], form: [full] }"
+    run: cargo test -p server --all-features --test reports a_new_report_takes_the_agencys_form_and_keeps_it
+    fails_with: "A REPORT WITHOUT A FORM ASKS THE FULL ONE"
+    needs: [db]
+
+  # One report, one form.
+  - id: report-form-one-per-report
+    rule: rpr-15
+    file: crates/mod-reports/src/lib.rs
+    search: "match existing.first() {"
+    replace: "match existing.first().filter(|_| false) {"
+    run: cargo test -p server --all-features --test reports a_report_has_one_form_and_a_meeting_its_own
+    fails_with: "ONE FORM FOR THE REPORT"
+    needs: [db]
+
+  # A meeting is never on the short form.
+  - id: report-form-meeting-own
+    rule: rpr-15
+    file: crates/mod-reports/src/lib.rs
+    search: "kind.is_none_or(|k| kinds.contains(&k))"
+    replace: "kind.is_none_or(|k| !kinds.is_empty() || kinds.contains(&k))"
+    run: cargo test -p server --all-features --test reports a_report_has_one_form_and_a_meeting_its_own
+    fails_with: "A MEETING KEEPS ITS OWN FORM"
+    needs: [db]
+
+  # The note for staff is masked like the assessment.
+  - id: report-form-note-internal
+    rule: rpr-15
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "activities, activities_other, confidential_note, cross_curricular, coordinator_observation, subject_1_id"
+    replace: "activities, activities_other, cross_curricular, coordinator_observation, subject_1_id"
+    run: cargo test -p server --all-features --test reports a_new_report_takes_the_agencys_form_and_keeps_it
+    fails_with: "HIDDEN FROM A PARENT: confidential_note"
+    needs: [db]
+
+  # A few words of one's own answer for the list.
+  - id: report-form-own-words
+    rule: rpr-15
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: ", activity_ids: activities_other }"
+    replace: " }"
+    run: cargo test -p server --all-features --test reports a_new_report_takes_the_agencys_form_and_keeps_it
+    fails_with: "OWN WORDS ANSWER"
+    needs: [db]
+
+  # A few of the list on the short form, as many as the agency says.
+  - id: report-form-three-at-most
+    rule: rpr-15
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "size(record.activity_ids) <= settings.most"
+    replace: "size(record.activity_ids) <= settings.most + 9"
+    run: cargo test -p server --all-features --test reports a_new_report_takes_the_agencys_form_and_keeps_it
+    fails_with: "AT MOST THREE"
+    needs: [db]
+
+  # The full form has no limit.
+  - id: report-form-limit-short-only
+    rule: rpr-15
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "\"record.form != 'short' || record.activity_ids == null ||"
+    replace: "\"record.activity_ids == null ||"
+    run: cargo test -p server --all-features --test reports a_new_report_takes_the_agencys_form_and_keeps_it
+    fails_with: "THE FULL FORM HAS NO LIMIT"
+    needs: [db]

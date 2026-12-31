@@ -84,8 +84,8 @@ mutations:
   - id: feedback-refused-settles
     rule: rpr-21
     file: crates/mod-occurrences/src/derived.rs
-    search: "                    self.records.batch(ctx, vec![Write::Timer(job)]).await?;\n                }\n                other =>"
-    replace: "                    let _ = job;\n                    self.open_record(ctx, r, e).await?;\n                }\n                other =>"
+    search: "                OnEnter::OPEN => self.plan_open(ctx, r, e).await?,\n"
+    replace: "                OnEnter::OPEN => self.open_record(ctx, r, e).await?,\n"
     run: cargo test -p server --all-features --test report_rules a_lesson_settles_whatever_refuses_its_feedback
     fails_with: "SETTLES whatever is refused"
     needs: [db]

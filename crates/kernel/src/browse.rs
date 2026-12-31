@@ -1784,7 +1784,8 @@ impl Kernel {
                 .into_iter()
                 .all(|f| crate::command::present(row.get(f)))
         };
-        if !filled(None) {
+        // ... and so does one that ran too lately on this row (`not_again`).
+        if !filled(None) || !crate::command::rested(c, row, offsets, self.clock.now(ctx.tenant)) {
             return Ok(false);
         }
         let guards: Vec<&str> = c

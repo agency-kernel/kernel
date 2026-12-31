@@ -1,0 +1,118 @@
+format: mutations/1
+# Staff ask an author for a report (command `remind`), never twice within the agency's pause (`not_again`).
+mutations:
+  # The pause holds at the write.
+  - id: command-pause
+    rule: rpr-13
+    file: crates/kernel/src/lifecycle.rs
+    search: "            && !command::rested(cmd, &cur, &offsets, self.clock.now(ctx.tenant))\n"
+    replace: "            && false\n"
+    run: cargo test -p server --all-features --test reports staff_remind_an_author_and_not_twice_in_a_row
+    fails_with: "TWICE IN A ROW"
+    needs: [db]
+
+  # ... and the row's flag tells it.
+  - id: command-pause-flag
+    rule: rpr-13
+    file: crates/kernel/src/browse.rs
+    search: "|| !crate::command::rested(c, row, offsets, self.clock.now(ctx.tenant))"
+    replace: "|| false"
+    run: cargo test -p server --all-features --test reports staff_remind_an_author_and_not_twice_in_a_row
+    fails_with: "FLAG: asked lately"
+    needs: [db]
+
+  # An author who turned report reminders off is not written to, and whoever asks is told.
+  - id: command-honours
+    rule: rpr-14
+    file: crates/kernel/src/lifecycle.rs
+    search: ".asks_not_to_be_told(&s.tx, ctx.tenant, (t, name), cur.get(&h.who))"
+    replace: ".asks_not_to_be_told(&s.tx, ctx.tenant, (t, name), None)"
+    run: cargo test -p server --all-features --test reports staff_learn_that_an_author_turned_reminders_off
+    fails_with: "ASKED IN SPITE OF THEIR SETTING"
+    needs: [db]
+
+  # Who may read the report and not ask for it does not learn of the choice.
+  - id: command-honours-after-right
+    rule: rpr-14
+    file: crates/kernel/src/lifecycle.rs
+    search: "        self.may_edit(s, ctx, t, id.0, &edit).await?;\n        // Read after the right to run it: only who may run the command learns of the person's choice.\n        if let Some(h) = &cmd.honours\n            && self\n                .asks_not_to_be_told(&s.tx, ctx.tenant, (t, name), cur.get(&h.who))\n                .await?\n        {\n            return Err(KernelError::Refused(\n                refused(&h.refused).with(\"command\", name),\n            ));\n        }\n"
+    replace: "        if let Some(h) = &cmd.honours\n            && self\n                .asks_not_to_be_told(&s.tx, ctx.tenant, (t, name), cur.get(&h.who))\n                .await?\n        {\n            return Err(KernelError::Refused(\n                refused(&h.refused).with(\"command\", name),\n            ));\n        }\n        self.may_edit(s, ctx, t, id.0, &edit).await?;\n"
+    run: cargo test -p server --all-features --test reports only_who_may_ask_learns_that_reminders_are_off
+    fails_with: "THE REFUSAL TELLS THE SETTING"
+    needs: [db]
+
+  # ... nor by the message itself, should they turn them off in between.
+  - id: report-asked-honours
+    rule: rpr-14
+    file: packs/tutoring/automations.yaml
+    search: "          template: message.report.section_asked\n          honours: { entity: notification_setting, party: actor_id, field: report_reminders }\n"
+    replace: "          template: message.report.section_asked\n"
+    run: cargo test -p manifest --lib the_reminders_honour_each_persons_settings
+    fails_with: "A REMINDER HONOURS THE MEMBER'S OWN SETTINGS: report_section_asked.tell_author"
+
+  # The choice is a declared one: with a default, for a person with no settings record.
+  - id: command-honours-declared
+    rule: rpr-14
+    file: crates/manifest/src/validate.rs
+    search: "crate::recipients::honours(m, &h.choice)"
+    replace: "Ok::<(), String>(())"
+    run: cargo test -p manifest --lib a_command_honours_a_declared_choice
+    fails_with: "no refusal"
+
+  # Only the roles the agency lists.
+  - id: report-reminded-by
+    rule: rpr-13
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "    roles_key: report.reminded_by\n"
+    replace: "    # anyone who may edit\n"
+    run: cargo test -p server --all-features --test reports staff_remind_an_author_and_not_twice_in_a_row
+    fails_with: "A ROLE NOT LISTED"
+    needs: [db]
+
+  # A pause counts from the command's own stamp.
+  - id: command-pause-own-stamp
+    rule: rpr-13
+    file: crates/manifest/src/validate.rs
+    search: "if c.set.get(&p.since).map(String::as_str) != Some(\"now\") {"
+    replace: "if false {"
+    run: cargo test -p manifest --lib a_commands_pause_is_its_own_stamp_and_a_declared_number
+    fails_with: "no refusal: not_again: due_at is not set to now by it"
+
+  # An author who is staff too does not ask for their own: the pause would keep the others from asking.
+  - id: report-remind-own
+    rule: rpr-13
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "    roles_key: report.reminded_by\n    guards:\n      - { require: \"record.author_id != actor\", refused: report_section.own_section }\n"
+    replace: "    roles_key: report.reminded_by\n"
+    run: cargo test -p server --all-features --test reports staff_remind_an_author_and_not_twice_in_a_row
+    fails_with: "THEIR OWN"
+    needs: [db]
+
+  # A family does not read when staff asked for the report.
+  - id: report-remind-internal
+    rule: rpr-13
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "returned_at, reminded_at, summary,"
+    replace: "returned_at, summary,"
+    run: cargo test -p server --all-features --test reports families_read_validated_sections_without_internal_fields
+    fails_with: "parent reads reminded_at"
+    needs: [db]
+
+  # ... nor, in the history, the automation's run after that command.
+  - id: hidden-command-run-history
+    rule: rpr-13
+    file: crates/kernel/src/history.rs
+    search: "hidden.contains(action) || after.iter().any(|f| action.starts_with(f))"
+    replace: "hidden.contains(action) || (after.is_empty() && false)"
+    run: cargo test -p server --all-features --test reports families_read_validated_sections_without_internal_fields
+    fails_with: "PARENT READS THAT STAFF ASKED"
+    needs: [db]
+
+  # Such a run tells nobody but a person the record hides.
+  - id: hidden-command-run-tells
+    rule: rpr-13
+    file: crates/manifest/src/validate.rs
+    search: "n.to.as_ref().is_some_and(|to| internal.contains(to))"
+    replace: "(n.to.is_some() || !internal.is_empty())"
+    run: cargo test -p manifest --lib a_run_after_a_hidden_command_only_tells_people_the_record_hides
+    fails_with: "no refusal: command_run on remind, which may set an internal field"

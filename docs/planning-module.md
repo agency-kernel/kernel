@@ -401,8 +401,10 @@ over a relation), expired proposals moved by a timer, places released when a pai
 lessons `docs/lessons.d/reports.md`). A report has one `report_section` per party of its occurrence in a role of
 `report.section_roles` (G13) and, in each, one `report_score` row per party in `report.scored_roles`: a child table
 that references its section, follows its site and author (record rule) and freezes with it (a lock reading the
-parent, G19). `POST /v1/reports/{id}/sections` opens them (idempotent: a later roster addition gets its rows), for
-a caller who sees the report, while the report is a draft; the rows are written by the flow principal. Sections and
+parent, G19). They open by themselves once the session is settled, in a job of their own (`on_enter`, `opens`); the
+session's own provider and beneficiary count while nobody is known to have come in their role.
+`POST /v1/reports/{id}/sections` opens them too (idempotent: a later roster addition gets its rows), for
+a caller who sees the report, while the report is a draft; the rows are written by the flow principal (the timer's, in the job). Sections and
 scores are then written through the generic records edge. Validation and correction (G14–G16): the author hands in a
 complete section (`hand_in`, subject only), a coordinator of the site validates it (`approve`) or sends it back with a reason, and
 reopens a validated one for a correction; nobody does either to their own section (four eyes, the only way to keep

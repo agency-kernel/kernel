@@ -185,11 +185,17 @@ keys:
   report.required_by_video: { group: reports, order: 36, risk: medium, help: registry.help.report.required_by_video, level: advanced }
   report.required_on_site: { group: reports, order: 37, risk: medium, help: registry.help.report.required_on_site, level: advanced }
   report.required_for_meetings: { group: reports, order: 38, risk: medium, help: registry.help.report.required_for_meetings, level: advanced }
+  report.form: { group: reports, order: 35, risk: medium, help: registry.help.report.form, level: advanced }
+  report.short_form_kinds: { group: reports, order: 43, risk: medium, help: registry.help.report.short_form_kinds, level: advanced }
+  report.short_form_activities_max: { group: reports, order: 44, risk: low, help: registry.help.report.short_form_activities_max, level: advanced }
+  report.required_short_form: { group: reports, order: 40, risk: medium, help: registry.help.report.required_short_form, level: advanced }
   report.required_when_absent: { group: reports, order: 41, risk: medium, help: registry.help.report.required_when_absent, level: advanced }
   report.validated_by: { group: reports, order: 39, risk: high, help: registry.help.report.validated_by, level: advanced }
   report.corrected_by: { group: reports, order: 45, risk: high, help: registry.help.report.corrected_by, level: advanced }
   report.deleted_by: { group: reports, order: 46, risk: high, help: registry.help.report.deleted_by, level: advanced }
-  report.sections_read_max: { group: reports, order: 40, risk: low, help: registry.help.report.sections_read_max, level: platform }
+  report.reminded_by: { group: reports, order: 57, risk: medium, help: registry.help.report.reminded_by, level: advanced }
+  report.remind_pause_minutes: { group: reports, order: 58, risk: medium, help: registry.help.report.remind_pause_minutes, level: advanced }
+  report.sections_read_max: { group: reports, order: 59, risk: low, help: registry.help.report.sections_read_max, level: platform }
   report.digest_read_max: { group: reports, order: 50, risk: low, help: registry.help.report.digest_read_max, level: platform }
   report.period_batch_max: { group: reports, order: 60, risk: low, help: registry.help.report.period_batch_max, level: platform }
   feedback.opens_for: { group: reports, order: 61, risk: medium, help: registry.help.feedback.opens_for, level: advanced }
