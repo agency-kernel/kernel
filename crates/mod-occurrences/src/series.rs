@@ -392,7 +392,7 @@ pub struct Planner<R, S> {
     clock: Arc<dyn Clock>,
     pub(crate) manifest: &'static Manifest,
     /// Who reads the holidays.
-    calendar: crate::holidays::Reader,
+    pub(crate) calendar: crate::holidays::Reader,
     /// The command bound to the module's `void_one` slot ("this" cancellations).
     void_one: crate::Bound,
     /// The command bound to the module's `move_one` slot (an occurrence with children changing slot).
@@ -602,11 +602,7 @@ impl<R: Records, S: Settings> Planner<R, S> {
             &draft,
             self.fresh(ctx, &draft, &BTreeSet::new(), 0).await?,
         ));
-        // Told only to whoever may plan there, as for one session (`Occurrences::create`).
-        if let Err(why) = self.within(ctx, &draft, &[], &writes).await {
-            self.records.dry_run(ctx, writes).await?;
-            return Err(why);
-        }
+        self.within(ctx, &draft, &[], &writes).await?;
         // The series is the row the unit of work stored (or would store, for a preview): one source for both, never
         // a read back, which a caller who may create but not view a series would be refused.
         let (first, occ) = self.commit_all(ctx, writes).await?;

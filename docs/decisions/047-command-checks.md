@@ -41,7 +41,11 @@ recurring holidays) into it, and guards are sync CEL that cannot read.
    is refused (`occurrence.closed_day`, with the day) when it is closed, unless the session allows a closed day
    (`closed_day_allowed`; a session of a series carries its series' `closed_day_policy: allow` there from when it was
    planned, and no route changes a series' policy since, so the check reads no series). A move within the same day is
-   not refused: nothing new is planned on it.
+   not refused for the day: nothing new is planned on it. **Added 28 Dec 2026 (k-session-planning-rights):** the check
+   reads the state of the school first. Where its profile is not active, another start or a later end is refused on any
+   day (`occurrence.site_closed`), a session that allows closed days included; an earlier end, and time added to a
+   session under way, are not. The planning of sessions and series holds to the same rule, and says so only to who may
+   make the change. A tutor's dates may change all the same: their series at such a school stop where they did.
 
 ## Consequences
 

@@ -629,6 +629,7 @@ reason.series.frequency_unsupported: "Une série se répète au plus chaque jour
 reason.series.no_occurrence: "La série n'a aucune séance : chaque date est fermée ou hors de sa période"
 reason.series.closed_day_policy_unknown: "Règle de jour fermé inconnue : {policy}"
 reason.occurrence.closed_day: "Le {day} est un jour fermé"
+reason.occurrence.site_closed: "Cet établissement est suspendu ou fermé : aucune séance ne peut y être planifiée"
 reason.occurrence.conflict: "La salle, le tuteur ou l'élève est déjà pris à cette heure ({hidden} masqués)"
 reason.occurrence.provider_not_checked: "Le tuteur n'a pas de vérification d'antécédents valable pour cette séance"
 reason.occurrence.substitute_not_checked: "Le remplaçant n'a pas de vérification d'antécédents valable pour cette séance"

@@ -148,6 +148,7 @@ provides:
     - series.frequency_unsupported
     - series.closed_day_policy_unknown
     - occurrence.closed_day
+    - occurrence.site_closed
     - occurrence.conflict
     - presence.not_a_participant
     - board.not_allowed

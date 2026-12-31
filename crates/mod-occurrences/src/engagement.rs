@@ -148,16 +148,23 @@ impl<R: Records, S: Settings> Planner<R, S> {
             let series = self.series_by(ctx, "provider_id", user).await?;
             let (on, rest): (Vec<Series>, Vec<Series>) =
                 series.into_iter().partition(|s| followed(s.until_on));
-            let on: Vec<(Series, NaiveDate)> = on
-                .into_iter()
-                .map(|s| (to(&s), s))
-                .filter(|(to, s)| s.until_on < Some(*to))
-                .map(|(to, s)| (s, to))
-                .collect();
-            let on = self.run_on(ctx, &on).await?;
+            let mut longer: Vec<(Series, NaiveDate)> = vec![];
+            for s in on {
+                let to = to(&s);
+                let Some(last) = s.until_on.filter(|u| *u < to) else {
+                    continue;
+                };
+                // The tutor's dates are theirs at every school: a series at one that is not open stops where it does.
+                match self.open(ctx, &s).await {
+                    Ok(()) => longer.push((s, to)),
+                    Err(PortError::Refused(_)) => out.extended.stopped.push((s.id.0, last)),
+                    Err(e) => return Err(e),
+                }
+            }
+            let on = self.run_on(ctx, &longer).await?;
             writes.extend(on.writes);
             out.extended.blocked = on.blocked;
-            out.extended.stopped = on.stopped;
+            out.extended.stopped.extend(on.stopped);
             for s in &rest {
                 let cut = self.cut(ctx, s, end).await?;
                 for w in &cut {

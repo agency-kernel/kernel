@@ -703,6 +703,49 @@ impl W {
     }
 }
 
+/// At a school that is not open neither the pair's end nor the tutor's commitment plans a session: the pair is refused,
+/// the tutor's dates change and the series stops where it did. An earlier end still calls sessions off.
+#[tokio::test]
+async fn nothing_runs_on_at_a_school_that_is_not_open() {
+    let Some(w) = world().await else { return };
+    let a = &w.a;
+    w.follow_setting(a, "apply").await;
+    let p = w.pair(a, "active").await;
+    let who = w.person(a, &p).await;
+    let had = w.live(&p).await;
+    w.db.exec(&format!(
+        "DELETE FROM site_profiles WHERE org_unit_id = '{site}';
+         INSERT INTO site_profiles (tenant_id, id, org_unit_id, status) VALUES ('{}', '{}', '{site}', 'closed')",
+        a.tenant.0,
+        Uuid::now_v7(),
+        site = a.site
+    ))
+    .await;
+    let path = format!("/v1/pairs/{}/extend", p.id);
+    let b = json!({ "until_on": "2027-02-28" });
+    let (st, j) = send(&w.s, "POST", &path, &a.staff, Some(b)).await;
+    let told = (st, j["code"].as_str());
+    assert_eq!(
+        told,
+        (409, Some("occurrence.site_closed")),
+        "A PAIR RUNS ON: {j}"
+    );
+    let set = |from: &'static str| {
+        let more = json!({});
+        w.commit_for(&a.staff, who, json!(from), json!(3), more)
+    };
+    let (st, j) = set("2026-11-28").await;
+    assert_eq!(st, 200, "THE TUTOR'S DATES ARE STUCK: {j}");
+    assert_eq!(j["items"], json!([]), "A COMMITMENT RUNS ON: {j}");
+    assert_eq!(w.live(&p).await, had, "A COMMITMENT RUNS ON");
+    let stopped = json!([{ "series_id": p.series, "ends_on": "2027-01-31" }]);
+    assert_eq!(j["stopped"], stopped, "the series that stops is told");
+    let (st, j) = set("2026-10-15").await;
+    assert_eq!(st, 200, "{j}");
+    assert!(w.live(&p).await < had, "nothing is called off: {j}");
+    w.done().await;
+}
+
 /// A tutor's commitment ends earlier, then later: their series stop at the new end, then run on to it, the dates
 /// cancelled before planned again. What has started stays as it is.
 #[tokio::test]

@@ -56,7 +56,7 @@ fn me(tenant: kernel_api::TenantId) -> RequestCtx {
 
 impl Records for Fake {
     async fn list(&self, _: &RequestCtx, entity: &str, q: ListQuery) -> PortResult<Vec<Record>> {
-        if entity == crate::periods::ENTITY {
+        if [crate::periods::ENTITY, crate::holidays::PROFILES].contains(&entity) {
             return Ok(vec![]);
         }
         if entity == ROOMS {

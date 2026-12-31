@@ -117,8 +117,8 @@ impl People {
     }
 }
 
-/// When the session a write plans starts; none for a write that moves no session.
-fn start(w: &Write) -> Option<DateTime<Utc>> {
+/// When the session a write plans starts, and ends where the write says it; none for a write that moves no session.
+fn slot(w: &Write) -> Option<(DateTime<Utc>, Option<DateTime<Utc>>)> {
     let (entity, set): (_, &Record) = match w {
         Write::Create { entity, fields } | Write::Update { entity, fields, .. } => (entity, fields),
         Write::Command { entity, inputs, .. } => (entity, inputs),
@@ -126,28 +126,58 @@ fn start(w: &Write) -> Option<DateTime<Utc>> {
             return None;
         }
     };
-    match set.get(START) {
+    let time = |f: &str| match set.get(f) {
         Some(Value::Time(t)) if entity == crate::ENTITY => Some(*t),
         _ => None,
-    }
+    };
+    Some((time(START)?, time("ends_at")))
 }
 
 impl<R: Records, S: Settings> Planner<R, S> {
-    /// [`People::check`] for the sessions of `s` that `writes` plan on a day it has none of `had` on.
+    /// [`People::check`] for the sessions of `s` that `writes` plan on a day it has none of `had` on; and
+    /// [`crate::open::check`] when they give one another time than those of `had`, a longer one, or the series a later
+    /// last day. Either refusal is told only to who may write `writes`: they run first, rolled back.
     pub(crate) async fn within(
         &self,
         ctx: &RequestCtx,
         s: &Series,
         had: &[Occurrence],
-        writes: impl IntoIterator<Item = &Write>,
+        writes: &[Write],
+    ) -> PortResult<()> {
+        match self.within_dates(ctx, s, had, writes).await {
+            Err(why) => {
+                self.records.dry_run(ctx, writes.to_vec()).await?;
+                Err(why)
+            }
+            ok => ok,
+        }
+    }
+
+    async fn within_dates(
+        &self,
+        ctx: &RequestCtx,
+        s: &Series,
+        had: &[Occurrence],
+        writes: &[Write],
     ) -> PortResult<()> {
         let tz = recurrence::zone(&s.time_zone)?;
         let day = |t| recurrence::local(t, tz).date();
+        let slots: Vec<_> = writes.iter().filter_map(slot).collect();
+        let holds = |o: &Occurrence, (from, to): &(DateTime<Utc>, Option<DateTime<Utc>>)| {
+            o.starts_at == *from && to.is_none_or(|t| t <= o.ends_at)
+        };
+        let new = |x: &(DateTime<Utc>, _)| !had.iter().any(|o| holds(o, x));
+        let runs_on = |w: &Write| {
+            matches!(w, Write::Update { entity, fields, .. } if entity == crate::series::ENTITY
+                && matches!(fields.get("until_on"), Some(Value::Date(d)) if s.until_on.is_some_and(|u| u < *d)))
+        };
+        if slots.iter().any(new) || writes.iter().any(runs_on) {
+            self.open(ctx, s).await?;
+        }
         let had: BTreeSet<NaiveDate> = had.iter().map(|o| day(o.starts_at)).collect();
-        let days = writes
+        let days = slots
             .into_iter()
-            .filter_map(start)
-            .map(day)
+            .map(|(from, _)| day(from))
             .filter(|d| !had.contains(d))
             .collect();
         let whose = Whose {
@@ -159,5 +189,10 @@ impl<R: Records, S: Settings> Planner<R, S> {
         People::of(self.manifest)?
             .check(with, ctx, whose, &days)
             .await
+    }
+
+    /// [`crate::open::check`] at the school of `s`.
+    pub(crate) async fn open(&self, ctx: &RequestCtx, s: &Series) -> PortResult<()> {
+        crate::open::check(&self.records, self.calendar, ctx.tenant, s.site_id).await
     }
 }

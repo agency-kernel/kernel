@@ -4,7 +4,7 @@
 //! a series carries its series' `closed_day_policy` from when it was planned, and no route changes that policy since).
 //! The same rule as a one-off's create and a series
 //! edit, now on every path that runs the command. It reads as the declared principal `calendar` only, and its refusal
-//! names the day, nothing else.
+//! names the day, nothing else. A session moved at a school that is not open is refused first ([`crate::open`]).
 use kernel_api::{
     CheckCall, CommandCheck, ConfigKey, NaiveDate, PortError, PortResult, Reason, Record, Records,
     RequestCtx, Settings, Value, read, settings,
@@ -41,10 +41,15 @@ impl CommandCheck for OccurrenceChecks {
         call: &CheckCall<'_>,
     ) -> PortResult<()> {
         let after = call.after;
+        let site = read::uuid(after, "site_id")?;
+        // Another time or a later end is a new plan, on the same day too: none at a school that is not open.
+        let longer = read::time(after, "ends_at")? > read::time(call.before, "ends_at")?;
+        if longer || after.get("starts_at") != call.before.get("starts_at") {
+            crate::open::check(unit, self.calendar, ctx.tenant, site).await?;
+        }
         if after.get("closed_day_allowed") == Some(&Value::Bool(true)) {
             return Ok(());
         }
-        let site = read::uuid(after, "site_id")?;
         let tz = recurrence::zone(&settings::text_at(unit, ctx, TENANT_ZONE, site).await?)?;
         let day = |r: &Record| -> PortResult<NaiveDate> {
             Ok(recurrence::local(read::time(r, "starts_at")?, tz).date())
