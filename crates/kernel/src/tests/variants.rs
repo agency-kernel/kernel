@@ -153,8 +153,8 @@ async fn each_record_runs_its_variants_lifecycle() {
         Some(Value::Uuid(u)) => *u,
         other => panic!("id {other:?}"),
     });
-    let absent = || at_version(set(&[("status", "beneficiary_absent")]), 1);
-    // A tutorial's beneficiary can be absent...
+    let absent = || at_version(set(&[("status", "provider_absent")]), 1);
+    // A tutorial's provider can be absent...
     k.update(&timer, "occurrences", tutorial, absent())
         .await
         .expect("a tutorial's transition");

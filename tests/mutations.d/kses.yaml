@@ -3986,10 +3986,46 @@ mutations:
     fails_with: "INBOUND: A MESSAGE WAITS FOR A SECOND CONNECTION"
     needs: [db]
 
+  - id: meeting-outcome-remote-typed
+    rule: sout-5
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "(meeting_type == null || (participations"
+    replace: "(meeting_type != 'collective' || (participations"
+    run: cargo test -p server --all-features --test session_outcome a_meeting_ends_as_who_came_says
+    fails_with: "ENDS AS, remote welcome, animator true, people false"
+    needs: [db]
+
+  - id: meeting-outcome-remote-alone
+    rule: sout-5
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "now >= ends_at && meeting_type == 'information' && participations"
+    replace: "now >= ends_at && meeting_type == 'welcome' && participations"
+    run: cargo test -p server --all-features --test session_outcome a_meeting_ends_as_who_came_says
+    fails_with: "ENDS AS, remote information, animator true, people false"
+    needs: [db]
+
+  - id: meeting-outcome-site-people
+    rule: sout-5
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "(meeting_type != 'information' || participations"
+    replace: "(true || participations"
+    run: cargo test -p server --all-features --test session_outcome a_meeting_ends_as_who_came_says
+    fails_with: "ENDS AS, in_person information, animator true, people false: done"
+    needs: [db]
+
+  - id: meeting-outcome-site-alone
+    rule: sout-5
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "now >= closes_at && meeting_type == 'information' && participations"
+    replace: "now >= closes_at && meeting_type == 'information' && false && participations"
+    run: cargo test -p server --all-features --test session_outcome a_meeting_ends_as_who_came_says
+    fails_with: "ENDS AS, in_person information, animator true, people false: missed"
+    needs: [db]
+
   - id: cjoin-held-with-a-place
     rule: cjoin-2
     file: packs/tutoring/blueprints/occurrence.yaml
-    search: " && participations.exists(p, p.joined && p.role == 'beneficiary')"
+    search: " && participations.exists(p, p.joined && (p.role == 'beneficiary' || (p.role == 'observer' && meeting_type != 'collective')))"
     replace: " && true"
     run: cargo test -p server --all-features --test booking who_the_call_lets_in_is_who_came
     fails_with: "held or not, by who came"
@@ -4051,8 +4087,8 @@ mutations:
   - id: cjoin-held-with-an-organiser
     rule: cjoin-2
     file: packs/tutoring/blueprints/occurrence.yaml
-    search: "participations.exists(p, p.joined && p.role in ['organiser', 'provider'])"
-    replace: "participations.exists(p, p.joined)"
+    search: "(participations.exists(p, p.joined && p.role in ['organiser', 'provider']) && participations"
+    replace: "(participations.exists(p, p.joined) && participations"
     run: cargo test -p server --all-features --test booking a_meeting_is_joined_with_a_place
     fails_with: "held or not, by who connected"
     needs: [db]
@@ -4096,8 +4132,8 @@ mutations:
   - id: cjoin-held-by-its-provider
     rule: cjoin-2
     file: packs/tutoring/blueprints/occurrence.yaml
-    search: "p.role in ['organiser', 'provider'])"
-    replace: "p.role in ['organiser'])"
+    search: "(participations.exists(p, p.joined && p.role in ['organiser', 'provider']) && participations"
+    replace: "(participations.exists(p, p.joined && p.role in ['organiser']) && participations"
     run: cargo test -p server --all-features --test booking who_the_call_lets_in_is_who_came
     fails_with: "HELD BY ITS PROVIDER"
     needs: [db]

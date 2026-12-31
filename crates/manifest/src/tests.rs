@@ -5080,11 +5080,10 @@ fn variants_choose_a_lifecycle_per_kind_and_mode() {
             lc.allows("done", "archived", CauseName::User),
             "{kind} {mode}: shared transition"
         );
-        let tutorial = kind == "tutorial";
         assert_eq!(
             lc.allows("planned", "beneficiary_absent", CauseName::Timer),
-            tutorial,
-            "{kind} {mode}: only a tutorial has an absent beneficiary"
+            kind != "field_event",
+            "{kind} {mode}: a field event has no absent beneficiary"
         );
     }
     let m = tutoring();
@@ -5225,7 +5224,7 @@ fn variant_declarations_are_checked() {
     );
     // No dead declarations: a transition may not leave a state the variant never reaches. Commands reach states
     // in every variant (`absent_beneficiary` reaches beneficiary_absent, its guard aside), so the case points that
-    // command elsewhere: a meeting then never reaches beneficiary_absent, and a transition out of it is dead.
+    // command elsewhere: a field event then never reaches beneficiary_absent, and a transition out of it is dead.
     let e = tutoring_with_all(&[
         (
             OCC,
@@ -5234,8 +5233,8 @@ fn variant_declarations_are_checked() {
         ),
         (
             OCC,
-            "    - applies_when: { kind: meeting }\n      transitions:\n",
-            "    - applies_when: { kind: meeting }\n      transitions:\n        - { from: beneficiary_absent, to: done, by: [timer] }\n",
+            "    - applies_when: { kind: field_event }\n      transitions:\n",
+            "    - applies_when: { kind: field_event }\n      transitions:\n        - { from: beneficiary_absent, to: done, by: [timer] }\n",
         ),
     ])
     .expect_err("a dead declaration is refused");

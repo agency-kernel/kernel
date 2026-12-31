@@ -1448,7 +1448,7 @@ async fn only_who_is_on_the_session_writes_or_is_scored() {
     let there = w.enrol(s, w.tutor, "provider").await;
     w.attendance(there, "present").await;
     w.at("2027-01-05T20:00:00Z").await;
-    assert_eq!(w.state(s).await, "done");
+    assert_eq!(w.state(s).await, "beneficiary_absent");
     let want = (vec![json!(w.tutor)], vec![]);
     assert_eq!(w.opened(s).await, want, "A MEETING scores nobody absent");
 }
