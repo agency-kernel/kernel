@@ -329,6 +329,7 @@ reasons:
   - { code: individual.employer_of_tutor_only, status: 422 }
   - { code: individual.specialty_of_learner_only, status: 422 }
   - { code: individual.offer_of_tutor_only, status: 422 }
+  - { code: individual.recognition_of_tutor_only, status: 422 }
   - { code: individual.department_missing, status: 422 }
   - { code: individual.contact_taken, status: 409 }
   - { code: individual.import_duplicate, status: 409, params: [like_item] }

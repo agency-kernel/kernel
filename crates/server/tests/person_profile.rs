@@ -450,6 +450,45 @@ async fn a_renamed_situation_keeps_its_code() {
     assert_eq!((st, &j["total"]), (StatusCode::OK, &json!(1)), "{j}");
 }
 
+/// A tutor says whether they want their volunteering recognised, one of the four answers; nobody else does.
+#[tokio::test]
+async fn a_tutor_says_whether_their_volunteering_is_recognised() {
+    let Some(w) = world().await else { return };
+    let m = w.manager.clone();
+    let (st, j) = w.join(&m, "Keen", json!({ "recognition": "yes" })).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let (st, j) = w.join(&m, "Plain", json!({})).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let path = "/v1/records/individual?f.recognition=yes";
+    let (_, j) = w.call("GET", path, &w.coordinator, None).await;
+    let names = j["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| &r["last_name"]);
+    assert_eq!(names.collect::<Vec<_>>(), ["Keen"], "FILTERED: {j}");
+    let (st, j) = w.join(&m, "Odd", json!({ "recognition": "maybe" })).await;
+    assert_eq!(
+        st,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "AN ANSWER OFF THE LIST: {j}"
+    );
+    let (st, j) = w
+        .join(
+            &m,
+            "Pupil",
+            json!({ "kind": "learner", "recognition": "yes" }),
+        )
+        .await;
+    let code = j["code"].as_str();
+    let only = Some("individual.recognition_of_tutor_only");
+    assert_eq!(
+        (st, code),
+        (StatusCode::UNPROCESSABLE_ENTITY, only),
+        "A PUPIL ANSWERS: {j}"
+    );
+}
+
 /// The second contact is a third person: the staff of the person's site and the person read it; a remote coordinator,
 /// who reads the person and their other answers, reads null. The person reads no partner's name: partners are
 /// staff-only.

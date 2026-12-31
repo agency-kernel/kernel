@@ -538,6 +538,7 @@ reason.individual.exit_comment_missing: "Add a comment that explains this reason
 reason.individual.exit_reason_missing: "Choose the reason this person is leaving"
 reason.individual.employer_of_tutor_only: "Only a tutor has an employer"
 reason.individual.specialty_of_learner_only: "Only a learner has specialties"
+reason.individual.recognition_of_tutor_only: "Only a tutor says whether their volunteering is recognised"
 reason.individual.offer_of_tutor_only: "Only a tutor says how many pupils they want and in which programmes"
 reason.individual.contact_taken: "Someone else already has this contact"
 reason.individual.import_duplicate: "This person is already there"

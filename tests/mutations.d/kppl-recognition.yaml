@@ -1,0 +1,12 @@
+# Mutation checks of a tutor's recognised volunteering (lane K-PPL).
+format: mutations/1
+mutations:
+  # Anyone answers.
+  - id: kppl-recognition-tutor
+    rule: ADR-004
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "record.kind == 'tutor' || record.recognition == null"
+    replace: "record.kind != 'staff' || record.recognition == null"
+    run: cargo test -p server --all-features --test person_profile a_tutor_says_whether
+    fails_with: "A PUPIL ANSWERS"
+    needs: [db]

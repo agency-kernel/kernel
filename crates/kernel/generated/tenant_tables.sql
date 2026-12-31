@@ -1307,6 +1307,7 @@ CREATE TABLE IF NOT EXISTS individuals (
   second_contact_phone text,
   partner_id uuid,
   club_id uuid,
+  recognition text CHECK (recognition IN ('yes', 'no', 'interested', 'unknown')),
   site_label text,
   managed_by_label text,
   situation_label text,

@@ -538,6 +538,7 @@ reason.individual.exit_comment_missing: "Ajoutez un commentaire qui explique ce 
 reason.individual.exit_reason_missing: "Choisissez le motif de départ de cette personne"
 reason.individual.employer_of_tutor_only: "Seul un tuteur a un employeur"
 reason.individual.specialty_of_learner_only: "Seul un élève a des spécialités"
+reason.individual.recognition_of_tutor_only: "Seul un tuteur indique si son engagement est valorisé"
 reason.individual.offer_of_tutor_only: "Seul un tuteur indique combien d'élèves il souhaite et dans quels programmes"
 reason.individual.contact_taken: "Une autre personne a déjà cette coordonnée"
 reason.individual.import_duplicate: "Cette personne existe déjà"
