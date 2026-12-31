@@ -175,9 +175,10 @@ function Flows({ d, t, edit }: { d: AutomationsDoc; t: T; edit: Edit }) {
 /** A number in the unit's range; one outside it, or not whole, is said and not drafted. */
 function OffsetInput({ unit, b, value, disabled, t, onPick }: { unit: Unit; b: Bounds; value: number | undefined; disabled: boolean; t: T; onPick: (n: number) => void }) {
   const [text, setText] = useState(value === undefined ? '' : String(value));
-  // the same input while typing (a new one would lose the focus): it takes a value only when it is another number
+  // the same input while typing (a new one would lose the focus): it takes a value only when it is another number;
+  // a unit the timing no longer uses goes empty, so the field shows no number that is not drafted
   useEffect(() => {
-    setText((x) => (value === undefined ? x : x !== '' && Number(x) === value ? x : String(value)));
+    setText((x) => (value === undefined ? '' : x !== '' && Number(x) === value ? x : String(value)));
   }, [value]);
   const n = Number(text);
   const bad = text !== '' && !(Number.isInteger(n) && n >= b.min && n <= b.max);
