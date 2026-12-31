@@ -849,11 +849,14 @@ export const RUNTIME_FAMILIES = /^(runtime|dashboard|toast|reason|notice|form|ta
 function runtimeStrings(all: Record<string, string>, root: DocNode): Record<string, string> {
   const commands = namedOf(root, 'command');
   const calls = namedOf(root, 'call');
+  // the words of the settings' choices: only a page that shows the settings carries them
+  const settings = namedOf(root, 'block').has('settings@1');
   const callOf = (k: string) => [...calls].some((c) => k === `call.${c}` || k.startsWith(`call.${c}.`));
   return Object.fromEntries(
     Object.entries(all).filter(
       ([k]) =>
         RUNTIME_FAMILIES.test(k) ||
+        (settings && k.startsWith('word.')) ||
         (k.startsWith('command.') && commands.has(k.slice('command.'.length))) ||
         (k.startsWith('call.') && callOf(k)),
     ),

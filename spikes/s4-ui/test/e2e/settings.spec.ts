@@ -48,7 +48,8 @@ async function mockSettings(page: Page, opts: { holdDry?: boolean } = {}) {
       if (!it) errors.push({ code: 'config.not_tenant_scoped', params: { key } });
       else if (it.type === 'int' && v !== null && (typeof v !== 'number' || !Number.isInteger(v))) errors.push({ code: 'config.bad_value', params: { key } });
       else if (it.type === 'int' && v !== null && ((it.min !== null && v < it.min) || (it.max !== null && v > it.max))) errors.push({ code: 'config.out_of_range', params: { key, min: it.min, max: it.max } });
-      else if (it.options.length && v !== null && !it.options.includes(v)) errors.push({ code: 'config.bad_value', params: { key } });
+      else if (it.type === 'text_list' && v !== null && !(Array.isArray(v) && v.every((x) => it.options.includes(x)))) errors.push({ code: 'config.bad_value', params: { key } });
+      else if (it.type !== 'text_list' && it.options.length && v !== null && !it.options.includes(v)) errors.push({ code: 'config.bad_value', params: { key } });
     }
     if (errors.length) return answer(422, { code: errors[0].code, params: errors[0].params, errors });
     if (body.version !== db.version) return answer(409, { code: 'record.stale', params: { entity: 'settings', expected: String(body.version), current: String(db.version) } });
@@ -332,4 +333,25 @@ test('G-PCL-30: UNDO DRAWS THE VALUE IN ITS OWN UNIT AGAIN', async ({ page }) =>
   await unit.selectOption('days');
   await amount.fill('3');
   await expect.poll(() => dries().at(-1)?.body.values?.['occurrence.justify_window_minutes']).toBe(4320);
+});
+
+test('a setting of several choices: each a box in words, all the chosen ones ticked, and the list sent whole', async ({ page }) => {
+  const { db, saves } = await mockSettings(page);
+  const list = (key: string, label: string, value: string[], options: string[]) => db.items.push({ key, type: 'text_list', label, value, source: 'platform', default: value, min: null, max: null, options, can_edit: true });
+  list('assignment.rules', 'Who works with whom', ['usual_pair', 'even_load'], ['usual_pair', 'frequent_pair', 'even_load']);
+  list('occurrence.may_plan', 'Who may plan', ['manager:meeting:remote'], ['coordinator', 'manager', 'tutor'].flatMap((r) => ['tutorial', 'meeting'].flatMap((k) => ['in_person', 'remote'].map((m) => `${r}:${k}:${m}`))));
+  await open(page);
+  const rules = page.getByRole('group', { name: 'Who works with whom' });
+  await expect(rules.getByRole('checkbox', { name: 'The usual pair' }), 'EVERY CHOSEN VALUE IS TICKED').toBeChecked();
+  await expect(rules.getByRole('checkbox', { name: 'Even share' }), 'EVERY CHOSEN VALUE IS TICKED').toBeChecked();
+  await expect(rules.getByRole('checkbox', { name: 'Pairs that often work together' })).not.toBeChecked();
+  await rules.getByRole('checkbox', { name: 'Pairs that often work together' }).check();
+  await expect(rules.locator('[data-order]')).toHaveText('In this order: The usual pair, Even share, Pairs that often work together');
+  // many choices are folded under what is chosen
+  const plan = page.getByRole('group', { name: 'Who may plan' });
+  await expect(plan.getByRole('checkbox').first()).toBeHidden();
+  await plan.getByText('Manager · Meeting · Remote').first().click();
+  await expect(plan.getByRole('checkbox', { name: 'Manager · Meeting · Remote' })).toBeChecked();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => saves()[0]?.body.values, 'THE LIST IS SENT WHOLE').toEqual({ 'assignment.rules': ['usual_pair', 'even_load', 'frequent_pair'] });
 });

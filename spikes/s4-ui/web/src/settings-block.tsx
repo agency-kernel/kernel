@@ -7,15 +7,18 @@ import { createPreview, formatValue, interpolate, isDurationUnit, readable, stor
 import { readTick, useHoldPopups, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import type { ReasonCode } from '@s4/schema';
 
-/** An allowed value's label: the API sends the values only; their labels are platform strings, else the value. */
-const optionLabel = (ctx: RenderCtx, it: SettingItem, v: string) => ctx.s(`settings.option.${it.key}.${v}`, it.options.find((o) => o.value === v)?.label ?? v);
+/** A value in words (`word.<value>`); a paired one (`coordinator:remote`) part by part. A part without a word stays. */
+const worded = (ctx: RenderCtx, v: string) => v.split(':').map((part) => ctx.s(`word.${part}`, part)).join(' · ');
+/** An allowed value's label: the API sends the values only; their labels are the key's own platform string, else the
+ *  value's words. */
+const optionLabel = (ctx: RenderCtx, it: SettingItem, v: string) => ctx.s(`settings.option.${it.key}.${v}`, worded(ctx, v));
 
 /** A value as the user reads it (a list joined, an unset value as a dash). */
 function shown(ctx: RenderCtx, it: SettingItem, v: unknown): string {
   if (v === null || v === undefined || v === '') return '—';
   // G-PCL-30: a duration in the unit people read (7 days, not 10080 minutes)
   if (it.type === 'int' && isDurationUnit(it.unit) && typeof v === 'number') return storedText(v, it.unit, ctx.locale);
-  if (Array.isArray(v)) return v.map((x) => formatValue(x, it.type === 'date_list' ? 'date' : undefined, ctx.locale)).join(', ');
+  if (Array.isArray(v)) return v.map((x) => (it.type === 'date_list' ? formatValue(x, 'date', ctx.locale) : optionLabel(ctx, it, String(x)))).join(', ') || '—';
   return it.options.some((o) => o.value === String(v)) ? optionLabel(ctx, it, String(v)) : formatValue(v, undefined, ctx.locale);
 }
 
@@ -32,6 +35,7 @@ const WIDGET_TYPES = ['int', 'time_zone', 'time_of_day', 'date_list', 'text', 'h
 /** The widget a key's type calls for. */
 function Widget({ ctx, it, value, set, id, err, disabled }: { ctx: RenderCtx; it: SettingItem; value: unknown; set: (v: unknown) => void; id: string; err?: string; disabled: boolean }) {
   const common = { id, disabled, 'aria-invalid': err ? true : undefined, 'aria-describedby': err ? `${id}-err` : undefined };
+  if (it.options.length && it.type.endsWith('_list')) return <Choices ctx={ctx} it={it} value={Array.isArray(value) ? value.map(String) : []} set={set} common={common} />;
   if (it.options.length)
     return (
       <select {...common} value={value == null ? '' : String(value)} onChange={(e) => set(e.target.value)}>
@@ -79,6 +83,30 @@ function Widget({ ctx, it, value, set, id, err, disabled }: { ctx: RenderCtx; it
     default:
       return null;
   }
+}
+
+/** Past this many choices they are folded under what is chosen. */
+const FOLD = 8;
+/** Several of a key's allowed values, each a box to tick. Some keys run in their order: a value keeps its place, one
+ *  ticked goes last, and with two or more the order is said. */
+function Choices({ ctx, it, value, set, common }: { ctx: RenderCtx; it: SettingItem; value: string[]; set: (v: unknown) => void; common: { id: string; disabled: boolean; 'aria-describedby'?: string } }) {
+  const chosen = value.map((v) => optionLabel(ctx, it, v)).join(', ') || '—';
+  const boxes = (
+    <span className="ff-choices">
+      {it.options.map((o) => (
+        <label key={o.value} className="ff-choice">
+          <input type="checkbox" value={o.value} disabled={common.disabled} checked={value.includes(o.value)} onChange={(e) => set(e.target.checked ? [...value, o.value] : value.filter((v) => v !== o.value))} />
+          {optionLabel(ctx, it, o.value)}
+        </label>
+      ))}
+    </span>
+  );
+  return (
+    <div id={common.id} role="group" aria-label={it.label} aria-describedby={common['aria-describedby']} data-choices>
+      {it.options.length > FOLD ? <details><summary>{chosen}</summary>{boxes}</details> : boxes}
+      {it.options.length <= FOLD && value.length > 1 && <span className="meta" data-order>{interpolate(ctx.s('settings.in_order', 'In this order: {value}'), { value: chosen })}</span>}
+    </div>
+  );
 }
 
 /** G-PCL-30: a duration entered as an amount and a unit (the key's own or a larger one), stored in the key's unit.
@@ -355,9 +383,8 @@ export const SettingsBlock = ({ node, ctx }: NodeProps) => {
           const source = resets ? 'default' : isChanged ? 'changed' : it.source;
           return (
             <div className="ff settings-item" key={it.key} data-key={it.key} data-source={source} data-can-edit={it.can_edit || undefined}>
-              <label htmlFor={id} className="ff-label">
-                {it.label}
-              </label>
+              {/* a group of boxes is named by itself (its aria-label), not by a label's `for` */}
+              {it.options.length > 0 && it.type.endsWith('_list') && !resets ? <span className="ff-label" aria-hidden="true">{it.label}</span> : <label htmlFor={id} className="ff-label">{it.label}</label>}
               {!hasWidget || resets ? (
                 <output id={id}>{shown(ctx, it, resets ? it.default : value)}</output>
               ) : (
