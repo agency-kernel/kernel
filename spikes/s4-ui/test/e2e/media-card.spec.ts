@@ -34,10 +34,18 @@ async function setUp(page: Page) {
     { id: 'm3', name: 'Elsewhere', url: 'https://unknown.example.test/x.png', kind: 'background', status: 'active' },
     { id: 'm4', name: 'Tricky', url: `https://${MEDIA_HOST}@unknown.example.test/y.png`, kind: 'background', status: 'active' },
     { id: 'm5', name: 'Pack sky', url: 'asset:backgrounds/sky_1.png', kind: 'background', status: 'active' },
+    { id: 'm7', name: 'Our own sky', url: null, picture: { name: 'sky.png', type: 'png', size: PNG.length, sha256: 'd7' }, kind: 'background', status: 'active' },
+    { id: 'm8', name: 'Broken', url: null, picture: { name: 'x.png', type: 'png', size: 3, sha256: 'd8' }, kind: 'background', status: 'active' },
+    { id: 'm9', name: 'Nothing yet', url: null, picture: null, kind: 'background', status: 'active' },
     { id: 'm6', name: 'Pack tour', url: 'asset:tour.mp4', kind: 'video', status: 'active' },
   ];
+  const read: string[] = [];
   await page.route('**/v1/**', (route) => {
     const u = new URL(route.request().url());
+    if (u.pathname.startsWith('/v1/files/')) {
+      read.push(`${route.request().headers().authorization?.split(' ')[0]} ${u.pathname}`);
+      return u.pathname.includes('/m7/') ? route.fulfill({ status: 200, contentType: 'image/png', body: PNG }) : json(route, 404, { code: 'record.not_found' });
+    }
     const [, kind, entity, id] = u.pathname.split('/').filter(Boolean);
     if (kind === 'meta') return json(route, 200, meta(entity));
     if (kind === 'records' && entity === 'media_item' && !id) return json(route, 200, { items: rows, total: rows.length, can: {} });
@@ -52,7 +60,7 @@ async function setUp(page: Page) {
   await page.route((u) => /\/assets\/.*\.(png|mp4)$/.test(u.pathname), (route) => (assets.push(route.request().url()), route.fulfill({ status: 200, contentType: route.request().url().endsWith('.png') ? 'image/png' : 'video/mp4', body: route.request().url().endsWith('.png') ? PNG : Buffer.alloc(0) })));
   const unknown: string[] = [];
   await page.route('https://unknown.example.test/**', (route) => (unknown.push(route.request().url()), route.abort()));
-  return { media, assets, unknown };
+  return { media, assets, unknown, read };
 }
 
 async function open(page: Page, base: string) {
@@ -69,7 +77,7 @@ test('web: image and video cards with captions, alt text and badges; an unlisted
   const net = await setUp(page);
   const errors = await open(page, WEB);
   const region = page.getByRole('region', { name: 'Media' });
-  await expect(region.getByRole('listitem')).toHaveCount(6);
+  await expect(region.getByRole('listitem')).toHaveCount(9);
   // the image: alt text from its caption, loaded from the listed host
   await expect(region.getByRole('img', { name: 'Blue sky' })).toBeVisible();
   await expect.poll(() => net.media).toContain(`https://${MEDIA_HOST}/sky.png`);
@@ -85,6 +93,14 @@ test('web: image and video cards with captions, alt text and badges; an unlisted
   const assetUrl = (path: string) => new URL(`assets/${path}`, page.url()).href;
   await expect(region.getByRole('img', { name: 'Pack sky' })).toBeVisible();
   await expect.poll(() => net.assets).toContain(assetUrl('backgrounds/sky_1.png'));
+  // an uploaded picture is read with the person's sign-in and drawn; one that cannot be read, or not there yet, says so
+  const own = region.getByRole('img', { name: 'Our own sky' });
+  await expect(own).toBeVisible();
+  await own.scrollIntoViewIfNeeded();
+  await expect.poll(() => own.evaluate((c) => (c as HTMLCanvasElement).width)).toBe(1);
+  expect(net.read).toContain('Bearer /v1/files/media_item/m7/picture');
+  await expect(region.locator('li[data-id="m8"]')).toContainText('This picture could not be loaded.');
+  await expect(region.locator('li[data-id="m9"]')).toContainText('No picture yet.');
   // videos load nothing before play: no request for either video
   await page.waitForTimeout(300);
   expect(net.media.filter((u) => u.endsWith('.mp4'))).toEqual([]);
@@ -110,10 +126,13 @@ test('native: the same cards; an unlisted host is never requested', async ({ pag
   const net = await setUp(page);
   const errors = await open(page, NATIVE);
   const region = page.getByRole('region', { name: 'Media' });
-  await expect(region.getByRole('listitem')).toHaveCount(6);
+  await expect(region.getByRole('listitem')).toHaveCount(9);
   await expect(region.getByRole('button', { name: 'Play Welcome tour' })).toBeVisible();
   // the two unlisted addresses and the two pack assets (no asset base on a device): a note, no media
   await expect(region.getByText('Not shown: this address is not allowed here.')).toHaveCount(4);
+  await expect(region.getByRole('img', { name: 'Our own sky' })).toBeVisible();
+  await expect(region.getByText('This picture could not be loaded.')).toHaveCount(1);
+  await expect(region.getByText('No picture yet.')).toHaveCount(1);
   await expect(region.getByRole('button', { name: 'Play Pack tour' })).toHaveCount(0);
   await page.waitForTimeout(300);
   expect(net.unknown).toEqual([]);

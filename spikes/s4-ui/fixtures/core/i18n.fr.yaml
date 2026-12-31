@@ -508,6 +508,8 @@ compare.left_out: '{n} autres ne sont pas affichés'
 compare.left_out.one: '{n} autre n’est pas affiché'
 compare.title: Côte à côte
 media.blocked: 'Non affiché : cette adresse n''est pas autorisée ici.'
+media.none: 'Pas encore d''image.'
+media.unreadable: 'Cette image n''a pas pu être chargée.'
 media.empty: Rien à afficher pour l’instant.
 media.play: Lire
 media.title: Médias

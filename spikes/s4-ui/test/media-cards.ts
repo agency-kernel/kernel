@@ -13,7 +13,7 @@ export const MEDIA_NODE = {
   props: {
     query: MEDIA_QUERY,
     title: 'Media',
-    fields: { url: 'url', caption: 'name', kind: 'kind', status: 'status' },
+    fields: { url: 'url', picture: 'picture', caption: 'name', kind: 'kind', status: 'status' },
     video_kinds: ['video'],
     hosts: [MEDIA_HOST],
     asset_base: 'assets/',
@@ -22,7 +22,7 @@ export const MEDIA_NODE = {
 
 /** Adds the page and its query; `roles` may read the query. */
 export function addMediaPage(files: Files, roles: string[] = ['manager']) {
-  files.tenant.queries[MEDIA_QUERY] = { entity: 'media_item', kind: 'list', fields: ['id', 'name', 'url', 'kind', 'status'], args: { limit: '100', sort: 'sort_order' } };
+  files.tenant.queries[MEDIA_QUERY] = { entity: 'media_item', kind: 'list', fields: ['id', 'name', 'url', 'picture', 'kind', 'status'], args: { limit: '100', sort: 'sort_order' } };
   for (const r of roles) files.cedar.roles[r].queries.push(MEDIA_QUERY);
   files.pages[MEDIA_PAGE_ID] = { format: 'ui/1', id: MEDIA_PAGE_ID, route: '/media', title: 'Media', layout: { type: 'stack', id: 'root', children: [structuredClone(MEDIA_NODE)] } };
   return files;

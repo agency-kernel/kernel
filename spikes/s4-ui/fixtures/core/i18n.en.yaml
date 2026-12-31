@@ -503,6 +503,8 @@ compare.left_out: '{n} more not shown'
 compare.left_out.one: '{n} more not shown'
 compare.title: Side by side
 media.blocked: 'Not shown: this address is not allowed here.'
+media.none: 'No picture yet.'
+media.unreadable: 'This picture could not be loaded.'
 media.empty: Nothing to show yet.
 media.play: Play
 media.title: Media

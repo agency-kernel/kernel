@@ -2594,3 +2594,29 @@ mutations:
     replace: "{ let _ = f; false }"
     run: cargo test -p manifest --lib a_last_place_and_a_most_are_checked_at_load
     fails_with: "within: kind has a default"
+  - id: bop-bg-card-address-wins
+    rule: bop-bg-4
+    file: spikes/s4-ui/web/src/blocks/media-card/logic.ts
+    search: "f.picture && !video && !addressed ? fileOf"
+    replace: "f.picture && !video ? fileOf"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/media-card.test.ts'
+    fails_with: "an address wins"
+
+  - id: bop-bg-card-no-video-picture
+    rule: bop-bg-4
+    file: spikes/s4-ui/web/src/blocks/media-card/logic.ts
+    search: "f.picture && !video && !addressed ? fileOf"
+    replace: "f.picture && !addressed ? fileOf"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/media-card.test.ts'
+    fails_with: "no picture for a video"
+
+  - id: bop-bg-card-empty
+    rule: bop-bg-4
+    file: spikes/s4-ui/web/src/blocks/media-card/logic.ts
+    search: "empty: !addressed && !file,"
+    replace: "empty: false,"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/media-card.test.ts'
+    fails_with: "neither: empty"
