@@ -286,6 +286,12 @@ for (const width of [375, 768, 1440])
     const legend = page.getByRole('list', { name: 'Legend' });
     await expect(legend.getByRole('listitem').nth(1), 'G-PCL-34: THE LEGEND SAYS A SERIES IS NOT NARROWED').toHaveText(/^Sessions \(not narrowed by every filter\)$/);
     await expect(legend.getByRole('listitem').nth(0)).not.toContainText('not narrowed');
+    // and beside its number, where a row says its counts
+    const row = rows(page, 'mix').first();
+    await expect(row, 'G-PCL-34: A ROW SAYS A SERIES IS NOT NARROWED').toHaveAccessibleName(/, Sessions [0-9]+ \(not narrowed by every filter\), Total [0-9]+$/);
+    await row.focus();
+    await expect(page.getByRole('tooltip').getByText(/^Sessions/), 'G-PCL-34: A TOOLTIP SAYS A SERIES IS NOT NARROWED').toHaveText(/^Sessions: [0-9]+ \(not narrowed by every filter\)$/);
+    await expect(page.getByRole('tooltip').getByText(/^Learners/)).not.toContainText('not narrowed');
     const n = reads.counts.length;
     await page.getByRole('radiogroup', { name: 'Period' }).getByRole('radio', { name: 'This year' }).click();
     await expect.poll(() => reads.counts.length).toBeGreaterThanOrEqual(n + 2);

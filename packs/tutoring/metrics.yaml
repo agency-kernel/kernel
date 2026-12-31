@@ -112,6 +112,77 @@ metrics:
         - { field: pairs_received, op: eq, value: 0 }
     part: { field: tutors_free, op: range, from: 1 }
     by: [site_id, department]
+  # Hours still to come: sessions planned, not those under way.
+  - id: hours_planned
+    label: metric.hours_planned
+    entity: occurrence
+    measure: sum
+    of: duration_hours
+    filter: { and: [{ field: status, op: eq, value: planned }, { field: kind, op: not_in, values: [joint] }] }
+    time: starts_at
+    by: [site_id, kind, delivery_mode]
+  # Of the reports asked for, those handed in. A deleted one was not asked for in the end.
+  - id: reports_written_share
+    label: metric.reports_written_share
+    entity: report_section
+    measure: share
+    filter: { field: status, op: in, values: [draft, submitted, validated] }
+    part: { field: status, op: in, values: [submitted, validated] }
+    time: due_at
+    by: [occurrence_kind, occurrence_mode]
+  # Of the pupils whose attendance was taken, those who came, late or not. One not taken yet counts in neither.
+  - id: attendance_share
+    label: metric.attendance_share
+    entity: participation
+    measure: share
+    filter: { and: [{ field: role, op: eq, value: beneficiary }, { field: status, op: eq, value: active }, { field: attendance, op: is_not_empty }] }
+    part: { field: attendance, op: in, values: [present, late] }
+  # Of the sessions held, those with a feedback sent. Over the sessions: a draft is its writer's alone, so a share of the
+  # feedback itself would read as 100% to everybody else.
+  - id: feedback_complete_share
+    label: metric.feedback_complete_share
+    entity: occurrence
+    measure: share
+    filter: { and: [{ field: status, op: eq, value: done }, { field: kind, op: not_in, values: [joint] }] }
+    part: { field: feedback, op: exists, where: { field: status, op: eq, value: complete } }
+    time: starts_at
+    by: [site_id, kind, delivery_mode]
+  # What the sites aim for this year; a site without a target adds nothing.
+  - id: volunteers_target
+    label: metric.volunteers_target
+    entity: site_profile
+    measure: sum
+    of: target_volunteers
+    filter: { field: status, op: eq, value: active }
+    by: [school_type]
+  - id: pupils_target
+    label: metric.pupils_target
+    entity: site_profile
+    measure: sum
+    of: target_pupils
+    filter: { field: status, op: eq, value: active }
+    by: [school_type]
+  - id: service_volunteers_target
+    label: metric.service_volunteers_target
+    entity: site_profile
+    measure: sum
+    of: target_service_volunteers
+    filter: { field: status, op: eq, value: active }
+    by: [school_type]
+  # Active tutors, by what they do in life; and how long they commit for.
+  - id: tutors
+    label: metric.tutors
+    entity: individual
+    measure: count
+    filter: { and: [{ field: kind, op: eq, value: tutor }, { field: status, op: eq, value: active }] }
+    by: [site_id, situation_id]
+  - id: commitment_months
+    label: metric.commitment_months
+    entity: individual
+    measure: average
+    of: engagement_months
+    filter: { and: [{ field: kind, op: eq, value: tutor }, { field: status, op: eq, value: active }] }
+    by: [site_id, situation_id]
   # Each person's own attendance rate, averaged: everybody weighs the same, whatever their number of sessions. Someone
   # whose attendance was never taken is left out.
   - id: attendance_per_person

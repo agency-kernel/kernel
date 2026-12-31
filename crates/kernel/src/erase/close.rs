@@ -118,10 +118,11 @@ impl Closing<'_> {
 }
 
 /// What is still to come for a person, one row of it.
-fn ahead(c: &ToCome, tenant: TenantId, ids: &[Uuid], now: DateTime<Utc>) -> Built {
+pub(crate) fn ahead(c: &ToCome, tenant: TenantId, ids: &[Uuid], now: DateTime<Utc>) -> Built {
     let mut b = Binder::new(tenant);
     let ids = b.bind(Param::UuidArray(ids.to_vec()));
-    let now = b.bind(Param::Time(now));
+    let due = (c.starts).map(|at| format!(" AND c.{at} > {}", b.bind(Param::Time(now))));
+    let due = due.unwrap_or_default();
     let mut on = |of: &str, by: &[(&'static str, String)]| -> String {
         let each = by
             .iter()
@@ -141,10 +142,9 @@ fn ahead(c: &ToCome, tenant: TenantId, ids: &[Uuid], now: DateTime<Utc>) -> Buil
         ));
     }
     let sql = format!(
-        "SELECT 1 FROM {} c WHERE c.tenant_id = {} AND c.{} > {now}{states} AND ({}) LIMIT 1",
+        "SELECT 1 FROM {} c WHERE c.tenant_id = {}{due}{states} AND ({}) LIMIT 1",
         c.table,
         Binder::TENANT,
-        c.starts,
         held.join(" OR ")
     );
     b.finish(sql)

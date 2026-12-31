@@ -381,6 +381,9 @@
     "givers": [
       "exists"
     ],
+    "feedback": [
+      "exists"
+    ],
     "legacy_id": [
       "eq",
       "in",

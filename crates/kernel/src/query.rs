@@ -297,6 +297,27 @@ pub(crate) struct Count<'a> {
     pub measure: Measure<'a>,
 }
 
+impl Count<'_> {
+    /// Whether the caller may see none of the records it counts, or of those it counts them through or by.
+    pub(crate) fn unseen(&self) -> bool {
+        let never = |v: &Residual| *v == Residual::Never;
+        let through = self.through.as_ref().is_some_and(|t| never(&t.view));
+        let meets = self.meets.as_ref().is_some_and(|m| {
+            never(&m.view) || m.person.as_ref().is_some_and(|(_, view)| never(view))
+        });
+        never(&self.view)
+            || through
+            || meets
+            || match &self.measure {
+                Measure::Ratio(of, over) => of.unseen() || over.unseen(),
+                Measure::Fill { of, over, room, .. } => {
+                    of.unseen() || over.unseen() || room.as_ref().is_some_and(|r| r.unseen())
+                }
+                _ => false,
+            }
+    }
+}
+
 /// The days `[from, to)`, with the first instant of each in the tenant's zone.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Days {
@@ -1327,17 +1348,24 @@ pub(crate) fn set_person(t: &Table, tenant: TenantId, id: Uuid, by: &str, person
 }
 
 /// The ids of the rows of `kind` whose `values` columns hold the same text, trimmed and without case
-/// (`access.same_person`), among the rows `sight` lets the caller read (a record read's: `view`, or its summary).
+/// (`access.same_person`), among the rows `sight` lets the caller read (a record read's: `view`, or its summary), and
+/// with `here` those of one unit alone, less the row it names: (the unit's column, the unit, the row).
 pub(crate) fn same_person(
     t: &Table,
     tenant: TenantId,
     (kind_col, kind): (&str, &str),
     values: &[(&str, String)],
+    here: Option<(&str, Uuid, Uuid)>,
     sight: &Residual,
 ) -> Result<Built, KernelError> {
     let mut b = Binder::new(tenant);
     let k = b.bind(Param::Text(kind.to_string()));
     let mut conds = vec![format!("{kind_col} = {k}")];
+    if let Some((at, unit, but)) = here {
+        let (unit, but) = (b.bind(Param::Uuid(unit)), b.bind(Param::Uuid(but)));
+        conds.push(format!("{at} = {unit}"));
+        conds.push(format!("{} <> {but}", t.id_column));
+    }
     // The columns are the blueprint's (`same_person`, checked at load), never a caller's.
     for (c, v) in values {
         let v = b.bind(Param::Text(v.clone()));

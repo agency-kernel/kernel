@@ -1,0 +1,110 @@
+# Mutation checks of archiving with a session to come (lane K-PPL, `crates/kernel/src/leaving.rs`).
+format: mutations/1
+mutations:
+  # Nobody asks what the person still has.
+  - id: kppl-archive-asked
+    rule: archive-session-1
+    file: crates/kernel/src/leaving.rs
+    search: "if !left(rec) {"
+    replace: "if !left(rec) || !ps.open.is_empty() {"
+    run: cargo test -p server --all-features --test people no_one_is_archived
+    fails_with: "ARCHIVED WITH A SESSION TO COME, THE TUTOR"
+    needs: [db]
+  # Any change of status asks, a suspension too.
+  - id: kppl-archive-only
+    rule: archive-session-1
+    file: crates/kernel/src/leaving.rs
+    search: "if !left(rec) {"
+    replace: "if ps.open.is_empty() {"
+    run: cargo test -p server --all-features --test people no_one_is_archived
+    fails_with: "suspended with a session to come"
+    needs: [db]
+  # A session counts until it starts, not until it is over.
+  - id: kppl-archive-started
+    rule: archive-session-1
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "starts: ends_at"
+    replace: "starts: starts_at"
+    run: cargo test -p server --all-features --test people no_one_is_archived
+    fails_with: "ARCHIVED WITH STARTED AND NOT YET OPENED, THE TUTOR"
+    needs: [db]
+  # One under way is taken for over.
+  - id: kppl-archive-under-way
+    rule: archive-session-1
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "where: { status: in_progress }"
+    replace: "where: { status: missed }"
+    run: cargo test -p server --all-features --test people no_one_is_archived
+    fails_with: "ARCHIVED WITH A SESSION UNDER WAY, THE TUTOR"
+    needs: [db]
+  # What refuses an archive is not checked at load.
+  - id: kppl-archive-load
+    rule: archive-session-1
+    file: crates/manifest/src/validate.rs
+    search: "        .chain(&ps.open)\n"
+    replace: "        .chain(&[])\n"
+    run: cargo test -p manifest --all-features --lib an_erase_puts_a_person
+    fails_with: "WHAT REFUSES AN ARCHIVE NAMES NOTHING AND LOADS"
+  # Who only receives a planned session is free to go.
+  - id: kppl-archive-receives
+    rule: archive-session-1
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "starts: ends_at\n        where: { status: planned }\n        by: [provider_id, beneficiary_id, substitute_id]"
+    replace: "starts: ends_at\n        where: { status: planned }\n        by: [provider_id, substitute_id]"
+    run: cargo test -p server --all-features --test people no_one_is_archived
+    fails_with: "ARCHIVED WITH A SESSION TO COME, THE PUPIL"
+    needs: [db]
+  # The same, while it is under way.
+  - id: kppl-archive-receives-now
+    rule: archive-session-1
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "where: { status: in_progress }\n        by: [provider_id, beneficiary_id, substitute_id]"
+    replace: "where: { status: in_progress }\n        by: [provider_id, substitute_id]"
+    run: cargo test -p server --all-features --test people no_one_is_archived
+    fails_with: "ARCHIVED WITH A SESSION UNDER WAY, THE PUPIL"
+    needs: [db]
+  # Only tutorials count.
+  - id: kppl-archive-meeting
+    rule: archive-session-1
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "starts: ends_at\n        where: { status: planned }"
+    replace: "starts: ends_at\n        where: { status: planned, kind: tutorial }"
+    run: cargo test -p server --all-features --test people no_one_is_archived
+    fails_with: "ARCHIVED WITH A MEETING TO COME, THE TUTOR"
+    needs: [db]
+  # Whom the record named before the write is not asked about.
+  - id: kppl-archive-unlinked
+    rule: archive-session-2
+    file: crates/kernel/src/leaving.rs
+    search: "ids.extend(before);"
+    replace: "drop(before);"
+    run: cargo test -p server --all-features --test people an_archive_is_asked
+    fails_with: "ARCHIVED AND UNLINKED IN ONE WRITE"
+    needs: [db]
+  # A record already archived is never asked.
+  - id: kppl-archive-linked
+    rule: archive-session-2
+    file: crates/kernel/src/leaving.rs
+    search: "ids.retain(|id| !before.contains(id));"
+    replace: "ids.clear();"
+    run: cargo test -p server --all-features --test people an_archive_is_asked
+    fails_with: "AN ARCHIVED RECORD LINKED TO SOMEONE EXPECTED"
+    needs: [db]
+  # A record already archived is asked at every write.
+  - id: kppl-archive-again
+    rule: archive-session-2
+    file: crates/kernel/src/leaving.rs
+    search: "ids.retain(|id| !before.contains(id));"
+    replace: "ids.extend(before);"
+    run: cargo test -p server --all-features --test people an_archive_is_asked
+    fails_with: "AN ARCHIVED RECORD IS ASKED AGAIN"
+    needs: [db]
+  # A create asks nothing.
+  - id: kppl-archive-created
+    rule: archive-session-2
+    file: crates/kernel/src/integrity.rs
+    search: "        self.check_nothing_ahead(s, ctx, t, None, &rec).await?;\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --test people an_archive_is_asked
+    fails_with: "CREATED ARCHIVED: "
+    needs: [db]

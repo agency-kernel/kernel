@@ -32,3 +32,30 @@ for (const [kind, base] of [['web', WEB], ['native', NATIVE]] as const)
         await link.click({ trial: true, timeout: 3000 });
       }
     });
+
+// it stayed open over the page an entry led to, and Escape did nothing
+for (const [kind, base] of [['web', WEB], ['native', NATIVE]] as const)
+  test(`${kind}: "More" closes with Escape, which goes back to its button, and once an entry is chosen`, async ({ page }) => {
+    await page.route('**/docs/**/*.json', async (route) => {
+      const doc = await (await route.fetch()).json();
+      if (doc.nav?.items?.length > 1) doc.nav.more = [{ ...doc.nav.items.at(-1), id: 'more-0', label: 'The last one' }];
+      return route.fulfill({ json: doc });
+    });
+    await page.setViewportSize({ width: 375, height: 800 });
+    noErrors(await open(page, url(base, { tenant: 'northwind-care', roles: 'coordinator', route: 'page.team' }, 'web-1'), kind === 'native'));
+    const nav = page.getByRole('navigation', { name: 'Main' });
+    const more = nav.getByRole('button', { name: 'More', exact: true });
+    const entry = nav.getByRole('link', { name: 'The last one' });
+    await more.focus();
+    await page.keyboard.press('Enter');
+    await expect(entry).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(entry, `MORE STAYS OPEN AFTER ESCAPE, ${kind}`).toHaveCount(0);
+    await expect(more, `ESCAPE LOSES THE PLACE, ${kind}`).toBeFocused();
+    await more.click();
+    const before = page.url();
+    await entry.click();
+    await expect.poll(() => page.url()).not.toBe(before);
+    await expect(more, `MORE STAYS OPEN OVER THE PAGE CHOSEN, ${kind}`).toHaveAttribute('aria-expanded', 'false');
+    await expect(entry, `MORE STAYS OPEN OVER THE PAGE CHOSEN, ${kind}`).toHaveCount(0);
+  });

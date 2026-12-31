@@ -791,6 +791,15 @@ impl Plan {
         }
     }
 
+    /// Whether a term filters on the read-model count `name`.
+    fn reads_count(&self, name: &str) -> bool {
+        match self {
+            Plan::All(xs) | Plan::Any(xs) => xs.iter().any(|x| x.reads_count(name)),
+            Plan::Leaf(l) => matches!(l.operand, Operand::Count { name: n } if n == name),
+            Plan::Unsettled(_) | Plan::Linked(_) => false,
+        }
+    }
+
     /// Whether a term filters on a read-model lookup (its rendering needs the reader's lookups).
     pub(crate) fn reads_lookups(&self) -> bool {
         match self {
@@ -1565,6 +1574,15 @@ pub(crate) struct Compiled<'a> {
     pub related: BTreeMap<&'static str, Residual>,
     /// Each term on a linked record, compiled on its target with the caller's view of it.
     pub linked: Vec<(Linked, Residual, Compiled<'a>)>,
+}
+
+impl Compiled<'_> {
+    /// Whether a term asks about a related set, or a count, of records none of which the caller may see (no policy lets
+    /// them, or its module is off): it holds nowhere, whatever is stored. (A share's part takes no linked record.)
+    pub(crate) fn unseen(&self) -> bool {
+        self.related.values().any(|v| *v == Residual::Never)
+            || (self.counts.iter()).any(|c| c.unseen() && self.plan.reads_count(c.name))
+    }
 }
 
 fn param(v: &Value) -> Result<Param, KernelError> {

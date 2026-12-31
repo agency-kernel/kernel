@@ -5695,15 +5695,19 @@ fn person_erase(m: &Manifest, ps: &PersonStatus) -> Result<(), String> {
     if !ps.closed.contains(&ps.erase.to) {
         return Err(format!("{} does not take the access away", ps.erase.to));
     }
-    let Some(c) = &ps.erase.to_come else {
-        return Ok(());
-    };
+    ps.erase
+        .to_come
+        .iter()
+        .chain(&ps.open)
+        .try_for_each(|c| person_to_come(m, c))
+}
+
+fn person_to_come(m: &Manifest, c: &ToCome) -> Result<(), String> {
     let b = person_erase_of(m, &c.entity, c.by.iter(), &c.where_eq)?;
-    if (b.field(&c.starts)).is_none_or(|f| f.ty != FieldType::Timestamp) {
-        return Err(format!(
-            "to_come: {} is no timestamp of {}",
-            c.starts, c.entity
-        ));
+    if let Some(at) = &c.starts
+        && (b.field(at)).is_none_or(|f| f.ty != FieldType::Timestamp)
+    {
+        return Err(format!("to_come: {at} is no timestamp of {}", c.entity));
     }
     if let Some(j) = &c.joined {
         person_erase_of(m, &j.entity, [&j.of, &j.by].into_iter(), &j.where_eq)?;

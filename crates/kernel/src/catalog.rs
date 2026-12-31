@@ -240,7 +240,7 @@ fn to_come(
     Some(ToCome {
         refused: intern(&c.refused),
         table: table_of(&c.entity)?,
-        starts: intern(&c.starts),
+        starts: c.starts.as_deref().map(intern),
         states: states(&c.where_eq),
         by: c.by.iter().map(|f| intern(f)).collect(),
         joined,
@@ -363,6 +363,8 @@ pub struct PersonStatusDecl {
     /// The value an erase sets, and what refuses it (ADR 048).
     pub erase_to: String,
     pub to_come: Option<ToCome>,
+    /// What refuses that someone sets `erase_to` (`manifest::PersonStatus::open`).
+    pub open: Vec<ToCome>,
     /// `access.same_person`: the columns a person the kernel brings in must not share with a record the caller sees.
     pub same: Vec<&'static str>,
 }
@@ -380,7 +382,7 @@ pub struct PersonRightDecl {
 pub struct ToCome {
     pub refused: &'static str,
     pub table: &'static str,
-    pub starts: &'static str,
+    pub starts: Option<&'static str>,
     pub states: Vec<(&'static str, String)>,
     pub by: Vec<&'static str>,
     pub joined: Option<JoinedTo>,
@@ -2657,6 +2659,9 @@ impl Catalog {
                     Some(PersonStatusDecl {
                         erase_to: ps.erase.to.clone(),
                         to_come: (ps.erase.to_come.as_ref()).and_then(|c| to_come(c, &table_of)),
+                        open: (ps.open.iter())
+                            .filter_map(|c| to_come(c, &table_of))
+                            .collect(),
                         by: intern(&col.field),
                         field: intern(&ps.field),
                         closed: ps.closed.clone(),

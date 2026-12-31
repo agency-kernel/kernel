@@ -460,6 +460,191 @@ async fn each_measure_equals_a_hand_count_under_the_readers_view() {
     assert_eq!((&j["part"], &j["whole"]), (&json!(4), &json!(6)), "{j}");
 }
 
+/// The dashboard's figures over reports, attendance, feedback, sites and tutors equal a hand count of what each reader
+/// may see: the manager both sites, the North coordinator North only, another agency's manager nothing.
+#[tokio::test]
+async fn the_dashboard_figures_equal_a_hand_count() {
+    let Some(w) = world().await else { return };
+    w.sessions().await;
+    let (t, a, b) = (w.tenant.0, w.site_a, w.site_b);
+    let id = Uuid::new_v4;
+    for (site, status) in [
+        (a, "draft"),
+        (a, "submitted"),
+        (a, "validated"),
+        (a, "deleted"),
+        (b, "draft"),
+    ] {
+        w.db.exec(&format!(
+            "INSERT INTO report_sections (tenant_id, id, report_id, occurrence_id, site_id, author_id, beneficiary_id,
+               role, status, due_at) VALUES ('{t}', '{}', '{}', '{}', '{site}', '{}', '{}', 'provider', '{status}', now())",
+            id(), id(), id(), id(), id()
+        ))
+        .await;
+    }
+    for (site, role, status, attendance) in [
+        (a, "beneficiary", "active", "'present'"),
+        (a, "beneficiary", "active", "'late'"),
+        (a, "beneficiary", "active", "'absent_excused'"),
+        (a, "beneficiary", "active", "NULL"),
+        (a, "beneficiary", "removed", "'absent_excused'"),
+        (a, "provider", "active", "'absent_excused'"),
+        (b, "beneficiary", "active", "'absent_unexcused'"),
+    ] {
+        w.db.exec(&format!(
+            "INSERT INTO participations (tenant_id, id, occurrence_id, site_id, party_id, role, status, attendance)
+             VALUES ('{t}', '{}', '{}', '{site}', '{}', '{role}', '{status}', {attendance})",
+            id(),
+            id(),
+            id()
+        ))
+        .await;
+    }
+    // Of North's three sessions held, one has its feedback and one a draft; South's one has it, and so has one missed.
+    for (site, held, status) in [
+        (a, "status = 'done' ORDER BY ends_at LIMIT 1", "complete"),
+        (a, "status = 'done' ORDER BY ends_at DESC LIMIT 1", "draft"),
+        (b, "status = 'done' LIMIT 1", "complete"),
+        (a, "status = 'missed' LIMIT 1", "complete"),
+    ] {
+        w.db.exec(&format!(
+            "INSERT INTO session_feedback (tenant_id, id, occurrence_id, site_id, provider_id, beneficiary_id, status)
+             SELECT '{t}', '{}', id, '{site}', '{}', '{}', '{status}' FROM occurrences WHERE site_id = '{site}' AND {held}",
+            id(),
+            id(),
+            id()
+        ))
+        .await;
+    }
+    for (site, volunteers, pupils, service) in [(a, "10", "40", "2"), (b, "5", "NULL", "1")] {
+        w.db.exec(&format!(
+            "INSERT INTO site_profiles (tenant_id, id, org_unit_id, target_volunteers, target_pupils,
+               target_service_volunteers)
+             VALUES ('{t}', '{}', '{site}', {volunteers}, {pupils}, {service})",
+            id()
+        ))
+        .await;
+    }
+    for (site, kind, status, months) in [
+        (a, "tutor", "active", "12"),
+        (a, "tutor", "active", "6"),
+        (a, "tutor", "active", "NULL"),
+        (a, "tutor", "archived", "3"),
+        (a, "staff", "active", "3"),
+        (b, "tutor", "active", "3"),
+    ] {
+        w.db.exec(&format!(
+            "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, status, engagement_months)
+             VALUES ('{t}', '{}', '{site}', 'Ann', 'Doe', '{kind}', '{status}', {months})",
+            id()
+        ))
+        .await;
+    }
+    let none = J::Null;
+    for (path, all, north, elsewhere) in [
+        // the one planned session, 40 minutes at North
+        (
+            "occurrence/hours_planned",
+            json!("0.67"),
+            json!("0.67"),
+            json!("0.00"),
+        ),
+        // handed in over asked for: 2 of 4, 2 of 3
+        (
+            "report_section/reports_written_share",
+            json!("0.5000"),
+            json!("0.6667"),
+            none.clone(),
+        ),
+        // came over taken: 2 of 4, 2 of 3
+        (
+            "participation/attendance_share",
+            json!("0.5000"),
+            json!("0.6667"),
+            none.clone(),
+        ),
+        // 2 of 4, 1 of 3
+        (
+            "occurrence/feedback_complete_share",
+            json!("0.5000"),
+            json!("0.3333"),
+            none.clone(),
+        ),
+        (
+            "site_profile/volunteers_target",
+            json!(15),
+            json!(10),
+            json!(0),
+        ),
+        ("site_profile/pupils_target", json!(40), json!(40), json!(0)),
+        (
+            "site_profile/service_volunteers_target",
+            json!(3),
+            json!(2),
+            json!(0),
+        ),
+        ("individual/tutors", json!(4), json!(3), json!(0)),
+        // 12, 6 and 3; 12 and 6
+        (
+            "individual/commitment_months",
+            json!("7.00"),
+            json!("9.00"),
+            none.clone(),
+        ),
+    ] {
+        for (who, tok, want) in [
+            ("manager", &w.manager, &all),
+            ("North coordinator", &w.coord_a, &north),
+            ("other agency", &w.other_manager, &elsewhere),
+        ] {
+            let j = w.figure(tok, path).await;
+            assert_eq!(&j["value"], want, "HAND COUNT of {path} as {who}: {j}");
+        }
+    }
+    // A site that is closed no longer counts in what the agency aims for.
+    w.db.exec(&format!(
+        "UPDATE site_profiles SET status = 'closed' WHERE org_unit_id = '{b}'"
+    ))
+    .await;
+    let j = w.figure(&w.manager, "site_profile/volunteers_target").await;
+    assert_eq!(j["value"], json!(10), "A CLOSED SITE still counts: {j}");
+    // Feedback is not for a remote coordinator, nor for anyone once its module is off: the share is not known, where 0 %
+    // would say that none was sent.
+    let share = "occurrence/feedback_complete_share?by=site_id";
+    let unknown = |who: &str, j: J| {
+        assert_eq!(j["value"], J::Null, "A SHARE NOT KNOWN to {who}: {j}");
+        assert_eq!(j["by"]["site_id"][a.to_string()], J::Null, "{who}: {j}");
+    };
+    let j = w.figure(&w.remote, "occurrence/sessions").await;
+    assert_ne!(j["value"], json!(0), "they do see sessions: {j}");
+    unknown("a remote coordinator", w.figure(&w.remote, share).await);
+    // The same of a share told by a count: the tutors free for a pupil without a pair, once pairs are off.
+    w.db.exec(&format!(
+        "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, status, actor_id)
+         VALUES ('{t}', '{}', '{a}', 'Ann', 'Waiting', 'learner', 'active', '{}')",
+        id(),
+        id()
+    ))
+    .await;
+    let free = "individual/pupils_tutor_free?by=site_id";
+    let j = w.figure(&w.manager, free).await;
+    assert_eq!(j["value"], json!("0.0000"), "no tutor is free: {j}");
+    w.db.exec(&format!(
+        "INSERT INTO config_values (tenant_id, id, key, value)
+         VALUES ('{t}', '{}', 'modules.enabled', '[\"scheduling\"]'::jsonb)",
+        id()
+    ))
+    .await;
+    unknown(
+        "a manager, its module off",
+        w.figure(&w.manager, share).await,
+    );
+    unknown(
+        "a manager, by a count of a module off",
+        w.figure(&w.manager, free).await,
+    );
+}
+
 /// A figure over numbers worked out per reader (counts, a ratio of two): each is what the reader's own list shows, so an
 /// attendance taken at a site they do not see bends neither the person's rate nor the average.
 #[tokio::test]
@@ -783,7 +968,7 @@ async fn an_unseen_measure_answers_like_an_unknown_one() {
     let j = w.figure(&w.manager, "occurrence?locale=fr").await;
     assert_eq!(j["items"][2]["label"], json!("Heures réalisées"), "{j}");
     assert_eq!(j["items"][2]["unit"], json!("hours"));
-    assert_eq!(ids(j).len(), 6);
+    assert_eq!(ids(j).len(), 8);
 }
 
 /// A measure is cut by its declared fields only.
@@ -1118,7 +1303,7 @@ async fn an_agencys_own_measure_must_fit() {
         );
     }
     let j = w.figure(&w.manager, "occurrence").await;
-    assert_eq!(j["items"].as_array().unwrap().len(), 6);
+    assert_eq!(j["items"].as_array().unwrap().len(), 8);
     // one stored by an older build, whose id the pack has taken since: left out, the pack's answers
     w.db.exec(&format!(
         "INSERT INTO config_values (tenant_id, id, key, value) VALUES ('{}', '{}', 'metrics.own', '{}'::jsonb);",
@@ -1130,7 +1315,7 @@ async fn an_agencys_own_measure_must_fit() {
     let j = w.figure(&w.manager, "occurrence").await;
     assert_eq!(
         j["items"].as_array().unwrap().len(),
-        7,
+        9,
         "an own measure that no longer fits is offered: {j}"
     );
     assert_eq!(

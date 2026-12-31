@@ -514,6 +514,9 @@ fn reason_codes_are_declared_used_and_labelled() {
         from_blueprints.extend(b.coded.iter().map(|c| c.refused.as_str()));
         from_blueprints.extend(b.unique_contacts.iter().map(|u| u.refused.as_str()));
         from_blueprints.extend(b.import.iter().map(|i| i.refused.as_str()));
+        // Someone still expected at a session is not archived (kernel `leaving`).
+        let status = b.access.iter().filter_map(|a| a.person_status.as_ref());
+        from_blueprints.extend(status.flat_map(|p| p.open.iter().map(|o| o.refused.as_str())));
         // A partial unique index answers its own code when the database refuses a write (`TenantTx::write`).
         from_blueprints.extend(b.indexes.iter().filter_map(|i| i.refused.as_deref()));
     }

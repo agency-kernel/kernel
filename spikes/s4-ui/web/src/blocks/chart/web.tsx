@@ -9,10 +9,12 @@ import './styles.css';
 
 const num = (ctx: RenderCtx, n: number) => new Intl.NumberFormat(ctx.locale || 'en').format(n);
 
-/** A category's accessible name: its name, each series' count, the total. */
+/** A category's accessible name: its name, each series' count (said of one not narrowed by every filter), the total. */
 function rowLabel(ctx: RenderCtx, c: Category, chart: Chart): string {
-  const parts = chart.counts.length > 1 ? chart.counts.map((s, i) => `${s.label} ${num(ctx, c.values[i])}`) : [];
-  return [c.label, ...parts, `${ctx.s('chart.total', 'Total')} ${num(ctx, c.total)}`].join(', ');
+  const note = (on?: true) => (on ? ` ${ctx.s('chart.series.unnarrowed', '(not narrowed by every filter)')}` : '');
+  const many = chart.counts.length > 1;
+  const parts = many ? chart.counts.map((s, i) => `${s.label} ${num(ctx, c.values[i])}${note(s.unnarrowed)}`) : [];
+  return [c.label, ...parts, `${ctx.s('chart.total', 'Total')} ${num(ctx, c.total)}${many ? '' : note(chart.counts[0]?.unnarrowed)}`].join(', ');
 }
 
 /** Puts a tooltip under its row, or over it where the window ends first, and never outside the window. It is fixed to
@@ -43,6 +45,7 @@ function Tip({ ctx, c, chart }: { ctx: RenderCtx; c: Category; chart: Chart }) {
         <span key={i} className="chart-tip-row">
           <i className="chart-swatch" style={{ background: s.color }} aria-hidden="true" />
           {s.label}: {num(ctx, c.values[i])}
+          <Unnarrowed ctx={ctx} on={s.unnarrowed} />
         </span>
       ))}
       {chart.counts.length > 1 && (

@@ -98,8 +98,8 @@ export const stateKey = { filter: (t: string) => `filter:${t}`, columns: (t: str
  * control's receives the control's filter under its own field names). Every term at any depth is renamed, values
  * never; a field the map does not name, a filter that is not JSON and an empty one are kept as they are. A field
  * mapped to null is left out (G-PCL-34: the series is not narrowed by it): its terms are dropped, an `and` keeps the
- * others (one left: that one), and an `or` holding one is dropped whole, as it no longer narrows; nothing left: no
- * filter (''). An `exists`' `where` names another entity's fields and is kept as it is.
+ * others (one left: that one), and an `or` holding one is dropped whole, as it no longer narrows; so is a `not` holding
+ * one at any depth, as the rest of it would leave out more than the control asked; nothing left: no filter (''). An `exists`' `where` names another entity's fields and is kept as it is.
  */
 export function renameFilterFields(filter: string, fields: Record<string, string | null> | undefined): string {
   if (!filter || !fields || !Object.keys(fields).length) return filter;
@@ -110,6 +110,11 @@ export function renameFilterFields(filter: string, fields: Record<string, string
     return filter;
   }
   const OUT = Symbol('left out');
+  const leaves = (n: unknown): boolean => {
+    if (!n || typeof n !== 'object') return false;
+    if (walk(n) === OUT) return true;
+    return Object.entries(n).some(([k, v]) => k !== 'where' && leaves(v));
+  };
   const walk = (n: unknown): unknown => {
     if (Array.isArray(n)) return n.map(walk);
     if (!n || typeof n !== 'object') return n;
@@ -124,8 +129,7 @@ export function renameFilterFields(filter: string, fields: Record<string, string
       return each.includes(OUT) ? OUT : { ...o, or: each };
     }
     if (o.not !== undefined) {
-      const inner = walk(o.not);
-      return inner === OUT ? OUT : { ...o, not: inner };
+      return leaves(o.not) ? OUT : { ...o, not: walk(o.not) };
     }
     // an `exists`' `where` names the related entity's fields, not the chart's: kept as it is
     return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, k === 'field' && typeof v === 'string' && Object.hasOwn(fields, v) ? fields[v] : k === 'field' || k === 'where' ? v : walk(v)]));

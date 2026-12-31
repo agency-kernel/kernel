@@ -480,11 +480,26 @@ access:
         where: { status: planned }
         by: [provider_id, beneficiary_id, substitute_id]
         joined: { entity: participation, of: occurrence_id, by: party_id, where: { status: active } }
+    # Nor is anyone archived from a session under way or still to come: they are taken off it first. One that is over
+    # and was never closed does not count.
+    open:
+      - refused: individual.archive_open_session
+        entity: occurrence
+        where: { status: in_progress }
+        by: [provider_id, beneficiary_id, substitute_id]
+        joined: { entity: participation, of: occurrence_id, by: party_id, where: { status: active } }
+      - refused: individual.archive_open_session
+        entity: occurrence
+        starts: ends_at
+        where: { status: planned }
+        by: [provider_id, beneficiary_id, substitute_id]
+        joined: { entity: participation, of: occurrence_id, by: party_id, where: { status: active } }
   # A right staff give one tutor on their tutor record, read by the tutor's policies as
   # `Role::"tutor".rights.contains("adds_pupils")` (k-tutor-creates-pupil). A suspended or archived record gives none.
   person_rights:
     adds_pupils: { kinds: [tutor], roles: [tutor] }
-  # A pupil a tutor brings in (POST /v1/occurrences/{id}/pupils) is refused on a name of someone of that kind they see.
+  # A pupil a tutor brings in (POST /v1/occurrences/{id}/pupils) is refused on a name of someone of that kind they see, or
+  # who is at that site, seen or not (ADR 006).
   same_person: [first_name, last_name]
   # A guardian reads each child as a summary (G41, access/policies.d/individual.cedar): the name, kind, site, school
   # level and status; every other field reads null for them, and their lists filter, sort and search on these only.

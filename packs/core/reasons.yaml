@@ -308,6 +308,7 @@ reasons:
   - { code: individual.check_not_validated, status: 409 }
   - { code: individual.actor_not_member, status: 422 }
   - { code: individual.archive_open_pair, status: 409 }
+  - { code: individual.archive_open_session, status: 409 }
   - { code: individual.erase_open_session, status: 409 }
   - { code: individual.reactivate_without_guardian, status: 409 }
   - { code: individual.mode_required, status: 422, params: [field] }
@@ -404,6 +405,7 @@ reasons:
   - { code: identity.not_a_person, status: 422, params: [entity] }
   - { code: identity.person_role, status: 422, params: [kind] }
   - { code: identity.person_unit, status: 422, params: [field] }
+  - { code: identity.same_name_here, status: 409 }
   - { code: identity.same_person, status: 409 }
   - { code: identity.family_code_entity, status: 422 }
   - { code: identity.family_code_no_person, status: 409 }

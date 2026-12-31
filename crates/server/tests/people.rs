@@ -5003,3 +5003,183 @@ async fn a_pupil_counts_the_tutors_free_at_their_times() {
         assert_eq!((&j["part"], &j["whole"]), (&json!(part), &json!(18)), "{j}");
     }
 }
+
+/// Nobody is archived from a session under way or still to come, whoever they are at it; a planned one that is over and
+/// a cancelled one hold no one. The answer is the same for a session at a site the writer does not see.
+#[tokio::test]
+async fn no_one_is_archived_with_a_session_to_come() {
+    let Some(w) = world().await else { return };
+    let (t, far) = (w.tenant.0, w.site_b);
+    let (tutor, other, stand_in, guest) = (
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
+    let mut ids = vec![];
+    for (first, who) in [("Tom", tutor), ("Sam", stand_in), ("Gil", guest)] {
+        w.db.bootstrap_member(w.tenant, ActorId(who), w.site_a, "tutor", &[])
+            .await;
+        let id = w.person(w.site_a, first, "Home", "tutor").await;
+        let (st, j) = patch_as(&w, &w.coord_a, &id, json!({ "actor_id": who })).await;
+        assert_eq!(st, StatusCode::OK, "link {first}: {j}");
+        ids.push(id);
+    }
+    // A pupil without an account: the session names their record.
+    let kid = w.person(w.site_a, "Kim", "Home", "learner").await;
+    ids.push(kid.clone());
+    let set = |id: &str, to: &str| {
+        let (w, id, to) = (&w, id.to_string(), to.to_string());
+        async move { patch_as(w, &w.coord_a, &id, json!({ "status": to })).await }
+    };
+    // The session at the other site: its state, and its start and end in hours from now.
+    let o = Uuid::new_v4();
+    w.db.exec(&format!(
+        "INSERT INTO occurrences (tenant_id, id, site_id, provider_id, beneficiary_id, substitute_id, status, title, \
+           starts_at, ends_at, delivery_mode, kind) \
+         VALUES ('{t}', '{o}', '{far}', '{tutor}', '{kid}', '{stand_in}', 'planned', 'Maths', now(), now(), 'in_person', 'tutorial'); \
+         INSERT INTO participations (tenant_id, id, occurrence_id, site_id, party_id, role, status) \
+         VALUES ('{t}', '{}', '{o}', '{far}', '{guest}', 'provider', 'active');",
+        Uuid::new_v4()
+    ))
+    .await;
+    let session = |kind: &str, status: &str, from: i32, to: i32| {
+        let sql = format!(
+            "UPDATE occurrences SET kind = '{kind}', status = '{status}', starts_at = now() + interval '{from} hours', \
+             ends_at = now() + interval '{to} hours' WHERE tenant_id = '{t}' AND id = '{o}';"
+        );
+        let w = &w;
+        async move { w.db.exec(&sql).await }
+    };
+    for (what, kind, status, from, to) in [
+        ("A SESSION TO COME", "tutorial", "planned", 24, 25),
+        ("STARTED AND NOT YET OPENED", "tutorial", "planned", -1, 1),
+        ("A SESSION UNDER WAY", "tutorial", "in_progress", -1, 1),
+        (
+            "A SESSION THAT RUNS LATE",
+            "tutorial",
+            "in_progress",
+            -2,
+            -1,
+        ),
+        ("A MEETING TO COME", "meeting", "planned", 24, 25),
+    ] {
+        session(kind, status, from, to).await;
+        for (who, id) in ["THE TUTOR", "THE SUBSTITUTE", "A PARTICIPANT", "THE PUPIL"]
+            .iter()
+            .zip(&ids)
+        {
+            let (st, j) = set(id, "archived").await;
+            assert_eq!(
+                (st, j["code"].as_str()),
+                (
+                    StatusCode::CONFLICT,
+                    Some("individual.archive_open_session")
+                ),
+                "ARCHIVED WITH {what}, {who}: {j}"
+            );
+        }
+    }
+    // Suspending is no leaving, and a change of anything else is not asked.
+    for to in ["suspended", "active"] {
+        let (st, j) = set(&ids[0], to).await;
+        assert_eq!(st, StatusCode::OK, "{to} with a session to come: {j}");
+    }
+    // Taken off the session, or replaced: free to go, while the others are still held.
+    session("tutorial", "planned", 24, 25).await;
+    w.db.exec(&format!(
+        "UPDATE participations SET status = 'removed' WHERE tenant_id = '{t}' AND party_id = '{guest}'; \
+         UPDATE occurrences SET provider_id = '{other}' WHERE tenant_id = '{t}' AND id = '{o}';"
+    ))
+    .await;
+    for id in [&ids[0], &ids[2]] {
+        let (st, j) = set(id, "archived").await;
+        assert_eq!(st, StatusCode::OK, "taken off the session: {j}");
+    }
+    // Over and never closed, then cancelled: neither holds the substitute.
+    for (status, from, to) in [("planned", -2, -1), ("cancelled", 24, 25)] {
+        session("tutorial", status, from, to).await;
+        for to in ["archived", "active"] {
+            let (st, j) = set(&ids[1], to).await;
+            assert_eq!(st, StatusCode::OK, "{status} {from}: {to}: {j}");
+        }
+    }
+}
+
+/// The archive is refused whatever writes it: together with an unlink, by a link put on an archived record, or by a
+/// create, one by one or in bulk. A record archived before the session was planned can still be edited and unlinked.
+#[tokio::test]
+async fn an_archive_is_asked_whatever_writes_it() {
+    let Some(w) = world().await else { return };
+    let (t, far, who, o) = (w.tenant.0, w.site_b, Uuid::new_v4(), Uuid::new_v4());
+    w.db.bootstrap_member(w.tenant, ActorId(who), w.site_a, "tutor", &[])
+        .await;
+    w.db.exec(&format!(
+        "INSERT INTO occurrences (tenant_id, id, site_id, provider_id, status, title, starts_at, ends_at, \
+           delivery_mode, kind) \
+         VALUES ('{t}', '{o}', '{far}', '{who}', 'planned', 'Maths', now() + interval '24 hours', \
+           now() + interval '25 hours', 'in_person', 'tutorial');"
+    ))
+    .await;
+    let refused = |what: &str, st: StatusCode, j: &J| {
+        assert!(
+            st == StatusCode::CONFLICT && j["code"] == "individual.archive_open_session",
+            "{what}: {st} {j}"
+        );
+    };
+    let id = w.person(w.site_a, "Tom", "Home", "tutor").await;
+    let set = |id: &str, body: J| {
+        let (w, id) = (&w, id.to_string());
+        async move { patch_as(w, &w.manager, &id, body).await }
+    };
+    let (st, j) = set(&id, json!({ "actor_id": who })).await;
+    assert_eq!(st, StatusCode::OK, "link: {j}");
+    let (st, j) = set(&id, json!({ "status": "archived", "actor_id": null })).await;
+    refused("ARCHIVED AND UNLINKED IN ONE WRITE", st, &j);
+    // Unlinked first, the record names nobody expected: it is archived, and never linked to them again.
+    for body in [json!({ "actor_id": null }), json!({ "status": "archived" })] {
+        let (st, j) = set(&id, body).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+    }
+    let (st, j) = set(&id, json!({ "actor_id": who })).await;
+    refused("AN ARCHIVED RECORD LINKED TO SOMEONE EXPECTED", st, &j);
+    let new = json!({ "site_id": w.site_a, "first_name": "Tim", "last_name": "Home", "kind": "tutor",
+        "actor_id": who, "status": "archived" });
+    let post = |path: &'static str, body: J| w.call("POST", path, &w.manager, Some(body));
+    let (st, j) = post("/v1/records/individual", new.clone()).await;
+    refused("CREATED ARCHIVED", st, &j);
+    let (st, j) = post(
+        "/v1/bulk/individual/create",
+        json!({ "items": [{ "fields": new }] }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::ACCEPTED, "{j}");
+    let tester = Uuid::new_v4();
+    w.db.bootstrap_member(w.tenant, ActorId(tester), w.net, "test_admin", &[])
+        .await;
+    let tester = w.s.auth.issue(w.tenant, ActorId(tester), 3600).unwrap();
+    let (st, ran) = w.call("POST", "/test/timers/run", &tester, None).await;
+    assert!(st.is_success(), "{st} {ran}");
+    let job = format!("/v1/bulk/individual/jobs/{}", j["id"].as_str().unwrap());
+    let (_, j) = w.call("GET", &job, &w.manager, None).await;
+    assert!(
+        j.to_string().contains("individual.archive_open_session"),
+        "CREATED ARCHIVED IN BULK: {j}"
+    );
+    // Archived while nothing was planned: the session planned since is no reason to refuse an edit, or the unlink.
+    let plan = |status: &str| {
+        let sql = format!(
+            "UPDATE occurrences SET status = '{status}' WHERE tenant_id = '{t}' AND id = '{o}';"
+        );
+        let w = &w;
+        async move { w.db.exec(&sql).await }
+    };
+    plan("cancelled").await;
+    let (st, j) = set(&id, json!({ "actor_id": who })).await;
+    assert_eq!(st, StatusCode::OK, "nothing planned: {j}");
+    plan("planned").await;
+    for body in [json!({ "city": "Lyon" }), json!({ "actor_id": null })] {
+        let (st, j) = set(&id, body).await;
+        assert_eq!(st, StatusCode::OK, "AN ARCHIVED RECORD IS ASKED AGAIN: {j}");
+    }
+}

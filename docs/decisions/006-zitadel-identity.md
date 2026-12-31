@@ -246,8 +246,18 @@ pupil has no account yet; the session's participation needs a user id. So a batc
 - Acting for someone, nobody brings anyone in.
 - `access.same_person` (`first_name`, `last_name` here): a record of that kind the caller reads, as a record read
   judges it (its view, or its summary such as a guardian's child), with the same values, trimmed and without case,
-  refuses it as `identity.same_person`; one they do not read is never told of (lesson ia-1).
-  Whether a hidden match should refuse too is the owner's decision, not taken.
+  refuses it as `identity.same_person`.
+- One they do not read refuses it too when it sits at that same site, as `identity.same_name_here` (owner decision,
+  29 Dec 2026): otherwise the pupil gets a second record. This is a bounded exception to lesson ia-1, which keeps a
+  record someone does not read from changing an answer. The refusal says that the name exists there, and nothing else:
+  no id, no detail, nothing of a match at another site, which is not looked for. It is asked once the create is
+  allowed, so only someone who may add a pupil at the site can learn it, one name at a time.
+  Its limits:
+  - archived records count too, so a pupil who left is found again, not entered twice;
+  - the name is looked for as typed and as the agency stores it. Where surnames are kept short, two people whose short
+    names are equal refuse each other, and the staff of the site decide;
+  - a preview (`dry_run`) answers the same, so a name can be asked without writing anything;
+  - two adds at the same moment are not held against each other: both may pass.
 
 ## Amendment: a sign-up opened at once (28 Dec 2026, f-self-signup)
 
