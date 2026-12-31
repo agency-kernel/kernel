@@ -293,13 +293,8 @@ fn load_external_with_digest(dir: &Path) -> Result<(Manifest, String), ManifestE
             format!("pack id {} differs from its directory name {id}", m.pack),
         ));
     }
-    let lock_path = dir.join("automations.lock");
-    let lock = match std::fs::read_to_string(&lock_path) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(io_err(&lock_path, "read the file", e)),
-    };
-    let lock_file = lock_path.display().to_string();
+    let lock = locks(dir)?;
+    let lock_file = dir.join("automations.lock").display().to_string();
     let missing = check_automation_lock(&m, &lock).map_err(|e| err(&lock_file, e))?;
     if !missing.is_empty() {
         return Err(err(
@@ -311,6 +306,30 @@ fn load_external_with_digest(dir: &Path) -> Result<(Manifest, String), ManifestE
         ));
     }
     Ok((m, digest))
+}
+
+/// What pins a pack's automation versions: `automations.lock`, then the lock of each message of `messaging.d`, beside
+/// its file, so a new message changes no file another branch changes too.
+pub(crate) fn locks(dir: &Path) -> Result<String, ManifestError> {
+    let read = |p: &Path| match std::fs::read_to_string(p) {
+        Ok(t) => Ok(t + "\n"),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(io_err(p, "read the file", e)),
+    };
+    let mut out = read(&dir.join("automations.lock"))?;
+    let entries = dir.join("messaging.d");
+    if !entries.is_dir() {
+        return Ok(out);
+    }
+    for e in std::fs::read_dir(&entries).map_err(|e| io_err(&entries, "read the directory", e))? {
+        let p = e
+            .map_err(|e| io_err(&entries, "read the directory", e))?
+            .path();
+        if p.extension().is_some_and(|x| x == "lock") {
+            out.push_str(&read(&p)?);
+        }
+    }
+    Ok(out)
 }
 
 /// Relative paths of the pack files under `root` (`pack_files::is_pack_file`), sorted, like `build.rs`.

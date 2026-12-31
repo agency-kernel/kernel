@@ -1,8 +1,9 @@
 mod agency_rules;
+mod entries;
 mod silent_texts;
 
 use super::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::targets::{AppliesWhen, Dimension, Entry, Targets, resolve};
 
@@ -1467,6 +1468,21 @@ fn h9_values_are_checked_against_the_schema() {
 const MSG: &str = "packs/tutoring/messaging.yaml";
 const EN: &str = "packs/tutoring/i18n/en.yaml";
 
+/// The messages that have a file of their own; `automations.lock`'s siblings pin them, no list here does.
+fn entries() -> BTreeSet<String> {
+    let sources = crate::tutoring_sources().files;
+    let name = |p: &str| {
+        Some(
+            p.split_once("/messaging.d/")?
+                .1
+                .split('.')
+                .next()?
+                .to_string(),
+        )
+    };
+    sources.iter().filter_map(|(p, _)| name(p)).collect()
+}
+
 #[test]
 fn flow_steps_and_template_variants() {
     let m = tutoring();
@@ -1474,6 +1490,11 @@ fn flow_steps_and_template_variants() {
         .flow_steps()
         .iter()
         .map(|s| format!("{}/{}", s.flow(), s.step()))
+        .filter(|s| {
+            !entries()
+                .iter()
+                .any(|e| s.starts_with(&format!("automation.{e}/")))
+        })
         .collect();
     assert_eq!(
         steps,
@@ -1511,7 +1532,6 @@ fn flow_steps_and_template_variants() {
             "automation.report_nudge/v3.tell_provider",
             "automation.report_nudge/v4.tell_provider",
             "automation.report_nudge/v5.tell_provider",
-            "automation.pair_matched/v1.tell",
             "automation.series_planned/v1.tell",
             "automation.series_planned/v2.tell",
             "automation.session_missed_pupil/v1.tell",
@@ -2967,6 +2987,14 @@ fn a_step_that_tells_of_an_erase_holds_nothing_else() {
 /// templates; conditions parse; offsets are exactly one kind.
 #[test]
 fn automations_resolve_in_the_pack() {
+    // The number below is of `automations.yaml`, and of the first message that left it: a message in a file of its own
+    // changes nothing here.
+    let tutoring = || {
+        let (mut m, own) = (tutoring().clone(), entries());
+        let counted = |id: &str| id == "pair_matched" || !own.contains(id);
+        m.automations.automations.retain(|a| counted(&a.id));
+        m
+    };
     let m = tutoring();
     assert_eq!(m.live_automations().len(), 70);
     assert_eq!(m.principal("planning").unwrap().role(), "system_planning");
@@ -3386,10 +3414,12 @@ fn the_highest_version_is_live() {
     assert!(m.automation("staff_report_digest", 1).is_some());
 }
 
+fn pack_dir() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/tutoring")
+}
+
 fn lock_text() -> String {
-    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../packs/tutoring/automations.lock");
-    std::fs::read_to_string(p).unwrap_or_default()
+    crate::packs::locks(&pack_dir()).unwrap()
 }
 
 /// ADR 008: a published version is immutable. The lock pins each version's fingerprint;
@@ -3399,17 +3429,22 @@ fn automation_versions_match_the_lock() {
     let lock = lock_text();
     let missing = check_automation_lock(tutoring(), &lock).unwrap_or_else(|e| panic!("{e}"));
     if std::env::var("MANIFEST_WRITE_LOCK").as_deref() == Ok("1") && !missing.is_empty() {
-        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../packs/tutoring/automations.lock");
-        let mut text = lock.clone();
-        if text.is_empty() {
-            text.push_str("# <automation> <version> <fingerprint>: written once per version, never edited (ADR 008).\n");
-        }
         for l in &missing {
+            // A message of `messaging.d` is pinned beside its file.
+            let entry = format!("messaging.d/{}", l.split(' ').next().unwrap());
+            let entry = pack_dir().join(entry);
+            let p = match entry.with_extension("yaml").exists() {
+                true => entry.with_extension("lock"),
+                false => pack_dir().join("automations.lock"),
+            };
+            let mut text = std::fs::read_to_string(&p).unwrap_or_default();
+            if text.is_empty() {
+                text.push_str("# <automation> <version> <fingerprint>: written once per version, never edited (ADR 008).\n");
+            }
             text.push_str(l);
             text.push('\n');
+            std::fs::write(p, text).unwrap();
         }
-        std::fs::write(p, text).unwrap();
         return;
     }
     assert!(

@@ -717,6 +717,9 @@ impl<H: TimerHandler> Automations<H> {
                 return Ok(skipped("automation.stale"));
             }
         }
+        if k.unasked(s, ctx, spec).await? {
+            return Ok(skipped("automation.not_asked"));
+        }
         if matches!(spec.trigger, Trigger::EraseAsked { .. })
             && !k
                 .erase_still_asked(s, ctx.tenant, t, &rec, (&job.key, &job.event))

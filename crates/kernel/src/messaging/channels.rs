@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use kernel_api::messaging::DeliveryIntent;
 use kernel_api::{ConfigKey, ListQuery, Op, Reason, RequestCtx, Value};
+use manifest::{Action, AutomationDecl};
 use serde_json::Value as J;
 
 use super::{DELIVERIES, StepDecl};
@@ -47,12 +48,22 @@ impl StepDecl {
     /// stays on the pack's channel: another provider would be handed it. An agency's lists that leave none (the pack
     /// changed since) are not followed: a message is switched off in `messaging.off`, never by accident.
     pub(crate) fn channels_in(&self, moved: &Moved) -> BTreeSet<String> {
-        let pack = || std::iter::once(&self.channel).chain(&self.also);
         let own = self.own_channels(moved);
         match own.is_empty() || self.address.is_some() {
-            true => pack().cloned().collect(),
+            true => self.shipped().cloned().collect(),
             false => own,
         }
+    }
+
+    /// The channels it goes out on for an agency that chose nothing.
+    fn shipped(&self) -> impl Iterator<Item = &String> {
+        let all = std::iter::once(&self.channel).chain(&self.also);
+        all.filter(|c| !self.offered.contains(c))
+    }
+
+    /// Would `moved` silence a message that goes out as shipped?
+    fn silenced_by(&self, moved: &Moved) -> bool {
+        self.shipped().next().is_some() && self.own_channels(moved).is_empty()
     }
 
     fn own_channels(&self, moved: &Moved) -> BTreeSet<String> {
@@ -61,6 +72,7 @@ impl StepDecl {
             .chain(&self.also)
             .flat_map(|c| match own.and_then(|m| m.get(c)) {
                 Some(i) => i.all(),
+                None if self.offered.contains(c) => &[],
                 None => std::slice::from_ref(c),
             })
             .cloned()
@@ -94,6 +106,36 @@ impl Kernel {
         rows.iter().map(channel).collect()
     }
 
+    /// Is this automation nothing but messages the pack only offers, none of which the agency asked for? It then leaves
+    /// no line in the record's history: nothing happened that anyone could read of.
+    pub(crate) async fn unasked(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        spec: &AutomationDecl,
+    ) -> Result<bool, KernelError> {
+        let mut steps = vec![];
+        for a in &spec.actions {
+            let Action::Notify(n) = a else {
+                return Ok(false);
+            };
+            let key = (spec.flow(), spec.step(&n.id));
+            let step = self
+                .config
+                .as_ref()
+                .and_then(|c| c.messaging.steps.get(&key));
+            match step {
+                Some(step) if step.shipped().next().is_none() => steps.push(step),
+                _ => return Ok(false),
+            }
+        }
+        if steps.is_empty() {
+            return Ok(false);
+        }
+        let moved = moved_in(self.setting_in(&s.tx, ctx.tenant, CHANNELS).await?);
+        Ok(steps.iter().all(|step| step.channels_in(&moved).is_empty()))
+    }
+
     /// Refuses a value of `messaging.channels` that names a template or a channel nobody declared, or that would
     /// leave a message on no channel.
     pub(crate) fn check_message_channels(&self, value: &J) -> Result<(), KernelError> {
@@ -114,7 +156,7 @@ impl Kernel {
                 }
             }
             let mut steps = decl.steps.values().filter(|s| &s.template == template);
-            if steps.any(|s| s.own_channels(&moved).is_empty()) {
+            if steps.any(|s| s.silenced_by(&moved)) {
                 return Err(KernelError::Invalid(
                     Reason::new("messaging.no_channel").with("template", template.as_str()),
                 ));

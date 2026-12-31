@@ -4,7 +4,7 @@ use kernel_api::messaging::{DeliveryIntent, Message, Targets};
 use kernel_api::{ActorId, Cause, PortError, RecordId, Records, RequestCtx, Write};
 use serde_json::{Value as J, json};
 
-use super::notify_recipients::{Agency, Session, W, telling_on, world, world_on};
+use super::notify_recipients::{Agency, Session, W, pack_with, telling_on, world, world_on};
 
 const T: &str = "message.report.write_now";
 const PHONE: &str = "+15550100";
@@ -283,4 +283,115 @@ async fn a_trial_run_names_each_channel() {
          AND inputs->'would'->0->'channel' = '[\"in_app\", \"sms\"]'::jsonb";
     assert_eq!(w.db.scalar(lines).await, 1, "a trial run names ONE CHANNEL");
     w.db.drop_db().await;
+}
+
+/// A channel the pack only offers: nothing goes out on it until an agency asks, and it may stop asking.
+#[tokio::test]
+async fn an_offered_channel_waits_for_the_agency() {
+    let more = "          also: [sms]\n          offered: [sms]\n";
+    let pack = telling_on("[{ field: provider_id }]", "in_app", more);
+    let Some(w) = world_on(pack).await else {
+        return;
+    };
+    let a = w.agency().await;
+    for (value, want) in [
+        (json!({}), vec!["in_app"]),
+        (json!({ T: { "sms": "sms" } }), vec!["in_app", "sms"]),
+        (json!({ T: { "sms": "in_app" } }), vec!["in_app"]),
+        (json!({ T: { "sms": [] } }), vec!["in_app"]),
+    ] {
+        set(&w, &a, "messaging.channels", value.clone())
+            .await
+            .unwrap();
+        let before = w.captured(&a).await.len();
+        session(&w, &a).await;
+        w.told(&a).await;
+        let new = w.captured(&a).await.split_off(before);
+        let mut on: Vec<_> = new.into_iter().map(|m| m.channel).collect();
+        on.sort();
+        assert_eq!(on, want, "a channel only OFFERED: {value}");
+    }
+    // Its other channel is only offered: nothing would go out.
+    let none = json!({ T: { "in_app": [] } });
+    let r = set(&w, &a, "messaging.channels", none).await;
+    assert_eq!(r.unwrap_err().reason().code, "messaging.no_channel");
+
+    // A copy: every channel of it is offered, so saying nothing is no silence to refuse.
+    let copy = telling_on(
+        "[{ field: provider_id }]",
+        "sms",
+        "          offered: [sms]\n",
+    );
+    let w2 = W {
+        k: super::notify_recipients::kernel(&w.db, copy),
+        db: w.db,
+    };
+    let b = w2.agency().await;
+    assert!(on(&w2, &b).await.is_empty(), "a copy NOBODY ASKED FOR");
+    let lines = &format!(
+        "SELECT count(*) FROM trail WHERE tenant_id = '{}' AND action LIKE 'automation.told@v%'",
+        b.id.0
+    );
+    let before = w2.db.scalar(lines).await;
+    assert_eq!(before, 0, "the HISTORY tells of a copy nobody asked for");
+    let asked = json!({ T: { "sms": ["sms"] } });
+    set(&w2, &b, "messaging.channels", asked).await.unwrap();
+    assert_eq!(on(&w2, &b).await, ["sms"], "the copy ASKED FOR");
+    assert!(w2.db.scalar(lines).await > 0, "and the history tells of it");
+    let r = set(&w2, &b, "messaging.channels", json!({ T: { "sms": [] } })).await;
+    r.unwrap();
+    assert!(on(&w2, &b).await.is_empty());
+    w2.db.drop_db().await;
+}
+
+/// A copy nobody asked for stops nothing else of its rule: the message the pack sends beside it goes out, and a command
+/// is run.
+#[tokio::test]
+async fn a_copy_nobody_asked_for_stops_nothing_else_of_its_rule() {
+    let rule = |id: &str, run_as: &str, first: &str| {
+        format!(
+            "  - id: {id}\n    version: 1\n    label: automation.report_nudge\n    run_as: {run_as}\n    \
+             trigger: {{ record_created: {{ entity: occurrence }} }}\n    actions:\n{first}{}",
+            notify("copy", "sms", "          offered: [sms]\n")
+        )
+    };
+    let message = notify("tell", "in_app", "");
+    let command =
+        "      - command: { name: cancel, inputs: { reason: beneficiary_unavailable } }\n";
+    let both = format!(
+        "automations:\n{}{}",
+        rule("beside_a_message", "reminders", &message),
+        rule("beside_a_command", "planning", command)
+    );
+    let pack = pack_with(&[("packs/tutoring/automations.yaml", "automations:\n", &both)]);
+    let Some(w) = world_on(pack).await else {
+        return;
+    };
+    let a = w.agency().await;
+    let s = session(&w, &a).await;
+    w.told(&a).await;
+    let sent = "SELECT count(*) FROM deliveries WHERE flow LIKE '%beside_a_%'";
+    assert_eq!(
+        w.db.scalar(sent).await,
+        1,
+        "the MESSAGE beside a copy is not sent"
+    );
+    let done = format!(
+        "SELECT count(*) FROM occurrences WHERE id = '{}' AND status = 'cancelled'",
+        s.id
+    );
+    assert_eq!(
+        w.db.scalar(&done).await,
+        1,
+        "the COMMAND beside a copy is not run"
+    );
+    w.db.drop_db().await;
+}
+
+fn notify(id: &str, channel: &str, more: &str) -> String {
+    format!(
+        "      - notify:\n          id: {id}\n          recipients: [{{ field: provider_id }}]\n          \
+         channel: {channel}\n{more}          template: {T}\n          purpose: session_updates\n          \
+         payload: {{ title: title }}\n"
+    )
 }

@@ -830,6 +830,7 @@ reason.automation.attempts_exhausted: "The automation failed {attempts} times (l
 reason.automation.run_failed: "The automation could not run"
 reason.automation.condition_false: "The automation's condition did not hold"
 reason.automation.count_not_reached: "It has not happened often enough, or was already told"
+reason.automation.not_asked: "This copy is not switched on"
 reason.automation.condition_error: "The automation's condition could not be evaluated: {detail}"
 reason.automation.stale: "The record changed since this run was planned"
 reason.automation.record_gone: "The record is gone or not visible to the automation"

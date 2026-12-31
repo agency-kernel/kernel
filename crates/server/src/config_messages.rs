@@ -29,19 +29,33 @@ fn texts(m: &Manifest, text: &str, own: &J) -> J {
     json!(channels.map(|c| (c, of(c))).collect::<BTreeMap<_, _>>())
 }
 
-/// The channels the pack's steps send `template` on, each with those the agency uses in its place.
+/// The channels the pack's steps send `template` on, each with those the agency uses in its place: none of one
+/// it is only offered and did not ask for. Steps that share a template add up: a copy only offered takes nothing from
+/// the message sent beside it.
 fn goes_on(m: &Manifest, template: &str, own: &J) -> BTreeMap<String, Vec<String>> {
     let steps = m.flow_steps();
     let steps = steps.iter().filter(|s| s.notify.template == template);
-    let used = |c: &String| match &own[template][c] {
+    let used = |s: &manifest::Notify, c: &String| match &own[template][c] {
         J::String(one) => vec![one.clone()],
         J::Array(all) => (all.iter().filter_map(J::as_str).map(str::to_string)).collect(),
+        _ if s.offered.contains(c) => vec![],
         _ => vec![c.clone()],
     };
-    steps
-        .flat_map(|s| std::iter::once(&s.notify.channel).chain(&s.notify.also))
-        .map(|c| (c.clone(), used(c)))
-        .collect()
+    let channels = |n: &manifest::Notify| {
+        let all = std::iter::once(&n.channel).chain(&n.also);
+        let each = all.map(|c| (c.clone(), used(n, c)));
+        each.collect::<Vec<_>>()
+    };
+    let mut on: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (from, to) in steps.flat_map(|s| channels(s.notify)) {
+        let all = on.entry(from).or_default();
+        for c in to {
+            if !all.contains(&c) {
+                all.push(c);
+            }
+        }
+    }
+    on
 }
 
 fn templates(m: &Manifest, own: &J, channels: &J, off: &[&str], locale: Option<&str>) -> Vec<J> {
@@ -57,7 +71,7 @@ fn templates(m: &Manifest, own: &J, channels: &J, off: &[&str], locale: Option<&
             "key": t.key, "label": label.unwrap_or(&t.key), "variables": t.variables,
             "required": t.required, "off": !t.required && off.contains(&t.key.as_str()),
             // Of each, the first channel (what clients read before there could be several), then all.
-            "sent_on": goes_on.iter().map(|(c, on)| (c, on.first())).collect::<BTreeMap<_, _>>(),
+            "sent_on": goes_on.iter().filter_map(|(c, on)| Some((c, on.first()?))).collect::<BTreeMap<_, _>>(),
             "goes_on": goes_on,
             // The texts of the variant without a condition, and its id; the others under `variants`.
             "default_variant": default.first().map(|v| &v.id),
@@ -132,5 +146,35 @@ mod tests {
         let got = json!(goes_on(&m, key, &own));
         let want = json!({ "in_app": ["in_app"], "email": ["sms", "push"] });
         assert_eq!(got, want, "a channel BESIDE THE FIRST is missing");
+    }
+
+    /// A copy the pack only offers, with the words of a message it sends: the page tells of the message, whichever of the
+    /// two comes first, and of a channel that is only offered that it is on none.
+    #[test]
+    fn a_copy_only_offered_hides_no_message() {
+        let key = "message.report.write_now";
+        for copy_first in [false, true] {
+            let mut m = manifest::tutoring().clone();
+            for a in &mut m.automations.automations {
+                let of_it = |x: &&manifest::Action| matches!(x, manifest::Action::Notify(n) if n.template == key);
+                let Some(manifest::Action::Notify(n)) = a.actions.iter().find(of_it).cloned()
+                else {
+                    continue;
+                };
+                let mut copy = n.clone();
+                copy.id = "copy".into();
+                copy.also = vec!["email".into()];
+                copy.offered = vec!["in_app".into(), "email".into()];
+                let at = if copy_first { 0 } else { a.actions.len() };
+                a.actions.insert(at, manifest::Action::Notify(copy));
+            }
+            let got = json!(goes_on(&m, key, &J::Null));
+            assert_eq!(
+                got["in_app"],
+                json!(["in_app"]),
+                "the message is HIDDEN by its copy"
+            );
+            assert_eq!(got["email"], json!([]), "a channel NOBODY ASKED FOR shows");
+        }
     }
 }

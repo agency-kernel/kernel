@@ -106,7 +106,7 @@ scope = "root"
 name = "automations-lock"
 run = ["cargo", "test", "-q", "-p", "manifest", "--lib", "automation_versions_match_the_lock"]
 env = { MANIFEST_WRITE_LOCK = "1" }
-outputs = ["packs/*/automations.lock"]
+outputs = ["packs/*/automations.lock", "packs/*/messaging.d/*.lock"]
 from = "each automation version's fingerprint (ADR 008: a locked version is never rewritten)"
 after_merge = "append"
 scope = "root"

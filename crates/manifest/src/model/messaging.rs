@@ -62,6 +62,10 @@ pub struct Notify {
     /// (`messaging.channels`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub also: Vec<String>,
+    /// Those of its channels it goes out on only once an agency asks (`messaging.channels`): a copy for staff, an email
+    /// beside the message in the app.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub offered: Vec<String>,
     /// A template declared in `messaging.yaml` (one key, variants by `applies_when`).
     pub template: String,
     /// Contact purpose a contact point must carry (declared in `messaging.yaml`).
@@ -227,6 +231,14 @@ pub enum VarType {
 }
 
 impl VarType {
+    /// The type of a variable read from a field of this type.
+    pub fn of(field: FieldType) -> Option<Self> {
+        use VarType::*;
+        [Text, Int, Bool, Time, Date, Uuid]
+            .into_iter()
+            .find(|v| v.field_type() == Some(field))
+    }
+
     /// The field type a variable of this type is read from; `None` for a link, which no field holds.
     pub fn field_type(self) -> Option<FieldType> {
         Some(match self {
@@ -286,6 +298,9 @@ pub struct MessagingFile {
     pub purposes: Vec<String>,
     #[serde(default)]
     pub templates: Vec<TemplateDecl>,
+    /// By entity, the people its messages go to, by name: what an entry of `messaging.d` calls `to: [family]`.
+    #[serde(default, with = "serde_yaml_ng::with::singleton_map_recursive")]
+    pub audiences: BTreeMap<String, BTreeMap<String, Vec<RecipientSet>>>,
     /// Where a Party's language is kept (x-locale-per-person): the record of `entity` whose `party` field holds the
     /// Party, its `field` a BCP-47 tag. A message is sent in the reached Party's language; none (no source, no
     /// record, an empty or malformed value) reads the pack's default language.
