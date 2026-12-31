@@ -77,6 +77,11 @@ value (and does match `is_empty`, as the caller reads it), in the rows and the t
 ask the looked-up table once, not once a row, for the same answer: 40,000 sessions searched by a name in about 0.2 s
 (4 s before).
 
+A search, `contains` and `starts_with` read a text without its accents, ligatures and curly apostrophe, on both sides:
+`helene` finds Hélène and `coeur` finds Cœur (`crates/kernel/src/folded.rs`). A text over 100 characters is compared as
+written, and `eq` always is. The letters come from Unicode: every accented Latin letter and ligature is read as the
+plain ones. An accent alone asks for nothing, and does not count for the least number of letters of `find`.
+
 **Masked fields never answer.** A term on an internal field matches only rows whose internal fields the caller may
 see (`view_internal`). A `self_view` field also matches on the row of the caller's own person, where their read shows
 it (owner decision V, ADR 004). So a term matches only

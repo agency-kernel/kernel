@@ -22,6 +22,7 @@ use crate::KernelError;
 use crate::access::{Residual, render};
 use crate::catalog::{SqlType, Table};
 use crate::db::Param;
+use crate::folded::like;
 use crate::query::{Binder, like_pattern, prefix_pattern, visible_ids};
 
 /// A filter as a client sends it or a saved view stores it. Values stay JSON until [`check`] types them.
@@ -1852,9 +1853,11 @@ impl Compiled<'_> {
             }
             Test::Empty(true) => format!("({col} IS NULL)"),
             Test::Empty(false) => format!("({col} IS NOT NULL)"),
-            Test::Contains(s) => format!("({col} ILIKE {})", b.bind(Param::Text(like_pattern(s)))),
+            Test::Contains(s) => {
+                format!("({})", like(col, &b.bind(Param::Text(like_pattern(s)))))
+            }
             Test::StartsWith(s) => {
-                format!("({col} ILIKE {})", b.bind(Param::Text(prefix_pattern(s))))
+                format!("({})", like(col, &b.bind(Param::Text(prefix_pattern(s)))))
             }
             Test::ContainsAny(vs) if l.target.is_some() => {
                 // A list of references: one of its ids is among the values AND visible to the reader (fail closed:

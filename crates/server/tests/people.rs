@@ -4195,7 +4195,7 @@ async fn people_filter_on_city_and_postcode_start() {
         w.names(&w.manager, &by(lyon)).await,
         (vec!["Mia Place".into(), "Noa Place".into()], 2)
     );
-    for literal in ["7_", "%"] {
+    for literal in ["7_", "%", "."] {
         let f = json!({ "field": "postal_code", "op": "starts_with", "value": literal });
         assert_eq!(
             w.names(&w.manager, &by(f)).await.1,
@@ -4294,6 +4294,115 @@ async fn people_filter_on_their_school_s_region() {
         0,
         "SITE REGION: a reader who may not see school sheets finds people by region"
     );
+}
+
+/// A name is found with or without its accents, its ligature or its curly apostrophe, however it was written, by the
+/// search and by a filter; a letter that differs still finds nothing, and pattern characters stay plain.
+#[tokio::test]
+async fn a_search_reads_names_without_their_accents() {
+    let Some(w) = world().await else { return };
+    w.person(w.site_a, "Hélène", "Lecœur", "learner").await;
+    // the accents written as characters of their own
+    w.person(w.site_a, "E\u{301}loi\u{308}se", "L\u{2019}Haÿ", "learner")
+        .await;
+    w.person(w.site_a, "Helga", "Lecur", "learner").await;
+    let hel = vec!["Hélène Lecœur".to_string()];
+    let elo = vec!["E\u{301}loi\u{308}se L\u{2019}Haÿ".to_string()];
+    for (words, want) in [
+        ("helene", &hel),
+        ("Hélène", &hel),
+        ("HÉLÈNE lecoeur", &hel),
+        ("Lecœur", &hel),
+        ("eloise", &elo),
+        ("Éloïse l'hay", &elo),
+        ("helena", &vec![]),
+        ("h%l%ne", &vec![]),
+        // as it is typed: the ligature is found by its first half, and by its second
+        ("leco", &hel),
+        ("eur", &hel),
+        // what a pattern would read as an operator is a letter to look for
+        ("h.l.ne", &vec![]),
+        ("helene|helga", &vec![]),
+        ("(helene", &vec![]),
+        ("[a-z]", &vec![]),
+        ("^helene", &vec![]),
+        ("helene\\", &vec![]),
+        (&"é".repeat(2000), &vec![]),
+    ] {
+        let q = format!("?q={}", urlencode(words));
+        assert_eq!(
+            &w.names(&w.manager, &q).await.0,
+            want,
+            "WITHOUT ITS ACCENTS: {words}"
+        );
+    }
+    w.db.exec("UPDATE individuals SET city = 'Hélèneville' WHERE first_name = 'Hélène'")
+        .await;
+    let starts =
+        "?filter=%7B%22field%22:%22city%22,%22op%22:%22starts_with%22,%22value%22:%22hele%22%7D";
+    assert_eq!(
+        w.names(&w.manager, starts).await.0,
+        hel,
+        "A FILTER by accents"
+    );
+}
+
+/// A filter by words and the values a filter offers read a text without its accents too, on the row and looked up; an
+/// accent alone asks for nothing, so it finds nobody and is too short to look for.
+#[tokio::test]
+async fn a_filter_reads_words_without_their_accents() {
+    let Some(w) = world().await else { return };
+    let (t, a, net) = (w.tenant.0, w.site_a, w.net);
+    let who = Uuid::new_v4();
+    w.db.bootstrap_member(w.tenant, ActorId(who), net, "manager", &[net])
+        .await;
+    let keeper = w.s.auth.issue(w.tenant, ActorId(who), 3600).unwrap();
+    w.person(a, "Ada", "Ștefan", "learner").await;
+    w.person(w.site_b, "Sol", "Else", "learner").await;
+    w.db.exec(&format!(
+        "UPDATE individuals SET city = 'Hélèneville', actor_id = '{who}' WHERE tenant_id = '{t}' AND first_name = 'Ada'"
+    ))
+    .await;
+    let ada = vec!["Ada Ștefan".to_string()];
+    for (field, op, value, found) in [
+        ("last_name", "contains", "stefa", true),
+        ("last_name", "contains", "ȘTÉF", true),
+        ("last_name", "contains", "stefe", false),
+        ("city", "starts_with", "hele", true),
+        ("city", "starts_with", "\u{301}", false),
+        ("last_name", "contains", "\u{301}", false),
+    ] {
+        let f = json!({ "field": field, "op": op, "value": value }).to_string();
+        let path = format!("?filter={}", urlencode(&f));
+        let want = if found { ada.clone() } else { vec![] };
+        let got = w.names(&keeper, &path).await.0;
+        assert_eq!(got, want, "FILTER {field} {op} {value}");
+    }
+    // Looked up: who holds a role.
+    for (value, n) in [("ada stef", 1), ("ada stefe", 0), ("\u{301}", 0)] {
+        let f = json!({ "field": "person_label", "op": "contains", "value": value }).to_string();
+        let path = format!("/v1/records/membership?filter={}", urlencode(&f));
+        let (st, j) = w.call("GET", &path, &keeper, None).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        assert_eq!(j["total"], json!(n), "LOOKED UP {value}: {j}");
+    }
+    let marks = format!("?q={}", urlencode("\u{301}\u{323}"));
+    assert_eq!(w.names(&keeper, &marks).await.1, 0, "AN ACCENT ALONE");
+    let find = async |x: &str| {
+        let path = format!(
+            "/v1/records/individual/values?field=city&find={}",
+            urlencode(x)
+        );
+        w.call("GET", &path, &keeper, None).await
+    };
+    let (st, j) = find("helene").await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        j["values"][0]["value"], "Hélèneville",
+        "VALUES BY WORDS: {j}"
+    );
+    let (st, j) = find("e\u{301}\u{323}").await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "ONE LETTER: {j}");
 }
 
 /// G-PCW-22: a search of several words finds a person by full name in either order (each word matches one search

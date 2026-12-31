@@ -30,6 +30,8 @@ deadpool-postgres = "0.14"
 bytes = "1"
 # Declared value formats (patterns from the manifest).
 regex = "1"
+# A name read without its accents (`folded`); the database layer already pulls it in.
+unicode-normalization = "0.1"
 # Migration checksums (`migrate`).
 sha2 = "0.10"
 hmac = "0.12"
