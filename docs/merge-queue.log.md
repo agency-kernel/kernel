@@ -1428,3 +1428,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-31 19:48 | `approved/krpt/metrics-list/a5485bde13b6` | 1 | landed | in a batch of 9; main is now c4034802ec7d; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53021523649 |
 | 2026-12-31 19:48 | `approved/kconn/erase-word/c99d5e55e165` | 1 | landed | in a batch of 9; main is now c4034802ec7d; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53021523649 |
 | 2026-12-31 19:48 | `approved/boui/ds-console-5/8612d6cae6e5` | 1 | landed | in a batch of 9; main is now c4034802ec7d; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53021523649 |
+| 2026-12-31 19:49 | `approved/ksrc/accents-2/dc7e0e98795a` | 1 | conflict | ksrc/accents-2 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53021523649 |
