@@ -1590,6 +1590,8 @@ fn flow_steps_and_template_variants() {
             "automation.session_reminder_remote_family_first/v1.tell",
             "automation.session_reminder_remote_family_second/v1.tell",
             "automation.background_check_renew_soon/v1.tell_person",
+            "automation.tell_of_erase/v1.tell_person",
+            "automation.tell_of_erase/v1.write_person",
         ]
     );
     let t = m.template("message.occurrence.provider_late").unwrap();
@@ -2927,12 +2929,46 @@ fn the_guests_of_an_event_fit_one_read() {
     assert!(most < page, "AN EVENT WITH {most} GUESTS CANNOT MOVE");
 }
 
+/// Its messages leave whatever the reader may view: a step of `erase_asked` reaches the person alone, with the day alone.
+#[test]
+fn a_step_that_tells_of_an_erase_holds_nothing_else() {
+    let last = "          fallback: guardian\n          payload: { due_at: event.due_at }";
+    let with = |more: &str| format!("{last}\n          {more}");
+    for (what, from, to) in [
+        (
+            "OTHER PEOPLE ARE TOLD",
+            "          to: actor_id\n          channel: in_app\n          template: message.account.erase_asked",
+            "          recipients: [{ field: actor_id }]\n          channel: in_app\n          template: message.account.erase_asked"
+                .to_string(),
+        ),
+        (
+            "MORE THAN THE DAY IS TOLD",
+            "payload: { due_at: event.due_at }",
+            "payload: { due_at: record.created_at }".to_string(),
+        ),
+        ("A REPLY ADDRESS IS TOLD", last, with("reply_to: { field: actor_id }")),
+        ("A NAME IS TOLD", last, with("names: { who: record.label }")),
+        ("A STEP HOLDS MORE THAN IT NEEDS", last, with("once: true")),
+        ("A STEP GOES OUT ON MORE CHANNELS", last, with("also: [email]")),
+        (
+            "WHO TURNED IT OFF IS NOT TOLD",
+            last,
+            "          payload: { due_at: event.due_at }\n          honours: { entity: notification_setting, party: actor_id, field: session_reminders }"
+                .to_string(),
+        ),
+    ] {
+        let e = tutoring_with(AUTO, from, &to).err();
+        let e = e.unwrap_or_else(|| panic!("{what}")).to_string();
+        assert!(e.contains("tells somebody else, or more than the day"), "{what}: {e}");
+    }
+}
+
 /// Automations name only what the pack declares: entities, fields, states, commands a flow may run, principals,
 /// templates; conditions parse; offsets are exactly one kind.
 #[test]
 fn automations_resolve_in_the_pack() {
     let m = tutoring();
-    assert_eq!(m.live_automations().len(), 69);
+    assert_eq!(m.live_automations().len(), 70);
     assert_eq!(m.principal("planning").unwrap().role(), "system_planning");
     refused(
         AUTO,
@@ -3025,6 +3061,19 @@ fn automations_resolve_in_the_pack() {
         "commands: [move]",
         "commands: [move, move]",
         "commands [\"move\", \"move\"] of occurrence",
+    );
+    // `erase_asked` is of a person, and it alone knows the day of an erase.
+    refused(
+        AUTO,
+        "trigger: { erase_asked: { entity: individual } }",
+        "trigger: { erase_asked: { entity: occurrence } }",
+        "occurrence is no person with an erase",
+    );
+    refused(
+        AUTO,
+        "trigger: { erase_asked: { entity: individual } }",
+        "trigger: { record_created: { entity: individual } }",
+        "payload due_at: event is no single read",
     );
     refused(
         AUTO,

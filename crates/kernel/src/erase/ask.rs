@@ -61,6 +61,8 @@ impl From<Erasure> for EraseStatus {
 /// The person a caller may erase, and the last request about them.
 struct Of<'a> {
     t: &'a Table,
+    /// Their account, or their record when it has none.
+    who: Uuid,
     /// Under the id of the open request when there is one.
     whom: Whom,
     last: Option<Erasure>,
@@ -144,6 +146,7 @@ impl Kernel {
         let (e, action, inputs) = match act {
             EraseAct::Ask => {
                 let e = self.erase_ask(s, ctx, whom).await?;
+                self.erase_tell(s, ctx.tenant, t, id.0, of.who, &e).await?;
                 (of.shown(e), "erase_ask", None)
             }
             EraseAct::CallOff => {
@@ -220,6 +223,7 @@ impl Kernel {
         };
         Ok(Of {
             t,
+            who: person,
             whom,
             last,
             stop,

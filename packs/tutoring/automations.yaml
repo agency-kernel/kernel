@@ -1833,6 +1833,29 @@ automations:
     actions:
       - command: { name: lapse_waiting }
 
+  # ADR 048: whose erase was asked for is told at once, with the day it begins; not when it was called off before.
+  - id: tell_of_erase
+    version: 1
+    label: automation.tell_of_erase
+    run_as: reminders
+    trigger: { erase_asked: { entity: individual } }
+    actions:
+      - notify:
+          id: tell_person
+          to: actor_id
+          channel: in_app
+          template: message.account.erase_asked
+          purpose: session_updates
+          payload: { due_at: event.due_at }
+      - notify:
+          id: write_person
+          to: actor_id
+          channel: email
+          template: message.account.erase_asked
+          purpose: session_updates
+          fallback: guardian
+          payload: { due_at: event.due_at }
+
   # k-person-status: a pre-registered pupil becomes active once they were present (or late) at the agency's number of
   # sessions. Each night, on every pupil who waits: a corrected attendance or a changed number counts the next night.
   # Nobody goes back: fewer attendances later leave an active pupil as they are.

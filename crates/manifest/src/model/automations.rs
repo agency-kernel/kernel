@@ -106,6 +106,9 @@ impl Offset {
     }
 }
 
+/// The payload source that is no field of the record: the day an asked erase begins (`erase_asked` only).
+pub const ERASE_DUE: &str = "event.due_at";
+
 /// The closed trigger vocabulary. Entities are blueprint entity names.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
@@ -126,6 +129,9 @@ pub enum Trigger {
         entity: String,
         commands: Vec<String>,
     },
+    /// Someone asked to erase the person a record is about (ADR 048): once for each request, and not when it was called
+    /// off before the job ran. The payload may read [`ERASE_DUE`].
+    EraseAsked { entity: String },
     /// An instant relative to a time field of each record (kept current when the field changes).
     RelativeTime {
         entity: String,
@@ -170,6 +176,7 @@ impl Trigger {
             | Trigger::RecordChanged { entity, .. }
             | Trigger::StateEntered { entity, .. }
             | Trigger::CommandRun { entity, .. }
+            | Trigger::EraseAsked { entity }
             | Trigger::RelativeTime { entity, .. } => entity,
             Trigger::Schedule { for_each, .. } => for_each,
         }

@@ -11,6 +11,7 @@ pub(crate) mod close;
 mod gone;
 pub(crate) mod request;
 mod round;
+mod tell;
 
 pub(crate) use ask::TOLD;
 pub use ask::{EraseAct, EraseStatus};
@@ -51,6 +52,7 @@ pub(crate) fn static_sql() -> Vec<&'static str> {
         .chain(close::SQL)
         .chain(gone::SQL)
         .chain(round::SQL)
+        .chain(tell::SQL)
         .collect()
 }
 

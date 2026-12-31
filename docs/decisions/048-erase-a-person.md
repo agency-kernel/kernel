@@ -89,7 +89,7 @@ A read of the whole schema (26 December) shows why this needs a decision and not
 
    | State | Meaning |
    |---|---|
-   | `waiting` | Until the due time nothing changes. The person gets a message at once and sees the date; staff see it too. Either can cancel, signed in as themself |
+   | `waiting` | Until the due time nothing changes. The person gets a message at once (the automation of a pack, trigger `erase_asked`) and sees the date; staff see it too. Either can cancel, signed in as themself |
    | `held` | Staff with the right stopped it, with a reason. It waits until they let it go |
    | `running` | Can no longer be cancelled |
    | `keeping` | Only the fields of point 10 are left |
@@ -146,6 +146,9 @@ A read of the whole schema (26 December) shows why this needs a decision and not
    That an erase was asked, held or called off, and why, is read in the history only by who may erase the person: the
    person sees the date of their erase, never that it is on hold, also when they are staff. A hold put on a record before it was
    linked to the account is shown with the request it keeps waiting, and is let go there. Nothing more is asked or held once it is done.
+   The same goes for what told the person: the run in the history and the message among those staff read.
+   Whose record gets an account after the request is told then. Calling off takes back what still waits to be sent; who
+   was told already is not told that it was called off (not built).
    What would refuse the erase when it is due refuses the request at once: the closing is run and undone. Staff who hold
    a request type why; that goes from the trail with the rest when the person is erased.
    Refused, with the reason: a pair still open (as archiving is) or a session still to come, given or received; the last

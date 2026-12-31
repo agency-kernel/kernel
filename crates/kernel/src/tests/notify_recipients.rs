@@ -640,6 +640,58 @@ async fn an_address_in_an_unsent_domain_receives_nothing() {
     w.db.drop_db().await;
 }
 
+/// Whose erase was asked is told the day even when their access ended, and a pupil without an address through their
+/// guardian, who may not view the record.
+#[tokio::test]
+async fn whose_erase_was_asked_is_told_whatever_they_may_view() {
+    let Some(w) = world_on(manifest::tutoring()).await else {
+        return;
+    };
+    let a = w.agency().await;
+    let pupil = w.member(&a, "learner", a.here, &[]).await;
+    let (gone, guardian) = (Uuid::new_v4(), Uuid::new_v4());
+    w.db.add_guardian(a.id, ActorId(guardian), a.here, &[pupil])
+        .await;
+    for (party, value) in [(gone, "gone@example.test"), (guardian, "home@example.test")] {
+        let point = ContactPoint {
+            party,
+            channel: "email",
+            value,
+            verified: true,
+            purposes: &["session_updates"],
+            preferred: true,
+            opted_out: false,
+        };
+        w.db.add_contact_point(a.id, point).await;
+    }
+    let ctx = RequestCtx::user(a.id, a.admin);
+    for (who, kind) in [(gone, "tutor"), (pupil, "learner")] {
+        let id = Uuid::new_v4();
+        w.db.exec(&format!(
+            "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id) \
+             VALUES ('{}', '{id}', '{}', 'Ana', 'Test', '{kind}', '{who}')",
+            a.id.0, a.here
+        ))
+        .await;
+        let ask = crate::erase::EraseAct::Ask;
+        w.k.erase_act(&ctx, "individuals", kernel_api::RecordId(id), &ask)
+            .await
+            .unwrap();
+    }
+    w.told(&a).await;
+    let mut to: Vec<String> = vec![];
+    for m in w.captured(&a).await {
+        to.extend(m.address);
+    }
+    to.sort();
+    assert_eq!(
+        to,
+        ["gone@example.test", "home@example.test"],
+        "NOT TOLD, FOR THEY MAY NOT VIEW IT"
+    );
+    w.db.drop_db().await;
+}
+
 /// Every message step the shipped pack runs today reaches people who may view its record, each with the membership
 /// such a person holds. A step on another entity or field fails here until its people are listed.
 #[tokio::test]
@@ -713,8 +765,10 @@ async fn the_shipped_steps_reach_people_who_may_see_their_records() {
             let manifest::Action::Notify(n) = act else {
                 continue;
             };
-            // An invited person has no access yet: the step writes to the record's own address (`notify_address`).
-            if n.address.is_some() {
+            // An invited person has no access yet: the step writes to the record's own address (`notify_address`). Whose
+            // erase was asked is told whatever they may still view.
+            let erase = matches!(auto.trigger, manifest::Trigger::EraseAsked { .. });
+            if n.address.is_some() || erase {
                 continue;
             }
             let entity = auto.trigger.entity();

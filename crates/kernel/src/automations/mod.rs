@@ -339,7 +339,7 @@ pub(crate) struct JobEvent {
     /// read it as `has(event.cascade)`, so a pack tells people once of the command, not once per record it reached.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cascade: Option<String>,
-    /// The planned instant (RFC 3339) of a relative-time job or a schedule firing.
+    /// The planned instant (RFC 3339) of a relative-time job or a schedule firing; of an asked erase, its due time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<String>,
     /// Key of the schedule firing a fan-out page belongs to.
@@ -361,6 +361,8 @@ pub(crate) enum EventKind {
     Changed,
     StateEntered,
     CommandRun,
+    /// `at` is the day the erase begins.
+    EraseAsked,
     RelativeTime,
     Schedule,
     Timer,
