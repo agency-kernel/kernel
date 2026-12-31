@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compileScreen } from '@s4/compiler';
+import { createRecordsApi } from '@s4/runtime';
 import { badgeAtEnd, badgeName, badgeText } from '../../web/src/shell/nav-badge.ts';
 import { bundleFor, core } from './helpers.ts';
 
@@ -54,4 +55,23 @@ test('G-PCL-2 badge text: a total or the unread messages, nothing at 0 or on a f
 
 test('G-PCL-12: a count sits at the end of a sidebar row, on the icon in a rail and in tabs', () => {
   assert.deepEqual(['sidebar', 'rail', 'bottom-tabs'].map(badgeAtEnd), [true, false, false]);
+});
+
+test('RULE-COL-023 a to_book badge counts the meetings still to book, of a bookings query only', async () => {
+  const errs = (badge: object) => bundleFor(TENANT, (f: any) => {
+    f.tenant.queries['q.meetings'] = { entity: 'occurrence', kind: 'bookings', fields: ['id', 'title', 'closes_at', 'to_book'] };
+    f.cedar.roles.coordinator.queries.push('q.meetings');
+    reports(f.navigation).badge = badge;
+  }).errors.map((e: any) => `${e.code}:${e.params.kind}`);
+  assert.deepEqual(errs({ query: 'q.meetings', count: 'to_book' }), []);
+  assert.deepEqual(errs({ query: 'q.cohorts.list', count: 'to_book' }), ['ui.query.wrong_kind:bookings'], 'TO BOOK COUNTS A LIST');
+  const was = globalThis.fetch;
+  globalThis.fetch = (async () => new Response(JSON.stringify({ items: [{ id: 'a', closes_at: '2027-01-20T10:00:00Z', to_book: true }, { id: 'b', to_book: false }], to_book: 1 }))) as any;
+  try {
+    const api = createRecordsApi({ tenant: 't', api: 'records', queries: { q: { entity: 'occurrence', kind: 'bookings', fields: ['id', 'closes_at', 'to_book'] } } } as any, ['r'], '', '');
+    assert.deepEqual((await api.query('q')).rows[0], { id: 'a', closes_at: '2027-01-20T10:00:00Z', to_book: true, can: {} });
+    assert.equal(await badgeText(api as any, { query: 'q', count: 'to_book' }), '1', 'THE BADGE COUNTS WHAT IS BOOKED TOO');
+  } finally {
+    globalThis.fetch = was;
+  }
 });

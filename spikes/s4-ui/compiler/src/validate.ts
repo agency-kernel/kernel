@@ -263,6 +263,10 @@ export function validateBundle(b: Bundle): ReasonCode[] {
     const b = it.badge;
     if (!b || typeof b.query !== 'string' || !(b.query in queries)) continue;
     const inbox = queries[b.query].kind === 'inbox';
+    if (b.count === 'to_book') {
+      if (queries[b.query].kind !== 'bookings') out.push({ code: 'ui.query.wrong_kind', params: { node: `nav.${it.id}.badge`, query: b.query, kind: 'bookings' } });
+      continue;
+    }
     if ((b.count ?? 'total') === 'unread' ? !inbox : inbox || queries[b.query].kind === 'metric')
       out.push({ code: 'ui.query.wrong_kind', params: { node: `nav.${it.id}.badge`, query: b.query, kind: (b.count ?? 'total') === 'unread' ? 'inbox' : 'list' } });
   }

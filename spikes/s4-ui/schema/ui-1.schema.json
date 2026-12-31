@@ -2267,7 +2267,8 @@
           "type": "string",
           "enum": [
            "total",
-           "unread"
+           "unread",
+           "to_book"
           ]
          }
         },

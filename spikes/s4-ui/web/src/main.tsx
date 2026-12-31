@@ -26,6 +26,7 @@ import { loadSettings, signInFirst } from './signin.ts';
 import { CallDock, showDockFrame } from './blocks/video-call/dock.tsx';
 import { fieldText } from './records-blocks.tsx';
 import { SignedOut } from './shell/signed-out.tsx';
+import { Offline } from './shell/offline.tsx';
 import { UpdateNeeded, UpdateSoon, useWebDeploy, withDeploy } from './shell/deploy.tsx';
 import { GuestPage } from './blocks/video-call/guest-page.tsx';
 import { isGuestAddress } from './blocks/video-call/guest.ts';
@@ -406,6 +407,7 @@ function App({ manifest }: { manifest: ClientManifest }) {
         </header>
         <Popups ctx={ctx} signOut={doc.nav.sign_out && signOutNow} />
         <UpdateSoon state={deploy} locale={sel.locale} />
+        <Offline text={doc.strings['runtime.offline'] ?? 'runtime.offline'} />
         <main>{ctx.render(doc.root)}</main>
         <Toasts message={st.toast} resultId={st.toastId} strings={doc.strings} />
       </div>

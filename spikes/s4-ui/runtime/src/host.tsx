@@ -4,6 +4,7 @@
 export { useAppLanguages } from './use-languages.ts';
 export { useReports } from './use-reports.ts';
 export { useDeploy } from './use-deploy.ts';
+export { useOffline } from './use-offline.ts';
 import { setReportSink } from './diagnostics.ts';
 import { forgetOffline, type Flushed } from './offline.ts';
 import { flushedText, mergeFlushed, outboxApi, sentToastKept } from './offline-host.ts';

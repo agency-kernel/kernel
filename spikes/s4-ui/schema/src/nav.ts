@@ -32,9 +32,10 @@ export const Search = z.object({ sources: z.array(SearchSource).max(SEARCH_MAX_S
  * the query or open the route. */
 export const Bell = z.object({ query: QueryRef, route: RouteRef, args: Args.optional(), label: Label.optional() }).strict();
 /** A count drawn on a navigation item's icon, like the bell's (G-PCL-2): `total`, the rows a list query reads (its
- * `total`); `unread`, the unread messages of an inbox query. `query` is a reference, so the walk drops the badge, not
+ * `total`); `unread`, the unread messages of an inbox query;
+ * `to_book`, the meetings of a bookings query the reader still has to book (RULE-COL-023). `query` is a reference, so the walk drops the badge, not
  * the item, for a role set that may not read it. */
-export const NavBadge = z.object({ query: QueryRef, count: z.enum(['total', 'unread']).optional() }).strict();
+export const NavBadge = z.object({ query: QueryRef, count: z.enum(['total', 'unread', 'to_book']).optional() }).strict();
 /** G-PCC-PW10: the shell's user menu at every size. Its trigger names the signed-in person: `name_from`, a field of the
  * first row of a list query (one reading the person's own record, `self: "true"`); its `items` are pages of their own
  * (a profile), each a route reference, so the walk drops an item a role set may not open, and the name for a role set
