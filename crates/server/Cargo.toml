@@ -48,20 +48,16 @@ subtle = "2"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
 
 [dev-dependencies]
-# Not on offer yet: `tests/crm.rs` checks that the core pack takes its declaration.
+# Not on offer until the owner says yes (`src/providers.rs`): `tests/providers.rs` checks that the core pack takes them.
+adapter-ai-http.workspace = true
 adapter-crm-hubspot.workspace = true
+adapter-email-hubspot.workspace = true
+adapter-email-sendgrid.workspace = true
+adapter-email-smtp.workspace = true
+adapter-push-http.workspace = true
+adapter-sms-twilio.workspace = true
 # `channel`: a body the test never sends, to prove a declared length is refused before the body is read.
 http-body-util = { workspace = true, features = ["channel"] }
-# Not on offer yet: `tests/ai.rs` checks that the core pack takes their declarations.
-adapter-ai-http.workspace = true
-# Not on offer yet: `tests/sms.rs` checks that the core pack takes its declaration.
-adapter-sms-twilio.workspace = true
-# Not on offer yet either: `tests/push_devices.rs` checks that the core pack takes the Firebase declaration.
-adapter-push-http.workspace = true
-# Not on offer yet: `tests/sms.rs` checks that the core pack takes their declarations.
-adapter-email-sendgrid.workspace = true
-adapter-email-hubspot.workspace = true
-adapter-email-smtp.workspace = true
 # The contract check and its frozen files (`tests/contract_http.rs`, docs/contract-v1.md).
 fitness = { path = "../fitness" }
 chrono-tz.workspace = true

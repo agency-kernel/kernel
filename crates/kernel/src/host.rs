@@ -129,7 +129,8 @@ impl Kernel {
                 .flat_map(|ui| ui.keys.iter().map(|(k, u)| (k.clone(), u.risk)))
                 .collect(),
             connection_kinds: m.connection_kinds.clone(),
-            confirm_texts: crate::connections::confirm_texts(m),
+            confirm_texts: crate::connections::setting_texts(m, "connection.confirm."),
+            setting_texts: crate::connections::setting_texts(m, "connection.setting."),
             metrics: m
                 .metrics
                 .iter()
@@ -169,6 +170,7 @@ impl Kernel {
             &cfg.connection_kinds,
             &cfg.registry,
             &cfg.confirm_texts,
+            &cfg.setting_texts,
             &ps,
         )
         .map_err(|r| KernelError::Config(format!("{}: {:?}", r.code, r.params)))?;

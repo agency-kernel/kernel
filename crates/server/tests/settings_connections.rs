@@ -118,6 +118,7 @@ fn pack() -> &'static manifest::Manifest {
             }
             if let Some((_, text)) = WORDS.iter().find(|(f, _)| f == p) {
                 t += &format!("\nconnection.confirm.tracking: \"{text}\"\n");
+                t += "connection.setting.display_name: \"Name shown\"\n";
             }
             (p.to_string(), t)
         })
@@ -795,6 +796,27 @@ async fn a_provider_that_asks_for_a_yes_is_not_used_without_it() {
         "THE WORDS TO CONFIRM ARE NOT SHOWN"
     );
     assert_eq!(of(&d, "email")["confirm"], json!([]));
+    // What each provider asks, for a page to draw: a confirmation is not a value to fill in.
+    let offers = of(&d, "sms")["offers"].clone();
+    let asked = offers[0]["settings"].as_array().unwrap();
+    assert_eq!(
+        asked.iter().map(|x| &x["setting"]).collect::<Vec<_>>(),
+        [&json!("sender")],
+        "A CONFIRMATION IS ASKED AS A VALUE"
+    );
+    let mail = of(&d, "email")["offers"][0].clone();
+    assert_eq!(
+        (&mail["provider"], &mail["keys"]),
+        (&json!("mail-test"), &json!([PASSWORD]))
+    );
+    assert_eq!(
+        mail["settings"][0],
+        json!({ "setting": "host", "type": "host", "required": true, "drops_keys": true, "retest": false,
+            "texts": { "en": "Mail server", "fr": "Serveur d'e-mail" } }),
+        "WHAT A PROVIDER ASKS IS NOT SHOWN AS DECLARED"
+    );
+    assert_eq!(mail["settings"][1]["type"], "int");
+    assert_eq!(mail["settings"][3]["required"], false);
     let put = |yes: J, off: J| json!({ "provider": "sms-tracked", "settings": yes, "off": off });
     for (settings, code) in [
         (json!({}), "connection.not_confirmed"),

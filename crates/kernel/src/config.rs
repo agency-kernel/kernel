@@ -40,7 +40,9 @@ pub(crate) struct ConfigSource {
     /// The closed list of connection kinds (`packs/core/connections.yaml`, ADR 037).
     pub(crate) connection_kinds: Vec<manifest::ConnectionKind>,
     /// What an admin confirms before a provider is used, by setting name then language (`SettingType::Confirmed`).
-    pub(crate) confirm_texts: crate::connections::ConfirmTexts,
+    pub(crate) confirm_texts: crate::connections::SettingTexts,
+    /// The names of the providers' other settings, the same way.
+    pub(crate) setting_texts: crate::connections::SettingTexts,
     /// The pack's measures (`metrics.yaml`), each with its entity's table.
     pub(crate) metrics: Vec<(String, manifest::MetricDecl)>,
     /// The table of each entity the generic list serves: what an agency's own measure may count.

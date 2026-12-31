@@ -31,6 +31,7 @@ fn view_json(s: &Shared, v: &ConnectionView) -> J {
         "label": s.manifest.labels.get(&v.label).cloned().unwrap_or_else(|| v.label.clone()),
         "recipients": v.recipients,
         "providers": v.providers,
+        "offers": v.offers,
         "confirm": v.confirm,
         "templates": v.templates,
         "provider": v.provider,

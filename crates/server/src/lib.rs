@@ -49,6 +49,7 @@ pub mod platform;
 mod popularity;
 pub mod popups;
 pub mod prefs;
+pub mod providers;
 pub mod rating;
 pub mod records;
 pub mod reports;
@@ -194,7 +195,7 @@ impl AppState {
             self.kernel.clone(),
             Box::new(PackTexts(self.manifest)),
             Box::new(looks),
-            vec![Box::new(email::simulator::shared())],
+            providers::emails(),
         )
     }
     /// The outbox dispatcher: SMS, email and push over the tenant's connections, capture for every other channel until
@@ -205,18 +206,9 @@ impl AppState {
         install_checks(&self.kernel);
         let capture: Arc<dyn kernel_api::Channels> = self.channels.clone();
         let texts = || Box::new(PackTexts(self.manifest));
-        let sms = sms::Gate::new(
-            self.kernel.clone(),
-            texts(),
-            vec![Box::new(sms::simulator::shared())],
-        );
-        let push = adapter_channels::push::Gate::new(
-            self.kernel.clone(),
-            texts(),
-            vec![Box::new(
-                adapter_channels::push::simulator::Simulator::shared(),
-            )],
-        );
+        let sms = sms::Gate::new(self.kernel.clone(), texts(), providers::texts());
+        let push =
+            adapter_channels::push::Gate::new(self.kernel.clone(), texts(), providers::pushes());
         Ok(Dispatcher::new(self.kernel.clone(), capture)?
             .with_adapter("sms", Arc::new(sms))
             .with_adapter("email", Arc::new(self.email()))

@@ -1,0 +1,92 @@
+# Mutation checks of `kconn-provider-form` (format and rules: tests/mutations.d/README.md): what a provider asks is shown
+# as its adapter declares it, by a name in every language, and the page sends nothing before it is there (ADR 037).
+format: mutations/1
+mutations:
+
+  - id: provider-form-named
+    rule: ADR037
+    file: crates/kernel/src/connections/mod.rs
+    search: "if s.ty != SettingType::Confirmed && !names.contains_key(s.name) {"
+    replace: "if s.ty != SettingType::Confirmed && !names.contains_key(s.name) && false {"
+    run: cargo test -p kernel --lib a_provider_has_one_declared_kind
+    fails_with: "A SETTING NOBODY CAN NAME WAS ACCEPTED"
+
+  - id: provider-form-every-language
+    rule: ADR037
+    file: crates/kernel/src/connections/mod.rs
+    search: "    out.retain(|_, texts| texts.len() == m.languages().len());\n"
+    replace: "    out.retain(|_, texts| !texts.is_empty());\n"
+    run: cargo test -p kernel --lib a_setting_or_a_confirmation_without_its_words
+    fails_with: "WORDS MISSING IN ONE LANGUAGE"
+
+  - id: provider-form-confirm-apart
+    rule: ADR037
+    file: crates/kernel/src/connections/offers.rs
+    search: "        SettingType::Confirmed => return None,"
+    replace: "        SettingType::Confirmed => \"bool\","
+    run: cargo test -p server --all-features --test settings_connections a_provider_that_asks_for_a_yes
+    fails_with: "A CONFIRMATION IS ASKED AS A VALUE"
+    needs: [db]
+
+  - id: provider-form-as-declared
+    rule: ADR037
+    file: crates/kernel/src/connections/offers.rs
+    search: "                drops_keys: d.routes_credential,"
+    replace: "                drops_keys: false,"
+    run: cargo test -p server --all-features --test settings_connections a_provider_that_asks_for_a_yes
+    fails_with: "WHAT A PROVIDER ASKS IS NOT SHOWN AS DECLARED"
+    needs: [db]
+
+  - id: provider-form-waits-for-the-yes
+    rule: ADR037
+    file: spikes/s4-ui/console/src/pages/connection-form.tsx
+    search: "disabled={busy || !filled || !agreed}"
+    replace: "disabled={busy || !filled}"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off connections.spec -g "a new provider"'
+    fails_with: "A PROVIDER CAN BE USED BEFORE ITS WORDS ARE CONFIRMED"
+
+  - id: provider-form-box-left
+    rule: ADR037
+    file: spikes/s4-ui/console/src/pages/connection-form.tsx
+    search: "asked.filter((a) => a.type === 'bool' && a.required)"
+    replace: "asked.filter((a) => a.type === 'bool' && a.required && false)"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off connections.spec -g "left as it is"'
+    fails_with: "A BOX LEFT AS IT IS IS NOT SENT"
+
+  - id: provider-form-waits-for-its-settings
+    rule: ADR037
+    file: spikes/s4-ui/console/src/pages/connection-form.tsx
+    search: "|| !empty(set[a.setting]));"
+    replace: "|| !empty(a.setting));"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off connections.spec -g "a new provider"'
+    fails_with: "A PROVIDER CAN BE USED WITHOUT A SETTING IT NEEDS"
+
+  - id: provider-form-says-keys-go
+    rule: ADR037
+    file: spikes/s4-ui/console/src/pages/connection-form.tsx
+    search: "const drops = own && asked.some("
+    replace: "const drops = !own && asked.some("
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off connections.spec -g "the settings of the provider in use"'
+    fails_with: "THE KEYS GO AND THE PAGE DOES NOT SAY SO"
+
+  - id: provider-form-off-until-the-yes
+    rule: ADR037
+    file: spikes/s4-ui/console/src/pages/connections.tsx
+    search: "disabled={!!busy || (c.state === 'off' && unconfirmed(c))}"
+    replace: "disabled={!!busy}"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off connections.spec -g "gained its confirmation"'
+    fails_with: "IT CAN BE TURNED ON BEFORE THE YES"
+
+  - id: provider-form-read-whole
+    rule: ADR037
+    file: spikes/s4-ui/console/src/styles.css
+    search: "align-items: flex-start; max-width: 560px;"
+    replace: "align-items: flex-start; min-width: 560px;"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off connections.spec -g "a new provider"'
+    fails_with: "THE WORDS TO CONFIRM ARE CUT ON A PHONE"

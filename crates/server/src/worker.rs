@@ -183,12 +183,8 @@ fn purge_due(last: Option<Instant>, now: Instant) -> bool {
 impl Jobs {
     pub fn new(s: &AppState) -> Result<Self, PortError> {
         let stop = Stop::default();
-        let services: Vec<Box<dyn adapter_crm::Service>> =
-            vec![Box::new(adapter_crm::simulator::Simulator::default())];
-        let crm = adapter_crm::Gate::new(s.kernel.clone(), services);
-        let services: Vec<Box<dyn adapter_training::Service>> =
-            vec![Box::new(adapter_training::simulator::Simulator::default())];
-        let training = adapter_training::Gate::new(s.kernel.clone(), services);
+        let crm = adapter_crm::Gate::new(s.kernel.clone(), crate::providers::crm());
+        let training = adapter_training::Gate::new(s.kernel.clone(), crate::providers::training());
         Ok(Self {
             runner: s.runner()?.with_stop(stop.clone()),
             dispatcher: s.dispatcher()?.with_stop(stop.clone()),

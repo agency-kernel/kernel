@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { call, why } from '../draft';
 import type { Key, T } from '../i18n';
 import { FIXTURES, type Loaded } from '../source';
+import { confirmsOf, offerOf, ProviderForm, unconfirmed, type Asks } from './connection-form';
 import type { MessagesConfig } from './messages';
 import { refused, Resourced, SupportName } from './state';
 
@@ -12,7 +13,7 @@ export type Connection = {
   kind: string; label: string; recipients: boolean; providers: string[]; provider: string | null;
   state: 'off' | 'testing' | 'on' | 'failing' | null; version: number | null; settings: Record<string, unknown>;
   last_failure: string | null; changed_by: string | null; changed_at: string | null;
-};
+} & Pick<Asks, 'offers' | 'confirm' | 'templates'>;
 /** One declared key of `GET /v1/settings/secrets` (settings_secrets.rs): whether it is set, never its value. */
 export type Secret = { name: string; label: string; set: boolean; version: number | null; set_by: string | null; set_at: string | null };
 export type Connections = { items: Connection[] };
@@ -35,6 +36,7 @@ const STATE: Record<string, Key> = { off: 'connections.state.off', testing: 'con
 /** The refusals this page can meet, in words; any other shows its code. */
 const REFUSAL: Record<string, Key> = {
   'connection.missing_setting': 'connections.refused.missing_setting', 'secrets.not_configured': 'connections.refused.not_configured', 'secrets.too_long': 'connections.refused.too_long',
+  'connection.bad_setting': 'connections.refused.bad_setting', 'connection.private_host': 'connections.refused.private_host', 'connection.not_confirmed': 'connections.refused.not_confirmed',
   'connection.no_test': 'connections.refused.no_test', 'connection.switched_off': 'connections.refused.switched_off', 'connection.changed': 'connections.refused.changed',
 };
 const said = (w: ReturnType<typeof why>, t: T) => (w.code && REFUSAL[w.code] ? t(REFUSAL[w.code]) : refused(w, t));
@@ -47,6 +49,7 @@ export function ConnectionsPage({ v, keys, texts, t, locale, token, tenant, chan
   changed: () => void; // read both lists again
 }) {
   const [pick, setPick] = useState<Record<string, string>>({});
+  const [editing, setEditing] = useState(''); // the kind whose provider's settings are open
   const [typed, setTyped] = useState<Record<string, string>>({});
   // why the next change is made: sent with it as `reason` and kept in the activity log, then emptied, so it never goes
   // with a later change it was not written for
@@ -101,11 +104,15 @@ export function ConnectionsPage({ v, keys, texts, t, locale, token, tenant, chan
     if (!gone.current) setLog((l) => (l?.kind === c.kind ? { kind: c.kind, v } : l)); // only the kind still asked for
   };
   const name = (template: string) => (texts?.state === 'ok' && texts.data.templates.find((x) => x.key === template)?.label) || template;
+  const keyName = (key: string) => (keys.state === 'ok' && keys.data.items.find((s) => s.name === key)?.label) || key;
   const when = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
   const alert = (at: string) => error?.at === at && <p className="error" role="alert">{error.text}</p>;
   return (
     <Resourced v={v} t={t}>
-      {(d) => (
+      {(d) => {
+        // one form at a time, on a card of its own: in the table a phone would cut the words an admin says yes to
+        const forms = d.items.map((x) => ({ ...x, ...local.c[x.kind] })).filter((c) => pick[c.kind] || (editing === c.kind && c.provider));
+        return (
         <div className="connections">
           <section className="card" data-section="reason">
             <label className="field">
@@ -148,20 +155,20 @@ export function ConnectionsPage({ v, keys, texts, t, locale, token, tenant, chan
                             <>
                               <label className="field inline">
                                 {t('connections.choose')}
-                                <select value={chosen} onChange={(e) => setPick({ ...pick, [c.kind]: e.target.value })}>
+                                <select value={chosen} onChange={(e) => (setPick({ [c.kind]: e.target.value }), setEditing(''))}>
                                   <option value="">—</option>
                                   {c.providers.filter((p) => p !== c.provider).map((p) => <option key={p} value={p}>{p}</option>)}
                                 </select>
                               </label>
-                              {chosen && c.provider && <p className="muted">{t('connections.keys_dropped', { provider: c.provider })}</p>}
-                              <button type="button" disabled={!chosen || !!busy} onClick={async () => {
-                                if (await put(c, { provider: chosen, settings: {} }, { provider: chosen, state: 'testing', settings: {} })) setPick({ ...pick, [c.kind]: '' });
-                              }}>{t('connections.use')}</button>{' '}
-                              {c.provider && <button type="button" disabled={!!busy} onClick={() => put(c, { provider: c.provider!, settings: c.settings, off: c.state !== 'off' }, { state: c.state === 'off' ? 'testing' : 'off' })}>
+                              {unconfirmed(c) && <p className="muted" data-unconfirmed>{t('connections.unconfirmed')}</p>}
+                              {c.provider && !chosen && (offerOf(c, c.provider)?.settings.length || confirmsOf(c, c.provider).length || c.templates?.some((x) => x.provider === c.provider)) ? (
+                                <button type="button" aria-expanded={editing === c.kind} onClick={() => (setPick({ ...pick, [c.kind]: '' }), setEditing(editing === c.kind ? '' : c.kind))}>{t('connections.settings')}</button>
+                              ) : null}{' '}
+                              {c.provider && <button type="button" disabled={!!busy || (c.state === 'off' && unconfirmed(c))} onClick={() => put(c, { provider: c.provider!, settings: c.settings, off: c.state !== 'off' }, { state: c.state === 'off' ? 'testing' : 'off' })}>
                                 {t(c.state === 'off' ? 'connections.turn_on' : 'connections.turn_off')}</button>}
                             </>
                           )}
-                          {alert(c.kind)}
+                          {!chosen && editing !== c.kind && alert(c.kind)}
                         </td>
                       </tr>
                     );
@@ -170,6 +177,21 @@ export function ConnectionsPage({ v, keys, texts, t, locale, token, tenant, chan
               </table>
             </div>
           </section>
+          {forms.map((c) => {
+            const chosen = pick[c.kind];
+            const provider = chosen || c.provider!;
+            return (
+              <section key={`${c.kind} ${provider} ${c.version}`} className="card" data-section="provider-form" aria-label={t('connections.form_title', { kind: c.label, provider })}>
+                <h2>{t('connections.form_title', { kind: c.label, provider })}</h2>
+                {chosen && c.provider && <p>{t('connections.keys_dropped', { provider: c.provider })}</p>}
+                <ProviderForm c={c} provider={provider} action={t(chosen ? 'connections.use' : 'connections.settings_save')} busy={!!busy} t={t} locale={locale} message={name} keyName={keyName}
+                  send={async (settings) => {
+                    if (await put(c, { provider, settings }, chosen ? { provider, state: 'testing', settings } : { settings })) (setPick({}), setEditing(''));
+                  }} />
+                {alert(c.kind)}
+              </section>
+            );
+          })}
           {log && (
             <section className="card" data-section="deliveries" aria-label={t('connections.log_title', { kind: d.items.find((x) => x.kind === log.kind)?.label ?? log.kind })}>
               <h2>{t('connections.log_title', { kind: d.items.find((x) => x.kind === log.kind)?.label ?? log.kind })}</h2>
@@ -232,7 +254,8 @@ export function ConnectionsPage({ v, keys, texts, t, locale, token, tenant, chan
             </Resourced>
           </section>
         </div>
-      )}
+        );
+      }}
     </Resourced>
   );
 }

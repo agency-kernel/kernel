@@ -9,7 +9,6 @@
 //! no word of it. No model call: the gate holds the simulator only. Off until the agency lists `session_assistant` in
 //! `ai.features`; the gate refuses before anything is sent when it is off, unconnected or over the month's limit.
 use adapter_ai::Gate;
-use adapter_ai::simulator::Simulator;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
@@ -82,7 +81,7 @@ async fn ask(
         ))
     })?;
     let request = question(&s, &c, o, body.map(|Json(b)| b)).await?;
-    let gate = Gate::new(s.kernel.clone(), vec![Box::new(Simulator)]);
+    let gate = Gate::new(s.kernel.clone(), crate::providers::ai());
     let a = gate.ask(&c, &request).await?;
     Ok(Json(json!({ "text": a.text, "cut_short": !a.complete })))
 }

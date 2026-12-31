@@ -33,6 +33,10 @@ connector row waits on it.
      authentication mode: a mode decides whether a password crosses in clear), as `routes_credential`, and
      the settings that need a new test (a sender address) as `retest`. Others, such as a sender's display name,
      change nothing else.
+   - **On offer** is one list, `server::providers::OFFERED`, one line per provider: what makes it, and its connection
+     check. Start-up, the outbox, the worker's rounds and the routes read it, so a provider is on offer everywhere or
+     nowhere. It is a table in code, not a setting: a real provider enters it with the owner's yes, and its adapter is
+     not in the server's binary before. So far it holds the simulators.
    - **State:** `off`, `testing`, `on`, `failing`.
      - A new connection starts in `testing`. It also returns to `testing`, with a new version, when its provider
        changes, when a `retest` or `routes_credential` setting changes, and when one of its provider's secrets is
@@ -110,6 +114,13 @@ connector row waits on it.
      the agency sends on that channel that have none it can use (`templates`), those no agency can switch off first: each would be
      refused. It is said and does not stop the change, since a template can go from the setting, or from the provider,
      at any later time; the refusal at the send stays.
+   - **The form is drawn from the declaration** (29 Dec 2026, k-channels-offer): the view gives, for each provider on
+     offer, the settings it asks (`offers`: type, required, whether a change deletes its keys or needs a new test, and a
+     name in every language) and the names of its keys. The Connections page draws its form from it, so a new provider
+     adds its declaration and the labels `connection.setting.<name>`, no page. A setting without its name in every
+     language stops the start, as a confirmation without its words does. A setting has one name whichever provider asks
+     it. The page sends nothing before every required setting is filled in and every confirmation ticked; the server
+     decides again.
    - Its credentials go through `/v1/settings/secrets` (ADR 034).
    - A change writes a change row (who, when, kind, provider, version; settings without a secret). The platform
      operator sees each connection's state, never its settings. The audit log, which operators read too, has the
