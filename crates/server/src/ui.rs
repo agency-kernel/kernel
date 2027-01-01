@@ -36,7 +36,9 @@ use crate::Problem;
 const MAX_FILES: usize = 20_000;
 const MAX_BYTES: u64 = 512 * 1024 * 1024;
 
-const CSP: &str = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
+// Images: the app's own, and the `data:` URLs the app makes of a file it read with the caller's token (a person's
+// picture, k-person-picture); never another origin, which would learn who looks at what.
+const CSP: &str = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; img-src 'self' data:";
 
 /// The policy of an HTML answer without a browser sign-in (`page_csp(None)`). Read once: the video service is set
 /// at start-up.
@@ -510,6 +512,27 @@ mod tests {
             format!("{CSP}; connect-src 'self' https://id.example.test"),
             "WASM ALLOWED WITHOUT A VIDEO SERVICE"
         );
+    }
+
+    /// k-person-picture: a page draws images of its own and the `data:` URLs of files it read with the caller's
+    /// token, and none from another origin, whatever else is configured.
+    #[test]
+    fn a_page_draws_its_own_images_and_none_from_elsewhere() {
+        let lk = ["https://lk.example.test".to_string()];
+        for p in [
+            page_policy(None, &[]),
+            page_policy(Some("https://id.example.test"), &lk),
+        ] {
+            let img: Vec<&str> = p
+                .split("; ")
+                .filter(|d| d.starts_with("img-src "))
+                .collect();
+            assert_eq!(
+                img,
+                ["img-src 'self' data:"],
+                "A PAGE DRAWS ITS OWN IMAGES ONLY: {p}"
+            );
+        }
     }
 
     #[tokio::test]

@@ -34,7 +34,7 @@ test('(brand) a tenant without assets: no logo, no favicon of its own, no fonts'
 });
 
 // The server's own CSP (crates/server/src/ui.rs): no inline CSS, so the brand's fonts come from a linked stylesheet.
-const CSP = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
+const CSP = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; img-src 'self' data:";
 const FACE = '@font-face { font-family: "Brand Sans"; src: url("../../brand/brightpath/fonts/brand.woff2") format("woff2"); font-weight: 600; font-style: normal; font-display: swap; }';
 
 test('(brand) G-THEME-32: under the server\'s CSP a brand font loads from its linked stylesheet', async ({ page }) => {

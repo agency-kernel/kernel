@@ -186,7 +186,7 @@ fn claims(token: &str) -> J {
 #[tokio::test]
 async fn a_livekit_room_is_joined_with_a_token_of_ones_own() {
     provider();
-    let closed = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
+    let closed = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; img-src 'self' data:";
     // the connections first; the wasm part (row k-call-controls) is checked on its own below
     let wasm = "; script-src 'self' 'wasm-unsafe-eval'";
     let csp = |id: Option<&str>| server::ui::page_csp(id).replacen(wasm, "", 1);
