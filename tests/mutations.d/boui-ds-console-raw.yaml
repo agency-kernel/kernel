@@ -1,0 +1,22 @@
+# Mutation checks of ds-console-shared's last part (lane BO-UI): the console, like web and native, writes no colour
+# and reads no reference token of its own (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # The theme page writes a colour of its own again for a field with no colour named.
+  - id: boui-ds-console-raw-colour
+    rule: boui-71
+    file: spikes/s4-ui/console/src/pages/theme.tsx
+    search: "  const read: Picked = { color: shown.color ?? '', second: own(overlay) && shown.second !== shown.color ? shown.second : null, palette: overlay };"
+    replace: "  const read: Picked = { color: shown.color ?? '#000000', second: own(overlay) && shown.second !== shown.color ? shown.second : null, palette: overlay };"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/console-tokens.test.ts'
+    fails_with: "pages/theme.tsx: raw colour"
+  # The theme model reads the reference tier by its name again.
+  - id: boui-ds-console-ref-token
+    rule: boui-71
+    file: spikes/s4-ui/console/src/theme-model.ts
+    search: "  return { ref, hex: hexOf(raw[ref]) };"
+    replace: "  return { ref, hex: hexOf(raw[ref]), readers: Object.keys(raw).filter((k) => !k.startsWith('ref.')).length };"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/console-tokens.test.ts'
+    fails_with: "theme-model.ts: reads a reference token"

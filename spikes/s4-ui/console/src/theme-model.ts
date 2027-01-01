@@ -45,8 +45,7 @@ export function hexOf(v: unknown): string | null {
   return typeof h === 'string' && /^#[0-9a-f]{6}$/i.test(h) ? h.toLowerCase() : null;
 }
 
-/** The reference token behind `token` in `scheme` (the end of its alias chain), its colour, and how many system and
- *  component tokens read it there. */
+/** The reference token behind `token` in `scheme` (the end of its alias chain) and its colour. */
 export function swatch(pack: Layer, overlay: Layer, scheme: string, token: string) {
   const raw = layered(pack, overlay, scheme);
   const end = (k: string) => {
@@ -58,8 +57,7 @@ export function swatch(pack: Layer, overlay: Layer, scheme: string, token: strin
     return k;
   };
   const ref = end(token);
-  const readers = Object.keys(raw).filter((k) => !k.startsWith('ref.') && end(k) === ref).length;
-  return { ref, hex: hexOf(raw[ref]), readers };
+  return { ref, hex: hexOf(raw[ref]) };
 }
 
 export type Check = { fg: string; bg: string; ratio: number; ok: boolean };
