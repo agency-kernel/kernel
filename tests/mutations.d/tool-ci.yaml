@@ -52,13 +52,28 @@ mutations:
     fails_with: "FAIL  deploy.yml prod: a hosted label with a suffix fails"
 
   # Tests in shards (tools/ci/README.md "Tests in shards"): every test of both archives in exactly one shard.
+  # Since 1 Jan the shards deal by measured time (kgap-shard-plan-1): each runs only the tests its plan names.
   - id: ci-nextest-partition
     rule: proc-nx-1
     file: tools/ci/nextest.sh
-    search: '  nx "$dir/all.tar.zst" --partition "hash:$i/$n" --no-fail-fast || rc=1'
-    replace: '  nx "$dir/all.tar.zst" --no-fail-fast || rc=1'
+    search: '    nx "$dir/all.tar.zst" -E "$all" --no-fail-fast || rc=1'
+    replace: '    nx "$dir/all.tar.zst" --no-fail-fast || rc=1'
     run: python3 tools/ci/selftest.py
-    fails_with: "FAIL  run: both archives take the same hash partition"
+    fails_with: "FAIL  run: each archive runs the shard's own tests"
+  - id: ci-shard-plan-balance
+    rule: kgap-shard-plan-1
+    file: tools/ci/shard_plan.py
+    search: "        i = min(range(n), key=lambda i: (load[i], i))\n"
+    replace: "        i = 0\n"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  plan: slowest first on the least loaded shard"
+  - id: ci-shard-plan-cover
+    rule: kgap-shard-plan-1
+    file: tools/ci/shard_plan.py
+    search: "    mine = shards[args.shard - 1]\n"
+    replace: "    mine = shards[args.shard - 1][1:]\n"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  run 1..1 of 1: every test in exactly one shard"
 
   - id: ci-nextest-both-halves
     rule: proc-nx-1

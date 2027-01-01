@@ -20,6 +20,17 @@ mutations:
     needs: [db]
     fails_with: "sees a record that is not theirs"
 
+  # The detail path, probed by id (slice1 same_tenant_scope_probes): the probes run four at a time since 1 Jan,
+  # and a foreign record any of them reaches still fails the test (kgap-slice1-probes-1).
+  - id: detail-scope
+    rule: GA3
+    file: crates/kernel/src/records.rs
+    search: "        let r = self.summary_rows(s, ctx, t, r)?;\n"
+    replace: "        let r = self.summary_rows(s, ctx, t, r).map(|_| Residual::Always)?;\n"
+    run: cargo test -p server --all-features --test slice1 same_tenant_scope_probes
+    needs: [db]
+    fails_with: "probe [0-9] reaches a foreign"
+
   - id: json-schema-check
     rule: H9
     file: crates/kernel/src/records.rs

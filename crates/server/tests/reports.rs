@@ -2185,10 +2185,21 @@ async fn a_meetings_ratings_are_read_by_its_staff_alone() {
 /// Rights over reports are the agency's (CR-5): its own policy set lets managers edit and a guardian read a report
 /// handed in before anyone validated it, masks kept; its two role lists then say who validates and who reopens, among
 /// the people that set lets edit. Neither list gives a right the policies do not, and nobody judges their own.
-#[tokio::test]
-async fn an_agency_chooses_who_validates_and_corrects() {
+///
+/// Three tests, each named `an_agency_chooses_who_validates_and_corrects_<part>` (1 Jan, orch #196): as one test it
+/// took 172 s in a merge-run shard. Each part starts from its own world; together they assert what the one test did.
+#[derive(PartialEq)]
+enum Chooses {
+    /// The agency's own set and lists: who validates, who reopens, never the author.
+    Lists,
+    /// A listed role opens nothing beyond its own scope.
+    Scope,
+    /// Another agency keeps what is shipped.
+    Shipped,
+}
+
+async fn validates_and_corrects(part: Chooses) {
     let Some(w) = world().await else { return };
-    let Some(plain) = world().await else { return };
     let handed_in = async |w: &W, child: &str| {
         w.clock(at("2026-11-04T17:00:00Z")).await;
         let parts = [("tutor", "provider"), (child, "beneficiary")];
@@ -2210,17 +2221,14 @@ async fn an_agency_chooses_who_validates_and_corrects() {
         assert_eq!(st, StatusCode::OK, "{j}");
         j["_can"][c] == json!(true)
     };
-    let fix = json!({ "detail": "Name the chapters" });
-    let sec = handed_in(&w, "child").await;
-
-    // As shipped: a listed role the policies do not let edit gains nothing from the list.
-    assert!(!can(&w, &sec, "manager", "approve").await);
-    let (st, _) = w.command(&sec, "approve", "manager", json!({})).await;
-    assert_eq!(st, StatusCode::FORBIDDEN, "NO WIDER than the policies");
-    assert!(can(&w, &sec, "coord_a", "approve").await);
-    let (st, _) = w.get("report_section", &sec, "parent").await;
-    assert_eq!(st, StatusCode::NOT_FOUND, "not before it is validated");
-
+    if part == Chooses::Shipped {
+        // Another agency keeps what is shipped.
+        let sec = handed_in(&w, "child").await;
+        let (st, j) = w.command(&sec, "approve", "coord_a", json!({})).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        w.done().await;
+        return;
+    }
     let own_set = format!(
         "{}\n{}",
         w.s.manifest.policies,
@@ -2232,6 +2240,45 @@ when { resource.tenant == principal.tenant && Role::"parent".children.contains(r
 "#
     );
     let k = &w.s.kernel;
+    if part == Chooses::Scope {
+        // A role opens nothing beyond its own scope: here the agency lists remote coordinators, whom its policies let edit
+        // in their sites. The coordinator of site A holds that role at site B only, then at site A.
+        let remote_edits = format!(
+            "{own_set}\n{}",
+            r#"
+    permit (principal in Role::"remote_coordinator", action in [Action::"view", Action::"edit"], resource is ReportSection)
+    when { resource.tenant == principal.tenant && resource.site in Role::"remote_coordinator".scope };
+    "#
+        );
+        k.publish_policies(&w.ctx("admin"), &remote_edits)
+            .await
+            .unwrap();
+        set(&w, "report.validated_by", json!(["remote_coordinator"])).await;
+        let sec = handed_in(&w, "child").await;
+        let a = ActorId(w.id["coord_a"]);
+        for (site, opens) in [(w.site_b, false), (w.site_a, true)] {
+            w.db.bootstrap_member(w.tenant, a, site, "remote_coordinator", &[site])
+                .await;
+            let flag = can(&w, &sec, "coord_a", "approve").await;
+            assert_eq!(flag, opens, "FLAG, LISTED ELSEWHERE");
+            let (st, j) = w.command(&sec, "approve", "coord_a", json!({})).await;
+            assert_eq!(st == StatusCode::OK, opens, "LISTED ELSEWHERE: {j}");
+            assert!(opens || st == StatusCode::FORBIDDEN, "{st} {j}");
+        }
+        w.done().await;
+        return;
+    }
+    let fix = json!({ "detail": "Name the chapters" });
+    let sec = handed_in(&w, "child").await;
+
+    // As shipped: a listed role the policies do not let edit gains nothing from the list.
+    assert!(!can(&w, &sec, "manager", "approve").await);
+    let (st, _) = w.command(&sec, "approve", "manager", json!({})).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "NO WIDER than the policies");
+    assert!(can(&w, &sec, "coord_a", "approve").await);
+    let (st, _) = w.get("report_section", &sec, "parent").await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "not before it is validated");
+
     k.publish_policies(&w.ctx("admin"), &own_set).await.unwrap();
     let (st, j) = w.get("report_section", &sec, "parent").await;
     assert_eq!(st, StatusCode::OK, "a guardian reads it handed in: {j}");
@@ -2281,38 +2328,22 @@ when { resource.tenant == principal.tenant && Role::"parent".children.contains(r
     let text = json!({ "summary": "Fractions, corrected" });
     let (st, j) = w.patch("report_section", &sec, "manager", text).await;
     assert_eq!(st, StatusCode::OK, "{j}");
-
-    // A role opens nothing beyond its own scope: here the agency lists remote coordinators, whom its policies let edit
-    // in their sites. The coordinator of site A holds that role at site B only, then at site A.
-    let remote_edits = format!(
-        "{own_set}\n{}",
-        r#"
-permit (principal in Role::"remote_coordinator", action in [Action::"view", Action::"edit"], resource is ReportSection)
-when { resource.tenant == principal.tenant && resource.site in Role::"remote_coordinator".scope };
-"#
-    );
-    k.publish_policies(&w.ctx("admin"), &remote_edits)
-        .await
-        .unwrap();
-    set(&w, "report.validated_by", json!(["remote_coordinator"])).await;
-    let sec = handed_in(&w, "child").await;
-    let a = ActorId(w.id["coord_a"]);
-    for (site, opens) in [(w.site_b, false), (w.site_a, true)] {
-        w.db.bootstrap_member(w.tenant, a, site, "remote_coordinator", &[site])
-            .await;
-        let flag = can(&w, &sec, "coord_a", "approve").await;
-        assert_eq!(flag, opens, "FLAG, LISTED ELSEWHERE");
-        let (st, j) = w.command(&sec, "approve", "coord_a", json!({})).await;
-        assert_eq!(st == StatusCode::OK, opens, "LISTED ELSEWHERE: {j}");
-        assert!(opens || st == StatusCode::FORBIDDEN, "{st} {j}");
-    }
-
-    // Another agency keeps what is shipped.
-    let sec = handed_in(&plain, "child").await;
-    let (st, j) = plain.command(&sec, "approve", "coord_a", json!({})).await;
-    assert_eq!(st, StatusCode::OK, "{j}");
-    plain.done().await;
     w.done().await;
+}
+
+#[tokio::test]
+async fn an_agency_chooses_who_validates_and_corrects_in_its_lists() {
+    validates_and_corrects(Chooses::Lists).await;
+}
+
+#[tokio::test]
+async fn an_agency_chooses_who_validates_and_corrects_within_a_scope() {
+    validates_and_corrects(Chooses::Scope).await;
+}
+
+#[tokio::test]
+async fn an_agency_chooses_who_validates_and_corrects_another_keeps_the_shipped() {
+    validates_and_corrects(Chooses::Shipped).await;
 }
 
 /// Who reads a report on the short form (G-PCW-14): the pupil it is about, once validated (or as the agency sets it),

@@ -93,7 +93,9 @@ release, checked against its sha256):
    3.6 GB. Panics keep their file and line.
 2. `test-shard`, a matrix of 14, checks out the same merge and runs `nextest.sh run <dir> <i> 14`: shard i of the
    default archive without the database, then shard i of the `--all-features` archive with its own Postgres. Both
-   halves always run, and either one fails the shard. `--partition hash:i/14` gives each test to exactly one shard.
+   halves always run, and either one fails the shard. Each shard lists both archives and deals their tests by
+   measured time (`shard_plan.py`, from `test-times.txt`; see "Tests by measured time"), so each test runs in
+   exactly one shard.
    Each archive is extracted into the checkout (`--extract-to . --extract-overwrite`), so `target/` is where the build
    job had it: tests that start a binary use `env!("CARGO_BIN_EXE_server")`, a path fixed at compile time. With
    nextest's default temporary extraction that path did not exist, and every `server::startup` and `server::roles`
@@ -153,3 +155,24 @@ shards" in `selftest.py` (a fake `cargo-nextest`); mutations `ci-nextest-*` in `
 Measured without a `target/` in the checkout, as a shard runner starts (4 Dec, kernel 202229a, real archives): before
 the fix `server::roles` and `server::startup` failed with `NotFound` (the binary); after it, see the shard table in
 the branch's NEW post and `smoke` passing 7 of 7.
+
+## Tests by measured time
+
+Since 1 Jan the shards deal the tests by time, not by name. Merge run 53120595834 lost shard 10 of 14 to its 20-minute
+limit in every attempt (195 of 205 tests done) while other shards took 8 minutes: `--partition hash` had put several
+slow tests in one shard. `nextest.sh run` now lists both archives, and `shard_plan.py` places every test, slowest
+first, on the least loaded shard, with the time `test-times.txt` has for it. A test the file does not know (a new
+one) counts as the median. Every shard computes the same plan from the same inputs, so each test runs in exactly one
+shard; `shard_plan.py show` prints every shard's planned seconds into the shard's log.
+
+Both files live in the tested tree, so a change acts on the merge run that tests it. `ci.yml` does not: the queue
+calls it from main, so a new limit or shard count waits until it lands.
+
+Refresh `test-times.txt` when shards drift apart. It takes one line per test: archive (`default` or `all`), binary id,
+test name and seconds, tab-separated. Make the lines from a run's output:
+
+    cargo nextest run --workspace --no-fail-fast --status-level pass | python3 tools/ci/shard_plan.py times default
+    cargo nextest run --workspace --all-features --no-fail-fast --status-level pass | python3 tools/ci/shard_plan.py times all
+
+The log of a merge-run shard works too (`gh run view <id> --log`), for CI times. Only the ratios matter.
+
