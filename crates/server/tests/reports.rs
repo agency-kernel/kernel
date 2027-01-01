@@ -6803,7 +6803,7 @@ async fn report_sections_show_their_sessions_title_and_date() {
     for sql in [
         format!(
             "INSERT INTO occurrences (tenant_id, id, site_id, provider_id, beneficiary_id, status, title, starts_at, ends_at)
-             SELECT tenant_id, '{occ}', org_unit_id, actor_id, actor_id, 'planned', 'Foreign', '2027-11-30T09:00:00Z', '2027-11-30T10:00:00Z'
+             SELECT tenant_id, '{occ}', org_unit_id, actor_id, actor_id, 'planned', 'Foreign', '2100-11-30T09:00:00Z', '2100-11-30T10:00:00Z'
              FROM memberships WHERE actor_id = '{other}'"
         ),
         format!(
@@ -6879,7 +6879,7 @@ async fn report_sections_show_their_sessions_title_and_date() {
         }
     };
     // The other agency moves its session of the same id: our sections keep our session's start.
-    let (st, j) = mv("other", "2027-12-01T09:00:00Z", "2027-12-01T10:00:00Z").await;
+    let (st, j) = mv("other", "2100-12-01T09:00:00Z", "2100-12-01T10:00:00Z").await;
     assert_eq!(
         st,
         StatusCode::OK,
