@@ -325,6 +325,53 @@ async fn only_the_tutor_writes_the_entry() {
     );
 }
 
+/// A list of tutors says and filters by the checks that wait for a decision, for whoever reads the check itself.
+#[tokio::test]
+async fn a_list_of_tutors_counts_the_checks_that_wait() {
+    let Some(w) = world().await else { return };
+    for (who, name) in [("tutor", "Ana"), ("tutor2", "Bo")] {
+        w.db.exec(&format!(
+            "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id, status) \
+             VALUES ('{}', '{}', '{}', '{name}', 'Test', 'tutor', '{}', 'active')",
+            w.tenant.0,
+            Uuid::now_v7(),
+            w.site_a,
+            w.id[who]
+        ))
+        .await;
+    }
+    let list = async |who: &str, more: &str| {
+        let path = format!("/v1/records/individual?sort=first_name{more}");
+        let (st, j) = w.call("GET", &path, who, None).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        let one = |r: &J| (r["first_name"].clone(), r["checks_waiting"].clone());
+        let rows = j["items"].as_array().unwrap();
+        rows.iter().map(one).collect::<Vec<_>>()
+    };
+    let (ana, bo) = (|n: i64| (json!("Ana"), json!(n)), (json!("Bo"), json!(0)));
+    let id = w.entered("tutor").await;
+    for who in ["manager", "coord_a"] {
+        assert_eq!(list(who, "").await, [ana(1), bo.clone()], "{who} READS");
+        let waiting = list(who, "&f.checks_waiting=1").await;
+        assert_eq!(waiting, [ana(1)], "{who} FILTERS");
+    }
+    let (st, j) = w.cmd("coord_a", &id, "approve", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let all = list("coord_a", "").await;
+    assert_eq!(all, [ana(0), bo.clone()], "A DECIDED CHECK DOES NOT WAIT");
+    // A check held at another site is that site's staff's: the coordinator still sees the tutor, and counts nothing.
+    let (st, j) = w.cmd("coord_a", &id, "reopen", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let moved = format!(
+        "UPDATE background_checks SET site_id = '{}' WHERE id = '{id}'",
+        w.site_b
+    );
+    w.db.exec(&moved).await;
+    let all = list("coord_a", "").await;
+    assert_eq!(all, [ana(0), bo.clone()], "A CHECK THEY DO NOT READ");
+    assert_eq!(list("manager", "").await, [ana(1), bo], "it still waits");
+}
+
 /// Staff in scope read and decide; everyone else finds nothing; nobody decides on their own, whatever roles they hold.
 #[tokio::test]
 async fn staff_in_scope_decide_and_nobody_their_own() {

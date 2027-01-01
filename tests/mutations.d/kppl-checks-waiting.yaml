@@ -1,0 +1,12 @@
+# Mutation checks of the checks that wait, counted on the tutor (lane K-PPL).
+format: mutations/1
+mutations:
+  # Every check counts, decided or not.
+  - id: kppl-checks-waiting-only
+    rule: ADR-004
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "on: actor_id, where: { status: [to_check] }, label"
+    replace: "on: actor_id, where: { status: [to_check, validated] }, label"
+    run: cargo test -p server --all-features --test background_check a_list_of_tutors
+    fails_with: "A DECIDED CHECK DOES NOT WAIT"
+    needs: [db]
