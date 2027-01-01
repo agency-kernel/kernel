@@ -1799,6 +1799,388 @@ async fn hand_in_requires_the_form_of_the_session_mode() {
     w.done().await;
 }
 
+/// CR-1: a meeting's participants, in the roles the agency lists for its type, each get a light rating row with
+/// the report; whoever runs the meeting writes the report and rates nothing. Only the participant fills and completes
+/// theirs, and staff see that it is open but not what it holds until then.
+#[tokio::test]
+async fn a_meeting_is_rated_by_the_participants_its_type_names() {
+    let Some(w) = world().await else { return };
+    w.clock(at("2026-11-04T17:00:00Z")).await;
+    let meeting = async |ty: &str, parts: &[(&str, &str)]| {
+        let end = "2026-11-04T16:00:00Z";
+        let (occ, rep) = w.session(w.site_a, "tutor", "child", parts, end).await;
+        w.db.exec(&format!(
+            "UPDATE occurrences SET kind = 'meeting', meeting_type = '{ty}' WHERE id = '{occ}'"
+        ))
+        .await;
+        (occ, rep)
+    };
+    let rows = async |occ: Uuid, who: &str| {
+        let path = format!("/v1/records/session_rating?f.occurrence_id={occ}&limit=100");
+        let j = w.ok("GET", &path, who, None).await;
+        let rows: BTreeMap<String, J> = j["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| (w.key_of(uuid(&r["party_id"])), r.clone()))
+            .collect();
+        rows
+    };
+    let complete = async |entity: &str, id: &J, who: &str| {
+        let path = format!("/v1/records/{entity}/{}/complete", id.as_str().unwrap());
+        w.call("POST", &path, who, Some(json!({ "inputs": {} })))
+            .await
+    };
+    let pupils = [
+        ("tutor", "provider"),
+        ("child", "beneficiary"),
+        ("child2", "beneficiary"),
+    ];
+    // As shipped nobody rates a meeting.
+    let (plain_occ, plain) = meeting("welcome", &pupils).await;
+    assert_eq!(w.open(plain, "tutor").await.0, StatusCode::OK);
+    assert!(
+        rows(plain_occ, "coord_a").await.is_empty(),
+        "NONE BY DEFAULT"
+    );
+
+    let set = async |key: &str, v: J| {
+        let k = &w.s.kernel;
+        k.set_tenant_setting(&w.ctx("admin"), key, v).await.unwrap();
+    };
+    set("report.rated_by_welcome", json!(["beneficiary"])).await;
+    set("report.rated_by_information", json!(["provider"])).await;
+    let tutors = [
+        ("tutor", "provider"),
+        ("tutor2", "provider"),
+        ("child", "beneficiary"),
+    ];
+    let (info_occ, info) = meeting("information", &tutors).await;
+    let (st, j) = w.open(info, "tutor").await;
+    assert_eq!(st, StatusCode::OK, "ANIMATOR rates nothing: {j}");
+    let who: Vec<String> = rows(info_occ, "coord_a").await.into_keys().collect();
+    assert_eq!(who, ["tutor2"], "ANIMATOR rates nothing");
+    let who: Vec<String> = w.sections(info, "coord_a").await.into_keys().collect();
+    assert_eq!(who, ["tutor"], "one report, by who runs it");
+
+    let (occ, rep) = meeting("welcome", &pupils).await;
+    for _ in 0..2 {
+        assert_eq!(w.open(rep, "tutor").await.0, StatusCode::OK);
+    }
+    let all = rows(occ, "coord_a").await;
+    let who: Vec<&String> = all.keys().collect();
+    assert_eq!(who, ["child", "child2"], "one row each, once: {all:?}");
+    let (own, other) = (all["child"]["id"].clone(), all["child2"]["id"].clone());
+
+    // Theirs alone: another pupil's row is unknown, and nobody completes it for them, nor empty.
+    let four = json!({ "rating": 4, "comment": "Clear" });
+    let (st, _) = w.get("session_rating", &own, "child2").await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    let (st, _) = w
+        .patch("session_rating", &own, "coord_a", four.clone())
+        .await;
+    assert_ne!(st, StatusCode::OK, "not staff's to fill");
+    let (st, j) = complete("session_rating", &own, "child").await;
+    assert_eq!(
+        (st, code(&j)),
+        (StatusCode::CONFLICT, "command.field_required")
+    );
+    let (st, j) = w.patch("session_rating", &own, "child", four.clone()).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (st, _) = complete("session_rating", &own, "coord_a").await;
+    assert_ne!(st, StatusCode::OK, "their own act");
+    // Written, not completed: staff see an open row and nothing in it.
+    for who in ["coord_a", "manager", "tutor"] {
+        let seen = rows(occ, who).await;
+        let seen = seen
+            .get("child")
+            .unwrap_or_else(|| panic!("{who}: {seen:?}"));
+        let seen = (&seen["status"], &seen["rating"], &seen["comment"]);
+        let open = (&json!("open"), &J::Null, &J::Null);
+        assert_eq!(seen, open, "OPEN ROW MASKED for {who}");
+    }
+    let (st, j) = complete("session_rating", &own, "child").await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    for who in ["coord_a", "manager", "tutor"] {
+        let seen = rows(occ, who).await["child"].clone();
+        assert_eq!(seen["rating"], json!(4), "{who}: {seen}");
+    }
+    let three = json!({ "rating": 3 });
+    let (st, _) = w.patch("session_rating", &own, "child", three).await;
+    assert_eq!(st, StatusCode::CONFLICT, "complete is frozen");
+    // Nothing is filled once the meeting is cancelled.
+    w.db.exec(&format!(
+        "UPDATE occurrences SET status = 'cancelled' WHERE id = '{occ}'"
+    ))
+    .await;
+    let (st, j) = w.patch("session_rating", &other, "child2", four).await;
+    let frozen = (StatusCode::CONFLICT, "occurrence.cancelled");
+    assert_eq!((st, code(&j)), frozen, "RATING FROZEN: {j}");
+    // Nor is a row added for whoever joins after that.
+    w.db.exec(&format!(
+        "UPDATE occurrences SET status = 'cancelled' WHERE id = '{info_occ}'"
+    ))
+    .await;
+    w.db.exec(&format!(
+        "INSERT INTO participations (tenant_id, id, occurrence_id, site_id, party_id, role) \
+         SELECT tenant_id, gen_random_uuid(), occurrence_id, site_id, '{}', role \
+         FROM participations WHERE occurrence_id = '{info_occ}' AND party_id = '{}'",
+        w.id["tutor_b"], w.id["tutor2"]
+    ))
+    .await;
+    let (st, j) = w.open(info, "tutor").await;
+    assert_eq!((st, code(&j)), frozen, "NO RATING ROW after it: {j}");
+    w.done().await;
+}
+
+/// The rating rows of a session its reader sees, by participant.
+async fn ratings(w: &W, occ: Uuid, who: &str) -> BTreeMap<String, J> {
+    let path = format!("/v1/records/session_rating?f.occurrence_id={occ}&limit=100");
+    let j = w.ok("GET", &path, who, None).await;
+    let rows = j["items"].as_array().unwrap().iter();
+    rows.map(|r| (w.key_of(uuid(&r["party_id"])), r.clone()))
+        .collect()
+}
+
+/// A meeting of `ty` run by `tutor`, over, its report not opened yet.
+async fn meeting(w: &W, ty: &str, parts: &[(&str, &str)]) -> (Uuid, Uuid) {
+    let end = "2026-11-04T16:00:00Z";
+    let (occ, rep) = w.session(w.site_a, "tutor", "child", parts, end).await;
+    w.db.exec(&format!(
+        "UPDATE occurrences SET kind = 'meeting', meeting_type = '{ty}' WHERE id = '{occ}'"
+    ))
+    .await;
+    (occ, rep)
+}
+
+/// A rating follows its session: whoever is taken off it is asked nothing until they are back, what they completed
+/// stands, nobody rates a meeting put away, withheld or that they run, and a changed setting asks nobody both.
+#[tokio::test]
+async fn a_meetings_rating_follows_its_session() {
+    let Some(w) = world().await else { return };
+    w.clock(at("2026-11-04T17:00:00Z")).await;
+    let set = async |key: &str, v: J| {
+        let k = &w.s.kernel;
+        k.set_tenant_setting(&w.ctx("admin"), key, v).await.unwrap();
+    };
+    let everyone = json!(["beneficiary", "provider"]);
+    set("report.rated_by_collective", everyone.clone()).await;
+    let parts = [
+        ("tutor", "provider"),
+        ("tutor2", "provider"),
+        ("child", "beneficiary"),
+        ("child2", "beneficiary"),
+    ];
+    let opened = async || {
+        let (occ, rep) = meeting(&w, "collective", &parts).await;
+        assert_eq!(w.open(rep, "tutor").await.0, StatusCode::OK);
+        (occ, rep)
+    };
+    let who = async |occ: Uuid| -> Vec<String> {
+        ratings(&w, occ, "coord_a").await.into_keys().collect()
+    };
+    let authors =
+        async |rep: Uuid| -> Vec<String> { w.sections(rep, "coord_a").await.into_keys().collect() };
+    let write = async |id: &J, by: &str, rating: i64| {
+        let (st, j) = w
+            .patch("session_rating", id, by, json!({ "rating": rating }))
+            .await;
+        (st, code(&j).to_string())
+    };
+    let complete = async |id: &J, by: &str| {
+        let path = format!(
+            "/v1/records/session_rating/{}/complete",
+            id.as_str().unwrap()
+        );
+        let (st, j) = w
+            .call("POST", &path, by, Some(json!({ "inputs": {} })))
+            .await;
+        (st, code(&j).to_string())
+    };
+    let refused = |c: &str| (StatusCode::CONFLICT, c.to_string());
+    let roster = async |occ: Uuid, off: bool| {
+        let mut b = json!({ "party_id": w.id["child2"] });
+        let mut path = format!("/v1/occurrences/{occ}/participants");
+        let mut want = StatusCode::CREATED;
+        if off {
+            path += "/remove";
+            want = StatusCode::OK;
+        } else {
+            b["role"] = json!("beneficiary");
+        }
+        let (st, j) = w.call("POST", &path, "coord_a", Some(b)).await;
+        assert_eq!(st, want, "ROSTER {path}: {j}");
+    };
+
+    let (occ, _) = opened().await;
+    assert_eq!(who(occ).await, ["child", "child2", "tutor2"], "COLLECTIVE");
+    let id = ratings(&w, occ, "coord_a").await["child2"]["id"].clone();
+    assert_eq!(write(&id, "child2", 4).await.0, StatusCode::OK);
+    let status = async || ratings(&w, occ, "coord_a").await["child2"].clone();
+    roster(occ, true).await;
+    assert_eq!(status().await["status"], json!("removed"), "TAKEN OFF");
+    assert_eq!(
+        status().await["rating"],
+        J::Null,
+        "what they wrote is theirs"
+    );
+    let off = refused("session_rating.removed");
+    assert_eq!(write(&id, "child2", 3).await, off, "RATED once taken off");
+    assert_eq!(
+        complete(&id, "child2").await.0,
+        StatusCode::CONFLICT,
+        "COMPLETED once taken off"
+    );
+    roster(occ, false).await;
+    assert_eq!(status().await["status"], json!("open"), "PUT BACK");
+    assert_eq!(complete(&id, "child2").await.0, StatusCode::OK);
+    assert!(
+        status().await["completed_at"].is_string(),
+        "COMPLETED AT: when"
+    );
+    roster(occ, true).await;
+    let kept = status().await;
+    assert_eq!(
+        (&kept["status"], &kept["rating"]),
+        (&json!("complete"), &json!(4)),
+        "COMPLETED STANDS"
+    );
+
+    // Whoever comes to run the meeting rates it no more; named before the report opens, they write one instead.
+    let (occ, _) = opened().await;
+    let sub = format!(
+        "UPDATE occurrences SET substitute_id = '{}' WHERE id = ",
+        w.id["tutor2"]
+    );
+    let id = ratings(&w, occ, "coord_a").await["tutor2"]["id"].clone();
+    assert_eq!(write(&id, "tutor2", 4).await.0, StatusCode::OK);
+    w.db.exec(&format!("{sub}'{occ}'")).await;
+    let runs = refused("session_rating.runs_session");
+    assert_eq!(write(&id, "tutor2", 3).await, runs, "SUBSTITUTE rates");
+    assert_eq!(complete(&id, "tutor2").await, runs, "SUBSTITUTE completes");
+    let (occ, rep) = meeting(&w, "collective", &parts).await;
+    w.db.exec(&format!("{sub}'{occ}'")).await;
+    assert_eq!(w.open(rep, "tutor").await.0, StatusCode::OK);
+    assert_eq!(who(occ).await, ["child", "child2"], "SUBSTITUTE asked");
+    assert_eq!(authors(rep).await, ["tutor", "tutor2"], "they write it");
+
+    // Put away with its session.
+    let (occ, _) = opened().await;
+    let id = ratings(&w, occ, "coord_a").await["child"]["id"].clone();
+    assert_eq!(write(&id, "child", 4).await.0, StatusCode::OK);
+    let archive = format!("UPDATE occurrences SET status = 'archived' WHERE id = '{occ}'");
+    w.db.exec(&archive).await;
+    let away = refused("occurrence.archived");
+    assert_eq!(write(&id, "child", 3).await, away, "RATED once put away");
+    assert_eq!(
+        complete(&id, "child").await,
+        away,
+        "COMPLETED once put away"
+    );
+
+    // Out of sight with its report, for its participant too.
+    let (occ, _) = opened().await;
+    let id = ratings(&w, occ, "coord_a").await["child"]["id"].clone();
+    let withhold = |v: &str| {
+        format!("UPDATE session_ratings SET session_report = {v} WHERE occurrence_id = '{occ}'")
+    };
+    w.db.exec(&withhold("'withheld'")).await;
+    for by in ["child", "tutor", "coord_a", "manager"] {
+        let seen = ratings(&w, occ, by).await;
+        assert!(seen.is_empty(), "WITHHELD, read by {by}: {seen:?}");
+    }
+    assert_eq!(
+        write(&id, "child", 3).await.0,
+        StatusCode::NOT_FOUND,
+        "WITHHELD, written"
+    );
+    w.db.exec(&withhold("NULL")).await;
+    assert_eq!(
+        write(&id, "child", 4).await.0,
+        StatusCode::OK,
+        "back with it"
+    );
+
+    // The setting changed after the opening.
+    let (occ, rep) = opened().await;
+    set("report.rated_by_collective", json!([])).await;
+    assert_eq!(w.open(rep, "tutor").await.0, StatusCode::OK);
+    assert_eq!(authors(rep).await, ["tutor"], "A RATER writes no report");
+    assert_eq!(who(occ).await, ["child", "child2", "tutor2"]);
+    let (occ, rep) = opened().await;
+    assert_eq!(authors(rep).await, ["tutor", "tutor2"]);
+    set("report.rated_by_collective", everyone).await;
+    assert_eq!(w.open(rep, "tutor").await.0, StatusCode::OK);
+    assert_eq!(
+        who(occ).await,
+        ["child", "child2"],
+        "AN AUTHOR rates nothing"
+    );
+    w.done().await;
+}
+
+/// Who reads a meeting's ratings, and that a rating is its participant's own act, from 1 to 5.
+#[tokio::test]
+async fn a_meetings_ratings_are_read_by_its_staff_alone() {
+    let Some(w) = world().await else { return };
+    w.clock(at("2026-11-04T17:00:00Z")).await;
+    let k = &w.s.kernel;
+    let raters = json!(["beneficiary"]);
+    k.set_tenant_setting(&w.ctx("admin"), "report.rated_by_welcome", raters)
+        .await
+        .unwrap();
+    let parts = [
+        ("tutor", "provider"),
+        ("child", "beneficiary"),
+        ("child2", "beneficiary"),
+    ];
+    let (occ, rep) = meeting(&w, "welcome", &parts).await;
+    assert_eq!(w.open(rep, "tutor").await.0, StatusCode::OK);
+    let at_b = ActorId(w.id["tutor_b"]);
+    w.db.bootstrap_member(w.tenant, at_b, w.site_b, "coordinator", &[w.site_b])
+        .await;
+    let all = ratings(&w, occ, "tutor").await;
+    let ids: Vec<J> = all.values().map(|r| r["id"].clone()).collect();
+    assert_eq!(ids.len(), 2);
+    for (by, sees, why) in [
+        ("tutor", 2, "THE MEETING'S TUTOR"),
+        ("coord_a", 2, "THE SITE'S COORDINATOR"),
+        ("child", 1, "A PARTICIPANT"),
+        ("tutor2", 0, "ANOTHER TUTOR"),
+        ("tutor_b", 0, "RATINGS OF ANOTHER SITE"),
+        ("parent", 0, "A GUARDIAN"),
+    ] {
+        assert_eq!(ratings(&w, occ, by).await.len(), sees, "{why}");
+        // One by one too: a list narrowed to a meeting is empty anyway for who cannot open the meeting.
+        let mut read = 0;
+        for id in &ids {
+            let (st, _) = w.get("session_rating", id, by).await;
+            assert!(
+                [StatusCode::OK, StatusCode::NOT_FOUND].contains(&st),
+                "{why}: {st}"
+            );
+            read += usize::from(st == StatusCode::OK);
+        }
+        assert_eq!(read, sees, "{why}, BY ID");
+    }
+    let id = ratings(&w, occ, "child").await["child"]["id"].clone();
+    let (st, j) = w
+        .patch("session_rating", &id, "child", json!({ "rating": 6 }))
+        .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "SIX: {j}");
+    let (st, j) = w
+        .patch("session_rating", &id, "child", json!({ "rating": 5 }))
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+
+    // Support reads none, theirs as a participant included.
+    let support = ActorId(w.id["child2"]);
+    w.db.bootstrap_member(w.tenant, support, w.site_a, "support_reader", &[])
+        .await;
+    assert!(ratings(&w, occ, "child2").await.is_empty(), "SUPPORT");
+    w.done().await;
+}
+
 /// Rights over reports are the agency's (CR-5): its own policy set lets managers edit and a guardian read a report
 /// handed in before anyone validated it, masks kept; its two role lists then say who validates and who reopens, among
 /// the people that set lets edit. Neither list gives a right the policies do not, and nobody judges their own.

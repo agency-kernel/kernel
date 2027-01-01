@@ -3418,6 +3418,29 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.report.remind_pause_minutes
+  # Who rates a meeting beside its report, per meeting type: participation roles, one row each when the report's
+  # sections open. The session's own provider writes the report and rates nothing.
+  - key: report.rated_by_information
+    owner: mod-reports
+    type: text_list
+    default: []
+    scopes: [platform, pack, tenant]
+    consumers: [mod-reports]
+    label: config.report.rated_by_information
+  - key: report.rated_by_welcome
+    owner: mod-reports
+    type: text_list
+    default: []
+    scopes: [platform, pack, tenant]
+    consumers: [mod-reports]
+    label: config.report.rated_by_welcome
+  - key: report.rated_by_collective
+    owner: mod-reports
+    type: text_list
+    default: []
+    scopes: [platform, pack, tenant]
+    consumers: [mod-reports]
+    label: config.report.rated_by_collective
   # Participations read to open the sections of one report.
   - key: report.sections_read_max
     owner: mod-reports

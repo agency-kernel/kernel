@@ -1,0 +1,162 @@
+format: mutations/1
+# A meeting's ratings follow their session, and are read by its staff alone.
+mutations:
+  # Whoever is taken off the session is asked nothing.
+  - id: rating-taken-off
+    rule: rpr-24
+    file: packs/tutoring/blueprints/participation.yaml
+    search: "  - { relation: ratings, command: take_off, run: take_off, run_as: session_roster }\n"
+    replace: "  # no word to the ratings\n"
+    run: cargo test -p server --all-features --test reports a_meetings_rating_follows_its_session
+    fails_with: "TAKEN OFF"
+    needs: [db]
+
+  # ... until they are back on it.
+  - id: rating-put-back
+    rule: rpr-24
+    file: packs/tutoring/blueprints/participation.yaml
+    search: "  - { relation: ratings, command: put_back, run: put_back, run_as: session_roster }\n"
+    replace: "  # no word to the ratings\n"
+    run: cargo test -p server --all-features --test reports a_meetings_rating_follows_its_session
+    fails_with: "PUT BACK"
+    needs: [db]
+
+  # A row taken off is not filled.
+  - id: rating-removed-lock
+    rule: rpr-24
+    file: packs/tutoring/blueprints/session_rating.yaml
+    search: "  - { when: \"record.status == 'removed'\", except: [put_back], refused: session_rating.removed }\n"
+    replace: "  # no lock on a row taken off\n"
+    run: cargo test -p server --all-features --test reports a_meetings_rating_follows_its_session
+    fails_with: "RATED once taken off"
+    needs: [db]
+
+  # Whoever runs the meeting now does not rate it.
+  - id: rating-substitute-lock
+    rule: rpr-24
+    file: packs/tutoring/blueprints/session_rating.yaml
+    search: "  - { when: \"related.occurrence.substitute_id == record.party_id\", except: [take_off, put_back], refused: session_rating.runs_session }\n"
+    replace: "  # no lock on the substitute's\n"
+    run: cargo test -p server --all-features --test reports a_meetings_rating_follows_its_session
+    fails_with: "SUBSTITUTE rates"
+    needs: [db]
+
+  # ... nor is asked to.
+  - id: rating-substitute-asked
+    rule: rpr-24
+    file: crates/mod-reports/src/lib.rs
+    search: "let runs = [Some(provider), read::opt_uuid(&occ, f::SUBSTITUTE)?];"
+    replace: "let runs = [Some(provider), None];"
+    run: cargo test -p server --all-features --test reports a_meetings_rating_follows_its_session
+    fails_with: "SUBSTITUTE asked"
+    needs: [db]
+
+  # Nor is a meeting put away.
+  - id: rating-archived-lock
+    rule: rpr-24
+    file: packs/tutoring/blueprints/session_rating.yaml
+    search: "  - { when: \"related.occurrence.status == 'archived'\", refused: occurrence.archived }\n"
+    replace: "  # no lock on a session put away\n"
+    run: cargo test -p server --all-features --test reports a_meetings_rating_follows_its_session
+    fails_with: "RATED once put away"
+    needs: [db]
+
+  # Out of sight with the report.
+  - id: rating-withheld
+    rule: rpr-24
+    file: packs/tutoring/access/policies.d/session_rating.cedar
+    search: "when { resource has session_report && resource.session_report == \"withheld\" }"
+    replace: "when { resource has session_report && resource.session_report == \"none\" }"
+    run: cargo test -p server --all-features --test reports a_meetings_rating_follows_its_session
+    fails_with: "WITHHELD, read by child"
+    needs: [db]
+
+  # Whoever has a row keeps to it when the setting changes.
+  - id: rating-kept-to
+    rule: rpr-24
+    file: crates/mod-reports/src/lib.rs
+    search: "(rated_by.contains(&p.role) || rated.contains(&id))"
+    replace: "(rated_by.contains(&p.role))"
+    run: cargo test -p server --all-features --test reports a_meetings_rating_follows_its_session
+    fails_with: "A RATER writes no report"
+    needs: [db]
+
+  # ... and whoever writes the report to that.
+  - id: rating-author-asks-none
+    rule: rpr-24
+    file: crates/mod-reports/src/lib.rs
+    search: "rated.contains(&participation) || sections.contains_key(&party)"
+    replace: "rated.contains(&participation)"
+    run: cargo test -p server --all-features --test reports a_meetings_rating_follows_its_session
+    fails_with: "AN AUTHOR rates nothing"
+    needs: [db]
+
+  # Each type of meeting its own setting.
+  - id: rating-collective-setting
+    rule: rpr-24
+    file: crates/mod-reports/src/lib.rs
+    search: "ConfigKey(\"report.rated_by_collective\")"
+    replace: "ConfigKey(\"report.rated_by_welcome\")"
+    run: cargo test -p server --all-features --test reports a_meetings_rating_follows_its_session
+    fails_with: "COLLECTIVE"
+    needs: [db]
+
+  # When it was completed is kept.
+  - id: rating-completed-at
+    rule: rpr-24
+    file: packs/tutoring/blueprints/session_rating.yaml
+    search: "    set:\n      completed_at: now\n"
+    replace: "    set: {}\n"
+    run: cargo test -p server --all-features --test reports a_meetings_rating_follows_its_session
+    fails_with: "COMPLETED AT"
+    needs: [db]
+
+  # A tutor reads those of the meetings they run.
+  - id: rating-read-own-meeting
+    rule: rpr-24
+    file: packs/tutoring/access/policies.d/session_rating.cedar
+    search: "permit (principal in Role::\"tutor\", action == Action::\"view\", resource is SessionRating)\nwhen { resource.tenant == principal.tenant && resource.provider == principal };"
+    replace: "permit (principal in Role::\"tutor\", action == Action::\"view\", resource is SessionRating)\nwhen { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test reports a_meetings_ratings_are_read_by_its_staff_alone
+    fails_with: "ANOTHER TUTOR"
+    needs: [db]
+
+  # A coordinator those of their sites.
+  - id: rating-read-own-site
+    rule: rpr-24
+    file: packs/tutoring/access/policies.d/session_rating.cedar
+    search: "permit (principal in Role::\"coordinator\", action == Action::\"view\", resource is SessionRating)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope };"
+    replace: "permit (principal in Role::\"coordinator\", action == Action::\"view\", resource is SessionRating)\nwhen { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test reports a_meetings_ratings_are_read_by_its_staff_alone
+    fails_with: "RATINGS OF ANOTHER SITE"
+    needs: [db]
+
+  # Support none, a participant's own included.
+  - id: rating-support-none
+    rule: rpr-24
+    file: packs/tutoring/access/policies.d/session_rating.cedar
+    search: "action in [Action::\"view\", Action::\"view_internal\", Action::\"edit\"], resource is SessionRating);"
+    replace: "action in [Action::\"view_internal\", Action::\"edit\"], resource is SessionRating);"
+    run: cargo test -p server --all-features --test reports a_meetings_ratings_are_read_by_its_staff_alone
+    fails_with: "SUPPORT"
+    needs: [db]
+
+  # From 1 to 5.
+  - id: rating-at-most-five
+    rule: rpr-24
+    file: packs/tutoring/blueprints/session_rating.yaml
+    search: "rules: { min: 1, max: 5 }"
+    replace: "rules: { min: 1, max: 9 }"
+    run: cargo test -p server --all-features --test reports a_meetings_ratings_are_read_by_its_staff_alone
+    fails_with: "SIX"
+    needs: [db]
+
+  # The ratings of a settled meeting open by themselves.
+  - id: ratings-timer-right
+    rule: rpr-24
+    file: packs/tutoring/access/policies.d/session_rating.cedar
+    search: "permit (principal in Role::\"system_timer\", action in [Action::\"view\", Action::\"create\"], resource is SessionRating)"
+    replace: "permit (principal in Role::\"system_timer\", action == Action::\"view\", resource is SessionRating)"
+    run: cargo test -p server --all-features --test report_rules a_settled_meeting_opens_its_ratings
+    fails_with: 'RATINGS OPENED: .*"dead":1,'
+    needs: [db]

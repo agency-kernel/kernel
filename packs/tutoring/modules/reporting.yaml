@@ -6,8 +6,8 @@ id: reporting
 version: 1.0.0
 label: module.reporting
 provides:
-  entities: [report_section, report_score, session_feedback, volunteer_assessment, daily_report]
-  commands: [report_section.hand_in, report_section.observe, report_section.approve, report_section.send_back, report_section.reopen, report_section.reopen_for_roster, session_feedback.complete, session_feedback.correct, report_section.discard, report_section.remind, volunteer_assessment.fill_in, volunteer_assessment.hand_in, volunteer_assessment.write_up, volunteer_assessment.hand_over, volunteer_assessment.turn_in, volunteer_assessment.approve, volunteer_assessment.send_back, volunteer_assessment.discard, volunteer_assessment.reinstate, daily_report.complete, daily_report.correct]
+  entities: [report_section, report_score, session_feedback, volunteer_assessment, session_rating, daily_report]
+  commands: [report_section.hand_in, report_section.observe, report_section.approve, report_section.send_back, report_section.reopen, report_section.reopen_for_roster, session_feedback.complete, session_feedback.correct, report_section.discard, report_section.remind, volunteer_assessment.fill_in, volunteer_assessment.hand_in, volunteer_assessment.write_up, volunteer_assessment.hand_over, volunteer_assessment.turn_in, volunteer_assessment.approve, volunteer_assessment.send_back, volunteer_assessment.discard, volunteer_assessment.reinstate, session_rating.complete, session_rating.take_off, session_rating.put_back, daily_report.complete, daily_report.correct]
   # A session's report opens its sections (`on_enter` of occurrence.yaml, `opens`).
   jobs: [occurrence.starts.report_section]
   routes:
@@ -32,6 +32,9 @@ provides:
     - report.deleted_by
     - report.reminded_by
     - report.remind_pause_minutes
+    - report.rated_by_information
+    - report.rated_by_welcome
+    - report.rated_by_collective
     - report.sections_read_max
     - report.digest_read_max
     - report.period_batch_max
@@ -65,6 +68,8 @@ provides:
     - report_section.own_section
     - report_section.reminded_lately
     - report_section.pupil_absent
+    - session_rating.removed
+    - session_rating.runs_session
     - report_section.too_many_activities
     - report_section.not_on_form
     - report_section.subject_invalid

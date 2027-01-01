@@ -2410,5 +2410,50 @@
       "range",
       "relative"
     ]
+  },
+  "session_rating": {
+    "id": [
+      "in"
+    ],
+    "report_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "occurrence_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "site_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "provider_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "party_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "role": [
+      "eq",
+      "in",
+      "not_in",
+      "starts_with"
+    ],
+    "status": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "created_at": [
+      "range",
+      "relative"
+    ]
   }
 }
