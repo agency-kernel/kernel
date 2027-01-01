@@ -1464,3 +1464,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2027-01-01 04:20 | `approved/krpt/pupil-reads-words/2697d8f6480d` | 1 | landed | in a batch of 7; main is now 4cbe69890d0d; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53076102047 |
 | 2027-01-01 04:20 | `approved/boui/connections-field/4ed310bbdfff` | 1 | landed | in a batch of 7; main is now 4cbe69890d0d; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53076102047 |
 | 2027-01-01 04:20 | `approved/kppl/own-school-name/33a7c26b26b4` | 1 | landed | in a batch of 7; main is now 4cbe69890d0d; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53076102047 |
+| 2027-01-01 04:22 | `approved/kses/meeting-stages/a9b04134e668` | 1 | conflict | kses/meeting-stages does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53076102047 |
