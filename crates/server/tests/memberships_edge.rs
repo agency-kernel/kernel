@@ -1276,6 +1276,10 @@ async fn admin_lists_name_each_membership_s_person_and_unit_under_the_reader_s_v
         ("coord_a", "zed", &[]),
         ("tutor", "tom", &[]),
         ("other", "tom", &[]),
+        // several searches, one a line: whom any of them finds, and no name the reader may not see (RULE-LST-004)
+        ("manager", "elsewhere%20tom%0Azed", &["coord_a", "tutor"]),
+        ("coord_a", "tom%0Acora", &["coord_a"]),
+        ("coord_a", "cora%0Azed%0A", &["coord_a"]),
     ] {
         let term = json!({ "field": "person_label", "op": "contains", "value": text }).to_string();
         let term = term.replace('"', "%22").replace(' ', "");
@@ -1290,7 +1294,7 @@ async fn admin_lists_name_each_membership_s_person_and_unit_under_the_reader_s_v
         );
         let rows = w.exported(who, &format!("&q={text}")).await;
         assert_eq!(rows, want, "EXPORT BY A NAME: {who} asks {text}");
-        if !text.contains("%20") {
+        if !text.contains("%20") && !text.contains("%0A") {
             let rows = w.found(who, &format!("&filter={term}")).await;
             assert_eq!(rows, want, "a term on a name: {who} asks {text}");
         }

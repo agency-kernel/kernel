@@ -12,7 +12,7 @@ export type TemplatesLeft = { provider: string; key: string; missing: { message:
 /** What the form reads of a kind; a server from before this step sends none of the three lists. */
 export type Asks = { provider: string | null; state: string | null; settings: Record<string, unknown>; offers?: Offer[]; confirm?: Confirm[]; templates?: TemplatesLeft[] };
 
-const words = (texts: Record<string, string>, locale: string, id: string) => texts[locale.split('-')[0]] ?? texts.en ?? id;
+export const words = (texts: Record<string, string>, locale: string, id: string) => texts[locale.split('-')[0]] ?? texts.en ?? id;
 export const offerOf = (c: Asks, provider: string) => c.offers?.find((o) => o.provider === provider);
 export const confirmsOf = (c: Asks, provider: string) => (c.confirm ?? []).filter((x) => x.provider === provider);
 /** The provider in use asks for a yes nobody gave: the server reads it as off until somebody does. */

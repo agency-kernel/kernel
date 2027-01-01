@@ -56,7 +56,7 @@ pub fn routes() -> Router<Shared> {
         .route("/v1/commands/{entity}/{id}/{command}", post(run_command))
 }
 
-fn bad(code: &str, field: &str) -> Problem {
+pub(crate) fn bad(code: &str, field: &str) -> Problem {
     Problem(PortError::Invalid(Reason::new(code).with("field", field)))
 }
 
@@ -472,6 +472,7 @@ pub struct CreateOccurrence {
     /// Back-office details (D12): the blueprint's fields, typed and ranged by the kernel.
     audience: Option<J>,
     target_situation_ids: Option<J>,
+    target_stages: Option<J>,
     max_participants: Option<J>,
     theme_id: Option<J>,
     event_type_id: Option<J>,
@@ -556,6 +557,7 @@ async fn create_occurrence(
                             ("meeting_type", b.meeting_type),
                             ("audience", b.audience),
                             ("target_situation_ids", b.target_situation_ids),
+                            ("target_stages", b.target_stages),
                             ("max_participants", b.max_participants),
                             ("theme_id", b.theme_id),
                             ("event_type_id", b.event_type_id),
@@ -811,6 +813,8 @@ pub struct EditBody {
     #[serde(default, deserialize_with = "present")]
     target_situation_ids: Option<J>,
     #[serde(default, deserialize_with = "present")]
+    target_stages: Option<J>,
+    #[serde(default, deserialize_with = "present")]
     max_participants: Option<J>,
     #[serde(default, deserialize_with = "present")]
     theme_id: Option<J>,
@@ -842,6 +846,7 @@ async fn edit_occurrence(
     let asked = [
         &b.audience,
         &b.target_situation_ids,
+        &b.target_stages,
         &b.max_participants,
         &b.theme_id,
         &b.event_type_id,
@@ -876,6 +881,7 @@ async fn edit_occurrence(
                     vec![
                         ("audience", b.audience),
                         ("target_situation_ids", b.target_situation_ids),
+                        ("target_stages", b.target_stages),
                         ("max_participants", b.max_participants),
                         ("theme_id", b.theme_id),
                         ("event_type_id", b.event_type_id),
@@ -972,6 +978,7 @@ pub struct CreateSeries {
     meeting_type: Option<J>,
     audience: Option<J>,
     target_situation_ids: Option<J>,
+    target_stages: Option<J>,
     max_participants: Option<J>,
     theme_id: Option<J>,
     /// The teaching context every occurrence takes (G-PCB-4): programme, levels, subjects, specialties and class, typed by the kernel.
@@ -1032,7 +1039,7 @@ async fn extend_series(
 /// A plain repeat, from the first session's own day.
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum Repeat {
+pub(crate) enum Repeat {
     Daily,
     Weekly,
     Monthly,
@@ -1040,7 +1047,7 @@ enum Repeat {
 }
 
 impl Repeat {
-    fn rule(&self) -> &'static str {
+    pub(crate) fn rule(&self) -> &'static str {
         match self {
             Repeat::Daily => "FREQ=DAILY",
             Repeat::Weekly => "FREQ=WEEKLY",
@@ -1134,6 +1141,7 @@ async fn create_series(
                             ("meeting_type", b.meeting_type),
                             ("audience", b.audience),
                             ("target_situation_ids", b.target_situation_ids),
+                            ("target_stages", b.target_stages),
                             ("max_participants", b.max_participants),
                             ("theme_id", b.theme_id),
                         ],

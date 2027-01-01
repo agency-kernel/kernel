@@ -146,6 +146,7 @@ allow:
   - { rule: H1, file: crates/mod-occurrences/src/holidays.rs, what: site_profiles, reason: "module binding: the site profile whose zone a holiday is for (debt H4)" }
   - { rule: H1, file: crates/mod-occurrences/src/open.rs, what: active, reason: "the state of a site profile in which sessions are planned there; the Records port carries no lifecycle to read it from (debt H4, as checks.rs)" }
   - { rule: H1, file: crates/mod-occurrences/src/reports.rs, what: reports, max: 2, reason: "module binding: report table, and the parse error of a report body (debt H4)" }
+  - { rule: H1, file: crates/mod-occurrences/src/invites.rs, what: meeting_invitations, reason: "module binding: the table of who was invited to a collective meeting (debt H4)" }
   - { rule: H1, file: crates/mod-occurrences/src/event_guests.rs, what: event_guests, reason: "module binding: the table of an event's guests without an account (debt H4)" }
   - { rule: H1, file: crates/mod-occurrences/src/summaries.rs, what: event_summaries, reason: "module binding: the event summary table its effect opens (G46, debt H4)" }
   - { rule: H1, file: crates/manifest/src/cel.rs, what: participations, reason: "the CEL variable derived rules and timers read, typed at load: the contract of the derivation runner in mod-occurrences (debt H4, same name as there)" }

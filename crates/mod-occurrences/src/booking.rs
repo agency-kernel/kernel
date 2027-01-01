@@ -75,6 +75,8 @@ struct Booker {
     family: BTreeSet<Uuid>,
     /// The roles the meeting admits the holder by.
     roles: BTreeSet<String>,
+    /// The child a guardian acts for.
+    child: Option<Uuid>,
 }
 
 /// The places taken on a meeting.
@@ -217,6 +219,7 @@ impl<R: Records, S: Settings> Booking<R, S> {
                             holder: ctx.subject.0,
                             family: BTreeSet::new(),
                             roles: BTreeSet::new(),
+                            child: None,
                         });
                         b.family.extend(families.get(role).into_iter().flatten());
                         b.roles.insert(role.to_string());
@@ -234,6 +237,7 @@ impl<R: Records, S: Settings> Booking<R, S> {
                                 true => alone.map(|(_, r)| r.to_string()).collect(),
                                 false => BTreeSet::from([r.to_string()]),
                             },
+                            child: guardian.then_some(ctx.subject.0),
                         });
                     }
                     _ => {}
@@ -312,9 +316,12 @@ impl<R: Records, S: Settings> Booking<R, S> {
                     }
                     // Who it is meant for, by their record as it is now; whoever is on it stays, and their family.
                     if !on && taken.held.is_none() && targets.asked(&meeting) {
-                        let key = (booker.holder, booker.roles);
+                        let staged = targets.staged(&meeting);
+                        let key = (booker.holder, booker.roles, booker.child, staged);
                         if !people.contains_key(&key) {
-                            let person = self.person(&self.reader, key.0, &key.1).await?;
+                            let person = self
+                                .profile(&targets, &meeting, key.0, &key.1, key.2)
+                                .await?;
                             people.insert(key.clone(), person);
                         }
                         if !targets.meant(&meeting, &people[&key]) {
@@ -714,7 +721,7 @@ impl<R: Records, S: Settings> Booking<R, S> {
     }
 
     /// A cancelled meeting was attended by nobody.
-    fn check_live(&self, m: &Record) -> PortResult<()> {
+    pub(crate) fn check_live(&self, m: &Record) -> PortResult<()> {
         if let (Some(l), Some(c)) = (&self.blueprint.lifecycle, &self.blueprint.conflicts) {
             let state = read::text(m, &l.field)?;
             if c.ignore_states.contains(&state) {

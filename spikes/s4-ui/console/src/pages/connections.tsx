@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { call, why } from '../draft';
 import type { Key, T } from '../i18n';
 import { FIXTURES, type Loaded } from '../source';
-import { confirmsOf, offerOf, ProviderForm, unconfirmed, type Asks } from './connection-form';
+import { confirmsOf, offerOf, ProviderForm, unconfirmed, words, type Asks } from './connection-form';
 import type { MessagesConfig } from './messages';
 import { refused, Resourced, SupportName } from './state';
 
@@ -12,7 +12,7 @@ import { refused, Resourced, SupportName } from './state';
 export type Connection = {
   kind: string; label: string; recipients: boolean; providers: string[]; provider: string | null;
   state: 'off' | 'testing' | 'on' | 'failing' | null; version: number | null; settings: Record<string, unknown>;
-  last_failure: string | null; changed_by: string | null; changed_at: string | null;
+  last_failure: string | null; last_failure_words?: Record<string, string> | null; changed_by: string | null; changed_at: string | null;
 } & Pick<Asks, 'offers' | 'confirm' | 'templates'>;
 /** One declared key of `GET /v1/settings/secrets` (settings_secrets.rs): whether it is set, never its value. */
 export type Secret = { name: string; label: string; set: boolean; version: number | null; set_by: string | null; set_at: string | null };
@@ -38,8 +38,17 @@ const REFUSAL: Record<string, Key> = {
   'connection.missing_setting': 'connections.refused.missing_setting', 'secrets.not_configured': 'connections.refused.not_configured', 'secrets.too_long': 'connections.refused.too_long',
   'connection.bad_setting': 'connections.refused.bad_setting', 'connection.private_host': 'connections.refused.private_host', 'connection.not_confirmed': 'connections.refused.not_confirmed',
   'connection.no_test': 'connections.refused.no_test', 'connection.switched_off': 'connections.refused.switched_off', 'connection.changed': 'connections.refused.changed',
+  'connection.missing_secret': 'connections.refused.missing_secret', 'connection.no_test_recipient': 'connections.refused.no_test_recipient',
+  'messaging.live_outside_production': 'connections.refused.live_outside_production',
 };
 const said = (w: ReturnType<typeof why>, t: T) => (w.code && REFUSAL[w.code] ? t(REFUSAL[w.code]) : refused(w, t));
+
+type Failed = { code: string; texts: Record<string, string> };
+/** What went wrong, in the pack's words, which say what to correct; the code is for support. */
+function Failure({ of: f, t, locale }: { of: Failed; t: T; locale: string }) {
+  const said = words(f.texts, locale, '');
+  return <>{said && <span data-failure>{said}</span>} <SupportName name={f.code} t={t} /></>;
+}
 
 /** The agency's connections and their keys: a provider per kind from those on offer; a key typed once, sent, never
  * shown again. The server decides who may change either, and the state each change leaves. */
@@ -59,7 +68,7 @@ export function ConnectionsPage({ v, keys, texts, t, locale, token, tenant, chan
   const [busy, setBusy] = useState('');
   const [error, setError] = useState<{ at: string; text: string } | null>(null);
   const [local, setLocal] = useState<{ c: Record<string, Partial<Connection>>; k: Record<string, boolean> }>({ c: {}, k: {} }); // the fixtures build changes the shown rows only
-  const [tested, setTested] = useState<Record<string, string | null>>({}); // per kind: null passed, else the failure's code
+  const [tested, setTested] = useState<Record<string, Failed | null>>({}); // per kind: null passed, else the failure
   const [log, setLog] = useState<{ kind: string; v: Loaded<Deliveries> } | null>(null);
   const gone = useRef(false); // remounted per agency (key={tenant}): an answer after this page is gone changes nothing
   useEffect(() => ((gone.current = false), () => void (gone.current = true)), []);
@@ -87,8 +96,8 @@ export function ConnectionsPage({ v, keys, texts, t, locale, token, tenant, chan
     send(c.kind, () => call('PUT', `/v1/settings/connections/${encodeURIComponent(c.kind)}`, token, tenant, withReason(body)), () => setLocal((l) => ({ ...l, c: { ...l.c, [c.kind]: after } })), true);
   const kindPath = (c: Connection, then: string) => `/v1/settings/connections/${encodeURIComponent(c.kind)}/${then}`;
   const test = (c: Connection) => send(`${c.kind}`, async () => {
-    const r = (await call('POST', kindPath(c, 'test'), token, tenant, {})) as { failure: string | null };
-    if (!gone.current) setTested((x) => ({ ...x, [c.kind]: r.failure }));
+    const r = (await call('POST', kindPath(c, 'test'), token, tenant, {})) as { failure: string | null; failure_words?: Record<string, string> | null };
+    if (!gone.current) setTested((x) => ({ ...x, [c.kind]: r.failure === null ? null : { code: r.failure, texts: r.failure_words ?? {} } }));
   }, () => (setTested((x) => ({ ...x, [c.kind]: null })), setLocal((l) => ({ ...l, c: { ...l.c, [c.kind]: { ...l.c[c.kind], state: 'on', last_failure: null } } }))));
   const clear = (c: Connection) => send(c.kind, () => call('POST', kindPath(c, 'clear-failure'), token, tenant, {}),
     () => setLocal((l) => ({ ...l, c: { ...l.c, [c.kind]: { ...l.c[c.kind], last_failure: null } } })));
@@ -139,11 +148,11 @@ export function ConnectionsPage({ v, keys, texts, t, locale, token, tenant, chan
                         <td>
                           {c.state ? <span className={`chip state-${c.state}`}>{t(STATE[c.state])}</span> : '—'}
                           {c.state === 'testing' && <p className="muted">{t(c.recipients ? 'connections.testing_recipients' : 'connections.testing_check')}</p>}
-                          {c.last_failure && <SupportName name={c.last_failure} t={t} />}
+                          {c.last_failure && <Failure of={{ code: c.last_failure, texts: c.last_failure_words ?? {} }} t={t} locale={locale} />}
                           {c.changed_at && <p className="muted">{t('connections.changed', { at: date.format(new Date(c.changed_at)) })}</p>}
                           {c.kind in tested && (tested[c.kind] === null
                             ? <p className="ok" role="status" data-tested="passed">{t('connections.test_passed')}</p>
-                            : <p className="error" role="status" data-tested="failed">{t('connections.test_failed')} <SupportName name={tested[c.kind]!} t={t} /></p>)}
+                            : <p className="error" role="status" data-tested="failed">{t('connections.test_failed')} <Failure of={tested[c.kind]!} t={t} locale={locale} /></p>)}
                           {c.provider && c.state !== 'off' && <button type="button" disabled={!!busy} onClick={() => test(c)}>{t('connections.test')}</button>}{' '}
                           {c.last_failure && <button type="button" disabled={!!busy} onClick={() => clear(c)}>{t('connections.clear')}</button>}{' '}
                           {c.recipients && c.provider && <button type="button" aria-expanded={log?.kind === c.kind} onClick={() => (log?.kind === c.kind ? setLog(null) : showLog(c))}>{t('connections.log_show')}</button>}

@@ -579,6 +579,8 @@ table.filters: Filters
 table.filters_active: 'Filters, {n} set'
 table.page: Page {n}
 table.search: Search
+table.search_chips: Searches
+table.search_drop: Remove search
 table.view: View
 table.view_table: table
 table.view_cards: cards

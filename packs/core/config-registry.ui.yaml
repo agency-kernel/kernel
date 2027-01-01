@@ -141,6 +141,7 @@ keys:
   occurrence.may_cancel: { group: sessions, order: 120, risk: high, help: registry.help.occurrence.may_cancel, level: advanced }
   occurrence.provider_removes_people: { group: sessions, order: 76, risk: medium, help: registry.help.occurrence.provider_removes_people, level: advanced }
   series.extend_max_pairs: { group: sessions, order: 75, risk: low, help: registry.help.series.extend_max_pairs, level: advanced }
+  occurrence.plan_max_pairs: { group: sessions, order: 99, risk: low, help: registry.help.occurrence.plan_max_pairs, level: advanced }
   occurrence.justify_window_minutes: { group: sessions, order: 78, risk: medium, help: registry.help.occurrence.justify_window_minutes, level: advanced }
   booking.types: { group: sessions, order: 77, risk: medium, help: registry.help.booking.types, level: platform }
   booking.audience_roles: { group: sessions, order: 82, risk: high, help: registry.help.booking.audience_roles, level: platform }
@@ -161,7 +162,10 @@ keys:
   booking.several_cancel: { group: sessions, order: 112, risk: low, help: registry.help.booking.several_cancel, level: advanced }
   booking.closes_hours: { group: sessions, order: 113, risk: low, help: registry.help.booking.closes_hours, level: advanced }
   booking.targets: { group: sessions, order: 114, risk: low, help: registry.help.booking.targets, level: advanced }
+  booking.stages: { group: sessions, order: 133, risk: low, help: registry.help.booking.stages, level: advanced }
   booking.invited_max: { group: sessions, order: 115, risk: low, help: registry.help.booking.invited_max, level: advanced }
+  booking.invite_types: { group: sessions, order: 132, risk: medium, help: registry.help.booking.invite_types, level: platform }
+  booking.recap_to: { group: sessions, order: 131, risk: low, help: registry.help.booking.recap_to, level: advanced }
   occurrence.organiser_early_minutes: { group: sessions, order: 116, risk: low, help: registry.help.occurrence.organiser_early_minutes, level: advanced }
   engagement.pause_quiet: { group: sessions, order: 92, risk: medium, help: registry.help.engagement.pause_quiet, level: advanced }
   engagement.quiet_days: { group: sessions, order: 93, risk: medium, help: registry.help.engagement.quiet_days, level: advanced }

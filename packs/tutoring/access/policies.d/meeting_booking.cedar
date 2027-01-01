@@ -24,6 +24,11 @@ when { resource.tenant == principal.tenant };
 permit (principal in Role::"system_booking", action == Action::"view", resource is Individual)
 when { resource.tenant == principal.tenant };
 
+// Whether they have a pair, for a meeting meant for those who wait for one.
+@id("booking-pairs")
+permit (principal in Role::"system_booking", action == Action::"view", resource is Engagement)
+when { resource.tenant == principal.tenant };
+
 @id("booking-no-inbox")
 forbid (principal in Role::"system_booking", action, resource is Inbox);
 // ---- end: people book their own meeting ----

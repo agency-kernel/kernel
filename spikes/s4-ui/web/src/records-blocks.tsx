@@ -7,10 +7,11 @@ import { actionOffered, tableFilterControl, activeFilters, breaksAnywhere, cardB
 import { cardColumns, tenantTable } from '@s4/runtime';
 import { captionText, exportName } from '@s4/runtime';
 import { NumberedPager } from './pager.tsx';
-import { bindingArgs, bindingQuery, drawerWording, toHash, useBinding, useFormRules, useHoldPopups, usePicture, useTaken, useToldValues, useWordedMeta, withRoom, WordedBy, type NodeProps, type RenderCtx } from '@s4/runtime/host';
+import { bindingArgs, bindingQuery, drawerWording, toHash, useBinding, useFormRules, useHoldPopups, usePicture, useRestedSearch, useTaken, useToldValues, useWordedMeta, withRoom, WordedBy, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { keptOptions, keptSave, sameAsKept, type KeptForm } from '@s4/runtime';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, secondLine, tileAccent, tileTone } from './formats.tsx';
 import { addressKey, avatarOf, filterTargets, markTyped, plainNames, isZoneField, pageAtSize, pageSizes, withDeviceZone, decimalScale, decimalText, previousFilter, relabelMeta, rememberKey, shortenHint, toneCssVar, toneOf, trend, followHint } from '@s4/runtime';
+import { ListSearch } from './blocks/search-chips.tsx';
 import { trendText } from './blocks/timeframe/logic.ts';
 import { targetNode } from './blocks/filter-panel/logic.ts';
 import { Icon } from './icons.tsx';
@@ -416,7 +417,7 @@ const TableBody = ({ node, ctx, memKey, moved, at, write }: NodeProps & Kept) =>
   // the address first (ds-paging-web), then the session's memory
   const [kept] = useState(() => (at ? fromAddress(at) : memKey ? (ctx.memory?.read(memKey) ?? null) : null));
   const [q, setQ] = useState(kept?.q ?? '');
-  const dq = useDebounced(q, 300);
+  const dq = useRestedSearch(q, 300);
   const [filters, setFilters] = useState<Record<string, string>>(() => keptFilters(kept, p.filters));
   // Sort, visible columns and the typed filter may come from page state (filter bar, saved views on this table).
   const [ownSort, setOwnSort] = useState(kept?.sort ?? '');
@@ -650,7 +651,7 @@ const TableBody = ({ node, ctx, memKey, moved, at, write }: NodeProps & Kept) =>
       {p.title && <h2>{p.title}</h2>}
       <div className="toolbar" role="toolbar" aria-label={p.title ?? node.id} data-compact={compact || undefined}>
         {p.search && (
-          <input type="search" aria-label={p.search.label ?? ctx.s('table.search', 'Search')} placeholder={p.search.label ?? ctx.s('table.search', 'Search')} value={q} onChange={(e) => setQ(e.target.value)} />
+          <ListSearch search={p.search} q={q} setQ={setQ} ctx={ctx} />
         )}
         {!compact && filterControls}
         {compact && (p.filters ?? []).length > 0 && (

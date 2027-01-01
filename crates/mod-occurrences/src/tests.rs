@@ -497,3 +497,30 @@ async fn a_substitute_takes_part_in_the_mode_of_the_session() {
     let now = m.update(&c, o.id, stands_in(other)).await.unwrap();
     assert_eq!(now.substitute_id, Some(other));
 }
+/// A stage reads a count by its rows' own fields; one that asks more of them is refused, not read without that part.
+#[test]
+fn a_stage_reads_plain_counts_only() {
+    let plain = |more: serde_json::Value| {
+        let mut c = serde_json::json!({ "name": "n", "entity": "engagement", "by": "provider_id", "label": "l" });
+        c.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        crate::targets::plain(&serde_json::from_value(c).expect("a count"))
+    };
+    assert!(plain(
+        serde_json::json!({ "on": "actor_id", "where": { "status": ["active"] } })
+    ));
+    for more in [
+        serde_json::json!({ "from_today": "starts_at" }),
+        serde_json::json!({ "in_span": { "field": "starts_at", "span": "this_school_year" } }),
+        serde_json::json!({ "within": "org_unit_ids" }),
+        serde_json::json!({ "at_least": { "slots": 1 } }),
+        serde_json::json!({ "where": { "status": ["active", null] } }),
+        serde_json::json!({ "through": { "entity": "membership", "by": "actor_id", "list": "children" } }),
+    ] {
+        assert!(
+            !plain(more.clone()),
+            "A COUNT IS READ WITHOUT A PART: {more}"
+        );
+    }
+}

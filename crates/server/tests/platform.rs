@@ -1260,6 +1260,12 @@ async fn an_operator_reads_the_packs_and_dry_runs_a_candidate_on_one_tenant() {
         ),
     )
     .unwrap();
+    // ...and a policy of its own whose residual the translator cannot read (rev8 #731).
+    std::fs::write(
+        next.join("access/policies.d/next.cedar"),
+        "permit (principal in Role::\"parent\", action == Action::\"view\", resource is Occurrence)\n    when { resource.tenant == principal.tenant && resource.mode like \"a*\" };\n",
+    )
+    .unwrap();
     let candidates = manifest::load_candidates(Some(next.as_os_str()), &loaded)
         .unwrap_or_else(|e| panic!("{e}"));
     let _ = std::fs::remove_dir_all(&dir);
@@ -1305,6 +1311,10 @@ async fn an_operator_reads_the_packs_and_dry_runs_a_candidate_on_one_tenant() {
         changed(&b),
         "THE TENANT GETS THE NEW PACK VALUE, NOT REPORTED: {b}"
     );
+    let own = b["findings"].as_array().unwrap().iter().any(|f| {
+        f["kind"] == json!("access_refused") && f["code"] == json!("upgrade.pack_access_refused")
+    });
+    assert!(own, "THE CANDIDATE'S OWN POLICIES WERE NOT CHECKED: {b}");
     // The run wrote nothing: the tenant's settings and the log are as before.
     let (_, after) = w.call(&s, "GET", "/v1/settings", Some(&staff)).await;
     assert_eq!(after, before, "A DRY RUN CHANGED THE SETTINGS");

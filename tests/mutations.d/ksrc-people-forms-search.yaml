@@ -1,0 +1,21 @@
+# What staff follow about a person is found by that person's name (RULE-GAP-082).
+format: mutations/1
+mutations:
+  # The name leaves the list's search: a report is found by its text only.
+  - id: vsc-report-found-by-name
+    rule: C99
+    file: packs/tutoring/blueprints/vsc_report.yaml
+    search: "  search: [activities, person_label, site_label]"
+    replace: "  search: [activities, site_label]"
+    run: cargo test -p server --all-features --test vsc_reports report_lists_name_the_person
+    fails_with: "FINDS ONE by lovelace%20ada"
+    needs: [db]
+
+  - id: background-check-found-by-name
+    rule: C99
+    file: packs/tutoring/blueprints/background_check.yaml
+    search: "  search: [person_label, site_label]"
+    replace: "  search: [site_label]"
+    run: cargo test -p server --all-features --test background_check staff_in_scope_decide
+    fails_with: "coord_a FINDS ONE by lovelace%20north"
+    needs: [db]

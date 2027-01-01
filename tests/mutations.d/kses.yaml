@@ -893,6 +893,60 @@ mutations:
     fails_with: "absent_beneficiary takes a free text"
     needs: [db]
 
+  - id: bplan-one-clash-stops-all
+    rule: bplan-1
+    file: crates/mod-occurrences/src/plan_pairs.rs
+    search: "            done => out.push(done),"
+    replace: "            done => out.push(Ok(done?)),"
+    run: cargo test -p server --all-features --test pair_extend a_run_with_two_clashes_plans_the_others_and_names_the_two
+    fails_with: "BULK PLAN: A CLASH KEEPS THE OTHERS BACK"
+    needs: [db]
+
+  - id: bplan-half-a-repeat
+    rule: bplan-2
+    file: crates/server/src/pairs.rs
+    search: "        (None, Some(_)) => return Err(bad(\"form.field_required\", \"repeat\")),\n"
+    replace: "        (None, Some(_)) => None,\n"
+    run: cargo test -p server --all-features --test pair_extend a_run_that_repeats_plans_a_series_a_pair
+    fails_with: "BULK PLAN: HALF A REPEAT WAS PLANNED"
+    needs: [db]
+
+  - id: bplan-ended-pair
+    rule: bplan-3
+    file: crates/mod-occurrences/src/plan_pairs.rs
+    search: "        && l.read_only.contains(&read::text(&row, &l.field)?)"
+    replace: "        && l.field.is_empty()"
+    run: cargo test -p server --all-features --test pair_extend a_run_is_held_to_the_callers_rights_and_the_agencys_size
+    fails_with: "BULK PLAN: AN ENDED OR FOREIGN PAIR"
+    needs: [db]
+
+  - id: bplan-size
+    rule: bplan-3
+    file: crates/mod-occurrences/src/plan_pairs.rs
+    search: "if lines.is_empty() || i64::try_from(lines.len()).unwrap_or(i64::MAX) > max {"
+    replace: "if lines.is_empty() {"
+    run: cargo test -p server --all-features --test pair_extend a_run_is_held_to_the_callers_rights_and_the_agencys_size
+    fails_with: "BULK PLAN: A RUN PAST THE AGENCY'S SIZE"
+    needs: [db]
+
+  - id: bplan-preview-repeats
+    rule: bplan-1
+    file: crates/server/src/pairs.rs
+    search: "    let series = s.planner()?.with_run(run);\n    let minutes"
+    replace: "    let series = s.planner()?;\n    let minutes"
+    run: cargo test -p server --all-features --test pair_extend a_run_that_repeats_plans_a_series_a_pair
+    fails_with: "BULK PLAN: A PREVIEW PLANNED SERIES"
+    needs: [db]
+
+  - id: bplan-commitment
+    rule: bplan-1
+    file: crates/server/src/pairs.rs
+    search: "    let one = occurrences(&s).with_commitments(s.manifest)?.with_run(run);\n    let series"
+    replace: "    let one = occurrences(&s).with_run(run);\n    let series"
+    run: cargo test -p server --all-features --test pair_extend a_run_is_held_to_the_callers_rights_and_the_agencys_size
+    fails_with: "BULK PLAN: A DAY THE PAIR DOES NOT HOLD"
+    needs: [db]
+
   # Extending a pair (lessons pext-*). A taken slot leaves out its own date only.
   - id: pair-extend-leaves-out-taken
     rule: pext-1
@@ -3907,11 +3961,11 @@ mutations:
 
   - id: target-invited-staff
     rule: targ-3
-    file: crates/server/src/booking.rs
-    search: "if !s.kernel.may_create(&c, mod_occurrences::ENTITY).await? {"
-    replace: "if false && !s.kernel.may_create(&c, mod_occurrences::ENTITY).await? {"
-    run: cargo test -p server --all-features --test booking a_meeting_is_for_the_people_it_is_meant_for
-    fails_with: "a tutor reads who is invited"
+    file: crates/mod-occurrences/src/targets.rs
+    search: "self.may_invite(ctx, &m).await?;"
+    replace: "let _ = self.may_invite(ctx, &m).await;"
+    run: cargo test -p server --all-features --test booking people_are_invited_once_a_series
+    fails_with: "A TUTOR READS WHO IS TO BE INVITED"
     needs: [db]
 
   - id: target-invited-family
@@ -3990,8 +4044,8 @@ mutations:
   - id: target-guardian-judged
     rule: targ-4
     file: crates/mod-occurrences/src/booking.rs
-    search: "let key = (booker.holder, booker.roles);"
-    replace: "let key = (ctx.subject.0, booker.roles);"
+    search: "let key = (booker.holder, booker.roles, booker.child, staged);"
+    replace: "let key = (ctx.subject.0, booker.roles, booker.child, staged);"
     run: cargo test -p server --all-features --test booking a_guardian_is_judged_whoever_they_act_for
     fails_with: "a guardian gets in by acting for their child"
     needs: [db]
@@ -4080,8 +4134,8 @@ mutations:
   - id: target-series
     rule: targ-1
     file: crates/mod-occurrences/src/lib.rs
-    search: "pub const WHAT: [&str; 6] = [\n    \"kind\",\n    \"meeting_type\",\n    \"audience\",\n    \"target_situation_ids\",\n"
-    replace: "pub const WHAT: [&str; 5] = [\n    \"kind\",\n    \"meeting_type\",\n    \"audience\",\n"
+    search: "pub const WHAT: [&str; 7] = [\n    \"kind\",\n    \"meeting_type\",\n    \"audience\",\n    \"target_situation_ids\",\n"
+    replace: "pub const WHAT: [&str; 6] = [\n    \"kind\",\n    \"meeting_type\",\n    \"audience\",\n"
     run: cargo test -p server --all-features --test booking a_meeting_is_for_the_people_it_is_meant_for
     fails_with: "field.unknown|a meeting of the series for anyone"
     needs: [db]
@@ -4840,3 +4894,316 @@ mutations:
     run: cargo test -p server --all-features --test session_checks a_session_keeps_what_it_was_planned_as
     fails_with: "A RECORD WRITE CHANGES beneficiary_id"
     needs: [db]
+
+  # ---- invitations to collective meetings (docs/lessons.d/kses-meeting-invites.md) ----
+  - id: minv-recap-job
+    rule: minv-6
+    file: crates/kernel/src/automations/mod.rs
+    search: "Trigger::RecordCreated { where_in, .. } if ev.created && holds(rec, where_in)"
+    replace: "Trigger::RecordCreated { where_in, .. } if ev.created && (t.name == \"occurrences\" || holds(rec, where_in))"
+    run: cargo test -p server --all-features --test booking staff_are_told_of_a_new_collective_meeting
+    fails_with: "RECAP: A JOB FOR EVERY SESSION"
+    needs: [db]
+
+  - id: minv-created-fixed
+    rule: minv-6
+    file: crates/manifest/src/validate.rs
+    search: "Trigger::RecordCreated { where_in, .. } => fixed_values(where_in)?,"
+    replace: "Trigger::RecordCreated { .. } => {}"
+    run: cargo test -p manifest --lib a_delay_setting_and_its_fixed_values_are_checked_at_load
+    fails_with: "a created record is picked by a value that changes"
+
+  - id: minv-created-internal
+    rule: minv-6
+    file: crates/manifest/src/validate.rs
+    search: 'Some(n) => Err(format!("record_created where internal field {n}")),'
+    replace: 'Some(_) => Ok(()),'
+    run: cargo test -p manifest --lib a_delay_setting_and_its_fixed_values_are_checked_at_load
+    fails_with: "a created record is picked by an internal field"
+
+  - id: minv-race-index
+    rule: minv-1
+    file: crates/kernel/migrations/0181_meeting_invitations.sql
+    search: "\nCREATE UNIQUE INDEX IF NOT EXISTS meeting_invitations_series"
+    replace: "\nCREATE INDEX IF NOT EXISTS meeting_invitations_series"
+    run: cargo test -p server --all-features --test booking staff_who_invite_at_once_invite_each_person_once
+    fails_with: "AT ONCE: SOMEONE IS INVITED TWICE"
+    needs: [db]
+
+  - id: minv-race-again
+    rule: minv-1
+    file: crates/mod-occurrences/src/invites.rs
+    search: "if r.code == \"record.duplicate\" && round < ROUNDS =>"
+    replace: "if r.code == \"record.duplicate\" && round > ROUNDS =>"
+    run: cargo test -p server --all-features --test booking staff_who_invite_at_once_invite_each_person_once
+    fails_with: "AT ONCE: ONE OF THE STAFF IS REFUSED"
+    needs: [db]
+
+  - id: minv-coordinator-site
+    rule: minv-2
+    file: packs/tutoring/access/policies.d/meeting_invitation.cedar
+    search: "action in [Action::\"view\", Action::\"create\"], resource is MeetingInvitation)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope };"
+    replace: "action in [Action::\"view\", Action::\"create\"], resource is MeetingInvitation)\nwhen { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test booking people_are_invited_once_a_series
+    fails_with: "staff of another school"
+    needs: [db]
+
+  - id: minv-recap-planner
+    rule: minv-3
+    file: packs/tutoring/automations.yaml
+    search: "except_actor: true\n          channel: in_app\n          template: message.gathering.planned\n"
+    replace: "channel: in_app\n          template: message.gathering.planned\n"
+    run: cargo test -p server --all-features --test booking staff_are_told_of_a_new_collective_meeting
+    fails_with: "RECAP: NOT TOLD ONCE: meeting_recap"
+    needs: [db]
+
+  - id: minv-recap-series-planner
+    rule: minv-3
+    file: packs/tutoring/automations.yaml
+    search: "except_actor: true\n          channel: in_app\n          template: message.gathering.series_planned\n"
+    replace: "channel: in_app\n          template: message.gathering.series_planned\n"
+    run: cargo test -p server --all-features --test booking staff_are_told_of_a_new_collective_meeting
+    fails_with: "RECAP: ITS PLANNER IS TOLD OF A SERIES"
+    needs: [db]
+
+  - id: minv-once
+    rule: minv-1
+    file: crates/mod-occurrences/src/targets.rs
+    search: "off.extend(self.already_invited(&m, parts.first().copied()).await?);"
+    replace: "off.extend(self.already_invited(&m, None).await?.into_iter().take(0));"
+    run: cargo test -p server --all-features --test booking people_are_invited_once_a_series
+    fails_with: "INVITED TWICE"
+    needs: [db]
+
+  - id: minv-organiser
+    rule: minv-1
+    file: crates/mod-occurrences/src/targets.rs
+    search: "            } else {\n                // An organiser is on it already.\n"
+    replace: "            } else if off.len() > 99 {\n"
+    run: cargo test -p server --all-features --test booking people_are_invited_once_a_series
+    fails_with: "AN ORGANISER IS INVITED"
+    needs: [db]
+
+  - id: minv-own
+    rule: minv-2
+    file: packs/tutoring/access/policies.d/meeting_invitation.cedar
+    search: "(principal in Role::\"parent\" || principal in Role::\"tutor\") && resource.tenant == principal.tenant && resource.party == principal }"
+    replace: "(principal in Role::\"parent\" || principal in Role::\"tutor\") && resource.tenant == principal.tenant }"
+    run: cargo test -p server --all-features --test booking people_are_invited_once_a_series
+    fails_with: "INVITATION: SOMEONE READS WHO ELSE WAS INVITED"
+    needs: [db]
+
+  - id: minv-manager-site
+    rule: minv-2
+    file: packs/tutoring/access/policies.d/meeting_invitation.cedar
+    search: "action in [Action::\"view\", Action::\"create\"], resource is MeetingInvitation)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"manager\".scope };"
+    replace: "action in [Action::\"view\", Action::\"create\"], resource is MeetingInvitation)\nwhen { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test booking people_are_invited_once_a_series
+    fails_with: "A MANAGER OF ANOTHER SCHOOL"
+    needs: [db]
+
+  - id: minv-site
+    rule: minv-4
+    file: crates/mod-occurrences/src/invites.rs
+    search: "self.records.dry_run(ctx, vec![nobody]).await.map(|_| ())"
+    replace: "self.records.dry_run(&self.reader, vec![nobody]).await.or(Ok(vec![])).map(|_: Vec<Record>| ())"
+    run: cargo test -p server --all-features --test booking a_series_counts_as_one_and_is_its_schools_to_invite_to
+    fails_with: "STAFF OF ANOTHER SCHOOL READ WHO"
+    needs: [db]
+
+  - id: minv-other-dates
+    rule: minv-5
+    file: crates/mod-occurrences/src/targets.rs
+    search: "if date != meeting.0 && self"
+    replace: "if date != meeting.0 && off.len() > 99 && self"
+    run: cargo test -p server --all-features --test booking a_series_counts_as_one_and_is_its_schools_to_invite_to
+    fails_with: "INVITED WITH A PLACE ON ANOTHER DATE"
+    needs: [db]
+
+  - id: minv-split
+    rule: minv-5
+    file: crates/mod-occurrences/src/invites.rs
+    search: "Some(before) if up.insert(before) => first = before,"
+    replace: "Some(before) if up.insert(before) && up.len() > 99 => first = before,"
+    run: cargo test -p server --all-features --test booking a_series_counts_as_one_and_is_its_schools_to_invite_to
+    fails_with: "INVITED AGAIN AFTER A SPLIT"
+    needs: [db]
+
+  - id: minv-types
+    rule: minv-4
+    file: crates/mod-occurrences/src/invites.rs
+    search: "if !texts(&self.settings, ctx, TYPES).await?.contains(&kind) {"
+    replace: "if texts(&self.settings, ctx, TYPES).await?.is_empty() && !kind.is_empty() {"
+    run: cargo test -p server --all-features --test booking a_series_counts_as_one_and_is_its_schools_to_invite_to
+    fails_with: "INVITED TO ANOTHER TYPE"
+    needs: [db]
+
+  - id: minv-no-names
+    rule: minv-4
+    file: crates/server/src/booking.rs
+    search: "b\"\" | b\"{}\" | b\"null\")"
+    replace: "_)"
+    run: cargo test -p server --all-features --test booking a_series_counts_as_one_and_is_its_schools_to_invite_to
+    fails_with: "NAMES SENT ARE IGNORED"
+    needs: [db]
+
+  - id: minv-recap-split
+    rule: minv-3
+    file: packs/tutoring/automations.yaml
+    search: "record.split_from == null && record.horizon_end > now"
+    replace: "record.horizon_end > now"
+    run: cargo test -p server --all-features --test booking staff_are_told_of_a_new_collective_meeting
+    fails_with: "RECAP: HALF A SPLIT SERIES IS NEWS"
+    needs: [db]
+
+  - id: minv-recap-series-type
+    rule: minv-3
+    file: packs/tutoring/automations.yaml
+    search: "entity: series, where: { meeting_type: [collective] } } }"
+    replace: "entity: series } }"
+    run: cargo test -p server --all-features --test booking staff_are_told_of_a_new_collective_meeting
+    fails_with: "RECAP: A SERIES OF ANOTHER TYPE IS NEWS"
+    needs: [db]
+
+  - id: minv-recap-once
+    rule: minv-3
+    file: packs/tutoring/automations.yaml
+    search: "record.starts_at > now && record.series_id == null\"\n    actions:\n      - notify:\n          id: tell\n          recipients: [{ staff"
+    replace: "record.starts_at > now\"\n    actions:\n      - notify:\n          id: tell\n          recipients: [{ staff"
+    run: cargo test -p server --all-features --test booking staff_are_told_of_a_new_collective_meeting
+    fails_with: "RECAP: ONE FOR EACH DATE"
+    needs: [db]
+
+  - id: stage-asked
+    rule: stage-1
+    file: crates/mod-occurrences/src/targets.rs
+    search: "let at = !self.staged(meeting) ||"
+    replace: "let at = self.staged(meeting) ||"
+    run: cargo test -p server --all-features --test booking a_meeting_is_for_people_at_a_stage
+    fails_with: "STAGE LISTED: a tutor with a pair"
+    needs: [db]
+
+  - id: stage-first-that-holds
+    rule: stage-1
+    file: crates/mod-occurrences/src/targets.rs
+    search: "                    out.push(stage.clone());\n                    break;\n"
+    replace: "                    out.push(stage.clone());\n"
+    run: cargo test -p server --all-features --test booking a_meeting_is_for_people_at_a_stage
+    fails_with: "STAGE LISTED: a tutor with a pair|STAGE LISTED: a tutor who waits"
+    needs: [db]
+
+  - id: stage-ended-pair
+    rule: stage-2
+    file: crates/mod-occurrences/src/targets.rs
+    search: "            q = q.typed(ListFilter::In(field.clone(), listed));"
+    replace: "            let _: (&String, Vec<Value>) = (field, listed);"
+    run: cargo test -p server --all-features --test booking a_meeting_is_for_people_at_a_stage
+    fails_with: "STAGE LISTED: a tutor whose pairs ended"
+    needs: [db]
+
+  - id: stage-by-the-children
+    rule: stage-3
+    file: crates/mod-occurrences/src/targets.rs
+    search: "                    false => judged.extend(children(&m)),"
+    replace: "                    false => judged.extend(children(&m).take(1)),"
+    run: cargo test -p server --all-features --test booking a_meeting_is_for_people_at_a_stage
+    fails_with: "STAGE LISTED: a family is at the stage of any child"
+    needs: [db]
+
+  - id: stage-of-the-child-acted-for
+    rule: stage-3
+    file: crates/mod-occurrences/src/booking.rs
+    search: "child: guardian.then_some(ctx.subject.0),"
+    replace: "child: None,"
+    run: cargo test -p server --all-features --test booking a_meeting_is_for_people_at_a_stage
+    fails_with: "A CHILD IS JUDGED BY A BROTHER"
+    needs: [db]
+
+  - id: stage-invited
+    rule: stage-1
+    file: crates/mod-occurrences/src/targets.rs
+    search: "let person = self.profile(&targets, &m, who, &by, None).await?;"
+    replace: "let mut person = self.profile(&targets, &m, who, &by, None).await?;\n                    person.stages.extend(values(m.get(STAGED)));"
+    run: cargo test -p server --all-features --test booking a_meeting_is_for_people_at_a_stage
+    fails_with: "STAGE INVITED"
+    needs: [db]
+
+  - id: stage-edit
+    rule: stage-1
+    file: crates/server/src/api.rs
+    search: "                        (\"target_stages\", b.target_stages),\n                        (\"max_participants\", b.max_participants),\n                        (\"theme_id\", b.theme_id),\n                        (\"event_type_id\""
+    replace: "                        (\"max_participants\", b.max_participants),\n                        (\"theme_id\", b.theme_id),\n                        (\"event_type_id\""
+    run: cargo test -p server --all-features --test booking a_meeting_is_for_people_at_a_stage
+    fails_with: "STAGE EDIT"
+    needs: [db]
+
+  - id: stage-of-a-series
+    rule: stage-1
+    file: crates/mod-occurrences/src/lib.rs
+    search: "pub const WHAT: [&str; 7] = [\n    \"kind\",\n    \"meeting_type\",\n    \"audience\",\n    \"target_situation_ids\",\n    \"target_stages\",\n"
+    replace: "pub const WHAT: [&str; 6] = [\n    \"kind\",\n    \"meeting_type\",\n    \"audience\",\n    \"target_situation_ids\",\n"
+    run: cargo test -p server --all-features --test booking a_meeting_is_for_people_at_a_stage
+    fails_with: "STAGE OF A SERIES"
+    needs: [db]
+
+  - id: stage-child-as-a-pupil
+    rule: stage-3
+    file: crates/mod-occurrences/src/targets.rs
+    search: "if targets.acted_for.contains(&role) {"
+    replace: "if !role.is_empty() {"
+    run: cargo test -p server --all-features --test booking a_stage_is_read_of_the_right_person
+    fails_with: "A PUPIL IS JUDGED AS A TUTOR"
+    needs: [db]
+
+  - id: stage-guardian-without-a-record
+    rule: stage-3
+    file: crates/mod-occurrences/src/targets.rs
+    search: "at && (!self.pairs.iter().any(named) || person.records.iter().any(fits))"
+    replace: "at && (!self.asked(meeting) || person.records.iter().any(fits))"
+    run: cargo test -p server --all-features --test booking a_stage_is_read_of_the_right_person
+    fails_with: "A GUARDIAN WITHOUT A RECORD"
+    needs: [db]
+
+  - id: stage-role-of-the-meeting
+    rule: stage-3
+    file: crates/mod-occurrences/src/targets.rs
+    search: "if !roles.contains(&role) || child.is_some() && !own(&role) {"
+    replace: "if child.is_some() && !own(&role) {"
+    run: cargo test -p server --all-features --test booking a_stage_is_read_of_the_right_person
+    fails_with: "A TUTOR IS JUDGED AS A GUARDIAN"
+    needs: [db]
+
+  - id: stage-kept-apart
+    rule: stage-1
+    file: crates/mod-occurrences/src/booking.rs
+    search: "let key = (booker.holder, booker.roles, booker.child, staged);"
+    replace: "let key = (booker.holder, booker.roles, booker.child, staged && false);"
+    run: cargo test -p server --all-features --test booking a_stage_is_read_of_the_right_person
+    fails_with: "A STAGE IS LOST AFTER A SITUATION"
+    needs: [db]
+
+  - id: stage-live-pupil
+    rule: stage-3
+    file: crates/mod-occurrences/src/targets.rs
+    search: "                for m in self.live(theirs).await? {"
+    replace: "                for m in theirs {"
+    run: cargo test -p server --all-features --test booking a_stage_is_read_of_the_right_person
+    fails_with: "A PUPIL WHO LEFT IS JUDGED"
+    needs: [db]
+
+  - id: stage-of-its-audience
+    rule: stage-4
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "? ['waiting_tutor'] : ['waiting_pupil', 'waiting_certification']"
+    replace: "? ['none'] : ['none']"
+    run: cargo test -p server --all-features --test booking a_meeting_is_for_people_at_a_stage
+    fails_with: "A STAGE OF ANOTHER AUDIENCE"
+    needs: [db]
+
+  - id: stage-plain-counts
+    rule: stage-5
+    file: crates/mod-occurrences/src/targets.rs
+    search: "    let spans = c.from_today.is_some() || c.in_span.is_some() || c.meets.is_some();"
+    replace: "    let spans = c.in_span.is_some() || c.meets.is_some();"
+    run: cargo test -p mod-occurrences --all-features --lib a_stage_reads_plain_counts_only
+    fails_with: "A COUNT IS READ WITHOUT A PART"

@@ -353,6 +353,17 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [mod-occurrences]
     label: config.series.extend_max_pairs
+  # Lines one run may plan (`POST /v1/pairs/plan`): each is its own unit of work, run while the caller waits.
+  - key: occurrence.plan_max_pairs
+    owner: mod-occurrences
+    type: int
+    default: 50
+    min: 1
+    max: 200
+    ceiling: true
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.occurrence.plan_max_pairs
   # Booking (`/v1/bookings`): the meeting types people book for themselves.
   - key: booking.types
     owner: mod-occurrences
@@ -393,6 +404,14 @@ keys:
     scopes: [platform, pack]
     consumers: [mod-occurrences]
     label: config.booking.targets
+  # `role:stage:condition`: where someone is in the agency's work, for a meeting's `target_stages`.
+  - key: booking.stages
+    owner: mod-occurrences
+    type: text_list
+    default: []
+    scopes: [platform, pack]
+    consumers: [mod-occurrences]
+    label: config.booking.stages
   # People named at most when staff ask who is still to be invited.
   - key: booking.invited_max
     owner: mod-occurrences
@@ -404,6 +423,23 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [mod-occurrences]
     label: config.booking.invited_max
+  # Meeting types whose people staff invite.
+  - key: booking.invite_types
+    owner: mod-occurrences
+    type: text_list
+    default: []
+    scopes: [platform, pack]
+    consumers: [mod-occurrences]
+    label: config.booking.invite_types
+  # The staff of the site told when a collective meeting, or a series of them, is planned.
+  - key: booking.recap_to
+    owner: kernel
+    type: text_list
+    default: [coordinator, manager]
+    allowed: [coordinator, manager]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.booking.recap_to
   # Whether they give a place on one of those back themselves.
   - key: booking.several_cancel
     owner: mod-occurrences

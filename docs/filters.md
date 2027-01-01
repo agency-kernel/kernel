@@ -12,7 +12,9 @@ A filter is JSON, sent as the `filter` query parameter of `GET /v1/records/<enti
 kernel turns into `eq` terms of the same filter (one compiler, so the same contract and reference rules apply).
 `q` is read word by word (G-PCW-22): each word must match one of the list's search fields, in any order, so «Chloé
 Laurent» and «Laurent Chloé» both find first name Chloé, last name Laurent. A search of more words than a filter's
-terms (`records.filter_max_terms`) is refused with `filter.too_many_terms`.
+terms (`records.filter_max_terms`) is refused with `filter.too_many_terms`. A `q` of several lines (`%0A`) holds one
+search a line, and a record any of them finds is listed (RULE-LST-004, `search.chips` of `table@2`); the words of all
+lines count together.
 
 ```json
 { "and": [

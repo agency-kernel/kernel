@@ -21,12 +21,14 @@ pub mod groups;
 pub mod guests;
 pub mod holidays;
 pub mod idle;
+mod invites;
 pub mod join;
 mod open;
 pub mod own_pairs;
 pub mod pairs;
 pub mod participants;
 pub mod periods;
+pub mod plan_pairs;
 pub mod popularity;
 pub mod rating;
 pub mod recurrence;
@@ -226,9 +228,10 @@ pub struct NewDetails {
 }
 
 /// The back-office details of an occurrence an edit may change (D12); `meeting_type` is fixed at creation.
-pub const DETAILS: [&str; 9] = [
+pub const DETAILS: [&str; 10] = [
     "audience",
     "target_situation_ids",
+    "target_stages",
     "max_participants",
     "theme_id",
     "event_type_id",
@@ -249,11 +252,12 @@ pub const CONTEXT: [&str; 5] = [
 ];
 
 /// What the sessions of a series are (k-collective-plan), given to each like its teaching context.
-pub const WHAT: [&str; 6] = [
+pub const WHAT: [&str; 7] = [
     "kind",
     "meeting_type",
     "audience",
     "target_situation_ids",
+    "target_stages",
     "max_participants",
     "theme_id",
 ];

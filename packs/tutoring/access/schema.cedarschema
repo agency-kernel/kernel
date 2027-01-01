@@ -281,6 +281,11 @@ entity EventGuest {
   site: OrgUnit,
   tenant: Tenant,
 };
+entity MeetingInvitation {
+  party: User,
+  site: OrgUnit,
+  tenant: Tenant,
+};
 entity NotificationSetting {
   actor: User,
   tenant: Tenant,
@@ -364,6 +369,7 @@ action "view", "edit", "create", "view_internal", "view_self", "self_update", "v
     LegacyRef,
     Lookup,
     MediaItem,
+    MeetingInvitation,
     Membership,
     NotificationSetting,
     Occurrence,

@@ -33,6 +33,7 @@ export { useRepeatRows, useTaken, useToldValues, withRoom } from './repeat-hook.
 export { useHoldPopups, usePopups } from './popups-hook.ts';
 export { useMore } from './use-more.ts';
 export { PICTURE_TYPES, pictureFile, usePicture } from './picture-hook.ts';
+export { useRestedSearch } from './use-rested-search.ts';
 
 /** `auto` follows the device: dark when it prefers dark, otherwise light. Any named scheme is taken as is. */
 export function resolveScheme(scheme: string, prefersDark: boolean): string {

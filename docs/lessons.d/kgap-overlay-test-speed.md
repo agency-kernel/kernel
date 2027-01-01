@@ -1,4 +1,4 @@
-# Findings: folders beside the shared pack files (kgap/pack-folders)
+# Findings: an overlay check narrowed to what the overlay can change (kgap/overlay-test-speed)
 
 | # | Finding | Rule | Check | ADR | Status |
 | kgap-overlay-test-speed-1 | An overlay publish translated the residual of every exposed table × every action × 30 role probes (16,830 Cedar partial evaluations, about 35 s in release), though its policies can change only the tables and actions they name; an upgrade check ran it up to n+1 times to name the failing grant, and validated the pack's set again each time. Two tests took 143–546 s in CI (#722). | A check of an addition runs on what the addition can change: the overlay's own scope (any other policy shape falls back to the full check), only its new policies validated again, the first failing grant found by halving. | `an_overlay_is_checked_on_the_tables_and_actions_it_names`, `only_the_overlay_shape_narrows_the_check`, `an_overlay_policy_is_validated_strictly`, `the_first_failing_grant_is_the_least_failing_prefix`; mutations `kgap-overlay-narrow-empty`, `-narrow-wide`, `-validate-new`, `-first-failing` | 004 | enforced |

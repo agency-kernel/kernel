@@ -42,6 +42,7 @@ routes:
       - { name: meeting_type, type: choice, options: [information, welcome, collective], field: meeting_type }
       - { name: audience, type: choice, options: [tutors, guardians], field: audience }
       - { name: target_situation_ids, type: list, items: ref, field: target_situation_ids }
+      - { name: target_stages, type: list, items: text, field: target_stages }
       - { name: max_participants, type: int, field: max_participants }
       - { name: theme_id, type: ref, field: theme_id }
       - { name: event_type_id, type: ref, field: event_type_id }
@@ -157,6 +158,7 @@ routes:
       - { name: move_inputs, type: inputs, of: occurrence.move, except: [starts_at, ends_at] }
       - { name: audience, type: choice, options: [tutors, guardians], field: audience, only_if: { scope: [this] } }
       - { name: target_situation_ids, type: list, items: ref, field: target_situation_ids, only_if: { scope: [this] } }
+      - { name: target_stages, type: list, items: text, field: target_stages, only_if: { scope: [this] } }
       - { name: max_participants, type: int, field: max_participants, only_if: { scope: [this] } }
       - { name: theme_id, type: ref, field: theme_id, only_if: { scope: [this] } }
       - { name: event_type_id, type: ref, field: event_type_id, only_if: { scope: [this] } }
@@ -250,6 +252,7 @@ routes:
       - { name: meeting_type, type: choice, options: [information, welcome, collective], field: meeting_type }
       - { name: audience, type: choice, options: [tutors, guardians], field: audience }
       - { name: target_situation_ids, type: list, items: ref, field: target_situation_ids }
+      - { name: target_stages, type: list, items: text, field: target_stages }
       - { name: max_participants, type: int, field: max_participants }
       - { name: theme_id, type: ref, field: theme_id }
       - { name: engagement_id, type: ref, field: engagement_id }
@@ -290,6 +293,28 @@ routes:
     input:
       - { name: ids, type: list, items: ref, required: true }
       - { name: until_on, type: date, required: true, field: commitment_ends_on }
+  # k-session-bulk-plan (crates/server/src/pairs.rs): one session, or with `repeat` one series, for each pair named, each
+  # line on its own under the caller's right to plan it.
+  - method: POST
+    path: "/v1/pairs/plan"
+    action: create
+    entity: occurrence
+    kind: write
+    preview: true
+    probe_body: { lines: [{ id: "00000000-0000-7000-8000-000000000001", starts_at: "2027-01-04T16:00:00Z" }], duration_minutes: 60 }
+    input:
+      - name: lines
+        type: list
+        required: true
+        items:
+          - { name: id, type: ref, required: true, field: engagement_id }
+          - { name: starts_at, type: datetime, required: true, field: starts_at }
+          - { name: title, type: text, field: title }
+          - { name: classroom_id, type: ref, field: classroom_id }
+      - { name: duration_minutes, type: int, required: true }
+      - { name: repeat, type: choice, options: [daily, weekly, monthly, yearly] }
+      - { name: period_id, type: ref }
+      - { name: until_on, type: date }
   # k-tutor-oneoff-session (crates/server/src/pairs.rs): the provider of an active remote pair plans one session of it. The
   # pair is read with their rights; whether it is theirs is the module's answer, so this asks for no right to create one.
   - method: POST
@@ -327,6 +352,8 @@ routes:
   - { method: GET, path: "/v1/bookings/{id}/invited", action: view, entity: occurrence, kind: list }
   - { method: POST, path: "/v1/bookings/{id}", action: view, entity: occurrence, kind: write, preview: true }
   - { method: POST, path: "/v1/bookings/{id}/cancel", action: view, entity: occurrence, kind: write, preview: true }
+  # Staff invite them, each once a meeting or a series; the preview says how many.
+  - { method: POST, path: "/v1/bookings/{id}/invite", action: view, entity: occurrence, kind: write, preview: true }
   # Staff confirm that someone came (or take it back): their attendance and the day of their onboarding step.
   - method: POST
     path: "/v1/bookings/{id}/attendance"

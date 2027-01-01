@@ -2,6 +2,8 @@
 //! one pair on to a later last day; `POST /v1/pairs/extend` does it for several, each on its own, and answers one outcome
 //! per pair in the order sent. Both answer the sessions added and the dates left out because their slot is taken, and
 //! both preview (`?dry_run=true`). `POST /v1/pairs/{id}/sessions` plans one session of the caller's own remote pair.
+//! `POST /v1/pairs/plan` plans a session, or a series, for several pairs, one outcome a line
+//! (`mod_occurrences::plan_pairs`).
 //!
 //! `POST /v1/people/{id}/engagement` sets a tutor's commitment dates, and their series follow (k-series-follow-engagement,
 //! `mod_occurrences::engagement`).
@@ -11,15 +13,16 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post;
 use axum::{Json, Router};
-use kernel_api::{DateTime, NaiveDate, Reason, Utc, Uuid};
+use kernel_api::{DateTime, NaiveDate, PortResult, Reason, Utc, Uuid};
 use mod_occurrences::Run;
 use mod_occurrences::engagement::Dates;
 use mod_occurrences::own_pairs::{OwnSession, PRINCIPAL};
 use mod_occurrences::pairs::Extended;
+use mod_occurrences::plan_pairs::{Line, Planned, Repeats, plan_pairs};
 use serde::Deserialize;
 use serde_json::{Value as J, json};
 
-use crate::api::{id, occ_json, occurrences, rfc};
+use crate::api::{Repeat, bad, id, occ_json, occurrences, rfc};
 use crate::modules::{previewed, run_of};
 use crate::{Problem, Shared, ctx};
 
@@ -27,6 +30,7 @@ pub fn routes() -> Router<Shared> {
     Router::new()
         .route("/v1/pairs/{id}/extend", post(extend))
         .route("/v1/pairs/extend", post(extend_all))
+        .route("/v1/pairs/plan", post(plan_all))
         .route("/v1/pairs/{id}/sessions", post(plan_own))
         .route("/v1/people/{id}/engagement", post(engagement))
 }
@@ -127,12 +131,20 @@ async fn extend_all(
     let run = run_of(&p)?;
     let planner = s.planner()?.with_run(run);
     let done = planner.extend_pairs(&c, &b.ids, b.until_on).await?;
-    let results: Vec<J> = done
-        .iter()
+    let done = done.iter().map(|(id, r)| (*id, r));
+    Ok(Json(previewed(run, results(done, extended))))
+}
+
+/// One outcome per pair, in the order sent.
+fn results<'a, T: 'a>(
+    done: impl Iterator<Item = (Uuid, &'a PortResult<T>)>,
+    ok: impl Fn(&T) -> J,
+) -> J {
+    let all: Vec<J> = done
         .enumerate()
         .map(|(i, (id, r))| {
             let mut j = match r {
-                Ok(e) => extended(e),
+                Ok(x) => ok(x),
                 Err(e) => json!({ "code": e.reason().code, "errors": errors(e.reason()) }),
             };
             j["item"] = json!(i);
@@ -141,7 +153,68 @@ async fn extend_all(
             j
         })
         .collect();
-    Ok(Json(previewed(run, json!({ "results": results }))))
+    json!({ "results": all })
+}
+
+/// The people, the school and the mode are each pair's: a line that names one is refused.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PlanLine {
+    id: Uuid,
+    starts_at: DateTime<Utc>,
+    title: Option<String>,
+    classroom_id: Option<Uuid>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Plan {
+    lines: Vec<PlanLine>,
+    duration_minutes: i64,
+    /// Each line then plans a series, in `period_id`, to `until_on` or the period's end.
+    repeat: Option<Repeat>,
+    period_id: Option<Uuid>,
+    until_on: Option<NaiveDate>,
+}
+
+async fn plan_all(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Query(p): Query<BTreeMap<String, String>>,
+    Json(b): Json<Plan>,
+) -> Result<Json<J>, Problem> {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let run = run_of(&p)?;
+    let repeats = match (b.repeat, b.period_id) {
+        (Some(r), Some(period_id)) => Some(Repeats {
+            rrule: r.rule().to_string(),
+            period_id,
+            until_on: b.until_on,
+        }),
+        (Some(_), None) => return Err(bad("form.field_required", "period_id")),
+        // A run meant to repeat never plans one session a pair in silence.
+        (None, Some(_)) => return Err(bad("form.field_required", "repeat")),
+        (None, None) if b.until_on.is_some() => return Err(bad("form.field_required", "repeat")),
+        (None, None) => None,
+    };
+    let lines: Vec<Line> = b
+        .lines
+        .into_iter()
+        .map(|l| Line {
+            pair: l.id,
+            starts_at: l.starts_at,
+            title: l.title,
+            classroom_id: l.classroom_id,
+        })
+        .collect();
+    let one = occurrences(&s).with_commitments(s.manifest)?.with_run(run);
+    let series = s.planner()?.with_run(run);
+    let minutes = b.duration_minutes;
+    let done = plan_pairs(&one, &series, &c, &lines, minutes, repeats.as_ref()).await?;
+    let planned = |x: &Planned| json!({ "series_id": x.series, "items": x.sessions.iter().map(occ_json).collect::<Vec<_>>() });
+    let done = lines.iter().map(|l| l.pair).zip(&done);
+    Ok(Json(previewed(run, results(done, planned))))
 }
 
 /// The dates are all sent, `null` for none: a missing one is refused, never read as "no date".

@@ -43,5 +43,6 @@ export * from './retry.ts';
 export * from './durations.ts';
 export * from "./mode.ts";
 export * from "./network.ts";
+export * from "./search-chips.ts";
 export * from './offline.ts';
 export * from './offline-host.ts';

@@ -107,7 +107,8 @@ read_model:
     - { name: person_label, entity: individual, by: actor_id, on: person_id, label: field.vsc_report.person_label }
     - { name: site_label, entity: org_unit, by: id, on: site_id, label: field.vsc_report.site_label }
 list:
-  search: [activities]
+  # ... found by the name of the person and of the site, where the reader reads them on the row (RULE-GAP-082).
+  search: [activities, person_label, site_label]
   filter: [person_id, site_id, status, period_starts_on, period_ends_on, submitted_at, validated_at, returned_reason]
   sort: [period_starts_on, submitted_at, validated_at, status, person_label, site_label]
   default_sort: period_starts_on

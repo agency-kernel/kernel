@@ -291,6 +291,7 @@ reasons:
   - { code: participation.session_closed, status: 409 }
   - { code: participation.provider_not_the_session, status: 422 }
   - { code: occurrence.meeting_type_not_meeting, status: 422 }
+  - { code: occurrence.stage_of_another_audience, status: 422 }
   - { code: occurrence.beneficiary_required, status: 422 }
   - { code: occurrence.organiser_required, status: 422 }
   - { code: occurrence.entered_too_late, status: 409, params: [earliest] }
@@ -369,6 +370,7 @@ reasons:
   - { code: booking.full, status: 409 }
   - { code: booking.closed, status: 409 }
   - { code: booking.not_undone, status: 409 }
+  - { code: booking.no_invitations, status: 409 }
   - { code: booking.not_bookable, status: 409 }
   - { code: booking.attendance_day, status: 409 }
   - { code: booking.no_person_record, status: 409 }
@@ -784,4 +786,5 @@ reasons:
   - { code: upgrade.overlay_stale, status: 422, params: [path] }
   - { code: upgrade.overlay_refused, status: 422, params: [cause, params] }
   - { code: upgrade.access_refused, status: 422, params: [cause, grant, role, action, entity] }
+  - { code: upgrade.pack_access_refused, status: 422, params: [cause] }
   - { code: upgrade.not_an_export, status: 422, params: [format, overlay] }

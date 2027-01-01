@@ -1148,6 +1148,11 @@ pub(crate) fn search_words(text: &str, max_terms: u32) -> Result<(), KernelError
     Ok(())
 }
 
+/// The searches a text holds, one a line; an empty line is none.
+pub(crate) fn search_lines(text: &str) -> impl Iterator<Item = &str> {
+    text.lines().filter(|l| !l.trim().is_empty())
+}
+
 /// The pattern of [`folded::like`](crate::folded::like) for the values that hold `text`, each character matched literally.
 pub(crate) fn like_pattern(text: &str) -> String {
     crate::folded::pattern(text.trim(), false)
@@ -1209,11 +1214,19 @@ fn list_conditions(
         }
         // G-PCW-22: each word of the search matches one of the search fields, in any order ("Chloé Laurent" finds
         // first name Chloé, last name Laurent); the caller bounds the words (`search_words`).
-        for word in text.split_whitespace() {
-            let ph = b.bind(Param::Text(like_pattern(word)));
-            let ors: Vec<String> = cols.iter().map(|c| crate::folded::like(c, &ph)).collect();
-            extra.push(format!("({})", ors.join(" OR ")));
+        // Each line is a search of its own, and a row that matches one of them is found (RULE-LST-004).
+        let mut any = vec![];
+        for text in search_lines(text) {
+            let mut all = vec![];
+            for word in text.split_whitespace() {
+                let ph = b.bind(Param::Text(like_pattern(word)));
+                let ors: Vec<String> = cols.iter().map(|c| crate::folded::like(c, &ph)).collect();
+                all.push(format!("({})", ors.join(" OR ")));
+            }
+            any.push(format!("({})", all.join(" AND ")));
         }
+        // one condition: `where_clause` puts each in its own brackets, beside the tenant and the reader's view
+        extra.push(any.join(" OR "));
     }
     for f in &q.filters {
         if f.value == Value::Null {

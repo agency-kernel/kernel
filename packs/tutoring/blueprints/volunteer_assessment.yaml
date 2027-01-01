@@ -217,7 +217,8 @@ read_model:
     - { name: writer_label, entity: individual, by: actor_id, on: written_by, label: field.volunteer_assessment.writer_label }
     - { name: site_label, entity: org_unit, by: id, on: site_id, label: field.volunteer_assessment.site_label }
 list:
-  search: [remarks]
+  # ... found by the name of the person and of the site, where the reader reads them on the row (RULE-GAP-082).
+  search: [remarks, person_label, site_label]
   filter: [person_id, site_id, written_by, kind, school_year, status, commitment_starts_on, commitment_ends_on, opened_at, submitted_at, validated_at]
   sort: [opened_at, submitted_at, validated_at, kind, school_year, status, person_label, site_label]
   default_sort: opened_at

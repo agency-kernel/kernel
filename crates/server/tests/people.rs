@@ -4581,6 +4581,21 @@ async fn a_search_matches_each_word_in_any_order() {
     assert_eq!(w.names(&w.manager, &q("Chloé Moreau")).await.1, 0);
     // the words narrow inside the reader's view: the other site's Chloé is not found by a coordinator of site A
     assert_eq!(w.names(&w.coord_a, &q("Chloé Martin")).await, (vec![], 0));
+    // RULE-LST-004: a search a line, and whoever one of them finds is listed, still inside the reader's view
+    let (names, n) = w.names(&w.manager, &q("Chloé Laurent\n\nMoreau\n")).await;
+    assert_eq!(
+        (names, n),
+        (vec!["Chloé Laurent".into(), "Laurent Moreau".into()], 2),
+        "SEARCH LINES: one of several searches is not enough to be found"
+    );
+    // in both orders: an OR out of its brackets would escape the view on one side only
+    for both in ["Martin\nMoreau", "Moreau\nMartin"] {
+        assert_eq!(
+            w.names(&w.coord_a, &q(both)).await,
+            (vec!["Laurent Moreau".into()], 1),
+            "SEARCH LINES: a search of several lines leaves the reader's view"
+        );
+    }
     let many = vec!["a"; 21].join(" ");
     let (st, j) = w
         .call(

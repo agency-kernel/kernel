@@ -193,7 +193,17 @@ anyone who exists to every tutor of the site; it still holds for that add.
     admin does not answer, the operator's way on is the first: the upgrade waits and the pack's authors change the
     candidate so the grant stays valid (or ship the change under a later version); an operator never edits a
     tenant's overlay, which would be an access change no admin of the agency made. (Code: the dry run's
-    `access_refused` finding per tenant; the gate over every tenant comes with the overlay's route.)
+    `access_refused` finding per tenant; the gate over every tenant comes with the overlay's route.) An overlay's
+    check translates only the tables and actions its grants name, and the loader validates a candidate without
+    translating it, so the candidate's own set is checked too, once per upgrade and the same for every tenant: on the
+    tables and actions its added or changed policies name (every table and action when one names no action or no
+    entity type; a list of actions names each one, since the schema declares no action groups), every role a probe
+    (`upgrade.pack_access_refused`, `pack_upgrade::pack_access`, also in `pack-upgrade-dry-run`). It is reported when
+    the live pack passes on those same tables and actions: a live failure elsewhere hides nothing, one the live pack
+    already has there is not reported again. The check can take seconds on a whole set, so it runs once per candidate
+    off the threads that serve requests. Not checked: a change of a blueprint's access map alone (an attribute or a
+    closure), with the policies unchanged: such a candidate loads, and that table's readers are refused once it is live.
+    The live pack's own load has the same gap.
   - (b) At run time a union that fails to compile or validate refuses that tenant's requests (`access.forbidden`)
     and never drops the overlay: dropping it would lose its forbids and widen access. The kernel has no log of its
     own: the reason is what the gate above and the overlay's publish check answer.

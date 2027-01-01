@@ -56,7 +56,8 @@ fn person_label_showing(field: &str) -> &'static manifest::Manifest {
     let lookup = "entity: individual, by: actor_id, on: person_id,";
     assert!(f.1.contains(lookup));
     f.1 =
-        f.1.replacen(lookup, &format!("{lookup} field: {field},"), 1);
+        f.1.replacen(lookup, &format!("{lookup} field: {field},"), 1)
+            .replacen("search: [remarks, person_label,", "search: [remarks,", 1); // a date is not searched
     let m = manifest::Manifest::from_sources(&manifest::Sources {
         files: files
             .iter()
@@ -690,6 +691,15 @@ async fn assessment_lists_name_the_pupil_and_site_under_the_readers_view() {
             expect,
             "{who} reads the pupil's name and the site's only where they read them: {r}"
         );
+        for (words, reads) in [("hopper", sees_person), ("north", sees_site)] {
+            let (_, l) = w.call("GET", &format!("{PATH}?q={words}"), who, None).await;
+            let found = l["items"].as_array().unwrap().iter().any(|r| r["id"] == id);
+            assert_eq!(
+                found,
+                reads == StatusCode::OK,
+                "{who} FINDS ONE by {words}: {l}"
+            );
+        }
     }
     // Staff in scope read the name; the pupil reads their own where the self profile (G6) lets them read it.
     assert!(

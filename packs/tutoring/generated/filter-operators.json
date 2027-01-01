@@ -998,6 +998,12 @@
       "relative",
       "is_empty",
       "is_not_empty"
+    ],
+    "person_label": [
+      "contains"
+    ],
+    "site_label": [
+      "contains"
     ]
   },
   "cohort": {
@@ -1819,6 +1825,12 @@
       "not_in",
       "is_empty",
       "is_not_empty"
+    ],
+    "person_label": [
+      "contains"
+    ],
+    "site_label": [
+      "contains"
     ]
   },
   "assessment": {
@@ -1858,6 +1870,12 @@
       "eq",
       "in",
       "not_in"
+    ],
+    "person_label": [
+      "contains"
+    ],
+    "site_label": [
+      "contains"
     ]
   },
   "volunteer_assessment": {
@@ -1929,6 +1947,12 @@
       "relative",
       "is_empty",
       "is_not_empty"
+    ],
+    "person_label": [
+      "contains"
+    ],
+    "site_label": [
+      "contains"
     ]
   },
   "daily_report": {
@@ -2409,6 +2433,36 @@
     "created_at": [
       "range",
       "relative"
+    ]
+  },
+  "meeting_invitation": {
+    "id": [
+      "in"
+    ],
+    "occurrence_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "series_id": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "site_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "party_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "party_label": [
+      "contains"
     ]
   },
   "notification_setting": {

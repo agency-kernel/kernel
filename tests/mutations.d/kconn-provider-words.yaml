@@ -1,0 +1,20 @@
+# What a failed connection says to its admin (ADR 037 decision 3).
+format: mutations/1
+mutations:
+  - id: provider-words-told
+    rule: ADR 037
+    file: crates/server/src/settings_connections.rs
+    search: 'let key = format!("reason.{code}");'
+    replace: 'let key = format!("reasons.{code}");'
+    run: cargo test -p server --all-features --test connection_routes a_failure_is_told
+    fails_with: 'A FAILURE TOLD AS A CODE'
+    needs: [db]
+
+  - id: provider-words-shown
+    rule: ADR 037
+    file: spikes/s4-ui/console/src/pages/connections.tsx
+    search: "{said && <span data-failure>{said}</span>}"
+    replace: "{!said && <span data-failure>{said}</span>}"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && npx playwright test -c ../test/console/playwright.config.ts --trace off connections.spec.ts -g "says in words what to correct"'
+    fails_with: 'A FAILURE IS SHOWN AS A CODE'

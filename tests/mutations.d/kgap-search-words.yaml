@@ -7,7 +7,7 @@ mutations:
     rule: kgap-search-words-1
     file: crates/kernel/src/query.rs
     search: "        for word in text.split_whitespace() {"
-    replace: "        for word in [text.as_str()] {"
+    replace: "        for word in [text] {"
     run: cargo test -p server --all-features --test people a_search_matches_each_word
     fails_with: "SEARCH WORDS: \"Chloé Laurent\" does not find the person by full name"
     needs: [db]

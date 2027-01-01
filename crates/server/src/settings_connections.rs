@@ -25,6 +25,18 @@ pub fn routes() -> Router<Shared> {
         .route("/v1/settings/connections/{kind}/deliveries", get(log))
 }
 
+/// What a failure's code says, in each language of the pack: an admin reads what to correct, not a code.
+fn words(s: &Shared, code: Option<&str>) -> J {
+    let Some(code) = code else { return J::Null };
+    let key = format!("reason.{code}");
+    let m = s.manifest;
+    let said = m
+        .languages()
+        .into_iter()
+        .filter_map(|l| Some((l.to_string(), m.label_in(&key, Some(l))?.into())));
+    J::Object(said.collect())
+}
+
 fn view_json(s: &Shared, v: &ConnectionView) -> J {
     json!({
         "kind": v.kind,
@@ -39,6 +51,7 @@ fn view_json(s: &Shared, v: &ConnectionView) -> J {
         "version": v.version,
         "settings": v.settings,
         "last_failure": v.last_failure,
+        "last_failure_words": words(s, v.last_failure.as_deref()),
         "changed_by": v.changed_by,
         "changed_at": v.changed_at,
     })
@@ -138,7 +151,8 @@ async fn set(
     Ok(Json(view_json(&s, &v)))
 }
 
-/// `{ connection, failure }`: the connection after the test, and the code of what failed (`null`: it passed).
+/// `{ connection, failure, failure_words }`: the connection after the test, the code of what failed (`null`: it passed)
+/// and what it says in each language.
 async fn test(
     State(s): State<Shared>,
     h: HeaderMap,
@@ -148,7 +162,7 @@ async fn test(
     let c = ctx(&s, &h, signed.as_deref()).await?;
     let t = s.kernel.test_connection(&c, &kind).await?;
     Ok(Json(
-        json!({ "connection": view_json(&s, &t.connection), "failure": t.failure }),
+        json!({ "connection": view_json(&s, &t.connection), "failure": t.failure, "failure_words": words(&s, t.failure.as_deref()) }),
     ))
 }
 

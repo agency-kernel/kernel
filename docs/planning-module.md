@@ -305,6 +305,10 @@ taken is left out and reported, the others are planned, and the pair's commitmen
 (automations cannot run module code yet); removing
 occurrences after a shortened last day (cascades, step 8); a scoped right for site managers to edit their own
 calendar.
+`POST /v1/pairs/plan` plans several pairs in one run (at most `occurrence.plan_max_pairs` lines): a line names a pair and a
+time, and gets one session, or a series with `repeat`. Each line is the single plan under the caller's own rights, on its
+own: one refused (a slot taken, a pair ended) says why and the others are planned. Its preview tries each line alone, so two
+lines that clash with each other show it only in the run.
 The tutor of an active remote pair may plan one session of it themselves (`POST /v1/pairs/{id}/sessions`, off by default:
 `occurrence.provider_plans`): the people, the school and the mode are the pair's, and every check of a new session holds.
 **Step 8 status (built, branch `feat/occurrence-parent-child`, lessons opc-1 to opc-5).** A joint session is an

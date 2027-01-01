@@ -425,7 +425,7 @@ impl Outline {
     }
 }
 
-fn duration(min: i64) -> PortResult<TimeDelta> {
+pub(crate) fn duration(min: i64) -> PortResult<TimeDelta> {
     if !(1..=24 * 60).contains(&min) {
         return Err(PortError::Invalid(
             Reason::new("series.duration_range")

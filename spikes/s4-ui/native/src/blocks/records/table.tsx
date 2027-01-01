@@ -11,22 +11,14 @@ import { Platform, Pressable, View } from 'react-native';
 import { TextInput } from '../../text.tsx';
 import type { DocAction } from '@s4/schema';
 import {  activeFilters, tableFilter, tenantTable, cardColumns, fitting, tableFilterControl, blankValue, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, columnFor, columnValue, evalArgs, fieldOf, formatValue, goToPage, countText, interpolate, pageCount, pageItems, podiumOf, rankField, ranks, filterTargets, pageSizes, LAYOUT, stateKey, type EntityMeta, type Row, relabelMeta  } from '@s4/runtime';
-import type { NodeProps, RenderCtx } from '@s4/runtime/host';
+import { useRestedSearch, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { BlockState, Btn, Card, ErrorState, Formatted, H, Link, RowAction, RowActions, shownFor, Txt, useMeta, useMetaAsked, useRecords, useT, WithIcon, type Records } from '../kit.tsx';
+import { ListSearch } from './search-chips.tsx';
 import { cardOf, columnsFor, display, drawsCards, formatOptions, labelOf, nextSort, rangeText, reasonText, sortState, zoneOf } from './logic.ts';
 import { endsPage } from '../../scroll/long-list.ts';
 import { NearRows } from '../../scroll/NearRows.tsx';
 import { placeOf, useLongList, type LongList, type Place } from '../../scroll/use-long-list.ts';
 import { selectionScope, useSelection } from '../../../../web/src/blocks/bulk-bar/hooks.ts';
-
-function useDebounced<T>(v: T, ms: number): T {
-  const [d, setD] = useState(v);
-  useEffect(() => {
-    const t = setTimeout(() => setD(v), ms);
-    return () => clearTimeout(t);
-  }, [v, ms]);
-  return d;
-}
 
 /** The list's controls, owned by the block or (sort, typed filter, columns) by the page state a filter bar shares. */
 export type ListControls = {
@@ -50,7 +42,7 @@ export function NativeRecordsTable({ node, ctx }: NodeProps) {
   // where the reader left the list, on the way back from a record (kept while the app runs)
   const [place] = useState(() => placeOf(p, ctx, node.id));
   const [q, setQ] = useState(place.q);
-  const dq = useDebounced(q, 300);
+  const dq = useRestedSearch(q, 300);
   const [filters, setFilters] = useState<Record<string, string>>(place.filters);
   const [ownSort, setOwnSort] = useState(place.sort);
   const sort = ctx.state?.[stateKey.sort(node.id)] ?? ownSort;
@@ -263,14 +255,7 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
         {p.search || (p.filters ?? []).length || p.view_toggle || create ? (
           <View role="toolbar" aria-label={p.title ?? node.id} style={{ gap: th.space(2) }}>
             {p.search ? (
-              <TextInput
-                role="searchbox"
-                aria-label={p.search.label ?? ctx.s('table.search', 'Search')}
-                placeholder={p.search.label ?? ctx.s('table.search', 'Search')}
-                value={controls.q}
-                onChangeText={controls.setQ}
-                style={{ minHeight: th.control, borderWidth: 1, borderColor: th.c('surface.border'), borderRadius: th.radius, paddingHorizontal: th.space(2), fontSize: th.font, color: th.c('text.default') }}
-              />
+              <ListSearch search={p.search} q={controls.q} setQ={controls.setQ} ctx={ctx} />
             ) : null}
             {compact && (p.filters ?? []).length > 0 ? (
               <Btn

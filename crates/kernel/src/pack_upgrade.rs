@@ -328,6 +328,31 @@ fn group_refusals(m: &Manifest, t: &TenantChanges) -> Vec<Reason> {
     out
 }
 
+/// What `candidate`'s own access policies refuse that `current`'s do not ([`crate::policy_overlay::own_check`]): the
+/// candidate is checked on the tables and actions its added and changed policies name (all of them for another
+/// shape), and reported when it fails there while the live pack passes on the same ones. So a live failure on
+/// another table hides nothing, and one the live pack already has on the same tables is not reported again. Once
+/// per upgrade, the same for every tenant, so not in [`dry_run`]; slow on a whole set, so never on a thread that
+/// serves requests. A candidate the translator cannot read for some role would refuse that table's readers once live
+/// (it fails closed); an overlay grant on another table would not show it. Blueprint-only changes (an entity's access
+/// map) are not checked here (ADR 004 (a)).
+pub fn pack_access(current: &Manifest, candidate: &Manifest) -> Option<Finding> {
+    let found = |why: Reason| Finding {
+        kind: Kind::AccessRefused,
+        reason: Reason::new("upgrade.pack_access_refused").with("cause", why.code.as_str()),
+    };
+    let new = match crate::policy_overlay::added(&current.policies, &candidate.policies) {
+        Ok(new) if new.is_empty() => return None,
+        Ok(new) => new,
+        Err(why) => return Some(found(why)),
+    };
+    let only = crate::policy_overlay::touched(&new);
+    let why = crate::policy_overlay::own_check(candidate, only.as_ref()).err()?;
+    crate::policy_overlay::own_check(current, only.as_ref())
+        .is_ok()
+        .then(|| found(why))
+}
+
 /// What `candidate` would change for the tenant whose changes are `t`, compared with `current`. Refused when the
 /// export is not one (its format, or its overlay's); an overlay of the wrong shape is refused when it is read.
 pub fn dry_run(
