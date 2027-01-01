@@ -126,6 +126,13 @@ minutes. Fourteen shards are the last step by count (with the nightly's 4 they t
 the limit of `test-shard` goes from 15 to 20 minutes until the slow tests are dealt out by measured time. The
 earlier rule "add shards, keep the limit" stops here; a shard past 17 minutes means that time-based split is due.
 
+Why 30 minutes (1 Jan): merge run 53097471729 lost a shard to the 20-minute limit twice, none of its tests failed:
+shard 10 (a batch) and shard 6 (one branch). Each timeout cost a bisect round, and no approval landed for over an
+hour. Shards took 12 to 14 minutes on 28 Dec; the suite has grown since, and `--partition hash` deals the slow tests
+out by name, not by time, so one shard can get several. 30 minutes is half again the limit that was hit. It is a
+stopgap: a shard past 25 minutes, or a second timeout at 30, means the split by measured time is due before the
+limit moves again. The hosted minutes are free for a public repository; a shard that passes stops at its own time.
+
 A pull request's run is unchanged: `cargo test --workspace` with default features and no database.
 
 Measured in a local run (4 vCPUs, the size of a GitHub-hosted runner for a public repository, kernel c3e40ec, warm
