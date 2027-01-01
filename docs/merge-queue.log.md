@@ -1486,3 +1486,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2027-01-01 11:41 | `approved/kid/picture-csp-specs/7e976c4b6df3` | 1 | conflict | kid/picture-csp-specs does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53120595834 |
 | 2027-01-01 12:16 | `approved/ksrc/wait-first-pair/5de6972db4d5` | 1 | stale | ksrc/wait-first-pair moved to 70aef59e247b after the approval of 5de6972db4d5: a new approval is needed; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53120595834 |
 | 2027-01-01 12:55 | `approved/boui/flow-pause-console/ac4204a1b13e` | 1 | incomplete | not passed: ci=cancelled | https://github.com/agency-kernel/kernel/actions/runs/53120595834 |
+| 2027-01-01 13:30 | `approved/kppl/checks-waiting/c0752c30393d` | 1 | landed | main is now 25d4138ef809; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53120595834 |
