@@ -53,5 +53,5 @@ Format: context, decision, alternatives, consequences, enforcement. Decided by t
 | [043](043-learning-content.md) | Learning content of an outside platform: a short-lived link to the page of the class, for the roles an agency chose; the platform learns the page alone | proposed |
 | [049](049-calendar-sync.md) | Sessions in a person's own calendar: one way, their own sessions only, the least shown, read afresh each round, removed when access goes | proposed |
 | [048](048-erase-a-person.md) | Erasing a person: rows stay and are emptied in place, every blueprint says what goes and the loader refuses silence, a request with a wait, one queue, periods an agency sets | proposed |
-| [052](052-agency-layer.md) | An agency's own behaviour without a release: the pack's table plus the agency's difference by id, each table opening only what it declares, one draft, preview, publish and restore path; messages first | proposed |
 | [051](051-series-leave-a-control-out.md) | A chart series leaves a control out, or names its own date: declared in the page, never silent; its legend says so | proposed |
+| [052](052-agency-layer.md) | An agency's own behaviour without a release: the pack's table plus the agency's difference by id, each table opening only what it declares, one draft, preview, publish and restore path; messages first | proposed |
