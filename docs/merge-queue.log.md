@@ -1451,3 +1451,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2027-01-01 01:34 | `approved/kmob/contact-proof-3/dfdb8bef1474` | 1 | conflict | kmob/contact-proof-3 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53055666022 |
 | 2027-01-01 01:35 | `approved/krpt/report-ratings/b55e8e7d4fdf` | 1 | conflict | krpt/report-ratings does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53055666022 |
 | 2027-01-01 01:37 | `approved/kmsg/message-trial/a344cf97b081` | 1 | conflict | kmsg/message-trial does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53055666022 |
+| 2027-01-01 01:38 | `approved/kmsg/message-still/ed7aa1ab2238` | 1 | conflict | kmsg/message-still does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53055666022 |
