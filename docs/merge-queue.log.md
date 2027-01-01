@@ -1491,3 +1491,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2027-01-01 14:54 | `approved/kppl/file-dates/b9c6bdc24b03` | 1 | landed | main is now 0ea5b342eb3b; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53120595834 |
 | 2027-01-01 15:34 | `approved/ksrc/values-of-lists-2/2bf4c3c5681b` | 1 | incomplete | not passed: ci=cancelled | https://github.com/agency-kernel/kernel/actions/runs/53120595834 |
 | 2027-01-01 15:34 | `approved/kses/meeting-invites/93a13d58d262` | 1 | stale | kses/meeting-invites moved to 39c5a7eaee22 after the approval of 93a13d58d262: a new approval is needed; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53120595834 |
+| 2027-01-01 16:15 | `approved/kgap/ci-shard-time/7aea973cea53` | 1 | landed | main is now 7c015a264a9d; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53120595834 |
