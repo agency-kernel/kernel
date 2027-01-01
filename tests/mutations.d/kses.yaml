@@ -4219,6 +4219,64 @@ mutations:
     fails_with: "one live record keeps the role"
     needs: [db]
 
+  # The summaries list names the event's activity ...
+  - id: session-level-filter
+    rule: evl-3
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "programme_id, level_ids, legacy_id, justification,"
+    replace: "programme_id, legacy_id, justification,"
+    run: cargo test -p server --all-features --test planning_server sessions_are_filtered_by_level
+    fails_with: "THE SESSIONS OF A LEVEL"
+    needs: [db]
+
+  - id: event-summary-activity
+    rule: evl-1
+    file: crates/mod-occurrences/src/summaries.rs
+    search: "read::opt_uuid(occurrence, \"activity_id\")?.map_or(Value::Null, Value::Uuid),"
+    replace: "Value::Null,"
+    run: cargo test -p server --all-features --test planning_server a_summary_names_its_events_school_and_activity
+    fails_with: "THE SUMMARY NAMES ITS SCHOOL AND ACTIVITY"
+    needs: [db]
+
+  # ... and follows it ...
+  - id: event-summary-follows
+    rule: evl-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "  - { relation: summaries, fields: [activity_id], run_as: event_summaries }\n"
+    replace: "  # The summary keeps its first activity.\n"
+    run: cargo test -p server --all-features --test planning_server a_summary_names_its_events_school_and_activity
+    fails_with: "THE SUMMARY FOLLOWS THE EVENT"
+    needs: [db]
+
+  # ... whoever changes it.
+  - id: event-summary-follows-anyone
+    rule: evl-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "fields: [activity_id], run_as: event_summaries }"
+    replace: "fields: [activity_id] }"
+    run: cargo test -p server --all-features --test planning_server a_summary_names_its_events_school_and_activity
+    fails_with: "THE REMOTE COORDINATOR'S CHANGE"
+    needs: [db]
+
+  - id: event-summary-by-hand
+    rule: evl-1
+    file: packs/tutoring/blueprints/event_summary.yaml
+    search: "  module_only: true\n  fields: [activity_id]"
+    replace: "  fields: [activity_id]"
+    run: cargo test -p server --all-features --test planning_server a_summary_names_its_events_school_and_activity
+    fails_with: "THE ACTIVITY SET BY HAND"
+    needs: [db]
+
+  # An erased guest still came.
+  - id: event-guest-count-erased
+    rule: evl-2
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "entity: event_guest, by: occurrence_id, label: field.occurrence.guest_count }"
+    replace: "entity: event_guest, by: occurrence_id, where: { status: [on_file] }, label: field.occurrence.guest_count }"
+    run: cargo test -p server --all-features --test event_guests an_event_counts_its_guests_for_its_staff_only
+    fails_with: "ERASED GUESTS CAME TOO"
+    needs: [db]
+
   # A guest is read by the staff of the event's site only.
   - id: event-guest-site-scope
     rule: guest-1

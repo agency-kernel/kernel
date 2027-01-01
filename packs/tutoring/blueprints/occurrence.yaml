@@ -144,6 +144,9 @@ read_model:
   counts:
     # Who takes part (its participations): a field event's head count.
     - { name: head_count, entity: participation, by: occurrence_id, where: { status: [active] }, label: field.occurrence.head_count }
+    # ... and who came to it without an account, erased or not. Under the reader's own view, as every count: whoever may
+    # not read the guests counts none.
+    - { name: guest_count, entity: event_guest, by: occurrence_id, label: field.occurrence.guest_count }
     # Who it expects (G-PCB-19): its provider and beneficiary and every party of its participations (organisers are
     # written at planning, others as they join), each person once. A planned one-to-one session reads 2, not 0.
     - { name: expected_count, entity: participation, by: occurrence_id, where: { status: [active] }, distinct: { of: party_id, with: [provider_id, beneficiary_id] }, label: field.occurrence.expected_count }
@@ -184,7 +187,7 @@ indexes:
 list:
   # Also by either name, for whoever reads it on the row.
   search: [title, provider_label, beneficiary_label]
-  filter: [status, starts_at, site_id, provider_id, beneficiary_id, engagement_id, delivery_mode, kind, series_id, parent_id, meeting_type, audience, theme_id, event_type_id, activity_id, programme_id, legacy_id, justification, cancel_reason_id, stage]
+  filter: [status, starts_at, site_id, provider_id, beneficiary_id, engagement_id, delivery_mode, kind, series_id, parent_id, meeting_type, audience, theme_id, event_type_id, activity_id, programme_id, level_ids, legacy_id, justification, cancel_reason_id, stage]
   sort: [starts_at, title, status]
   default_sort: starts_at
   measure:
@@ -470,6 +473,7 @@ relations:
   parent: { entity: occurrence, on: parent_id }
   itself: { entity: occurrence, on: id }
   guests: { entity: event_guest, on: id, to: occurrence_id, many: true }
+  summaries: { entity: event_summary, on: id, to: occurrence_id, many: true }
   reports: { entity: report, on: id, to: occurrence_id, many: true }
   sections: { entity: report_section, on: id, to: occurrence_id, many: true }
   theme: { entity: ref_item, on: theme_id }
@@ -496,6 +500,8 @@ cascades:
   - { relation: children, fields: [starts_at, ends_at, classroom_id], in: [planned] }
   # A moved event moves the day its guests are erased, whoever moves it.
   - { relation: guests, fields: [ends_at], in: [on_file], run_as: guest_retention }
+  # The summary of an event names its activity, whoever changes that: they may have no right on the summary.
+  - { relation: summaries, fields: [activity_id], run_as: event_summaries }
   - { relation: parent, rederive: true }
   # An answer that the session took place opens its report, as the clock does (`on_enter` of the derived status).
   - { relation: itself, rederive: true, on_set: [justified_at] }

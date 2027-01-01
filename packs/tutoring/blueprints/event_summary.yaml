@@ -16,6 +16,8 @@ fields:
   - { name: site_id, type: uuid, label: field.common.site }
   # The event's provider when it started: the tutor who may write the summary with staff.
   - { name: provider_id, type: uuid, label: field.occurrence.provider }
+  # The event's activity, kept in step with it (blueprints/occurrence.yaml `cascades`).
+  - { name: activity_id, type: uuid, nullable: true, label: field.occurrence.activity, ref: ref_item }
   - { name: status, type: text, label: field.common.status }
   - { name: text, type: text, nullable: true, label: field.event_summary.text, rules: { max_len: 4000 } }
   # The first writer and time, set by `fill_in` and never changed after (RULE-SYN-001).
@@ -62,12 +64,14 @@ rules:
   - require: "related.occurrence.site_id == record.site_id && related.occurrence.provider_id == record.provider_id && related.occurrence.kind == 'field_event'"
     refused: event_summary.occurrence_mismatch
     on_set: [occurrence_id, site_id, provider_id]
-# The text changes through the commands only, so `fill_in` keeps who wrote it first.
+# The text changes through the commands only, so `fill_in` keeps who wrote it first. The event's own cascade writes its
+# activity, and nobody else does.
 update:
-  fields: []
+  module_only: true
+  fields: [activity_id]
 list:
   search: [text]
-  filter: [occurrence_id, site_id, provider_id, status, filled_at, created_at, session_at]
+  filter: [occurrence_id, site_id, provider_id, activity_id, status, filled_at, created_at, session_at]
   sort: [created_at, filled_at, occurrence_starts_at]
   default_sort: created_at
 read_model:
@@ -76,9 +80,11 @@ read_model:
     # newest first (RULE-SYN-003).
     - { name: occurrence_title, of: occurrence_id, label: field.event_summary.occurrence_title }
     - { name: occurrence_starts_at, of: occurrence_id, field: starts_at, type: timestamp, label: field.event_summary.occurrence_starts_at }
+    - { name: activity_label, of: activity_id, label: field.occurrence.activity_label }
   lookups:
     # ... its start as a filter reads it: under the reader's view of the session (a label is never a filter).
     - { name: session_at, entity: occurrence, by: id, on: occurrence_id, field: starts_at, label: field.event_summary.occurrence_starts_at }
+    - { name: site_label, entity: org_unit, by: id, on: site_id, label: field.event_summary.site_label }
 access:
   entity_type: EventSummary
   attrs:
@@ -90,4 +96,4 @@ access:
 erase:
   of:
     - by: [provider_id, filled_by]
-  stays: [occurrence_id, site_id, provider_id, text, filled_by, filled_at, created_at]
+  stays: [occurrence_id, site_id, provider_id, activity_id, text, filled_by, filled_at, created_at]

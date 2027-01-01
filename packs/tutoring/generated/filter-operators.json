@@ -365,6 +365,11 @@
       "is_empty",
       "is_not_empty"
     ],
+    "level_ids": [
+      "contains_any",
+      "is_empty",
+      "is_not_empty"
+    ],
     "cancel_reason_id": [
       "eq",
       "in",
@@ -2323,6 +2328,13 @@
       "eq",
       "in",
       "not_in"
+    ],
+    "activity_id": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
     ],
     "status": [
       "eq",
