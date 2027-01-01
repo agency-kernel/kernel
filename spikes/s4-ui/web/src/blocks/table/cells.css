@@ -4,3 +4,7 @@
 .avatar-cell { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .avatar { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 2em; height: 2em; border-radius: 50%; font-size: var(--font-size-small); font-weight: var(--font-weight-strong); background: color-mix(in srgb, currentColor 14%, transparent); }
 .cell-secondary .badge { margin-top: 2px; }
+.detail-head { display: flex; align-items: center; gap: var(--space-3); }
+.detail-head h2 { margin: 0; }
+.avatar-large, .avatar-picture { width: 3.5em; height: 3.5em; font-size: var(--font-size-base, 1rem); }
+.avatar-picture { object-fit: cover; background: none; }

@@ -110,6 +110,9 @@ Added for media items (k-background-upload):
 - The native client asks no storage or photo permission: it picks a file with the system picker (expo-document-picker)
   and hands a download to the share sheet (expo-sharing). Both pass through the app's cache (expo-file-system), and
   each copy is deleted once read or shared.
+- A screen that draws a file as an image (a person's picture, `detail@1`'s `picture`, k-person-picture) reads its
+  bytes with the caller's token like any file call and draws them as a `data:` URL: the app's page policy allows
+  images from itself and `data:` only (`img-src 'self' data:`, crates/server `ui::CSP`), never another origin.
 
 ## How it is enforced or revisited
 

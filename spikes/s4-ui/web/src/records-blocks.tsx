@@ -7,10 +7,10 @@ import { actionOffered, tableFilterControl, activeFilters, breaksAnywhere, cardB
 import { cardColumns, tenantTable } from '@s4/runtime';
 import { captionText, exportName } from '@s4/runtime';
 import { NumberedPager } from './pager.tsx';
-import { bindingArgs, bindingQuery, drawerWording, toHash, useBinding, useFormRules, useHoldPopups, useTaken, useToldValues, useWordedMeta, withRoom, WordedBy, type NodeProps, type RenderCtx } from '@s4/runtime/host';
+import { bindingArgs, bindingQuery, drawerWording, toHash, useBinding, useFormRules, useHoldPopups, usePicture, useTaken, useToldValues, useWordedMeta, withRoom, WordedBy, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { keptOptions, keptSave, sameAsKept, type KeptForm } from '@s4/runtime';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, secondLine, tileAccent, tileTone } from './formats.tsx';
-import { addressKey, filterTargets, markTyped, plainNames, isZoneField, pageAtSize, pageSizes, withDeviceZone, decimalScale, decimalText, previousFilter, relabelMeta, rememberKey, shortenHint, toneCssVar, toneOf, trend, followHint } from '@s4/runtime';
+import { addressKey, avatarOf, filterTargets, markTyped, plainNames, isZoneField, pageAtSize, pageSizes, withDeviceZone, decimalScale, decimalText, previousFilter, relabelMeta, rememberKey, shortenHint, toneCssVar, toneOf, trend, followHint } from '@s4/runtime';
 import { trendText } from './blocks/timeframe/logic.ts';
 import { targetNode } from './blocks/filter-panel/logic.ts';
 import { Icon } from './icons.tsx';
@@ -91,12 +91,37 @@ export function fieldText(ctx: RenderCtx, meta: EntityMeta | null, field: string
   return display(meta, field, v, cardFieldFormat(field, undefined, meta), ctx.locale, formatOptions(ctx));
 }
 
+/** The picture field's value as the reader last set it here (k-person-picture), on the record as it was read then;
+ *  once the block shows another record, or reads this one again, the record's own. */
+function localFile(files: { row: Row | undefined; values: Record<string, unknown> }, row: Row, field: string): unknown {
+  return files.row === row && field in files.values ? files.values[field] : getPath(row, field);
+}
+
+/** A record's picture before its title (k-person-picture): the image of its picture field, read with the caller's
+ *  token; without one, while it loads, or when its read is refused, the name's initials. Decoration: the name follows. */
+function Picture({ ctx, meta, row, field, value, name }: { ctx: RenderCtx; meta: EntityMeta | null; row: Row; field: string; value: unknown; name: string }) {
+  const src = usePicture(api(ctx), meta?.entity ?? '', String(row.id), field, value);
+  // An image the page cannot draw (blocked, or no image after all) gives way to the initials too.
+  const [broken, setBroken] = useState<string | null>(null);
+  if (src && broken !== src) return <img className="avatar avatar-picture" data-picture={field} src={src} alt="" onError={() => setBroken(src)} />;
+  const a = avatarOf(name, ctx.locale);
+  return a ? (
+    <span className="avatar avatar-large" data-picture={field} data-initials aria-hidden="true" data-tone={a.tone} style={{ color: toneCssVar(a.tone) }}>
+      {a.initials}
+    </span>
+  ) : null;
+}
+
 /** A file field on a record's detail (ADR 031): its name and size, a download (the bytes fetched with the caller's
  *  headers, then saved as the name), and for a caller who may edit the record an upload (or replace) and a removal.
  *  The server decides every one of them again; a refusal, or a network failure, is said in the field. Keyed by the
  *  record and the file's digest where it is drawn, so another record (or a file changed elsewhere) starts afresh. */
-function FileField({ ctx, meta, row, field }: { ctx: RenderCtx; meta: EntityMeta | null; row: Row; field: string }) {
-  const [value, setValue] = useState<unknown>(getPath(row, field));
+function FileField({ ctx, meta, row, field, changed }: { ctx: RenderCtx; meta: EntityMeta | null; row: Row; field: string; changed?: (v: unknown) => void }) {
+  const [value, set] = useState<unknown>(getPath(row, field));
+  const setValue = (v: unknown) => {
+    set(v);
+    changed?.(v);
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const entity = meta?.entity ?? '';
@@ -839,6 +864,9 @@ export const RecordsDetail = ({ node, ctx }: NodeProps) => {
   const { res, loading } = useBinding(node.props, ctx);
   const row = res.rows[0];
   const { p, meta } = tenantDetail(node.props as any, useMeta(ctx, node.props.query), row);
+  // k-person-picture: a file the reader just uploaded or removed here, so the header's picture follows it
+  // keyed by the record and the digest of the file it replaced: a record read again with another file drops it
+  const [files, setFiles] = useState<{ row: Row | undefined; values: Record<string, unknown> }>({ row: undefined, values: {} });
   if (!p.query) return null;
   // G37, G-UX-1: a refused or failed read says so (with a retry); one under way says it is loading
   if (res.error) return <div className="block detail" data-node={node.id}><ErrorState ctx={ctx} error={res.error} meta={meta} /></div>;
@@ -855,7 +883,14 @@ export const RecordsDetail = ({ node, ctx }: NodeProps) => {
   ));
   return (
     <div className="block detail" data-node={node.id} data-record={String(row.id)}>
-      {p.title && <h2>{v(p.title)}</h2>}
+      {p.picture ? (
+        <div className="detail-head">
+          <Picture ctx={ctx} meta={meta} row={row} field={p.picture} value={localFile(files, row, p.picture)} name={p.title ? display(meta, fieldOf(p.title), getPath(row, fieldOf(p.title)), undefined, ctx.locale) : ''} />
+          {p.title && <h2>{v(p.title)}</h2>}
+        </div>
+      ) : (
+        p.title && <h2>{v(p.title)}</h2>
+      )}
       {subtitle && <p className="meta">{subtitle}</p>}
       {badges.length > 0 && <div className="badges">{badges}</div>}
       {(p.sections ?? []).map((s: any) => (
@@ -864,7 +899,7 @@ export const RecordsDetail = ({ node, ctx }: NodeProps) => {
             {s.fields.map((f: any) => (
               <div key={fieldOf(f)} className="field">
                 <span className="k">{label(ctx, meta, f)}</span>
-                <span className="v">{meta?.fields.find((m) => m.name === fieldOf(f))?.type === 'file' ? <FileField key={`${row.id}:${fileOf(getPath(row, fieldOf(f)))?.sha256 ?? ''}`} ctx={ctx} meta={meta} row={row} field={fieldOf(f)} /> : v(f)}</span>
+                <span className="v">{meta?.fields.find((m) => m.name === fieldOf(f))?.type === 'file' ? <FileField key={`${row.id}:${fileOf(getPath(row, fieldOf(f)))?.sha256 ?? ''}`} ctx={ctx} meta={meta} row={row} field={fieldOf(f)} changed={(x) => setFiles((o) => ({ row, values: { ...(o.row === row ? o.values : {}), [fieldOf(f)]: x } }))} /> : v(f)}</span>
               </div>
             ))}
           </div>

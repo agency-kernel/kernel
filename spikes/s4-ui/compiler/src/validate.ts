@@ -876,6 +876,12 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         if (blockRef.startsWith('quiz@')) for (const f of [props.fields?.question, ...(props.fields?.answers ?? []), props.fields?.right, props.fields?.explanation]) if (f) fieldRefs.push(f);
         if (props.label_field) fieldRefs.push(props.label_field);
         if (typeof props.zone_field === 'string') fieldRefs.push(props.zone_field);
+        if (typeof props.picture === 'string') {
+          fieldRefs.push(props.picture);
+          // k-person-picture: a picture is a file field of the record; any other field would always show the initials
+          const pf = props.query ? core.records?.[queries[props.query]?.entity]?.fields?.[props.picture] : undefined;
+          if (pf && pf.type !== 'file') out.push({ code: 'ui.detail.picture_not_file', params: { node: where, field: props.picture } });
+        }
         if (props.card) fieldRefs.push(props.card.title, ...(props.card.meta ?? []), ...(props.card.badge ? [props.card.badge] : []));
         if (props.event) fieldRefs.push(props.event.title, props.event.start, props.event.end);
         if (fields) for (const fr of fieldRefs) if (!fields.includes(fr.split('.')[0])) out.push({ code: 'ui.ref.unknown_field', params: { node: where, field: fr } });

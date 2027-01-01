@@ -1528,3 +1528,11 @@ mutations:
     replace: "          # (honours left out)\n          payload: { title: title }\n"
     run: cargo test -p manifest --lib the_reminders_honour_each_persons_settings
     fails_with: "A REMINDER HONOURS THE MEMBER'S OWN SETTINGS"
+
+  - id: kid-picture-img-src
+    rule: kid-ppu-2
+    file: crates/server/src/ui.rs
+    search: "object-src 'none'; img-src 'self' data:\";\n"
+    replace: "object-src 'none'; img-src * data:\";\n"
+    run: cargo test -p server --all-features --lib ui::tests::a_page_draws_its_own_images_and_none_from_elsewhere
+    fails_with: "A PAGE DRAWS ITS OWN IMAGES ONLY"

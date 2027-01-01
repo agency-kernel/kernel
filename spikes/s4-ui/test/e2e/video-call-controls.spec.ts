@@ -388,7 +388,7 @@ test('a camera refusal that comes after the line was lost and joined again chang
 // segmentation finds only background: a picture fills the frame the camera sends, a blur softens all of it.
 
 /** The pages' policy as the server sends it with a video service (crates/server/src/ui.rs, lesson kvb-1). */
-const SERVER_POLICY = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' ws://127.0.0.1:7880 http://127.0.0.1:7880";
+const SERVER_POLICY = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; img-src 'self' data:; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' ws://127.0.0.1:7880 http://127.0.0.1:7880";
 const look = (page: Page) => page.evaluate(() => (window as any).__lk.look('camera')) as Promise<{ r: number; g: number; b: number; edge: number } | null>;
 /** How crisp the camera's edges are, on the frame's own size (see fake-livekit.ts: the measure a blur shows in). */
 const crisp = async (page: Page) =>
@@ -488,7 +488,7 @@ test('the picture stays through a camera change, the camera off and on, and a re
 
 test('where the background cannot be made, the page says so and the camera stays as it was', async ({ page }) => {
   // the pages' policy without a video service: no WebAssembly may be compiled
-  const closed = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
+  const closed = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; img-src 'self' data:";
   const { dock, errors } = await joined(page, 'pupil', { backgrounds: ['classroom'], policy: closed });
   await expect.poll(async () => (await own(page, 'camera'))?.live).toBe(true);
   const choice = dock.getByRole('combobox', { name: 'Background' });
@@ -503,7 +503,7 @@ test('where the background cannot be made, the page says so and the camera stays
 
 test('a background chosen while the camera is off that cannot be made is said when the camera comes on', async ({ page }) => {
   // the pages' policy without a video service: no WebAssembly may be compiled (review rev5 #128)
-  const closed = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
+  const closed = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; img-src 'self' data:";
   const { dock, errors } = await joined(page, 'pupil', { backgrounds: ['classroom'], policy: closed });
   await expect.poll(async () => (await own(page, 'camera'))?.live).toBe(true);
   await dock.getByRole('button', { name: 'Turn the camera off' }).click();

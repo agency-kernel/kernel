@@ -13,9 +13,13 @@ import { Btn, Txt, useT } from '../kit.tsx';
 import { pickFile, shareFile } from '../../files-io';
 import { display, reasonText } from './logic.ts';
 
-export function FileField({ ctx, meta, row, field }: { ctx: RenderCtx; meta: EntityMeta | null; row: Row; field: string }) {
+export function FileField({ ctx, meta, row, field, changed }: { ctx: RenderCtx; meta: EntityMeta | null; row: Row; field: string; changed?: (v: unknown) => void }) {
   const th = useT();
-  const [value, setValue] = useState<unknown>(getPath(row, field));
+  const [value, set] = useState<unknown>(getPath(row, field));
+  const setValue = (v: unknown) => {
+    set(v);
+    changed?.(v);
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const api = ctx.api as RecordsApi;

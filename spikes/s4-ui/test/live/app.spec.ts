@@ -19,7 +19,7 @@ test('the server serves the app at /app/; the token comes in the fragment and ne
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   const token = seeded().tokens.planner;
   const answer = await page.goto(`${API}/app/?tenant=${T}&roles=coordinator&client=web-1&locale=en#token=${token}&to=${encodeURIComponent('/page.calendar?day=2027-03-01')}`);
-  expect(answer!.headers()['content-security-policy']).toBe("default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'");
+  expect(answer!.headers()['content-security-policy']).toBe("default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; img-src 'self' data:");
   expect(answer!.headers()['referrer-policy']).toBe('no-referrer');
   await page.locator('.app[data-state="ready"]').waitFor();
   // the token is gone from the address bar (and so from the history); the route it carried is open
