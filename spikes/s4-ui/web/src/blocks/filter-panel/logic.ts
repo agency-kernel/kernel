@@ -20,7 +20,7 @@ export type PanelProps = { fields?: PanelField[]; more_after?: number };
 export type PanelValue = { values?: string[]; from?: string; to?: string; preset?: string; value?: string; present?: string; range?: string };
 
 /** The key a yes/no widget keeps its answer under, by the field's shape. */
-export const yesNoKey = (t: string): 'present' | 'value' => (t === 'ref' ? 'present' : 'value');
+export const yesNoKey = (t: string): 'present' | 'value' => (points(t) ? 'present' : 'value');
 
 /** A field's next value when one of its widgets changes: the widget's own value replaces the others' (as before),
  * except a presence answer, which another widget on the same field leaves as it is. */
@@ -38,14 +38,19 @@ export const textOp = (op: string | undefined): 'contains' | 'eq' => (op === 'eq
 export const textHint = (op: string | undefined): readonly [key: string, fallback: string] =>
   textOp(op) === 'eq' ? ['filter.panel.text_exact', 'Equal to…'] : ['filter.panel.text', 'Contains…'];
 
-/** The shape a widget reads from a field: `ref` for a reference, `many` for a multi-select (G-PCL-23: matched by any
+/** The shape a widget reads from a field: `ref` for a reference, `refs` for a list of them, `many` for a multi-select (G-PCL-23: matched by any
  * of its values), else the field's type. Terms are built from it, so the renderers pass it as the field's type. */
 export function wireType(fm: (Pick<FieldMeta, 'type' | 'ref'> & { rules?: Pick<FieldMeta['rules'], 'multiple'> }) | undefined): string {
   if (!fm) return 'text';
-  if (fm.ref) return 'ref';
+  if (fm.ref) return fm.rules?.multiple ? 'refs' : 'ref';
   if (fm.rules?.multiple) return 'many';
   return fm.type;
 }
+
+/** A shape whose field holds several values: a row matches when it holds one of those chosen. */
+const several = (t: string): boolean => t === 'many' || t === 'refs';
+/** A shape that points at records, one or several: a yes or no over it asks whether it holds any. */
+const points = (t: string): boolean => t === 'ref' || t === 'refs';
 
 /** The field shapes each kind fits (a kind on another shape renders nothing). */
 const FITS: Record<FilterPanelKind, (t: string) => boolean> = {
@@ -54,22 +59,24 @@ const FITS: Record<FilterPanelKind, (t: string) => boolean> = {
   presets: (t) => t === 'date' || t === 'timestamp',
   ref: (t) => t !== 'bool' && t !== 'date' && t !== 'timestamp',
   // a boolean, or "has a related record" over a reference (yes: is set, no: is empty)
-  yes_no: (t) => t === 'bool' || t === 'ref',
+  yes_no: (t) => t === 'bool' || points(t),
   // G-PCA-17: typed text over a plain field (the server serves `contains` on searchable text only)
-  text: (t) => t !== 'bool' && t !== 'date' && t !== 'timestamp' && t !== 'ref',
+  text: (t) => t !== 'bool' && t !== 'date' && t !== 'timestamp' && !points(t),
   // G-PCW-19: named ranges of a number (a stored int or decimal, a count)
   ranges: (t) => t === 'int' || t === 'decimal',
-  // the values in use: a text, a closed list, a reference (its records' names)
-  values: (t) => t === 'text' || t === 'ref',
+  // the values in use: a text, a closed list, a reference (its records' names), or a field that holds several
+  values: (t) => t === 'text' || t === 'ref' || t === 'refs' || t === 'many',
 };
 
 /** The operators a kind emits over a field shape: the kind's one operator, except yes/no over a reference
- * (`is_not_empty` for yes, `is_empty` for no) and chips over a multi-select (`contains_any`). */
+ * (`is_not_empty` for yes, `is_empty` for no), chips over a multi-select and values of a field that holds several
+ * (`contains_any`). */
 export function opsOf(kind: FilterPanelKind, t: string, op?: string): string[] {
-  if (kind === 'yes_no' && t === 'ref') return ['is_not_empty', 'is_empty'];
+  if (kind === 'yes_no' && points(t)) return ['is_not_empty', 'is_empty'];
   // a served filter that leaves values out (ADR 039: `not_in`), on a field with a single value
-  if (kind === 'chips' && op === 'not_in') return t === 'many' ? [] : ['not_in'];
+  if (kind === 'chips' && op === 'not_in') return several(t) ? [] : ['not_in'];
   if (kind === 'chips' && t === 'many') return ['contains_any'];
+  if (kind === 'values' && several(t)) return ['contains_any'];
   if (kind === 'text') return [textOp(op)];
   return [FILTER_PANEL_OP[kind]];
 }
@@ -81,7 +88,7 @@ export function fieldOf(meta: EntityMeta | null | undefined, name: string): Fiel
   if (fm) return fm;
   const c = meta?.read_model?.find((x) => x.name === name);
   if (!c || typeof c.type !== 'string' || !c.type) return undefined;
-  return { name: c.name, type: c.type, nullable: true, required: false, label: c.label ?? c.name, rules: {}, options: [] };
+  return { name: c.name, type: c.type, nullable: true, required: false, label: c.label ?? c.name, rules: {}, options: c.options ?? [] };
 }
 
 /** Whether a served filter's choices are read from the server: those in use, or a field with no list of its own (a
@@ -149,7 +156,7 @@ export function shown(f: PanelField, meta: EntityMeta | null): FieldMeta | null 
   if (!fm || !FITS[f.kind](t)) return null;
   // a filter the agency chose was checked by the server for this reader: its field and operator (ADR 039 decision 9)
   // a linked record's reference: its values are ids the panel cannot name (not read by the values route)
-  if (f.served && t === 'ref' && f.kind !== 'yes_no' && !valuesServed(f.field, meta)) return null;
+  if (f.served && points(t) && f.kind !== 'yes_no' && !valuesServed(f.field, meta)) return null;
   if (f.served) return opsOf(f.kind, t, f.op).includes(f.served.op) ? fm : null;
   const ops = meta.list?.operators?.[f.field];
   return ops && opsOf(f.kind, t, f.op).every((op) => ops.includes(op)) ? fm : null;
@@ -249,13 +256,13 @@ export function termOf(f: PanelField, v: PanelValue | undefined, type: string): 
   switch (f.kind) {
     case 'chips':
     case 'values':
-      return v.values?.length ? { field: f.field, op: f.op === 'not_in' ? 'not_in' : type === 'many' ? 'contains_any' : 'in', values: v.values.map(conv) } : null;
+      return v.values?.length ? { field: f.field, op: f.op === 'not_in' ? 'not_in' : several(type) ? 'contains_any' : 'in', values: v.values.map(conv) } : null;
     case 'ref':
       return v.value ? { field: f.field, op: 'eq', value: conv(v.value) } : null;
     case 'yes_no': {
       const a = v[yesNoKey(type)];
       if (a !== 'true' && a !== 'false') return null;
-      if (type === 'ref') return { field: f.field, op: a === 'true' ? 'is_not_empty' : 'is_empty' };
+      if (points(type)) return { field: f.field, op: a === 'true' ? 'is_not_empty' : 'is_empty' };
       return { field: f.field, op: 'eq', value: a === 'true' };
     }
     case 'date_range': {
@@ -304,7 +311,7 @@ const READS: Record<FilterPanelKind, string[]> = {
   yes_no: ['eq', 'is_not_empty', 'is_empty'],
   text: ['contains', 'eq'],
   ranges: ['range'],
-  values: ['in'],
+  values: ['in', 'contains_any'],
 };
 
 /** A wire filter back into the panel's state when every term is one widget's (its field and operator, once each);

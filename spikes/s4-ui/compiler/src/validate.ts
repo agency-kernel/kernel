@@ -546,18 +546,22 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         // G-PCW-19: named number ranges over a date would send numbers as days; a date is the one shape served
         // `relative` (docs/filters.md), so the kernel's own operators tell it apart, a read-model column included
         if (fl.kind === 'ranges' && ops.includes('relative')) out.push({ code: 'ui.filter.ranges_not_number', params: { node: where, field: name } });
-        // the kernel lists the values in use of a stored text or reference only (docs/filters.md): any other field would
-        // draw a widget whose every read is refused
-        if (fl.kind === 'values' && !(fc && !fc.list && (fc.ref || fc.type === 'text'))) out.push({ code: 'ui.filter.values_not_listed', params: { node: where, field: name } });
+        // the kernel lists the values in use of a stored text or reference, of a field that holds several of them
+        // (a multi-select, a list of references), and of a looked-up text (docs/filters.md:
+        // the one looked-up value served `starts_with`): any other field would draw a widget whose every read is refused
+        const listed = fc ? fc.ref || fc.type === 'text' || (fc.type === 'json' && fc.options.length > 0) : c.looked.includes(name) && ops.includes('starts_with');
+        if (fl.kind === 'values' && !listed) out.push({ code: 'ui.filter.values_not_listed', params: { node: where, field: name } });
         const panelOp = fl.kind === 'text' ? (fl.op ?? FILTER_PANEL_OP.text) : fl.kind && Object.hasOwn(FILTER_PANEL_OP, fl.kind) ? FILTER_PANEL_OP[fl.kind as keyof typeof FILTER_PANEL_OP] : undefined;
         // G-PCL-23: chips over a multi-select (the kernel serves `contains_any` there, never `in`) send `contains_any`,
         // as the renderers do. A list of references is served `contains_any` too, but its chips are not drawn (a
-        // reference reads as `ref`): they keep `in` and are refused
-        const sent = fl.kind === 'chips' && !fc?.ref && ops.includes('contains_any') ? 'contains_any' : panelOp;
+        // reference reads as `refs`): they keep `in` and are refused. The values in use of either are.
+        const sent = (fl.kind === 'values' || (fl.kind === 'chips' && !fc?.ref)) && ops.includes('contains_any') ? 'contains_any' : panelOp;
         // as the renderers send it: a bar's chosen operators, else every one its field takes; a panel widget's one, and
         // "is set" or "is empty" for a yes or no over a reference
         emitted.set(name, fl.ops ?? (fl.kind === undefined ? ops : fl.kind === 'yes_no' && fc?.ref ? ['is_not_empty', 'is_empty'] : sent ? [sent] : []));
-        for (const op of fl.ops ?? (sent ? [sent] : [])) {
+        // a list of references is never asked `eq`: its yes or no is judged by the two it sends
+        const asked = fl.kind === 'yes_no' && fc?.ref && fc.type === 'json' ? ['is_not_empty', 'is_empty'] : sent ? [sent] : [];
+        for (const op of fl.ops ?? asked) {
           if (ops.includes(op)) continue;
           out.push({ code: op === 'contains' ? 'ui.filter.not_searchable' : 'ui.filter.bad_operator', params: { node: where, field: name, op: String(op) } });
         }

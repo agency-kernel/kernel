@@ -98,8 +98,8 @@ mutations:
   - id: kresp-fl-notin-term
     rule: kresp-k-filter-linked-1
     file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
-    search: "op: f.op === 'not_in' ? 'not_in' : type === 'many' ? 'contains_any' : 'in'"
-    replace: "op: type === 'many' ? 'contains_any' : 'in'"
+    search: "op: f.op === 'not_in' ? 'not_in' : several(type) ? 'contains_any' : 'in'"
+    replace: "op: several(type) ? 'contains_any' : 'in'"
     dir: spikes/s4-ui
     run: 'node --import tsx --test test/unit/served-linked.test.ts'
     fails_with: "NOT_IN: SENDS NOT_IN"
@@ -114,7 +114,7 @@ mutations:
   - id: kresp-fl-notin-many
     rule: kresp-k-filter-linked-1
     file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
-    search: "  if (kind === 'chips' && op === 'not_in') return t === 'many' ? [] : ['not_in'];"
+    search: "  if (kind === 'chips' && op === 'not_in') return several(t) ? [] : ['not_in'];"
     replace: "  if (kind === 'chips' && op === 'not_in') return ['not_in'];"
     dir: spikes/s4-ui
     run: 'node --import tsx --test test/unit/served-linked.test.ts'

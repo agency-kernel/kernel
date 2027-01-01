@@ -1654,15 +1654,20 @@ pub(crate) fn values_in_use(
     target: Option<(&Table, &Residual)>,
     find: Option<&str>,
     (limit, offset): (u32, u32),
-    counts: &[Count],
-    masks: &[LabelMask],
+    (counts, lookups, masks): (&[Count], &[Lookup], &[LabelMask]),
 ) -> Result<Built, KernelError> {
-    let c = t
-        .column(field)
-        .ok_or_else(|| KernelError::Invalid(Reason::new("field.unknown").with("field", field)))?;
     let mut b = Binder::new(tenant);
-    let col = cond_col(t, c.name, masks, &mut b)?;
-    let (value, each) = if c.ty == crate::catalog::SqlType::Jsonb {
+    // What is looked up is read as the list shows it to this reader.
+    let (col, ty) = match lookups.iter().find(|k| k.name == field) {
+        Some(k) => (lookup_expr(k, t, masks, &mut b)?, k.ty),
+        None => {
+            let c = t.column(field).ok_or_else(|| {
+                KernelError::Invalid(Reason::new("field.unknown").with("field", field))
+            })?;
+            (cond_col(t, c.name, masks, &mut b)?, c.ty)
+        }
+    };
+    let (value, each) = if ty == crate::catalog::SqlType::Jsonb {
         let list =
             format!("CASE WHEN jsonb_typeof({col}) = 'array' THEN {col} ELSE '[]'::jsonb END");
         (

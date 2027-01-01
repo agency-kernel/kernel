@@ -84,7 +84,7 @@ export type EntityMeta = {
   read_model?: ReadColumn[];
 };
 /** A read-model column as the meta lists it. */
-export type ReadColumn = { name: string; kind: string; type?: string | null; label?: string | null; of?: string | null };
+export type ReadColumn = { name: string; kind: string; type?: string | null; label?: string | null; of?: string | null; /** A looked-up closed list or state: its values, worded. */ options?: { value: string; label: string }[] };
 /** The agency's time zone (`tenant.time_zone`) and its both-times switch (`tenant.show_both_times`). */
 export type AgencyTimes = { zone: string; both: boolean };
 
