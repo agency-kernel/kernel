@@ -11,14 +11,24 @@ mutations:
     fails_with: "AN OPEN REPORT KEEPS ITS FORM"
     needs: [db]
 
-  # The short form has no scores to fill.
+  # The short form has no scores: no row waits for one.
   - id: report-form-no-scores
+    rule: rpr-15
+    file: crates/mod-reports/src/lib.rs
+    search: "            scored.clear();"
+    replace: "            let _ = &mut scored;"
+    run: cargo test -p server --all-features --test reports a_new_report_takes_the_agencys_form_and_keeps_it
+    fails_with: "NO SCORE ROW"
+    needs: [db]
+
+  # ... nor does the empty row of one opened before they were left out.
+  - id: report-form-old-score-row
     rule: rpr-15
     file: packs/tutoring/blueprints/report_section.yaml
     search: "\"record.form == 'short' || related.occurrence.status == 'beneficiary_absent' ||"
     replace: "\"related.occurrence.status == 'beneficiary_absent' ||"
     run: cargo test -p server --all-features --test reports a_new_report_takes_the_agencys_form_and_keeps_it
-    fails_with: "NO SCORE ASKED"
+    fails_with: "AN OLD EMPTY SCORE ROW"
     needs: [db]
 
   # Nobody rates a pupil who did not come, on any of the ratings.

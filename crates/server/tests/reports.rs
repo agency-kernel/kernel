@@ -1800,9 +1800,9 @@ async fn hand_in_requires_the_form_of_the_session_mode() {
     w.done().await;
 }
 
-/// CR-1: a meeting's participants, in the roles the agency lists for its type, each get a light rating row with
+/// CR-1, CR-3: a meeting's participants, in the roles the agency lists for its type, each get a light rating row with
 /// the report; whoever runs the meeting writes the report and rates nothing. Only the participant fills and completes
-/// theirs, and staff see that it is open but not what it holds until then.
+/// theirs, staff see that it is open but not what it holds until then, and the report counts those still open.
 #[tokio::test]
 async fn a_meeting_is_rated_by_the_participants_its_type_names() {
     let Some(w) = world().await else { return };
@@ -1873,6 +1873,16 @@ async fn a_meeting_is_rated_by_the_participants_its_type_names() {
     assert_eq!(who, ["child", "child2"], "one row each, once: {all:?}");
     let (own, other) = (all["child"]["id"].clone(), all["child2"]["id"].clone());
 
+    let counts = async || {
+        let s = w.sections(rep, "coord_a").await["tutor"].clone();
+        let n = |f: &str| s[f].as_i64().unwrap();
+        [
+            n("rating_count"),
+            n("open_rating_count"),
+            n("feedback_count"),
+        ]
+    };
+    assert_eq!(counts().await, [2, 2, 0]);
     // Theirs alone: another pupil's row is unknown, and nobody completes it for them, nor empty.
     let four = json!({ "rating": 4, "comment": "Clear" });
     let (st, _) = w.get("session_rating", &own, "child2").await;
@@ -1909,6 +1919,51 @@ async fn a_meeting_is_rated_by_the_participants_its_type_names() {
     let three = json!({ "rating": 3 });
     let (st, _) = w.patch("session_rating", &own, "child", three).await;
     assert_eq!(st, StatusCode::CONFLICT, "complete is frozen");
+    assert_eq!(counts().await, [2, 1, 0], "OPEN ONES COUNTED");
+    // A list keeps the reports whose ratings are all in, or not.
+    for (count, n) in [
+        ("rating_count", 2),
+        ("open_rating_count", 1),
+        ("feedback_count", 0),
+    ] {
+        for (n, found) in [(n, 1), (n + 1, 0)] {
+            let path = format!("/v1/records/report_section?f.report_id={rep}&f.{count}={n}");
+            let j = w.ok("GET", &path, "coord_a", None).await;
+            assert_eq!(
+                j["items"].as_array().unwrap().len(),
+                found,
+                "FILTERED BY {count} {n}: {j}"
+            );
+        }
+    }
+
+    // The pupil's feedback counts once it is completed: a draft is the pupil's own.
+    w.db.exec(&format!(
+        "UPDATE occurrences SET status = 'done' WHERE id = '{occ}'"
+    ))
+    .await;
+    let answers = json!({
+        "occurrence_id": occ, "rating_overall": 5, "rating_manner": 5, "rating_clarity": 4,
+        "rating_exercises": 4, "appreciation": "reading",
+    });
+    let path = "/v1/records/session_feedback";
+    let (st, j) = w.call("POST", path, "child", Some(answers)).await;
+    assert!(st.is_success(), "{j}");
+    assert_eq!(counts().await, [2, 1, 0], "DRAFT FEEDBACK not counted");
+    // Not even to its author, who reads the draft and, as staff of the site, the report.
+    let (child, site) = (ActorId(w.id["child"]), w.site_a);
+    w.db.bootstrap_member(w.tenant, child, site, "coordinator", &[site])
+        .await;
+    let read = w.sections(rep, "child").await["tutor"].clone();
+    assert_eq!(
+        read["feedback_count"],
+        json!(0),
+        "OWN DRAFT not counted: {read}"
+    );
+    let (st, k) = complete("session_feedback", &j["id"], "child").await;
+    assert_eq!(st, StatusCode::OK, "{k}");
+    assert_eq!(counts().await, [2, 1, 1]);
+
     // Nothing is filled once the meeting is cancelled.
     w.db.exec(&format!(
         "UPDATE occurrences SET status = 'cancelled' WHERE id = '{occ}'"
@@ -2013,13 +2068,26 @@ async fn a_meetings_rating_follows_its_session() {
         assert_eq!(st, want, "ROSTER {path}: {j}");
     };
 
-    let (occ, _) = opened().await;
+    let (occ, rep) = opened().await;
     assert_eq!(who(occ).await, ["child", "child2", "tutor2"], "COLLECTIVE");
+    // Read by its id: a substitute lists no report by a parent they cannot open.
+    let counted = async |rep: Uuid, by: &str, author: &str| {
+        let id = w.sections(rep, "coord_a").await[author]["id"].clone();
+        let path = format!("/v1/records/report_section/{}", id.as_str().unwrap());
+        let s = w.ok("GET", &path, by, None).await;
+        [s["rating_count"].clone(), s["open_rating_count"].clone()]
+    };
+    assert_eq!(counted(rep, "coord_a", "tutor").await, [json!(3), json!(3)]);
     let id = ratings(&w, occ, "coord_a").await["child2"]["id"].clone();
     assert_eq!(write(&id, "child2", 4).await.0, StatusCode::OK);
     let status = async || ratings(&w, occ, "coord_a").await["child2"].clone();
     roster(occ, true).await;
     assert_eq!(status().await["status"], json!("removed"), "TAKEN OFF");
+    assert_eq!(
+        counted(rep, "coord_a", "tutor").await,
+        [json!(2), json!(2)],
+        "COUNTED once taken off"
+    );
     assert_eq!(
         status().await["rating"],
         J::Null,
@@ -2064,6 +2132,17 @@ async fn a_meetings_rating_follows_its_session() {
     assert_eq!(w.open(rep, "tutor").await.0, StatusCode::OK);
     assert_eq!(who(occ).await, ["child", "child2"], "SUBSTITUTE asked");
     assert_eq!(authors(rep).await, ["tutor", "tutor2"], "they write it");
+    // They read their report and none of the ratings: its counts tell them nothing of those.
+    assert_eq!(
+        counted(rep, "coord_a", "tutor2").await,
+        [json!(2), json!(2)]
+    );
+    assert!(ratings(&w, occ, "tutor2").await.is_empty());
+    assert_eq!(
+        counted(rep, "tutor2", "tutor2").await,
+        [json!(0), json!(0)],
+        "COUNTED UNSEEN"
+    );
 
     // Put away with its session.
     let (occ, _) = opened().await;
@@ -2650,11 +2729,32 @@ async fn a_new_report_takes_the_agencys_form_and_keeps_it() {
         assert_eq!(asked, ratings[1..], "OWN WORDS ANSWER, {mode}: {j}");
         let (st, j) = set_done(three.clone()).await;
         assert_eq!(st, StatusCode::OK, "{j}");
+        assert_eq!(row(rep).await["score_count"], json!(0), "NO SCORE ROW");
         assert_eq!(
             row(rep).await["_can"]["hand_in"],
             json!(true),
             "NO SCORE ASKED"
         );
+        if mode == "remote" {
+            // Nor of a report opened while its rows still were, which may hold an empty one.
+            w.db.exec(&format!(
+            "UPDATE report_scores SET section_id = '{}' WHERE id = (SELECT id FROM report_scores WHERE score IS NULL LIMIT 1)",
+            uuid(&sec["id"])
+        ))
+        .await;
+            let old = row(rep).await;
+            assert_eq!(old["unscored_count"], json!(1), "{old}");
+            assert_eq!(
+                old["_can"]["hand_in"],
+                json!(true),
+                "AN OLD EMPTY SCORE ROW"
+            );
+            w.db.exec(&format!(
+                "DELETE FROM report_scores WHERE section_id = '{}'",
+                uuid(&sec["id"])
+            ))
+            .await;
+        }
         let (_, j) = set_done(json!({ "activity_ids": done })).await;
         assert_eq!(
             code(&j),

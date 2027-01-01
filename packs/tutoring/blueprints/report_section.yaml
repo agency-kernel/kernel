@@ -125,7 +125,8 @@ commands:
     guards:
       # The short form of a session the pupil did not come to goes in without a rating, given before it was known too.
       - { require: "record.form != 'short' || related.occurrence.status != 'beneficiary_absent' || (record.rating_understanding == null && record.rating_participation == null && record.rating_autonomy == null)", refused: report_section.pupil_absent }
-      # A pupil who did not come is not scored; the short form has no scores.
+      # A pupil who did not come is not scored; the short form has no scores (one
+      # opened before its rows were left out may still hold some).
       - { require: "record.form == 'short' || related.occurrence.status == 'beneficiary_absent' || related.scores.all(s, s.score != null || s.removed_at != null)", refused: report_section.incomplete }
     set:
       submitted_at: now
@@ -267,7 +268,7 @@ list:
   # Internal fields filter, search, group and sort through their mask: a reader who may not see them finds nothing
   # by them (ADR 004 field masks).
   search: [summary, returned_reason]
-  filter: [report_id, occurrence_id, site_id, author_id, beneficiary_id, status, due_at, submitted_at, validated_at, returned_reason, occurrence_kind, occurrence_mode, feeling, feeling_id, form, session_at]
+  filter: [report_id, occurrence_id, site_id, author_id, beneficiary_id, status, due_at, submitted_at, validated_at, returned_reason, occurrence_kind, occurrence_mode, feeling, feeling_id, form, session_at, rating_count, open_rating_count, feedback_count]
   sort: [due_at, submitted_at, validated_at, returned_at, occurrence_title, occurrence_starts_at]
   default_sort: due_at
   measure: [rating_overall]
@@ -303,6 +304,13 @@ read_model:
     - { name: score_count, entity: report_score, by: section_id, label: field.report_section.score_count }
     # ... and those not scored yet: scoring completeness (D13).
     - { name: unscored_count, entity: report_score, by: section_id, where: { score: [null] }, label: field.report_section.unscored_count }
+    # Is what the participants say of the session in? The rows opened for a meeting's participants, those of them still
+    # open, and the pupil's feedback once completed (a draft is the pupil's own, so nobody else counts it). Whoever was taken off
+    # the session is waited for no more. Each reader counts the rows they read.
+    # A row nobody can fill any more (a cancelled meeting, a participant who now runs it) still counts as open.
+    - { name: rating_count, entity: session_rating, by: occurrence_id, on: occurrence_id, where: { status: [open, complete] }, label: field.report_section.rating_count }
+    - { name: open_rating_count, entity: session_rating, by: occurrence_id, on: occurrence_id, where: { status: [open] }, label: field.report_section.open_rating_count }
+    - { name: feedback_count, entity: session_feedback, by: occurrence_id, on: occurrence_id, where: { status: [complete] }, label: field.report_section.feedback_count }
 access:
   entity_type: ReportSection
   attrs:
