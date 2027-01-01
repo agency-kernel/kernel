@@ -1449,3 +1449,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2027-01-01 01:32 | `approved/kmsg/message-entries/07622e3f629c` | 1 | landed | in a batch of 8; main is now 0cd97c995966; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53055666022 |
 | 2027-01-01 01:33 | `approved/kppl/pupil-back/cdededce9ce7` | 1 | landed | in a batch of 8; main is now 0cd97c995966; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53055666022 |
 | 2027-01-01 01:34 | `approved/kmob/contact-proof-3/dfdb8bef1474` | 1 | conflict | kmob/contact-proof-3 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53055666022 |
+| 2027-01-01 01:35 | `approved/krpt/report-ratings/b55e8e7d4fdf` | 1 | conflict | krpt/report-ratings does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53055666022 |
