@@ -49,3 +49,12 @@ mutations:
     dir: spikes/s4-ui/console
     run: 'npm run -s build:fixtures && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off shell.spec.ts -g "in a wider font"'
     fails_with: "EVERY PAGE STAYS INSIDE 390 PX IN A WIDER FONT: #/agency/00000000-0000-4000-8000-00000000a001/access"
+  # A connection's field keeps a height and a border of its own, lower and other than the shared field's (rev6 #421).
+  - id: boui-ds-connections-field
+    rule: boui-66
+    file: spikes/s4-ui/console/src/styles.css
+    search: ".connections .field input, .connections .field select { font-weight: 400; }"
+    replace: ".connections .field input, .connections .field select { min-height: 38px; border: 1px solid var(--line); font-weight: 400; }"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off connections.spec.ts -g "the shared field"'
+    fails_with: "A CONNECTION'S FIELD READS THE FIELD TOKENS"
