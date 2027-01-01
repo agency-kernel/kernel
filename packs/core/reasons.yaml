@@ -782,4 +782,5 @@ reasons:
   - { code: upgrade.overlay_stale, status: 422, params: [path] }
   - { code: upgrade.overlay_refused, status: 422, params: [cause, params] }
   - { code: upgrade.access_refused, status: 422, params: [cause, grant, role, action, entity] }
+  - { code: upgrade.pack_access_refused, status: 422, params: [cause] }
   - { code: upgrade.not_an_export, status: 422, params: [format, overlay] }

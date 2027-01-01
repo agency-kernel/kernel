@@ -753,7 +753,8 @@ impl AccessEngine {
     /// [`Self::check_publishable`] on the exposed tables whose entity type is one of `only.0` and the actions of
     /// `only.1`, every probe; `None` checks every table and action. For a tenant's overlay (ADR 004 (a)): its policies
     /// each name one action and one entity type in their scope, so the residual of any other table or action is the
-    /// pack's own, held by the pack's checks.
+    /// pack's own, held by the publish of a whole set (`replace`) and, in an upgrade, by the candidate's own check
+    /// ([`crate::pack_upgrade::pack_access`]).
     pub fn check_publishable_on(
         &self,
         catalog: &Catalog,

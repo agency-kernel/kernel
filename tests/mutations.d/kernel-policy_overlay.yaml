@@ -379,3 +379,69 @@ mutations:
     run: cargo test -p server --all-features --test settings_access an_overlay_write_is_audited_strict_and_serialised
     fails_with: "A RESTORE'S AUDIT ROW LOST WHAT IT BROUGHT BACK"
     needs: [db]
+
+  # rev8 #731: the candidate's own set not checked in an upgrade (the loader validates it, no overlay covers it).
+  - id: kgap-own-check-skip
+    rule: ADR004
+    file: crates/kernel/src/pack_upgrade.rs
+    search: "    let why = crate::policy_overlay::own_check(candidate, only.as_ref()).err()?;\n"
+    replace: "    let why: Reason = None?;\n"
+    run: cargo test -p kernel --all-features --lib tests::policy_overlay::a_candidate_whose_own_policy_does_not_translate_is_reported
+    fails_with: "THE CANDIDATE'S OWN POLICY WAS NOT CHECKED"
+  # The live pack not checked: a failure it already has is blamed on the upgrade.
+  - id: kgap-own-check-live
+    rule: ADR004
+    file: crates/kernel/src/pack_upgrade.rs
+    search: "    crate::policy_overlay::own_check(current, only.as_ref())\n        .is_ok()\n"
+    replace: "    crate::policy_overlay::own_check(current, only.as_ref())\n        .map_or(true, |_| true)\n"
+    run: cargo test -p kernel --all-features --lib tests::policy_overlay::a_candidate_whose_own_policy_does_not_translate_is_reported
+    fails_with: "A FAILURE THE LIVE PACK ALREADY HAS WAS REPORTED"
+  # The operator's dry run without the candidate's own finding.
+  - id: kgap-own-check-route
+    rule: ADR004
+    file: crates/kernel/src/platform/packs.rs
+    search: "        found.extend(own.clone());\n"
+    replace: "        let _ = own;\n"
+    run: cargo test -p server --all-features --test platform an_operator_reads_the_packs_and_dry_runs_a_candidate_on_one_tenant
+    fails_with: "THE CANDIDATE'S OWN POLICIES WERE NOT CHECKED"
+    needs: [db]
+  # rev8 #731 NIT: only a principal of type Role narrows the check.
+  - id: kgap-touched-role
+    rule: ADR004
+    file: crates/kernel/src/policy_overlay.rs
+    search: "        if role.type_name().to_string() != ROLE_TYPE\n            || named"
+    replace: "        if named"
+    run: cargo test -p kernel --all-features --lib tests::policy_overlay::only_the_overlay_shape_narrows_the_check
+    fails_with: "ANOTHER SHAPE NARROWS THE CHECK: permit .principal in Group"
+  # rev7 #781 MUST 2: a candidate policy of another shape is not checked at all (the narrowing gives up).
+  - id: kgap-own-check-wide
+    rule: ADR004
+    file: crates/kernel/src/pack_upgrade.rs
+    search: "    let only = crate::policy_overlay::touched(&new);\n"
+    replace: "    let only = Some(crate::policy_overlay::touched(&new)?);\n"
+    run: cargo test -p kernel --all-features --lib tests::policy_overlay::a_candidate_policy_of_another_shape_gets_the_full_check
+    fails_with: "A POLICY OF ANOTHER SHAPE WAS NOT CHECKED"
+  # rev7 #781 SHOULD 4: the live pack judged on all its tables, so its failure elsewhere hides a new one.
+  - id: kgap-own-check-per-table
+    rule: ADR004
+    file: crates/kernel/src/pack_upgrade.rs
+    search: "own_check(current, only.as_ref())"
+    replace: "own_check(current, None)"
+    run: cargo test -p kernel --all-features --lib tests::policy_overlay::a_candidate_whose_own_policy_does_not_translate_is_reported
+    fails_with: "A LIVE FAILURE ON ANOTHER TABLE HID A NEW ONE"
+  # rev7 #781: a list of actions (the pack's common shape) no longer narrows.
+  - id: kgap-touched-list
+    rule: ADR004
+    file: crates/kernel/src/policy_overlay.rs
+    search: "            ActionConstraint::In(list) if !list.is_empty() => list,\n"
+    replace: "            ActionConstraint::In(list) if list.is_empty() => list,\n"
+    run: cargo test -p kernel --all-features --lib tests::policy_overlay::only_the_overlay_shape_narrows_the_check
+    fails_with: "A LIST OF ACTIONS DOES NOT NARROW"
+  # rev7 #781 SHOULD 5: the command authors run before a deploy does not check the candidate's own policies.
+  - id: kgap-own-check-cli
+    rule: ADR004
+    file: crates/kernel/src/bin/pack-upgrade-dry-run.rs
+    search: "            found.extend(own);\n"
+    replace: "            let _ = own;\n"
+    run: cargo test -p kernel --all-features --test pack_upgrade_dry_run_cli
+    fails_with: "THE COMMAND DID NOT CHECK THE CANDIDATE'S OWN POLICIES"

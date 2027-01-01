@@ -10,7 +10,7 @@ use super::fixtures::*;
 use super::harness::TestDb;
 use crate::access::{AccessEngine, unit_unlimited_roles};
 use crate::catalog::Catalog;
-use crate::pack_upgrade::{FORMAT, Kind, TenantChanges, dry_run};
+use crate::pack_upgrade::{FORMAT, Kind, TenantChanges, dry_run, pack_access};
 use crate::policy_overlay::{Grant, compile};
 use crate::{Kernel, StaticDirectory};
 
@@ -105,6 +105,88 @@ fn an_upgrade_that_breaks_a_stored_grant_is_reported_naming_it() {
     assert!(
         dry_run(current, &candidate, &before).unwrap().is_empty(),
         "A GRANT THAT ALREADY FAILED WAS REPORTED"
+    );
+}
+
+/// rev8 #731: an overlay's check covers only its own tables and actions, and the loader validates a candidate without
+/// translating it, so the candidate's own set is checked once per upgrade, on what it changes, every role. A policy
+/// of its own whose residual cannot be translated (it would refuse that table's readers once live) is reported
+/// whatever grants a tenant holds; the same pack, and a failure the live pack already has, report nothing.
+#[test]
+fn a_candidate_whose_own_policy_does_not_translate_is_reported() {
+    let current = manifest::tutoring();
+    let bad = |w: &str| {
+        let mut m = current.clone();
+        m.policies.push_str(&format!(
+            "\npermit (principal in Role::\"parent\", action == Action::\"view\", resource is Occurrence)\n\
+             when {{ resource.tenant == principal.tenant && resource.mode like \"{w}*\" }};\n"
+        ));
+        m
+    };
+    let on = |m: &manifest::Manifest, head: &str, w: &str| {
+        let mut m = m.clone();
+        m.policies.push_str(&format!(
+            "\npermit (principal in Role::\"parent\", {head})\n\
+             when {{ resource.tenant == principal.tenant && resource.mode like \"{w}*\" }};\n"
+        ));
+        m
+    };
+    let candidate = bad("a");
+    assert_eq!(pack_access(current, current), None, "the same pack");
+    let f = pack_access(current, &candidate).expect("THE CANDIDATE'S OWN POLICY WAS NOT CHECKED");
+    assert_eq!(
+        (f.kind, f.reason.code.as_str(), &f.reason.params["cause"]),
+        (
+            Kind::AccessRefused,
+            "upgrade.pack_access_refused",
+            &json!("access.policy_untranslatable")
+        )
+    );
+    assert_eq!(
+        pack_access(&candidate, &bad("b")),
+        None,
+        "A FAILURE THE LIVE PACK ALREADY HAS WAS REPORTED"
+    );
+    // A live failure on another table hides nothing: the live pack fails on Occurrence, the candidate repairs that
+    // and adds an unreadable permit on Series (rev7 #781).
+    let series = on(
+        current,
+        "action == Action::\"view\", resource is Series",
+        "a",
+    );
+    assert!(
+        pack_access(&candidate, &series).is_some(),
+        "A LIVE FAILURE ON ANOTHER TABLE HID A NEW ONE"
+    );
+    // A list of actions, the pack's common shape, is checked on its table.
+    let listed = on(
+        current,
+        "action in [Action::\"view\", Action::\"edit\"], resource is Occurrence",
+        "a",
+    );
+    assert!(
+        pack_access(current, &listed).is_some(),
+        "A POLICY WITH A LIST OF ACTIONS WAS NOT CHECKED"
+    );
+    // A tenant whose one grant is elsewhere: its overlay check passes, so only the candidate's own check tells.
+    let t = with_grants(vec![grant("permit", "tutor", "view", "Series", "all")]);
+    assert!(dry_run(current, &candidate, &t).unwrap().is_empty());
+}
+
+/// A candidate policy of another shape (no action named) cannot be narrowed: the whole set is checked, and an
+/// unreadable one is reported (rev7 #781). Slow (the full check, tens of seconds in a debug build): a test of its own,
+/// so the fast cases beside it do not wait.
+#[test]
+fn a_candidate_policy_of_another_shape_gets_the_full_check() {
+    let current = manifest::tutoring();
+    let mut wide = current.clone();
+    wide.policies.push_str(
+        "\npermit (principal in Role::\"parent\", action, resource is Occurrence)\n\
+         when { resource.tenant == principal.tenant && resource.mode like \"a*\" };\n",
+    );
+    assert!(
+        pack_access(current, &wide).is_some(),
+        "A POLICY OF ANOTHER SHAPE WAS NOT CHECKED"
     );
 }
 
@@ -377,12 +459,28 @@ fn only_the_overlay_shape_narrows_the_check() {
         ),
         "THE WRONG TABLES OR ACTIONS ARE CHECKED"
     );
+    // A list of actions narrows to exactly those (the schema declares no action groups): the pack's common shape.
+    let listed = "permit (principal in Role::\"tutor\", action in [Action::\"view\", Action::\"edit\"], resource is Series);";
+    let (types, actions) = touched(listed).expect("A LIST OF ACTIONS DOES NOT NARROW");
+    assert_eq!(
+        (
+            types.into_iter().collect::<Vec<_>>(),
+            actions.into_iter().collect::<Vec<_>>()
+        ),
+        (
+            vec!["Series".to_string()],
+            vec!["edit".to_string(), "view".to_string()]
+        ),
+        "A LIST NARROWS TO OTHER ACTIONS"
+    );
     for other in [
         "permit (principal, action, resource);",
-        "permit (principal in Role::\"tutor\", action in [Action::\"view\"], resource is Series);",
+        "permit (principal in Role::\"tutor\", action in [Action::\"view\", Other::Action::\"edit\"], resource is Series);",
         "permit (principal in Role::\"tutor\", action == Action::\"view\", resource);",
         "permit (principal == User::\"u\", action == Action::\"view\", resource is Series);",
         "permit (principal in Role::\"tutor\", action == Action::\"view\", resource in Series::\"s\");",
+        "permit (principal in Group::\"g\", action == Action::\"view\", resource is Series);",
+        "permit (principal in Role::\"tutor\", action == Other::Action::\"view\", resource is Series);",
     ] {
         assert!(
             touched(other).is_none(),

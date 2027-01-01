@@ -10,6 +10,8 @@
 //! for one per operator action and per read of records under a grant, not per read of config.
 use std::sync::Arc;
 
+use tokio::sync::OnceCell;
+
 use kernel_api::{Dir, ListQuery, PortResult, Reason, Record, TenantId, Value};
 use manifest::{LoadedPack, PackOrigin};
 use serde_json::Value as J;
@@ -33,6 +35,9 @@ pub(crate) struct PackSet {
     loaded: Vec<LoadedPack>,
     /// `None`: `AP_PACKS_CANDIDATE_PATH` is unset, this server has no candidate.
     candidates: Option<Vec<LoadedPack>>,
+    /// Per candidate, by position: what its own access policies refuse that the live pack's do not
+    /// ([`pack_upgrade::pack_access`]), worked out at its first dry run and the same for every tenant.
+    own: Vec<OnceCell<Option<pack_upgrade::Finding>>>,
 }
 
 /// One pack as the operators see it.
@@ -90,7 +95,16 @@ impl Kernel {
         loaded: Vec<LoadedPack>,
         candidates: Option<Vec<LoadedPack>>,
     ) -> Self {
-        self.packs = Arc::new(PackSet { loaded, candidates });
+        let own = candidates
+            .iter()
+            .flatten()
+            .map(|_| OnceCell::new())
+            .collect();
+        self.packs = Arc::new(PackSet {
+            loaded,
+            candidates,
+            own,
+        });
         self
     }
 
@@ -124,11 +138,11 @@ impl Kernel {
             .candidates
             .as_ref()
             .ok_or_else(|| no("platform.no_candidates"))?;
-        let found = |l: &[LoadedPack]| l.iter().find(|p| p.manifest.pack == pack).cloned();
-        let (Some(candidate), Some(current)) = (found(candidates), found(&self.packs.loaded))
-        else {
+        let found = |l: &[LoadedPack]| l.iter().position(|p| p.manifest.pack == pack);
+        let (Some(at), Some(live)) = (found(candidates), found(&self.packs.loaded)) else {
             return Err(no("platform.unknown_pack").into());
         };
+        let (candidate, current) = (candidates[at].clone(), self.packs.loaded[live].clone());
         if !matches!(current.origin, PackOrigin::BuiltIn) {
             return Err(no("platform.pack_not_run").into());
         }
@@ -139,8 +153,21 @@ impl Kernel {
         let tx = self.begin_as_operator(tenant, false).await?;
         let changes = self.stored_changes(&tx, tenant).await;
         let _ = tx.rollback().await;
-        let findings = pack_upgrade::dry_run(&current.manifest, &candidate.manifest, &changes?)
-            .map_err(KernelError::Refused)?
+        let mut found = pack_upgrade::dry_run(&current.manifest, &candidate.manifest, &changes?)
+            .map_err(KernelError::Refused)?;
+        // Seconds on a whole set: on a blocking thread, once per candidate; a second dry run meanwhile waits on the
+        // cell without holding a thread that serves requests (rev7 #781).
+        let (live_m, next_m) = (current.manifest.clone(), candidate.manifest.clone());
+        let own = self.packs.own[at]
+            .get_or_try_init(|| async move {
+                tokio::task::spawn_blocking(move || pack_upgrade::pack_access(&live_m, &next_m))
+                    .await
+            })
+            .await
+            .map_err(|e| KernelError::Db(format!("pack access check: {e}")))?;
+        found.extend(own.clone());
+        found.sort_by_key(|f| f.kind);
+        let findings = found
             .into_iter()
             .map(|f| PackFinding {
                 kind: f.kind.as_str(),

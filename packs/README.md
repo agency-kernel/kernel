@@ -116,8 +116,12 @@ with `kind`, a declared `upgrade.*` code and its parameters:
   the pack's own `config.yaml` value, else the core default (`upgrade.default_changed`), or its targeted values
   by site, audience or device (`upgrade.targeted_changed`). Platform values stored in the database are not read.
 
-Only what the upgrade changes is reported. Exit status 2 means a stored value is refused: the tenant must change it
-before the upgrade.
+- `access_refused` with `upgrade.pack_access_refused`: the candidate's own access policies, on the tables and
+  actions its added or changed policies name, do not translate for some role while the current pack's do (the
+  table's readers would be refused once it is live). Blueprint-only changes are not checked (ADR 004 (a)).
+
+Only what the upgrade changes is reported. Exit status 2 means a stored value is refused (the tenant must change it
+before the upgrade) or the candidate's own policies are (it must not be deployed).
 
 The operators run the same check on a running server (ADR 029). A pack has no version field: `GET /v1/platform/packs`
 lists each loaded pack with its id, its origin (`built-in`, or the name of its `AP_PACKS_PATH` entry, never a server

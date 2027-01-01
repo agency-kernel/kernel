@@ -166,6 +166,20 @@ pub fn check(
         .with_overlay(&src)
         .map_err(|e| Reason::new("access.policy_invalid").with("detail", e.to_string()))?;
     within_offers(grants, catalog)?;
+    let probes = probes_of(&eng, reads, rights)?;
+    let only = touched(&src);
+    eng.check_publishable_on(catalog, &probes, now, only.as_ref().map(|(t, a)| (t, a)))
+        .map_err(|e| Reason::new("access.policy_untranslatable").with("detail", e.to_string()))?;
+    Ok(src)
+}
+
+/// One probe with no role, then one per role `eng` names, each holding every read scope and person right an agency
+/// may give.
+fn probes_of(
+    eng: &AccessEngine,
+    reads: &BTreeMap<String, Vec<String>>,
+    rights: &[String],
+) -> Result<Vec<PrincipalInfo>, Reason> {
     let mut probes = vec![PrincipalInfo::default()];
     let roles = eng
         .role_names()
@@ -179,44 +193,74 @@ pub fn check(
         p.reads = reads.clone();
         probes.push(p);
     }
-    let only = touched(&src);
-    eng.check_publishable_on(catalog, &probes, now, only.as_ref().map(|(t, a)| (t, a)))
-        .map_err(|e| Reason::new("access.policy_untranslatable").with("detail", e.to_string()))?;
-    Ok(src)
+    Ok(probes)
+}
+
+/// What a pack upgrade's `candidate` holds that `current` does not, by policy text: its added and changed policies
+/// (a removed one adds nothing to translate). `Err` when one set does not parse.
+pub fn added(current: &str, candidate: &str) -> Result<String, Reason> {
+    use cedar_policy::PolicySet;
+    let text = |s: &str| -> Result<BTreeSet<String>, Reason> {
+        Ok(PolicySet::from_str(s)
+            .map_err(|e| Reason::new("access.policy_invalid").with("detail", e.to_string()))?
+            .policies()
+            .map(|p| p.to_string())
+            .collect())
+    };
+    let (live, next) = (text(current)?, text(candidate)?);
+    Ok(next.difference(&live).map(|p| format!("{p}\n")).collect())
+}
+
+/// The pack `m`'s own set held to the publish check, every role a probe, on `only` (tables and actions, from
+/// [`touched`]); `None`: every table and action. For a pack upgrade: the loader validates a candidate but does not
+/// translate it, and an overlay's check covers only the overlay's own tables and actions. Slow on a whole set
+/// (seconds): never on a thread that serves requests.
+pub fn own_check(
+    m: &manifest::Manifest,
+    only: Option<&(BTreeSet<String>, BTreeSet<String>)>,
+) -> Result<(), Reason> {
+    let eng = AccessEngine::from_manifest(m)
+        .map_err(|e| Reason::new("access.policy_invalid").with("detail", e.to_string()))?;
+    let catalog = Catalog::from_manifest(m);
+    let reads = crate::readers::all_read_scopes_of(&m.registry);
+    let probes = probes_of(&eng, &reads, &catalog.person_rights())?;
+    eng.check_publishable_on(&catalog, &probes, 0, only.map(|(t, a)| (t, a)))
+        .map_err(|e| Reason::new("access.policy_untranslatable").with("detail", e.to_string()))
 }
 
 /// The Cedar entity types of an overlay policy's principal and action (`compile` writes them).
 const ROLE_TYPE: &str = "Role";
 const ACTION_TYPE: &str = "Action";
 
-/// The entity types and actions an overlay's compiled policies can change, when every one has the overlay's shape
-/// `permit|forbid (principal in Role::"R", action == Action::"A", resource is E)`: the residual of any other table or
-/// action is the pack's own (Cedar drops a policy whose scope does not match). `None` for any other shape, a future
-/// one included: the full check then runs.
+/// The entity types and actions a set of policies can change, when every one has the shape
+/// `permit|forbid (principal in Role::"R", action == Action::"A" | action in [Action::"A", ...], resource is E)`: the
+/// residual of any other table or action is the rest of the set's (Cedar drops a policy whose scope does not match;
+/// the schema declares no action groups, so `in [..]` names exactly its actions). `None` for any other shape, a
+/// future one included: the full check then runs.
 pub(crate) fn touched(src: &str) -> Option<(BTreeSet<String>, BTreeSet<String>)> {
     use cedar_policy::{ActionConstraint, PolicySet, PrincipalConstraint, ResourceConstraint};
     let set = PolicySet::from_str(src).ok()?;
     let (mut types, mut actions) = (BTreeSet::new(), BTreeSet::new());
     for p in set.policies() {
-        let (
-            PrincipalConstraint::In(role),
-            ActionConstraint::Eq(action),
-            ResourceConstraint::Is(entity),
-        ) = (
-            p.principal_constraint(),
-            p.action_constraint(),
-            p.resource_constraint(),
-        )
+        let (PrincipalConstraint::In(role), ResourceConstraint::Is(entity)) =
+            (p.principal_constraint(), p.resource_constraint())
         else {
             return None;
         };
+        let named = match p.action_constraint() {
+            ActionConstraint::Eq(action) => vec![action],
+            ActionConstraint::In(list) if !list.is_empty() => list,
+            _ => return None,
+        };
         if role.type_name().to_string() != ROLE_TYPE
-            || action.type_name().to_string() != ACTION_TYPE
+            || named
+                .iter()
+                .any(|a| a.type_name().to_string() != ACTION_TYPE)
         {
             return None;
         }
         types.insert(entity.to_string());
-        actions.insert(action.id().unescaped().to_string());
+        actions.extend(named.iter().map(|a| a.id().unescaped().to_string()));
     }
     Some((types, actions))
 }

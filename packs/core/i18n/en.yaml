@@ -703,6 +703,7 @@ reason.upgrade.now_secret: "Setting {key} becomes secret: enter it again in the 
 reason.upgrade.out_of_range: "Setting {key} ({level}) must now be between {min} and {max}"
 reason.upgrade.overlay_refused: "A screen change would be refused by the new version: {cause}"
 reason.upgrade.access_refused: "The new pack version refuses access grant {grant} ({role}, {action}, {entity}): {cause}"
+reason.upgrade.pack_access_refused: "The new pack version's own access policies would refuse what this version allows: {cause}"
 reason.upgrade.overlay_stale: "A screen change names something the new version removes: {path}"
 reason.upgrade.targeted_changed: "The targeted values of {key} (by site, audience or device) change"
 reason.upgrade.value_refused: "The new pack version refuses the value of {key} ({level}): {cause}"

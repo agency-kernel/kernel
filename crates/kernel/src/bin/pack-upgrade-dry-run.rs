@@ -4,11 +4,12 @@
 //!
 //! The candidate is a pack directory as `AP_PACKS_PATH` lists them. The current pack is `--current`, or else the
 //! built-in pack of the same id. Prints one JSON line per finding (`kind`, `code`, `params`) and exits 0 when no
-//! stored value is refused, 2 when one is (the tenant must change it before the upgrade), 1 on a bad input.
+//! stored value is refused, 2 when one is (the tenant must change it before the upgrade) or when the candidate's own
+//! access policies do not translate (`upgrade.pack_access_refused`: it must not be deployed), 1 on a bad input.
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use kernel::pack_upgrade::{Kind, TenantChanges, dry_run};
+use kernel::pack_upgrade::{Kind, TenantChanges, dry_run, pack_access};
 use manifest::{Manifest, PackOrigin, load_packs, packs::load_external};
 
 fn arg(args: &[String], name: &str) -> Option<PathBuf> {
@@ -61,7 +62,11 @@ fn main() -> ExitCode {
         Err(e) => return fail(format!("{}: {e}", changes.display())),
     };
     match dry_run(&current, &candidate, &t) {
-        Ok(found) => {
+        Ok(mut found) => {
+            // The candidate's own policies, as the operators' dry run checks them (rev7 #781).
+            let own = pack_access(&current, &candidate);
+            let unsafe_pack = own.is_some();
+            found.extend(own);
             for f in &found {
                 println!(
                     "{}",
@@ -72,7 +77,7 @@ fn main() -> ExitCode {
                     })
                 );
             }
-            if found.iter().any(|f| f.kind == Kind::Refused) {
+            if unsafe_pack || found.iter().any(|f| f.kind == Kind::Refused) {
                 ExitCode::from(2)
             } else {
                 ExitCode::SUCCESS

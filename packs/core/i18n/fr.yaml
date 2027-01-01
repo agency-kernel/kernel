@@ -703,6 +703,7 @@ reason.upgrade.now_secret: "Le réglage {key} devient secret : saisissez-le à n
 reason.upgrade.out_of_range: "Le réglage {key} ({level}) doit désormais être compris entre {min} et {max}"
 reason.upgrade.overlay_refused: "Une modification d'écran serait refusée par la nouvelle version : {cause}"
 reason.upgrade.access_refused: "La nouvelle version du pack refuse le droit d'accès {grant} ({role}, {action}, {entity}) : {cause}"
+reason.upgrade.pack_access_refused: "Les règles d'accès propres à la nouvelle version du pack refuseraient ce que cette version permet : {cause}"
 reason.upgrade.overlay_stale: "Une modification d'écran nomme un élément que la nouvelle version retire : {path}"
 reason.upgrade.targeted_changed: "Les valeurs ciblées de {key} (par site, public ou appareil) changent"
 reason.upgrade.value_refused: "La nouvelle version du pack refuse la valeur de {key} ({level}) : {cause}"
