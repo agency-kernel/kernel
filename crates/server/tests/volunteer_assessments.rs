@@ -1626,6 +1626,24 @@ async fn who_reads_what_staff_write() {
         assert!(seen(who, &board).await.is_none(), "{who} READS THE BOARD'S");
     }
     assert!(seen("manager", &board).await.is_some());
+    // Staff find it by the name of the person, as far as they read it.
+    w.db.exec(&format!(
+        "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id)
+         VALUES ('{}', '{}', '{}', 'Ada', 'Lovelace', 'staff', '{}')",
+        w.tenant.0,
+        Uuid::now_v7(),
+        w.site_a,
+        w.id["coord_self"]
+    ))
+    .await;
+    for (who, words, n) in [
+        ("coord_a", "lovelace", 1),
+        ("manager", "lovelace%20ada", 1),
+        ("coord_b", "lovelace", 0),
+    ] {
+        let (_, l) = w.call("GET", &format!("{PATH}?q={words}"), who, None).await;
+        assert_eq!(l["total"], json!(n), "{who} FINDS ONE by {words}: {l}");
+    }
     for step in ["to enter", "submitted"] {
         assert!(seen("coord_self", &id).await.is_none(), "READ WHEN {step}");
         w.ran("coord_self", &id, "discard", 404).await;

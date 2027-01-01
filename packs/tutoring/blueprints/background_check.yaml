@@ -196,6 +196,8 @@ read_model:
     - { name: person_label, entity: individual, by: actor_id, on: person_id, label: field.background_check.person_label }
     - { name: site_label, entity: org_unit, by: id, on: site_id, label: field.background_check.site_label }
 list:
+  # Found by the name of the person and of the site, where the reader reads them on the row (RULE-GAP-082).
+  search: [person_label, site_label]
   filter: [person_id, site_id, status, document, issued_on, decided_at, refused_reason, in_force, next_check_at]
   sort: [issued_on, decided_at, next_check_at, status, person_label, site_label]
   default_sort: issued_on

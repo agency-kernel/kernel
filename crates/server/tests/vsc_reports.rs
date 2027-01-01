@@ -914,6 +914,15 @@ async fn report_lists_name_the_person_and_site_under_the_readers_view() {
             expect,
             "{who} reads the person's name and the site's only where they read them: {l}"
         );
+        for (words, reads) in [("lovelace%20ada", sees_person), ("north", sees_site)] {
+            let (_, l) = w.call("GET", &format!("{PATH}?q={words}"), who, None).await;
+            let found = row(&l) != J::Null;
+            assert_eq!(
+                found,
+                reads == StatusCode::OK,
+                "{who} FINDS ONE by {words}: {l}"
+            );
+        }
     }
     assert!(
         ["coord_a", "coord_self", "manager"]
@@ -956,6 +965,16 @@ async fn report_lists_name_the_person_and_site_under_the_readers_view() {
         (J::Null, json!("North site")),
         "a reader who does not see the individual reads no name: {l}"
     );
+    for (who, n) in [("coord_a", 0), ("manager", 1)] {
+        let (_, l) = w
+            .call("GET", &format!("{PATH}?q=lovelace"), who, None)
+            .await;
+        assert_eq!(
+            l["total"],
+            json!(n),
+            "A NAME {who} DOES NOT READ IS FOUND: {l}"
+        );
+    }
     let (_, l) = w.call("GET", PATH, "manager", None).await;
     assert_eq!(row(&l)["person_label"], "Augusta Lovelace", "{l}");
     // Who does not see the report lists nothing of it.

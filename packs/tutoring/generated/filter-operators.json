@@ -998,6 +998,12 @@
       "relative",
       "is_empty",
       "is_not_empty"
+    ],
+    "person_label": [
+      "contains"
+    ],
+    "site_label": [
+      "contains"
     ]
   },
   "cohort": {
@@ -1807,6 +1813,12 @@
       "not_in",
       "is_empty",
       "is_not_empty"
+    ],
+    "person_label": [
+      "contains"
+    ],
+    "site_label": [
+      "contains"
     ]
   },
   "assessment": {
@@ -1846,6 +1858,12 @@
       "eq",
       "in",
       "not_in"
+    ],
+    "person_label": [
+      "contains"
+    ],
+    "site_label": [
+      "contains"
     ]
   },
   "volunteer_assessment": {
@@ -1917,6 +1935,12 @@
       "relative",
       "is_empty",
       "is_not_empty"
+    ],
+    "person_label": [
+      "contains"
+    ],
+    "site_label": [
+      "contains"
     ]
   },
   "daily_report": {

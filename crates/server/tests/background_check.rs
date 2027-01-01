@@ -448,6 +448,25 @@ async fn staff_in_scope_decide_and_nobody_their_own() {
         .map(|r| &r["id"])
         .collect();
     assert_eq!(ids, [&json!(id)], "{j}");
+    // Staff find it by the tutor's name, as far as they read it.
+    w.db.exec(&format!(
+        "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id)
+         VALUES ('{}', '{}', '{}', 'Ada', 'Lovelace', 'tutor', '{}')",
+        w.tenant.0,
+        Uuid::now_v7(),
+        w.site_a,
+        w.id["tutor"]
+    ))
+    .await;
+    for (who, words, n) in [
+        ("coord_a", "lovelace%20north", 1),
+        ("manager", "lovelace", 1),
+        ("manager", "hopper", 0),
+        ("coord_b", "lovelace", 0),
+    ] {
+        let (_, j) = w.call("GET", &format!("{PATH}?q={words}"), who, None).await;
+        assert_eq!(j["total"], json!(n), "{who} FINDS ONE by {words}: {j}");
+    }
 }
 
 /// What an entry must say: a sworn statement, a document the agency accepts, a date not in the future nor too old. The
