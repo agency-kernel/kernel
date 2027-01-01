@@ -1,0 +1,5 @@
+# Findings: kgap/shard-plan (the merge run's tests dealt by measured time)
+
+| # | Finding | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| kgap-shard-plan-1 | On 1 Jan merge run 53120595834 lost shard 10 of 14 to its 20-minute limit in every attempt, at 195 of 205 tests, while other shards took 8 minutes. The batch bisected for three hours. `--partition hash` deals by name, so one shard got several slow tests. A higher limit in `ci.yml` could not help that run: the queue calls `ci.yml` from main. | The shards deal the tests by measured time from a file in the tested tree: slowest first on the least loaded shard, unknown tests at the median. Each shard computes the same plan, so each test runs in exactly one shard. A CI fix meant for the run that tests it goes into the tree's scripts, not into `ci.yml`. | `tools/ci/selftest.py` "every test in exactly one shard" for 1, 3, 4 and 14 shards, "slowest first on the least loaded shard", "measured times of both archives"; mutations `ci-nextest-partition`, `ci-shard-plan-balance`, `ci-shard-plan-cover` | 028 | proposed |

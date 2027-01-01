@@ -32,6 +32,7 @@
 from __future__ import annotations
 
 import copy
+import importlib.util
 import json
 import os
 import re
@@ -1041,15 +1042,36 @@ def crate_scope_case(d: Path) -> None:
            "ci.yml test: a pull request runs `cargo test $TEST_ARGS`; the queue's merge run still archives every test")
 
 
+# The fake archives' tests (nextest list JSON): a few slow ones, so the plan by time has something to balance.
+FAKE_TESTS = {
+    "default": {"kernel": ["a", "b", "c"], "server::x": ["d", "ignored_one"]},
+    "all": {"kernel": ["a", "b", "c", "e"], "server::x": ["d", "slow1", "slow2", "slow3"], "server::y": ["f", "g"]},
+}
+FAKE_TIMES = "all\tserver::x\tslow1\t100\nall\tserver::x\tslow2\t90\nall\tserver::x\tslow3\t80\nall\tkernel\ta\t5\n"
+
+
+def fake_list(archive: str) -> str:
+    suites = {b: {"binary-id": b, "testcases": {n: {"ignored": n.startswith("ignored")} for n in names}}
+              for b, names in FAKE_TESTS[archive].items()}
+    return json.dumps({"rust-suites": suites})
+
+
 def nextest_run(d: Path, name: str, args: list[str], fail_on: str = "") -> tuple[int, list[str]]:
-    """Runs nextest.sh with a fake cargo-nextest that logs its arguments (and fails on archives named `fail_on`)."""
+    """Runs nextest.sh with a fake cargo-nextest that logs its arguments, answers `list` with FAKE_TESTS, and fails
+    its runs of archives named `fail_on`."""
     case = d / "nextest" / name
     bin_dir = case / "bin"
     bin_dir.mkdir(parents=True)
     log = case / "calls"
+    for a in FAKE_TESTS:
+        (case / f"{a}.json").write_text(fake_list(a))
+    (case / "times.txt").write_text(FAKE_TIMES)
     fail = f'case "$*" in *{fail_on}*) exit 100;; esac' if fail_on else ""
-    fake(bin_dir, "cargo-nextest", f'echo "db=${{KERNEL_TEST_DB:-none}} $*" >> "{log}"\n{fail}')
-    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "KERNEL_TEST_DB": "pg", "KERNEL_REQUIRE_DB": "1"}
+    listing = (f'if [ "$2" = list ]; then case "$*" in *default.tar.zst*) cat "{case}/default.json";; '
+               f'*) cat "{case}/all.json";; esac; exit 0; fi')
+    fake(bin_dir, "cargo-nextest", f'echo "db=${{KERNEL_TEST_DB:-none}} $*" >> "{log}"\n{listing}\n{fail}')
+    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "KERNEL_TEST_DB": "pg", "KERNEL_REQUIRE_DB": "1",
+           "TEST_TIMES": str(case / "times.txt")}
     p = subprocess.run(["bash", str(ROOT / NEXTEST), *args], capture_output=True, text=True, env=env, cwd=case)
     return p.returncode, log.read_text().splitlines() if log.exists() else []
 
@@ -1058,16 +1080,48 @@ def nextest_case(d: Path) -> None:
     """Tests in shards: every test of both archives runs in exactly one shard, the database only for --all-features."""
     print("tests in shards (nextest)")
     rc, calls = nextest_run(d, "shard", ["run", "/a", "2", "4"])
-    expect(rc == 0 and len(calls) == 2, f"run 2 of 4: two nextest runs ({calls})")
-    if len(calls) == 2:
-        expect(calls[0].startswith("db=none ") and "/a/default.tar.zst" in calls[0],
+    lists = [c for c in calls if " nextest list " in c]
+    runs = [c for c in calls if " nextest run " in c]
+    expect(rc == 0 and len(lists) == 2 and len(runs) == 2, f"run 2 of 4: both archives listed, then two runs ({calls})")
+    if len(runs) == 2:
+        expect(runs[0].startswith("db=none ") and "/a/default.tar.zst" in runs[0],
                "run: the default archive first, without the database")
-        expect(calls[1].startswith("db=pg ") and "/a/all.tar.zst" in calls[1],
+        expect(runs[1].startswith("db=pg ") and "/a/all.tar.zst" in runs[1],
                "run: then the --all-features archive, with the database")
-        expect(all("--partition hash:2/4" in c and "--workspace-remap ." in c and "--no-fail-fast" in c for c in calls),
-               "run: both archives take the same hash partition, remapped to the checkout, without fail-fast")
+        expect(all(" -E " in c and "--workspace-remap ." in c and "--no-fail-fast" in c and "--partition" not in c
+                   for c in runs), "run: each archive runs the shard's own tests (-E), remapped to the checkout, "
+               "without fail-fast")
         expect(all("--extract-to . --extract-overwrite" in c for c in calls),
                "run: each archive is extracted into the checkout (env!(\"CARGO_BIN_EXE_server\") is a compile-time path)")
+    # Every test of both archives in exactly one of the shards, the ignored one in none (kgap-shard-plan-1).
+    for n in (1, 3, 4, 14):
+        named: list[tuple[str, str, str]] = []
+        for i in range(1, n + 1):
+            _, calls = nextest_run(d, f"cover-{n}-{i}", ["run", "/a", str(i), str(n)])
+            for c in calls:
+                if " nextest run " not in c:
+                    continue
+                archive = "default" if "default.tar.zst" in c else "all"
+                for b, tests in re.findall(r"\(binary_id\(=([^)]+)\) & \(((?:test\(=[^)]+\)(?: \| )?)+)\)\)", c):
+                    named += [(archive, b, x) for x in re.findall(r"test\(=([^)]+)\)", tests)]
+        want = sorted((a, b, x) for a, bins in FAKE_TESTS.items() for b, xs in bins.items() for x in xs
+                      if not x.startswith("ignored"))
+        expect(sorted(named) == want, f"run 1..{n} of {n}: every test in exactly one shard ({sorted(named)} != {want})")
+    # By time: the three slow tests go to three different shards (hash by name could put them in one).
+    spec = importlib.util.spec_from_file_location("shard_plan", ROOT / "tools/ci/shard_plan.py")
+    sp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sp)
+    tests = [("all", "server::x", f"slow{k}") for k in (1, 2, 3)] + [("all", "kernel", c) for c in "abcdefgh"]
+    shards = sp.plan(tests, {t: 100.0 - k for k, t in enumerate(tests[:3])} | {t: 1.0 for t in tests[3:]}, 3)
+    slow = [sum(1 for t in s if t[2].startswith("slow")) for s in shards]
+    loads = [len(s) for s in shards]
+    expect(slow == [1, 1, 1] and max(loads) - min(loads) <= 1,
+           f"plan: slowest first on the least loaded shard, one slow test per shard ({slow}, {loads})")
+    unknown = sp.plan([("all", "k", "new")] + tests[:3], {t: 10.0 for t in tests[:3]}, 2)
+    expect(sorted(len(s) for s in unknown) == [2, 2], f"plan: a test without a time counts as the median ({unknown})")
+    times = sp.read_times(ROOT / "tools/ci/test-times.txt")
+    expect(len(times) > 100 and {k[0] for k in times} == {"default", "all"} and all(v >= 0 for v in times.values()),
+           f"tools/ci/test-times.txt: measured times of both archives ({len(times)} tests)")
     # smoke: shard mode on the build job, with its target/ moved aside and put back.
     case = d / "nextest" / "smoke-target"
     case.mkdir(parents=True)
@@ -1088,7 +1142,8 @@ def nextest_case(d: Path) -> None:
     expect(f'{NEXTEST} smoke "$RUNNER_TEMP/nextest"' in test_run_,
            "ci.yml test: the merge run checks shard mode (smoke) before the shards download the archives")
     rc, calls = nextest_run(d, "red-default", ["run", "/a", "1", "4"], fail_on="default.tar.zst")
-    expect(rc != 0 and len(calls) == 2, f"run: a red default half fails the shard and the --all-features half still runs ({rc}, {len(calls)})")
+    ran = [c for c in calls if " nextest run " in c]
+    expect(rc != 0 and len(ran) == 2, f"run: a red default half fails the shard and the --all-features half still runs ({rc}, {len(ran)})")
     rc, calls = nextest_run(d, "red-all", ["run", "/a", "4", "4"], fail_on="all.tar.zst")
     expect(rc != 0, "run: a red --all-features half fails the shard")
     for bad in (["run", "/a", "5", "4"], ["run", "/a", "0", "4"], ["run", "/a", "x", "4"], ["run", "/a", "1"]):
