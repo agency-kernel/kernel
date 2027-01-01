@@ -1488,3 +1488,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2027-01-01 12:55 | `approved/boui/flow-pause-console/ac4204a1b13e` | 1 | incomplete | not passed: ci=cancelled | https://github.com/agency-kernel/kernel/actions/runs/53120595834 |
 | 2027-01-01 13:30 | `approved/kppl/checks-waiting/c0752c30393d` | 1 | landed | main is now 25d4138ef809; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53120595834 |
 | 2027-01-01 14:17 | `approved/kconn/round-limit/604cdfd5c811` | 1 | incomplete | not passed: ci=cancelled | https://github.com/agency-kernel/kernel/actions/runs/53120595834 |
+| 2027-01-01 14:54 | `approved/kppl/file-dates/b9c6bdc24b03` | 1 | landed | main is now 0ea5b342eb3b; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53120595834 |
