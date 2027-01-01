@@ -41,8 +41,8 @@ mutations:
   - id: kgread-summary-no-history
     rule: G41
     file: crates/kernel/src/history.rs
-    search: "self.read_in_full(&s, ctx, t, id.0).await?;"
-    replace: "// no full-view check"
+    search: "if view == Residual::Never || ids.is_empty() {"
+    replace: "let view = self.summary_rows(s, ctx, t, view)?;\n        if view == Residual::Never || ids.is_empty() {"
     run: cargo test -p server --all-features --test people a_guardian_reads_each_child_as_a_summary
     fails_with: "a child read as a summary has no history for the guardian"
     needs: [db]

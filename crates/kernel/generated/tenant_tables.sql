@@ -292,6 +292,7 @@ CREATE TABLE IF NOT EXISTS trail (
   PRIMARY KEY (tenant_id, id)
 );
 CREATE INDEX IF NOT EXISTS trail_record ON trail (tenant_id, record_id);
+CREATE INDEX IF NOT EXISTS trail_entity_at ON trail (tenant_id, entity, at);
 SELECT kernel_protect('trail');
 
 CREATE TABLE IF NOT EXISTS config_values (
@@ -2241,6 +2242,7 @@ BEGIN
     PERFORM kernel_protect(format('%I.trail', s)::regclass);
   END IF;
   EXECUTE format('CREATE INDEX IF NOT EXISTS trail_record ON %I.trail (tenant_id, record_id)', s);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS trail_entity_at ON %I.trail (tenant_id, entity, at)', s);
   IF to_regclass(format('%I.config_values', s)) IS NULL THEN
     EXECUTE format('CREATE TABLE %I.config_values (LIKE public.config_values INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
     EXECUTE format('ALTER TABLE %I.config_values ADD PRIMARY KEY (tenant_id, id)', s);

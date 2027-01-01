@@ -391,8 +391,8 @@ mutations:
   - id: tenant-value-history
     rule: S66
     file: crates/kernel/src/history.rs
-    search: '                    own.retain(|k, _| x.contains(k));'
-    replace: '                    let _ = &x;'
+    search: 'true => sight.own.contains(k),'
+    replace: 'true => true || sight.own.contains(k),'
     run: cargo test -p server --all-features --test tenant_fields a_field_is_read
     fails_with: "x.secret set"
     needs: [db]

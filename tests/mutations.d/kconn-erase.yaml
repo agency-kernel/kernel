@@ -963,8 +963,8 @@ mutations:
   - id: erase-ask-history
     rule: ADR 048
     file: crates/kernel/src/history.rs
-    search: "hidden.extend(crate::erase::TOLD);"
-    replace: "hidden.extend(crate::erase::TOLD.iter().skip(4));"
+    search: 'let asked = |action: &str| sight.erase != Some(true) &&'
+    replace: 'let asked = |action: &str| false && sight.erase != Some(true) &&'
     needs: [db]
     run: cargo test -p server --all-features --test erase
     fails_with: 'READS OF THE HOLD'
@@ -1085,8 +1085,8 @@ mutations:
   - id: erase-tell-history
     rule: ADR 048
     file: crates/kernel/src/history.rs
-    search: '.map(|flow| format!("{flow}@")),'
-    replace: '.filter(|_| false).map(|flow| format!("{flow}@")),'
+    search: '|| runs.iter().any(|f| action.starts_with(f))'
+    replace: '|| (runs.is_empty() && false)'
     needs: [db]
     run: cargo test -p server --all-features --test erase
     fails_with: 'A MANAGER READS OF AN ERASE, /v1/history'
@@ -1365,8 +1365,8 @@ mutations:
   - id: erase-ask-history-whole
     rule: ADR 048
     file: crates/kernel/src/history.rs
-    search: "&& !self.is_told_of_erase(&s, ctx, t.name, id).await? {"
-    replace: "&& self.residual(&s, ctx, t, \"erase\")? == crate::access::Residual::Never {"
+    search: '&& self.is_told_of_erase(s, ctx, t.name, RecordId(id)).await?;'
+    replace: '&& self.is_told_of_erase(s, ctx, t.name, RecordId(id)).await.is_ok();'
     needs: [db]
     run: cargo test -p server --all-features --test erase the_history_tells_nobody
     fails_with: 'TOLD THAT THEIR OWN ERASE IS ON HOLD'

@@ -630,6 +630,8 @@ generic_api:
   - { method: DELETE, path: "/v1/records/{entity}/{id}/erasure", action: erase, entity: "{entity}" }
   - { method: POST, path: "/v1/records/{entity}/{id}/erasure/hold", action: erase, entity: "{entity}" }
   - { method: DELETE, path: "/v1/records/{entity}/{id}/erasure/hold", action: erase, entity: "{entity}" }
+  # The newest changes of all records of an entity, for the roles of its `history` (kernel `histories`).
+  - { method: GET, path: "/v1/history/{entity}", action: view, entity: "{entity}" }
   # History of one record (its trail: action, actor, state change, inputs): the caller must see the record.
   - { method: GET, path: "/v1/history/{entity}/{id}", action: view, entity: "{entity}" }
   # When the record's person used the agency's apps: for the roles of the entity's `history` (server `sign_ins`).

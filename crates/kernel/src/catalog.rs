@@ -1164,12 +1164,21 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 },
             ],
             vec!["tenant_id", "id"],
-            vec![Index {
-                name: "trail_record",
-                columns: vec!["tenant_id", "record_id"],
-                unique: false,
-                partial: None,
-            }],
+            vec![
+                Index {
+                    name: "trail_record",
+                    columns: vec!["tenant_id", "record_id"],
+                    unique: false,
+                    partial: None,
+                },
+                // The newest changes of all records of an entity (`histories`).
+                Index {
+                    name: "trail_entity_at",
+                    columns: vec!["tenant_id", "entity", "at"],
+                    unique: false,
+                    partial: None,
+                },
+            ],
         ),
         // Tenant overlay of declared config keys (ADR 011, 024).
         internal(

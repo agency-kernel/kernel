@@ -34,7 +34,7 @@ mutations:
   - id: internal-run-hidden-from-history
     rule: lowr-3
     file: crates/kernel/src/history.rs
-    search: "!inputs_shown && flows.is_some_and"
+    search: "!sight.inputs && flows.is_some_and"
     replace: "false && flows.is_some_and"
     run: cargo test -p server --all-features --test report_messages nobody_learns_of_a_low_rating_they_may_not_read
     fails_with: "THE FAMILY reads that the rating was low"

@@ -51,6 +51,11 @@ kept, on purpose: the history says why a status changed.
   named before or after, and an id that names no table is refused at load. An entry the field masks already hide from a
   reader (ADR 004) stays hidden: on a person, an update shows only to a role with `view_internal` there; the others read
   the steps of the sign-up. Whoever reads an entry without being listed sees it without its values.
+- **All records in one list** (`GET /v1/history/{entity}`, added 30 Dec 2026): the entries of every record a listed role
+  reaches, newest first, by time and by action. Each is read as the record's own history serves it, so the list shows
+  nobody more than record by record; someone who is not listed reads none. A page's `next` is the time of an entry its
+  reader sees, and a page ends between two transactions. What a reader may read of the records of a page is asked once
+  for all of them, so a page of many people costs about what a page of the list of people does.
 - **A name stored short** (`shorten`): once a write stores it short, its change leaves no value and those of the record's
   earlier entries go, so the whole name stays nowhere.
 - **Not kept:** files (their digests are), the fields a tenant added (ADR 038: set or cleared, never the value).

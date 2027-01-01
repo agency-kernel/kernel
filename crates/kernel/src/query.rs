@@ -2267,6 +2267,34 @@ pub(crate) fn select_trail(
     )))
 }
 
+/// Trail rows of every record of `of` the caller reaches (`access`), newest first, at most `limit`.
+pub(crate) fn select_trails(
+    t: &Table,
+    tenant: TenantId,
+    of: &Table,
+    access: &Residual,
+    asked: &crate::history::Asked,
+    limit: u32,
+) -> Result<Built, KernelError> {
+    let mut b = Binder::new(tenant);
+    let mut extra = vec![
+        format!("entity = {}", b.bind(Param::Text(of.name.into()))),
+        format!("record_id IN ({})", visible_ids(of, &mut b, access)?),
+    ];
+    for (at, op) in [(asked.before, "<"), (asked.from, ">=")] {
+        if let Some(at) = at {
+            extra.push(format!("at {op} {}", b.bind(Param::Time(at))));
+        }
+    }
+    let w = where_clause(t, &mut b, extra, &Residual::Always)?;
+    let lim = b.bind(Param::Int8(limit.into()));
+    let cols = projection(t, &[], &mut b)?;
+    Ok(b.finish(format!(
+        "SELECT {cols} FROM {} {w} ORDER BY at DESC, {} DESC LIMIT {lim}",
+        t.name, t.id_column
+    )))
+}
+
 /// The rows of a tenant's fields of the records `ids` of `table` (`tenant_fields`, which applies the reader rule).
 pub(crate) fn select_tenant_values(
     t: &Table,
