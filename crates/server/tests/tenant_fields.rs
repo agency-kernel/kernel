@@ -13,7 +13,7 @@ use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use kernel::SystemClock;
 use kernel::testkit::TestDb;
-use kernel_api::{ActorId, Clock, RequestCtx, TenantId, Uuid};
+use kernel_api::{ActorId, Clock, TenantId, Uuid};
 use serde_json::{Value as J, json};
 use server::{AppState, DevAuth, Shared, app};
 use tower::ServiceExt;
@@ -2186,11 +2186,7 @@ async fn a_publish_does_not_tell_a_record_hidden_from_the_publisher() {
     let closed = format!(
         "{base}\n@id(\"test-no-old-items\")\nforbid (principal, action == Action::\"view\", resource is RefItem) when {{ resource.status == \"archived\" }};\n"
     );
-    let admin = RequestCtx::user(w.other_tenant, ActorId(w.id["other"]));
-    w.s.kernel
-        .publish_policies(&admin, &closed)
-        .await
-        .expect("the admin publishes");
+    w.set_policies(w.other_tenant, &closed).await;
     w._db
         .exec(&format!(
             "UPDATE ref_items SET status = 'archived' WHERE id = '{hidden}'"
@@ -2495,8 +2491,7 @@ async fn values_to_choose_from_keep_the_catalogue_and_the_settings() {
     let Some(w) = world().await else { return };
     w.create("other", "learner", ann(&w)).await;
     assert_eq!(ask(&w, "field=notes").await, (200, J::Null));
-    let admin = RequestCtx::user(w.other_tenant, ActorId(w.id["other"]));
-    w.s.kernel.publish_policies(&admin, &set).await.unwrap();
+    w.set_policies(w.other_tenant, &set).await;
     let body = json!({ "version": 0, "draft": { "format": "screen-overlays/1", "filters": [] } });
     let path = "/v1/screen-overlays/draft";
     let (st, j) = w.call("PUT", path, "other", Some(body)).await;
@@ -2723,19 +2718,17 @@ async fn a_filter_through_a_summary_matches_nothing() {
         .await;
     assert_eq!(st.as_u16(), 422, "a saved view: {j}");
 
-    let set = format!(
-        "{}\n{}",
-        w.s.manifest.policies,
+    w.add_policies(
+        w.other_tenant,
         r#"
 @id("probe-no-unit")
 forbid (principal, action == Action::"view", resource is OrgUnitRecord);
 @id("probe-unit-summary")
 permit (principal in Role::"manager", action == Action::"view_summary", resource is OrgUnitRecord)
 when { resource.tenant == principal.tenant };
-"#
-    );
-    let admin = kernel_api::RequestCtx::user(w.other_tenant, ActorId(w.id["other"]));
-    w.s.kernel.publish_policies(&admin, &set).await.unwrap();
+"#,
+    )
+    .await;
     let (_, j) = w.call("GET", "/v1/records/learner", "other", None).await;
     assert!(
         j["items"][0]["site_label"].is_string(),
@@ -2816,6 +2809,22 @@ impl W {
             .call("POST", "/v1/screen-overlays/publish", "chief", body)
             .await;
         assert_eq!(st, StatusCode::OK, "{j}");
+    }
+
+    /// Makes `set` the policies of `tenant`, stored as a published version is. Publishing translates the whole set for
+    /// every role first: most of a minute here, and the tests of the publish itself hold that check.
+    async fn set_policies(&self, tenant: TenantId, set: &str) {
+        let (tenant, id) = (tenant.0, Uuid::new_v4());
+        let sql = format!(
+            "INSERT INTO access_policies (tenant_id, id, version, source) VALUES ('{tenant}', '{id}', 1, $set${set}$set$)"
+        );
+        self._db.exec(&sql).await;
+    }
+
+    /// `set_policies`: the pack's and `more`.
+    async fn add_policies(&self, tenant: TenantId, more: &str) {
+        let set = format!("{}\n{more}", self.s.manifest.policies);
+        self.set_policies(tenant, &set).await;
     }
 
     /// Puts `filters` live as an earlier release accepted them: nothing checks them against today's pack.
@@ -3132,16 +3141,14 @@ async fn a_filter_the_pack_broke_is_left_out_and_its_place_is_told() {
     assert_eq!(cut, (&J::Null, &J::Null), "A HIDDEN START: {got}");
 
     // From here on a coordinator reads no internal field of a pupil: `x.secret` is there, and not for them.
-    let set = format!(
-        "{}\n{}",
-        w.s.manifest.policies,
+    w.add_policies(
+        w.tenant,
         r#"
 @id("probe-no-internal")
 forbid (principal in Role::"coordinator", action == Action::"view_internal", resource is Learner);
-"#
-    );
-    let admin = kernel_api::RequestCtx::user(w.tenant, ActorId(w.id["chief"]));
-    w.s.kernel.publish_policies(&admin, &set).await.unwrap();
+"#,
+    )
+    .await;
     let stale = json!([
         "filters.0.items.0",
         "filters.0.items.1",
@@ -3225,17 +3232,15 @@ async fn given_to_a_summary_reader(beside: bool) -> Option<Vec<String>> {
     .await;
     let both = ["kind", "hours"];
     assert_eq!(ids(&w.given("coord", "individual").await), both);
-    let set = format!(
-        "{}\n{}",
-        w.s.manifest.policies,
+    w.add_policies(
+        w.tenant,
         r#"
 @id("probe-people-summary")
 permit (principal in Role::"coordinator", action == Action::"view_summary", resource is Individual)
 when { resource.tenant == principal.tenant };
-"#
-    );
-    let admin = kernel_api::RequestCtx::user(w.tenant, ActorId(w.id["chief"]));
-    w.s.kernel.publish_policies(&admin, &set).await.unwrap();
+"#,
+    )
+    .await;
     let got = ids(&w.given("coord", "individual").await);
     assert_eq!(ids(&w.given("manager", "individual").await), both);
     Some(got)
