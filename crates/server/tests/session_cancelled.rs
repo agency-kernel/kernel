@@ -764,7 +764,7 @@ async fn someone_put_on_a_session_on_site_is_told() {
         (14, "status = 'in_progress'", "ALREADY BEGUN"),
         (
             15,
-            "starts_at = now() - interval '30 days', ends_at = now() - interval '29 days'",
+            "starts_at = '2020-01-06T16:00:00Z', ends_at = '2020-01-06T17:00:00Z'",
             "ALREADY PAST",
         ),
     ] {
