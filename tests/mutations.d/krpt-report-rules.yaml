@@ -352,6 +352,47 @@ mutations:
     fails_with: "OPEN ROW MASKED for coord_a"
     needs: [db]
 
+  # The count of what is missing counts open rows only.
+  - id: open-ratings-counted
+    rule: rpr-7
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "by: occurrence_id, on: occurrence_id, where: { status: [open] }"
+    replace: "by: occurrence_id, on: occurrence_id"
+    run: cargo test -p server --all-features --test reports a_meeting_is_rated_by_the_participants_its_type_names
+    fails_with: "OPEN ONES COUNTED"
+    needs: [db]
+
+  # Whoever was taken off the session is waited for no more.
+  - id: ratings-counted-while-on
+    rule: rpr-7
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "by: occurrence_id, on: occurrence_id, where: { status: [open, complete] }"
+    replace: "by: occurrence_id, on: occurrence_id"
+    run: cargo test -p server --all-features --test reports a_meetings_rating_follows_its_session
+    fails_with: "COUNTED once taken off"
+    needs: [db]
+
+  # A count tells its reader nothing of a rating they cannot read.
+  - id: ratings-counted-as-read
+    rule: rpr-7
+    file: crates/kernel/src/browse.rs
+    search: "                self.residual(s, ctx, rel, \"view\")?\n            } else {"
+    replace: "                self.residual(s, ctx, rel, \"view\").map(|_| Residual::Always)?\n            } else {"
+    run: cargo test -p server --all-features --test reports a_meetings_rating_follows_its_session
+    fails_with: "COUNTED UNSEEN"
+    needs: [db]
+
+  # A draft feedback is no answer yet, even to a reader who sees the draft (its author, also staff);
+  # other staff see no draft at all (the policies).
+  - id: draft-feedback-not-counted
+    rule: rpr-7
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "entity: session_feedback, by: occurrence_id, on: occurrence_id, where: { status: [complete] }"
+    replace: "entity: session_feedback, by: occurrence_id, on: occurrence_id"
+    run: cargo test -p server --all-features --test reports a_meeting_is_rated_by_the_participants_its_type_names
+    fails_with: "OWN DRAFT not counted"
+    needs: [db]
+
   # A cancelled meeting is rated no more.
   - id: rating-frozen-by-cancel
     rule: rpr-7
