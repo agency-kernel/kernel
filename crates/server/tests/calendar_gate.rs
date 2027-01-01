@@ -56,8 +56,7 @@ async fn an_agency_connects_calendars_and_confirms_what_they_show() {
     );
     db.add_tenant(tenant, true).await;
     db.add_org_named(tenant, &[(net, None, "Network")]).await;
-    db.bootstrap_member(tenant, admin, net, "coordinator", &[net])
-        .await;
+    db.bootstrap_admin(tenant, admin, net, &[net]).await;
     let token = s.auth.issue(tenant, admin, 3600).unwrap();
     let call = async |method: &str, path: &str, body: J| {
         let req = Request::builder()

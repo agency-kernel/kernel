@@ -38,7 +38,7 @@ async fn tenant(db: &TestDb, subject: &str) -> RequestCtx {
     db.add_tenant(id, true).await;
     let (net, a) = (Uuid::new_v4(), ActorId(Uuid::new_v4()));
     db.add_org(id, &[(net, None)]).await;
-    db.bootstrap_member(id, a, net, "coordinator", &[net]).await;
+    db.bootstrap_admin(id, a, net, &[net]).await;
     db.exec(&format!(
         "WITH x AS (INSERT INTO accounts (id, issuer, subject) VALUES (gen_random_uuid(), '{ISS}', '{subject}') RETURNING id)
          INSERT INTO account_links (tenant_id, id, account_id, actor_id)

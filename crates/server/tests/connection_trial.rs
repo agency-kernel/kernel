@@ -60,9 +60,8 @@ impl W {
             .add_org_named(tenant, &[(net, None, "Network")])
             .await;
         let who = ActorId(Uuid::new_v4());
-        self.db
-            .bootstrap_member(tenant, who, net, "coordinator", &[net])
-            .await;
+        // The admin role (`admin.roles`) is the manager: the agency's admin holds it beside the coordinator role.
+        self.db.bootstrap_admin(tenant, who, net, &[net]).await;
         let a = RequestCtx::user(tenant, who);
         self.set(&a, "tenant.default_language", json!(language))
             .await;

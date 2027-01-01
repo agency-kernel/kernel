@@ -65,6 +65,9 @@ async fn new_world() -> Option<W> {
         person: nobody,
     };
     w.admin = w.member("coordinator", net, &[net], ADULT).await;
+    // The admin role (`admin.roles`) is the manager: the admin holds it too.
+    w.db.bootstrap_member(w.t, w.admin.actor, net, "manager", &[net])
+        .await;
     w.helper = w.member("coordinator", site, &[site], ADULT).await;
     w.person = w.member("learner", site, &[], ADULT).await;
     Some(w)
@@ -138,12 +141,13 @@ impl W {
 #[tokio::test]
 async fn by_default_only_the_tenants_administrators_ask() {
     let Some(w) = new_world().await else { return };
-    // The admin role over one site, the highest role over the whole tenant, and a member of staff who follows them.
-    let manager = w.member("manager", w.net, &[w.net], ADULT).await;
+    // A coordinator of one site, a coordinator of the whole tenant (no admin role since 30 Dec: the admin role is the
+    // manager), and a member of staff who follows them.
+    let network = w.member("coordinator", w.net, &[w.net], ADULT).await;
     let referent = w.member("referent", w.site, &[w.site], ADULT).await;
     for (who, by) in [
         ("the coordinator of one site", &w.helper),
-        ("a manager", &manager),
+        ("a coordinator of the whole tenant", &network),
         ("a referent", &referent),
         ("the person", &w.person),
     ] {
@@ -275,7 +279,11 @@ async fn only_a_listed_role_asks_and_only_about_an_adult_in_reach() {
         "SOMEONE OF A HIGHER ROLE was asked"
     );
     let second = w.member("coordinator", w.net, &[w.net], ADULT).await;
+    w.db.bootstrap_member(w.t, second.actor, w.net, "manager", &[w.net])
+        .await;
     assert_eq!(w.try_ask(&w.admin, &w.helper).await, "asked");
+    // both of `second`'s roles may be asked for, so only the admin rule refuses it (not its rank)
+    w.roles(&["manager", "coordinator"]).await;
     assert_eq!(
         w.try_ask(&w.admin, &second).await,
         "assisted.not_possible",

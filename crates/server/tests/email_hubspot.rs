@@ -24,8 +24,7 @@ async fn agency(db: &TestDb) -> (Kernel, RequestCtx) {
     db.add_tenant(tenant, true).await;
     db.add_org_named(tenant, &[(net, None, "Network")]).await;
     let who = ActorId(Uuid::new_v4());
-    db.bootstrap_member(tenant, who, net, "coordinator", &[net])
-        .await;
+    db.bootstrap_admin(tenant, who, net, &[net]).await;
     (k, RequestCtx::user(tenant, who))
 }
 

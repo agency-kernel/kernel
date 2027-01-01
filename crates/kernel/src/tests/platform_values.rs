@@ -35,7 +35,7 @@ async fn admin(db: &TestDb) -> RequestCtx {
     db.add_tenant(t, true).await;
     let net = Uuid::new_v4();
     db.add_org(t, &[(net, None)]).await;
-    db.bootstrap_member(t, a, net, "coordinator", &[net]).await;
+    db.bootstrap_admin(t, a, net, &[net]).await;
     RequestCtx::user(t, a)
 }
 

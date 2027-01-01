@@ -79,6 +79,9 @@ async fn world() -> Option<W> {
             .await;
         people.push((id, s.auth.issue(tenant, ActorId(id), 3600).unwrap()));
     }
+    // The admin role (`admin.roles`) is the manager: the network's coordinator, the admin, holds it too.
+    db.bootstrap_member(tenant, ActorId(people[1].0), net, "manager", &[net])
+        .await;
     let mut w = W {
         s,
         db,

@@ -62,7 +62,12 @@ impl W {
             ("parent", vec![]),
         ] {
             let a = ActorId(Uuid::new_v4());
-            self.db.bootstrap_member(id, a, net, role, &scope).await;
+            if role == "coordinator" {
+                // The admin role (`admin.roles`) is the manager: the admin holds it beside the coordinator role.
+                self.db.bootstrap_admin(id, a, net, &scope).await;
+            } else {
+                self.db.bootstrap_member(id, a, net, role, &scope).await;
+            }
             actors.push(a);
             toks.push(self.s.auth.issue(id, a, 3600).unwrap());
         }

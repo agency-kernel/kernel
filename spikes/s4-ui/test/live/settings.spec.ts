@@ -1,5 +1,5 @@
 // Agency settings (page.settings, settings@1) against the real kernel API (`/v1/settings`): a network-wide
-// coordinator (the tutoring pack's `admin.roles`, managing every unit: tenant values are set by tenant-wide admins only)
+// manager (the tutoring pack's `admin.roles`, managing every unit: tenant values are set by tenant-wide admins only)
 // changes a setting with live validation and puts it back; a site's coordinator reads them without editing; a tutor
 // gets no settings at all; a save on a stale read is refused, read again with the other admin's value shown beside
 // this one's, and saved on the new version. Data: the
@@ -33,8 +33,8 @@ const field = (page: Page, key: string) => item(page, key).locator('input, selec
 const save = (page: Page) => page.locator('form[data-node=settings]').getByRole('button', { name: 'Save' });
 const notice = (page: Page) => page.locator('form[data-node=settings] [data-notice]');
 
-test('a network-wide coordinator changes a setting: refused out of range while typing, saved, then back to the default', async ({ page }) => {
-  const errors = await open(page, 'net_coordinator', 'coordinator');
+test('a network-wide manager changes a setting: refused out of range while typing, saved, then back to the default', async ({ page }) => {
+  const errors = await open(page, 'net_manager', 'manager');
   await expect(item(page, 'tenant.time_zone')).toBeVisible();
   await field(page, KEY).fill('500');
   await expect(item(page, KEY).getByRole('alert')).toContainText('between 0 and 120');
@@ -78,8 +78,8 @@ test('a tutor gets no settings', async ({ page }) => {
 test('a save on a stale read is refused, read again with the change kept, and saved on the new version', async ({ browser }) => {
   const a = await browser.newPage();
   const b = await browser.newPage();
-  await open(a, 'net_coordinator', 'coordinator');
-  await open(b, 'admin', 'coordinator');
+  await open(a, 'net_manager', 'manager');
+  await open(b, 'manager', 'manager');
   // b's previews wait until its save has met the stale version, so the save is what finds it
   let previews!: () => void;
   const held = new Promise<void>((ok) => (previews = ok));
@@ -93,7 +93,7 @@ test('a save on a stale read is refused, read again with the change kept, and sa
   await expect(notice(b)).toContainText('changed by someone else');
   previews();
   await expect(field(b, KEY)).toHaveValue('50'); // b's change, still on top
-  await expect(item(b, KEY).locator('[data-moved]')).toHaveText('Changed by someone else: now 40'); // a's value, shown
+  await expect(item(b, KEY).locator('[data-moved]')).toHaveText('Changed by someone else: now 40 minutes'); // a's value, shown
   await save(b).click();
   await expect(notice(b)).toHaveText('Saved.');
   await b.reload();

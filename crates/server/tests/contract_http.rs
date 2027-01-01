@@ -222,7 +222,7 @@ async fn contract_v1_http_envelopes_are_unchanged_or_bumped() {
     // written by the pack's admin role. Each item's `value` and `default` take the key's declared type, so they fold
     // to one `value` entry (the registry decides them, not the contract); the rest is merged over the items.
     let admin = Uuid::new_v4();
-    db.bootstrap_member(tenant, ActorId(admin), net, "coordinator", &[net])
+    db.bootstrap_admin(tenant, ActorId(admin), net, &[net])
         .await;
     let admin_tok = s.auth.issue(tenant, ActorId(admin), 3600).unwrap();
     let settings_call = |method: &'static str, path: &'static str, body: Option<J>| {

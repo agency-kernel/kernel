@@ -130,11 +130,10 @@ async fn world_on(man: &'static manifest::Manifest) -> Option<W> {
     db.add_org(other, &[(other_site, None)]).await;
     db.bootstrap_member(other, ActorId(om), other_site, "manager", &[other_site])
         .await;
-    // the settings are for the roles of `admin.roles`: the pack's coordinators
+    // the settings are for the roles of `admin.roles`: the pack's managers, who coordinate the network too
     let (adm, other_adm) = (Uuid::new_v4(), Uuid::new_v4());
     for (t, a, unit) in [(tenant, adm, net), (other, other_adm, other_site)] {
-        db.bootstrap_member(t, ActorId(a), unit, "coordinator", &[unit])
-            .await;
+        db.bootstrap_admin(t, ActorId(a), unit, &[unit]).await;
     }
     let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
     let clock: Arc<dyn Clock> = test_clock.clone();

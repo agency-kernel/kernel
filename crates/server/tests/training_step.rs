@@ -90,9 +90,7 @@ impl W {
             .add_org_named(tenant, &[(net, None, "Network")])
             .await;
         let who = ActorId(Uuid::new_v4());
-        self.db
-            .bootstrap_member(tenant, who, net, "coordinator", &[net])
-            .await;
+        self.db.bootstrap_admin(tenant, who, net, &[net]).await;
         Agency {
             tenant,
             net,
@@ -443,8 +441,7 @@ async fn nobody_records_their_own_training_through_a_colleague() {
     w.db.add_org_named(a.tenant, &[(Uuid::new_v4(), None, "Other")])
         .await;
     let colleague = ActorId(Uuid::new_v4());
-    w.db.bootstrap_member(a.tenant, colleague, net, "coordinator", &[net])
-        .await;
+    w.db.bootstrap_admin(a.tenant, colleague, net, &[net]).await;
     w.db.exec(&format!(
         "INSERT INTO delegations (tenant_id, id, actor_id, subject_id, org_unit_id) \
          VALUES ('{t}', gen_random_uuid(), '{me}', '{}', '{net}')",

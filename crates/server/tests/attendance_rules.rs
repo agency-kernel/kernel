@@ -18,9 +18,10 @@ use serde_json::{Value as J, json};
 use server::{AppState, DevAuth, Shared, app};
 use tower::ServiceExt;
 
-const PEOPLE: [(&str, &str); 5] = [
-    // who publishes the agency's own policies
+const PEOPLE: [(&str, &str); 6] = [
+    // who publishes the agency's own policies: a manager (`admin.roles`) who also coordinates the network
     ("admin", "coordinator"),
+    ("admin", "manager"),
     ("manager", "manager"),
     ("coord", "coordinator"),
     ("tutor", "tutor"),

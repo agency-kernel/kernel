@@ -1398,7 +1398,7 @@ mutations:
     search: "                    if !self.role_rank(a)?.is_some_and(|ar| rank < ar) {\n"
     replace: "                    if !self.role_rank(a)?.is_some_and(|_| true) {\n"
     run: cargo test -p kernel --features testkit --lib tests::signup::a_pack_whose_requests_open_as_staff_does_not_load
-    fails_with: "A LISTED ROLE STILL RANKS BELOW EVERY ADMIN ROLE: coordinator"
+    fails_with: "A LISTED ROLE STILL RANKS BELOW EVERY ADMIN ROLE: manager"
     needs: [db]
 
   - id: kid-signup-open-granted

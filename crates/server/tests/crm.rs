@@ -127,9 +127,7 @@ impl W {
             .add_org_named(tenant, &[(net, None, "Network")])
             .await;
         let who = ActorId(Uuid::new_v4());
-        self.db
-            .bootstrap_member(tenant, who, net, "coordinator", &[net])
-            .await;
+        self.db.bootstrap_admin(tenant, who, net, &[net]).await;
         Agency {
             admin: RequestCtx::user(tenant, who),
             token: self.s.auth.issue(tenant, who, 3600).unwrap(),

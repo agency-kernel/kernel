@@ -118,9 +118,7 @@ impl W {
             )
             .await;
         let boss = ActorId(Uuid::new_v4());
-        self.db
-            .bootstrap_member(id, boss, net, "coordinator", &[net])
-            .await;
+        self.db.bootstrap_admin(id, boss, net, &[net]).await;
         let admin = self.s.auth.issue(id, boss, 3600).unwrap();
         T { id, a, b, c, admin }
     }

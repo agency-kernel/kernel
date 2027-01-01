@@ -129,8 +129,7 @@ async fn world_with(m: &'static Manifest, install: bool, pool_size: usize) -> Op
     let net = Uuid::new_v4();
     db.add_org(tenant, &[(net, None)]).await;
     let admin = ActorId(Uuid::new_v4());
-    db.bootstrap_member(tenant, admin, net, "coordinator", &[net])
-        .await;
+    db.bootstrap_admin(tenant, admin, net, &[net]).await;
     let clock = Arc::new(FixedClock(at(NOON)));
     let k = Arc::new(db.kernel_of(clock, m, pool_size));
     let probe = Probe::default();

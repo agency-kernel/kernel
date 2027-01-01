@@ -165,9 +165,14 @@ impl W {
             ("tutor", vec![]),
         ] {
             let who = ActorId(Uuid::new_v4());
-            self.db
-                .bootstrap_member(tenant, who, net, role, &manages)
-                .await;
+            if role == "coordinator" {
+                // The admin role (`admin.roles`) is the manager: each admin holds it beside the coordinator role.
+                self.db.bootstrap_admin(tenant, who, net, &manages).await;
+            } else {
+                self.db
+                    .bootstrap_member(tenant, who, net, role, &manages)
+                    .await;
+            }
             tokens.push(self.s.auth.issue(tenant, who, 3600).unwrap());
         }
         let [admin, site_admin, tutor] = tokens.try_into().unwrap();

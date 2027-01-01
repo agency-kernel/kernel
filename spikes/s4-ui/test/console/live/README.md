@@ -10,10 +10,10 @@ cd spikes/s4-ui/console && npm run build
 npx playwright test -c ../test/console/live.config.ts
 ```
 
-The seed: one agency whose `admin.roles` is the pack default (coordinator). `admin` is a coordinator, `manager` may
-only read the settings, and the server refuses `tutor`. Its steps publish twice (versions 1 and 2) and then change a
+The seed: one agency whose `admin.roles` is the pack default (manager). `admin` is a manager, `coordinator` (of
+the whole network) may only read the settings, and the server refuses `tutor`. Its steps publish twice (versions 1 and 2) and then change a
 value directly (the settings version moves to 3, the live one stays 2). `agency.spec.ts` runs in order and shares
-the server: the admin drafts a change (saved on the server, still there after a reload), the manager reads that draft
+the server: the admin drafts a change (saved on the server, still there after a reload), the coordinator reads that draft
 and is refused a publish, the admin publishes it from the review page (version 4: publishes and direct changes share
 one counter) and restores version 2 (version 5); the last two publish through the API behind the page.
 

@@ -59,7 +59,7 @@ async fn world() -> Option<W> {
     )
     .await;
     let id: BTreeMap<&'static str, Uuid> = PEOPLE.iter().map(|k| (*k, Uuid::new_v4())).collect();
-    let members: [(&str, Uuid, &str, Vec<Uuid>); 9] = [
+    let members: [(&str, Uuid, &str, Vec<Uuid>); 10] = [
         ("manager", net, "manager", vec![]),
         ("coord_a", site_a, "coordinator", vec![site_a]),
         ("coord_b", site_b, "coordinator", vec![site_b]),
@@ -68,6 +68,7 @@ async fn world() -> Option<W> {
         ("parent", site_a, "parent", vec![]),
         ("child", site_a, "learner", vec![]),
         ("child2", site_a, "learner", vec![]),
+        ("admin", net, "manager", vec![net]),
         ("admin", net, "coordinator", vec![net]),
     ];
     for (who, unit, role, scope) in &members {

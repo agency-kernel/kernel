@@ -63,7 +63,12 @@ impl W {
             ("parent", vec![]),
         ] {
             let a = ActorId(Uuid::new_v4());
-            self.db.bootstrap_member(tenant, a, net, role, &scope).await;
+            if role == "coordinator" {
+                // The admin role (`admin.roles`) is the manager: each admin holds it beside the coordinator role.
+                self.db.bootstrap_admin(tenant, a, net, &scope).await;
+            } else {
+                self.db.bootstrap_member(tenant, a, net, role, &scope).await;
+            }
             actors.push(a);
             toks.push(self.s.auth.issue(tenant, a, 3600).unwrap());
         }
@@ -516,10 +521,9 @@ async fn a_site_coordinator_cannot_save_or_publish_the_tenant_overlay() {
     w.db.add_org_named(tenant, &[(net, None, "Network"), (site, Some(net), "Site")])
         .await;
     let (n, c) = (ActorId(Uuid::new_v4()), ActorId(Uuid::new_v4()));
-    w.db.bootstrap_member(tenant, n, net, "coordinator", &[net])
-        .await;
-    w.db.bootstrap_member(tenant, c, site, "coordinator", &[site])
-        .await;
+    // Both hold the admin role (`admin.roles`: manager) beside the coordinator role.
+    w.db.bootstrap_admin(tenant, n, net, &[net]).await;
+    w.db.bootstrap_admin(tenant, c, site, &[site]).await;
     let net_admin = w.s.auth.issue(tenant, n, 3600).unwrap();
     let site_admin = w.s.auth.issue(tenant, c, 3600).unwrap();
     let body =

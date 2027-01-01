@@ -75,8 +75,7 @@ async fn settings_resolve_by_target_with_the_principals_audience() {
     let net = Uuid::new_v4();
     db.add_org(tenant, &[(net, None)]).await;
     let (coordinator, tutor) = (ActorId(Uuid::new_v4()), ActorId(Uuid::new_v4()));
-    db.bootstrap_member(tenant, coordinator, net, "coordinator", &[net])
-        .await;
+    db.bootstrap_admin(tenant, coordinator, net, &[net]).await;
     db.bootstrap_member(tenant, tutor, net, "tutor", &[]).await;
     let k = Arc::new(
         db.kernel(Arc::new(FixedClock(0)))
@@ -162,8 +161,7 @@ async fn a_pack_keys_unit_is_held_to_the_vocabulary() {
     let net = Uuid::new_v4();
     db.add_org(tenant, &[(net, None)]).await;
     let admin = ActorId(Uuid::new_v4());
-    db.bootstrap_member(tenant, admin, net, "coordinator", &[net])
-        .await;
+    db.bootstrap_admin(tenant, admin, net, &[net]).await;
     let edits = [
         (
             "packs/core/config-registry.yaml",

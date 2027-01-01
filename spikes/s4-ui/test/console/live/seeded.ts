@@ -9,7 +9,7 @@ export const seeded = (): Agency =>
   JSON.parse(readFileSync(new URL('../../../out/console-seeded.json', import.meta.url), 'utf8'))['console-agency'];
 
 /** Opens `hash` of the product console as `who`, signed in as a sign-in does it. */
-export async function as(page: Page, who: 'admin' | 'manager' | 'tutor', hash: string, search = '') {
+export async function as(page: Page, who: 'admin' | 'coordinator' | 'tutor', hash: string, search = '') {
   const a = seeded();
   await signIn(page, a.tokens[who]);
   await page.goto(`/${search}${hash.replace('{agency}', a.tenant)}`);

@@ -5,8 +5,8 @@
       "key": "console-agency",
       "org": [["net", null, "Network"], ["north", "net", "North site"]],
       "members": [
-        { "key": "admin", "role": "coordinator", "unit": "net", "scope": ["net"] },
-        { "key": "manager", "role": "manager", "unit": "net" },
+        { "key": "admin", "role": "manager", "unit": "net", "scope": ["net"] },
+        { "key": "coordinator", "role": "coordinator", "unit": "net", "scope": ["net"] },
         { "key": "tutor", "role": "tutor", "unit": "north" }
       ],
       "records": {},

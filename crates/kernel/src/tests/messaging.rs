@@ -70,8 +70,7 @@ async fn world(env: Environment) -> Option<W> {
     let net = Uuid::new_v4();
     db.add_org(tenant, &[(net, None)]).await;
     let admin = ActorId(Uuid::new_v4());
-    db.bootstrap_member(tenant, admin, net, "coordinator", &[net])
-        .await;
+    db.bootstrap_admin(tenant, admin, net, &[net]).await;
     let clock = Arc::new(MutClock(Mutex::new(at(NOON))));
     let k = Arc::new(db.kernel(clock.clone()));
     Some(W {

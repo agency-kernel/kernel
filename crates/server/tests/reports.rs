@@ -179,7 +179,7 @@ async fn world_on(man: &'static manifest::Manifest) -> Option<W> {
     )
     .await;
     let id: BTreeMap<&'static str, Uuid> = PEOPLE.iter().map(|k| (*k, Uuid::new_v4())).collect();
-    let members: [(&str, Uuid, &str, Vec<Uuid>); 11] = [
+    let members: [(&str, Uuid, &str, Vec<Uuid>); 12] = [
         ("manager", net, "manager", vec![]),
         ("coord_a", site_a, "coordinator", vec![site_a]),
         ("referent", site_a, "referent", vec![]),
@@ -189,6 +189,7 @@ async fn world_on(man: &'static manifest::Manifest) -> Option<W> {
         ("parent", site_a, "parent", vec![]),
         ("child", site_a, "learner", vec![]),
         ("child2", site_a, "learner", vec![]),
+        ("admin", net, "manager", vec![net]),
         ("admin", net, "coordinator", vec![net]),
         ("admin", net, "test_admin", vec![]),
     ];
@@ -3454,9 +3455,12 @@ async fn reminders_and_the_daily_notice_are_automations() {
         .map(|(t, _)| w.key_of(*t))
         .collect();
     to.sort();
+    // The admin holds two staff memberships (manager, the admin role, and coordinator): two notices a firing.
     assert_eq!(
         to,
-        ["admin", "admin", "coord_a", "coord_a", "manager", "manager"]
+        [
+            "admin", "admin", "admin", "admin", "coord_a", "coord_a", "manager", "manager"
+        ]
     );
     w.done().await;
 }

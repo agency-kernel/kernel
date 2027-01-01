@@ -101,10 +101,8 @@ async fn world() -> Option<World> {
     .await;
     db.add_org(other, &[(x, None)]).await;
     let (admin, admin2) = (ActorId(Uuid::new_v4()), ActorId(Uuid::new_v4()));
-    db.bootstrap_member(tenant, admin, n, "coordinator", &[n])
-        .await;
-    db.bootstrap_member(other, admin2, x, "coordinator", &[x])
-        .await;
+    db.bootstrap_admin(tenant, admin, n, &[n]).await;
+    db.bootstrap_admin(other, admin2, x, &[x]).await;
     let tutor = ActorId(Uuid::new_v4());
     db.bootstrap_member(tenant, tutor, a, "tutor", &[]).await;
     // Two sites per group at most, so the cap is reached without a big tree.

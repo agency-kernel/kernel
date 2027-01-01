@@ -1,0 +1,64 @@
+# Mutation checks of area `boui-admin-manager` (format and rules: tests/mutations.d/README.md).
+# The tutoring pack's admin is the manager (ADR 004 amendment of 30 Dec 2026): each admin act a coordinator lost,
+# and the pack value itself.
+format: mutations/1
+mutations:
+  # The pack names the coordinator again: a network coordinator is the admin.
+  - id: boui-admin-roles-manager
+    rule: boui-68
+    file: packs/tutoring/config.yaml
+    search: "  admin.roles: [manager]\n"
+    replace: "  admin.roles: [coordinator]\n"
+    run: cargo test -p kernel --all-features --lib tests::settings::a_coordinator_is_no_admin_a_manager_is
+    fails_with: "THE PACK'S ADMIN ROLE IS THE MANAGER"
+    needs: [db]
+
+  # The settings document lets anyone change it.
+  - id: boui-admin-settings-gate
+    rule: boui-68
+    file: crates/kernel/src/settings.rs
+    search: "        // Access first: nothing about the tenant's values or version is told to a caller who may not edit.\n        if !self.settings_allowed(s, ctx, \"edit\")? {\n            return Err(KernelError::Forbidden);\n        }\n        // Every key of the document is tenant-scoped: it holds for every org unit, so only an admin whose one\n        // membership manages them all changes it (a site's coordinator would otherwise set it for every site).\n        self.require_tenant_wide(s, ctx).await?;\n"
+    replace: "        // no access gate\n"
+    run: cargo test -p kernel --all-features --lib tests::settings::a_coordinator_is_no_admin_a_manager_is
+    fails_with: "A NETWORK COORDINATOR IS NO ADMIN: SETTINGS"
+    needs: [db]
+
+  # A tenant value is set by anyone.
+  - id: boui-admin-value-gate
+    rule: boui-68
+    file: crates/kernel/src/config.rs
+    search: "            if !self.settings_allowed(&s, ctx, \"edit\")? {\n                return Err(KernelError::Forbidden);\n            }\n            self.require_tenant_wide(&s, ctx).await?;\n            if d.ty == manifest::KeyType::FormRuleSet {"
+    replace: "            if d.ty == manifest::KeyType::FormRuleSet {"
+    run: cargo test -p kernel --all-features --lib tests::settings::a_coordinator_is_no_admin_a_manager_is
+    fails_with: "A NETWORK COORDINATOR IS NO ADMIN: A TENANT VALUE"
+    needs: [db]
+
+  # The config draft is published by anyone.
+  - id: boui-admin-publish-gate
+    rule: boui-68
+    file: crates/kernel/src/config_versions/mod.rs
+    search: "            async {\n                self.require_edit(s, ctx).await?;\n                // The version row first (every writer's lock order), then the draft as that lock sees it."
+    replace: "            async {\n                // The version row first (every writer's lock order), then the draft as that lock sees it."
+    run: cargo test -p kernel --all-features --lib tests::settings::a_coordinator_is_no_admin_a_manager_is
+    fails_with: "A NETWORK COORDINATOR IS NO ADMIN: THE CONFIG PUBLISH"
+    needs: [db]
+
+  # The screens draft is written by anyone.
+  - id: boui-admin-screens-gate
+    rule: boui-68
+    file: crates/kernel/src/ui_overlays/mod.rs
+    search: "        if !self.settings_allowed(s, ctx, \"edit\")? {\n            return Err(KernelError::Forbidden);\n        }\n        // The overlay holds for every org unit: only a tenant-wide admin changes it (as for tenant settings).\n        self.require_tenant_wide(s, ctx).await?;\n"
+    replace: "        // no access gate\n"
+    run: cargo test -p kernel --all-features --lib tests::settings::a_coordinator_is_no_admin_a_manager_is
+    fails_with: "A NETWORK COORDINATOR IS NO ADMIN: THE SCREENS"
+    needs: [db]
+
+  # The agency's policies are published by anyone.
+  - id: boui-admin-policies-gate
+    rule: boui-68
+    file: crates/kernel/src/policies.rs
+    search: "            self.require_admin(&s)?;\n            self.require_tenant_wide(&s, ctx).await?;\n            // A person named by id"
+    replace: "            // A person named by id"
+    run: cargo test -p kernel --all-features --lib tests::settings::a_coordinator_is_no_admin_a_manager_is
+    fails_with: "A NETWORK COORDINATOR IS NO ADMIN: THE POLICIES"
+    needs: [db]

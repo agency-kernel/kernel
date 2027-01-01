@@ -92,9 +92,7 @@ impl W {
         ];
         self.db.add_org_named(tenant, &org).await;
         let [admin, m, c] = [(); 3].map(|()| ActorId(Uuid::new_v4()));
-        self.db
-            .bootstrap_member(tenant, admin, net, "coordinator", &[net])
-            .await;
+        self.db.bootstrap_admin(tenant, admin, net, &[net]).await;
         self.db
             .bootstrap_member(tenant, m, net, "manager", &[net])
             .await;

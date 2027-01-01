@@ -103,9 +103,14 @@ impl W {
             ("parent", net, vec![]),
         ] {
             let a = ActorId(Uuid::new_v4());
-            self.db
-                .bootstrap_member(tenant, a, unit, role, &scope)
-                .await;
+            if role == "coordinator" {
+                // The admin role (`admin.roles`) is the manager: each admin holds it beside the coordinator role.
+                self.db.bootstrap_admin(tenant, a, unit, &scope).await;
+            } else {
+                self.db
+                    .bootstrap_member(tenant, a, unit, role, &scope)
+                    .await;
+            }
             actors.push(a);
         }
         let tok = |a: ActorId| self.s.auth.issue(tenant, a, 3600).unwrap();

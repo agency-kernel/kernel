@@ -62,7 +62,13 @@ async fn world() -> Option<W> {
         &[(net, None), (site_a, Some(net)), (site_b, Some(net))],
     )
     .await;
-    let id: BTreeMap<&'static str, Uuid> = PEOPLE.iter().map(|k| (*k, Uuid::new_v4())).collect();
+    let mut id: BTreeMap<&'static str, Uuid> =
+        PEOPLE.iter().map(|k| (*k, Uuid::new_v4())).collect();
+    // Who sets the agency's values: a manager (`admin.roles`) and coordinator of the network. The network's
+    // coordinator ("admin") is no manager: the tests read them as a coordinator of the whole agency.
+    id.insert("boss", Uuid::new_v4());
+    db.bootstrap_admin(tenant, ActorId(id["boss"]), net, &[net])
+        .await;
     let members: [(&str, Uuid, &str, Vec<Uuid>); 10] = [
         ("admin", net, "coordinator", vec![net]),
         ("manager", net, "manager", vec![]),
@@ -83,7 +89,7 @@ async fn world() -> Option<W> {
     db.add_tenant(other.0, true).await;
     db.add_org(other.0, &[(other.1, None)]).await;
     let all = [other.1];
-    db.bootstrap_member(other.0, ActorId(id["other"]), other.1, "coordinator", &all)
+    db.bootstrap_admin(other.0, ActorId(id["other"]), other.1, &all)
         .await;
     for role in ["manager", "tutor"] {
         db.bootstrap_member(other.0, ActorId(id["other"]), other.1, role, &[])
@@ -177,7 +183,7 @@ impl W {
     }
 
     async fn setting(&self, key: &str, v: J) {
-        self.setting_of((self.tenant, "admin"), key, v).await;
+        self.setting_of((self.tenant, "boss"), key, v).await;
     }
 
     async fn setting_of(&self, (tenant, who): (TenantId, &str), key: &str, v: J) {
@@ -600,7 +606,7 @@ async fn each_agency_times_its_own() {
         let theirs = w.look(w.other.0, Look::All).await;
         assert_eq!(theirs, over_there, "THERE ON {day}");
     }
-    let ctx = RequestCtx::user(w.tenant, ActorId(w.id["admin"]));
+    let ctx = RequestCtx::user(w.tenant, ActorId(w.id["boss"]));
     for bad in ["02-29", "2-15", "13-01", "15 February"] {
         let set = (w.s.kernel).set_tenant_setting(&ctx, "volunteer_assessment.end_on", json!(bad));
         assert!(set.await.is_err(), "NO DAY OF THE YEAR: {bad}");

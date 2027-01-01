@@ -47,8 +47,7 @@ async fn world() -> Option<W> {
     db.add_org(tenant, &[(site, None)]).await;
     db.bootstrap_member(tenant, ActorId(m), site, "manager", &[site])
         .await;
-    db.bootstrap_member(tenant, ActorId(a), site, "coordinator", &[site])
-        .await;
+    db.bootstrap_admin(tenant, ActorId(a), site, &[site]).await;
     let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
     let clock: Arc<dyn Clock> = test_clock.clone();
     let kernel = Arc::new(server::edge::widest_rates(man).into_iter().fold(

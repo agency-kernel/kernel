@@ -84,7 +84,8 @@ async fn world() -> Option<W> {
             ("remote_coordinator", net, vec![net]),
         ],
         vec![("tutor", a, vec![])],
-        vec![("coordinator", net, vec![net])],
+        // The admin: a manager (`admin.roles`) and a coordinator of the network.
+        vec![("manager", net, vec![net]), ("coordinator", net, vec![net])],
     ] {
         let id = Uuid::new_v4();
         for (role, unit, scope) in seats {

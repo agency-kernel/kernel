@@ -100,7 +100,7 @@ async fn world() -> Option<W> {
     let (net, site) = (Uuid::new_v4(), Uuid::new_v4());
     db.add_org(tenant, &[(net, None), (site, Some(net))]).await;
     let admin = Uuid::new_v4();
-    db.bootstrap_member(tenant, ActorId(admin), net, "coordinator", &[net])
+    db.bootstrap_admin(tenant, ActorId(admin), net, &[net])
         .await;
     db.bootstrap_member(tenant, ActorId(admin), net, "test_admin", &[])
         .await;

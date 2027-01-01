@@ -1,5 +1,5 @@
 // An agency's console against the real server, no fixture (seed.json: two publishes, then a direct change).
-// Tests in this file run in order and share the server: the admin drafts, the manager reads that draft, the admin
+// Tests in this file run in order and share the server: the admin drafts, the coordinator reads that draft, the admin
 // publishes and restores it from the review page; the next ones publish behind the page's back, and the last one
 // publishes a colour from the Theme page.
 import { expect, test, type Page } from '@playwright/test';
@@ -70,14 +70,14 @@ test("the admin: below it, the agency's own log from GET /v1/audit says who chan
   expect(log).toEqual(expect.arrayContaining(['GET /v1/audit 200']));
 });
 
-test('platform support: the coordinator over the whole agency reads the grants from the real server', async ({ page }) => {
+test('platform support: the manager over the whole agency reads the grants from the real server', async ({ page }) => {
   const log = apiLog(page);
   await as(page, 'admin', '#/agency/{agency}/support');
   await expect(page.locator('[data-section="agency-support"]')).toContainText('Nobody from the platform has asked to see your records.');
   expect(log).toEqual(expect.arrayContaining(['GET /v1/support-grants 200']));
 });
 
-for (const who of ['manager', 'tutor'] as const)
+for (const who of ['coordinator', 'tutor'] as const)
   test(`platform support: a ${who} is refused by the real server, and sees why`, async ({ page }) => {
     const log = apiLog(page);
     await as(page, who, '#/agency/{agency}/support');
@@ -107,14 +107,14 @@ test('in French, from the server too', async ({ page }) => {
   await expect(main(page)).toContainText(/En ligne : version 2, publiée le /);
 });
 
-test('a manager sees the admin\'s draft but cannot change it, nor publish it', async ({ page }) => {
-  await as(page, 'manager', '#/agency/{agency}/settings');
+test('a coordinator sees the admin\'s draft but cannot change it, nor publish it', async ({ page }) => {
+  await as(page, 'coordinator', '#/agency/{agency}/settings');
   await loaded(page);
   const week = page.locator('[data-key="tenant.week_starts_on"] select');
   await expect(week).toHaveValue('sunday');
   await expect(week).toBeDisabled();
   await expect(bar(page)).toHaveAttribute('data-count', '1');
-  await as(page, 'manager', '#/agency/{agency}/publish');
+  await as(page, 'coordinator', '#/agency/{agency}/publish');
   await loaded(page);
   await page.getByRole('textbox', { name: /reason/i }).fill('Not mine to publish');
   await page.getByRole('button', { name: /^Publish version \d+$/ }).click();

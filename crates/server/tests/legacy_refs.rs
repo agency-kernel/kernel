@@ -73,6 +73,9 @@ async fn agency(db: &TestDb, s: &Shared) -> Agency {
         tokens.push(s.auth.issue(tenant, ActorId(id), 3600).unwrap());
         ids.push(id);
     }
+    // The admin role (`admin.roles`) is the manager: the network's coordinator, the admin, holds it too.
+    db.bootstrap_member(tenant, ActorId(ids[3]), net, "manager", &[net])
+        .await;
     Agency {
         site,
         manager: tokens[0].clone(),

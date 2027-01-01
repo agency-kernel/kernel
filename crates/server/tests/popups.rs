@@ -616,14 +616,9 @@ async fn a_tenant_publishes_its_own_popup() {
         );
     }
     let site_admin = Uuid::new_v4();
-    w.db.bootstrap_member(
-        w.tenant,
-        ActorId(site_admin),
-        w.site,
-        "coordinator",
-        &[w.site],
-    )
-    .await;
+    // The admin role (`admin.roles`) is the manager: a site's admin holds it beside the coordinator role.
+    w.db.bootstrap_admin(w.tenant, ActorId(site_admin), w.site, &[w.site])
+        .await;
     let (st, j) = w.publish(site_admin, own_doc(json!({}))).await;
     assert_eq!(
         (st, j["code"].as_str()),

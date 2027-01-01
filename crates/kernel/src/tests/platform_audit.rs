@@ -36,10 +36,9 @@ async fn tenant(db: &TestDb) -> Tenant {
         ActorId(Uuid::new_v4()),
     );
     db.add_org(id, &[(net, None), (site, Some(net))]).await;
-    db.bootstrap_member(id, a, net, "coordinator", &[net]).await;
+    db.bootstrap_admin(id, a, net, &[net]).await;
     db.bootstrap_member(id, t, net, "tutor", &[]).await;
-    db.bootstrap_member(id, sa, site, "coordinator", &[site])
-        .await;
+    db.bootstrap_admin(id, sa, site, &[site]).await;
     Tenant {
         id,
         net,

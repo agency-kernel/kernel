@@ -1806,9 +1806,12 @@ async fn an_ended_role_closes_the_next_request_with_the_same_token() {
 async fn two_admins_ending_each_other_keep_one() {
     let Some(w) = world().await else { return };
     let (staff_m, other_m, other) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
-    // The world's staff member is the agency's one tenant-wide admin (a coordinator of its top unit): name their row.
+    // The world's staff member is the agency's one tenant-wide admin: the coordinator of its top unit is given the
+    // admin role (`admin.roles`: manager) there too, and that row is named.
     w.db.exec(&format!(
-        "UPDATE memberships SET id = '{staff_m}' WHERE tenant_id = '{}' AND role = 'coordinator'",
+        "INSERT INTO memberships (tenant_id, id, actor_id, org_unit_id, role, scope) \
+         SELECT tenant_id, '{staff_m}', actor_id, org_unit_id, 'manager', scope FROM memberships \
+         WHERE tenant_id = '{}' AND role = 'coordinator' LIMIT 1",
         w.a.0
     ))
     .await;
@@ -1816,7 +1819,10 @@ async fn two_admins_ending_each_other_keep_one() {
         .member(
             other,
             "staff-2",
-            &[(other_m, w.a, w.net, "coordinator", &[w.net])],
+            &[
+                (other_m, w.a, w.net, "manager", &[w.net]),
+                (Uuid::new_v4(), w.a, w.net, "coordinator", &[w.net]),
+            ],
         )
         .await;
     let (x, y) = tokio::join!(w.end(&w.staff, other_m), w.end(&tok, staff_m));
@@ -1825,7 +1831,7 @@ async fn two_admins_ending_each_other_keep_one() {
     // Exactly one live admin row is left (the statement fails otherwise), checked first so that a real double end
     // shows as one whatever the answers were.
     w.db.exec(&format!(
-        "DO $$ BEGIN IF (SELECT count(*) FROM memberships WHERE tenant_id = '{}' AND role = 'coordinator' \
+        "DO $$ BEGIN IF (SELECT count(*) FROM memberships WHERE tenant_id = '{}' AND role = 'manager' \
          AND (ends_at IS NULL OR ends_at > now())) <> 1 THEN RAISE EXCEPTION 'one admin always remains'; \
          END IF; END $$",
         w.a.0
@@ -1855,8 +1861,12 @@ async fn two_admins_ending_each_other_keep_one() {
 async fn an_admin_set_to_end_does_not_keep_the_agency() {
     let Some(w) = world().await else { return };
     let (staff_m, stand_in_m, stand_in) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    // The admin role (`admin.roles`) is the manager: the staff member, the network's coordinator, is given the
+    // agency's admin membership too, and that is the one ended.
     w.db.exec(&format!(
-        "UPDATE memberships SET id = '{staff_m}' WHERE tenant_id = '{}' AND role = 'coordinator'",
+        "INSERT INTO memberships (tenant_id, id, actor_id, org_unit_id, role, scope) \
+         SELECT tenant_id, '{staff_m}', actor_id, org_unit_id, 'manager', scope FROM memberships \
+         WHERE tenant_id = '{}' AND role = 'coordinator' LIMIT 1",
         w.a.0
     ))
     .await;
@@ -1864,7 +1874,10 @@ async fn an_admin_set_to_end_does_not_keep_the_agency() {
         .member(
             stand_in,
             "staff-2",
-            &[(stand_in_m, w.a, w.net, "coordinator", &[w.net])],
+            &[
+                (stand_in_m, w.a, w.net, "manager", &[w.net]),
+                (Uuid::new_v4(), w.a, w.net, "coordinator", &[w.net]),
+            ],
         )
         .await;
     let set_end = |sql: &'static str| {
@@ -1898,8 +1911,12 @@ async fn an_admin_whose_access_is_closed_does_not_keep_the_agency() {
     let Some(w) = world().await else { return };
     let (staff_m, stand_in_m, other_m) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
     let (other, record) = (Uuid::new_v4(), Uuid::new_v4());
+    // The admin role (`admin.roles`) is the manager: the staff member, the network's coordinator, is given the
+    // agency's admin membership too, and that is the one ended.
     w.db.exec(&format!(
-        "UPDATE memberships SET id = '{staff_m}' WHERE tenant_id = '{}' AND role = 'coordinator'",
+        "INSERT INTO memberships (tenant_id, id, actor_id, org_unit_id, role, scope) \
+         SELECT tenant_id, '{staff_m}', actor_id, org_unit_id, 'manager', scope FROM memberships \
+         WHERE tenant_id = '{}' AND role = 'coordinator' LIMIT 1",
         w.a.0
     ))
     .await;
@@ -1907,13 +1924,19 @@ async fn an_admin_whose_access_is_closed_does_not_keep_the_agency() {
         .member(
             Uuid::new_v4(),
             "staff-2",
-            &[(stand_in_m, w.a, w.net, "coordinator", &[w.net])],
+            &[
+                (stand_in_m, w.a, w.net, "manager", &[w.net]),
+                (Uuid::new_v4(), w.a, w.net, "coordinator", &[w.net]),
+            ],
         )
         .await;
     w.member(
         other,
         "staff-3",
-        &[(other_m, w.a, w.net, "coordinator", &[w.net])],
+        &[
+            (other_m, w.a, w.net, "manager", &[w.net]),
+            (Uuid::new_v4(), w.a, w.net, "coordinator", &[w.net]),
+        ],
     )
     .await;
     w.db.exec(&format!(

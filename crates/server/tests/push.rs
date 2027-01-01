@@ -64,8 +64,7 @@ async fn a_push_row_leaves_through_the_servers_dispatcher() {
     let net = Uuid::new_v4();
     db.add_org(tenant, &[(net, None)]).await;
     let (admin, who) = (ActorId(Uuid::new_v4()), Uuid::new_v4());
-    db.bootstrap_member(tenant, admin, net, "coordinator", &[net])
-        .await;
+    db.bootstrap_admin(tenant, admin, net, &[net]).await;
     db.bootstrap_member(tenant, ActorId(who), net, "coordinator", &[net])
         .await;
     let token = format!("tok-{who}");

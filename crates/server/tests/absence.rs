@@ -58,6 +58,7 @@ async fn agency(db: Arc<TestDb>) -> W {
         ("parent", "parent", vec![]),
         ("child", "learner", vec![]),
         ("admin", "coordinator", vec![net]),
+        ("admin", "manager", vec![net]),
     ] {
         db.bootstrap_member(tenant, ActorId(id[who]), site, role, &scope)
             .await;

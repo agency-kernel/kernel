@@ -518,6 +518,26 @@ read a record about that person (`access.readers` of a blueprint, one tenant set
   multi-select of a closed set (28 Dec 2026, k-programme-window-site): a programme's window with no site is read by
   the roles its programme lists (`programme_roles`), and follows the programme when its roles change.
 
+- *The tutoring pack's admin is the manager (amendment, 30 Dec 2026, boui/admin-manager; owner decision of 30 Dec on
+  the ask of 29 Dec 14:45Z, items 331, 413, 928, 929, 931).* `admin.roles` in `packs/tutoring/config.yaml` is
+  `[manager]`, no longer `[coordinator]`. The tenant-wide admin (ADR 029 decision 6: `Settings` edit through
+  `resource.editors`, the theme, the screens, publishing the config and the agency's own policies, and every act
+  `reach` keeps for an admin role over the whole agency) is a manager with a scope that manages every org unit.
+  Coordinators keep what their own grants give them (records of their sites, `view` on `Settings`) and lose the admin
+  acts. The manager's record grants stay as they are, so a person who runs the agency and plans its sessions holds
+  both memberships. The kernel and server tests seat their admin so (`testkit::bootstrap_admin`). A new agency's first
+  member is a manager over its root unit (`platform/create.rs` takes the first of `admin.roles`). An agency created
+  before this amendment has a coordinator as its first member and, from it, no admin: nobody in it can name a manager
+  (a grant of one is beyond a coordinator's reach) and no platform route adds an admin. An operator gives it one, once,
+  by adding a manager row beside each coordinator row over the root unit whose scope holds it (not one held to a
+  site: a manager reads the whole agency), same person, unit and scope:
+  `INSERT INTO memberships (tenant_id, id, actor_id, org_unit_id, role, scope) SELECT tenant_id, gen_random_uuid(),
+  actor_id, org_unit_id, 'manager', scope FROM memberships WHERE tenant_id = $1 AND role = 'coordinator' AND
+  ends_at IS NULL AND org_unit_id = (SELECT id FROM org_units WHERE tenant_id = $1 AND parent_id IS NULL) AND
+  scope @> to_jsonb(org_unit_id::text)`. The test and demo seeds are seeded from the files this amendment changes,
+  so they need no step.
+  The coordinators' new grants for activities, partners, sport clubs and media items are a second branch.
+
 ## How it is enforced or revisited
 
 Policy tests and analyzer in CI; cross-tenant tests generated per endpoint; decision logs for allow and deny.

@@ -61,7 +61,8 @@ async fn agency(db: &TestDb, s: &Shared) -> Agency {
     db.add_tenant(tenant, true).await;
     let (net, site, staff) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
     db.add_org(tenant, &[(net, None), (site, Some(net))]).await;
-    for role in ["coordinator", "test_admin"] {
+    // The agency's admin (`admin.roles` is the manager), who coordinates the network too.
+    for role in ["coordinator", "manager", "test_admin"] {
         db.bootstrap_member(tenant, ActorId(staff), net, role, &[net])
             .await;
     }

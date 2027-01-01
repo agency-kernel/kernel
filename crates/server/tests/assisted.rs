@@ -88,6 +88,9 @@ async fn a_member_asks_and_the_person_answers_over_http() {
     });
     let w = W { db, s, t };
     let admin = w.member("coordinator", net, &[net]).await;
+    // The admin role (`admin.roles`) is the manager: the admin holds it too.
+    w.db.bootstrap_member(w.t, ActorId(admin.1), net, "manager", &[net])
+        .await;
     let helper = w.member("coordinator", site, &[site]).await;
     let person = w.member("learner", site, &[]).await;
     let guardian = w.member("parent", site, &[]).await;

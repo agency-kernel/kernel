@@ -57,7 +57,7 @@ async fn world_with(overlay: &[(&str, J)]) -> Option<W> {
     db.bootstrap_member(tenant, ActorId(c), site_a, "coordinator", &[site_a])
         .await;
     let admin = Uuid::new_v4();
-    db.bootstrap_member(tenant, ActorId(admin), net, "coordinator", &[net])
+    db.bootstrap_admin(tenant, ActorId(admin), net, &[net])
         .await;
     let other = TenantId(Uuid::new_v4());
     db.add_tenant(other, true).await;
@@ -1990,10 +1990,11 @@ async fn relative_dates_follow_the_tenant_zone_across_dst() {
 #[tokio::test]
 async fn saved_views_are_personal_or_shared_and_degrade() {
     let Some(w) = world().await else { return };
-    // In the pack the coordinator is the admin role (`admin.roles`); the manager is not.
-    let (m, c) = (w.manager.clone(), w.coord_a.clone());
-    w.learner(&m, w.site_a, "Ada", "Brook", "high").await;
-    w.learner(&m, w.site_a, "Ben", "Ortiz", "middle").await;
+    // In the pack the manager is the admin role (`admin.roles`); the coordinator is not: the coordinator keeps a
+    // personal view, the manager shares one with the coordinators.
+    let (m, c) = (w.coord_a.clone(), w.manager.clone());
+    w.learner(&c, w.site_a, "Ada", "Brook", "high").await;
+    w.learner(&c, w.site_a, "Ben", "Ortiz", "middle").await;
     let def = json!({
         "filter": {"and": [{"field": "level", "op": "eq", "value": "high"}, {"field": "mode", "op": "eq", "value": "in_person"}]},
         "columns": ["last_name", "level", "notes"],
@@ -2023,7 +2024,7 @@ async fn saved_views_are_personal_or_shared_and_degrade() {
         )
         .await;
     assert_eq!(last_names(&rows), ["Brook"]);
-    // Personal: the coordinator neither sees nor reaches it, and a missing id answers the same.
+    // Personal: the manager neither sees nor reaches it, and a missing id answers the same.
     let (_, cv, _) = w.call("GET", "/v1/views/learner", &c, None).await;
     assert_eq!(
         cv["items"],
@@ -2048,7 +2049,7 @@ async fn saved_views_are_personal_or_shared_and_degrade() {
             "PATCH",
             &format!("/v1/views/learner/{id}"),
             &m,
-            Some(json!({ "role": "manager" })),
+            Some(json!({ "role": "coordinator" })),
         )
         .await;
     assert_eq!(
@@ -2061,7 +2062,7 @@ async fn saved_views_are_personal_or_shared_and_degrade() {
             "POST",
             "/v1/views/learner",
             &m,
-            Some(json!({ "name": "All", "role": "manager", "definition": {} })),
+            Some(json!({ "name": "All", "role": "coordinator", "definition": {} })),
         )
         .await;
     assert_eq!(
@@ -2074,7 +2075,7 @@ async fn saved_views_are_personal_or_shared_and_degrade() {
             "POST",
             "/v1/views/learner",
             &c,
-            Some(json!({ "name": "Middle", "role": "manager", "definition": {"filter": {"field": "level", "op": "eq", "value": "middle"}} })),
+            Some(json!({ "name": "Middle", "role": "coordinator", "definition": {"filter": {"field": "level", "op": "eq", "value": "middle"}} })),
         )
         .await;
     assert_eq!(st, StatusCode::CREATED, "{shared}");

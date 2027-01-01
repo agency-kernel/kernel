@@ -45,6 +45,7 @@ pub(super) async fn world() -> Option<World> {
     let w = World { db, sql, k, a };
     // The agency keeps an administrator of its own.
     let admin = Uuid::new_v4();
+    w.seat(w.a.id, admin, "manager", &[w.a.org.net], &[]).await;
     w.seat(w.a.id, admin, "coordinator", &[w.a.org.net], &[])
         .await;
     w.person(w.a.id, admin, "staff").await;
@@ -473,14 +474,14 @@ async fn an_erase_leaves_no_child_without_a_guardian_and_no_agency_without_an_ad
     .await;
     assert!(w.start(who).await.expect("start").is_some());
 
-    // Two admin roles of one person are not two administrators.
+    // Two admin roles of one person are not two administrators (`admin.roles` is the manager).
     let who = Uuid::new_v4();
-    w.seat(t, who, "coordinator", &[w.a.org.net], &[]).await;
-    w.seat(t, who, "coordinator", &[w.a.org.net], &[]).await;
+    w.seat(t, who, "manager", &[w.a.org.net], &[]).await;
+    w.seat(t, who, "manager", &[w.a.org.net], &[]).await;
     w.person(t, who, "staff").await;
     w.ask(who).await;
     w.run(&format!(
-        "UPDATE memberships SET ends_at = to_timestamp({NOW}) WHERE role = 'coordinator' AND actor_id <> '{who}'"
+        "UPDATE memberships SET ends_at = to_timestamp({NOW}) WHERE role IN ('coordinator', 'manager') AND actor_id <> '{who}'"
     ))
     .await;
     w.refused(who, "THE LAST ADMIN", "membership.last_admin", 2)

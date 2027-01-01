@@ -366,7 +366,7 @@ async fn a_parent_adds_a_child_only_while_the_agency_lists_parents() {
     let (t, site) = (w.tenant.0, w.site);
     let (kid, sib, admin) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
     w._db
-        .bootstrap_member(w.tenant, ActorId(admin), site, "coordinator", &[site])
+        .bootstrap_admin(w.tenant, ActorId(admin), site, &[site])
         .await;
     w._db
         .exec(&format!(

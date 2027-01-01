@@ -72,7 +72,8 @@ async fn world_with(platform: &[(&str, J)]) -> Option<W> {
     )
     .await;
     let id: BTreeMap<&'static str, Uuid> = PEOPLE.iter().map(|k| (*k, Uuid::new_v4())).collect();
-    let members: [(&str, Uuid, &str, Vec<Uuid>); 14] = [
+    let members: [(&str, Uuid, &str, Vec<Uuid>); 15] = [
+        ("admin", net, "manager", vec![net]),
         ("admin", net, "coordinator", vec![net]),
         ("manager", net, "manager", vec![]),
         ("coord_a", site_a, "coordinator", vec![site_a]),

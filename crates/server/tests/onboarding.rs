@@ -183,7 +183,7 @@ async fn world_with(platform: &[(&str, J)]) -> Option<W> {
     db.add_guardian(tenant, ActorId(id["gina"]), site_a, &[id["kid"]])
         .await;
     let admin = Uuid::new_v4();
-    db.bootstrap_member(tenant, ActorId(admin), net, "coordinator", &[net])
+    db.bootstrap_admin(tenant, ActorId(admin), net, &[net])
         .await;
     db.bootstrap_member(tenant, ActorId(admin), net, "test_admin", &[])
         .await;

@@ -1407,7 +1407,7 @@ async fn a_long_list_shows_what_may_be_picked_first() {
     w.define("colour", "choice", json!({ "list_id": list }))
         .await;
     let path = "/v1/filter-catalogue/individual";
-    let (st, j) = w.call("GET", path, "coord", None).await;
+    let (st, j) = w.call("GET", path, "manager", None).await;
     assert_eq!(st, StatusCode::OK, "{j}");
     let all = j["filters"].as_array().unwrap();
     let e = all.iter().find(|e| e["field"] == "x.colour").unwrap();
@@ -1457,7 +1457,7 @@ async fn the_filter_catalogue_is_a_settings_editors() {
         )
         .await
     };
-    let (st, j) = read("coord").await;
+    let (st, j) = read("manager").await;
     assert_eq!(st, StatusCode::OK, "{}", j["code"]);
     assert_eq!(
         j["limits"],
@@ -1504,7 +1504,7 @@ async fn the_filter_catalogue_is_a_settings_editors() {
         .call(
             "GET",
             "/v1/filter-catalogue/learner?locale=fr",
-            "coord",
+            "manager",
             None,
         )
         .await;
@@ -1551,7 +1551,7 @@ async fn the_filter_catalogue_is_a_settings_editors() {
         named(&theirs, "x.badge").is_none(),
         "another agency's own field"
     );
-    for who in ["manager", "tutor", "parent", "child"] {
+    for who in ["coord", "tutor", "parent", "child"] {
         let (st, j) = read(who).await;
         assert_eq!(st, StatusCode::FORBIDDEN, "{who} reads the catalogue");
         assert!(j.get("filters").is_none(), "{who}");
@@ -1578,7 +1578,7 @@ async fn a_chosen_filter_is_timed_and_refused_when_it_takes_too_long() {
         "attendance_present",
         "special_needs",
     ] {
-        let (st, cost, code) = ask("coord", f).await;
+        let (st, cost, code) = ask("manager", f).await;
         assert_eq!(st, StatusCode::OK, "{f}: {code}");
         assert!(
             cost == J::Null || cost == "fine" || cost == "slow",
@@ -1591,14 +1591,14 @@ async fn a_chosen_filter_is_timed_and_refused_when_it_takes_too_long() {
         );
     }
     for f in ["nothing", "city", "tenant_id", "managed_by.nothing", ""] {
-        let (st, _, code) = ask("coord", f).await;
+        let (st, _, code) = ask("manager", f).await;
         assert_eq!(
             (st.as_u16(), &code),
             (422, &json!("list.not_filterable")),
             "{f}"
         );
     }
-    for who in ["manager", "tutor", "parent", "child"] {
+    for who in ["coord", "tutor", "parent", "child"] {
         assert_eq!(
             ask(who, "establishment_other").await.0,
             StatusCode::FORBIDDEN,
@@ -1609,7 +1609,7 @@ async fn a_chosen_filter_is_timed_and_refused_when_it_takes_too_long() {
     // `individuals`: every request reads the person's status there (k-access-end), long before a probe.
     let learners = async |field: &str| {
         let path = format!("/v1/filter-catalogue/learner/cost?field={field}");
-        let (st, j) = w.call("GET", &path, "coord", None).await;
+        let (st, j) = w.call("GET", &path, "manager", None).await;
         (st, j["cost"].clone(), j["code"].clone())
     };
     let pause = |ms| tokio::time::sleep(std::time::Duration::from_millis(ms));
@@ -1627,7 +1627,7 @@ async fn a_chosen_filter_is_timed_and_refused_when_it_takes_too_long() {
         );
         let path = "/v1/records/learner/values?field=level";
         // Four at once: two are read, and stopped in time; the others take no connection from anyone.
-        let one = || w.call("GET", path, "coord", None);
+        let one = || w.call("GET", path, "manager", None);
         let four = tokio::join!(one(), one(), one(), one());
         let mut codes = [four.0, four.1, four.2, four.3].map(|(st, j)| {
             assert_eq!(st.as_u16(), 503, "{j}");
@@ -1679,7 +1679,7 @@ async fn a_chosen_filter_is_timed_and_refused_when_it_takes_too_long() {
         for _ in 0..5 {
             let left = std::time::Duration::from_millis(500);
             let path = "/v1/records/learner/values?field=level";
-            let r = tokio::time::timeout(left, w.call("GET", path, "coord", None)).await;
+            let r = tokio::time::timeout(left, w.call("GET", path, "manager", None)).await;
             values.push(r.map_or(J::Null, |(_, j)| j["code"].clone()));
         }
         (codes, values)
@@ -1701,7 +1701,7 @@ async fn a_chosen_filter_is_timed_and_refused_when_it_takes_too_long() {
     tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
     for _ in 0..4 {
         let path = "/v1/records/learner/values?field=level";
-        let (st, j) = w.call("GET", path, "coord", None).await;
+        let (st, j) = w.call("GET", path, "manager", None).await;
         assert_eq!(st, StatusCode::OK, "ONE AFTER ANOTHER: {j}");
     }
 }
@@ -2036,7 +2036,7 @@ async fn a_publish_checks_every_filter_an_agency_chose() {
     }
     // One more than the catalogue says is refused, and that many is not.
     let (_, j) = w
-        .call("GET", "/v1/filter-catalogue/learner", "coord", None)
+        .call("GET", "/v1/filter-catalogue/learner", "manager", None)
         .await;
     let most = j["limits"]["per_block"].as_u64().unwrap();
     let mut many: Vec<J> = (0..=most)
@@ -2563,9 +2563,7 @@ async fn a_filter_through_a_reference_tells_nothing_of_a_hidden_record() {
     let (net, south) = (id_of("Network"), id_of("South site"));
     let chief = ActorId(Uuid::new_v4());
     let net: Uuid = net.parse().unwrap();
-    w._db
-        .bootstrap_member(w.tenant, chief, net, "coordinator", &[net])
-        .await;
+    w._db.bootstrap_admin(w.tenant, chief, net, &[net]).await;
     let token = w.s.auth.issue(w.tenant, chief, 3600).unwrap();
     w.tok.insert("chief", token);
 
@@ -2797,7 +2795,7 @@ impl W {
         };
         let (net, who) = (unit("Network"), ActorId(Uuid::new_v4()));
         self._db
-            .bootstrap_member(self.tenant, who, net, "coordinator", &[net])
+            .bootstrap_admin(self.tenant, who, net, &[net])
             .await;
         let token = self.s.auth.issue(self.tenant, who, 3600).unwrap();
         self.tok.insert("chief", token);

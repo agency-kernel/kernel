@@ -81,6 +81,7 @@ impl W {
             (staff, site, "coordinator"),
             (other, far, "coordinator"),
             (manager, net, "manager"),
+            (office, net, "manager"),
             (office, net, "coordinator"),
             (office, net, "test_admin"),
         ];

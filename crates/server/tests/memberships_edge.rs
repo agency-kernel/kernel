@@ -39,6 +39,11 @@ struct W {
 }
 
 async fn world() -> Option<W> {
+    world_on(manifest::tutoring()).await
+}
+
+/// [`world`] on the pack `man`.
+async fn world_on(man: &'static manifest::Manifest) -> Option<W> {
     let db = TestDb::new().await?;
     let tenant = TenantId(Uuid::new_v4());
     db.add_tenant(tenant, true).await;
@@ -80,9 +85,8 @@ async fn world() -> Option<W> {
     .await;
     let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
     let clock: Arc<dyn Clock> = test_clock.clone();
-    let man = manifest::tutoring();
     let s = Arc::new(AppState {
-        kernel: Arc::new(db.kernel(clock.clone())),
+        kernel: Arc::new(db.kernel_on(clock.clone(), man)),
         channels: Arc::new(CaptureChannels::new()),
         clock,
         manifest: man,
@@ -690,7 +694,14 @@ async fn a_person_has_a_goal_for_the_year_and_sees_how_far_they_are() {
 /// agencies reads their own memberships in the agency they signed in to only.
 #[tokio::test]
 async fn escalations_through_a_grant_are_refused() {
-    let Some(w) = world().await else { return };
+    // The wall is met where the admin role is the coordinator, as the pack's was until 30 Dec: under the pack's own
+    // value (the manager) whoever reaches a network manager's row is already a tenant-wide admin.
+    let mut m = manifest::tutoring().clone();
+    m.pack_config
+        .insert("admin.roles".into(), json!(["coordinator"]));
+    let Some(w) = world_on(Box::leak(Box::new(m))).await else {
+        return;
+    };
     let (net, a, b) = (w.net, w.site_a, w.site_b);
     // The tenant-wide admin (a coordinator over the network) and a member of both agencies.
     w.db.bootstrap_member(w.tenant, ActorId(w.id["admin"]), net, "coordinator", &[net])
@@ -867,7 +878,8 @@ async fn an_inviter_acting_for_someone_never_invites_a_network_admin() {
     use kernel_api::{Cause, Record, Records, RequestCtx, Value};
     let Some(w) = world().await else { return };
     let (net, a) = (w.net, w.site_a);
-    w.db.bootstrap_member(w.tenant, ActorId(w.id["admin"]), net, "coordinator", &[net])
+    // The tenant-wide admin: a manager (`admin.roles`) and a coordinator of the network.
+    w.db.bootstrap_admin(w.tenant, ActorId(w.id["admin"]), net, &[net])
         .await;
     let k = &w.s.kernel;
     let admin = RequestCtx::user(w.tenant, ActorId(w.id["admin"]));
@@ -890,8 +902,10 @@ async fn an_inviter_acting_for_someone_never_invites_a_network_admin() {
         cause: Cause::User,
     };
     // A network admin to invite (made by the admin as themselves), and a plain staffer.
-    let (st, j) = w.grant("admin", "new4", net, "coordinator", &[net]).await;
-    assert_eq!(st, StatusCode::CREATED, "{j}");
+    for role in ["coordinator", "manager"] {
+        let (st, j) = w.grant("admin", "new4", net, role, &[net]).await;
+        assert_eq!(st, StatusCode::CREATED, "{j}");
+    }
     let (st, j) = w.grant("admin", "new1", a, "tutor", &[]).await;
     assert_eq!(st, StatusCode::CREATED, "{j}");
     let invitation = |who: &str, unit: Uuid| {
@@ -928,8 +942,10 @@ async fn an_inviter_acting_for_someone_never_invites_a_network_admin() {
     )
     .await
     .expect("sent");
-    let (st, j) = w.grant("admin", "new1", net, "coordinator", &[net]).await;
-    assert_eq!(st, StatusCode::CREATED, "{j}");
+    for role in ["coordinator", "manager"] {
+        let (st, j) = w.grant("admin", "new1", net, role, &[net]).await;
+        assert_eq!(st, StatusCode::CREATED, "{j}");
+    }
     let redeemed = k
         .accept_invitation(
             w.tenant,
@@ -1038,15 +1054,9 @@ async fn a_membership_shows_its_person_s_contact_to_a_reader_of_their_contact_on
         "A READER OF THE CONTACT BY THE AGENCY'S READ SCOPES READS IT NOT"
     );
     // An agency that keeps contacts to the site: the remote coordinator still reads the person, not their contact.
-    // set by a tenant-wide admin of the agency's settings: a coordinator of the network unit
-    w.db.bootstrap_member(
-        w.tenant,
-        ActorId(w.id["admin"]),
-        w.net,
-        "coordinator",
-        &[w.net],
-    )
-    .await;
+    // set by a tenant-wide admin of the agency's settings: a manager (`admin.roles`) and coordinator of the network
+    w.db.bootstrap_admin(w.tenant, ActorId(w.id["admin"]), w.net, &[w.net])
+        .await;
     let admin = kernel_api::RequestCtx::user(w.tenant, ActorId(w.id["admin"]));
     (w.s.kernel)
         .set_tenant_setting(
