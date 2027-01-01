@@ -1865,6 +1865,17 @@ keys:
     scopes: [platform]
     consumers: [kernel]
     label: config.messaging.dispatch_batch
+  # How long a worker's round goes on starting one agency's rows before the next agency's turn.
+  - key: workers.agency_seconds
+    owner: kernel
+    type: int
+    unit: seconds
+    default: 10
+    min: 1
+    max: 60
+    scopes: [platform]
+    consumers: [kernel]
+    label: config.workers.agency_seconds
   # Numeric limits (H11): page sizes, read caps and lengths are declared keys, never literals in code.
   - key: kernel.list_limit_default
     owner: kernel

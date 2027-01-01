@@ -194,6 +194,7 @@ registry.help.matching.rule.level: "On, a provider who lists levels is proposed 
 registry.help.matching.rule.subject: "On, a beneficiary's subject kinds must all be among the provider's (both needs both). When a subject of either side has no kind, kinds are not compared: one shared subject, or one the parent of the other, is enough. A beneficiary with no subject gets nobody."
 registry.help.matching.provider_without_subject: "With the subject rule on: compatible offers a provider with no subject to anyone; excluded offers them to nobody."
 registry.help.messaging.dispatch_batch: "Deliveries claimed per dispatcher round."
+registry.help.workers.agency_seconds: "After this time the worker turns to the next agency, so that a provider that does not answer delays only its own agency. What is left is done in the next round."
 registry.help.messaging.failed_max: "The most unsent messages one read shows, newest first."
 registry.help.messaging.inbox_channels: "Channels addressed to the person's own inbox rather than a contact point."
 registry.help.messaging.inbox_keep_days: "How many days a message stays in a person's inbox. Older messages are no longer shown; the record that they were sent stays."

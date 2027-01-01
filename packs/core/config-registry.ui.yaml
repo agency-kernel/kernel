@@ -450,6 +450,7 @@ keys:
   identity.family_code_tries_per_hour: { group: identity, order: 130, risk: medium, help: registry.help.identity.family_code_tries_per_hour, level: advanced }
   messaging.lease_seconds: { group: workers, order: 10, risk: medium, help: registry.help.messaging.lease_seconds, level: platform }
   messaging.dispatch_batch: { group: workers, order: 20, risk: low, help: registry.help.messaging.dispatch_batch, level: platform }
+  workers.agency_seconds: { group: workers, order: 22, risk: medium, help: registry.help.workers.agency_seconds, level: platform }
   automations.batch: { group: workers, order: 30, risk: low, help: registry.help.automations.batch, level: platform }
   automations.lease_seconds: { group: workers, order: 40, risk: medium, help: registry.help.automations.lease_seconds, level: platform }
   diagnostics.enabled: { group: workers, order: 60, risk: medium, help: registry.help.diagnostics.enabled, level: advanced }

@@ -1,0 +1,22 @@
+# Mutation checks of area `kconn-round-limit` (format and rules: tests/mutations.d/README.md): a provider that hangs
+# delays its own agency's messages, not every agency's.
+format: mutations/1
+mutations:
+  - id: round-limit-ends
+    rule: conn-60
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "i > 0 && std::time::Instant::now() >= self.until"
+    replace: "i > 0 && std::time::Instant::now() >= self.until && false"
+    run: cargo test -p kernel --all-features --lib a_provider_that_hangs_ends_its_agencys_round
+    fails_with: "ONE AGENCY HOLDS UP THE OTHERS"
+    needs: [db]
+
+  # The first row is always started, so an agency moves on in every round however late its turn comes.
+  - id: round-limit-moves-on
+    rule: conn-60
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "i > 0 && std::time::Instant::now() >= self.until"
+    replace: "std::time::Instant::now() + std::time::Duration::from_secs(1) >= self.until"
+    run: cargo test -p kernel --all-features --lib a_provider_that_hangs_ends_its_agencys_round
+    fails_with: "AN AGENCY WHOSE TIME IS SHORT NEVER SENDS"
+    needs: [db]

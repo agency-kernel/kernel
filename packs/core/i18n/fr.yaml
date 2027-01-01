@@ -812,6 +812,7 @@ config.messaging.retry_base_seconds: "Premier délai avant nouvel essai ; double
 config.messaging.retry_max_seconds: "Plus long délai avant nouvel essai"
 config.messaging.lease_seconds: "Durée pendant laquelle un distributeur garde un envoi pris avant qu'un autre puisse le prendre"
 config.messaging.dispatch_batch: "Envois pris par tour de distribution"
+config.workers.agency_seconds: "Temps maximal d'une agence par tour de traitement"
 config.automations.batch: "Tâches prises par organisation en un tour"
 config.automations.lease_seconds: "Durée pendant laquelle un exécutant garde une tâche prise"
 config.automations.max_attempts: "Essais avant qu'une tâche soit mise de côté"

@@ -62,6 +62,8 @@ const RETRY_BASE: ConfigKey = ConfigKey("messaging.retry_base_seconds");
 const RETRY_MAX: ConfigKey = ConfigKey("messaging.retry_max_seconds");
 const LEASE: ConfigKey = ConfigKey("messaging.lease_seconds");
 const BATCH: ConfigKey = ConfigKey("messaging.dispatch_batch");
+/// How long one agency's round goes on starting rows, so that a provider that hangs costs the others little.
+const AGENCY_SECONDS: ConfigKey = ConfigKey("workers.agency_seconds");
 const TIME_ZONE: ConfigKey = ConfigKey("tenant.time_zone");
 
 /// What the reason "result unknown" keeps of the send: how many there were, and who got the last one.
@@ -318,6 +320,15 @@ struct Round {
     retry_max: i64,
     lease_secs: i64,
     batch: i64,
+    /// Past this no other row is started; the first of each queue always is, so an agency moves on in every round.
+    until: std::time::Instant,
+}
+
+impl Round {
+    /// The agency's time is up before its `i`-th row of a queue.
+    fn over(&self, i: usize) -> bool {
+        i > 0 && std::time::Instant::now() >= self.until
+    }
 }
 
 /// A decision before sending.
@@ -533,6 +544,10 @@ impl Dispatcher {
             retry_max: settings::int(k, &ctx, RETRY_MAX).await?,
             lease_secs: settings::int(k, &ctx, LEASE).await?,
             batch: settings::int(k, &ctx, BATCH).await?,
+            until: std::time::Instant::now()
+                + std::time::Duration::from_secs(
+                    settings::int(k, &ctx, AGENCY_SECONDS).await?.max(0) as u64,
+                ),
         })
     }
 
@@ -1519,13 +1534,13 @@ impl Dispatcher {
         let mut rep = DispatchReport::default();
         let (checks, dead) = self.k_claim(&CHECKS, tenant, r).await?;
         rep.dead += dead;
-        for c in &checks {
-            if self.stop.requested() {
+        for (i, c) in checks.iter().enumerate() {
+            if self.stop.requested() || r.over(i) {
                 rep.released += self
                     .kernel
                     .lease_release_owned(&CHECKS, tenant, self.owner, None)
                     .await?;
-                return Ok(rep);
+                break;
             }
             self.hold_in_hand(tenant, c.id);
             let o = match self.check_in(tenant, c, r).await {
@@ -1542,7 +1557,7 @@ impl Dispatcher {
         rep.dead += dead;
         for (i, c) in claimed.iter().enumerate() {
             self.before_row(i);
-            if self.stop.requested() {
+            if self.stop.requested() || r.over(i) {
                 rep.released += self
                     .kernel
                     .lease_release_owned(&OUTBOX, tenant, self.owner, None)

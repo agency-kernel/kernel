@@ -194,6 +194,7 @@ registry.help.matching.rule.level: "Activée, un intervenant qui indique des niv
 registry.help.matching.rule.subject: "Activée, les types de matière du bénéficiaire doivent tous figurer parmi ceux de l'intervenant (les deux exigent les deux) ; si une matière de l'un ou de l'autre n'a pas de type, les types ne sont pas comparés : une matière commune, ou l'une parente de l'autre, suffit ; un bénéficiaire sans matière n'est proposé à personne."
 registry.help.matching.provider_without_subject: "Avec la règle des matières : compatible propose un intervenant sans matière à tous ; exclu ne le propose à personne."
 registry.help.messaging.dispatch_batch: "Livraisons réservées par tour d'expédition."
+registry.help.workers.agency_seconds: "Passé ce délai, le traitement passe à l'agence suivante : un fournisseur qui ne répond pas ne retarde que sa propre agence. Le reste est fait au tour suivant."
 registry.help.messaging.failed_max: "Le nombre maximal de messages non envoyés qu'une lecture montre, les plus récents d'abord."
 registry.help.messaging.inbox_channels: "Canaux adressés à la boîte de réception de la personne plutôt qu'à un moyen de contact."
 registry.help.messaging.inbox_keep_days: "Le nombre de jours pendant lesquels un message reste dans la boîte de réception. Les plus anciens ne sont plus montrés ; la trace de leur envoi reste."
