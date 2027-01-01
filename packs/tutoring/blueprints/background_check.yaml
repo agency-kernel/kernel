@@ -26,7 +26,7 @@ fields:
   - { name: decided_by, type: uuid, nullable: true, label: field.background_check.decided_by }
   - { name: decided_at, type: timestamp, nullable: true, label: field.background_check.decided_at }
   - { name: refused_reason, type: text, nullable: true, label: field.background_check.refused_reason, rules: { options: [wrong_document, out_of_date, not_matching, unreadable, other] } }
-  - { name: document_file, type: file, nullable: true, label: field.background_check.document_file, file: { max_mb: 10, types: [pdf, jpeg, png], stamp: document_file_at } }
+  - { name: document_file, type: file, nullable: true, label: field.background_check.document_file, file: { max_mb: 10, types: [pdf, jpeg, png], stamp: document_file_at, reads: { into: issued_on, after: [délivr, établi le, établie le, issue] } } }
   - { name: document_file_at, type: timestamp, nullable: true, label: field.background_check.document_file_at }
   # Whether a validation holds now: what a check before work reads. A renewal that waits keeps it until `next_check_at`.
   - { name: in_force, type: bool, default: false, label: field.background_check.in_force }

@@ -34,6 +34,17 @@ pub struct FileDecl {
     /// (`file.written_once`); no command clears it. Only erasing the person (ADR 048) removes it.
     #[serde(default)]
     pub once: bool,
+    /// The date the server reads in the file before the record exists, for the form to fill in (`/v1/file-dates`).
+    #[serde(default)]
+    pub reads: Option<FileReads>,
+}
+
+/// `file.reads`: the date a PDF gives soon after one of the words `after` goes to the field `into`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FileReads {
+    pub into: String,
+    pub after: Vec<String>,
 }
 
 /// The file types a field may take: a closed kernel list with no active content (no SVG, HTML or script). `csv` and

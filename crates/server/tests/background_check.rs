@@ -1555,3 +1555,125 @@ async fn staff_are_told_of_a_renewal_and_of_a_check_sent_after_it_ran_out() {
         assert_eq!(who(&w.told(&mut seen).await), at_a, "{what}");
     }
 }
+
+/// A PDF of one page with this text.
+fn pdf(text: &str) -> Vec<u8> {
+    let page = format!("BT /F1 12 Tf 50 700 Td ({text}) Tj ET");
+    let objects = [
+        "<</Type/Catalog/Pages 2 0 R>>".to_string(),
+        "<</Type/Pages/Kids[3 0 R]/Count 1>>".into(),
+        "<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>".into(),
+        format!("<</Length {}>>stream\n{page}\nendstream", page.len()),
+        "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>".into(),
+    ];
+    let (mut out, mut table) = (String::from("%PDF-1.4\n"), String::new());
+    for (i, o) in objects.iter().enumerate() {
+        table += &format!("{:010} 00000 n \n", out.len());
+        out += &format!("{} 0 obj{o}endobj\n", i + 1);
+    }
+    let at = out.len();
+    out += &format!(
+        "xref\n0 6\n0000000000 65535 f \n{table}trailer<</Size 6/Root 1 0 R>>\nstartxref\n{at}\n%%EOF"
+    );
+    out.into_bytes()
+}
+
+/// Where the agency turned it on, the form of a check fills in the date its PDF gives, for someone who may enter one.
+/// A file that gives no date, a hostile one included, changes nothing, and no file is kept.
+#[tokio::test]
+async fn the_form_fills_in_the_date_of_the_document() {
+    let Some(w) = world().await else { return };
+    let _ = server::file_dates::PROGRAM.set(env!("CARGO_BIN_EXE_server").into());
+    let read = async |who: &str, field: &str, bytes: Vec<u8>| {
+        let req = Request::builder()
+            .method("POST")
+            .uri(format!("/v1/file-dates/background_check/{field}"))
+            .header("authorization", format!("Bearer {}", w.tok[who]))
+            .body(Body::from(bytes))
+            .unwrap();
+        let resp = app(w.s.clone()).oneshot(req).await.unwrap();
+        let st = resp.status().as_u16();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        (st, serde_json::from_slice(&bytes).unwrap_or(J::Null))
+    };
+    let good = || pdf("Issued in Metz, on 12/11/2026, to someone born on 01/02/1990");
+    let (st, j) = read("tutor", "document_file", good()).await;
+    assert_eq!(
+        (st, &j["code"]),
+        (409, &json!("file.not_read")),
+        "READ BEFORE THE AGENCY TURNED IT ON: {j}"
+    );
+    w.setting("files.read_documents", json!(true)).await;
+    let date = json!({ "values": { "issued_on": "2026-11-12" } });
+    let got = read("tutor", "document_file", good()).await;
+    assert_eq!(got, (200, date), "NOT FILLED IN");
+    for who in ["parent", "child"] {
+        let (st, j) = read(who, "document_file", good()).await;
+        assert_eq!(st, 403, "{who} HAD A FILE READ: {j}");
+    }
+    let (st, _) = read("other", "document_file", good()).await;
+    assert_ne!(st, 200, "ANOTHER AGENCY'S SETTING");
+    let (st, j) = read("tutor", "issued_on", good()).await;
+    assert_eq!((st, &j["code"]), (422, &json!("field.unknown")), "{j}");
+    let bomb = include_bytes!("fixtures/unpacks-to-a-gigabyte.pdf").to_vec();
+    let mut cut = good();
+    cut.truncate(300);
+    for (what, bytes) in [
+        ("no date of issue", pdf("Born on 01/02/1990")),
+        ("a birth", pdf("Issued to Ana Field, born on 01/02/1990")),
+        (
+            "a table",
+            pdf("Date of birth  Issued on  01/02/1990  12/11/2026"),
+        ),
+        ("two dates", pdf("Issued 12/11/2026, issued 13/11/2026")),
+        ("a photo", b"\x89PNG\r\n\x1a\n issued 12/11/2026".to_vec()),
+        ("a text", b"issued 12/11/2026".to_vec()),
+        ("half a file", cut),
+        ("nothing", vec![]),
+        ("a bomb", bomb),
+    ] {
+        let got = read("tutor", "document_file", bytes).await;
+        assert_eq!(got, (200, json!({ "values": {} })), "READ IN {what}");
+    }
+    let (st, _) = read("tutor", "document_file", vec![b'%'; 11 << 20]).await;
+    assert_eq!(st, 413, "LARGER THAN A FILE MAY BE");
+    let kept = w.db.scalar("SELECT count(*) FROM files").await;
+    assert_eq!(kept, 0, "A FILE WAS KEPT");
+}
+
+/// The process that reads a document has little memory and time and writes no file, whatever the file asks for.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_reader_is_held_to_its_limits() {
+    let mut reader = std::process::Command::new(env!("CARGO_BIN_EXE_server"))
+        .arg("read-document")
+        .env_clear()
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    // It waits for its file: the limits are there first.
+    let path = format!("/proc/{}/limits", reader.id());
+    let mut said = String::new();
+    for _ in 0..100 {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        said = std::fs::read_to_string(&path).unwrap();
+        if said
+            .lines()
+            .any(|l| l.starts_with("Max core file size") && l.contains(" 0  "))
+        {
+            break;
+        }
+    }
+    reader.kill().unwrap();
+    reader.wait().unwrap();
+    for (what, most) in [
+        ("Max address space", "268435456"),
+        ("Max cpu time", "4"),
+        ("Max file size", "0"),
+    ] {
+        let line = said.lines().find(|l| l.starts_with(what)).unwrap();
+        let set: Vec<&str> = line[what.len()..].split_whitespace().collect();
+        assert_eq!(set[..2], [most, most], "A READER WITHOUT ITS LIMIT: {line}");
+    }
+}

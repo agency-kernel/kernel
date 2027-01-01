@@ -1,0 +1,19 @@
+[package]
+name = "adapter-document"
+description = "Reads the text of a PDF on our own server, in a process of its own with little memory and time, and finds a date in it."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+chrono.workspace = true
+pdf-extract = "0.12"
+rustix = { version = "1", features = ["process"] }
+tokio = { workspace = true, features = ["process", "io-util", "time", "sync"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
+
+[lints]
+workspace = true
