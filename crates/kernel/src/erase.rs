@@ -9,12 +9,14 @@
 mod ask;
 pub(crate) mod close;
 mod gone;
+mod own;
 pub(crate) mod request;
 mod round;
 mod tell;
 
 pub(crate) use ask::TOLD;
 pub use ask::{EraseAct, EraseStatus};
+pub use own::{OwnErase, OwnRequest};
 
 use chrono::{DateTime, Utc};
 use kernel_api::{Record, RequestCtx, TenantId, Value};
@@ -215,7 +217,9 @@ pub(crate) const TABLES: &[(&str, What)] = &[
     ),
     (
         "audit_log",
-        What::Nobody("the application cannot change it, so nothing writes a person there"),
+        What::Nobody(
+            "the application cannot change it; one row names people: the typed reason in `assisted.read` (ADR 048 point 4)",
+        ),
     ),
     // a flow and a date: the day a schedule fired, nobody's
     (

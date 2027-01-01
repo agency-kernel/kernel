@@ -1,0 +1,3 @@
+| ID | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| erase-56 | The words typed to ask for a look were also in the audit log, where an erase cannot reach them | A row of the audit log names a request and never copies what was typed on it; words already there go by a migration that changes that text alone | `only_the_person_asked_answers_and_either_side_ends_it`, `the_audit_migration_takes_the_typed_words_out_of_old_requests`; mutations `audit-assist-no-words`, `audit-assist-one-word`, `audit-assist-emptied`, `audit-assist-only-asks`, `audit-assist-keeps-row` | 048 | enforced for `assisted.ask`; `assisted.read` waits for the owner |

@@ -297,6 +297,13 @@ pub fn cedar_schema(c: &Catalog) -> String {
         crate::access::DEVICES
     );
     types.push(crate::access::DEVICES);
+    // The signed-in person's own account (`crate::erase`, ADR 048); `owner` is the caller.
+    let _ = writeln!(
+        out,
+        "entity {} {{\n  tenant: Tenant,\n  owner: User,\n}};",
+        crate::access::ACCOUNT
+    );
+    types.push(crate::access::ACCOUNT);
     let actions: Vec<String> = crate::access::ACTIONS
         .iter()
         .map(|a| format!("\"{a}\""))

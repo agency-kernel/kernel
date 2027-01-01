@@ -86,6 +86,10 @@ pub(crate) fn shown(secret: bool, v: Option<serde_json::Value>) -> Option<serde_
     })
 }
 
+/// What a row holds in place of words the log may not keep (ADR 048): the word an erase leaves. The migration
+/// `audit_assist_words` gave the older rows the same one.
+pub(crate) const FORGOTTEN: &str = "forgotten";
+
 /// Why a change was made. Never empty: typed by the person, or, when the request carries none, written by the server
 /// and marked so (ADR 029 item 4, revised).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -111,6 +115,13 @@ impl Why {
     /// The person's words when they gave some, else one that names what changed.
     pub(crate) fn given(reason: Option<&str>, changed: &str) -> Result<Self, KernelError> {
         reason.map_or_else(|| Ok(Self::generated(&[changed])), Self::typed)
+    }
+
+    /// The person's words were asked for and are kept elsewhere: the log says one fixed word. Marked as the rows the
+    /// migration changed are: a reason was given.
+    pub(crate) fn withheld(reason: &str) -> Result<Self, KernelError> {
+        Self::typed(reason)?;
+        Self::typed(FORGOTTEN)
     }
 
     /// Names the changed keys, for a change sent without a reason.

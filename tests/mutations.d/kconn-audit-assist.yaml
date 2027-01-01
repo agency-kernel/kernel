@@ -1,0 +1,51 @@
+# Mutation checks of area `kconn-audit-assist` (format and rules: tests/mutations.d/README.md): the audit log names a
+# request for a look and never copies what was typed on it (ADR 048 point 4).
+format: mutations/1
+mutations:
+  # The words typed for a look stay on the request, where an erase empties them.
+  - id: audit-assist-no-words
+    rule: ADR048
+    file: crates/kernel/src/assisted/mod.rs
+    search: "        let why = Why::withheld(reason)?;"
+    replace: "        let why = Why::typed(reason)?;"
+    run: cargo test -p kernel --all-features --lib only_the_person_asked_answers_and_either_side_ends_it
+    fails_with: "THE AUDIT LOG HOLDS WHAT WAS TYPED"
+    needs: [db]
+
+  # New rows and the older ones say the same word.
+  - id: audit-assist-one-word
+    rule: ADR048
+    file: crates/kernel/src/assisted/mod.rs
+    search: "        let why = Why::withheld(reason)?;"
+    replace: "        let why = Why::withheld(reason).map(|_| Why::generated(&[\"assisted\"]))?;"
+    run: cargo test -p kernel --all-features --lib only_the_person_asked_answers_and_either_side_ends_it
+    fails_with: "A NEW REQUEST DOES NOT SAY THE ONE WORD"
+    needs: [db]
+
+  - id: audit-assist-emptied
+    rule: ADR048
+    file: crates/kernel/migrations/NEXT_audit_assist_words.sql
+    search: "SET reason = 'forgotten'"
+    replace: "SET reason = reason"
+    run: cargo test -p kernel --all-features --lib the_audit_migration_takes_the_typed_words_out
+    fails_with: "THE LOG KEEPS THE WORDS TYPED FOR A LOOK"
+    needs: [db]
+
+  # Only the rows of a request: what was typed for a setting stays.
+  - id: audit-assist-only-asks
+    rule: ADR048
+    file: crates/kernel/migrations/NEXT_audit_assist_words.sql
+    search: "tenant_id = t AND action = 'assisted.ask' AND"
+    replace: "tenant_id = t AND"
+    run: cargo test -p kernel --all-features --lib the_audit_migration_takes_the_typed_words_out
+    fails_with: "WHAT WAS TYPED FOR SOMETHING ELSE WENT TOO"
+    needs: [db]
+
+  - id: audit-assist-keeps-row
+    rule: ADR048
+    file: crates/kernel/migrations/NEXT_audit_assist_words.sql
+    search: "SET reason = 'forgotten'"
+    replace: "SET reason = 'forgotten', to_value = NULL"
+    run: cargo test -p kernel --all-features --lib the_audit_migration_takes_the_typed_words_out
+    fails_with: "MORE THAN THE WORDS OF A ROW CHANGED"
+    needs: [db]
