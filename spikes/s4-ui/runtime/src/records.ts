@@ -10,7 +10,7 @@ import type { AppLanguages } from './languages.ts';
 import { offersCreate } from './creates.ts';
 import type { DiagnosticReport } from './diagnostics.ts';
 import type { DocCall, ReasonCode } from '@s4/schema';
-import { decide as decideMock, principalFor, type CedarFixture, type CommandResult, type Help, type HelpAnswer, type HelpSaid, type Inbox, type InboxMessage, type QueryResult, type Row } from './api.ts';
+import { decide as decideMock, principalFor, type CedarFixture, type CommandResult, type Help, type HelpAnswer, type HelpSaid, type Inbox, type InboxAsk, type InboxMessage, type QueryResult, type Row } from './api.ts';
 import type { InputMeta } from './preview.ts';
 import { callPath } from './calls.ts';
 import { filePath, type FileValue } from './files.ts';
@@ -721,14 +721,21 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
     },
     /**
      * The signed-in person's own messages, newest first, through a query of kind `inbox` (Cedar decides it like any
-     * query; the kernel decides whose rows and which records the reader still sees). `unread`: only those not read.
+     * query; the kernel decides whose rows and which records the reader still sees). `unread`: only those not read;
+     * `before`: those older than that message.
      */
-    async inbox(id: string, o: { unread?: boolean } = {}): Promise<Inbox | { error: ReasonCode }> {
+    async inbox(id: string, o: InboxAsk = {}): Promise<Inbox | { error: ReasonCode }> {
       if (t.queries[id]?.kind !== 'inbox' || !decide(t.cedar, roles, 'query', id)) return { error: { code: 'access.query_denied', params: { query: id } } };
-      const r = await fetch(`${base}/v1/inbox${o.unread ? '?unread=true' : ''}`, { headers: headers() });
+      const q = new URLSearchParams();
+      if (o.unread) q.set('unread', 'true');
+      if (o.before?.sent_at) {
+        q.set('before', o.before.sent_at);
+        q.set('before_id', o.before.id);
+      }
+      const r = await fetch(`${base}/v1/inbox${q.size ? `?${q}` : ''}`, { headers: headers() });
       if (!r.ok) return { error: await problem(r) };
       const j = await r.json().catch(() => null);
-      return { items: Array.isArray(j?.items) ? j.items.map(inboxItemOf) : [], more: j?.more === true, ...(typeof j?.refresh_seconds === 'number' ? { refresh_seconds: j.refresh_seconds } : {}) };
+      return { items: Array.isArray(j?.items) ? j.items.map(inboxItemOf) : [], more: j?.more === true, ...(typeof j?.refresh_seconds === 'number' ? { refresh_seconds: j.refresh_seconds } : {}), ...(typeof j?.badge_max === 'number' ? { badge_max: j.badge_max } : {}) };
     },
     /** Where the caller gets help (`GET /v1/help`), in the reader's language: the kernel answers only their own texts. */
     async help(mode?: string): Promise<Help | { error: ReasonCode }> {

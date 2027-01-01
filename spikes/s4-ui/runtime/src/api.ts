@@ -26,8 +26,11 @@ export type CommandResult = { ok: true } | { ok: false; error: ReasonCode };
  * some (`text`, plain text, shown in place of the template), the record it is about, when it was sent and
  * when its owner marked it read. */
 export type InboxMessage = { id: string; entity: string; record_id: string; template: string; params: Record<string, string>; text?: string; sent_at: string | null; read_at: string | null; read: boolean };
-/** `refresh_seconds`: when to read again (the agency's `messaging.inbox_refresh_seconds`). */
-export type Inbox = { items: InboxMessage[]; more: boolean; refresh_seconds?: number };
+/** `refresh_seconds`: when to read again (the agency's `messaging.inbox_refresh_seconds`). `badge_max`: the highest
+ *  unread count to write out (`messaging.inbox_badge_max`). */
+export type Inbox = { items: InboxMessage[]; more: boolean; refresh_seconds?: number; badge_max?: number };
+/** Which messages to read: only the unread ones, or those older than one already shown. */
+export type InboxAsk = { unread?: boolean; before?: Pick<InboxMessage, 'id' | 'sent_at'> };
 /** Where the signed-in person gets help, as `GET /v1/help` serves it: the agency's link and phone (empty: not set) and
  *  the help text of each of the caller's own audiences (the server picks them from the caller's roles). */
 /** `chat`: the agency offers the help chat (`POST /v1/help/chat`, f-ai-help-chat). */
@@ -100,9 +103,10 @@ export function createMockApi(data: TenantData, roles: string[]) {
     },
     /** The signed-in person's messages from the mock rows of an inbox query (newest first as listed); marks stay in
      * memory for this API's life, as the kernel's read model keeps them. */
-    async inbox(id: string, o: { unread?: boolean } = {}): Promise<Inbox | { error: ReasonCode }> {
+    async inbox(id: string, o: InboxAsk = {}): Promise<Inbox | { error: ReasonCode }> {
       if (!decide(data.cedar, roles, 'query', id)) return { error: { code: 'access.query_denied', params: { query: id } } };
-      const items = (data.rows[id] ?? []).map((r) => mockMessage(r, marks)).filter((m) => !o.unread || !m.read);
+      const all = (data.rows[id] ?? []).map((r) => mockMessage(r, marks));
+      const items = all.slice(all.findIndex((m) => m.id === o.before?.id) + 1).filter((m) => !o.unread || !m.read);
       return { items, more: false };
     },
     async markInbox(msg: string, read: boolean): Promise<{ ok: true; item: InboxMessage } | { ok: false; error: ReasonCode }> {

@@ -31,6 +31,7 @@ use crate::{Kernel, KernelError, Session, db, query};
 const TABLE: &str = "deliveries";
 const KEEP_DAYS: ConfigKey = ConfigKey("messaging.inbox_keep_days");
 const REFRESH_SECONDS: ConfigKey = ConfigKey("messaging.inbox_refresh_seconds");
+const BADGE_MAX: ConfigKey = ConfigKey("messaging.inbox_badge_max");
 /// The agency's zone: a message's instants read its wall time, as the channels send them (k-timezone-badge part C).
 const TIME_ZONE: ConfigKey = ConfigKey("tenant.time_zone");
 
@@ -67,12 +68,14 @@ impl InboxItem {
 
 /// One read of the inbox: the readable messages, newest first, at most `messaging.inbox_max`, and whether a readable
 /// message beyond that cap exists. `refresh_seconds` is when an open client reads again (the agency's
-/// `messaging.inbox_refresh_seconds`), so a new message shows without a reload.
+/// `messaging.inbox_refresh_seconds`), so a new message shows without a reload; `badge_max` is the highest unread count
+/// it writes out (`messaging.inbox_badge_max`), "n+" above it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct InboxPage {
     pub items: Vec<InboxItem>,
     pub more: bool,
     pub refresh_seconds: i64,
+    pub badge_max: i64,
 }
 
 /// What marking everything read did: how many messages it marked, and whether the scan stopped at its bound first.
@@ -351,7 +354,19 @@ impl Kernel {
     /// message beyond the cap exists, or when the scan stopped at its bound before the reader's rows ran out (then
     /// it tells only that the reader has that many messages of their own, readable or not).
     pub async fn inbox(&self, ctx: &RequestCtx, unread: bool) -> PortResult<InboxPage> {
+        self.inbox_before(ctx, unread, None).await
+    }
+
+    /// The messages older than `before` (the sent time and id of the last one the reader was shown), else as
+    /// [`Kernel::inbox`]: the same walls, cap and bound.
+    pub async fn inbox_before(
+        &self,
+        ctx: &RequestCtx,
+        unread: bool,
+        before: Option<(DateTime<Utc>, Uuid)>,
+    ) -> PortResult<InboxPage> {
         let refresh_seconds = settings::int(self, ctx, REFRESH_SECONDS).await?;
+        let badge_max = settings::int(self, ctx, BADGE_MAX).await?;
         let Reader {
             s,
             channels,
@@ -365,7 +380,7 @@ impl Kernel {
             let want = self.limits.inbox.saturating_add(1);
             let mut left = self.limits.inbox_scan;
             let mut items = vec![];
-            let mut after = None;
+            let mut after = before;
             let mut cut = false;
             loop {
                 let page = want.min(left);
@@ -404,6 +419,7 @@ impl Kernel {
                 items,
                 more,
                 refresh_seconds,
+                badge_max,
             })
         }
         .await;

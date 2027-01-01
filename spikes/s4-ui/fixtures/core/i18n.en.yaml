@@ -371,6 +371,10 @@ inbox.mark_unread: Mark as unread
 inbox.read_all: Mark all as read
 inbox.open: Open
 inbox.more: Older messages are not shown here.
+inbox.today: Today
+inbox.this_week: Earlier this week
+inbox.older: Older
+inbox.show_older: Show older messages
 inbox.message: A message
 # The shell (navigation, search, inbox, toasts).
 shell.toast.close: Close

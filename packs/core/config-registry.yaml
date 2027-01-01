@@ -1640,6 +1640,16 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.messaging.inbox_refresh_seconds
+  # The highest unread count the bell, a navigation item and the inbox write out; above it they show "99+".
+  - key: messaging.inbox_badge_max
+    owner: kernel
+    type: int
+    default: 99
+    min: 9
+    max: 999
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.messaging.inbox_badge_max
   # Most messages one read of the messages that were not sent answers, newest first. Its maximum is below
   # inbox_scan_max's minimum (the same scan bound), so a full page always fits.
   - key: messaging.failed_max

@@ -201,6 +201,7 @@ registry.help.messaging.inbox_max: "The most messages one inbox read shows, newe
 registry.help.messaging.push_max_devices: "A device registers itself for the person signed in on it. One more than this removes the device that person used least recently."
 registry.help.messaging.push_token_max_bytes: "A longer token is refused. Firebase tokens are under 200 bytes; a browser's push subscription is longer."
 registry.help.messaging.inbox_refresh_seconds: "In seconds. How often an open inbox and its unread count look for new messages. A lower value shows them sooner and reads more often."
+registry.help.messaging.inbox_badge_max: "Above this number the bell shows it with a plus sign, such as 99+. The messages themselves are all there."
 registry.help.messaging.inbox_scan_max: "The most messages one inbox read scans to fill that list."
 registry.help.messaging.lease_seconds: "How long a dispatcher holds a claimed delivery before another may take it over."
 registry.help.messaging.max_attempts: "Send attempts before a delivery is marked dead and stops retrying."

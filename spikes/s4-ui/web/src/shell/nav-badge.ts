@@ -1,6 +1,7 @@
 // G-PCL-2: the count on a navigation item's icon, platform-neutral (web and native draw it like the bell). `unread`
-// reads the inbox query's unread messages as the bell does; `total` reads a query's `total`, `to_book` a bookings query's `to_book`. The badge text follows
-// the inbox block's rule ("99+" over 99, nothing at 0 or when the read failed).
+// reads the inbox query's unread messages as the bell does; `total` reads a query's `total`, `to_book` a bookings query's
+// `to_book`. The badge text follows the inbox block's rule ("99+" over the most it writes out, nothing at 0 or when the
+// read failed).
 import { useEffect, useState } from 'react';
 import { interpolate, type Inbox } from '@s4/runtime';
 import type { DocNavBadge } from '@s4/schema';
@@ -12,7 +13,7 @@ export type BadgeApi = {
 } & Partial<InboxApi>;
 
 /** An inbox read's unread count as a badge. */
-const unreadText = (r: Inbox | { error: unknown } | null): string => (r && !('error' in r) ? countLabel(unreadCount(r.items), r.more) : '');
+const unreadText = (r: Inbox | { error: unknown } | null): string => (r && !('error' in r) ? countLabel(unreadCount(r.items), r.more, r.badge_max) : '');
 
 /** The badge text for one item: '' when there is nothing to show. */
 export async function badgeText(api: BadgeApi, b: DocNavBadge): Promise<string> {

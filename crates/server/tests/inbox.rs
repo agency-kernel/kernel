@@ -690,6 +690,60 @@ async fn messages_sent_at_one_instant_page_by_id() {
     w.done().await;
 }
 
+/// The older messages are read from the last one shown, by its time and id: 150 sent at one instant come in two reads,
+/// each once; another person's reads their own alone. Half a place, or one that is none, is refused.
+#[tokio::test]
+async fn the_older_messages_follow_the_last_one_shown() {
+    let Some(w) = world().await else { return };
+    let (tutor1, tutor2, ..) = cancelled_session(&w).await;
+    let to_tutor = w.delivery(tutor1).await;
+    w.copies(to_tutor, 149, "record_id", "sent_at").await;
+    let (_, first) = w.call("GET", "/v1/inbox", tutor1).await;
+    let of = |j: &J| j["items"].as_array().unwrap().clone();
+    let last = of(&first).last().unwrap().clone();
+    let at = last["sent_at"].as_str().unwrap().replace('+', "%2B");
+    let id = last["id"].as_str().unwrap().to_string();
+    let next = format!("/v1/inbox?before={at}&before_id={id}");
+    let (st, second) = w.call("GET", &next, tutor1).await;
+    assert_eq!(st, StatusCode::OK, "{second}");
+    let all: std::collections::BTreeSet<String> = of(&first)
+        .iter()
+        .chain(&of(&second))
+        .map(|i| i["id"].to_string())
+        .collect();
+    assert_eq!(
+        (of(&first).len(), of(&second).len(), all.len()),
+        (100, 50, 150),
+        "the OLDER ones, each once"
+    );
+    assert_eq!(
+        (&first["more"], &second["more"]),
+        (&json!(true), &json!(false))
+    );
+    let (_, theirs) = w.call("GET", &next, tutor2).await;
+    assert!(
+        of(&theirs)
+            .iter()
+            .all(|i| !all.contains(&i["id"].to_string())),
+        "ANOTHER PERSON's messages: {theirs}"
+    );
+    for (q, field) in [
+        (format!("before={at}"), "before_id"),
+        (format!("before_id={id}"), "before"),
+        (format!("before=monday&before_id={id}"), "before"),
+        (format!("before={at}&before_id=7"), "before_id"),
+    ] {
+        let (st, j) = w.call("GET", &format!("/v1/inbox?{q}"), tutor1).await;
+        let want = json!({ "field": field });
+        assert_eq!(
+            (st.as_u16(), &j["params"]),
+            (422, &want),
+            "{q} is no place: {j}"
+        );
+    }
+    w.done().await;
+}
+
 /// The scan is bounded (M2): with more of the reader's own rows than `messaging.inbox_scan_max` (2000) about a
 /// session they do not see, newer than their one readable message, the read stops at the bound and says `more`.
 #[tokio::test]
@@ -843,7 +897,7 @@ async fn each_agency_keeps_messages_for_its_own_time() {
             "sent_at = sent_at - interval '40 days'",
         )
         .await;
-    w.settings(json!({ "messaging.inbox_keep_days": 10, "messaging.inbox_refresh_seconds": 120 }))
+    w.settings(json!({ "messaging.inbox_keep_days": 10, "messaging.inbox_refresh_seconds": 120, "messaging.inbox_badge_max": 20 }))
         .await;
     let first = w.second_agency().await;
     let (tutor_b, ..) = cancelled_session(&w).await;
@@ -857,6 +911,7 @@ async fn each_agency_keeps_messages_for_its_own_time() {
 
     let (st, j) = w.call("GET", "/v1/inbox", tutor_b).await;
     assert_eq!((st, &j["refresh_seconds"]), (StatusCode::OK, &json!(30)));
+    assert_eq!(j["badge_max"], json!(99), "ANOTHER AGENCY's number");
     let ids: Vec<&J> = j["items"]
         .as_array()
         .unwrap()
@@ -872,6 +927,7 @@ async fn each_agency_keeps_messages_for_its_own_time() {
     (w.tenant, w.admin) = first;
     let (st, j) = w.call("GET", "/v1/inbox", tutor_a).await;
     assert_eq!((st, &j["refresh_seconds"]), (StatusCode::OK, &json!(120)));
+    assert_eq!(j["badge_max"], json!(20), "the agency's OWN BADGE number");
     assert_eq!(
         j["items"].as_array().map(Vec::len),
         Some(1),

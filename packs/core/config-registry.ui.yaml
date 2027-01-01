@@ -265,6 +265,7 @@ keys:
   messaging.inbox_scan_max: { group: messaging, order: 80, risk: low, help: registry.help.messaging.inbox_scan_max, level: platform }
   messaging.inbox_keep_days: { group: messaging, order: 82, risk: medium, help: registry.help.messaging.inbox_keep_days, level: advanced }
   messaging.inbox_refresh_seconds: { group: messaging, order: 84, risk: low, help: registry.help.messaging.inbox_refresh_seconds, level: advanced }
+  messaging.inbox_badge_max: { group: messaging, order: 83, risk: low, help: registry.help.messaging.inbox_badge_max, level: advanced }
   messaging.failed_max: { group: messaging, order: 85, risk: low, help: registry.help.messaging.failed_max, level: platform }
   messaging.max_attempts: { group: messaging, order: 90, risk: medium, help: registry.help.messaging.max_attempts, level: platform }
   messaging.retry_base_seconds: { group: messaging, order: 100, risk: low, help: registry.help.messaging.retry_base_seconds, level: platform }
