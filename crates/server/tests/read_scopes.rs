@@ -335,8 +335,11 @@ async fn beyond_the_site_is_the_record_alone() {
 
 /// `contacts` adds the email and phone of the people a role's other entries reach, on the list, the export and the record,
 /// and nothing else of what is internal. A role without it, or with nothing else, sees none.
-#[tokio::test]
-async fn contacts_follow_who_a_role_reads() {
+///
+/// One test per role, each named `contacts_follow_who_a_role_reads_<part>` (1 Jan, orch #196): as one test the three
+/// roles took 176 s in a merge-run shard, the floor of that shard. Each part starts from its own world, so none reads
+/// another's state, and together they assert what the one test did.
+async fn contacts_follow(only: Option<usize>) {
     let Some(w) = world().await else { return };
     let set = "phone = '+33600000001', city = 'Lyon', notes = 'a note', birth_date = '2014-03-02', \
                second_contact_phone = '+33600000002'";
@@ -378,13 +381,29 @@ async fn contacts_follow_who_a_role_reads() {
         }
         out
     };
-    // As the pack ships: whoever a role reads.
-    assert_eq!(shown(&w.staff[0], "coordinator").await, ["near"]);
-    assert_eq!(
-        shown(&w.staff[1], "remote").await,
-        PUPILS,
-        "A REMOTE COORDINATOR'S CONTACTS"
-    );
+    let Some(only) = only else {
+        // As the pack ships: whoever a role reads.
+        assert_eq!(shown(&w.staff[0], "coordinator").await, ["near"]);
+        assert_eq!(
+            shown(&w.staff[1], "remote").await,
+            PUPILS,
+            "A REMOTE COORDINATOR'S CONTACTS"
+        );
+        // And never a special-needs answer (a change of a contact: kernel `a_contact_is_read_and_not_written`).
+        w.set(json!(["coordinator:managed", "coordinator:contacts"]))
+            .await;
+        w.followed_by(0).await;
+        let path = format!("{PEOPLE}/{}", w.ids[1]);
+        let (_, j) = w.call("GET", &path, &w.staff[0], None).await;
+        assert_eq!(j["email"], json!("mine@example.test"));
+        let (_, j) = w.call("GET", NEEDS, &w.staff[0], None).await;
+        assert_eq!(
+            j["items"].as_array().map(Vec::len),
+            Some(0),
+            "AN ANSWER: {j}"
+        );
+        return;
+    };
     // Each also holds another role over the whole agency, which has no contacts: whoever they read only in that one
     // shows none.
     const OTHERS: [(&str, &str); 3] = [
@@ -392,7 +411,7 @@ async fn contacts_follow_who_a_role_reads() {
         ("referent", "site"),
         ("remote_coordinator", "agency"),
     ];
-    for (i, role) in ROLES.into_iter().enumerate() {
+    for (i, role) in ROLES.into_iter().enumerate().filter(|(i, _)| *i == only) {
         w.followed_by(i).await;
         let tok = &w.staff[i];
         let id = ActorId(w.staff_id(i).await);
@@ -429,19 +448,26 @@ async fn contacts_follow_who_a_role_reads() {
         w.set(json!([format!("{role}:contacts")])).await;
         w.reads(tok, &[], &format!("{role}, contacts alone")).await;
     }
-    // And never a special-needs answer (a change of a contact: kernel `a_contact_is_read_and_not_written`).
-    w.set(json!(["coordinator:managed", "coordinator:contacts"]))
-        .await;
-    w.followed_by(0).await;
-    let path = format!("{PEOPLE}/{}", w.ids[1]);
-    let (_, j) = w.call("GET", &path, &w.staff[0], None).await;
-    assert_eq!(j["email"], json!("mine@example.test"));
-    let (_, j) = w.call("GET", NEEDS, &w.staff[0], None).await;
-    assert_eq!(
-        j["items"].as_array().map(Vec::len),
-        Some(0),
-        "AN ANSWER: {j}"
-    );
+}
+
+#[tokio::test]
+async fn contacts_follow_who_a_role_reads_as_shipped() {
+    contacts_follow(None).await;
+}
+
+#[tokio::test]
+async fn contacts_follow_who_a_role_reads_through_the_coordinator() {
+    contacts_follow(Some(0)).await;
+}
+
+#[tokio::test]
+async fn contacts_follow_who_a_role_reads_through_the_remote_coordinator() {
+    contacts_follow(Some(1)).await;
+}
+
+#[tokio::test]
+async fn contacts_follow_who_a_role_reads_through_the_referent() {
+    contacts_follow(Some(2)).await;
 }
 
 /// Who grants a role gives only the programmes and departments their own membership names; who manages the whole
