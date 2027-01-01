@@ -1508,3 +1508,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2027-01-01 21:43 | `approved/kds/bundle-10/22abd70996d0` | 1 | landed | in a batch of 7; main is now 6a21d1f1c1ec; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53198538986 |
 | 2027-01-01 21:43 | `approved/kds/bundle-8/431ffcc8bf4e` | 1 | landed | in a batch of 7; main is now 6a21d1f1c1ec; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53198538986 |
 | 2027-01-01 21:44 | `approved/ksrc/wait-first-pair/6e7eeb0e8d41` | 1 | landed | in a batch of 7; main is now 6a21d1f1c1ec; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53198538986 |
+| 2027-01-01 21:46 | `approved/ksrc/wait-first-pair/70aef59e247b` | 1 | stale | branch ksrc/wait-first-pair no longer exists; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53198538986 |
