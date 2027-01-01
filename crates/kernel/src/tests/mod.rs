@@ -17,6 +17,7 @@ mod commands;
 mod config_groups;
 mod connection_gate;
 mod copies;
+mod counted;
 mod db_errors;
 mod diagnostics;
 mod erase;

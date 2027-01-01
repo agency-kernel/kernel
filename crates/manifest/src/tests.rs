@@ -1544,6 +1544,8 @@ fn flow_steps_and_template_variants() {
             "automation.tutor_missing/v1.tell_staff",
             "automation.pair_cancels_often/v1.tell_tutor",
             "automation.pair_cancels_often/v1.tell_staff",
+            "automation.pair_cancels_often/v2.tell_tutor",
+            "automation.pair_cancels_often/v2.tell_staff",
             "automation.invitation_online/v1.tell",
             "automation.invitation_on_site/v1.tell",
             "automation.invitation_family/v1.tell",
@@ -6510,6 +6512,100 @@ fn a_message_depends_only_on_rows_it_may_tell_of() {
         ),
     ] {
         let e = with(&row).expect_err(&format!("no refusal: {needle}"));
+        assert!(e.to_string().contains(needle), "{needle}: {e}");
+    }
+}
+
+/// A counting reads one record's rows by an index, counts values they can hold, and its numbers fit what it reads.
+#[test]
+fn a_count_that_could_never_be_reached_is_refused() {
+    const AUTO: &str = "packs/tutoring/automations.yaml";
+    const GOOD: &str = "counting:\n  - id: cancels\n    entity: occurrence\n    of: engagement_id\n    order: starts_at\n    counts: { status: [cancelled] }\n    rules:\n      - { id: row, count: occurrence.cancel_alert_count }\nautomations:\n  - id: told\n    version: 1\n    label: automation.report_nudge\n    run_as: reminders\n    trigger: { counted: { entity: engagement, by: cancels, rules: [row] } }\n    actions:\n      - notify:\n          id: tell\n          recipients: [{ field: provider_id }]\n          channel: in_app\n          template: message.occurrence.cancelled_often\n          purpose: session_updates\n          payload: {}\n          names: { pupil_name: beneficiary_label }\n";
+    // The pack has countings of its own: this one is the first of them.
+    let with = |text: &str| {
+        let (counting, automation) = text.split_once("automations:\n").unwrap();
+        let automation = format!("\nautomations:\n{automation}");
+        tutoring_with_all(&[
+            (AUTO, "counting:\n", counting),
+            (AUTO, "\nautomations:\n", &automation),
+        ])
+    };
+    if let Err(e) = with(GOOD) {
+        panic!("a good counting is refused: {e}");
+    }
+    for (from, to, needle) in [
+        (
+            "entity: occurrence",
+            "entity: nothing",
+            "unknown entity nothing",
+        ),
+        (
+            "of: engagement_id",
+            "of: title",
+            "title of occurrence references no record",
+        ),
+        (
+            "order: starts_at",
+            "order: title",
+            "title of occurrence is no timestamp",
+        ),
+        (
+            "order: starts_at",
+            "order: cancel_counted_at",
+            "no index of occurrence starts with",
+        ),
+        (
+            "status: [cancelled]",
+            "status: [late]",
+            "late is no value of status",
+        ),
+        ("status: [cancelled]", "", "counts names no field"),
+        (
+            "occurrence.cancel_alert_count }",
+            "occurrence.pupil_late_minutes }",
+            "is no int key from 0 to 60",
+        ),
+        (
+            "occurrence.cancel_alert_count }",
+            "occurrence.cancel_alert_count, among_last: occurrence.cancel_alert_count }",
+            "is no int key from 1 to 60",
+        ),
+        (
+            "entity: engagement",
+            "entity: occurrence",
+            "is not counted for occurrence",
+        ),
+        ("rules: [row]", "rules: [line]", "cancels has no rule line"),
+        ("rules: [row]", "rules: []", "names no rule"),
+        ("by: cancels", "by: others", "is used by no automation"),
+        (
+            "    rules:\n",
+            "    run_by: { command: call_off, field: provider_id }\n    rules:\n",
+            "call_off is no command of occurrence",
+        ),
+        (
+            "    rules:\n",
+            "    run_by: { command: cancel, field: title }\n    rules:\n",
+            "title of engagement names nobody",
+        ),
+        (
+            "    rules:\n",
+            "    put_away: { status: [archived] }\n    rules:\n",
+            "needs run_by",
+        ),
+        (
+            "    rules:\n",
+            "    only_for: { delivery_mode: [moon] }\n    rules:\n",
+            "moon is no value of delivery_mode",
+        ),
+        (
+            "    rules:\n",
+            "    run_by: { command: cancel, field: provider_id }\n    put_away: { status: [gone] }\n    rules:\n",
+            "gone is no value of status",
+        ),
+    ] {
+        assert_eq!(GOOD.matches(from).count(), 1, "{from}");
+        let e = with(&GOOD.replace(from, to)).expect_err(&format!("no refusal: {needle}"));
         assert!(e.to_string().contains(needle), "{needle}: {e}");
     }
 }
@@ -16112,6 +16208,8 @@ fn the_reminders_honour_each_persons_settings() {
         ("report_nudge_email", "report_reminders"),
         ("report_reminder_first_staff", "report_reminders"),
         ("report_reminder_second_staff", "report_reminders"),
+        ("report_reminder_first_volunteers", "report_reminders"),
+        ("report_reminder_second_volunteers", "report_reminders"),
         ("report_section_asked", "report_reminders"),
     ];
     for (id, field) in wanted {

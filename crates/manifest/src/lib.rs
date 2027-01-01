@@ -14,6 +14,7 @@ pub mod cel;
 mod config_unit;
 pub mod connections;
 pub mod content;
+mod counting;
 pub mod crm;
 mod entries;
 pub mod erase;

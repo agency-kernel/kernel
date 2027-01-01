@@ -470,6 +470,25 @@ A family is not asked whether a session took place: it has no way to answer. Nob
 can come after the session it asks about was answered for, or the session it announces was cancelled; a check sent and
 moved within seconds tells the new site twice.
 
+## A tutor who cancels too often
+
+For an active remote pair: its tutor cancelled `occurrence.provider_cancel_row` of its sessions in a row (2; those still
+to come included), or `occurrence.provider_cancel_count` of the last `occurrence.provider_cancel_last` whose time has come
+(3 of 8). Each agency sets the three numbers; 0 never tells. A session anybody else cancelled is passed over, staff who
+act for the tutor and another tutor who gives one of its sessions included (read from the session's history, archived
+or not); one that took place, or still stands, ends the run. Once each
+time ([automations.md](automations.md), "N in a row, or N of the last M"); when both are reached, the second is told.
+
+| Who is told | How | An agency changes it |
+|---|---|---|
+| the tutor | in the app and by email | `messaging.off`, `messaging.channels`, `messaging.texts` |
+| whoever follows the pair (its referent), unless they are its tutor | the same, naming the pair and no session | the same |
+| the coordinators of its site | in the app and by email, once the agency asks | `messaging.channels` |
+
+A pair at a school keeps `automation.pair_cancels_often`: every cancelled session of the pair, over days, whoever cancelled
+it. Since version 2 it leaves remote pairs out, so that a tutor is not told twice of one thing. What is lost by it: the
+sessions of a remote pair that the family or staff cancel no longer set an alert off.
+
 ## Texts no step sends
 
 Every other text of the pack is sent by an automation. A test compares this table with the pack, both ways.

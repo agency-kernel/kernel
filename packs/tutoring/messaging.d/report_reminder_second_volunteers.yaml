@@ -1,0 +1,26 @@
+# The last reminder of a session at a school whose report is not written, to the volunteers on it: they help its tutor
+# write it. Once anybody handed a section in, or the report is signed, there is nothing to ask. It names no pupil.
+format: message/1
+id: report_reminder_second_volunteers
+version: 1
+name: { en: "Report not written, last reminder, to the volunteers", fr: "Compte rendu non écrit, dernier rappel, aux volontaires" }
+run_as: reminders
+trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_second_minutes } } }
+rule:
+  when: "record.delivery_mode == 'in_person' && record.report_state != 'withheld' && !(record.status in ['cancelled', 'archived'])"
+each:
+  purpose: session_updates
+  honours: { entity: notification_setting, party: actor_id, field: report_reminders }
+  unless:
+    - { entity: report_section, by: occurrence_id, where: { status: [submitted, validated, deleted] } }
+    - { entity: report, by: occurrence_id, where: { status: [signed] } }
+  payload: { starts_at: starts_at }
+send:
+  - id: tell
+    to: [volunteers]
+    channels: [email]
+    template: message.report.volunteers_reminder_second
+    name: { en: "Report not written, last reminder, to the volunteers", fr: "Compte rendu non écrit, dernier rappel, aux volontaires" }
+    text:
+      en: "The report of the session at the school on {starts_at} is not written yet. Please see with its tutor."
+      fr: "Le compte rendu de la séance à l'établissement du {starts_at} n'est pas encore écrit. Merci de voir avec son tuteur."

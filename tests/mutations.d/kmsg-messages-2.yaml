@@ -1,0 +1,73 @@
+# Mutation checks of lane K-MSG: the hour reminders by email and the volunteers' report reminders (format and rules:
+# tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  - id: meeting-hour-email-its-time
+    rule: mbatch-1
+    file: packs/tutoring/messaging.d/meeting_info_reminder_hour_email.yaml
+    search: "reminder.signup_second_minutes }"
+    replace: "reminder.signup_first_minutes }"
+    run: cargo test -p server --all-features --test onboarding_messages a_booked_meeting_is_reminded_twice
+    fails_with: "the first, and NOT YET THE HOUR'S"
+    needs: [db]
+
+  - id: meeting-hour-email-channel
+    rule: mbatch-1
+    file: packs/tutoring/messaging.d/meeting_info_reminder_hour_email.yaml
+    search: "channels: [email]"
+    replace: "channels: [in_app]"
+    run: cargo test -p server --all-features --test onboarding_messages a_booked_meeting_is_reminded_twice
+    fails_with: "on ANOTHER CHANNEL"
+    needs: [db]
+
+  - id: report-volunteers-on-site
+    rule: mbatch-2
+    file: packs/tutoring/messaging.d/report_reminder_first_volunteers.yaml
+    search: "when: \"record.delivery_mode == 'in_person' && "
+    replace: "when: \""
+    run: cargo test -p server --all-features --test report_messages volunteers_are_reminded_of_a_report_at_a_school
+    fails_with: "a session BY VIDEO has no volunteers"
+    needs: [db]
+
+  - id: report-volunteers-first-handed-in
+    rule: mbatch-2
+    file: packs/tutoring/messaging.d/report_reminder_first_volunteers.yaml
+    search: "    - { entity: report_section, by: occurrence_id, where: { status: [submitted, validated, deleted] } }\n"
+    replace: "    # not asked\n"
+    run: cargo test -p server --all-features --test report_messages volunteers_are_reminded_of_a_report_at_a_school
+    fails_with: "the FIRST, of a report HANDED IN"
+    needs: [db]
+
+  - id: report-volunteers-second-handed-in
+    rule: mbatch-2
+    file: packs/tutoring/messaging.d/report_reminder_second_volunteers.yaml
+    search: "    - { entity: report_section, by: occurrence_id, where: { status: [submitted, validated, deleted] } }\n"
+    replace: "    # not asked\n"
+    run: cargo test -p server --all-features --test report_messages volunteers_are_reminded_of_a_report_at_a_school
+    fails_with: "the SECOND, of a report HANDED IN"
+    needs: [db]
+
+  - id: invitation-on-site-email
+    rule: mbatch-3
+    file: packs/tutoring/automations.yaml
+    search: "    when: \"record.kind == 'on_site'\"\n"
+    replace: "    when: \"record.kind == 'nobody'\"\n"
+    run: cargo test -p server --all-features --test invite_person each_kind_of_invitation_has_its_own_email
+    fails_with: "A KIND WITHOUT ITS EMAIL"
+    needs: [db]
+
+  - id: messages-2-first-volunteers-honours
+    rule: mbatch-2
+    file: packs/tutoring/messaging.d/report_reminder_first_volunteers.yaml
+    search: "  honours: { entity: notification_setting, party: actor_id, field: report_reminders }\n"
+    replace: "  # not asked\n"
+    run: cargo test -p manifest --lib the_reminders_honour_each_persons_settings
+    fails_with: "OWN SETTINGS: report_reminder_first_volunteers"
+
+  - id: messages-2-second-volunteers-honours
+    rule: mbatch-2
+    file: packs/tutoring/messaging.d/report_reminder_second_volunteers.yaml
+    search: "  honours: { entity: notification_setting, party: actor_id, field: report_reminders }\n"
+    replace: "  # not asked\n"
+    run: cargo test -p manifest --lib the_reminders_honour_each_persons_settings
+    fails_with: "OWN SETTINGS: report_reminder_second_volunteers"

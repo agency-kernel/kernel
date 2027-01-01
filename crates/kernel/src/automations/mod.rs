@@ -15,6 +15,7 @@
 //!   the commit leaves nothing; a worker whose lease expired changes nothing.
 //! - **Due times on the database clock**, shifted by the tenant's test clock only (`Kernel::due_now`), so
 //!   instances with skewed clocks agree on what is due, and test tenants can still travel in time (ADR 023).
+mod counted;
 pub mod doc;
 mod replan;
 pub(crate) mod run;
@@ -73,6 +74,9 @@ pub(crate) fn static_sql() -> Vec<&'static str> {
         run::RESUME,
         schedule::DAY_TAKEN,
         run::REPEATED_LOCK,
+        counted::TOLD,
+        counted::RAN,
+        counted::TELL,
     ];
     v.extend(QUEUE.static_sql());
     v
@@ -160,6 +164,8 @@ pub(crate) fn timer_plans(
 pub(crate) struct Declarations {
     /// Live versions with a record trigger, by table.
     pub by_table: BTreeMap<String, Vec<AutomationDecl>>,
+    /// Live versions with a `counted` trigger and what they count, by the table of those counted.
+    pub counted: BTreeMap<String, Vec<(manifest::Counting, AutomationDecl)>>,
     /// Live versions with a schedule trigger.
     pub schedules: Vec<AutomationDecl>,
     /// Declared principals: actor id to Cedar role.
@@ -255,7 +261,13 @@ impl Declarations {
             })
             .collect();
         for a in m.live_automations() {
-            if matches!(a.trigger, Trigger::Schedule { .. }) {
+            if let Trigger::Counted { by, .. } = &a.trigger {
+                let c = m.automations.counting.iter().find(|c| c.id == *by);
+                if let Some((c, t)) = c.and_then(|c| Some((c, d.tables.get(&c.entity)?))) {
+                    let of = d.counted.entry(t.clone()).or_default();
+                    of.push((c.clone(), a.clone()));
+                }
+            } else if matches!(a.trigger, Trigger::Schedule { .. }) {
                 d.schedules.push(a.clone());
             } else if let Some(t) = d.tables.get(a.trigger.entity()) {
                 d.by_table.entry(t.clone()).or_default().push(a.clone());
@@ -365,6 +377,7 @@ pub(crate) enum EventKind {
     EraseAsked,
     RelativeTime,
     Schedule,
+    Counted,
     Timer,
 }
 
@@ -640,7 +653,8 @@ impl Kernel {
         };
         let list = d.by_table.get(t.name).map(Vec::as_slice).unwrap_or(&[]);
         let timers = d.timers.get(t.name);
-        if list.is_empty() && timers.is_none() {
+        let counted = d.counted.get(t.name).map(Vec::as_slice).unwrap_or(&[]);
+        if list.is_empty() && timers.is_none() && counted.is_empty() {
             return Ok(());
         }
         let Some(Value::Uuid(id)) = rec.get(t.id_column) else {
@@ -651,6 +665,7 @@ impl Kernel {
             self.plan_timers(s, ctx, t, ev, rec, id, &timer_plans(b, rec)?)
                 .await?;
         }
+        self.plan_counts(s, ctx, d, counted, ev, rec, id).await?;
         let mut zone = None;
         let mut timing: Option<serde_json::Value> = None;
         let mut max_depth = None;

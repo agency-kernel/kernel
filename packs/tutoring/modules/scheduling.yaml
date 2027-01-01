@@ -65,6 +65,9 @@ provides:
     - occurrence.cancel_alert_count
     - occurrence.cancel_alert_days
     - occurrence.cancel_alert_ignores
+    - occurrence.provider_cancel_row
+    - occurrence.provider_cancel_count
+    - occurrence.provider_cancel_last
     - occurrence.participations_read_max
     - occurrence.join_window_minutes
     - occurrence.organiser_early_minutes

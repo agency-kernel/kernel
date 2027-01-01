@@ -574,6 +574,8 @@ audiences:
           except: [provider_id, beneficiary_id]
           person: { entity: individual, by: actor_id, where: { status: [active], volunteer_roles: [civic_service] } }
     referent: [{ through: { on: engagement_id, field: referent_id } }]
+    # Of a meeting to sign up for: whoever holds the booking, for themselves or for the family.
+    bookers: [{ related: { entity: participation, by: occurrence_id, party: booked_by, where: { status: [active] } } }]
   participation:
     person: [{ field: party_id }]
     coordinators: [{ staff: { roles: [coordinator, remote_coordinator], at: site_id } }]
@@ -589,3 +591,4 @@ audiences:
     tutor: [{ field: provider_id }]
     # Who among staff follows the pair; they do not see its sessions.
     referent: [{ field: referent_id }]
+    coordinators: [{ staff: { roles: [coordinator, remote_coordinator], at: site_id } }]

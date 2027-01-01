@@ -1,0 +1,23 @@
+# A tutor cancelled sessions of a remote pair one after the other, those still to come included.
+format: message/1
+id: tutor_cancels_row
+version: 1
+name: { en: "Tutor cancels in a row", fr: "Annulations du tuteur à la suite" }
+run_as: reminders
+trigger: { counted: { entity: engagement, by: tutor_cancels, rules: [in_a_row] } }
+rule:
+  when: "record.status == 'active' && record.delivery_mode == 'remote'"
+each:
+  while_in: [active]
+  purpose: session_updates
+  names: { pupil_name: beneficiary_label }
+send:
+  - id: tell_tutor
+    to: [tutor]
+    channels: [in_app, email]
+    template: message.pair.cancels_in_a_row
+    name: { en: "Tutor cancels in a row, to the tutor", fr: "Annulations à la suite, au tuteur" }
+    text:
+      en: "You cancelled several sessions in a row with {pupil_name}. Shall we take stock together? Tell us if something makes them hard to hold."
+      fr: "Vous avez annulé plusieurs séances à la suite avec {pupil_name}. Et si on faisait le point ? Dites-nous si quelque chose vous empêche de les tenir."
+    step: { payload: {  } }

@@ -762,6 +762,17 @@ impl<H: TimerHandler> Automations<H> {
         {
             return Ok(skipped("automation.count_not_reached"));
         }
+        let count = match &spec.trigger {
+            Trigger::Counted { by, rules, .. } => {
+                let c = k.count_of(s, ctx, by, &job.flow, (id, &rec)).await?;
+                if !c.rule.as_ref().is_some_and(|r| rules.contains(r)) {
+                    k.keep_count(s, ctx, &job.flow, id, &c).await?;
+                    return Ok(skipped("automation.count_not_reached"));
+                }
+                Some(c)
+            }
+            _ => None,
+        };
         // Shadow (declared on the version, or listed for the tenant or the platform): the actions run with every
         // check inside a savepoint that is rolled back, so their refusals are the live ones, and nothing they write
         // or send stays; the trail records what they would have done.
@@ -769,6 +780,10 @@ impl<H: TimerHandler> Automations<H> {
             spec.mode == RunMode::Shadow || listed(k, s, ctx.tenant, SHADOW, &spec.id).await?;
         if shadow {
             s.tx.savepoint().await?;
+        }
+        // A shadow run told nobody, so it is forgotten with what it wrote.
+        if let Some(c) = &count {
+            k.keep_count(s, ctx, &job.flow, id, c).await?;
         }
         let mut done: Vec<serde_json::Value> = vec![];
         for a in &spec.actions {
