@@ -279,14 +279,19 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
   // its caller unchanged). k-ui-refused-read-no-crash: under it, the one wrapper that asks a refused read (429) again
   // after its Retry-After (runtime/src/retry.ts); writes pass through unchanged.
   const closed = opts.onAccessClosed;
-  // how far the server's clock is ahead of the device's, by its last answer (`now`)
+  // how far the server's clock is ahead of the device's, by its newest answer (`now`); the server's time never goes
+  // back, so one dated earlier is a kept copy, which would hold the clock back by its age
   let ahead = 0;
+  let newest = 0;
   const fetch = (input: string, init?: RequestInit): Promise<Response> =>
     fetchRetrying(input, init, opts.retry).then(
       (r) => {
         noteReached(true);
         const at = Date.parse(r.headers.get('date') ?? '');
-        if (Number.isFinite(at)) ahead = at - Date.now();
+        if (at >= newest) {
+          newest = at;
+          ahead = at - Date.now();
+        }
         if (closed) void isAccessClosed(r).then((yes) => yes && closed());
         return r;
       },

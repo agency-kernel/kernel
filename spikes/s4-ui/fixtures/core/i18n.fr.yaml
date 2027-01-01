@@ -155,7 +155,7 @@ view.save: Enregistrer la vue
 view.delete: Supprimer la vue
 view.degraded: "Cette vue a été adaptée :"
 action.unavailable: Indisponible
-action.unavailable_in: "Impossible tant que : {state}"
+action.unavailable_in: "Pas possible dans l'état « {state} »"
 action.back: Retour
 state.loading: Chargement
 state.error: Impossible d’afficher ceci pour le moment.

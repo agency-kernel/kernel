@@ -70,3 +70,45 @@ mutations:
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off timed-notice.spec.ts -g "banner web: it counts"'
     fails_with: "THE COUNTDOWN STANDS STILL"
+
+  # A page with a banner that could not work is taken; a kept copy sets the clock back.
+  - id: kds-bn-one-record
+    rule: kds-bn-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: 'if (nq?.kind !== ''one'') out.push({ code: ''ui.notice.not_one_record'''
+    replace: 'if (false) out.push({ code: ''ui.notice.not_one_record'''
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/timed-notice.test.ts'
+    fails_with: 'A BANNER OVER A LIST IS TAKEN'
+  - id: kds-bn-a-time
+    rule: kds-bn-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: 'if (nf?.[at.field] && nf[at.field].type !== ''timestamp'')'
+    replace: 'if (false)'
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/timed-notice.test.ts'
+    fails_with: 'A BANNER UNTIL A TEXT IS TAKEN'
+  - id: kds-bn-its-values
+    rule: kds-bn-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: 'if (values.length) for (const v of props.when.is)'
+    replace: 'if (values.length) for (const v of [])'
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/timed-notice.test.ts'
+    fails_with: 'A BANNER FOR A VALUE NO RECORD HAS IS TAKEN'
+  - id: kds-bn-left
+    rule: kds-bn-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: 'if (texts.some((x) => x.includes(''{left}'')) && !props.until)'
+    replace: 'if (false)'
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/timed-notice.test.ts'
+    fails_with: 'A COUNTDOWN TO NOTHING IS TAKEN'
+  - id: kds-bn-kept
+    rule: kds-b10-1
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: 'if (at >= newest) {'
+    replace: 'if (at >= 0) {'
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/timed-notice.test.ts'
+    fails_with: 'A KEPT ANSWER HOLDS THE CLOCK BACK'

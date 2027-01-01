@@ -47,7 +47,9 @@ for (const [kind, base] of [['web', WEB], ['native', NATIVE]] as const)
         );
         expect(was.list, `the page is drawn: ${at}`).toContainEqual(expect.stringContaining('block '));
         // the web shell's own controls stand elsewhere in Modern (ds-nav): the same controls, each as often, in any order
-        const inOrder = (l: string[]) => (kind === 'web' ? [...l].sort() : l);
+        // on native a list near its end reads on by itself: where a look puts that end decides whether "Show more" is
+        // still there (its own tests: phone-list.spec.ts)
+        const inOrder = (l: string[]) => (kind === 'web' ? [...l].sort() : l.filter((c) => c !== 'button: Show more'));
         expect(inOrder(now.list), `NOTHING IS LOST IN MODERN: ${kind} ${width} ${at}`).toEqual(inOrder(was.list));
         expect(now.wide, `no sideways scroll: ${at}`).toBeLessThanOrEqual(Math.max(0, was.wide));
       }
