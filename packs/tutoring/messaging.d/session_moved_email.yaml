@@ -1,0 +1,32 @@
+format: message/1
+id: session_moved_email
+version: 1
+name: { en: "Remote session moved (email)", fr: "Séance à distance déplacée (e-mail)" }
+run_as: reminders
+trigger: { command_run: { entity: occurrence, commands: [move] } }
+rule:
+  when: "record.delivery_mode == 'remote' && record.kind == 'tutorial' && record.starts_at > now"
+each:
+  except_actor: true
+  while_in: [planned]
+  until: starts_at
+  purpose: session_updates
+  payload: { starts_at: starts_at }
+  names: { pupil_name: beneficiary_label, tutor_name: provider_label }
+send:
+  - id: tell_family
+    to: [family]
+    channels: [email]
+    template: message.occurrence.moved_family
+    name: { en: "Session moved, email to the family", fr: "Séance déplacée, e-mail à la famille" }
+    text:
+      en: "{pupil_name}'s remote session with {tutor_name} has moved. It is now on {starts_at}."
+      fr: "La séance à distance de {pupil_name} avec {tutor_name} a été déplacée. Elle a désormais lieu le {starts_at}."
+  - id: tell_provider
+    to: [tutor]
+    channels: [email]
+    template: message.occurrence.moved_provider
+    name: { en: "Session moved, email to the tutor", fr: "Séance déplacée, e-mail au tuteur" }
+    text:
+      en: "Your remote session with {pupil_name} has moved. It is now on {starts_at}."
+      fr: "Votre séance à distance avec {pupil_name} a été déplacée. Elle a désormais lieu le {starts_at}."

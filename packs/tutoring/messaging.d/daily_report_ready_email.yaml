@@ -1,0 +1,19 @@
+# The email beside the message in the app: whoever the agency lists in `daily_report.told`.
+format: message/1
+id: daily_report_ready_email
+version: 1
+name: { en: "Daily report ready (email)", fr: "Rapport du jour prêt (e-mail)" }
+run_as: reminders
+trigger: { record_created: { entity: daily_report } }
+each:
+  purpose: session_updates
+  payload: { day: day }
+send:
+  - id: tell
+    to: [told]
+    channels: [email]
+    template: message.report.daily_email
+    name: { en: "Daily report ready, email", fr: "Rapport du jour prêt, e-mail" }
+    text:
+      en: "The daily report of {day} is ready. Please complete it on the platform."
+      fr: "Le rapport du {day} est prêt. Merci de le compléter sur la plateforme."

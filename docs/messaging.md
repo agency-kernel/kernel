@@ -187,6 +187,23 @@ Two limits. A job runs the version of the automation it was planned with, so a m
 this keeps the old reminder. And a session moved, then moved back after its held reminder was refused, is not reminded
 again of the first time: that reminder's job has run.
 
+`still` asks the same of the rows around the record, when the message is queued and again just before it leaves:
+
+```yaml
+still:
+  none:
+    - { entity: participation, by: occurrence_id, party: party_id, where: { joined_at: { set: true } } }
+```
+
+A reminder to join is not queued for someone who has joined, and one that waited is refused with
+`messaging.no_longer_due` once they have. `none`: no such row; `some`: at least one, for each entry. `by` references the
+step's record (an index starts with it, or with `party`); `party`, when given, names the person the message is for, also when a guardian is
+reached in their place. With `guardians_of`, `family_of` or `staff` the message is for the guardian or the coordinator
+themselves: a `party` that names the pupil or the tutor never matches them, so leave `party` out there. `where` lists a field's values, or asks whether it has one (`{ set: true }`, `{ set: false }`).
+No field of the row is internal, but `party`: a message that comes, or does not, tells what the row holds. Rows are
+those of the agency alone, and an agency cannot change what a pack asks here. `unless` leaves people out one by one when
+the automation runs and is not asked again; `still` is for what may change while the message waits.
+
 `reply_to` names one person (`{ field: provider_id }` or a `through`): replies go to their own contact point on the
 same channel and purpose. It is read when the message is sent and never stored; everyone reached learns it, so an
 internal field is refused at load. A person who opted out, or may no longer view the record, gets no replies and the
@@ -533,6 +550,61 @@ this change keep their old unnamed indexes next to the new named ones (redundant
   synthetic flag (GM9) is not built; provider delivery events (GM3 second half) are not built.
 - Rows in `unknown`/`checking` do not count towards the hourly limit (they may or may not have arrived).
 - Messages carry template keys, variants and params; the gate of a channel renders the text (`Channels::render`).
+
+## Emails for what is given by video (tutoring pack, `*_email`)
+
+Beside the messages in the app, which stay as they are. Each is a file of `messaging.d`, with a text for each reader.
+
+| When | Family | Tutor | Staff |
+|---|---|---|---|
+| a single session is planned | `planned_family` | `planned_provider` | |
+| a series is planned, once for the series | `series.planned_family` | `series.planned_provider` | |
+| a session is moved, but whoever moved it | `moved_family` | `moved_provider` | |
+| the pupil was absent | `missed_family` | | the site's coordinators, `missed_staff` |
+| the tutor was absent | | `missed_by_provider` | the same |
+| both were absent | `missed_both_family` | `missed_both_provider` | the same |
+| a new pair, begun a week ago at most | `pair.matched_family` | `pair.matched_provider` | its referent, `pair.matched_staff` |
+| a pair is ended | `pair.ended_family` | `pair.ended_provider` | its referent, `pair.ended_staff` |
+
+The family is the pupil's guardians, or the pupil who has none; a tutor who is a guardian gets the tutor's text alone. The
+referent of a pair does not see its sessions, so is written to about the pair only, and not when it is their own doing.
+
+Missed is said only of a session that was under way: past sessions an agency loads tell nobody that they missed one.
+Their tutor is still asked for what is missing, by email as in the app: the report, and whether a session without its
+pupil took place. If the platform's
+worker was down for a whole session, that one is told in the app only.
+
+An agency turns each message off with `messaging.off`. They count in the hourly limit
+(`messaging.rate_limit_per_hour`, 6 for each person and channel): someone planned for many single sessions within an hour
+gets the rest later, a cancellation behind them too. The texts give no reason for an end, no link and no address to reply to.
+
+## Emails for what is given at a school (tutoring pack, `*_site_email`)
+
+The family has the messages in the app and by SMS it had; these are for whoever goes to the school. Whoever moved or
+cancelled a session is left out, not a tutor who plans their own; what is past is not announced.
+
+| When | Tutor | Volunteers on civic service, of its roster |
+|---|---|---|
+| a single session is planned | `planned_provider_site` | |
+| a series is planned, once for the series | `series.planned_provider_site` | |
+| somebody is put on a single session | | `joined_roster_email`, whoever they are; it does not name the session |
+| a session is moved | `moved_provider_site` | `moved_volunteer` |
+| a session is cancelled, but by the end of its pair | `cancelled_provider_site` | `cancelled_volunteer_email` |
+
+The tutor also has by email what the app asks of them: to write a report (`message.report.write_now_email`) and to say
+whether a remote session without its pupil took place (`confirm_attendance_email`). In a joint session the tutor hears of each session it is made of, a volunteer of the joint one. The daily report's
+`message.report.daily_email` goes to whoever `daily_report.told` lists.
+
+## What an agency may add (tutoring pack)
+
+The coordinators of a meeting's site may have a copy of the reminders its guests get: `message.onboarding.staff_reminder_first`
+and `message.onboarding.staff_reminder_second`, by email or in the app. Both are offered, so nothing goes out until the agency asks:
+`"message.onboarding.staff_reminder_first": { "email": "email" }` in `messaging.channels`. Offered the same way:
+`message.onboarding.staff_booked` (somebody has booked; it does not say who), `message.report.staff_reminder_first` and
+`_second` (a report of which nobody has handed in a section: with two tutors, none once the first of them has) and, for the referent of a session's pair,
+`message.occurrence.moved_copy` and `message.occurrence.cancelled_copy`. A referent has these only of sessions they may
+see, as a coordinator of the site does. An SMS or a push beside any message is asked for there too:
+`"message.onboarding.info_reminder_hour": { "in_app": ["in_app", "sms"] }`.
 
 ## One message in one file (`messaging.d`)
 

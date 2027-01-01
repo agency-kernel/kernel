@@ -1,0 +1,25 @@
+# The same for the volunteers on civic service of its roster, a joint session's too: they are on the joint session, not on
+# those it is made of.
+format: message/1
+id: session_moved_volunteers_email
+version: 1
+name: { en: "Session moved, volunteers (email)", fr: "Séance déplacée, volontaires (e-mail)" }
+run_as: reminders
+trigger: { command_run: { entity: occurrence, commands: [move] } }
+rule:
+  when: "record.delivery_mode == 'in_person' && record.kind in ['tutorial', 'joint'] && record.starts_at > now"
+each:
+  purpose: session_updates
+  except_actor: true
+  while_in: [planned]
+  until: starts_at
+  payload: { title: title, starts_at: starts_at }
+send:
+  - id: tell_volunteers
+    to: [volunteers]
+    channels: [email]
+    template: message.occurrence.moved_volunteer
+    name: { en: "Session moved at a school, email to the volunteers", fr: "Séance déplacée dans un établissement, e-mail aux volontaires" }
+    text:
+      en: "The session \"{title}\" you take part in has moved. It is now on {starts_at}."
+      fr: "La séance « {title} » à laquelle vous participez a été déplacée. Elle a désormais lieu le {starts_at}."

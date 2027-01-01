@@ -630,7 +630,7 @@ impl Dispatcher {
         };
         let of = (table.as_str(), c.uuid("record_id"));
         let params = c.json("params");
-        let over = k.no_longer_due(&tx, tenant, of, due, &params);
+        let over = k.no_longer_due(&tx, tenant, of, party, due, &params);
         let resolved = match (over.await, by_address) {
             (Err(e), _) => Err(e),
             (Ok(Some(reason)), _) => Ok(Err(reason)),
@@ -946,7 +946,7 @@ impl Dispatcher {
             // Its record may have changed while this waited for the locks above.
             let of = (p.table.as_str(), c.uuid("record_id"));
             let params = c.json("params");
-            let over = k.no_longer_due(&tx, tenant, of, &p.due, &params);
+            let over = k.no_longer_due(&tx, tenant, of, c.uuid("recipient_id"), &p.due, &params);
             if let Some(reason) = over.await? {
                 let rel = Release {
                     state: "refused",

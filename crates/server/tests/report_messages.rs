@@ -301,6 +301,13 @@ impl W {
         self.ok(&self.token(a, who), "POST", &path, b).await;
     }
 
+    /// The session's tutor opens its report and signs it, handing nothing in.
+    async fn sign(&self, a: &Agency, s: &Session) {
+        let report = self.open(a, s, s.tutor).await;
+        let path = format!("/v1/reports/{report}/sign");
+        self.ok(&self.token(a, s.tutor), "POST", &path, None).await;
+    }
+
     /// `who` hands their section in (these agencies ask for no answer).
     async fn hand_in(&self, a: &Agency, s: &Session, who: Uuid) -> String {
         let section = self.section(a, s, who).await;
@@ -371,6 +378,12 @@ async fn a_report_not_written_is_asked_for_twice_on_the_agencys_delays() {
     ] {
         w.at(of, &format!("2027-01-{before_first}:00Z")).await;
         assert_eq!(w.told(of, FIRST), vec![], "{name}: too early");
+        let asked = vec![(s.tutor, "email".to_string())];
+        assert_eq!(
+            w.told(of, "write_now_email"),
+            asked,
+            "{name}: ASKED BY EMAIL"
+        );
         w.at(of, &format!("2027-01-{first}:00Z")).await;
         assert_eq!(w.told(of, FIRST), both(&[s.tutor]), "{name}: the first");
         assert_eq!(w.told(of, SECOND), vec![], "{name}: the second waits");
@@ -528,6 +541,132 @@ async fn only_who_has_not_handed_theirs_in_is_asked() {
         seen.push(runs);
     }
     assert_eq!(seen[0], seen[1], "THE HISTORY tells who was late");
+    w.done().await;
+}
+
+/// The email that asks for a report waits for the morning, and goes to nobody who handed theirs in meanwhile, nor about a
+/// report signed since.
+#[tokio::test]
+async fn a_report_handed_in_overnight_is_not_asked_for_in_the_morning() {
+    let Some(w) = world().await else { return };
+    let a = agency(&w.db, &w.s).await;
+    for key in ["report.required_on_site", "report.required_by_video"] {
+        w.set(&a, key, json!([])).await;
+    }
+    w.set(&a, "messaging.quiet_hours_channels", json!(["email"]))
+        .await;
+    // Asked for at 18:00: the first one falls at 23:00, the second at 03:00 of the night after.
+    w.set(&a, "report.reminder_first_minutes", json!(300)).await;
+    w.set(&a, "report.reminder_second_minutes", json!(1980))
+        .await;
+    let mails = |what: &str| {
+        let told = w.told(&a, what).into_iter();
+        let mut to: Vec<Uuid> = told.filter(|(_, c)| c == "email").map(|(p, _)| p).collect();
+        to.sort();
+        to
+    };
+    let (kept, handed) = (w.session(&a, 4, false).await, w.session(&a, 4, true).await);
+    let (signed, later) = (w.session(&a, 4, true).await, w.session(&a, 4, false).await);
+    let closed = w.session(&a, 4, false).await;
+    w.at(&a, "2027-01-04T18:00:00Z").await;
+    for s in [&kept, &handed, &signed, &later, &closed] {
+        w.open(&a, s, s.tutor).await;
+    }
+    w.at(&a, "2027-01-04T23:01:00Z").await;
+    assert!(mails(FIRST).is_empty(), "in the night");
+    let queued = w.db.deliveries(a.tenant).await;
+    let queued = queued
+        .iter()
+        .filter(|d| d.channel == "email" && d.state == "pending")
+        .count();
+    assert_eq!(queued, 7, "every tutor's waits");
+    w.hand_in(&a, &handed, handed.tutor).await;
+    w.sign(&a, &signed).await;
+    w.at(&a, "2027-01-05T08:01:00Z").await;
+    let to = mails(FIRST);
+    let no_more = [signed.tutor, signed.second];
+    assert!(
+        !to.iter().any(|p| no_more.contains(p)),
+        "a report SIGNED OVERNIGHT is asked for"
+    );
+    let mut want = vec![kept.tutor, handed.second, later.tutor, closed.tutor];
+    want.sort();
+    assert_eq!(mails(FIRST), want, "the FIRST, to who still owes one");
+    w.at(&a, "2027-01-06T03:01:00Z").await;
+    w.hand_in(&a, &later, later.tutor).await;
+    w.sign(&a, &closed).await;
+    w.at(&a, "2027-01-06T08:01:00Z").await;
+    let to = mails(SECOND);
+    assert!(!to.contains(&closed.tutor), "SIGNED BEFORE THE SECOND");
+    let mut want = vec![kept.tutor, handed.second];
+    want.sort();
+    assert_eq!(mails(SECOND), want, "the SECOND, to who still owes one");
+    w.done().await;
+}
+
+/// Nor does the first request, which waits as well when the report opens in the evening.
+#[tokio::test]
+async fn a_report_written_the_same_night_is_not_asked_for() {
+    let Some(w) = world().await else { return };
+    let a = agency(&w.db, &w.s).await;
+    for key in ["report.required_on_site", "report.required_by_video"] {
+        w.set(&a, key, json!([])).await;
+    }
+    w.set(&a, "messaging.quiet_hours_channels", json!(["email"]))
+        .await;
+    let (kept, wrote) = (w.session(&a, 4, false).await, w.session(&a, 4, false).await);
+    let signed = w.session(&a, 4, false).await;
+    w.at(&a, "2027-01-04T23:01:00Z").await;
+    assert_eq!(w.told(&a, "write_now_email"), vec![], "in the night");
+    w.open(&a, &wrote, wrote.tutor).await;
+    w.hand_in(&a, &wrote, wrote.tutor).await;
+    w.sign(&a, &signed).await;
+    w.at(&a, "2027-01-05T08:01:00Z").await;
+    let told = w.told(&a, "write_now_email");
+    assert!(
+        !told.iter().any(|(p, _)| *p == signed.tutor),
+        "SIGNED THE SAME NIGHT"
+    );
+    assert_eq!(
+        told,
+        vec![(kept.tutor, "email".to_string())],
+        "the first request, to who WROTE NOTHING"
+    );
+    w.done().await;
+}
+
+/// A tutor who turned the report reminders off for themselves is not asked when a session ends, in the app or by email,
+/// nor a day later.
+#[tokio::test]
+async fn a_tutor_who_turned_report_reminders_off_is_not_asked() {
+    let Some(w) = world().await else { return };
+    let a = agency(&w.db, &w.s).await;
+    for key in ["report.required_on_site", "report.required_by_video"] {
+        w.set(&a, key, json!([])).await;
+    }
+    let (asked, off) = (w.session(&a, 4, false).await, w.session(&a, 4, false).await);
+    let own = Some(json!({ "actor_id": off.tutor, "report_reminders": false }));
+    w.ok(
+        &w.token(&a, off.tutor),
+        "POST",
+        "/v1/records/notification_setting",
+        own,
+    )
+    .await;
+    w.at(&a, "2027-01-04T18:00:00Z").await;
+    let one = |channel: &str| vec![(asked.tutor, channel.to_string())];
+    assert_eq!(w.told(&a, "write_now"), one("in_app"), "THEY TURNED IT OFF");
+    assert_eq!(
+        w.told(&a, "write_now_email"),
+        one("email"),
+        "THEY TURNED IT OFF, by email"
+    );
+    w.at(&a, "2027-01-05T18:01:00Z").await;
+    assert_eq!(
+        w.told(&a, FIRST),
+        both(&[asked.tutor]),
+        "THEY TURNED IT OFF, a day later"
+    );
     w.done().await;
 }
 
@@ -870,5 +1009,44 @@ async fn a_low_rating_that_reached_nobody_is_told_at_the_next_hand_in() {
     w.at(&a, "2027-01-04T18:10:00Z").await;
     let want = vec![(a.admin, "in_app".to_string())];
     assert_eq!(w.told(&a, "low_rating"), want, "NOBODY was told before");
+    w.done().await;
+}
+
+/// The site's coordinators have a copy of both reminders once their agency asks, of a report nobody has handed in; staff
+/// of another site never.
+#[tokio::test]
+async fn coordinators_have_a_copy_of_the_reminders_once_the_agency_asks() {
+    let Some(w) = world().await else { return };
+    let a = agency(&w.db, &w.s).await;
+    w.set(&a, "report.required_on_site", json!([])).await;
+    let at_site = w.staff(&a, "coordinator", a.site).await;
+    let missing = w.session(&a, 4, false).await;
+    let written = w.session(&a, 5, false).await;
+    w.at(&a, "2027-01-04T18:00:00Z").await;
+    w.at(&a, "2027-01-05T18:01:00Z").await;
+    let copies = |name: &str| -> Vec<(Uuid, String)> {
+        let all = w.told(&a, name);
+        let to_them = all.into_iter().filter(|(who, _)| *who == at_site);
+        to_them.collect()
+    };
+    let (first, second) = ("staff_reminder_first", "staff_reminder_second");
+    assert_eq!(
+        copies(first),
+        [],
+        "a missing REPORT copied to staff unasked"
+    );
+    let on = json!({ "message.report.staff_reminder_first": { "email": "email" },
+        "message.report.staff_reminder_second": { "email": "email" } });
+    w.set(&a, "messaging.channels", on).await;
+    w.open(&a, &written, written.tutor).await;
+    w.hand_in(&a, &written, written.tutor).await;
+    w.at(&a, "2027-01-06T18:01:00Z").await;
+    assert_eq!(copies(first), [], "a copy about a report HANDED IN");
+    w.at(&a, "2027-01-08T18:01:00Z").await;
+    let one = vec![(at_site, "email".to_string())];
+    assert_eq!(copies(second), one, "the copy of a report still missing");
+    assert_eq!(w.told(&a, SECOND), both(&[missing.tutor]), "the tutor too");
+    w.at(&a, "2027-01-20T18:01:00Z").await;
+    assert_eq!(copies(second), one, "ONE copy, for the one missing");
     w.done().await;
 }

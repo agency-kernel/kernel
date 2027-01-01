@@ -1,0 +1,289 @@
+# Mutation checks of lane K-MSG: the emails and the staff copies in `messaging.d` (format and rules:
+# tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  - id: session-email-by-video
+    rule: kmsg-can-1
+    file: packs/tutoring/messaging.d/session_planned_email.yaml
+    search: "when: \"record.delivery_mode == 'remote' && "
+    replace: "when: \""
+    run: cargo test -p server --all-features --test session_cancelled emails::a_remote_session_is_announced_to_the_family_and_the_tutor
+    fails_with: "a session planned, ON SITE"
+    needs: [db]
+
+  - id: session-email-entered-late
+    rule: semail-1
+    file: packs/tutoring/messaging.d/session_missed_both_email.yaml
+    search: "'tutorial' && has(event.from) && event.from != 'planned'"
+    replace: "'tutorial'"
+    run: cargo test -p server --all-features --test session_cancelled emails::a_remote_session_is_announced_to_the_family_and_the_tutor
+    fails_with: "a session planned, one PAST"
+    needs: [db]
+
+  - id: session-email-missed-by-video
+    rule: kmsg-can-1
+    file: packs/tutoring/messaging.d/session_missed_both_email.yaml
+    search: "when: \"record.delivery_mode == 'remote' && "
+    replace: "when: \""
+    run: cargo test -p server --all-features --test session_cancelled emails::a_missed_remote_session_is_told_to_the_absent_and_the_coordinators
+    fails_with: "a missed session: ON SITE"
+    needs: [db]
+
+  - id: session-email-not-to-the-mover
+    rule: kmsg-can-1
+    file: packs/tutoring/messaging.d/session_moved_email.yaml
+    search: "  except_actor: true\n  while_in"
+    replace: "  while_in"
+    run: cargo test -p server --all-features --test session_cancelled emails::a_moved_remote_session_is_told_to_all_but_whoever_moved_it
+    fails_with: "the tutor MOVED it"
+    needs: [db]
+
+  - id: session-email-moved-by-video
+    rule: kmsg-can-1
+    file: packs/tutoring/messaging.d/session_moved_email.yaml
+    search: "when: \"record.delivery_mode == 'remote' && "
+    replace: "when: \""
+    run: cargo test -p server --all-features --test session_cancelled emails::a_moved_remote_session_is_told_to_all_but_whoever_moved_it
+    fails_with: "moved ON SITE"
+    needs: [db]
+
+  - id: session-email-tutor-guardian-once
+    rule: remd-6
+    file: packs/tutoring/messaging.yaml
+    search: "  occurrence:\n    # The guardians, or a pupil who has none; never the session's own tutor, who has a message of their own.\n    family: [{ family_of: { party: beneficiary_id, except: [provider_id] } }]"
+    replace: "  occurrence:\n    # The guardians, or a pupil who has none; never the session's own tutor, who has a message of their own.\n    family: [{ family_of: { party: beneficiary_id } }]"
+    run: cargo test -p server --all-features --test session_cancelled emails::nobody_is_emailed_twice_and_a_pupil_alone_is_written_to
+    fails_with: "a tutor of their OWN CHILD"
+    needs: [db]
+
+  - id: series-email-by-video
+    rule: kmsg-can-1
+    file: packs/tutoring/messaging.d/series_planned_email.yaml
+    search: "when: \"record.delivery_mode == 'remote' && "
+    replace: "when: \""
+    run: cargo test -p server --all-features --test session_cancelled emails::a_remote_series_is_announced_once
+    fails_with: "a series, in_person"
+    needs: [db]
+
+  - id: pair-email-by-video
+    rule: kmsg-can-1
+    file: packs/tutoring/messaging.d/pair_ended_email.yaml
+    search: "record.delivery_mode == 'remote'"
+    replace: "true"
+    run: cargo test -p server --all-features --test session_cancelled emails::a_remote_pair_is_told_to_its_people_and_its_referent
+    fails_with: "the end of a pair, ON SITE"
+    needs: [db]
+
+  - id: pair-email-not-long-ago
+    rule: kmsg-can-1
+    file: packs/tutoring/messaging.d/pair_matched_email.yaml
+    search: "'remote' && timestamp(record.starts_on + 'T23:59:59Z') > now - duration('168h')"
+    replace: "'remote'"
+    run: cargo test -p server --all-features --test session_cancelled emails::a_remote_pair_is_told_to_its_people_and_its_referent
+    fails_with: "a new pair, begun LONG AGO"
+    needs: [db]
+
+  - id: meeting-staff-copy-offered
+    rule: mtrial-1
+    file: packs/tutoring/messaging.d/meeting_reminder_day_staff.yaml
+    search: "    offered: [email, in_app]\n"
+    replace: "    channels: [in_app]\n    offered: [email]\n"
+    run: cargo test -p server --all-features --test onboarding_messages staff_are_reminded_of_a_meeting_once_the_agency_asks
+    fails_with: "a reminder copied to STAFF unasked"
+    needs: [db]
+
+  - id: site-email-not-past
+    rule: semail-1
+    file: packs/tutoring/messaging.d/session_planned_site_email.yaml
+    search: "record.status == 'planned' && record.starts_at > now && record.series_id == null\"\neach:\n  purpose: session_updates\n  while_in: [planned]\n  until: starts_at\n"
+    replace: "record.series_id == null\"\neach:\n  purpose: session_updates\n"
+    run: cargo test -p server --all-features --test session_cancelled a_remote_session_is_announced
+    fails_with: "one PAST at a school"
+    needs: [db]
+
+  - id: site-email-moved-not-to-the-mover
+    rule: kmsg-can-1
+    file: packs/tutoring/messaging.d/session_moved_site_email.yaml
+    search: "  except_actor: true\n  while_in"
+    replace: "  while_in"
+    run: cargo test -p server --all-features --test session_cancelled a_moved_remote_session
+    fails_with: "the tutor MOVED it at the school"
+    needs: [db]
+
+  - id: site-email-cancelled-not-to-the-volunteer
+    rule: kmsg-can-1
+    file: packs/tutoring/messaging.d/session_cancelled_volunteers_email.yaml
+    search: "  except_actor: true\n  while_in"
+    replace: "  while_in"
+    run: cargo test -p server --all-features --test session_cancelled whoever_cancels_is_left_out
+    fails_with: "an EMAIL to whoever cancelled: the volunteer"
+    needs: [db]
+
+  - id: site-email-ended-pair-once
+    rule: kmsg-can-1
+    file: packs/tutoring/messaging.d/session_cancelled_site_email.yaml
+    search: "now && !(has(event.cascade) && event.cascade == 'engagement.end_pair')"
+    replace: "now"
+    run: cargo test -p server --all-features --test session_cancelled an_ended_pair_is_told_once
+    fails_with: "an EMAIL for each session of an ended pair"
+    needs: [db]
+
+  - id: referent-copy-offered
+    rule: mtrial-1
+    file: packs/tutoring/messaging.d/session_moved_copy.yaml
+    search: "offered: [email, in_app]"
+    replace: "channels: [email]"
+    run: cargo test -p server --all-features --test session_cancelled a_referent_has_a_copy
+    fails_with: "a REFERENT's copy nobody asked for"
+    needs: [db]
+
+  - id: referent-copy-not-to-the-mover
+    rule: mtrial-1
+    file: packs/tutoring/messaging.d/session_moved_copy.yaml
+    search: "  except_actor: true\n  while_in"
+    replace: "  while_in"
+    run: cargo test -p server --all-features --test session_cancelled a_referent_has_a_copy
+    fails_with: "the referent MOVED it"
+    needs: [db]
+
+  - id: referent-copy-not-to-the-canceller
+    rule: mtrial-1
+    file: packs/tutoring/messaging.d/session_cancelled_copy.yaml
+    search: "  except_actor: true\n  while_in"
+    replace: "  while_in"
+    run: cargo test -p server --all-features --test session_cancelled a_referent_has_a_copy
+    fails_with: "the referent CANCELLED it"
+    needs: [db]
+
+  - id: booking-staff-copy-offered
+    rule: mtrial-1
+    file: packs/tutoring/messaging.d/meeting_booked_staff.yaml
+    search: "offered: [email, in_app]"
+    replace: "channels: [email, in_app]"
+    run: cargo test -p server --all-features --test onboarding_messages staff_are_told_of_a_booking
+    fails_with: "a booking copied to STAFF unasked"
+    needs: [db]
+
+  - id: daily-report-email-agency-list
+    rule: mtrial-1
+    file: packs/tutoring/messaging.yaml
+    search: "told: [{ staff: { roles_key: daily_report.told,"
+    replace: "told: [{ staff: { roles: [manager],"
+    run: cargo test -p server --all-features --test daily_reports the_staff_the_agency_lists
+    fails_with: "whoever is told is EMAILED too"
+    needs: [db]
+
+  - id: report-staff-copy-offered
+    rule: mtrial-1
+    file: packs/tutoring/messaging.d/report_reminder_first_staff.yaml
+    search: "offered: [email, in_app]"
+    replace: "channels: [email]"
+    run: cargo test -p server --all-features --test report_messages coordinators_have_a_copy_of_the_reminders
+    fails_with: "a missing REPORT copied to staff unasked"
+    needs: [db]
+
+  - id: report-staff-copy-until-handed-in
+    rule: mtrial-1
+    file: packs/tutoring/messaging.d/report_reminder_first_staff.yaml
+    search: "[submitted, validated, deleted]"
+    replace: "[deleted]"
+    run: cargo test -p server --all-features --test report_messages coordinators_have_a_copy_of_the_reminders
+    fails_with: "a copy about a report HANDED IN"
+    needs: [db]
+
+  - id: confirm-email-by-video-alone
+    rule: kmsg-can-1
+    file: packs/tutoring/messaging.d/session_to_confirm_email.yaml
+    search: "record.kind == 'tutorial' && record.delivery_mode == 'remote'"
+    replace: "record.kind == 'tutorial'"
+    run: cargo test -p server --all-features --test session_outcome a_tutor_is_asked_whether_a_video_session
+    fails_with: "EMAILED ONCE, for in_person"
+    needs: [db]
+
+  - id: series-site-email-no-meeting
+    rule: kmsg-can-1
+    file: packs/tutoring/messaging.d/series_planned_site_email.yaml
+    search: "record.kind == 'tutorial' && record.status"
+    replace: "record.status"
+    run: cargo test -p server --all-features --test session_cancelled emails::a_remote_series_is_announced_once
+    fails_with: "a series of MEETINGS names a pupil"
+    needs: [db]
+
+  - id: series-email-not-its-rest
+    rule: kmsg-can-1
+    file: packs/tutoring/messaging.d/series_planned_email.yaml
+    search: "record.split_from == null"
+    replace: "true"
+    run: cargo test -p server --all-features --test session_cancelled emails::a_remote_series_is_announced_once
+    fails_with: "the REST of a series, remote"
+    needs: [db]
+
+  - id: series-site-email-not-its-rest
+    rule: kmsg-can-1
+    file: packs/tutoring/messaging.d/series_planned_site_email.yaml
+    search: "record.split_from == null"
+    replace: "true"
+    run: cargo test -p server --all-features --test session_cancelled emails::a_remote_series_is_announced_once
+    fails_with: "the REST of a series, in_person"
+    needs: [db]
+
+  - id: session-email-pupil-entered-late
+    rule: semail-1
+    file: packs/tutoring/messaging.d/session_missed_pupil_email.yaml
+    search: "event.from != 'planned'"
+    replace: "true"
+    run: cargo test -p server --all-features --test session_cancelled emails::a_remote_session_is_announced_to_the_family_and_the_tutor
+    fails_with: "one PAST, the PUPIL absent"
+    needs: [db]
+
+  - id: session-email-tutor-entered-late
+    rule: semail-1
+    file: packs/tutoring/messaging.d/session_missed_tutor_email.yaml
+    search: "event.from != 'planned'"
+    replace: "true"
+    run: cargo test -p server --all-features --test session_cancelled emails::a_remote_session_is_announced_to_the_family_and_the_tutor
+    fails_with: "one PAST, the TUTOR absent"
+    needs: [db]
+
+  - id: pair-email-not-who-made-it
+    rule: kmsg-can-1
+    file: packs/tutoring/messaging.d/pair_matched_email.yaml
+    search: "except_actor: true"
+    replace: "except_actor: false"
+    run: cargo test -p server --all-features --test session_cancelled emails::a_remote_pair_is_told_to_its_people_and_its_referent
+    fails_with: "the referent MADE the pair"
+    needs: [db]
+
+  - id: pair-email-not-who-ended-it
+    rule: kmsg-can-1
+    file: packs/tutoring/messaging.d/pair_ended_email.yaml
+    search: "except_actor: true"
+    replace: "except_actor: false"
+    run: cargo test -p server --all-features --test session_cancelled emails::a_remote_pair_is_told_to_its_people_and_its_referent
+    fails_with: "the referent ENDED the pair"
+    needs: [db]
+
+  - id: trial-nudge-email-honours
+    rule: mtrial-5
+    file: packs/tutoring/messaging.d/report_nudge_email.yaml
+    search: "  honours: { entity: notification_setting, party: actor_id, field: report_reminders }\n"
+    replace: "  # not asked\n"
+    run: cargo test -p server --all-features --test report_messages a_tutor_who_turned_report_reminders_off_is_not_asked
+    fails_with: "THEY TURNED IT OFF, by email"
+    needs: [db]
+
+  - id: trial-first-staff-honours
+    rule: mtrial-5
+    file: packs/tutoring/messaging.d/report_reminder_first_staff.yaml
+    search: "  honours: { entity: notification_setting, party: actor_id, field: report_reminders }\n"
+    replace: "  # not asked\n"
+    run: cargo test -p manifest --lib the_reminders_honour_each_persons_settings
+    fails_with: "OWN SETTINGS: report_reminder_first_staff"
+
+  - id: trial-second-staff-honours
+    rule: mtrial-5
+    file: packs/tutoring/messaging.d/report_reminder_second_staff.yaml
+    search: "  honours: { entity: notification_setting, party: actor_id, field: report_reminders }\n"
+    replace: "  # not asked\n"
+    run: cargo test -p manifest --lib the_reminders_honour_each_persons_settings
+    fails_with: "OWN SETTINGS: report_reminder_second_staff"

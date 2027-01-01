@@ -1,0 +1,26 @@
+# The copy for the referent of a session's pair when it is moved. Offered. Who may not view the session gets nothing,
+# as with every message: a referent reads the sessions their other roles let them read.
+format: message/1
+id: session_moved_copy
+version: 1
+name: { en: "Session moved, copy to the pair's referent", fr: "Séance déplacée, copie au référent du binôme" }
+run_as: reminders
+trigger: { command_run: { entity: occurrence, commands: [move] } }
+rule:
+  when: "record.kind == 'tutorial' && record.starts_at > now"
+each:
+  purpose: session_updates
+  except_actor: true
+  while_in: [planned]
+  until: starts_at
+  payload: { starts_at: starts_at }
+  names: { pupil_name: beneficiary_label, tutor_name: provider_label }
+send:
+  - id: tell_referent
+    to: [referent]
+    offered: [email, in_app]
+    template: message.occurrence.moved_copy
+    name: { en: "Session moved, copy to the referent", fr: "Séance déplacée, copie au référent" }
+    text:
+      en: "The session of {pupil_name} with {tutor_name} has moved. It is now on {starts_at}."
+      fr: "La séance de {pupil_name} avec {tutor_name} a été déplacée. Elle a désormais lieu le {starts_at}."

@@ -6,8 +6,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::Manifest;
 use crate::model::{
-    AlreadyDone, Blueprint, Fallback, FieldType, Honours, KeyDecl, KeyType, Notify, PersonIs,
-    PersonNames, RecipientSet, RelationDecl, TemplateDecl, Trigger, VarType,
+    AlreadyDone, Blueprint, Fallback, FieldType, Holds, Honours, IndexDecl, KeyDecl, KeyType,
+    Notify, PersonIs, PersonNames, RecipientSet, RelationDecl, RowIs, TemplateDecl, Trigger,
+    VarType,
 };
 
 /// A field of `b` of type `ty`.
@@ -73,7 +74,12 @@ fn unless(m: &Manifest, b: &Blueprint, d: &AlreadyDone) -> Result<(), String> {
     if d.where_in.is_empty() {
         return Err("where names no field".into());
     }
-    for (f, values) in &d.where_in {
+    known_values(of, &d.where_in)
+}
+
+/// The values are among the options or the states of their fields.
+fn known_values(of: &Blueprint, where_in: &BTreeMap<String, Vec<String>>) -> Result<(), String> {
+    for (f, values) in where_in {
         let state = of.lifecycle.as_ref().filter(|lc| lc.field == *f);
         let known = |v: &&String| match state {
             Some(lc) => lc.has_state(v),
@@ -84,6 +90,47 @@ fn unless(m: &Manifest, b: &Blueprint, d: &AlreadyDone) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// A row a message depends on. A message sent, or not sent, tells what the row holds: no field of it is internal, but
+/// the one that names the person it is for.
+fn row_is(m: &Manifest, b: &Blueprint, r: &RowIs) -> Result<(), String> {
+    let of = (m.blueprint(&r.entity)).ok_or_else(|| format!("unknown entity {}", r.entity))?;
+    if let Some(p) = &r.party {
+        typed(of, p, FieldType::Uuid)?;
+    }
+    if r.where_is.is_empty() {
+        return Err("where names no field".into());
+    }
+    let mut lists = BTreeMap::new();
+    for (f, holds) in &r.where_is {
+        match holds {
+            Holds::OneOf(v) => {
+                lists.insert(f.clone(), v.clone());
+            }
+            Holds::Set(_) => {
+                let field = of.field(f);
+                let field = field.ok_or_else(|| format!("{} has no field {f}", of.entity))?;
+                readable(of, f, field.ty)?;
+                if !field.nullable {
+                    return Err(format!("{f} of {} always has a value", of.entity));
+                }
+            }
+        }
+    }
+    rows_of(b, of, &r.by, &lists)?;
+    // It is asked for every message, each time one is tried: by its record, or by the person.
+    let first = |i: &IndexDecl| {
+        let c = i.columns.get(1);
+        i.where_eq.is_empty() && (c == Some(&r.by) || (c.is_some() && c == r.party.as_ref()))
+    };
+    if !of.indexes.iter().any(first) {
+        return Err(format!(
+            "no index of {} starts with tenant_id and {} or the party",
+            of.entity, r.by
+        ));
+    }
+    known_values(of, &lists)
 }
 
 /// A settings record: its `party` a uuid field, its `field` a bool with a declared default, which holds for a person
@@ -246,6 +293,9 @@ pub(crate) fn check(
         }
         let each = |d| unless(m, b, d).map_err(|e| format!("unless: {e}"));
         n.unless.iter().try_for_each(each)?;
+    }
+    for r in n.still.some.iter().chain(&n.still.none) {
+        row_is(m, b, r).map_err(|e| format!("still: {e}"))?;
     }
     if let Some(h) = &n.honours {
         if trigger.is_none() {

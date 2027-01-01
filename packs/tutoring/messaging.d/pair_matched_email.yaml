@@ -1,0 +1,39 @@
+format: message/1
+id: pair_matched_email
+version: 1
+name: { en: "New remote pair (email)", fr: "Nouveau binôme à distance (e-mail)" }
+run_as: reminders
+trigger: { record_created: { entity: engagement } }
+rule:
+  when: "record.status == 'active' && record.delivery_mode == 'remote' && timestamp(record.starts_on + 'T23:59:59Z') > now - duration('168h')"
+each:
+  while_in: [active]
+  purpose: session_updates
+  payload: { starts_on: starts_on }
+  names: { pupil_name: beneficiary_label, tutor_name: provider_label }
+send:
+  - id: tell_family
+    to: [family]
+    channels: [email]
+    template: message.pair.matched_family
+    name: { en: "New pair, email to the family", fr: "Nouveau binôme, e-mail à la famille" }
+    text:
+      en: "{pupil_name} will work with {tutor_name}, by video, from {starts_on}. You will hear about the sessions as they are planned."
+      fr: "{pupil_name} va travailler avec {tutor_name}, à distance, à partir du {starts_on}. Vous serez prévenus des séances dès leur planification."
+  - id: tell_provider
+    to: [tutor]
+    channels: [email]
+    template: message.pair.matched_provider
+    name: { en: "New pair, email to the tutor", fr: "Nouveau binôme, e-mail au tuteur" }
+    text:
+      en: "You will work with {pupil_name}, by video, from {starts_on}. You will hear about the sessions as they are planned."
+      fr: "Vous allez accompagner {pupil_name}, à distance, à partir du {starts_on}. Vous serez prévenu des séances dès leur planification."
+  - id: tell_referent
+    to: [referent]
+    channels: [email]
+    template: message.pair.matched_staff
+    name: { en: "New pair, email to its referent", fr: "Nouveau binôme, e-mail au référent" }
+    text:
+      en: "You follow a new remote pair: {pupil_name} with {tutor_name}, from {starts_on}."
+      fr: "Vous suivez un nouveau binôme à distance : {pupil_name} avec {tutor_name}, à partir du {starts_on}."
+    step: { except_actor: true }

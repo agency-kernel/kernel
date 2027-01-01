@@ -412,7 +412,9 @@ async fn t4_cancelling_a_joint_session_cancels_its_children_atomically() {
             "create",
             "cancel",
             "automation.session_cancelled@v5",
-            "automation.session_cancelled_volunteers@v1"
+            "automation.session_cancelled_volunteers@v1",
+            "automation.session_cancelled_site_email@v1",
+            "automation.session_cancelled_volunteers_email@v1"
         ]
     );
 

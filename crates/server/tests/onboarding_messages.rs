@@ -376,8 +376,9 @@ async fn a_session_waits_for_no_meeting_message() {
     };
     let info = w.slot("information", "tutors").await;
     assert_eq!(
+        // Three for whoever booked, two for the copies staff may ask for.
         jobs(info).await,
-        3,
+        5,
         "a job waits for a meeting of another type"
     );
     w.done().await;
@@ -677,5 +678,57 @@ async fn an_agency_switches_a_meeting_message_off_or_to_another_channel() {
         .find(|m| m.template.ends_with("welcome_booked"))
         .unwrap();
     assert_eq!((m.channel.as_str(), &m.address), ("in_app", &None));
+    w.done().await;
+}
+
+/// The coordinators have a copy of both reminders of a meeting once their agency asks, on the channel it asks for.
+#[tokio::test]
+async fn staff_are_reminded_of_a_meeting_once_the_agency_asks() {
+    let Some(w) = world().await else { return };
+    w.slot("information", "tutors").await;
+    let channel = |c: &str| json!({ "message.onboarding.staff_reminder_first": { c: c }, "message.onboarding.staff_reminder_second": { c: c } });
+    let copies = async || {
+        w.sent().await;
+        let all = w.s.channels.captured(w.a.tenant);
+        let staff = all.iter().filter_map(|m| {
+            let name = m
+                .template
+                .strip_prefix("message.onboarding.staff_reminder_")?;
+            Some((name.to_string(), m.to, m.channel.clone()))
+        });
+        staff.collect::<Vec<_>>()
+    };
+    w.at("2027-01-07T16:01:00Z").await;
+    assert_eq!(copies().await, [], "a reminder copied to STAFF unasked");
+    w.set("messaging.channels", channel("in_app")).await;
+    w.at("2027-01-08T15:01:00Z").await;
+    let second = |channel: &str| ("second".to_string(), w.a.admin, channel.to_string());
+    assert_eq!(copies().await, [second("in_app")], "the copy ASKED FOR");
+    w.done().await;
+}
+
+/// The coordinators of the site have a copy of a booking once their agency asks for it.
+#[tokio::test]
+async fn staff_are_told_of_a_booking_once_the_agency_asks() {
+    let Some(w) = world().await else { return };
+    let info = w.slot("information", "tutors").await;
+    let (_, unasked) = w.reachable("tutor").await;
+    let (_, asked) = w.reachable("tutor").await;
+    let copies = async || {
+        w.sent().await;
+        let all = w.s.channels.captured(w.a.tenant);
+        let staff = all.iter().filter_map(|m| {
+            let copy = m.template == "message.onboarding.staff_booked";
+            copy.then(|| (m.to, m.channel.clone()))
+        });
+        staff.collect::<Vec<_>>()
+    };
+    assert_eq!(w.book(&unasked, info).await.0, 200);
+    assert_eq!(copies().await, [], "a booking copied to STAFF unasked");
+    let on = json!({ "message.onboarding.staff_booked": { "email": "in_app" } });
+    w.set("messaging.channels", on).await;
+    assert_eq!(w.book(&asked, info).await.0, 200);
+    let copy = (w.a.admin, "in_app".to_string());
+    assert_eq!(copies().await, [copy], "the copy of a booking ASKED FOR");
     w.done().await;
 }

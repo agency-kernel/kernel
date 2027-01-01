@@ -5,8 +5,8 @@ mutations:
   - id: report-reminder-own-delay
     rule: rpm-1
     file: packs/tutoring/automations.yaml
-    search: "    version: 2\n    label: automation.report_reminder_first\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_first_minutes }"
-    replace: "    version: 2\n    label: automation.report_reminder_first\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { minutes: 1440 }"
+    search: "    version: 3\n    label: automation.report_reminder_first\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_first_minutes }"
+    replace: "    version: 3\n    label: automation.report_reminder_first\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { minutes: 1440 }"
     run: cargo test -p server --all-features --test report_messages a_report_not_written_is_asked_for_twice_on_the_agencys_delays
     fails_with: "ITS OWN delays: the first"
     needs: [db]
@@ -14,8 +14,8 @@ mutations:
   - id: report-second-reminder-own-delay
     rule: rpm-1
     file: packs/tutoring/automations.yaml
-    search: "    version: 2\n    label: automation.report_reminder_second\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_second_minutes }"
-    replace: "    version: 2\n    label: automation.report_reminder_second\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { minutes: 5760 }"
+    search: "    version: 3\n    label: automation.report_reminder_second\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_second_minutes }"
+    replace: "    version: 3\n    label: automation.report_reminder_second\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { minutes: 5760 }"
     run: cargo test -p server --all-features --test report_messages a_report_not_written_is_asked_for_twice_on_the_agencys_delays
     fails_with: "ITS OWN delays: the second"
     needs: [db]
@@ -53,8 +53,8 @@ mutations:
   - id: report-reminder-not-withheld
     rule: rpm-3
     file: packs/tutoring/automations.yaml
-    search: "    version: 2\n    label: automation.report_reminder_first\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_first_minutes } } }\n    when: \"record.report_state != 'withheld'"
-    replace: "    version: 2\n    label: automation.report_reminder_first\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_first_minutes } } }\n    when: \"true"
+    search: "    version: 3\n    label: automation.report_reminder_first\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_first_minutes } } }\n    when: \"record.report_state != 'withheld'"
+    replace: "    version: 3\n    label: automation.report_reminder_first\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_first_minutes } } }\n    when: \"true"
     run: cargo test -p server --all-features --test report_messages nothing_is_asked_where_no_report_is_due
     fails_with: "ASKED FOR: out of sight"
     needs: [db]
@@ -62,8 +62,8 @@ mutations:
   - id: report-reminder-not-cancelled
     rule: rpm-3
     file: packs/tutoring/automations.yaml
-    search: "    version: 2\n    label: automation.report_reminder_first\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_first_minutes } } }\n    when: \"record.report_state != 'withheld' && !(record.status in ['cancelled', 'archived'])\""
-    replace: "    version: 2\n    label: automation.report_reminder_first\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_first_minutes } } }\n    when: \"record.report_state != 'withheld'\""
+    search: "    version: 3\n    label: automation.report_reminder_first\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_first_minutes } } }\n    when: \"record.report_state != 'withheld' && !(record.status in ['cancelled', 'archived'])\""
+    replace: "    version: 3\n    label: automation.report_reminder_first\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_first_minutes } } }\n    when: \"record.report_state != 'withheld'\""
     run: cargo test -p server --all-features --test report_messages nothing_is_asked_where_no_report_is_due
     fails_with: "ASKED FOR: cancelled"
     needs: [db]
@@ -102,8 +102,8 @@ mutations:
   - id: report-reminder-from-when-asked
     rule: rpm-1
     file: packs/tutoring/automations.yaml
-    search: "    version: 2\n    label: automation.report_reminder_first\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_first_minutes }"
-    replace: "    version: 2\n    label: automation.report_reminder_first\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: ends_at, offset: { after: report.reminder_first_minutes }"
+    search: "    version: 3\n    label: automation.report_reminder_first\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_first_minutes }"
+    replace: "    version: 3\n    label: automation.report_reminder_first\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: ends_at, offset: { after: report.reminder_first_minutes }"
     run: cargo test -p server --all-features --test report_messages a_session_settled_late_is_asked_for_from_then
     fails_with: "nobody said it took place"
     needs: [db]
@@ -111,8 +111,8 @@ mutations:
   - id: report-second-reminder-from-when-asked
     rule: rpm-1
     file: packs/tutoring/automations.yaml
-    search: "    version: 2\n    label: automation.report_reminder_second\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_second_minutes }"
-    replace: "    version: 2\n    label: automation.report_reminder_second\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: ends_at, offset: { after: report.reminder_second_minutes }"
+    search: "    version: 3\n    label: automation.report_reminder_second\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_second_minutes }"
+    replace: "    version: 3\n    label: automation.report_reminder_second\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: ends_at, offset: { after: report.reminder_second_minutes }"
     run: cargo test -p server --all-features --test report_messages a_session_settled_late_is_asked_for_from_then
     fails_with: "NOR ASKED AGAIN before that"
     needs: [db]
@@ -140,8 +140,8 @@ mutations:
   - id: report-second-reminder-not-withheld
     rule: rpm-3
     file: packs/tutoring/automations.yaml
-    search: "    version: 2\n    label: automation.report_reminder_second\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_second_minutes } } }\n    when: \"record.report_state != 'withheld'"
-    replace: "    version: 2\n    label: automation.report_reminder_second\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_second_minutes } } }\n    when: \"true"
+    search: "    version: 3\n    label: automation.report_reminder_second\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_second_minutes } } }\n    when: \"record.report_state != 'withheld'"
+    replace: "    version: 3\n    label: automation.report_reminder_second\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_second_minutes } } }\n    when: \"true"
     run: cargo test -p server --all-features --test report_messages nothing_is_asked_where_no_report_is_due
     fails_with: "ASKED AGAIN FOR: out of sight"
     needs: [db]
@@ -150,8 +150,8 @@ mutations:
   - id: report-reminder-every-tutor
     rule: rpm-2
     file: packs/tutoring/automations.yaml
-    search: "    version: 2\n    label: automation.report_reminder_first\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_first_minutes } } }\n    when: \"record.report_state != 'withheld' && !(record.status in ['cancelled', 'archived'])\"\n    actions:\n      - notify:\n          id: tell\n          recipients:\n            - field: provider_id\n            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [provider], status: [active] } }\n          unless:\n            - { entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, validated, deleted] } }\n            - { entity: report, by: occurrence_id, where: { status: [signed] } }\n          channel: in_app\n          template: message.report.reminder_first\n"
-    replace: "    version: 2\n    label: automation.report_reminder_first\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_first_minutes } } }\n    when: \"record.report_state != 'withheld' && !(record.status in ['cancelled', 'archived'])\"\n    actions:\n      - notify:\n          id: tell\n          recipients:\n            - field: provider_id\n          unless:\n            - { entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, validated, deleted] } }\n            - { entity: report, by: occurrence_id, where: { status: [signed] } }\n          channel: in_app\n          template: message.report.reminder_first\n"
+    search: "    version: 3\n    label: automation.report_reminder_first\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_first_minutes } } }\n    when: \"record.report_state != 'withheld' && !(record.status in ['cancelled', 'archived'])\"\n    actions:\n      - notify:\n          id: tell\n          recipients:\n            - field: provider_id\n            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [provider], status: [active] } }\n          unless:\n            - { entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, validated, deleted] } }\n            - { entity: report, by: occurrence_id, where: { status: [signed] } }\n          channel: in_app\n          template: message.report.reminder_first\n"
+    replace: "    version: 3\n    label: automation.report_reminder_first\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_first_minutes } } }\n    when: \"record.report_state != 'withheld' && !(record.status in ['cancelled', 'archived'])\"\n    actions:\n      - notify:\n          id: tell\n          recipients:\n            - field: provider_id\n          unless:\n            - { entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, validated, deleted] } }\n            - { entity: report, by: occurrence_id, where: { status: [signed] } }\n          channel: in_app\n          template: message.report.reminder_first\n"
     run: cargo test -p server --all-features --test report_messages only_who_has_not_handed_theirs_in_is_asked
     fails_with: "THE SECOND TUTOR is asked too"
     needs: [db]
@@ -160,8 +160,8 @@ mutations:
   - id: report-reminder-not-the-removed
     rule: rpm-2
     file: packs/tutoring/automations.yaml
-    search: "    version: 2\n    label: automation.report_reminder_first\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_first_minutes } } }\n    when: \"record.report_state != 'withheld' && !(record.status in ['cancelled', 'archived'])\"\n    actions:\n      - notify:\n          id: tell\n          recipients:\n            - field: provider_id\n            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [provider], status: [active] } }\n          unless:\n            - { entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, validated, deleted] } }\n            - { entity: report, by: occurrence_id, where: { status: [signed] } }\n          channel: in_app\n          template: message.report.reminder_first\n"
-    replace: "    version: 2\n    label: automation.report_reminder_first\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_first_minutes } } }\n    when: \"record.report_state != 'withheld' && !(record.status in ['cancelled', 'archived'])\"\n    actions:\n      - notify:\n          id: tell\n          recipients:\n            - field: provider_id\n            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [provider] } }\n          unless:\n            - { entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, validated, deleted] } }\n            - { entity: report, by: occurrence_id, where: { status: [signed] } }\n          channel: in_app\n          template: message.report.reminder_first\n"
+    search: "    version: 3\n    label: automation.report_reminder_first\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_first_minutes } } }\n    when: \"record.report_state != 'withheld' && !(record.status in ['cancelled', 'archived'])\"\n    actions:\n      - notify:\n          id: tell\n          recipients:\n            - field: provider_id\n            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [provider], status: [active] } }\n          unless:\n            - { entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, validated, deleted] } }\n            - { entity: report, by: occurrence_id, where: { status: [signed] } }\n          channel: in_app\n          template: message.report.reminder_first\n"
+    replace: "    version: 3\n    label: automation.report_reminder_first\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_first_minutes } } }\n    when: \"record.report_state != 'withheld' && !(record.status in ['cancelled', 'archived'])\"\n    actions:\n      - notify:\n          id: tell\n          recipients:\n            - field: provider_id\n            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [provider] } }\n          unless:\n            - { entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, validated, deleted] } }\n            - { entity: report, by: occurrence_id, where: { status: [signed] } }\n          channel: in_app\n          template: message.report.reminder_first\n"
     run: cargo test -p server --all-features --test report_messages only_who_has_not_handed_theirs_in_is_asked
     fails_with: "NO LONGER a tutor of the session"
     needs: [db]
@@ -170,8 +170,8 @@ mutations:
   - id: report-reminder-not-validated
     rule: rpm-2
     file: packs/tutoring/automations.yaml
-    search: "    version: 2\n    label: automation.report_reminder_first\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_first_minutes } } }\n    when: \"record.report_state != 'withheld' && !(record.status in ['cancelled', 'archived'])\"\n    actions:\n      - notify:\n          id: tell\n          recipients:\n            - field: provider_id\n            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [provider], status: [active] } }\n          unless:\n            - { entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, validated, deleted] } }\n            - { entity: report, by: occurrence_id, where: { status: [signed] } }\n          channel: in_app\n          template: message.report.reminder_first\n"
-    replace: "    version: 2\n    label: automation.report_reminder_first\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_first_minutes } } }\n    when: \"record.report_state != 'withheld' && !(record.status in ['cancelled', 'archived'])\"\n    actions:\n      - notify:\n          id: tell\n          recipients:\n            - field: provider_id\n            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [provider], status: [active] } }\n          unless:\n            - { entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, deleted] } }\n            - { entity: report, by: occurrence_id, where: { status: [signed] } }\n          channel: in_app\n          template: message.report.reminder_first\n"
+    search: "    version: 3\n    label: automation.report_reminder_first\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_first_minutes } } }\n    when: \"record.report_state != 'withheld' && !(record.status in ['cancelled', 'archived'])\"\n    actions:\n      - notify:\n          id: tell\n          recipients:\n            - field: provider_id\n            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [provider], status: [active] } }\n          unless:\n            - { entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, validated, deleted] } }\n            - { entity: report, by: occurrence_id, where: { status: [signed] } }\n          channel: in_app\n          template: message.report.reminder_first\n"
+    replace: "    version: 3\n    label: automation.report_reminder_first\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_first_minutes } } }\n    when: \"record.report_state != 'withheld' && !(record.status in ['cancelled', 'archived'])\"\n    actions:\n      - notify:\n          id: tell\n          recipients:\n            - field: provider_id\n            - related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [provider], status: [active] } }\n          unless:\n            - { entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, deleted] } }\n            - { entity: report, by: occurrence_id, where: { status: [signed] } }\n          channel: in_app\n          template: message.report.reminder_first\n"
     run: cargo test -p server --all-features --test report_messages only_who_has_not_handed_theirs_in_is_asked
     fails_with: "VALIDATED already"
     needs: [db]

@@ -1850,6 +1850,40 @@ pub(crate) struct Kept<'a> {
     pub person: Option<OwnRecord<'a>>,
 }
 
+/// What a column of a row must hold.
+pub(crate) enum Asked<'a> {
+    OneOf(&'a [String]),
+    /// Any value, or none.
+    Set(bool),
+}
+
+/// One row, if there is any, whose `by` is the given record, whose `party` is that person when one is asked for, and
+/// whose fields hold what is asked (a message step's `still`). An unknown column fails closed.
+pub(crate) fn row_there<'a>(
+    t: &Table,
+    tenant: TenantId,
+    (by, record): (&str, Uuid),
+    party: Option<(&str, Uuid)>,
+    fields: impl Iterator<Item = (&'a str, Asked<'a>)>,
+) -> Result<Built, KernelError> {
+    let mut b = Binder::new(tenant);
+    let mut extra = vec![];
+    for (c, id) in std::iter::once((by, record)).chain(party) {
+        let ph = b.bind(Param::Uuid(id));
+        extra.push(format!("{} = {ph}", readable_field(t, c)?));
+    }
+    for (c, asked) in fields {
+        let c = readable_field(t, c)?;
+        extra.push(match asked {
+            Asked::OneOf(v) => format!("{c} = ANY({})", b.bind(Param::TextArray(v.to_vec()))),
+            Asked::Set(true) => format!("{c} IS NOT NULL"),
+            Asked::Set(false) => format!("{c} IS NULL"),
+        });
+    }
+    let w = where_clause(t, &mut b, extra, &Residual::Always)?;
+    Ok(b.finish(format!("SELECT 1 FROM {} {w} LIMIT 1", t.name)))
+}
+
 /// The distinct values of the uuid column `party` in the rows whose `by` is the given record, those `kept`, at most
 /// `limit` (a message step's `related` recipients). The columns were checked at load; an unknown one fails closed.
 pub(crate) fn related_parties(

@@ -1575,10 +1575,14 @@ fn flow_steps_and_template_variants() {
             "automation.report_reminder_first/v1.mail",
             "automation.report_reminder_first/v2.tell",
             "automation.report_reminder_first/v2.mail",
+            "automation.report_reminder_first/v3.tell",
+            "automation.report_reminder_first/v3.mail",
             "automation.report_reminder_second/v1.tell",
             "automation.report_reminder_second/v1.mail",
             "automation.report_reminder_second/v2.tell",
             "automation.report_reminder_second/v2.mail",
+            "automation.report_reminder_second/v3.tell",
+            "automation.report_reminder_second/v3.mail",
             "automation.report_section_overdue/v4.tell_author",
             "automation.report_section_overdue/v5.tell_author",
             "automation.report_section_asked/v1.tell_author",
@@ -5993,29 +5997,40 @@ fn edge_fields_are_an_update_the_edge_offers() {
     // and a calendar names the roster too
     const CALENDAR: &str = "packs/tutoring/calendar.yaml";
     let joined = "  joined: { entity: participation, of: occurrence_id, person: party_id, states: [active] }\n";
-    let edge_only = tutoring_with_all(&[
-        (PART, fields, ""),
-        (PART, scores, ""),
-        (PART, to_scores, ""),
-        (PART, session, ""),
-        (AUTO, booked, ""),
-        (AUTO, joined_roster, ""),
-        (OCC, roster, ""),
-        (CALENDAR, joined, ""),
-    ]);
+    // and two message files that read the session of a place on it
+    const PUT_ON: &str = "packs/tutoring/messaging.d/session_joined_roster_email.yaml";
+    const COPY: &str = "packs/tutoring/messaging.d/meeting_booked_staff.yaml";
+    let text = |path: &str| {
+        let all = tutoring_sources().files;
+        all.iter().find(|(p, _)| *p == path).unwrap().1
+    };
+    let asks = |path: &str| {
+        let line = text(path).lines().find(|l| l.contains("related.session"));
+        line.unwrap()
+    };
+    let bare = "  when: \"record.role == 'organiser'\"";
+    let without_readers = |fields: &str, to: &str| {
+        tutoring_with_all(&[
+            (PART, fields, to),
+            (PUT_ON, asks(PUT_ON), bare),
+            (COPY, asks(COPY), bare),
+            (COPY, "  payload: { starts_at: session.starts_at }\n", ""),
+            (COPY, "meeting on {starts_at}", "meeting"),
+            (COPY, "réunion du {starts_at}", "réunion"),
+            (PART, scores, ""),
+            (PART, to_scores, ""),
+            (PART, session, ""),
+            (AUTO, booked, ""),
+            (AUTO, joined_roster, ""),
+            (OCC, roster, ""),
+            (CALENDAR, joined, ""),
+        ])
+    };
+    let edge_only = without_readers(fields, "");
     assert!(edge_only.is_ok(), "{:?}", edge_only.err());
     let whole = format!("{fields}{from}");
-    let e = tutoring_with_all(&[
-        (PART, &whole, "  edge_fields: [id]\n"),
-        (PART, scores, ""),
-        (PART, to_scores, ""),
-        (PART, session, ""),
-        (AUTO, booked, ""),
-        (AUTO, joined_roster, ""),
-        (OCC, roster, ""),
-        (CALENDAR, joined, ""),
-    ])
-    .expect_err("no refusal: an edge list naming the id");
+    let e = without_readers(&whole, "  edge_fields: [id]\n")
+        .expect_err("no refusal: an edge list naming the id");
     assert!(
         e.to_string().contains("update: id is unknown, the id, the lifecycle field, kernel-owned or a command's subject"),
         "{e}"
@@ -6428,6 +6443,58 @@ fn a_step_leaves_out_who_already_did_it() {
         ),
         "unless with a guardian fallback",
     );
+}
+
+/// The rows a message depends on: they reference its record, by fields they show and values those can hold.
+#[test]
+fn a_message_depends_only_on_rows_it_may_tell_of() {
+    const AUTO: &str = "packs/tutoring/automations.yaml";
+    const AT: &str = "          to: beneficiary_id\n          channel: sms\n";
+    let with = |row: &str| {
+        let still = format!("          still: {{ none: [{{ {row} }}] }}\n          channel: sms\n");
+        tutoring_with(AUTO, AT, &format!("          to: beneficiary_id\n{still}"))
+    };
+    let on = "entity: participation, by: occurrence_id";
+    let good =
+        format!("{on}, party: party_id, where: {{ role: [provider], joined_at: {{ set: true }} }}");
+    if let Err(e) = with(&good) {
+        panic!("a good row is refused: {e}");
+    }
+    for (row, needle) in [
+        (
+            "entity: nothing, by: occurrence_id, where: { role: [provider] }".to_string(),
+            "still: unknown entity nothing",
+        ),
+        (
+            "entity: participation, by: party_id, where: { role: [provider] }".to_string(),
+            "party_id of participation does not reference occurrence",
+        ),
+        (format!("{on}, where: {{}}"), "where names no field"),
+        (
+            format!("{on}, where: {{ role: [driver] }}"),
+            "driver is no value of role",
+        ),
+        (
+            format!("{on}, where: {{ role: {{ set: true }} }}"),
+            "role of participation always has a value",
+        ),
+        (
+            format!("{on}, where: {{ gone_at: {{ set: true }} }}"),
+            "participation has no field gone_at",
+        ),
+        (
+            "entity: report_section, by: occurrence_id, party: author_id, where: { summary: { set: true } }"
+                .to_string(),
+            "summary of report_section is internal",
+        ),
+        (
+            "entity: report_section, by: occurrence_id, where: { status: [submitted] }".to_string(),
+            "no index of report_section starts with tenant_id and occurrence_id",
+        ),
+    ] {
+        let e = with(&row).expect_err(&format!("no refusal: {needle}"));
+        assert!(e.to_string().contains(needle), "{needle}: {e}");
+    }
 }
 
 /// What is asked of a participant's own record: closed lists it shows, and values among their options.
@@ -15913,6 +15980,9 @@ fn the_reminders_honour_each_persons_settings() {
         ("report_reminder_first", "report_reminders"),
         ("report_reminder_second", "report_reminders"),
         ("report_section_overdue", "report_reminders"),
+        ("report_nudge_email", "report_reminders"),
+        ("report_reminder_first_staff", "report_reminders"),
+        ("report_reminder_second_staff", "report_reminders"),
         ("report_section_asked", "report_reminders"),
     ];
     for (id, field) in wanted {

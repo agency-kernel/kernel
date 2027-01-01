@@ -37,6 +37,7 @@ mod isolation;
 mod lint_kernel_sql;
 mod message_channels;
 mod message_names;
+mod message_still;
 mod message_switch;
 mod message_texts;
 mod messaging;

@@ -1,0 +1,25 @@
+# The same for the volunteers on civic service of its roster, a joint session's too: they are on the joint session, not on
+# those it is made of.
+format: message/1
+id: session_cancelled_volunteers_email
+version: 1
+name: { en: "Session cancelled, volunteers (email)", fr: "Séance annulée, volontaires (e-mail)" }
+run_as: reminders
+trigger: { state_entered: { entity: occurrence, states: [cancelled] } }
+rule:
+  when: "record.delivery_mode == 'in_person' && record.kind in ['tutorial', 'joint'] && record.starts_at > now && !(has(event.cascade) && event.cascade == 'engagement.end_pair')"
+each:
+  purpose: session_updates
+  except_actor: true
+  while_in: [cancelled]
+  until: starts_at
+  payload: { title: title, starts_at: starts_at }
+send:
+  - id: tell_volunteers
+    to: [volunteers]
+    channels: [email]
+    template: message.occurrence.cancelled_volunteer_email
+    name: { en: "Session cancelled at a school, email to the volunteers", fr: "Séance annulée dans un établissement, e-mail aux volontaires" }
+    text:
+      en: "{title}, the session you were to take part in on {starts_at}, is cancelled."
+      fr: "{title}, la séance à laquelle vous deviez participer le {starts_at}, est annulée."

@@ -15,6 +15,8 @@ use serde_json::{Value as J, json};
 use server::{AppState, DevAuth, Shared, app};
 use tower::ServiceExt;
 
+#[path = "session_messages/emails.rs"]
+mod emails;
 #[path = "session_messages/reminders.rs"]
 mod reminders;
 
@@ -43,6 +45,8 @@ async fn world() -> Option<W> {
                 .into_iter()
                 .chain([
                     ("messaging.quiet_hours_channels", json!([])),
+                    // One person gets more here in an hour than an agency sends.
+                    ("messaging.rate_limit_per_hour", json!(1000)),
                     ("messaging.app_url", json!("https://app.example.test")),
                 ])
                 .fold(db.kernel_on(clock.clone(), m), |k, (key, v)| {
@@ -417,6 +421,8 @@ async fn a_cancel_on_site_tells_the_tutor_and_the_service_volunteers() {
     let pupil = ("cancelled", p.child, "in_app");
     let tutor = ("cancelled", p.tutor, "in_app");
     let volunteer = ("cancelled_volunteer", p.volunteer, "in_app");
+    let tutor_mail_site = ("cancelled_provider_site", p.tutor, "email");
+    let volunteer_mail = ("cancelled_volunteer_email", p.volunteer, "email");
     let sent = w.cancelled_by(w.a.admin, first).await;
     // Not even a message held back when it was to be sent.
     let rows = format!("SELECT count(*) FROM deliveries WHERE recipient_id = '{left}'");
@@ -427,11 +433,12 @@ async fn a_cancel_on_site_tells_the_tutor_and_the_service_volunteers() {
     );
     assert_eq!(
         sent,
-        want([pupil, tutor, volunteer]),
+        want([pupil, tutor, volunteer, tutor_mail_site, volunteer_mail]),
         "staff cancel a session on site"
     );
     let family = ("cancelled", p.parent, "sms");
     let other = ("cancelled_volunteer", elsewhere, "in_app");
+    let other_mail = ("cancelled_volunteer_email", elsewhere, "email");
     assert_eq!(
         w.cancelled_by(p.tutor, second).await,
         want([
@@ -439,6 +446,8 @@ async fn a_cancel_on_site_tells_the_tutor_and_the_service_volunteers() {
             family,
             volunteer,
             other,
+            volunteer_mail,
+            other_mail,
             ("cancelled_by_lead", p.parent, "in_app")
         ]),
         "the tutor cancels a session on site"
@@ -489,7 +498,13 @@ async fn a_cancel_of_every_other_kind_tells_its_own_people() {
     assert_ne!(joint, child);
     assert_eq!(
         w.cancelled_by(w.a.admin, joint).await,
-        want([pupil, tutor, volunteer]),
+        want([
+            pupil,
+            tutor,
+            volunteer,
+            ("cancelled_provider_site", p.tutor, "email"),
+            ("cancelled_volunteer_email", p.volunteer, "email"),
+        ]),
         "a joint session"
     );
     w.done().await;
@@ -535,6 +550,8 @@ async fn whoever_cancels_is_left_out_whatever_else_they_are() {
     let pupil = ("cancelled", p.child, "in_app");
     let tutor = ("cancelled", p.tutor, "in_app");
     let volunteer = ("cancelled_volunteer", p.volunteer, "in_app");
+    let tutor_mail_site = ("cancelled_provider_site", p.tutor, "email");
+    let volunteer_mail = ("cancelled_volunteer_email", p.volunteer, "email");
     let family = ("cancelled_family", p.parent, "email");
     let tutor_mail = ("cancelled_provider", p.tutor, "email");
     for who in [p.volunteer, p.child, p.parent] {
@@ -546,13 +563,13 @@ async fn whoever_cancels_is_left_out_whatever_else_they_are() {
         (
             p.volunteer,
             json!({}),
-            want([pupil, tutor]),
+            want([pupil, tutor, tutor_mail_site]),
             "the volunteer cancels",
         ),
         (
             p.child,
             json!({}),
-            want([tutor, volunteer]),
+            want([tutor, volunteer, tutor_mail_site, volunteer_mail]),
             "the pupil cancels on site",
         ),
         (
@@ -571,7 +588,10 @@ async fn whoever_cancels_is_left_out_whatever_else_they_are() {
         day += 1;
         let s = w.session(&p, day, more).await;
         w.takes_part(s, p.volunteer, "active").await;
-        assert_eq!(w.cancelled_by(who, s).await, told, "{what}");
+        let sent = w.cancelled_by(who, s).await;
+        let to_self = sent.iter().any(|m| m.1 == who && m.2 == "email");
+        assert!(!to_self, "an EMAIL to whoever cancelled: {what}");
+        assert_eq!(sent, told, "{what}");
     }
     w.done().await;
 }
@@ -628,10 +648,10 @@ async fn a_volunteer_is_told_once_by_their_live_record() {
     w.done().await;
 }
 
-/// An ended pair: the pupil and the tutor are told once, whatever it cancels; the family by nobody here (staff call
-/// them), the volunteers of each session on site.
+/// An ended pair: its people are told once, of the pair, whatever sessions it cancels, by video the family and the tutor by
+/// email too; the volunteers of each session on site.
 #[tokio::test]
-async fn an_ended_pair_tells_the_volunteers_and_leaves_the_family_to_staff() {
+async fn an_ended_pair_is_told_once_whatever_it_cancels() {
     let Some(w) = world().await else { return };
     let p = w.people().await;
     let help = w
@@ -643,10 +663,14 @@ async fn an_ended_pair_tells_the_volunteers_and_leaves_the_family_to_staff() {
         .await;
     let ended = "message.engagement.ended";
     let both = [(ended, p.child, "in_app"), (ended, p.tutor, "in_app")];
+    let emails = [
+        ("message.pair.ended_family", p.parent, "email"),
+        ("message.pair.ended_provider", p.tutor, "email"),
+    ];
     let volunteer = ("cancelled_volunteer", p.volunteer, "in_app");
     for (day, mode, told) in [
         (8, "in_person", want([both[0], both[1], volunteer])),
-        (9, "remote", want(both)),
+        (9, "remote", want([both[0], both[1], emails[0], emails[1]])),
     ] {
         let pair = json!({ "site_id": w.a.site, "title": "Maths", "service_type_id": help["id"], "delivery_mode": mode,
             "provider_id": p.tutor, "beneficiary_id": p.child, "starts_on": "2026-09-01" });
@@ -661,11 +685,17 @@ async fn an_ended_pair_tells_the_volunteers_and_leaves_the_family_to_staff() {
         w.takes_part(session, p.volunteer, "active").await;
         let path = format!("/v1/records/engagement/{pair}/end_pair");
         let why = json!({ "inputs": { "end_kind": "completed" } });
-        assert_eq!(
-            w.sent_by(w.a.admin, &path, why).await,
-            told,
-            "an ended pair, {mode}"
+        let sent = w.sent_by(w.a.admin, &path, why).await;
+        let mail = (
+            "cancelled_provider_site".to_string(),
+            p.tutor,
+            "email".to_string(),
         );
+        assert!(
+            !sent.contains(&mail),
+            "an EMAIL for each session of an ended pair"
+        );
+        assert_eq!(sent, told, "an ended pair, {mode}");
         let gone = format!(
             "SELECT count(*) FROM occurrences WHERE id = '{session}' AND status = 'cancelled'"
         );
@@ -686,7 +716,10 @@ async fn someone_put_on_a_session_on_site_is_told() {
         w.sent_by(admin, &path, json!({ "party_id": who, "role": role }))
             .await
     };
-    let told = want([("scheduled_at_site", p.volunteer, "in_app")]);
+    let told = want([
+        ("scheduled_at_site", p.volunteer, "in_app"),
+        ("joined_roster_email", p.volunteer, "email"),
+    ]);
     let single = w.session(&p, 8, json!({})).await;
     assert_eq!(
         add(single, p.volunteer, "organiser").await,
@@ -694,7 +727,8 @@ async fn someone_put_on_a_session_on_site_is_told() {
         "NOT TOLD"
     );
     let mail = w.s.channels.captured(w.a.tenant);
-    let mail = mail.iter().find(|m| m.to == p.volunteer).unwrap();
+    let mail: Vec<_> = mail.iter().filter(|m| m.to == p.volunteer).collect();
+    assert_eq!(mail.len(), 2, "in the app and by email");
     assert!(
         !format!("{mail:?}").contains("Maths"),
         "TELLS THE TITLE: {mail:?}"

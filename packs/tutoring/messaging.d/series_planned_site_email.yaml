@@ -1,0 +1,22 @@
+# A series at a school is announced to its tutor once, never session by session. One of meetings has no pupil to name.
+format: message/1
+id: series_planned_site_email
+version: 1
+name: { en: "Series planned at a school (email)", fr: "Série planifiée dans un établissement (e-mail)" }
+run_as: reminders
+trigger: { record_created: { entity: series } }
+rule:
+  when: "record.delivery_mode == 'in_person' && record.kind == 'tutorial' && record.status == 'active' && record.split_from == null && record.starts_at > now - duration('168h') && record.horizon_end > now"
+each:
+  purpose: session_updates
+  payload: { starts_at: starts_at }
+  names: { pupil_name: beneficiary_label, tutor_name: provider_label }
+send:
+  - id: tell_provider
+    to: [tutor]
+    channels: [email]
+    template: message.series.planned_provider_site
+    name: { en: "Series planned at a school, email to the tutor", fr: "Série planifiée dans un établissement, e-mail au tuteur" }
+    text:
+      en: "You have regular sessions at the school with {pupil_name}, the first on {starts_at}. Your calendar shows them all."
+      fr: "Vous avez des séances régulières dans l'établissement avec {pupil_name}, la première le {starts_at}. Votre calendrier les montre toutes."
