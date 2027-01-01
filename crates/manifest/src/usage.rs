@@ -278,11 +278,15 @@ pub fn uses(m: &Manifest, entity: &str, field: &str, value: Option<&str>) -> Vec
                 Trigger::RelativeTime {
                     field: f, where_in, ..
                 } => f == field || where_in.contains_key(field),
+                Trigger::RecordCreated { where_in, .. } => where_in.contains_key(field),
                 _ => false,
             };
-        // The fixed values a relative time is planned for.
+        // The fixed values a job is planned for.
         let planned = match (&a.trigger, value) {
-            (Trigger::RelativeTime { where_in, .. }, Some(v)) if on == entity => where_in
+            (
+                Trigger::RelativeTime { where_in, .. } | Trigger::RecordCreated { where_in, .. },
+                Some(v),
+            ) if on == entity => where_in
                 .get(field)
                 .is_some_and(|vs| vs.iter().any(|x| x == v)),
             _ => false,

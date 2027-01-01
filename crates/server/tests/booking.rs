@@ -1846,10 +1846,10 @@ async fn a_meeting_is_for_the_people_it_is_meant_for() {
     assert_eq!(w.open(&inside.1, None).await.len(), 1);
     let (st, j) = ask(&inside.1, "GET", &one).await;
     assert_eq!((st, &j["to_book"]), (200, &json!(true)), "{j}");
-    // Who is to be invited is staff's to read.
+    // Who is to be invited is staff's to read; a tutor it is only offered to does not even see it.
     assert_eq!(
         ask(&inside.1, "GET", &format!("{m}/invited")).await.0,
-        403,
+        404,
         "a tutor reads who is invited"
     );
     let (elsewhere, coordinator) = (Uuid::new_v4(), Uuid::new_v4());
@@ -2045,6 +2045,268 @@ async fn several_records_speak_each_for_their_role() {
         code(&r),
         (409, "booking.not_bookable"),
         "invited to a meeting that has begun"
+    );
+    w.done().await;
+}
+
+/// A meeting may name where people are in tutoring, read from their pairs and record each time: a tutor by their own, a
+/// family by any of its children, a guardian who acts for a child by that child alone. A place is kept.
+#[tokio::test]
+async fn a_meeting_is_for_people_at_a_stage() {
+    let Some(w) = world().await else { return };
+    let a = &w.a;
+    let offered = async |tok: &str, child: Option<Uuid>| {
+        let all = w.open(tok, child).await;
+        all.iter().map(|x| x.0).collect::<Vec<_>>()
+    };
+    let invited = async |m: Uuid| {
+        let path = format!("{m}/invited");
+        let (st, j) = w.call(&a.staff, None, "GET", &path, None).await;
+        assert_eq!(st, 200, "{j}");
+        let all = j["items"].as_array().unwrap().iter().map(id);
+        all.collect::<std::collections::BTreeSet<_>>()
+    };
+    let lead = w.people(a).await.0;
+    let plan = async |audience: &str, stage: &str, day: u32| {
+        let more =
+            json!({ "beneficiary_id": null, "organisers": [lead], "target_stages": [stage] });
+        let at = format!("2027-01-{day:02}T16:00:00Z");
+        w.meeting(a, "collective", audience, &at, more).await
+    };
+    let pair = async |tutor: Uuid, child: Uuid, status: &str| {
+        w.db.exec(&format!(
+            "INSERT INTO engagements (tenant_id, id, site_id, title, service_type_id, delivery_mode, provider_id,
+               beneficiary_id, starts_on, status)
+             VALUES ('{}', '{}', '{}', 'Pair', '{}', 'in_person', '{tutor}', '{child}', '2026-09-01', '{status}')",
+            a.tenant.0,
+            Uuid::now_v7(),
+            a.site,
+            Uuid::now_v7()
+        ))
+        .await;
+    };
+    let tutor = async |certified: bool| {
+        let (who, tok) = w.member(a, "tutor").await;
+        let b = json!({ "site_id": a.site, "first_name": "Tia", "last_name": "New", "kind": "tutor", "actor_id": who });
+        let p = id(&w.made(a, "individual", b).await["id"]);
+        if certified {
+            w.db.exec(&format!(
+                "UPDATE individuals SET certificate_on = '2026-12-01' WHERE id = '{p}'"
+            ))
+            .await;
+        }
+        (who, tok)
+    };
+    // Tutors: with a pair, certified and without one, not certified yet; and one whose pairs all ended.
+    let (busy, free, new, over) = (
+        tutor(true).await,
+        tutor(true).await,
+        tutor(false).await,
+        tutor(true).await,
+    );
+    // Families: one child has a tutor and the other has not; one child whose pair is paused.
+    let family = async |children: &[Uuid]| {
+        let (who, tok) = w.guardian(a, children).await;
+        let b = json!({ "site_id": a.site, "first_name": "Pat", "last_name": "New", "kind": "guardian", "actor_id": who });
+        w.made(a, "individual", b).await;
+        (who, tok)
+    };
+    let (with, without, paused) = (
+        w.named("Lia").await,
+        w.named("Leo").await,
+        w.named("Lou").await,
+    );
+    let (both, resting) = (family(&[with, without]).await, family(&[paused]).await);
+    pair(busy.0, with, "active").await;
+    pair(busy.0, paused, "paused").await;
+    pair(over.0, without, "ended").await;
+    let mut meetings = vec![];
+    for (day, (audience, stage)) in (8..).zip([
+        ("tutors", "in_progress"),
+        ("tutors", "waiting_pupil"),
+        ("tutors", "waiting_certification"),
+        ("guardians", "in_progress"),
+        ("guardians", "waiting_tutor"),
+    ]) {
+        meetings.push(plan(audience, stage, day).await);
+    }
+    let [paired, pupil, certificate, helped, waiting] = meetings[..] else {
+        unreachable!()
+    };
+    for ((who, tok), at, what) in [
+        (&busy, vec![paired], "a tutor with a pair"),
+        (&free, vec![pupil], "a tutor who waits for a pupil"),
+        (
+            &new,
+            vec![certificate],
+            "a tutor who waits for their certificate",
+        ),
+        (&over, vec![pupil], "a tutor whose pairs ended"),
+        (
+            &both,
+            vec![helped, waiting],
+            "a family is at the stage of any child",
+        ),
+        (&resting, vec![helped], "a family whose pair is paused"),
+    ] {
+        assert_eq!(offered(tok, None).await, at, "STAGE LISTED: {what}");
+        for m in &meetings {
+            let (listed, named) = (at.contains(m), invited(*m).await.contains(who));
+            assert_eq!(named, listed, "STAGE INVITED: {what}");
+            let read = w.call(tok, None, "GET", &m.to_string(), None).await.0;
+            assert_eq!(read == 200, listed, "STAGE READ: {what}");
+        }
+    }
+    assert_eq!(w.book(&free.1, paired).await.0, 404, "STAGE BOOKED");
+    // A stage its audience is never at would leave a meeting for nobody.
+    for (audience, stage) in [("tutors", "waiting_tutor"), ("guardians", "waiting_pupil")] {
+        let b = json!({ "site_id": a.site, "provider_id": lead, "beneficiary_id": null, "title": "Meet us",
+            "starts_at": "2027-01-14T16:00:00Z", "ends_at": "2027-01-14T17:00:00Z", "delivery_mode": "in_person",
+            "kind": "meeting", "meeting_type": "collective", "audience": audience, "target_stages": [stage],
+            "organisers": [lead] });
+        let (st, j) = send(&w.s, "POST", "/v1/occurrences", &a.staff, Some(b)).await;
+        assert_eq!(
+            (st, j["code"].as_str()),
+            (422, Some("occurrence.stage_of_another_audience")),
+            "A STAGE OF ANOTHER AUDIENCE: {j}"
+        );
+    }
+    for (child, at) in [(with, helped), (without, waiting)] {
+        assert_eq!(
+            offered(&both.1, Some(child)).await,
+            [at],
+            "A CHILD IS JUDGED BY A BROTHER"
+        );
+    }
+    // The first pupil arrives: it follows, and a place is kept.
+    assert_eq!(w.book(&free.1, pupil).await.0, 200);
+    pair(free.0, without, "active").await;
+    assert_eq!(
+        offered(&free.1, None).await,
+        [paired, pupil],
+        "STAGE IS AS IT WAS, OR A PLACE IS LOST"
+    );
+    assert_eq!(offered(&both.1, None).await, [helped]);
+    // An edit moves the stage.
+    let path = format!("/v1/occurrences/{certificate}/edit");
+    let b = json!({ "scope": "this", "target_stages": ["waiting_pupil"] });
+    let (st, j) = send(&w.s, "POST", &path, &a.staff, Some(b)).await;
+    assert_eq!(st, 200, "STAGE EDIT: {j}");
+    assert!(offered(&new.1, None).await.is_empty(), "STAGE EDIT");
+    // A series gives its own to each meeting.
+    let periods = w.ok(a, "GET", "/v1/periods", None).await;
+    let all = periods["items"].as_array().unwrap();
+    let period = all.iter().find(|p| p["kind"] == "school_year").unwrap()["id"].clone();
+    let b = json!({ "site_id": a.site, "provider_id": lead, "title": "Each week",
+        "duration_minutes": 60, "starts_at": "2027-01-18T17:00:00Z", "time_zone": "Europe/Paris", "period_id": period, "roster": [], "until_on": "2027-01-25",
+        "repeat": "weekly", "kind": "meeting", "meeting_type": "collective", "audience": "tutors",
+        "organisers": [lead], "target_stages": ["waiting_certification"], "delivery_mode": "in_person" });
+    let mut none = b.clone();
+    let (st, j) = send(&w.s, "POST", "/v1/series", &a.staff, Some(b)).await;
+    assert_eq!(st, 201, "STAGE OF A SERIES: {j}");
+    assert_eq!(
+        (
+            offered(&new.1, None).await.len(),
+            offered(&busy.1, None).await
+        ),
+        (2, vec![paired]),
+        "STAGE OF A SERIES"
+    );
+    none["starts_at"] = json!("2027-01-19T17:00:00Z");
+    none["until_on"] = json!("2027-01-26");
+    none["target_stages"] = json!(["waiting_tutor"]);
+    let (st, j) = send(&w.s, "POST", "/v1/series", &a.staff, Some(none)).await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (422, Some("occurrence.stage_of_another_audience")),
+        "A SERIES AT A STAGE OF ANOTHER AUDIENCE: {j}"
+    );
+    w.done().await;
+}
+
+/// Who a stage is read of: a child as a pupil only, in a unit they are still in; a person in the roles the meeting is for;
+/// a guardian by their children, with a record of their own or not. A meeting that names a situation does not blur it.
+#[tokio::test]
+async fn a_stage_is_read_of_the_right_person() {
+    let Some(w) = world().await else { return };
+    let a = &w.a;
+    let lead = w.people(a).await.0;
+    let plan = async |audience: &str, more: J, day: u32| {
+        let mut b = json!({ "beneficiary_id": null, "organisers": [lead] });
+        let all = more.as_object().unwrap().clone();
+        b.as_object_mut().unwrap().extend(all);
+        let at = format!("2027-01-{day:02}T16:00:00Z");
+        w.meeting(a, "collective", audience, &at, b).await
+    };
+    let offered = async |tok: &str, child: Option<Uuid>| {
+        let all = w.open(tok, child).await;
+        all.iter().map(|x| x.0).collect::<Vec<_>>()
+    };
+    let sheet = async |kind: &str, who: Uuid, situation: Option<Uuid>| {
+        let b = json!({ "site_id": a.site, "first_name": "Tia", "last_name": "New", "kind": kind, "actor_id": who,
+            "situation_id": situation });
+        w.made(a, "individual", b).await;
+    };
+    let helped = plan("guardians", json!({ "target_stages": ["in_progress"] }), 8).await;
+    let waiting = plan(
+        "guardians",
+        json!({ "target_stages": ["waiting_tutor"] }),
+        9,
+    )
+    .await;
+    // A pupil who tutors another has no tutor. Their guardian has no record.
+    let (child, other) = (w.named("Lia").await, w.named("Zed").await);
+    w.db.bootstrap_member(a.tenant, ActorId(child), a.site, "tutor", &[])
+        .await;
+    sheet("tutor", child, None).await;
+    w.db.exec(&format!(
+        "INSERT INTO engagements (tenant_id, id, site_id, title, service_type_id, delivery_mode, provider_id,
+           beneficiary_id, starts_on, status)
+         VALUES ('{}', '{}', '{}', 'Pair', '{}', 'in_person', '{child}', '{other}', '2026-09-01', 'active')",
+        a.tenant.0,
+        Uuid::now_v7(),
+        a.site,
+        Uuid::now_v7()
+    ))
+    .await;
+    let (_, family) = w.guardian(a, &[child]).await;
+    let got = offered(&family, None).await;
+    assert!(
+        got.contains(&waiting),
+        "A GUARDIAN WITHOUT A RECORD: {got:?}"
+    );
+    assert_eq!(got, [waiting], "A PUPIL IS JUDGED AS A TUTOR");
+    assert_eq!(offered(&family, Some(child)).await, [waiting]);
+    // Who tutors and has a child: by the role the meeting is for.
+    let (both, tok) = w.guardian(a, &[other]).await;
+    w.db.bootstrap_member(a.tenant, ActorId(both), a.site, "tutor", &[])
+        .await;
+    let situation = json!({ "kind": "situation", "code": "s", "label": "s" });
+    let situation = id(&w.made(a, "ref_item", situation).await["id"]);
+    sheet("tutor", both, Some(situation)).await;
+    assert_eq!(offered(&tok, None).await, [helped]);
+    let pupils = plan("tutors", json!({ "target_stages": ["in_progress"] }), 13).await;
+    let fresh = json!({ "target_stages": ["waiting_certification"] });
+    let certificate = plan("tutors", fresh, 12).await;
+    let got = offered(&tok, None).await;
+    assert!(!got.contains(&pupils), "A TUTOR IS JUDGED AS A GUARDIAN");
+    assert_eq!(got, [helped, certificate]);
+    // A meeting for a situation, earlier on the same list.
+    let named = plan("tutors", json!({ "target_situation_ids": [situation] }), 11).await;
+    assert_eq!(
+        offered(&tok, None).await,
+        [helped, named, certificate],
+        "A STAGE IS LOST AFTER A SITUATION"
+    );
+    // A child who left the unit is no pupil there.
+    w.db.exec(&format!(
+        "UPDATE memberships SET ends_at = '2027-01-01T00:00:00Z' WHERE actor_id = '{other}' AND role = 'learner'"
+    ))
+    .await;
+    let got = offered(&tok, None).await;
+    assert!(
+        !got.contains(&helped),
+        "A PUPIL WHO LEFT IS JUDGED: {got:?}"
     );
     w.done().await;
 }
@@ -2557,5 +2819,345 @@ async fn a_meeting_is_booked_in_a_mode_of_ones_own() {
     w.db.exec(&set).await;
     let (st, j) = w.book(&tok, m).await;
     assert_eq!(st, 200, "a tutor of both modes: {j}");
+    w.done().await;
+}
+impl W {
+    /// A tutor of the school with a record.
+    async fn known_tutor(&self, a: &Agency) -> (Uuid, String) {
+        let (who, tok) = self.member(a, "tutor").await;
+        let b = json!({ "site_id": a.site, "first_name": "Tia", "last_name": "New", "kind": "tutor",
+            "actor_id": who });
+        self.made(a, "individual", b).await;
+        (who, tok)
+    }
+
+    /// Three weekly collective meetings for tutors from 11 January 2027, organised by `lead`: their ids.
+    async fn weekly(&self, a: &Agency, lead: Uuid) -> Vec<Uuid> {
+        self.weekly_of(a, lead, "collective").await
+    }
+
+    /// The date and those after it at another hour: a series of their own.
+    async fn split(&self, a: &Agency, date: Uuid) {
+        let b = json!({ "scope": "following", "local_time": "19:00:00" });
+        let path = format!("/v1/occurrences/{date}/edit");
+        self.ok(a, "POST", &path, Some(b)).await;
+        let own = format!(
+            "SELECT count(*) FROM occurrences o JOIN series s ON s.id = o.series_id
+             WHERE o.id = '{date}' AND s.split_from IS NOT NULL"
+        );
+        assert_eq!(self.db.scalar(&own).await, 1, "no split");
+    }
+
+    async fn weekly_of(&self, a: &Agency, lead: Uuid, kind: &str) -> Vec<Uuid> {
+        let periods = self.ok(a, "GET", "/v1/periods", None).await;
+        let all = periods["items"].as_array().unwrap();
+        let period = all.iter().find(|p| p["kind"] == "school_year").unwrap()["id"].clone();
+        let b = json!({ "site_id": a.site, "provider_id": self.people(a).await.0, "title": "Each week",
+            "duration_minutes": 60, "starts_at": "2027-01-11T17:00:00Z", "period_id": period, "roster": [],
+            "until_on": "2027-01-25", "repeat": "weekly", "kind": "meeting", "meeting_type": kind,
+            "audience": "tutors", "organisers": [lead], "delivery_mode": "in_person" });
+        let j = self.ok(a, "POST", "/v1/series", Some(b)).await;
+        let all = j["occurrences"].as_array().unwrap();
+        assert_eq!(all.len(), 3, "{j}");
+        all.iter().map(|o| id(&o["id"])).collect()
+    }
+
+    /// The messages of `flow` the agency queued since: who, by which channel.
+    async fn sent(&self, a: &Agency, flow: &str) -> Vec<(Uuid, String)> {
+        self.s.drain_jobs(a.tenant).await.unwrap();
+        let mut all = vec![];
+        for r in self.db.deliveries(a.tenant).await {
+            let of = format!(
+                "SELECT count(*) FROM deliveries WHERE id = '{}' AND flow = 'automation.{flow}'",
+                r.id
+            );
+            if self.db.scalar(&of).await == 1 {
+                all.push((r.recipient, r.channel));
+            }
+        }
+        all.sort();
+        all
+    }
+}
+
+/// Staff invite the people a series of meetings is for: each once for the whole series, from whichever meeting, however
+/// often and by two people at once; then only who is new. The invited read their own invitation and no other.
+#[tokio::test]
+async fn people_are_invited_once_a_series() {
+    let Some(w) = world().await else { return };
+    let a = &w.a;
+    let (one, two, lead) = (
+        w.known_tutor(a).await,
+        w.known_tutor(a).await,
+        w.known_tutor(a).await,
+    );
+    let m = w.weekly(a, lead.0).await;
+    let invite = async |tok: &str, m: Uuid, q: &str| {
+        w.call(tok, None, "POST", &format!("{m}/invite{q}"), None)
+            .await
+    };
+    let r = invite(&a.staff, m[0], "?dry_run=true").await;
+    assert_eq!(
+        (r.0, &r.1["invited"]),
+        (200, &json!(2)),
+        "AN ORGANISER IS INVITED: {}",
+        r.1
+    );
+    assert_eq!(w.sent(a, "meeting_series_invited").await, [], "a preview");
+
+    let both = |mut v: Vec<Uuid>| {
+        v.sort();
+        let of = |who| ["email", "in_app"].map(|c: &str| (who, c.to_string()));
+        v.into_iter().flat_map(of).collect::<Vec<_>>()
+    };
+    // Again, from another date of it.
+    let x = invite(&a.staff, m[0], "").await;
+    let y = invite(&a.staff, m[1], "").await;
+    assert_eq!((x.0, y.0), (200, 200), "INVITED TWICE: {} {}", x.1, y.1);
+    let n = |r: &J| r["invited"].as_u64().unwrap();
+    assert_eq!(n(&x.1) + n(&y.1), 2, "INVITED TWICE: {} {}", x.1, y.1);
+    assert_eq!(
+        w.sent(a, "meeting_series_invited").await,
+        both(vec![one.0, two.0]),
+        "INVITED TWICE, OR AN ORGANISER IS"
+    );
+    let new = w.known_tutor(a).await;
+    let r = invite(&a.staff, m[2], "").await;
+    assert_eq!((r.0, &r.1["invited"]), (200, &json!(1)), "{}", r.1);
+    assert_eq!(
+        w.sent(a, "meeting_series_invited").await,
+        both(vec![one.0, two.0, new.0]),
+        "INVITED TWICE"
+    );
+    assert_eq!(
+        w.sent(a, "meeting_invited").await,
+        [],
+        "told as one meeting"
+    );
+
+    // A meeting on its own invites again: it is another one.
+    let more = json!({ "beneficiary_id": null, "organisers": [lead.0] });
+    let alone = w
+        .meeting(a, "collective", "tutors", "2027-01-08T16:00:00Z", more)
+        .await;
+    assert_eq!(w.book(&one.1, alone).await.0, 200);
+    let r = invite(&a.staff, alone, "").await;
+    assert_eq!((r.0, &r.1["invited"]), (200, &json!(2)), "{}", r.1);
+    assert_eq!(
+        w.sent(a, "meeting_invited").await,
+        both(vec![two.0, new.0]),
+        "whoever has a place is invited"
+    );
+
+    // Who reads an invitation, and who may send one.
+    let mine = async |tok: &str| {
+        let path = "/v1/records/meeting_invitation?limit=50";
+        let (st, j) = send(&w.s, "GET", path, tok, None).await;
+        assert_eq!(st, 200, "{j}");
+        let all = j["items"].as_array().unwrap().iter();
+        all.map(|r| id(&r["party_id"])).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        mine(&one.1).await,
+        [one.0],
+        "INVITATION: SOMEONE READS WHO ELSE WAS INVITED"
+    );
+    assert_eq!(mine(&lead.1).await.len(), 0);
+    assert_eq!(mine(&a.staff).await.len(), 5);
+    assert_eq!(mine(&w.b.staff).await.len(), 0);
+    let elsewhere = Uuid::new_v4();
+    w.db.add_org(a.tenant, &[(elsewhere, None)]).await;
+    let away = ActorId(Uuid::new_v4());
+    w.db.bootstrap_member(a.tenant, away, elsewhere, "coordinator", &[elsewhere])
+        .await;
+    let away = w.token(a, away.0);
+    assert_eq!(mine(&away).await.len(), 0, "staff of another school");
+    // A manager of the other school, too.
+    let boss = ActorId(Uuid::new_v4());
+    w.db.bootstrap_member(a.tenant, boss, elsewhere, "manager", &[elsewhere])
+        .await;
+    let boss = w.token(a, boss.0);
+    assert_eq!(mine(&boss).await.len(), 0, "A MANAGER OF ANOTHER SCHOOL");
+    w.known_tutor(a).await;
+    assert_eq!(invite(&one.1, alone, "").await.0, 403, "A TUTOR INVITES");
+    let path = format!("{alone}/invited");
+    let r = w.call(&one.1, None, "GET", &path, None).await;
+    assert_eq!(r.0, 403, "A TUTOR READS WHO IS TO BE INVITED: {}", r.1);
+    for tok in [&away, &w.b.staff] {
+        assert_eq!(invite(tok, alone, "").await.0, 404);
+    }
+    let b = json!({ "occurrence_id": alone, "site_id": a.site, "party_id": lead.0, "invited_by": lead.0,
+        "title": "Mine", "starts_at": "2027-01-08T16:00:00Z" });
+    let (st, j) = send(
+        &w.s,
+        "POST",
+        "/v1/records/meeting_invitation",
+        &a.staff,
+        Some(b),
+    )
+    .await;
+    assert_eq!((st, &j["code"]), (422, &json!("record.module_only")), "{j}");
+    w.done().await;
+}
+
+/// Two of the staff invite at once, from two dates of a series: both are answered, and each person is invited once.
+#[tokio::test]
+async fn staff_who_invite_at_once_invite_each_person_once() {
+    let Some(w) = world().await else { return };
+    let a = &w.a;
+    let (one, two, lead) = (
+        w.known_tutor(a).await,
+        w.known_tutor(a).await,
+        w.known_tutor(a).await,
+    );
+    let m = w.weekly(a, lead.0).await;
+    let invite = async |m: Uuid| {
+        w.call(&a.staff, None, "POST", &format!("{m}/invite"), None)
+            .await
+    };
+    let (x, y, z) = tokio::join!(invite(m[0]), invite(m[1]), invite(m[2]));
+    let all = [&x, &y, &z];
+    assert!(
+        all.iter().all(|r| r.0 == 200),
+        "AT ONCE: ONE OF THE STAFF IS REFUSED: {all:?}"
+    );
+    let mut sent = w.sent(a, "meeting_series_invited").await;
+    sent.sort();
+    let mut once = vec![];
+    for who in [one.0, two.0] {
+        once.extend(["email", "in_app"].map(|c| (who, c.to_string())));
+    }
+    once.sort();
+    assert_eq!(sent, once, "AT ONCE: SOMEONE IS INVITED TWICE");
+    w.done().await;
+}
+
+/// A series is one, whichever date staff invite from and however it was split: whoever has a place on a date of it, or was
+/// invited to one, is not invited again. Only staff of its school invite, to the types the agency invites to.
+#[tokio::test]
+async fn a_series_counts_as_one_and_is_its_schools_to_invite_to() {
+    let Some(w) = world().await else { return };
+    let a = &w.a;
+    let (placed, other, lead) = (
+        w.known_tutor(a).await,
+        w.known_tutor(a).await,
+        w.known_tutor(a).await,
+    );
+    let m = w.weekly(a, lead.0).await;
+    assert_eq!(w.book(&placed.1, m[0]).await.0, 200);
+    let ask = async |tok: &str, method: &str, path: String, b: Option<J>| {
+        w.call(tok, None, method, &path, b).await
+    };
+    let invite = async |tok: &str, m: Uuid| ask(tok, "POST", format!("{m}/invite"), None).await;
+
+    // Manager and coordinator, of another school: they see every meeting of the agency, and invite to none of this one.
+    let far = Uuid::new_v4();
+    w.db.add_org(a.tenant, &[(far, None)]).await;
+    let both = Uuid::new_v4();
+    for role in ["manager", "coordinator"] {
+        w.db.bootstrap_member(a.tenant, ActorId(both), far, role, &[far])
+            .await;
+    }
+    let both = w.token(a, both);
+    let r = invite(&both, m[1]).await;
+    assert_eq!(r.0, 403, "staff of another school invite: {}", r.1);
+    let r = ask(&both, "GET", format!("{}/invited", m[1]), None).await;
+    assert_eq!(r.0, 403, "STAFF OF ANOTHER SCHOOL READ WHO: {}", r.1);
+
+    let names = json!({ "party_ids": [other.0] });
+    let r = ask(&a.staff, "POST", format!("{}/invite", m[1]), Some(names)).await;
+    assert_eq!(r.0, 422, "NAMES SENT ARE IGNORED: {}", r.1);
+
+    let boss = Uuid::new_v4();
+    w.db.bootstrap_member(a.tenant, ActorId(boss), a.site, "manager", &[a.site])
+        .await;
+    let r = invite(&w.token(a, boss), m[1]).await;
+    assert_eq!(
+        (r.0, &r.1["invited"]),
+        (200, &json!(1)),
+        "INVITED WITH A PLACE ON ANOTHER DATE: {}",
+        r.1
+    );
+    let sent = w.sent(a, "meeting_series_invited").await;
+    assert!(sent.iter().all(|x| x.0 == other.0), "{sent:?}");
+
+    w.split(a, m[1]).await;
+    w.split(a, m[2]).await;
+    for date in &m {
+        let r = invite(&a.staff, *date).await;
+        assert_eq!(
+            (r.0, &r.1["invited"]),
+            (200, &json!(0)),
+            "INVITED AGAIN AFTER A SPLIT: {}",
+            r.1
+        );
+    }
+
+    let more = json!({ "beneficiary_id": null, "organisers": [lead.0] });
+    let info = w
+        .meeting(a, "information", "tutors", "2027-01-08T16:00:00Z", more)
+        .await;
+    let r = invite(&a.staff, info).await;
+    assert_eq!(
+        (r.0, &r.1["code"]),
+        (409, &json!("booking.no_invitations")),
+        "INVITED TO ANOTHER TYPE: {}",
+        r.1
+    );
+    w.done().await;
+}
+
+/// The staff an agency lists are told of a collective meeting, and once of a series, but never whoever planned it.
+#[tokio::test]
+async fn staff_are_told_of_a_new_collective_meeting() {
+    let Some(w) = world().await else { return };
+    w.set(&w.b, "booking.recap_to", json!([])).await;
+    let mut other = vec![];
+    for a in [&w.a, &w.b] {
+        let who = ActorId(Uuid::new_v4());
+        w.db.bootstrap_member(a.tenant, who, a.site, "coordinator", &[a.site])
+            .await;
+        other.push((who.0, "in_app".to_string()));
+        let lead = w.people(a).await.0;
+        let dates = w.weekly(a, lead).await;
+        // Neither the new half of a split series nor a series of another type is news.
+        let told = async |why: &str| {
+            let n = w.sent(a, "meeting_series_recap").await.len();
+            assert_eq!(n, usize::from(a.tenant == w.a.tenant), "RECAP: {why}");
+        };
+        told("ITS PLANNER IS TOLD OF A SERIES").await;
+        w.split(a, dates[1]).await;
+        told("HALF A SPLIT SERIES IS NEWS").await;
+        w.weekly_of(a, w.people(a).await.0, "information").await;
+        told("A SERIES OF ANOTHER TYPE IS NEWS").await;
+        let each = w.sent(a, "meeting_recap").await;
+        assert_eq!(each, [], "RECAP: ONE FOR EACH DATE");
+        for (kind, at) in [("collective", 16), ("information", 18)] {
+            let more = json!({ "beneficiary_id": null, "organisers": [lead] });
+            let at = format!("2027-01-08T{at}:00:00Z");
+            let m = w.meeting(a, kind, "tutors", &at, more).await;
+            let jobs = w.db.jobs(a.tenant).await;
+            let waits = jobs
+                .iter()
+                .any(|j| j.flow == "meeting_recap" && j.record == Some(m));
+            assert_eq!(
+                waits,
+                kind == "collective",
+                "RECAP: A JOB FOR EVERY SESSION: {kind}"
+            );
+        }
+    }
+    for flow in ["meeting_recap", "meeting_series_recap"] {
+        assert_eq!(
+            w.sent(&w.a, flow).await,
+            [other[0].clone()],
+            "RECAP: NOT TOLD ONCE: {flow}"
+        );
+        assert_eq!(
+            w.sent(&w.b, flow).await,
+            [],
+            "RECAP: AN AGENCY THAT LISTS NOBODY"
+        );
+    }
     w.done().await;
 }

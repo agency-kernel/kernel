@@ -13,8 +13,16 @@ values:
   occurrence.organiser_required_for: [field_event, collective]
   # Who books a meeting themselves: tutors theirs, a guardian theirs or their child's. A welcome meeting is for one family.
   booking.types: [information, welcome, collective]
+  booking.invite_types: [collective]
   booking.several_types: [collective]
   booking.targets: ["target_situation_ids:situation_id"]
+  # Where someone is in tutoring: with a pair (paused too), else a tutor without their certificate, else waiting for one.
+  booking.stages:
+    - "tutor:in_progress:pairs_provided"
+    - "tutor:waiting_certification:!certificate_on"
+    - "tutor:waiting_pupil:"
+    - "learner:in_progress:pairs_received"
+    - "learner:waiting_tutor:"
   booking.audience_roles: ["tutors:tutor", "guardians:parent", "guardians:learner*"]
   booking.single_types: [welcome]
   admin.roles: [manager]

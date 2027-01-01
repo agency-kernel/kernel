@@ -1,0 +1,11 @@
+# Findings: kses/meeting-stages (k-collective-targets, the rest: a meeting meant for people at a stage of the work)
+
+Same columns as docs/lessons.md; folded there at merge.
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| stage-1 | "The person's situation" was built as their work (student, retired); what was asked is where they are in tutoring | A request that names a word of the domain is built after its values are listed, not after its name | server `a_meeting_is_for_people_at_a_stage`; mutations `stage-asked`, `stage-first-that-holds`, `stage-invited`, `stage-edit`, `stage-of-a-series`, `stage-kept-apart` | - | enforced |
+| stage-2 | Someone's stage could have been a field to keep up to date with every pair that starts, pauses or ends | What follows from other records is read from them when it is asked, by conditions the pack declares (`booking.stages`) | the same test; mutation `stage-ended-pair` | - | enforced |
+| stage-3 | A family has no stage of its own: each of its children has one; the first build read a child in every role, so a pupil who tutors put their family at the tutor's stage | A guardian is judged by any of their children, and by the one they act for alone when they do; a child is read only in the role others act for | the same test and `a_stage_is_read_of_the_right_person`; mutations `stage-by-the-children`, `stage-of-the-child-acted-for`, `stage-child-as-a-pupil`, `stage-guardian-without-a-record`, `stage-role-of-the-meeting`, `stage-live-pupil` | - | enforced |
+| stage-4 | One list of stages serves tutors and families: a meeting for tutors who wait for a tutor was taken, and is for nobody | A value that cannot fit with another on the same form is refused when it is set | the first test; mutation `stage-of-its-audience` (a series is refused by its first meeting) | - | enforced |
+| stage-5 | A stage may name a count; a count that asks more of its rows (from today, at least, a unit) was read without that part and found too many | A reader that knows part of a declaration refuses the rest by name; it never reads it as if it were absent | mod-occurrences `a_stage_reads_plain_counts_only`; mutation `stage-plain-counts` | - | enforced |

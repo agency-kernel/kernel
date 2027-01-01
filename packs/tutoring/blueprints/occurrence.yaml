@@ -52,6 +52,8 @@ fields:
   - { name: audience, type: text, nullable: true, label: field.occurrence.audience, rules: { options: [tutors, guardians] } }
   # The situations a meeting is meant for; none: anyone of its audience (k-collective-targets).
   - { name: target_situation_ids, type: json, nullable: true, label: field.occurrence.target_situation_ids, ref: ref_item, ref_where: { kind: situation }, rules: { multiple: true } }
+  # Where the people it is meant for are in the agency's work (`booking.stages`); none: anywhere.
+  - { name: target_stages, type: json, nullable: true, label: field.occurrence.target_stages, rules: { multiple: true, options: [in_progress, waiting_pupil, waiting_certification, waiting_tutor] } }
   - { name: max_participants, type: int, nullable: true, label: field.occurrence.max_participants, rules: { min: 1, max: 100 } }
   - { name: theme_id, type: uuid, nullable: true, label: field.occurrence.theme, ref: ref_item }
   - { name: event_type_id, type: uuid, nullable: true, label: field.occurrence.event_type, ref: ref_item }
@@ -776,6 +778,9 @@ rules:
   - { require: "record.beneficiary_id != null || record.kind in ['meeting', 'field_event']", refused: occurrence.beneficiary_required, on_set: [beneficiary_id, kind] }
   # A meeting type is a meeting's (D12).
   - { require: "record.meeting_type == null || record.kind == 'meeting'", refused: occurrence.meeting_type_not_meeting, on_set: [meeting_type, kind] }
+  # ... and a stage of the work is one its audience can be at (`booking.stages`); a series is refused by its
+  # meetings.
+  - { require: "record.target_stages == null || record.audience == null || !record.target_stages.exists(s, s in (record.audience == 'tutors' ? ['waiting_tutor'] : ['waiting_pupil', 'waiting_certification']))", refused: occurrence.stage_of_another_audience, on_set: [target_stages, audience] }
   # ... and each reference names an item of its own kind (D12, inbox #2).
   - { require: "record.theme_id == null || related.theme.kind == 'theme'", refused: occurrence.reference_kind, on_set: [theme_id] }
   - { require: "record.event_type_id == null || related.event_type.kind == 'event_type'", refused: occurrence.reference_kind, on_set: [event_type_id] }
@@ -922,7 +927,7 @@ erase:
     - by: [substitute_id]
   stays: [site_id, provider_id, beneficiary_id, substitute_id, starts_at, ends_at, series_id, original_start,
           time_zone, overridden, closed_day_allowed, engagement_id, classroom_id, service_type_id, delivery_mode,
-          kind, parent_id, meeting_type, audience, max_participants, target_situation_ids, theme_id, event_type_id,
+          kind, parent_id, meeting_type, audience, max_participants, target_situation_ids, target_stages, theme_id, event_type_id,
           activity_id, budget_other, staff_fte, staff_unit_cost, programme_id, level_ids, subject_ids, specialty_ids,
           class_name, absent_party, absence_reason, absence_reason_id, cancel_reason_id, cancel_explained, justified_at,
           rejustify_allowed, has_report, report_state, report_review, phase, provider_alert, pupil_alert, cancel_counted_at,

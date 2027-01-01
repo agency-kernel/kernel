@@ -24,6 +24,7 @@ pub fn routes() -> Router<Shared> {
         .route("/v1/bookings/open", get(open))
         .route("/v1/bookings/{id}", get(detail).post(book))
         .route("/v1/bookings/{id}/invited", get(invited))
+        .route("/v1/bookings/{id}/invite", post(invite))
         .route("/v1/bookings/{id}/cancel", post(cancel))
         .route("/v1/bookings/{id}/attendance", post(attendance))
 }
@@ -72,7 +73,7 @@ async fn detail(
     Ok(Json(slot_json(&slot)?))
 }
 
-/// Who is still to be invited is for staff: whoever may plan such a session, on one they see.
+/// Who is still to be invited is for staff of the school of the meeting: the module asks.
 async fn invited(
     State(s): State<Shared>,
     h: HeaderMap,
@@ -80,11 +81,29 @@ async fn invited(
     Path(i): Path<String>,
 ) -> Result<Json<J>, Problem> {
     let c = ctx(&s, &h, signed.as_deref()).await?;
-    if !s.kernel.may_create(&c, mod_occurrences::ENTITY).await? {
-        return Err(Problem(PortError::Forbidden));
-    }
     let (people, more) = module(&s, &c, Run::Commit).invited(&c, id(&i)?).await?;
     Ok(Json(json!({ "items": people, "more": more })))
+}
+
+/// Invites them, by the same rule. A preview says how many, and tells nobody.
+async fn invite(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Signed,
+    Path(i): Path<String>,
+    Query(p): Query<BTreeMap<String, String>>,
+    body: axum::body::Bytes,
+) -> Result<Json<J>, Problem> {
+    // Everyone still to be invited is: a body that would name some of them is refused, never ignored.
+    if !matches!(body.trim_ascii(), b"" | b"{}" | b"null") {
+        return Err(Problem(PortError::invalid("field.unknown")));
+    }
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let run = run_of(&p)?;
+    let i = id(&i)?;
+    let (invited, more) = module(&s, &c, run).invite(&c, i).await?;
+    let done = json!({ "id": i.0, "invited": invited, "more": more });
+    Ok(Json(previewed(run, done)))
 }
 
 async fn book(

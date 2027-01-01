@@ -393,6 +393,14 @@ keys:
     scopes: [platform, pack]
     consumers: [mod-occurrences]
     label: config.booking.targets
+  # `role:stage:condition`: where someone is in the agency's work, for a meeting's `target_stages`.
+  - key: booking.stages
+    owner: mod-occurrences
+    type: text_list
+    default: []
+    scopes: [platform, pack]
+    consumers: [mod-occurrences]
+    label: config.booking.stages
   # People named at most when staff ask who is still to be invited.
   - key: booking.invited_max
     owner: mod-occurrences
@@ -404,6 +412,23 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [mod-occurrences]
     label: config.booking.invited_max
+  # Meeting types whose people staff invite.
+  - key: booking.invite_types
+    owner: mod-occurrences
+    type: text_list
+    default: []
+    scopes: [platform, pack]
+    consumers: [mod-occurrences]
+    label: config.booking.invite_types
+  # The staff of the site told when a collective meeting, or a series of them, is planned.
+  - key: booking.recap_to
+    owner: kernel
+    type: text_list
+    default: [coordinator, manager]
+    allowed: [coordinator, manager]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.booking.recap_to
   # Whether they give a place on one of those back themselves.
   - key: booking.several_cancel
     owner: mod-occurrences
