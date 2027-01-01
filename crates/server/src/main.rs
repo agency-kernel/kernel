@@ -135,9 +135,12 @@ fn state(
     .roles_from_tenant_data()
     .unwrap_or_else(|e| panic!("kernel: {e}"));
     // The providers a tenant may connect (ADR 037), all in one list.
+    let (declared, testers) = server::providers::declared()
+        .and_then(|d| Ok((d, server::providers::testers()?)))
+        .unwrap_or_else(|e| exit(format!("connections: {e}")));
     let kernel = kernel
-        .with_providers(server::providers::declared())
-        .and_then(|k| k.with_testers(server::providers::testers()))
+        .with_providers(declared)
+        .and_then(|k| k.with_testers(testers))
         .unwrap_or_else(|e| panic!("kernel: {e}"));
     // Tenant secrets (ADR 034): sealed with the deployment's keys; unset, none is stored. Invalid keys stop start-up.
     let kernel = match std::env::var("AP_SECRETS_KEYS")

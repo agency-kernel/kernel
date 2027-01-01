@@ -3,7 +3,7 @@
 //! `fcm.googleapis.com` sends the push. Nothing else is called: the `token_uri` of the key is never followed. Nothing
 //! here logs a token, a key or a text, and no answer of Google's is passed on in its own words.
 use std::collections::BTreeMap;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use adapter_channels::push::{Failure, Line, Push, Reply, Service};
@@ -90,13 +90,14 @@ struct Cached {
     until: Instant,
 }
 
-/// No `Debug`: it holds access tokens.
+/// Clones share the access tokens. No `Debug`: it holds them.
+#[derive(Clone)]
 pub struct Firebase {
     oauth: Url,
     fcm: Url,
     http: reqwest::Client,
     /// Access tokens by key file, so one push is one call while the token lasts.
-    tokens: Mutex<BTreeMap<[u8; 32], Cached>>,
+    tokens: Arc<Mutex<BTreeMap<[u8; 32], Cached>>>,
 }
 
 impl Firebase {
@@ -121,7 +122,7 @@ impl Firebase {
             oauth: url(oauth)?,
             fcm: url(fcm)?,
             http,
-            tokens: Mutex::default(),
+            tokens: Arc::default(),
         })
     }
 

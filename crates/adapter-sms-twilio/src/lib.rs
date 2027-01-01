@@ -39,6 +39,7 @@ pub const DECLARATION: ProviderDecl = ProviderDecl {
     templates: None,
 };
 
+#[derive(Clone)]
 pub struct Twilio {
     base: Url,
     http: Client,

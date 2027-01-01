@@ -1,5 +1,5 @@
 //! The list of the providers an agency may connect (`server::providers`): complete, taken by the core pack, and only
-//! simulators.
+//! simulators and the real providers the owner approved.
 #![cfg(feature = "testkit")]
 
 use std::collections::BTreeSet;
@@ -11,19 +11,31 @@ use kernel::testkit::TestDb;
 use kernel_api::connections::ProviderDecl;
 use server::providers::{OFFERED, declared, testers};
 
-/// Written, and not on offer yet. Putting one on offer takes the owner's yes and moves its line to `OFFERED`.
+/// Written, and not on offer. The owner said yes to the four AI providers on 22 Dec 2026, but the help chat and the
+/// session assistant ask whichever AI is connected, and nobody has decided yet that theirs may be a real one. Nobody has
+/// decided on the CRM.
 const WAITING: &[ProviderDecl] = &[
     adapter_ai_http::anthropic::DECLARATION,
     adapter_ai_http::gemini::DECLARATION,
     adapter_ai_http::groq::DECLARATION,
     adapter_ai_http::openai::DECLARATION,
     adapter_crm_hubspot::DECLARATION,
-    adapter_email_hubspot::DECLARATION,
-    adapter_email_sendgrid::DECLARATION,
-    adapter_email_smtp::DECLARATION,
-    adapter_push_http::DECLARATION,
-    adapter_sms_twilio::DECLARATION,
 ];
+
+/// The real providers on offer, with the owner's yes of 22 Dec 2026, each on the agency's own account, and every host each may
+/// call. A name is added here with the owner's yes only.
+const APPROVED: &[(&str, &[&str])] = &[
+    ("firebase", &["oauth2.googleapis.com", "fcm.googleapis.com"]),
+    ("hubspot-email", &["api.hubapi.com"]),
+    ("sendgrid", &["api.eu.sendgrid.com", "api.sendgrid.com"]),
+    // Whichever server the agency names.
+    ("smtp", &[]),
+    ("twilio", &["api.twilio.com"]),
+];
+
+fn on_offer() -> Vec<ProviderDecl> {
+    declared().unwrap()
+}
 
 fn sources(dir: &Path) -> Vec<PathBuf> {
     let mut all = vec![];
@@ -39,35 +51,30 @@ fn sources(dir: &Path) -> Vec<PathBuf> {
 }
 
 #[test]
-fn only_simulators_are_on_offer() {
-    let ids: Vec<&str> = declared().iter().map(|d| d.id).collect();
-    let simulators = [
-        "ai-simulator",
-        "calendar-simulator",
-        "content-simulator",
-        "crm-simulator",
-        "email-simulator",
-        "push-simulator",
-        "sms-simulator",
-        "training-simulator",
-    ];
-    assert_eq!(ids, simulators, "ON OFFER WITHOUT THE OWNER'S YES");
-    for d in declared() {
-        assert!(
-            d.hosts.is_empty(),
-            "A SIMULATOR THAT CALLS A HOST: {}",
-            d.id
-        );
+fn only_simulators_and_approved_providers_are_on_offer() {
+    let mut real = vec![];
+    for d in on_offer() {
+        if d.id.ends_with("-simulator") {
+            assert!(
+                d.hosts.is_empty(),
+                "A SIMULATOR THAT CALLS A HOST: {}",
+                d.id
+            );
+        } else {
+            real.push((d.id, d.hosts));
+        }
     }
+    real.sort();
+    assert_eq!(real, APPROVED, "ON OFFER WITHOUT THE OWNER'S YES");
 }
 
 #[test]
 fn every_provider_serves_the_kind_it_declares() {
     for o in OFFERED {
-        let d = o.serves.declaration();
+        let d = o.serves.declaration().unwrap();
         assert_eq!(d.kind, o.serves.kind(), "ANOTHER KIND: {}", d.id);
         assert_eq!(
-            (o.tester)().provider(),
+            (o.tester)().unwrap().provider(),
             d.id,
             "THE CHECK OF ANOTHER PROVIDER"
         );
@@ -94,7 +101,7 @@ fn every_adapter_is_in_a_list() {
             }
         }
     }
-    let mut listed = declared();
+    let mut listed = on_offer();
     listed.extend(WAITING.iter().cloned());
     let ids: BTreeSet<&str> = listed.iter().map(|d| d.id).collect();
     assert_eq!(ids.len(), listed.len(), "listed twice");
@@ -115,7 +122,16 @@ fn no_other_place_makes_a_provider() {
             continue;
         }
         let s = std::fs::read_to_string(&f).unwrap();
-        let makes = ["simulator::Simulator", "simulator::shared", "::DECLARATION"];
+        let makes = [
+            "simulator::Simulator",
+            "simulator::shared",
+            "::DECLARATION",
+            "adapter_ai_http",
+            "adapter_crm_hubspot",
+            "adapter_email_",
+            "adapter_push_http",
+            "adapter_sms_",
+        ];
         let made = makes.iter().any(|m| s.contains(m));
         assert_eq!(
             made,
@@ -125,7 +141,7 @@ fn no_other_place_makes_a_provider() {
     }
 }
 
-/// What start-up does with the list, and with the providers that wait.
+/// What start-up does with the list, and with those that wait.
 #[tokio::test]
 async fn the_core_pack_takes_every_listed_provider() {
     let Some(db) = TestDb::new().await else {
@@ -136,10 +152,10 @@ async fn the_core_pack_takes_every_listed_provider() {
             .with_manifest(manifest::tutoring())
     };
     let k = pack()
-        .with_providers(declared())
-        .and_then(|k| k.with_testers(testers()));
+        .with_providers(on_offer())
+        .and_then(|k| k.with_testers(testers().unwrap()));
     assert!(k.is_ok(), "{:?}", k.err());
-    let mut all = declared();
+    let mut all = on_offer();
     all.extend(WAITING.iter().cloned());
     let k = pack().with_providers(all);
     assert!(k.is_ok(), "{:?}", k.err());

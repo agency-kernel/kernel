@@ -36,7 +36,12 @@ connector row waits on it.
    - **On offer** is one list, `server::providers::OFFERED`, one line per provider: what makes it, and its connection
      check. Start-up, the outbox, the worker's rounds and the routes read it, so a provider is on offer everywhere or
      nowhere. It is a table in code, not a setting: a real provider enters it with the owner's yes, and its adapter is
-     not in the server's binary before. So far it holds the simulators.
+     not in the server's binary before. Since 29 Dec 2026 (k-channels-offer) it holds, beside the simulators, those the
+     owner approved on 22 Dec 2026: SMTP, SendGrid and HubSpot for email, Twilio for SMS and Firebase for
+     push. Each works with the agency's own account only, which the
+     platform never has, and none has been run against a real account yet. HubSpot as a CRM is written and not
+     decided. Anthropic, Gemini, Groq and OpenAI are approved and still wait: the help chat and the session assistant ask
+     whichever AI is connected, and they were written to ask the simulator alone (`a_real_provider_is_never_called`).
    - **State:** `off`, `testing`, `on`, `failing`.
      - A new connection starts in `testing`. It also returns to `testing`, with a new version, when its provider
        changes, when a `retest` or `routes_credential` setting changes, and when one of its provider's secrets is

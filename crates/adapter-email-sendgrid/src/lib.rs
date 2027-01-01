@@ -45,6 +45,7 @@ pub const DECLARATION: ProviderDecl = ProviderDecl {
     templates: None,
 };
 
+#[derive(Clone)]
 pub struct SendGrid {
     /// A fake SendGrid on this machine, for tests.
     fake: Option<u16>,

@@ -50,6 +50,7 @@ pub const DECLARATION: ProviderDecl = ProviderDecl {
     templates: Some(TEMPLATES),
 };
 
+#[derive(Clone)]
 pub struct HubSpot {
     url: Url,
     http: Client,
