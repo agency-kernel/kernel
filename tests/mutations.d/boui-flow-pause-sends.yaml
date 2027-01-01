@@ -19,3 +19,21 @@ mutations:
     run: cargo test -p server --all-features --test settings_automations each_flow_says_whether
     fails_with: "A FLOW SENDS ONLY WHEN ITS LIVE VERSION NOTIFIES"
     needs: [db]
+  # The Messages page offers a pause on a flow that always runs (the server refuses it: config.flow_always_runs).
+  - id: boui-flow-console-no-pause
+    rule: boui-70
+    file: spikes/s4-ui/console/src/pages/automations.tsx
+    search: "                ) : f.can_pause === false ? ("
+    replace: "                ) : false ? ("
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off messages-automations.spec.ts -g "always runs offers no pause"'
+    fails_with: "AUTOMATIC MESSAGES: A FLOW THAT ALWAYS RUNS OFFERS NO PAUSE"
+  # The Messages page lists a flow that sends no message among the messages.
+  - id: boui-flow-console-apart
+    rule: boui-70
+    file: spikes/s4-ui/console/src/pages/automations.tsx
+    search: "  const ordered = [...sending, ...d.flows.filter((f) => f.sends === false)];"
+    replace: "  const ordered = d.flows;"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build:fixtures && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off messages-automations.spec.ts -g "always runs offers no pause"'
+    fails_with: "AUTOMATIC MESSAGES: A FLOW THAT SENDS NOTHING IS LISTED APART"

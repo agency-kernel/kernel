@@ -13,7 +13,9 @@
       "off": false,
       "off_ignored": false,
       "paused": { "version": false, "platform": false, "tenant": false },
-      "shadow": { "version": false, "platform": false, "tenant": false }
+      "shadow": { "version": false, "platform": false, "tenant": false },
+      "can_pause": true,
+      "sends": true
     },
     {
       "id": "evening_reminder",
@@ -28,7 +30,26 @@
       "off": false,
       "off_ignored": false,
       "paused": { "version": false, "platform": false, "tenant": true },
-      "shadow": { "version": false, "platform": false, "tenant": false }
+      "shadow": { "version": false, "platform": false, "tenant": false },
+      "can_pause": true,
+      "sends": true
+    },
+    {
+      "id": "guest_retention",
+      "label": "Guest data clean-up",
+      "label_key": "automation.guest_retention",
+      "version": 1,
+      "trigger": "schedule",
+      "changeable": {},
+      "declared": { "at": "03:00" },
+      "effective": { "at": "03:00" },
+      "timing_ignored": false,
+      "off": false,
+      "off_ignored": false,
+      "paused": { "version": false, "platform": false, "tenant": false },
+      "shadow": { "version": false, "platform": false, "tenant": false },
+      "can_pause": false,
+      "sends": false
     },
     {
       "id": "report_section_overdue",
@@ -43,7 +64,9 @@
       "off": false,
       "off_ignored": true,
       "paused": { "version": false, "platform": false, "tenant": false },
-      "shadow": { "version": false, "platform": false, "tenant": false }
+      "shadow": { "version": false, "platform": false, "tenant": false },
+      "can_pause": true,
+      "sends": true
     },
     {
       "id": "session_cancelled",
@@ -58,7 +81,9 @@
       "off": true,
       "off_ignored": false,
       "paused": { "version": false, "platform": true, "tenant": false },
-      "shadow": { "version": false, "platform": false, "tenant": false }
+      "shadow": { "version": false, "platform": false, "tenant": false },
+      "can_pause": true,
+      "sends": true
     },
     {
       "id": "staff_report_digest",
@@ -73,7 +98,9 @@
       "off": false,
       "off_ignored": false,
       "paused": { "version": false, "platform": false, "tenant": false },
-      "shadow": { "version": false, "platform": false, "tenant": true }
+      "shadow": { "version": false, "platform": false, "tenant": true },
+      "can_pause": true,
+      "sends": true
     }
   ],
   "version": 1

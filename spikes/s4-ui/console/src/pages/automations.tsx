@@ -20,6 +20,10 @@ export type Flow = {
   changeable: { can_turn_off?: boolean; offset?: Partial<Record<Unit, Bounds>>; at?: { from: string; to: string }; days?: boolean };
   declared: Timing; effective: Timing; timing_ignored: boolean; off: boolean; off_ignored: boolean;
   paused: Levels; shadow: Levels;
+  /** Read from the pack's live version (crates/server/src/settings_automations.rs): false for a flow that always runs,
+   *  which the server refuses to pause (`config.flow_always_runs`); `sends` is false for one that sends no message. An
+   *  older server leaves both out: the page then offers the pause as before and lists the flow with the messages. */
+  can_pause?: boolean; sends?: boolean;
   /** With a server draft that changes the timing: the pending messages its publish would make due at once. */
   burst?: number;
 };
@@ -96,17 +100,28 @@ function Flows({ d, t, edit }: { d: AutomationsDoc; t: T; edit: Edit }) {
     put(TIMING, Object.keys(entry).length ? { ...rest, [f.id]: entry } : rest, live.timing);
   };
   const disabled = !edit.connected;
+  // a flow that sends no message is listed apart, after the others: its pause or timing changes what is kept, never
+  // what is sent
+  const sending = d.flows.filter((f) => f.sends !== false);
+  const ordered = [...sending, ...d.flows.filter((f) => f.sends === false)];
   return (
     <div className="card automations">
       <ul>
-        {d.flows.map((f) => {
+        {ordered.map((f, i) => {
           const isOff = f.changeable.can_turn_off === true && off.includes(f.id);
           const isPaused = paused.includes(f.id);
           const shown: Timing = { ...f.declared, ...timing[f.id] };
           const changed = [OFF, PAUSED].some((k) => k in edit.draft && (k === OFF ? off : paused).includes(f.id) !== (k === OFF ? live.off : live.paused).includes(f.id))
             || (TIMING in edit.draft && !same(timing[f.id] ?? {}, live.timing[f.id] ?? {}));
           const state: Key = f.paused.platform ? 'auto.state.paused_platform' : isPaused ? 'auto.state.paused_agency' : isOff ? 'auto.state.off' : 'auto.state.on';
-          return (
+          const head = i === sending.length && (
+            <li key="quiet" data-testid="quiet-head">
+              <h3>{t('auto.quiet.title')}</h3>
+              <span className="range">{t('auto.quiet.lead')}</span>
+            </li>
+          );
+          return [
+            head,
             <li key={f.id} data-flow={f.id}>
               <div>
                 <b>
@@ -132,6 +147,8 @@ function Flows({ d, t, edit }: { d: AutomationsDoc; t: T; edit: Edit }) {
                 )}
                 {f.paused.platform ? (
                   <span className="chip locked">{t('auto.platform_locked')}</span>
+                ) : f.can_pause === false ? (
+                  <span className="chip locked">{t('auto.always_runs')}</span>
                 ) : (
                   <button type="button" className="btn quiet" aria-pressed={isPaused} disabled={disabled} onClick={() => toggle(PAUSED, paused, live.paused, f.id, !isPaused)}>
                     {t(isPaused ? 'auto.resume' : 'auto.pause')}
@@ -159,10 +176,10 @@ function Flows({ d, t, edit }: { d: AutomationsDoc; t: T; edit: Edit }) {
                     </ul>
                   </fieldset>
                 )}
-                <button type="button" className="btn quiet" disabled title={t('auto.test_not_connected')}>{t('auto.send_test')}</button>
+                {f.sends !== false && <button type="button" className="btn quiet" disabled title={t('auto.test_not_connected')}>{t('auto.send_test')}</button>}
               </div>
-            </li>
-          );
+            </li>,
+          ];
         })}
         <li>
           <span className="range" data-testid="test-not-connected">{t('auto.test_not_connected')}</span>

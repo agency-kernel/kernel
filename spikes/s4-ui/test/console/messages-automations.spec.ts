@@ -190,3 +190,18 @@ test('product build: the route answering 404 shows not connected, and the texts 
   await page.getByRole('textbox', { name: 'Text' }).fill('Moved: {title}');
   await expect.poll(() => JSON.stringify(saved.at(-1))).toContain('Moved: {title}');
 });
+
+test('a flow that always runs offers no pause, and one that sends no message is listed apart', async ({ page }) => {
+  await open(page, FIXTURES, MESSAGES, 1280);
+  const apart = (id: string) => page.locator(`[data-testid="quiet-head"] ~ [data-flow="${id}"]`);
+  await expect(page.getByTestId('quiet-head')).toContainText('Tasks that send no message');
+  await expect(apart('guest_retention'), 'AUTOMATIC MESSAGES: A FLOW THAT SENDS NOTHING IS LISTED APART').toHaveCount(1);
+  for (const id of ['session_reminder', 'evening_reminder', 'report_section_overdue', 'session_cancelled', 'staff_report_digest']) {
+    await expect(apart(id), `AUTOMATIC MESSAGES: ${id} SENDS, SO IT IS LISTED WITH THE MESSAGES`).toHaveCount(0);
+  }
+  const quiet = flow(page, 'guest_retention');
+  await expect(quiet.getByRole('button', { name: 'Pause' }), 'AUTOMATIC MESSAGES: A FLOW THAT ALWAYS RUNS OFFERS NO PAUSE').toHaveCount(0);
+  await expect(quiet).toContainText('Always runs: it cannot be paused');
+  await expect(quiet.getByRole('button', { name: 'Send a test' })).toHaveCount(0);
+  await expect(flow(page, 'session_reminder').getByRole('button', { name: 'Pause' })).toHaveCount(1);
+});
