@@ -140,7 +140,7 @@ export function useServedValues(
   const failed = done && values === null;
   // a linked filter reads what it holds by itself while its choices are read and when they could not be, so the value
   // that filters the list is drawn
-  const missing = values ? holds.filter((h) => !values.some((x) => x.value === h)) : need && by ? holds : [];
+  const missing = values ? holds.filter((h) => !values.some((x) => x.value === h)) : need && (by || failed) ? holds : [];
   const want = missing.join('\u0000');
   const [extra, setExtra] = useState<{ key: string; values: V[] } | null>(null);
   useEffect(() => {

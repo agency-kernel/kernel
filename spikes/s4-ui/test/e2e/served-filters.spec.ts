@@ -412,10 +412,11 @@ test('SERVED native 375: a default that no row holds is still drawn, pressed, ne
   const errors = await open(page, NATIVE);
   await expect.poll(api.last).toEqual({ field: 'level', op: 'in', values: ['adult'] });
   const g = page.getByRole('region', { name: 'Find learners' }).getByRole('group', { name: 'School stage' });
-  // the values read holds only 'high'; 'adult' is drawn because the panel holds it, not from the field's closed list
+  // the values read hold only 'high'; 'adult' is drawn because the panel holds it. Until they are read the field's own
+  // closed list is drawn, which holds both and more: the whole list is asked for first, so that moment proves nothing
+  await expect(g.getByRole('button'), 'SERVED NATIVE: A HELD DEFAULT NO ROW HOLDS IS DRAWN').toHaveText(['high', 'adult']);
   await expect(g.getByRole('button', { name: 'high' }), 'SERVED NATIVE: THE VALUES IN USE ARE DRAWN').toHaveAttribute('aria-pressed', 'false');
-  await expect(g.getByRole('button', { name: 'adult' }), 'SERVED NATIVE: A HELD DEFAULT NO ROW HOLDS IS DRAWN').toHaveAttribute('aria-pressed', 'true');
-  await expect(g.getByRole('button')).toHaveText(['high', 'adult']);
+  await expect(g.getByRole('button', { name: 'adult' })).toHaveAttribute('aria-pressed', 'true');
   expect(errors).toEqual([]);
 });
 
@@ -637,3 +638,15 @@ test(`LINKED native ${width}: a linked filter follows its parent and is cleared 
   expect(o.scroll, 'LINKED NATIVE: NO SIDEWAYS SCROLL').toBe(o.client);
   expect(errors).toEqual([]);
 });
+
+for (const [kind, base, width] of [['web', WEB, 1440], ['native', NATIVE, 375]] as const)
+  test(`SERVED ${kind} ${width}: a default whose choices could not be read is named, never "Any"`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const api = await setUp(page, [{ id: 'f_group', field: 'group_id', look: 'list', op: 'eq', label: 'Class group', default: C9 }], { goodReads: 0 });
+    await open(page, base);
+    await expect.poll(api.last).toEqual({ field: 'group_id', op: 'eq', value: C9 });
+    const panel = page.getByRole('region', { name: 'Find learners' });
+    await expect(panel).toContainText('The choices could not be read.');
+    const said = kind === 'web' ? panel.getByLabel('Class group').locator('option:checked') : panel.getByRole('group', { name: 'Class group' }).getByRole('button', { pressed: true });
+    await expect(said, `SERVED: WHAT FILTERS THE LIST IS NAMED, ${kind}`).toHaveText('Saturday group');
+  });

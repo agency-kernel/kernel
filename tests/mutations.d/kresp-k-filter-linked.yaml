@@ -166,8 +166,8 @@ mutations:
   - id: kresp-fl-waiting
     rule: kresp-k-filter-linked-1
     file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
-    search: "  const narrowing = need && !!by && read === null;"
-    replace: "  const narrowing = false;"
+    search: "  const narrowing = need && read === null && (!!by ||"
+    replace: "  const narrowing = need && read === null && (false ||"
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "busy read"'
     fails_with: "LINKED: NO WHOLE LIST WHILE THE NARROWED ONE IS READ"
@@ -255,7 +255,7 @@ mutations:
   - id: kresp-fl-failed-held
     rule: kresp-k-filter-linked-2
     file: spikes/s4-ui/web/src/blocks/filter-panel/hooks.ts
-    search: ": need && by ? holds : [];"
+    search: ": need && (by || failed) ? holds : [];"
     replace: ": [];"
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "LINKED web 1440: a narrowed read that failed"'
