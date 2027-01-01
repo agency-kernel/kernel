@@ -2176,14 +2176,15 @@ async fn a_person_counts_their_pairs_sessions_and_attendance() {
         "counts with the scheduling module off"
     );
     // ... and the entity's description names no counted entity of an off module (a count into a platform entity,
-    // a guardian's children, keeps its name).
+    // a guardian's children or a tutor's background checks, keeps its name).
     let (st, meta) = w.call("GET", "/v1/meta/individual", &w.coord_a, None).await;
     assert_eq!(st, StatusCode::OK, "{meta}");
     let named: Vec<&J> = meta["read_model"]
         .as_array()
         .unwrap()
         .iter()
-        .filter(|c| c["kind"] == "count" && c["name"] != "children_count")
+        .filter(|c| c["kind"] == "count")
+        .filter(|c| c["name"] != "children_count" && c["name"] != "checks_waiting")
         .map(|c| &c["entity"])
         .collect();
     assert!(
