@@ -1107,6 +1107,10 @@ async fn same_tenant_scope_probes() {
             "no report section in this world: covered by reports.rs who_reads_and_corrects_sections",
         ),
         (
+            "/v1/commands/report_sections/{id}/hand_in_for",
+            "no report section in this world: covered by reports.rs staff_the_agency_lists_hand_a_report_in_for_its_author",
+        ),
+        (
             "/v1/commands/report_sections/{id}/hand_in",
             "no report section in this world: covered by reports.rs who_reads_and_corrects_sections",
         ),

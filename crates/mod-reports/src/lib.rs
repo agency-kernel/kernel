@@ -51,6 +51,8 @@ const FORM: ConfigKey = ConfigKey("report.form");
 const SHORT_FORM_KINDS: ConfigKey = ConfigKey("report.short_form_kinds");
 /// The form every session has.
 const FULL: &str = "full";
+/// The one without scores.
+const SHORT: &str = "short";
 const PUPIL_READS_FROM: ConfigKey = ConfigKey("report.pupil_reads_from");
 /// Who rates a meeting, by its type.
 const RATED_BY: [(&str, ConfigKey); 3] = [
@@ -428,6 +430,10 @@ impl<R: Records, S: Settings, C: kernel_api::Clock> Reporting<R, S, C> {
                 Value::Text(settings::text(&self.settings, sys, PUPIL_READS_FROM).await?),
             ),
         };
+        // The short form has no scores: no row waits for one.
+        if matches!(&form, Value::Text(x) if x == SHORT) {
+            scored.clear();
+        }
         let mut sections: BTreeMap<Uuid, Uuid> = BTreeMap::new(); // author -> section
         // Handed in, a section is as its author left it: nothing is added to it.
         let mut closed: BTreeSet<Uuid> = BTreeSet::new();

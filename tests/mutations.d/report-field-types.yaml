@@ -112,8 +112,8 @@ mutations:
   - id: report-observe-not-the-author
     rule: rft-4
     file: packs/tutoring/blueprints/report_section.yaml
-    search: "      - { require: \"record.author_id != actor\", refused: report_section.own_section }\n    set:\n      coordinator_observation: inputs.text\n"
-    replace: "      - { require: \"true\", refused: report_section.own_section }\n    set:\n      coordinator_observation: inputs.text\n"
+    search: "      - { require: \"record.author_id != actor\", refused: report_section.own_section }\n      - { require: \"record.handed_in_by == null || record.handed_in_by != actor\", refused: report_section.handed_in_by_you }\n    set:\n      coordinator_observation: inputs.text\n"
+    replace: "      - { require: \"true\", refused: report_section.own_section }\n      - { require: \"record.handed_in_by == null || record.handed_in_by != actor\", refused: report_section.handed_in_by_you }\n    set:\n      coordinator_observation: inputs.text\n"
     run: cargo test -p server --all-features --test reports the_report_form_takes_ratings_and_activities_from_config
     fails_with: "the author observes their own section"
     needs: [db]

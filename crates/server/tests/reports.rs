@@ -1800,9 +1800,9 @@ async fn hand_in_requires_the_form_of_the_session_mode() {
     w.done().await;
 }
 
-/// CR-1: a meeting's participants, in the roles the agency lists for its type, each get a light rating row with
+/// CR-1, CR-3: a meeting's participants, in the roles the agency lists for its type, each get a light rating row with
 /// the report; whoever runs the meeting writes the report and rates nothing. Only the participant fills and completes
-/// theirs, and staff see that it is open but not what it holds until then.
+/// theirs, staff see that it is open but not what it holds until then, and the report counts those still open.
 #[tokio::test]
 async fn a_meeting_is_rated_by_the_participants_its_type_names() {
     let Some(w) = world().await else { return };
@@ -1873,6 +1873,16 @@ async fn a_meeting_is_rated_by_the_participants_its_type_names() {
     assert_eq!(who, ["child", "child2"], "one row each, once: {all:?}");
     let (own, other) = (all["child"]["id"].clone(), all["child2"]["id"].clone());
 
+    let counts = async || {
+        let s = w.sections(rep, "coord_a").await["tutor"].clone();
+        let n = |f: &str| s[f].as_i64().unwrap();
+        [
+            n("rating_count"),
+            n("open_rating_count"),
+            n("feedback_count"),
+        ]
+    };
+    assert_eq!(counts().await, [2, 2, 0]);
     // Theirs alone: another pupil's row is unknown, and nobody completes it for them, nor empty.
     let four = json!({ "rating": 4, "comment": "Clear" });
     let (st, _) = w.get("session_rating", &own, "child2").await;
@@ -1909,6 +1919,51 @@ async fn a_meeting_is_rated_by_the_participants_its_type_names() {
     let three = json!({ "rating": 3 });
     let (st, _) = w.patch("session_rating", &own, "child", three).await;
     assert_eq!(st, StatusCode::CONFLICT, "complete is frozen");
+    assert_eq!(counts().await, [2, 1, 0], "OPEN ONES COUNTED");
+    // A list keeps the reports whose ratings are all in, or not.
+    for (count, n) in [
+        ("rating_count", 2),
+        ("open_rating_count", 1),
+        ("feedback_count", 0),
+    ] {
+        for (n, found) in [(n, 1), (n + 1, 0)] {
+            let path = format!("/v1/records/report_section?f.report_id={rep}&f.{count}={n}");
+            let j = w.ok("GET", &path, "coord_a", None).await;
+            assert_eq!(
+                j["items"].as_array().unwrap().len(),
+                found,
+                "FILTERED BY {count} {n}: {j}"
+            );
+        }
+    }
+
+    // The pupil's feedback counts once it is completed: a draft is the pupil's own.
+    w.db.exec(&format!(
+        "UPDATE occurrences SET status = 'done' WHERE id = '{occ}'"
+    ))
+    .await;
+    let answers = json!({
+        "occurrence_id": occ, "rating_overall": 5, "rating_manner": 5, "rating_clarity": 4,
+        "rating_exercises": 4, "appreciation": "reading",
+    });
+    let path = "/v1/records/session_feedback";
+    let (st, j) = w.call("POST", path, "child", Some(answers)).await;
+    assert!(st.is_success(), "{j}");
+    assert_eq!(counts().await, [2, 1, 0], "DRAFT FEEDBACK not counted");
+    // Not even to its author, who reads the draft and, as staff of the site, the report.
+    let (child, site) = (ActorId(w.id["child"]), w.site_a);
+    w.db.bootstrap_member(w.tenant, child, site, "coordinator", &[site])
+        .await;
+    let read = w.sections(rep, "child").await["tutor"].clone();
+    assert_eq!(
+        read["feedback_count"],
+        json!(0),
+        "OWN DRAFT not counted: {read}"
+    );
+    let (st, k) = complete("session_feedback", &j["id"], "child").await;
+    assert_eq!(st, StatusCode::OK, "{k}");
+    assert_eq!(counts().await, [2, 1, 1]);
+
     // Nothing is filled once the meeting is cancelled.
     w.db.exec(&format!(
         "UPDATE occurrences SET status = 'cancelled' WHERE id = '{occ}'"
@@ -2013,13 +2068,26 @@ async fn a_meetings_rating_follows_its_session() {
         assert_eq!(st, want, "ROSTER {path}: {j}");
     };
 
-    let (occ, _) = opened().await;
+    let (occ, rep) = opened().await;
     assert_eq!(who(occ).await, ["child", "child2", "tutor2"], "COLLECTIVE");
+    // Read by its id: a substitute lists no report by a parent they cannot open.
+    let counted = async |rep: Uuid, by: &str, author: &str| {
+        let id = w.sections(rep, "coord_a").await[author]["id"].clone();
+        let path = format!("/v1/records/report_section/{}", id.as_str().unwrap());
+        let s = w.ok("GET", &path, by, None).await;
+        [s["rating_count"].clone(), s["open_rating_count"].clone()]
+    };
+    assert_eq!(counted(rep, "coord_a", "tutor").await, [json!(3), json!(3)]);
     let id = ratings(&w, occ, "coord_a").await["child2"]["id"].clone();
     assert_eq!(write(&id, "child2", 4).await.0, StatusCode::OK);
     let status = async || ratings(&w, occ, "coord_a").await["child2"].clone();
     roster(occ, true).await;
     assert_eq!(status().await["status"], json!("removed"), "TAKEN OFF");
+    assert_eq!(
+        counted(rep, "coord_a", "tutor").await,
+        [json!(2), json!(2)],
+        "COUNTED once taken off"
+    );
     assert_eq!(
         status().await["rating"],
         J::Null,
@@ -2064,6 +2132,17 @@ async fn a_meetings_rating_follows_its_session() {
     assert_eq!(w.open(rep, "tutor").await.0, StatusCode::OK);
     assert_eq!(who(occ).await, ["child", "child2"], "SUBSTITUTE asked");
     assert_eq!(authors(rep).await, ["tutor", "tutor2"], "they write it");
+    // They read their report and none of the ratings: its counts tell them nothing of those.
+    assert_eq!(
+        counted(rep, "coord_a", "tutor2").await,
+        [json!(2), json!(2)]
+    );
+    assert!(ratings(&w, occ, "tutor2").await.is_empty());
+    assert_eq!(
+        counted(rep, "tutor2", "tutor2").await,
+        [json!(0), json!(0)],
+        "COUNTED UNSEEN"
+    );
 
     // Put away with its session.
     let (occ, _) = opened().await;
@@ -2179,6 +2258,150 @@ async fn a_meetings_ratings_are_read_by_its_staff_alone() {
     w.db.bootstrap_member(w.tenant, support, w.site_a, "support_reader", &[])
         .await;
     assert!(ratings(&w, occ, "child2").await.is_empty(), "SUPPORT");
+    w.done().await;
+}
+
+/// CR-1: someone the agency lists hands a report in for its author, on the author's form; none by default. Who did is
+/// kept beside the author, and neither of the two validates, returns or reopens it; once it goes back, the next
+/// person to hand it in is the one held to that.
+#[tokio::test]
+async fn staff_the_agency_lists_hand_a_report_in_for_its_author() {
+    let Some(w) = world().await else { return };
+    w.clock(at("2026-11-04T17:00:00Z")).await;
+    let parts = [("tutor", "provider"), ("child", "beneficiary")];
+    let end = "2026-11-04T16:00:00Z";
+    let (_, rep) = w.session(w.site_a, "tutor", "child", &parts, end).await;
+    assert_eq!(w.open(rep, "tutor").await.0, StatusCode::OK);
+    let sec = w.sections(rep, "tutor").await["tutor"].clone();
+    let id = sec["id"].clone();
+    let run = async |c: &str, who: &str, inputs: J| w.command(&id, c, who, inputs).await;
+    let seen = async |who: &str| w.get("report_section", &id, who).await.1;
+
+    w.complete(&sec, "tutor").await;
+    // As shipped the author alone hands in, whoever else may edit it.
+    let may = seen("coord_a").await["_can"]["hand_in_for"].clone();
+    assert_eq!(may, json!(false), "NOBODY BY DEFAULT, its flag");
+    let (st, _) = run("hand_in_for", "coord_a", json!({})).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "NOBODY BY DEFAULT");
+
+    let key = "report.handed_in_by";
+    let k = &w.s.kernel;
+    k.set_tenant_setting(&w.ctx("admin"), key, json!(["coordinator"]))
+        .await
+        .unwrap();
+    // Its author, on staff too, hands it in as its author.
+    let (tutor, site) = (ActorId(w.id["tutor"]), w.site_a);
+    w.db.bootstrap_member(w.tenant, tutor, site, "coordinator", &[site])
+        .await;
+    let (st, j) = run("hand_in_for", "tutor", json!({})).await;
+    let own = (StatusCode::CONFLICT, "report_section.own_hand_in");
+    assert_eq!((st, code(&j)), own, "FOR SOMEONE ELSE: {j}");
+    // The same form as the author's.
+    let blank = json!({ "comment": null });
+    let (st, j) = w.patch("report_section", &id, "coord_a", blank).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (_, j) = run("hand_in_for", "coord_a", json!({})).await;
+    assert_eq!(required_fields(&j), ["comment"], "SAME FORM: {j}");
+    let filled = json!({ "comment": "Written by the coordinator" });
+    let (st, j) = w.patch("report_section", &id, "coord_a", filled).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (st, j) = run("hand_in_for", "coord_a", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let s = seen("admin").await;
+    let both = (&s["author_id"], &s["handed_in_by"]);
+    assert_eq!(both, (&tutor_id(&w), &json!(w.id["coord_a"])), "KEPT: {s}");
+
+    // Neither of the two judges it; another coordinator does.
+    let back = json!({ "reason": "incomplete" });
+    for (c, inputs) in [
+        ("approve", json!({})),
+        ("observe", json!({ "text": "Seen" })),
+        ("send_back", back.clone()),
+        ("discard", json!({})),
+    ] {
+        let may = seen("coord_a").await["_can"][c].clone();
+        assert_eq!(may, json!(false), "FOUR EYES on {c}, its flag");
+        let (st, j) = run(c, "coord_a", inputs).await;
+        let own = (StatusCode::CONFLICT, "report_section.handed_in_by_you");
+        assert_eq!((st, code(&j)), own, "FOUR EYES on {c}: {j}");
+    }
+    w.db.exec(&format!(
+        "UPDATE report_sections SET author_id = '{}' WHERE id = '{}'",
+        w.id["admin"],
+        id.as_str().unwrap()
+    ))
+    .await;
+    let (st, j) = run("approve", "admin", json!({})).await;
+    let own = (StatusCode::CONFLICT, "report_section.own_section");
+    assert_eq!((st, code(&j)), own, "THE AUTHOR neither: {j}");
+    w.db.exec(&format!(
+        "UPDATE report_sections SET author_id = '{}' WHERE id = '{}'",
+        w.id["tutor"],
+        id.as_str().unwrap()
+    ))
+    .await;
+    let (st, j) = run("approve", "admin", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    // The family reads the validated report, not who handed it in, by the record or its history.
+    let read = seen("parent").await;
+    assert_eq!(read["status"], json!("validated"), "{read}");
+    assert_eq!(read["handed_in_by"], J::Null, "HIDDEN FROM FAMILIES");
+    let path = format!("/v1/history/report_section/{}", id.as_str().unwrap());
+    let h = w.ok("GET", &path, "parent", None).await.to_string();
+    assert!(!h.contains("hand_in"), "HIDDEN IN THE HISTORY: {h}");
+    let fix = json!({ "detail": "Name the chapters" });
+    let (st, j) = run("reopen", "coord_a", fix.clone()).await;
+    let own = (StatusCode::CONFLICT, "report_section.handed_in_by_you");
+    assert_eq!((st, code(&j)), own, "FOUR EYES on reopen: {j}");
+    let (st, j) = run("reopen", "admin", fix).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+
+    // Back to its author, who hands it in themself: the coordinator may validate this one.
+    assert_eq!(
+        seen("admin").await["handed_in_by"],
+        J::Null,
+        "CLEARED WHEN REOPENED"
+    );
+    // Sent back before validation: the same.
+    for (c, who, inputs) in [
+        ("hand_in_for", "coord_a", json!({})),
+        ("send_back", "admin", back),
+    ] {
+        let (st, j) = run(c, who, inputs).await;
+        assert_eq!(st, StatusCode::OK, "{c}: {j}");
+    }
+    let s = seen("admin").await;
+    assert_eq!(s["handed_in_by"], J::Null, "CLEARED WHEN SENT BACK");
+    // Given back by a roster change and handed in by its author: still not judged by who handed it in before.
+    let (st, j) = run("hand_in_for", "coord_a", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    w.db.exec(&format!(
+        "UPDATE report_sections SET status = 'draft' WHERE id = '{}'",
+        id.as_str().unwrap()
+    ))
+    .await;
+    let (st, j) = run("hand_in", "tutor", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (st, j) = run("approve", "coord_a", json!({})).await;
+    let own = (StatusCode::CONFLICT, "report_section.handed_in_by_you");
+    assert_eq!((st, code(&j)), own, "STILL FOUR EYES: {j}");
+    let (st, j) = run("approve", "admin", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    // The family reads its author's own hand-in, as at every agency: only the ones made for them are left out.
+    let h = w.ok("GET", &path, "parent", None).await;
+    let read = |a: &str| {
+        h["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["action"] == a)
+            .count()
+    };
+    assert_eq!(
+        (read("hand_in"), read("hand_in_for")),
+        (1, 0),
+        "THE AUTHOR'S HAND-IN IS READ: {h}"
+    );
     w.done().await;
 }
 
@@ -2650,11 +2873,32 @@ async fn a_new_report_takes_the_agencys_form_and_keeps_it() {
         assert_eq!(asked, ratings[1..], "OWN WORDS ANSWER, {mode}: {j}");
         let (st, j) = set_done(three.clone()).await;
         assert_eq!(st, StatusCode::OK, "{j}");
+        assert_eq!(row(rep).await["score_count"], json!(0), "NO SCORE ROW");
         assert_eq!(
             row(rep).await["_can"]["hand_in"],
             json!(true),
             "NO SCORE ASKED"
         );
+        if mode == "remote" {
+            // Nor of a report opened while its rows still were, which may hold an empty one.
+            w.db.exec(&format!(
+            "UPDATE report_scores SET section_id = '{}' WHERE id = (SELECT id FROM report_scores WHERE score IS NULL LIMIT 1)",
+            uuid(&sec["id"])
+        ))
+        .await;
+            let old = row(rep).await;
+            assert_eq!(old["unscored_count"], json!(1), "{old}");
+            assert_eq!(
+                old["_can"]["hand_in"],
+                json!(true),
+                "AN OLD EMPTY SCORE ROW"
+            );
+            w.db.exec(&format!(
+                "DELETE FROM report_scores WHERE section_id = '{}'",
+                uuid(&sec["id"])
+            ))
+            .await;
+        }
         let (_, j) = set_done(json!({ "activity_ids": done })).await;
         assert_eq!(
             code(&j),

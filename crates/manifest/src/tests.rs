@@ -7049,8 +7049,11 @@ fn a_run_follows_no_write_that_a_form_rule_hides() {
     let sections =
         "\nrelations:\n  sections: { entity: report_section, on: id, to: report_id, many: true }\n";
     let cascade = "\ncascades:\n  - { relation: sections, command: sign, run: probe }\n";
+    // A hand-in for the author writes who did it, an internal field: without it, it hides nothing.
+    let plain = [(SECTION, "      handed_in_by: actor\n", "")];
     let own = [(SECTION, list, "  fields: [advice_to_pupil]")];
     let child = [
+        plain[0],
         (SECTION, "  observe:\n", probe),
         (REPORT, "\nrelations:\n", sections),
         (REPORT, "\ncascades:\n", cascade),
@@ -7073,9 +7076,9 @@ fn a_run_follows_no_write_that_a_form_rule_hides() {
             None,
         ),
         // Reopen is hidden already; what a rule clears with it is as hidden.
-        (&[], &sent, String::new(), None),
+        (&plain, &sent, String::new(), None),
         (
-            &[],
+            &plain,
             &sent,
             rule("submitted_at", "record.status != 'draft'"),
             Some("record_changed on submitted_at, written by"),
@@ -7529,7 +7532,7 @@ fn cascades_write_no_hidden_field_of_their_target() {
             files: files.iter().map(|(p, t)| (*p, t.as_str())).collect(),
         })
     };
-    let internal = "  internal: [author_id, returned_reason, returned_at, reminded_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, activities_other, confidential_note, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, feeling_label, feeling_code, activity_ids, activity_labels, comment, occurrence_kind, occurrence_mode]\n";
+    let internal = "  internal: [author_id, handed_in_by, returned_reason, returned_at, reminded_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, activities_other, confidential_note, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, feeling_label, feeling_code, activity_ids, activity_labels, comment, occurrence_kind, occurrence_mode]\n";
     for (cascade, section, needle) in [
         (
             "  - { relation: sections, command: sign, run: send_back }\n",
@@ -7540,7 +7543,7 @@ fn cascades_write_no_hidden_field_of_their_target() {
             "  - { relation: sections, fields: [message_to_pupil] }\n",
             vec![(
                 internal,
-                "  internal: [author_id, returned_reason, returned_at, reminded_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, activities_other, confidential_note, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, feeling_label, feeling_code, activity_ids, activity_labels, comment, occurrence_kind, message_to_pupil]\n",
+                "  internal: [author_id, handed_in_by, returned_reason, returned_at, reminded_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, activities_other, confidential_note, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, feeling_label, feeling_code, activity_ids, activity_labels, comment, occurrence_kind, message_to_pupil]\n",
             )],
             "cascade over sections: message_to_pupil is internal on report_section",
         ),
@@ -7837,11 +7840,30 @@ fn a_command_requires_fields_of_its_record() {
     );
 }
 
+/// Staff who hand a report in for its author are asked for exactly what the author is.
+#[test]
+fn a_report_handed_in_for_its_author_asks_for_the_same() {
+    let b = tutoring().blueprint("report_section").unwrap();
+    let asks = |name: &str| {
+        let c = &b.commands[name];
+        assert!(!c.requires_when.is_empty() && !c.given_by.is_empty());
+        // The one guard more: it is for someone else's report.
+        let own = c
+            .guards
+            .iter()
+            .position(|g| format!("{g:?}").contains("own_hand_in"));
+        assert_eq!(own, (name == "hand_in_for").then_some(0), "{name}");
+        let guards = &c.guards[own.map_or(0, |i| i + 1)..];
+        format!("{:?} {:?} {guards:?}", c.requires_when, c.given_by)
+    };
+    assert_eq!(asks("hand_in"), asks("hand_in_for"), "THE SAME FORM");
+}
+
 /// `given_by`: a field the command requires, answered for by another that may hold no value and is asked by nothing.
 #[test]
 fn a_command_takes_another_answer_for_a_field_it_requires() {
     const SECTION: &str = "packs/tutoring/blueprints/report_section.yaml";
-    const GIVEN: &str = "    given_by: { activities: activity_ids, feeling: feeling_id, activity_ids: activities_other }\n";
+    const GIVEN: &str = "    given_by: &given { activities: activity_ids, feeling: feeling_id, activity_ids: activities_other }\n";
     for (to, e) in [
         (
             "{ progress: activity_ids }",
@@ -7867,7 +7889,7 @@ fn a_command_takes_another_answer_for_a_field_it_requires() {
         refused(
             SECTION,
             GIVEN,
-            &format!("    given_by: {to}\n"),
+            &format!("    given_by: &given {to}\n"),
             &format!("command hand_in: given_by: {e}"),
         );
     }
