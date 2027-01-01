@@ -40,9 +40,7 @@ async fn read(
                 o.insert("label_key".into(), json!(f.label));
                 o.insert("label".into(), json!(text));
                 // The version the kernel lists is one the pack declares: the edge reads what it is, not what a tenant set.
-                if let Some(v) = (s.manifest.automations.automations.iter())
-                    .find(|a| a.id == f.id && a.version == f.version)
-                {
+                if let Some(v) = s.manifest.automation(&f.id, f.version) {
                     o.insert("can_pause".into(), json!(!v.always_runs));
                     let sends =
                         (v.actions.iter()).any(|x| matches!(x, manifest::Action::Notify(_)));
