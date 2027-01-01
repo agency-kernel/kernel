@@ -1,0 +1,10 @@
+# Lane K-MSG, kmsg/test-dates: a date in a test that is over one day.
+format: mutations/1
+mutations:
+  - id: tdate-lease
+    rule: tdate-1
+    file: crates/kernel/src/tests/notify_recipients.rs
+    search: "lease_until = '2100-01-01'"
+    replace: "lease_until = '2031-01-01'"
+    run: cargo test -p fitness --all-features --test test_dates a_lease_in_a_test_never_ends_by_itself
+    fails_with: "A DATE THAT WILL BE OVER ONE DAY"
