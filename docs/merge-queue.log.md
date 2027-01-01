@@ -1439,3 +1439,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-31 23:01 | `approved/kds/bundle-9/5a94a63b0e00` | 1 | incomplete | not passed: ci=cancelled | https://github.com/agency-kernel/kernel/actions/runs/53042553134 |
 | 2026-12-31 23:35 | `approved/krpt/report-form-read/96caf05cc939` | 1 | landed | main is now c7c0725c6b6f; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53042553134 |
 | 2027-01-01 00:12 | `approved/boui/offset-unit/406fec5b95a7` | 1 | incomplete | not passed: ci=cancelled | https://github.com/agency-kernel/kernel/actions/runs/53042553134 |
+| 2027-01-01 00:51 | `approved/kses/session-answers/19df699bc088` | 1 | red | failed: ci; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53042553134 |
