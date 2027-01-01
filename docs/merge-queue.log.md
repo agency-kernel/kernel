@@ -1510,3 +1510,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2027-01-01 21:44 | `approved/ksrc/wait-first-pair/6e7eeb0e8d41` | 1 | landed | in a batch of 7; main is now 6a21d1f1c1ec; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53198538986 |
 | 2027-01-01 21:46 | `approved/ksrc/wait-first-pair/70aef59e247b` | 1 | stale | branch ksrc/wait-first-pair no longer exists; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53198538986 |
 | 2027-01-01 21:47 | `approved/kses/planning-steps/9977c011235a` | 1 | stale | branch kses/planning-steps no longer exists; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53198538986 |
+| 2027-01-01 21:47 | `approved/kconn/audit-assist-words/1bd421f7f76b` | 1 | stale | kconn/audit-assist-words moved to e5a72d743eac after the approval of 1bd421f7f76b: a new approval is needed; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53198538986 |
