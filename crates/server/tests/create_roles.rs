@@ -1,5 +1,5 @@
 //! Which roles create which kind of person (blueprint `create.by_role`, kernel `creators`), over HTTP on a real
-//! database: managers only until the agency lists others; a listed role creates only where its own policies reach, and
+//! database: the pack's lists at first, the agency's once it sets them; a listed role creates only where its own policies reach, and
 //! nothing they do not permit; a change of kind and an import are held to the same lists; and the list's answer says
 //! which kinds the caller creates.
 #![cfg(feature = "testkit")]
@@ -188,6 +188,8 @@ impl W {
 #[tokio::test]
 async fn who_adds_people_at_first() {
     let Some(w) = at_first().await else { return };
+    // The right on their own record opens nothing while the agency's list leaves tutors out.
+    w.right(w.tutor_id, "tutor", true).await;
     let far = async |kind: &str| {
         let mut body = w.person(kind, w.site);
         body["modes"] = json!(["remote"]);

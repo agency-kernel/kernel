@@ -44,8 +44,8 @@ when { resource.tenant == principal.tenant && !(resource has actor) && resource.
 // ---- end: a tutor adds a pupil ----
 // ---- begin: a remote coordinator adds people (k-remote-coordinator-creates) ----
 // A tutor, a pupil or a parent who takes part at a distance only: nobody seen in person, nobody whose mode is not said,
-// no staff. Where they read people at large (`people.read_scopes`): the whole agency, or the sites they manage. Off
-// until the agency lists them among who adds that kind of person (`people.create_*_roles`). It opens no reading and no
+// no staff. Where they read people at large (`people.read_scopes`): the whole agency, or the sites they manage. Only
+// the kinds the agency lists them for (`people.create_*_roles`; all three from the start). It opens no reading and no
 // change: what is internal stays with the site, so they set none of it. Nor do they add a record to an account that
 // exists, whose rights it would change, nor a closed one, nor what lets anyone read a person beyond the site
 // (read_scopes.cedar): the department, the programme and who follows them stay with the site's staff.

@@ -137,12 +137,15 @@ impl W {
     }
     /// Sends the file, runs its job to the end and reads it.
     async fn import(&self, tok: &str, rows: &[J], preview: bool) -> J {
-        let path = format!("/v1/bulk/individual/create?dry_run={preview}");
+        self.import_into("individual", tok, rows, preview).await
+    }
+    async fn import_into(&self, entity: &str, tok: &str, rows: &[J], preview: bool) -> J {
+        let path = format!("/v1/bulk/{entity}/create?dry_run={preview}");
         let (st, job) = self
             .call("POST", &path, tok, Some(json!({ "items": rows })))
             .await;
         assert_eq!(st, StatusCode::ACCEPTED, "{job}");
-        let path = format!("/v1/bulk/individual/jobs/{}", job["id"].as_str().unwrap());
+        let path = format!("/v1/bulk/{entity}/jobs/{}", job["id"].as_str().unwrap());
         for _ in 0..40 {
             let (st, j) = self
                 .call("POST", "/test/timers/run", &self.runner, None)
@@ -413,4 +416,50 @@ async fn a_programmes_hours_come_from_a_file() {
     assert_eq!(w.db.count(w.tenant, "availabilities").await, 2);
     sent(&[row("thu", 600, 540)]).await;
     assert_eq!(w.db.count(w.tenant, "availabilities").await, 2);
+}
+/// A programme's weekly windows from a file: its good rows are made, a wrong hour or day is named by its row, a file
+/// tried first writes nothing, and who may not keep a programme's windows sends none.
+#[tokio::test]
+async fn a_programme_takes_its_windows_from_a_file() {
+    let Some(w) = world().await else { return };
+    let programme = Uuid::new_v4();
+    w.db.exec(&format!(
+        "INSERT INTO programmes (tenant_id, id, label, status) VALUES ('{}', '{programme}', 'Maths', 'active')",
+        w.tenant.0
+    ))
+    .await;
+    let row = |day: &str, from: i64, to: i64| {
+        json!({ "fields": { "programme_id": programme, "site_id": w.sites[0], "weekday": day, "start_minute": from,
+            "end_minute": to, "valid_from": "2026-09-01" } })
+    };
+    let rows = [
+        row("mon", 1020, 1080),
+        row("tue", 1080, 1020),
+        row("someday", 1020, 1080),
+        row("wed", 840, 900),
+    ];
+    let named = [
+        "ok",
+        "availability.hours_invalid",
+        "field.not_an_option",
+        "ok",
+    ];
+    let tried = w.import_into("availability", &w.manager, &rows, true).await;
+    assert_eq!(codes(&tried), named, "{tried}");
+    let held = || w.db.count(w.tenant, "availabilities");
+    assert_eq!(held().await, 0, "A FILE TRIED FIRST WROTE");
+    let made = w
+        .import_into("availability", &w.manager, &rows, false)
+        .await;
+    assert_eq!(codes(&made), named, "{made}");
+    assert_eq!(held().await, 2, "THE GOOD ROWS ARE NOT ALL THERE");
+    let body = json!({ "items": [row("thu", 840, 900)] });
+    let path = "/v1/bulk/availability/create";
+    let (_, job) = w.call("POST", path, &w.coordinator, Some(body)).await;
+    w.call("POST", "/test/timers/run", &w.runner, None).await;
+    assert_eq!(
+        held().await,
+        2,
+        "A COORDINATOR SET A PROGRAMME'S WINDOWS: {job}"
+    );
 }

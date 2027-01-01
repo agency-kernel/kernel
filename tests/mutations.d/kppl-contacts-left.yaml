@@ -53,3 +53,23 @@ mutations:
     replace: "  "
     run: cargo test -p manifest --all-features --lib unique_contacts_are_checked
     fails_with: "free: person.unique_contacts is no text_list key"
+
+  # Any edit of someone who left ends their proofs.
+  - id: kppl-left-edit
+    rule: ADR-006
+    file: crates/kernel/src/contacts.rs
+    search: "        if !u.free.as_ref().is_some_and(|(f, _)| moved(f)) {"
+    replace: "        if u.free.is_none() || moved(\"\") {"
+    run: cargo test -p server --all-features --test contacts who_comes_back
+    fails_with: "AN EDIT ENDED A PROOF"
+    needs: [db]
+
+  # Going from one freed state to another counts as coming back.
+  - id: kppl-left-still-away
+    rule: ADR-006
+    file: crates/kernel/src/contacts.rs
+    search: "if !counted_out(cur, field, &freed) || counted_out(fields, field, &freed) {"
+    replace: "if !counted_out(cur, field, &freed) {"
+    run: cargo test -p server --all-features --test contacts who_comes_back
+    fails_with: "STILL AWAY: PROOF ENDED"
+    needs: [db]

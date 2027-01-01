@@ -1288,12 +1288,13 @@ async fn a_programme_names_its_course_path_and_its_rank_per_mode() {
             (StatusCode::OK, want.iter().map(|c| c.to_string()).collect()),
             "{query}: {j}"
         );
-        let row = &j["items"][0];
-        assert_eq!(
-            (&row["course_path_label"], &row["course_path_colour"]),
-            (&json!("Exam year"), &json!("green")),
-            "THE PATH'S NAME AND COLOUR FOLLOW: {j}"
-        );
+        for row in j["items"].as_array().unwrap() {
+            assert_eq!(
+                (&row["course_path_label"], &row["course_path_colour"]),
+                (&json!("Exam year"), &json!("green")),
+                "THE PATH'S NAME AND COLOUR FOLLOW: {j}"
+            );
+        }
     }
 }
 

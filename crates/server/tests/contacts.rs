@@ -644,6 +644,15 @@ async fn who_comes_back_proves_their_contacts_again() {
     assert!(w.proven(&id, "email").await, "THEY NEVER LEFT");
     at(&id, "archived").await;
     assert!(w.proven(&id, "email").await, "what they proved is kept");
+    let edit = json!({ "last_name": "Moved" });
+    let (st, j) = w.patch("individual", &id, edit).await;
+    kept(st, &j, "an edit");
+    assert!(w.proven(&id, "email").await, "AN EDIT ENDED A PROOF");
+    let freed = json!(["archived", "suspended"]);
+    w.set("person.contacts_free_when", freed).await;
+    at(&id, "suspended").await;
+    assert!(w.proven(&id, "email").await, "STILL AWAY: PROOF ENDED");
+    at(&id, "archived").await;
     let (other, other_tok) = w.tutor(1, json!({ "email": MAIL })).await;
     let code = w.code(&other, &other_tok, "email", MAIL).await;
     let (st, j) = w.check(&other, &other_tok, "email", &code).await;
