@@ -134,6 +134,9 @@ impl PackNames {
     pub fn load(packs_dir: &Path) -> Self {
         let mut n = PackNames::default();
         let role_re = regex::Regex::new(r#"Role::"([A-Za-z0-9_]+)""#).unwrap();
+        // The reasons of `core/reasons.d/` (manifest `pack_folders`) are declared as those of `reasons.yaml` are.
+        let reasons_d = files(&packs_dir.join("core/reasons.d"), &["yaml"]);
+        let reasons_d = reasons_d.into_iter().map(|f| (f, "reasons", "code"));
         for (f, list, field) in [
             (packs_dir.join("core/reasons.yaml"), "reasons", "code"),
             (packs_dir.join("core/config-registry.yaml"), "keys", "key"),
@@ -142,7 +145,10 @@ impl PackNames {
                 "routes",
                 "path",
             ),
-        ] {
+        ]
+        .into_iter()
+        .chain(reasons_d)
+        {
             if f.exists()
                 && let Some(items) = yaml(&f)[list].as_sequence()
             {

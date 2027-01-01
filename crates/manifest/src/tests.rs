@@ -1,5 +1,6 @@
 mod agency_rules;
 mod entries;
+mod pack_folders;
 mod silent_texts;
 
 use super::*;
@@ -10918,10 +10919,22 @@ fn every_file_under_policies_d_reaches_the_loader() {
         ("packs/tutoring/access/policies.d/old", "x.bak"),
         ("access/policies.d", "inbox.ceder"),
         ("packs/tutoring/access/policies.d", "inbox.cedar"),
+        ("packs/tutoring/access/policies.d", "block.lock"),
+        ("packs/tutoring/access/policies.d", "block.cedar.lock"),
         ("packs/tutoring/access", "policies.cedar"),
         ("packs/tutoring/blueprints", "site.yaml"),
     ] {
         assert!(is_pack_file(dir, name), "{dir}/{name} must be read");
+    }
+    // A folder named like a locked one under access/ keeps its locks a pack file (rev6 #740).
+    for dir in [
+        "packs/tutoring/access/policies.d/automations.d",
+        "packs/tutoring/access/grants.d/messaging.d",
+    ] {
+        assert!(
+            is_pack_file(dir, "block.lock"),
+            "A LOCK UNDER access/ IS SKIPPED: {dir}/block.lock"
+        );
     }
     for (dir, name) in [
         ("packs/tutoring/blueprints", "README.md"),
@@ -10938,6 +10951,17 @@ fn every_file_under_policies_d_reaches_the_loader() {
     ));
     let e = Manifest::from_sources(&Sources { files }).unwrap_err();
     assert!(e.to_string().contains("unknown file"), "{e}");
+    // A `.lock` file there too: only automations.d and messaging.d have locks (rev8 #721).
+    let mut files = tutoring_sources().files;
+    files.push((
+        "packs/tutoring/access/policies.d/block.lock",
+        "forbid (principal, action, resource);\n",
+    ));
+    let e = Manifest::from_sources(&Sources { files }).err();
+    assert!(
+        e.is_some_and(|e| e.to_string().contains("unknown file")),
+        "A LOCK FILE IN policies.d IS SKIPPED WITH ITS FORBID"
+    );
 }
 
 /// The embedded pack's policy text is exactly its policy files joined in that order: moving a rules block from

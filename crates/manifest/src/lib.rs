@@ -33,6 +33,7 @@ mod model;
 pub mod modules;
 pub mod onboarding;
 mod pack_files;
+mod pack_folders;
 pub mod packs;
 pub mod popups;
 mod read_model;
@@ -108,7 +109,8 @@ impl Manifest {
     /// `packs/<pack>/ui/screens.yaml`, `packs/<pack>/ui/overlays.yaml`, `packs/<pack>/ui/pages/<page>.yaml`,
     /// `packs/<pack>/modules/<id>.yaml`, `packs/<pack>/matching.yaml`, `packs/<pack>/metrics.yaml`,
     /// `packs/<pack>/onboarding.yaml`, `packs/<pack>/popups.yaml`, `packs/<pack>/calendar.yaml`, `packs/<pack>/crm.yaml`,
-    /// `packs/<pack>/training.yaml`, `packs/<pack>/content.yaml`.
+    /// `packs/<pack>/training.yaml`, `packs/<pack>/content.yaml`. Beside the shared files, their folders
+    /// (`pack_folders`): `automations.d/`, `messaging.d/`, `packs/core/reasons.d/` and `i18n/<language>/`.
     pub fn from_sources(src: &Sources<'_>) -> Result<Self, ManifestError> {
         let mut pack: Option<PackFile> = None;
         let mut blueprints = BTreeMap::new();
@@ -138,11 +140,36 @@ impl Manifest {
         let mut content: Option<ContentFile> = None;
         let mut calendar: Option<CalendarFile> = None;
         let mut targeting = targets::Sources::default();
+        let mut automations_d = pack_folders::Folder::new();
+        let mut messaging_d = pack_folders::Folder::new();
+        let mut reasons_d = pack_folders::Folder::new();
         for (path, text) in &src.files {
             let parts: Vec<&str> = path.split('/').collect();
             match parts.as_slice() {
                 ["packs", "core", "config-registry.yaml"] => registry = Some(yaml(path, text)?),
                 ["packs", "core", "reasons.yaml"] => reasons = Some(yaml(path, text)?),
+                ["packs", "core", "reasons.d", f] => {
+                    pack_folders::add(&mut reasons_d, path, f, text)?
+                }
+                // One folder per language beside `<language>.yaml`, core or pack: its files' labels join that language.
+                ["packs", _, "i18n", lang, f] => {
+                    let lang = Some(*lang)
+                        .filter(|l| i18n::is_language_tag(l) && f.ends_with(".yaml"))
+                        .ok_or_else(|| {
+                            err(
+                                path,
+                                "unknown file: i18n folders are <language>/<name>.yaml (BCP-47)",
+                            )
+                        })?;
+                    match lang {
+                        i18n::ENGLISH => i18n::add(&mut labels, path, yaml(path, text)?)?,
+                        lang => i18n::add(
+                            translations.entry(lang.to_string()).or_default(),
+                            path,
+                            yaml(path, text)?,
+                        )?,
+                    }
+                }
                 ["packs", "core", "connections.yaml"] => connection_kinds = Some(yaml(path, text)?),
                 ["packs", "core", "ai-features.yaml"] => ai = Some(yaml(path, text)?),
                 ["packs", "core", "config-registry.ui.yaml"] => {
@@ -219,6 +246,14 @@ impl Manifest {
                     }
                     schemas = f.schemas;
                 }
+                // A message entry (kmsg, `entries.rs`) or a part of messaging.yaml, by its format line.
+                [_, _, "messaging.d", f]
+                    if f.ends_with(".yaml") && pack_folders::is_message_entry(text) =>
+                {
+                    entries.push((*path, *text))
+                }
+                [_, _, "messaging.d", f] => pack_folders::add(&mut messaging_d, path, f, text)?,
+                [_, _, "automations.d", f] => pack_folders::add(&mut automations_d, path, f, text)?,
                 [_, _, "messaging.yaml"] => {
                     let mf: MessagingFile = yaml(path, text)?;
                     if mf.format != "messaging/1" {
@@ -226,7 +261,6 @@ impl Manifest {
                     }
                     messaging = Some(mf);
                 }
-                [_, _, "messaging.d", f] if f.ends_with(".yaml") => entries.push((*path, *text)),
                 [_, _, "modules", f] if f.ends_with(".yaml") => {
                     let md: Module = yaml(path, text)?;
                     if md.format != "module/1" {
@@ -289,6 +323,9 @@ impl Manifest {
             }
         }
         let policies = join_policies(policies, &policy_blocks);
+        let automations = pack_folders::automations(automations, &automations_d)?;
+        let messaging = pack_folders::messaging(messaging, &messaging_d)?;
+        let reasons = pack_folders::reasons(reasons, &reasons_d)?;
         let pack = pack.ok_or_else(|| err("pack.yaml", "missing"))?;
         let registry = registry.ok_or_else(|| err("config-registry.yaml", "missing"))?;
         let reasons = reasons.ok_or_else(|| err("reasons.yaml", "missing"))?;
@@ -657,7 +694,11 @@ pub fn check_automation_lock(m: &Manifest, lock: &str) -> Result<Vec<String>, St
             ));
         };
         let v: i64 = v.parse().map_err(|_| format!("lock line {l:?}: version"))?;
-        locked.insert((id.to_string(), v), fp.to_string());
+        // One line per id and version: a second one, in a folder's lock file, would let a version change without a
+        // new one, the edit hidden in a new file (rev8 #721).
+        if locked.insert((id.to_string(), v), fp.to_string()).is_some() {
+            return Err(format!("automation {id} version {v} locked twice"));
+        }
     }
     let mut missing = vec![];
     for a in &m.automations.automations {

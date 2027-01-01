@@ -13,12 +13,28 @@ values, messaging, targets, UI and module manifests. Layout of one pack director
   access/policies.d/<name>.cedar   more rules blocks, one file each, read after policies.cedar in file-name order
   access/grants.d/<area>.yaml      rights without a condition of their own: roles, actions, records, reach (unit or all)
   access/offers.d/<area>.yaml      the most an agency may give away in its own overlay: records, roles, actions, reach
+  automations.d/<name>.yaml  messaging.d/<name>.yaml  i18n/<lang>/<name>.yaml   more entries, one file each (below)
   automations.lock          one line per automation version (ADR 008), required when the pack has automations
   metrics.yaml              measures (ADR 025): figures the kernel computes under each reader's own list access
   modules/<id>.yaml  ui/screens.yaml  ui/overlays.yaml  ui/pages/<page>.yaml
 ```
 
 `core/` is not a pack: it holds the platform's registry, reason codes and their labels, shared by every pack.
+
+**Folders beside the shared files** (`crates/manifest/src/pack_folders.rs`): a branch that adds an automation, a
+message template, a reason code or labels adds its own file in the folder beside the shared file, never lines at the
+end of a file other branches also append to. `automations.d/<name>.yaml` (format `automations/1`: `principals`,
+`automations`), with the lock lines of its automations beside it in `automations.d/<name>.lock` (never in the shared
+`automations.lock`); `messaging.d/<name>.yaml`, either a message entry (format `message/1`, `docs/messaging.md`, with
+its `<name>.lock`) or a part of `messaging.yaml` (format `messaging/1`: `channels`, `purposes`, `templates`,
+`audiences`; the pack-wide `recipient_locale`, `recipient_time_zone` and `person_names` stay in `messaging.yaml`), `core/reasons.d/<name>.yaml`
+(format `reasons/1`) and `i18n/<lang>/<name>.yaml` (labels of `<lang>`, in a pack or in `core/`). A folder's files are
+read after the shared file, in file-name order, and the pack is the same whichever file an entry sits in. An entry
+declared in two files is refused, naming the folder file; a folder file not named `<name>.yaml` is refused, never
+skipped. Only `automations.d/` and `messaging.d/` have `<name>.lock` files, each beside its `<name>.yaml` (a lock
+without its file is refused, and so is an id and version locked twice); anywhere else, `access/policies.d/` included, a
+`.lock` file is a misnamed file and refused. The shared files stay valid: entries already there move only once the branches written before the folders
+have landed.
 
 **Labels in other languages** (`crates/manifest/src/i18n.rs`): `i18n/<lang>.yaml` beside `en.yaml`, in a pack or in
 `core/`. Each key must have an English label and use the same `{placeholders}`; a key a language lacks reads English.

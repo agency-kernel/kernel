@@ -275,6 +275,8 @@ pub fn reasons(reasons_yaml: &str) -> Result<Vec<String>, String> {
 pub struct Registries<'a> {
     pub routes_yaml: &'a str,
     pub reasons_yaml: &'a str,
+    /// Each `packs/core/reasons.d/*.yaml` (`manifest` `pack_folders`): its codes join those of `reasons_yaml`.
+    pub reasons_d: Vec<&'a str>,
 }
 
 /// The whole surface as text: one section per Rust file, then the wire names, the accepted file formats, the
@@ -313,7 +315,12 @@ pub fn surface(
         out.push('\n');
     }
     out.push_str("\n## reason codes (packs/core/reasons.yaml)\n");
-    for r in reasons(reg.reasons_yaml)? {
+    let mut all = reasons(reg.reasons_yaml)?;
+    for f in &reg.reasons_d {
+        all.extend(reasons(f)?);
+    }
+    all.sort();
+    for r in all {
         out.push_str(&r);
         out.push('\n');
     }
