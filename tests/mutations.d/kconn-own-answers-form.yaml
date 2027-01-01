@@ -15,8 +15,26 @@ mutations:
   - id: own-answers-form-right
     rule: ADR 038
     file: spikes/s4-ui/runtime/src/own-fields.ts
-    search: "const theirs = write === 'self' && (row as any).can?.[`${p.entity}.self_update`] === true;"
-    replace: "const theirs = write === 'self';"
+    search: " && (row as any)?.can?.[`${p.entity}.self_update`] === true;"
+    replace: ";"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/own-fields.test.ts
     fails_with: "SHOWN WITHOUT THE RIGHT"
+
+  - id: own-answers-form-after-answers
+    rule: ADR 038
+    file: spikes/s4-ui/runtime/src/own-fields.ts
+    search: "const theirs = write !== 'full' && "
+    replace: "const theirs = write === 'self' && "
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/own-fields.test.ts
+    fails_with: "GONE WITH THE ANSWERS"
+
+  - id: own-answers-form-self-edit
+    rule: ADR 038
+    file: spikes/s4-ui/runtime/src/own-fields.ts
+    search: "!!(p.self_update ?? p.self_answers) && "
+    replace: "true && "
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/own-fields.test.ts
+    fails_with: "A FORM OF STAFF OPENS"
