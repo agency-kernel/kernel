@@ -230,6 +230,9 @@ settings.option.tenant.week_starts_on.thursday: Thursday
 settings.option.tenant.week_starts_on.friday: Friday
 settings.option.tenant.week_starts_on.saturday: Saturday
 settings.option.tenant.week_starts_on.sunday: Sunday
+settings.option.report.pupil_reads_from.never: Never
+settings.option.report.pupil_reads_from.submitted: Once handed in
+settings.option.report.pupil_reads_from.validated: Once validated
 call.occurrences.edit: Edit the series
 call.occurrences.edit.scope: Apply to
 call.occurrences.edit.scope.this: This session only

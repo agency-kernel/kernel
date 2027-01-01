@@ -1,0 +1,11 @@
+# Lane K-RPT, krpt/pupil-reads-words (rule: docs/lessons.d/krpt-pupil-reads-words.md).
+format: mutations/1
+mutations:
+  - id: pupil-reads-words
+    rule: krpt-prw-1
+    file: spikes/s4-ui/fixtures/core/i18n.fr.yaml
+    search: 'settings.option.report.pupil_reads_from.submitted: Dès sa remise'
+    replace: 'settings.option.report.pupil_reads_from.sent: Dès sa remise'
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/settings-words.test.ts'
+    fails_with: 'report.pupil_reads_from: submitted'
