@@ -706,3 +706,68 @@ async fn an_ended_bulk_change_keeps_nothing_typed() {
     }
     w.done().await;
 }
+
+/// Several people archived at once: each is asked as one is. Who has an open pair stays, the others leave with the
+/// reason typed for them.
+#[tokio::test]
+async fn archiving_several_people_asks_each_for_an_open_pair() {
+    let Some(w) = world(&[]).await else { return };
+    let kid = async |first: &str| {
+        let body = json!({ "site_id": w.site, "first_name": first, "last_name": "Doe", "kind": "learner" });
+        let (st, j) = w
+            .call(
+                "POST",
+                "/v1/records/individual",
+                &w.manager,
+                None,
+                Some(body),
+            )
+            .await;
+        assert_eq!(st, StatusCode::CREATED, "{j}");
+        uuid(&j["id"])
+    };
+    let (paired, free) = (kid("Kim").await, kid("Ana").await);
+    // A pair names the pupil's account.
+    let account = Uuid::new_v4();
+    w.db.exec(&format!(
+        "UPDATE individuals SET actor_id = '{account}' WHERE id = '{paired}'; \
+         INSERT INTO engagements (tenant_id, id, site_id, title, service_type_id, provider_id, beneficiary_id, starts_on, status) \
+         VALUES ('{}', '{}', '{}', 'Pair', '{}', '{}', '{account}', '2026-09-01', 'active');",
+        w.tenant.0,
+        Uuid::new_v4(),
+        w.site,
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    ))
+    .await;
+    let mut items = vec![];
+    for id in [paired, free] {
+        let path = format!("/v1/records/individual/{id}");
+        let (_, j) = w.call("GET", &path, &w.manager, None, None).await;
+        let fields =
+            json!({ "status": "archived", "exit_reason": "Moved away", "version": j["version"] });
+        items.push(json!({ "id": id, "fields": fields }));
+    }
+    let (path, body) = ("/v1/bulk/individual/update", json!({ "items": items }));
+    let (st, job) = w.call("POST", path, &w.manager, None, Some(body)).await;
+    assert_eq!(st, StatusCode::ACCEPTED, "{job}");
+    w.run_jobs().await;
+    let path = format!("/v1/bulk/individual/jobs/{}", job["id"].as_str().unwrap());
+    let (_, j) = w.call("GET", &path, &w.manager, None, None).await;
+    let r = &j["results"];
+    assert_eq!(
+        (&r[0]["code"], &r[1]["outcome"]),
+        (&json!("individual.archive_open_pair"), &json!("ok")),
+        "ARCHIVED IN BULK WITH AN OPEN PAIR: {j}"
+    );
+    for (id, status, why) in [
+        (paired, "active", J::Null),
+        (free, "archived", json!("Moved away")),
+    ] {
+        let path = format!("/v1/records/individual/{id}");
+        let (_, j) = w.call("GET", &path, &w.manager, None, None).await;
+        let got = (&j["status"], &j["exit_reason"]);
+        assert_eq!(got, (&json!(status), &why), "{j}");
+    }
+    w.done().await;
+}

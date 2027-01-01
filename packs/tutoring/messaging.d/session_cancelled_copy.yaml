@@ -1,0 +1,25 @@
+# The copy for the referent of a session's pair when it is cancelled. Offered, as `session_moved_copy`.
+format: message/1
+id: session_cancelled_copy
+version: 1
+name: { en: "Session cancelled, copy to the pair's referent", fr: "Séance annulée, copie au référent du binôme" }
+run_as: reminders
+trigger: { state_entered: { entity: occurrence, states: [cancelled] } }
+rule:
+  when: "record.kind == 'tutorial' && record.starts_at > now && !(has(event.cascade) && event.cascade == 'engagement.end_pair')"
+each:
+  purpose: session_updates
+  except_actor: true
+  while_in: [cancelled]
+  until: starts_at
+  payload: { starts_at: starts_at }
+  names: { pupil_name: beneficiary_label, tutor_name: provider_label }
+send:
+  - id: tell_referent
+    to: [referent]
+    offered: [email, in_app]
+    template: message.occurrence.cancelled_copy
+    name: { en: "Session cancelled, copy to the referent", fr: "Séance annulée, copie au référent" }
+    text:
+      en: "The session of {pupil_name} with {tutor_name} on {starts_at} is cancelled."
+      fr: "La séance de {pupil_name} avec {tutor_name} du {starts_at} est annulée."

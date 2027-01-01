@@ -247,7 +247,13 @@ impl Kernel {
             let off = self.turned_off(tx, tenant, c, out.clone()).await?;
             out.retain(|p| !off.contains(p));
         }
-        Ok(out)
+        let mut due = vec![];
+        for p in out {
+            if self.still_holds(tx, tenant, &decl.due.still, id, p).await? {
+                due.push(p);
+            }
+        }
+        Ok(due)
     }
 
     /// Those of `people` who turned `c` off.

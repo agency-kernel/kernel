@@ -316,7 +316,8 @@ async fn a_reminder_held_overnight_says_nothing_out_of_date() {
         let at = format!("2027-01-08T{at}:00Z");
         assert_eq!(w.reminded_at(&at).await, [], "sent in the night");
     }
-    let held = "SELECT count(*) FROM deliveries WHERE state = 'pending' AND channel = 'email'";
+    let held = "SELECT count(*) FROM deliveries WHERE state = 'pending' AND channel = 'email' \
+         AND flow LIKE 'automation.session_reminder_%'";
     assert_eq!(w.db.scalar(held).await, 4, "both, to each of the two");
     assert_eq!(
         w.reminded_at("2027-01-08T08:01:00Z").await,

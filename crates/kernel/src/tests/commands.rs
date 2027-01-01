@@ -29,12 +29,38 @@ pub(super) fn without_conflicts(edits: &[(&str, &str, &str)]) -> &'static Manife
 }
 
 pub(super) fn pack_with(edits: &[(&str, &str, &str)]) -> &'static Manifest {
-    let src = manifest::tutoring_sources();
-    let mut owned: Vec<(String, String)> = src
-        .files
-        .iter()
-        .map(|(p, t)| (p.to_string(), t.to_string()))
-        .collect();
+    pack_of(shipped(), edits)
+}
+
+/// The files of the pack, by path.
+fn shipped() -> Vec<(String, String)> {
+    let files = manifest::tutoring_sources().files;
+    let own = files.iter().map(|(p, t)| (p.to_string(), t.to_string()));
+    own.collect()
+}
+
+/// The same without its message files (`messaging.d/`) and the audiences only they name: for tests of the engine, which
+/// count every job and message, so that a message the pack gains is none of theirs.
+pub(super) fn without_message_files() -> Vec<(String, String)> {
+    let mut files = shipped();
+    files.retain(|(p, _)| !p.starts_with("packs/tutoring/messaging.d/"));
+    let own = files.iter_mut();
+    for (_, text) in own.filter(|(p, _)| p == "packs/tutoring/messaging.yaml") {
+        let from = text.find("\naudiences:\n").expect("audiences") + 1;
+        let next = text[from..].lines().skip(1);
+        let kept: usize = (next.take_while(|l| l.is_empty() || l.starts_with(' ')))
+            .map(|l| l.len() + 1)
+            .sum();
+        let to = text.len().min(from + "audiences:\n".len() + kept);
+        text.replace_range(from..to, "");
+    }
+    files
+}
+
+pub(super) fn pack_of(
+    mut owned: Vec<(String, String)>,
+    edits: &[(&str, &str, &str)],
+) -> &'static Manifest {
     for (path, from, to) in edits {
         let f = owned.iter_mut().find(|(p, _)| p == path).expect("file");
         assert!(f.1.contains(from), "{path} does not contain {from:?}");

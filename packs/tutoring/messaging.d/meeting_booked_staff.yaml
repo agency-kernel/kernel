@@ -1,0 +1,22 @@
+# The copy for the site's coordinators when somebody books a meeting. Offered. It names nobody: the meeting shows who comes.
+format: message/1
+id: meeting_booked_staff
+version: 1
+name: { en: "Meeting booked, copy to the coordinators", fr: "Réunion réservée, copie aux coordinateurs" }
+run_as: reminders
+trigger: { state_entered: { entity: participation, states: [active] } }
+rule:
+  when: "record.booked_by != null && related.session.meeting_type in ['information', 'welcome'] && related.session.status == 'planned'"
+each:
+  purpose: session_updates
+  while_in: [active]
+  payload: { starts_at: session.starts_at }
+send:
+  - id: tell_staff
+    to: [coordinators]
+    offered: [email, in_app]
+    template: message.onboarding.staff_booked
+    name: { en: "Meeting booked, copy to the coordinators", fr: "Réunion réservée, copie aux coordinateurs" }
+    text:
+      en: "Somebody has booked a place at the meeting on {starts_at}."
+      fr: "Quelqu'un a réservé une place à la réunion du {starts_at}."

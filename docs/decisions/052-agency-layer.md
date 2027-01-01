@@ -6,8 +6,9 @@
 ## Context
 
 The server runs one pack, built into the kernel. Every message, right, rule or state an agency wants, even one that is
-pure YAML, is a kernel branch, a review and a release, and it then becomes the default for every agency. Since 15 Dec,
-165 of 324 landings touched the pack, and only 16 of those touched no Rust.
+pure YAML, is a kernel branch, a review and a release, and it then becomes the default for every agency. From 15 to
+29 Dec, 164 of the 327 merges on main (its first-parent commits) touched `packs/tutoring/`, and only 1 of those 164
+touched no `.rs` file.
 
 Some of an agency's behaviour is already its own, each piece built on its own path:
 - config values, with a draft, publish, history and restore (ADR 011, ADR 029 decision 6);
@@ -32,11 +33,15 @@ others (rights, switchable rules, defaults) follow it without a new mechanism.
    manifest beside the table's type, and is checked at load. Nothing declared means nothing changeable. These are
    never open, in any table: the separation between agencies, the principal a flow runs as and its rights, an access
    limit, a secret, the audit trail, a platform bound or ceiling, and a write to a record (an agency's message
-   notifies; it never runs a command). A wall is never an option.
+   notifies; it never runs a command). For messages also: a person's opt-out, the guardian fallback, quiet hours and
+   the message limits. An opt-out is kept per channel and purpose (`messaging/recipients.rs`), so a copy keeps its
+   source's `purpose` and is never `required`: a copy under another purpose would reach people who said no. A wall is
+   never an option, whether or not a table declares it.
 3. **Messages first.** An entry is an automation or a blueprint timer whose actions only notify. An agency may:
    - turn it off, and move its timing inside the declared range (the existing keys, read through the layer);
    - change its condition, only where the entry opens it: CEL over the same record and the same variables, checked
-     at publish by the loader's own check (types, names, a fixed size). The first message entries (factory 1) open
+     at publish by the loader's own check (types, names, a fixed size). A condition names only the fields its entry
+     lists: it reads as the flow does, so a field the admin may not read would be told by who gets the message. The first message entries (factory 1) open
      no condition: it is part of what makes a message correct, so it stays the pack's until an entry declares it and
      that is reviewed;
    - choose its recipients among the sets the pack declares for it (`RecipientSet`), never an address the record does
@@ -56,7 +61,9 @@ others (rights, switchable rules, defaults) follow it without a new mechanism.
    who and why, and the trail. Restore publishes an old snapshot as a new version: history is never rewritten. A
    reason is typed for a restore and for a change the table marks as high-risk. Where a table's fields are tenant
    settings (the messages table's, decision 8), this is the settings' own draft and publish, with the layer's
-   document in the same draft and the same version, so one publish moves both.
+   document in the same draft and the same version, so one publish moves both. `PATCH /v1/settings` (ADR 029)
+   changes those same keys live, without a draft: it runs the layer's checks too, so no value the publish refuses
+   goes in that way.
 5. **Preview runs the draft without its effects.** For a record the caller can read, the preview answers which
    messages the draft would send, when, to whom (by role, never an address the caller may not see) and in which
    words, beside what the live version sends. It reads under the caller's own view, inside their tenant, and sends
@@ -68,7 +75,10 @@ others (rights, switchable rules, defaults) follow it without a new mechanism.
    table, cache and jobs are not touched.
 7. **A pack upgrade reports, never fails.** A change that names an id the new pack no longer has, or that a narrower
    bound no longer allows, is reported on the agency's page and ignored until it is fixed, as a stale screen id is
-   (ADR 030 decision 7). The pack's entry then applies.
+   (ADR 030 decision 7). The pack's entry then applies. A copy whose source entry is gone, or narrowed so that the
+   copy no longer fits, stops (it sends nothing) and is reported the same way. The upgrade dry run
+   (`pack_upgrade.rs`) reads the layer's document too, so an operator sees these findings before the upgrade, not
+   only the agency after it.
 8. **Walls (tier 1).** Layers are stored per tenant under forced row-level security and read through the tenant's
    transaction only. Writes need Cedar `edit` on the table and a tenant-wide admin, checked first, so a refused
    caller learns nothing. The existing keys (`messaging.off`, `messaging.channels`, `messaging.texts`,

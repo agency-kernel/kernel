@@ -1296,3 +1296,79 @@ async fn a_programme_names_its_course_path_and_its_rank_per_mode() {
         );
     }
 }
+
+/// A list of the agency comes in the order it gives, page by page, also when it is searched and filtered by status.
+#[tokio::test]
+async fn a_list_comes_in_the_agencys_order() {
+    let Some(w) = world().await else { return };
+    let mut ids = BTreeMap::new();
+    for (code, rank) in [("alg", 30), ("geo", 10), ("bio", 20), ("old", 5)] {
+        let item = json!({ "kind": "specialty", "code": code, "label": format!("Course {code}"), "sort_order": rank });
+        ids.insert(code, w.create("manager", "ref_item", item).await);
+    }
+    let path = format!("/v1/commands/ref_items/{}/archive", ids["old"]);
+    let (st, j) = w.call("POST", &path, "manager", Some(json!({}))).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let list = "/v1/records/ref_item?f.kind=specialty";
+    let paged = async |q: &str| {
+        let mut got = vec![];
+        for from in [0, 2] {
+            let path = format!("{list}{q}&limit=2&offset={from}");
+            let (st, j) = w.call("GET", &path, "tutor", None).await;
+            assert_eq!(st, StatusCode::OK, "{path}: {j}");
+            got.extend(codes(&j));
+        }
+        got
+    };
+    assert_eq!(
+        paged("").await,
+        ["old", "geo", "bio", "alg"],
+        "THE ORDER GIVEN"
+    );
+    let open = paged("&f.status=active&q=course").await;
+    assert_eq!(open, ["geo", "bio", "alg"], "SEARCHED AND FILTERED");
+    let (st, j) = w
+        .patch(
+            "manager",
+            "ref_item",
+            &ids["alg"],
+            json!({ "sort_order": 1 }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(paged("&f.status=active").await[0], "alg", "MOVED FIRST");
+}
+
+/// A list can ask for one track and, with it, the programmes that name none: "the standard track" of an agency.
+#[tokio::test]
+async fn a_track_is_asked_with_the_programmes_that_have_none() {
+    let Some(w) = world().await else { return };
+    for (code, track) in [
+        ("P1", json!("standard")),
+        ("P2", J::Null),
+        ("P3", json!("advanced")),
+        ("P4", json!("")),
+    ] {
+        let body = json!({ "label": code, "code": code, "track": track });
+        w.create("manager", "programme", body).await;
+    }
+    let of = async |filter: J| {
+        let hex = |b: u8| format!("%{b:02X}");
+        let filter: String = filter.to_string().bytes().map(hex).collect();
+        let path = format!("/v1/records/programme?sort=code&filter={filter}");
+        let (st, j) = w.call("GET", &path, "manager", None).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        let codes = j["items"].as_array().unwrap().iter();
+        codes
+            .map(|r| r["code"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+    let standard = json!({ "field": "track", "op": "eq", "value": "standard" });
+    assert_eq!(of(standard.clone()).await, ["P1"]);
+    let none = json!({ "field": "track", "op": "is_empty" });
+    assert_eq!(
+        of(json!({ "or": [standard, none] })).await,
+        ["P1", "P2", "P4"],
+        "THE STANDARD TRACK WITHOUT THOSE THAT NAME NONE"
+    );
+}

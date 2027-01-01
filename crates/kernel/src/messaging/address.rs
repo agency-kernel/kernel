@@ -7,6 +7,7 @@ use kernel_api::{Reason, Record, TenantId, Value};
 use uuid::Uuid;
 
 use super::recipients::{Own, Request, Resolved, no_contact, opted_out};
+use super::still::Still;
 use crate::access::Residual;
 use crate::db::{self, tx::TenantTx};
 use crate::inbox::text_of;
@@ -19,16 +20,19 @@ pub(crate) struct Due {
     pub until: Option<String>,
     /// The variable that tells `until`: a message with a time that is no longer the record's is not sent.
     pub told: Option<String>,
+    /// What the rows around its record must hold.
+    pub still: Still,
     /// It goes to an address its record holds: nobody else tells that person, so staff learn that it ran out.
     pub address: bool,
 }
 
 impl Due {
-    pub(crate) fn of(n: &manifest::Notify) -> Self {
+    pub(crate) fn of(m: &manifest::Manifest, n: &manifest::Notify) -> Self {
         let tells = |f: &String| n.payload.iter().find(|(_, from)| *from == f);
         Self {
             while_in: n.while_in.clone(),
             until: n.until.clone(),
+            still: Still::of(m, n),
             told: (n.until.as_ref().and_then(tells)).map(|(var, _)| var.clone()),
             address: n.address.is_some(),
         }
@@ -93,15 +97,19 @@ impl Due {
 impl Kernel {
     /// Why the message about the record `id` of `table`, queued with `params`, is no longer worth sending; `None` while it
     /// is. An invitation withdrawn, used or expired is not; nor is a reminder held until the morning once its session is
-    /// cancelled, has begun or has moved. A record that is gone ends it.
+    /// cancelled, has begun or has moved, nor one to join once `person` has. A record that is gone ends it.
     pub(super) async fn no_longer_due(
         &self,
         tx: &TenantTx,
         tenant: TenantId,
         (table, id): (&str, Uuid),
+        person: Uuid,
         due: &Due,
         params: &serde_json::Value,
     ) -> Result<Option<Reason>, KernelError> {
+        if !self.still_holds(tx, tenant, &due.still, id, person).await? {
+            return Ok(Some(Reason::new("messaging.no_longer_due")));
+        }
         if due.while_in.is_empty() && due.until.is_none() {
             return Ok(None);
         }
@@ -161,6 +169,7 @@ mod tests {
     fn a_message_ends_with_its_record_or_its_time() {
         let due = Due {
             while_in: vec![],
+            still: Still::default(),
             until: Some("ends_at".into()),
             told: None,
             address: false,

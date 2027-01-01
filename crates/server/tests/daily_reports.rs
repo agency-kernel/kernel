@@ -11,7 +11,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use kernel::SystemClock;
-use kernel::testkit::TestDb;
+use kernel::testkit::{ContactPoint, TestDb};
 use kernel_api::{ActorId, Clock, DateTime, RequestCtx, TenantId, Utc, Uuid};
 use serde_json::{Value as J, json};
 use server::worker::Rounds;
@@ -59,6 +59,18 @@ async fn world() -> Option<W> {
     for (who, unit, role, scope) in &members {
         db.bootstrap_member(tenant, ActorId(id[who]), *unit, role, scope)
             .await;
+    }
+    for who in ["admin", "manager", "coord_a", "coord_b"] {
+        let point = ContactPoint {
+            party: id[who],
+            channel: "email",
+            value: &format!("{who}@example.test"),
+            verified: true,
+            purposes: &["session_updates"],
+            preferred: true,
+            opted_out: false,
+        };
+        db.add_contact_point(tenant, point).await;
     }
     let other = (TenantId(Uuid::new_v4()), Uuid::new_v4());
     db.add_tenant(other.0, true).await;
@@ -184,6 +196,12 @@ impl W {
             .filter(|m| m.template == "message.report.daily_available");
         let mut to: Vec<Uuid> = ours.map(|m| m.to).collect();
         to.sort();
+        let mails = all
+            .iter()
+            .filter(|m| m.template == "message.report.daily_email" && m.channel == "email");
+        let mut mailed: Vec<Uuid> = mails.map(|m| m.to).collect();
+        mailed.sort();
+        assert_eq!(mailed, to, "whoever is told is EMAILED too");
         to
     }
 

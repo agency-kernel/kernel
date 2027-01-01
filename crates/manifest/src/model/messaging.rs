@@ -41,6 +41,10 @@ pub struct Notify {
     /// run and its trail are the same whether or not somebody is left out, so a record's history tells nobody.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unless: Vec<AlreadyDone>,
+    /// What must be true of the rows around its record, when the message is queued and again when it is sent: a reminder
+    /// to join is not sent once the person has joined, however long it waited.
+    #[serde(default, skip_serializing_if = "Still::is_empty")]
+    pub still: Still,
     /// Leaves out whoever turned this message off in their own settings record: a row of `entity` whose `party` names
     /// them and whose bool `field` is false (with no row, the field's default). Read when the message is queued
     /// (automations only); like `unless`, the run and its trail are the same either way.
@@ -146,6 +150,50 @@ pub struct PersonIs {
     /// Fields with options (one value, or a list that holds one of these) and the values wanted.
     #[serde(rename = "where")]
     pub where_in: BTreeMap<String, Vec<String>>,
+}
+
+/// Rows a message depends on: at least one of each of `some`, none of any of `none`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Still {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub some: Vec<RowIs>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub none: Vec<RowIs>,
+}
+
+impl Still {
+    pub fn is_empty(&self) -> bool {
+        self.some.is_empty() && self.none.is_empty()
+    }
+}
+
+/// The rows of `entity` whose `by` references the step's record and that hold all of `where`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RowIs {
+    pub entity: String,
+    pub by: String,
+    /// Its uuid field that must name the person the message is for (whoever else is reached in their place). It may be
+    /// internal: each person is only told, or not, of their own part.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub party: Option<String>,
+    #[serde(rename = "where")]
+    pub where_is: BTreeMap<String, Holds>,
+}
+
+/// What a field of a row holds: one of these values, or a value at all (`{ set: true }`), or none (`{ set: false }`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum Holds {
+    OneOf(Vec<String>),
+    Set(IsSet),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct IsSet {
+    pub set: bool,
 }
 
 /// Rows that say a Party did what a message asks: those of `entity` whose `by` references the step's record and that hold

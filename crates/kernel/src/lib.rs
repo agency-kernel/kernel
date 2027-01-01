@@ -11,6 +11,7 @@ pub mod access;
 pub mod access_explain;
 mod agency_fields;
 mod agency_rules;
+pub mod agency_rules_check;
 mod ai;
 mod app_role;
 pub mod assisted;

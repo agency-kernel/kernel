@@ -1,0 +1,23 @@
+# The email beside the message in the app for whoever is put on a session at a school. It says no more than that one: what
+# they may see of the session is on their calendar.
+format: message/1
+id: session_joined_roster_email
+version: 1
+name: { en: "Put on a session at a school (email)", fr: "Ajouté à une séance dans un établissement (e-mail)" }
+run_as: reminders
+trigger: { state_entered: { entity: participation, states: [active] } }
+rule:
+  when: "record.role == 'organiser' && related.session.status == 'planned' && related.session.kind in ['tutorial', 'joint'] && related.session.delivery_mode == 'in_person' && related.session.series_id == null && related.session.starts_at > now"
+each:
+  purpose: session_updates
+  while_in: [active]
+  except_actor: true
+send:
+  - id: tell
+    to: [person]
+    channels: [email]
+    template: message.occurrence.joined_roster_email
+    name: { en: "Put on a session at a school, email", fr: "Ajouté à une séance dans un établissement, e-mail" }
+    text:
+      en: "You have been put on a session at a school. Your calendar shows the sessions you may see."
+      fr: "Vous avez été ajouté à une séance dans un établissement. Votre calendrier montre les séances que vous pouvez voir."

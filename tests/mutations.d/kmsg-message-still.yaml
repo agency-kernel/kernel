@@ -1,0 +1,134 @@
+# What must still be true of other rows when a message is sent (docs/lessons.d/kmsg-message-still.md).
+format: mutations/1
+mutations:
+  - id: kmsg-still-sent
+    rule: mstill-1
+    file: crates/kernel/src/messaging/address.rs
+    search: "if !self.still_holds(tx, tenant, &due.still, id, person).await? {"
+    replace: "if false && !self.still_holds(tx, tenant, &due.still, id, person).await? {"
+    run: cargo test -p kernel --all-features --lib tests::message_still::a_message_is_dropped_once_its_person_has_arrived
+    fails_with: "sent AFTER THEY ARRIVED"
+    needs: [db]
+
+  - id: kmsg-still-queued
+    rule: mstill-1
+    file: crates/kernel/src/messaging/recipient_sets.rs
+    search: "if self.still_holds(tx, tenant, &decl.due.still, id, p).await? {"
+    replace: "if true || self.still_holds(tx, tenant, &decl.due.still, id, p).await? {"
+    run: cargo test -p kernel --all-features --lib tests::message_still::a_message_is_dropped_once_its_person_has_arrived
+    fails_with: "QUEUED for who is there already"
+    needs: [db]
+
+  - id: kmsg-still-party
+    rule: mstill-1
+    file: crates/kernel/src/messaging/still.rs
+    search: "let of = r.party.as_deref().map(|p| (p, person));"
+    replace: "let of = r.party.as_deref().map(|p| (p, person)).filter(|_| false);"
+    run: cargo test -p kernel --all-features --lib tests::message_still::a_message_is_dropped_once_its_person_has_arrived
+    fails_with: "SOMEBODY ELSE has arrived"
+    needs: [db]
+
+  - id: kmsg-still-some
+    rule: mstill-1
+    file: crates/kernel/src/messaging/still.rs
+    search: ".is_empty() == *wanted {"
+    replace: ".is_empty() == *wanted && !*wanted {"
+    run: cargo test -p kernel --all-features --lib tests::message_still::a_message_waits_for_the_row_it_needs
+    fails_with: "queued WITHOUT ITS ROW"
+    needs: [db]
+
+  - id: kmsg-still-empty
+    rule: mstill-1
+    file: crates/kernel/src/query.rs
+    search: "Asked::Set(false) => format!(\"{c} IS NULL\"),"
+    replace: "Asked::Set(false) => \"true\".to_string(),"
+    run: cargo test -p kernel --all-features --lib tests::message_still::a_message_waits_for_the_row_it_needs
+    fails_with: "its row HAS CHANGED"
+    needs: [db]
+
+  - id: kmsg-still-internal
+    rule: mstill-2
+    file: crates/manifest/src/recipients.rs
+    search: "readable(of, f, field.ty)?;"
+    replace: "typed(of, f, field.ty)?;"
+    run: cargo test -p manifest --lib a_message_depends_only_on_rows_it_may_tell_of
+    fails_with: "no refusal: summary of report_section is internal"
+
+  - id: kmsg-still-index
+    rule: mstill-2
+    file: crates/manifest/src/recipients.rs
+    search: "if !of.indexes.iter().any(first) {"
+    replace: "if false && !of.indexes.iter().any(first) {"
+    run: cargo test -p manifest --lib a_message_depends_only_on_rows_it_may_tell_of
+    fails_with: "no refusal: no index of report_section"
+
+  - id: kmsg-still-value
+    rule: mstill-1
+    file: crates/manifest/src/recipients.rs
+    search: "    known_values(of, &lists)\n"
+    replace: "    known_values(of, &BTreeMap::new())\n"
+    run: cargo test -p manifest --lib a_message_depends_only_on_rows_it_may_tell_of
+    fails_with: "no refusal: driver is no value of role"
+
+  - id: kmsg-still-report-first
+    rule: mstill-1
+    file: packs/tutoring/automations.yaml
+    search: "          still:\n            none:\n              - { entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, validated, deleted] } }\n              - { entity: report, by: occurrence_id, where: { status: [signed] } }\n          channel: email\n          template: message.report.reminder_first\n"
+    replace: "          still:\n            none:\n              - { entity: report, by: occurrence_id, where: { status: [signed] } }\n          channel: email\n          template: message.report.reminder_first\n"
+    run: cargo test -p server --all-features --test report_messages a_report_handed_in_overnight_is_not_asked_for_in_the_morning
+    fails_with: "the FIRST, to who still owes one"
+    needs: [db]
+
+  - id: kmsg-still-report-first-signed
+    rule: mstill-1
+    file: packs/tutoring/automations.yaml
+    search: "          still:\n            none:\n              - { entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, validated, deleted] } }\n              - { entity: report, by: occurrence_id, where: { status: [signed] } }\n          channel: email\n          template: message.report.reminder_first\n"
+    replace: "          still:\n            none:\n              - { entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, validated, deleted] } }\n          channel: email\n          template: message.report.reminder_first\n"
+    run: cargo test -p server --all-features --test report_messages a_report_handed_in_overnight_is_not_asked_for_in_the_morning
+    fails_with: "a report SIGNED OVERNIGHT is asked for"
+    needs: [db]
+
+  - id: kmsg-still-report-second
+    rule: mstill-1
+    file: packs/tutoring/automations.yaml
+    search: "          still:\n            none:\n              - { entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, validated, deleted] } }\n              - { entity: report, by: occurrence_id, where: { status: [signed] } }\n          channel: email\n          template: message.report.reminder_second\n"
+    replace: "          still:\n            none:\n              - { entity: report, by: occurrence_id, where: { status: [signed] } }\n          channel: email\n          template: message.report.reminder_second\n"
+    run: cargo test -p server --all-features --test report_messages a_report_handed_in_overnight_is_not_asked_for_in_the_morning
+    fails_with: "the SECOND, to who still owes one"
+    needs: [db]
+
+  - id: kmsg-still-report-nudge
+    rule: mstill-1
+    file: packs/tutoring/messaging.d/report_nudge_email.yaml
+    search: "      - { entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, validated, deleted] } }\n"
+    replace: "      # removed\n"
+    run: cargo test -p server --all-features --test report_messages a_report_written_the_same_night_is_not_asked_for
+    fails_with: "the first request, to who WROTE NOTHING"
+    needs: [db]
+
+  - id: kmsg-still-report-second-signed
+    rule: mstill-1
+    file: packs/tutoring/automations.yaml
+    search: "          still:\n            none:\n              - { entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, validated, deleted] } }\n              - { entity: report, by: occurrence_id, where: { status: [signed] } }\n          channel: email\n          template: message.report.reminder_second\n"
+    replace: "          still:\n            none:\n              - { entity: report_section, by: occurrence_id, party: author_id, where: { status: [submitted, validated, deleted] } }\n          channel: email\n          template: message.report.reminder_second\n"
+    run: cargo test -p server --all-features --test report_messages a_report_handed_in_overnight_is_not_asked_for_in_the_morning
+    fails_with: "SIGNED BEFORE THE SECOND"
+    needs: [db]
+
+  - id: kmsg-still-report-nudge-signed
+    rule: mstill-1
+    file: packs/tutoring/messaging.d/report_nudge_email.yaml
+    search: "      - { entity: report, by: occurrence_id, where: { status: [signed] } }\n"
+    replace: "      # removed\n"
+    run: cargo test -p server --all-features --test report_messages a_report_written_the_same_night_is_not_asked_for
+    fails_with: "SIGNED THE SAME NIGHT"
+    needs: [db]
+
+  - id: kmsg-still-asked-last
+    rule: mstill-1
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "k.no_longer_due(&tx, tenant, of, c.uuid(\"recipient_id\"), &p.due, &params);"
+    replace: "k.no_longer_due(&tx, tenant, of, c.uuid(\"id\"), &p.due, &params);"
+    run: cargo test -p kernel --all-features --lib tests::message_still::who_arrives_while_the_message_waits_for_its_turn_is_not_told
+    fails_with: "JOINED MEANWHILE"
+    needs: [db]

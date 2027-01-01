@@ -1,0 +1,14 @@
+# Findings: kmsg/message-trial (factory of messages, first entries; row k-session-emails, first part)
+
+Same columns as docs/lessons.md; folded there at merge.
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| semail-1 | A session entered once over settles as missed at once: an agency loading its past sessions would have emailed every family and coordinator | A message about what just happened asks that the record passed through the state before it | `a_remote_session_is_announced_to_the_family_and_the_tutor`; mutation `session-email-entered-late` | 008 | enforced |
+| semail-2 | A condition read a field the session does not have: every run was a dead letter, and the test that nobody is written to passed for that reason | A test that nothing is sent also checks that no job is dead | `a_remote_session_is_announced_to_the_family_and_the_tutor` (dead jobs counted) | 008 | enforced |
+| semail-3 | The emails of planned sessions used up a tutor's six messages an hour, and a cancellation waited behind them | Known limit, in docs/messaging.md: a cancellation does not go before other messages; an agency may raise the limit | - | 008 | stated |
+| mtrial-1 | Every copy for staff went out at every agency or existed nowhere | A copy is offered in the pack and asked for by the agency | `staff_are_reminded_of_a_meeting_once_the_agency_asks`; mutation `meeting-staff-copy-offered` | 008 | enforced |
+| mtrial-2 | Written the long way, the emails of 8 events were 500 lines in 5 shared files; as message files they are 260 lines in files of their own, and the tests of the long way pass unchanged | New messages go into `messaging.d` | tests of `session_messages/emails.rs` | 008 | stated |
+| mtrial-3 | A copy nobody had asked for wrote a line in the history of each session | A run whose messages are all offered and unasked is skipped (`automation.not_asked`) | `an_offered_channel_waits_for_the_agency`; mutation `kmsg-offered-copy-no-history` | 008 | enforced |
+| mtrial-4 | The email of a series at a school went out for a series of meetings and named "someone": the condition of the message in the app was not carried over whole | An email beside a message in the app asks all that message asks, and each part of its condition has a case | `a_remote_series_is_announced_once`; mutations `series-site-email-no-meeting`, `series-*-not-its-rest` | 008 | enforced |
+| mtrial-5 | The report request in the app read the member's own switch; its email and the coordinators' copies, message files, did not, and the guard test listed the app only | A reminder on any channel, in any file, honours the choice its kind has; a new one joins the list of the guard test | `the_reminders_honour_each_persons_settings`, `a_tutor_who_turned_report_reminders_off_is_not_asked`; mutations `trial-*-honours` | 008 | enforced |

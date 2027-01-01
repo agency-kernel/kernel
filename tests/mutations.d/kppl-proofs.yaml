@@ -1,0 +1,57 @@
+# Lane K-PPL, scr-people-tick and scr-schools-tick: what was built already, held by a test.
+format: mutations/1
+mutations:
+  # Lists by name, whatever order the agency gives.
+  - id: kppl-proof-list-order
+    rule: D5
+    file: packs/tutoring/blueprints/ref_item.yaml
+    search: "default_sort: sort_order"
+    replace: "default_sort: label"
+    run: cargo test -p server --all-features --test reference_data a_list_comes_in_the_agencys_order
+    fails_with: "THE ORDER GIVEN"
+    needs: [db]
+  # The file stops at one row.
+  - id: kppl-proof-file-is-the-list
+    rule: D111
+    file: crates/server/src/records.rs
+    search: "let rows: Vec<J> = page.rows.iter().map(record_json).collect();\n    let chosen"
+    replace: "let rows: Vec<J> = page.rows.iter().take(1).map(record_json).collect();\n    let chosen"
+    run: cargo test -p server --all-features --test sites a_file_holds_what_its_readers_list_shows
+    fails_with: "THE FILE IS NOT THE LIST"
+    needs: [db]
+  # A coordinator's file holds the classes of every school.
+  - id: kppl-proof-file-own-site
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/school_class.cedar
+    search: "resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope"
+    replace: "resource.tenant == principal.tenant"
+    run: cargo test -p server --all-features --test sites a_file_holds_what_its_readers_list_shows
+    fails_with: "THE COORDINATOR'S SITE: school_class"
+    needs: [db]
+  # Several at once are not asked for an open pair.
+  - id: kppl-proof-bulk-archive
+    rule: G78
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "require: \"record.status != 'archived' || (related.pairs_given_active.size() == 0"
+    replace: "require: \"true || (related.pairs_given_active.size() == 0"
+    run: cargo test -p server --all-features --test bulk archiving_several_people_asks_each_for_an_open_pair
+    fails_with: "ARCHIVED IN BULK WITH AN OPEN PAIR"
+    needs: [db]
+  # Either of two conditions becomes both: the programmes without a track are gone.
+  - id: kppl-proof-track-or-none
+    rule: D111
+    file: crates/kernel/src/filter.rs
+    search: "            Filter::All(kids)\n        } else {\n            Filter::Any(kids)"
+    replace: "            Filter::All(kids)\n        } else {\n            Filter::All(kids)"
+    run: cargo test -p server --all-features --test reference_data a_track_is_asked_with_the_programmes
+    fails_with: "THE STANDARD TRACK WITHOUT THOSE THAT NAME NONE"
+    needs: [db]
+  # Hours that end before they start are taken from a file.
+  - id: kppl-proof-file-of-hours
+    rule: D111
+    file: packs/tutoring/blueprints/availability.yaml
+    search: "(record.start_minute < record.end_minute ||"
+    replace: "(record.start_minute != record.end_minute ||"
+    run: cargo test -p server --all-features --test import a_programmes_hours_come_from_a_file
+    fails_with: "HOURS OF A FILE"
+    needs: [db]

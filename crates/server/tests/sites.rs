@@ -3138,3 +3138,70 @@ async fn a_site_is_followed_by_a_member_of_staff() {
         "A NAME THE READER MAY NOT SEE: {j}"
     );
 }
+
+/// A file holds the rows its reader's list shows, for each list the agency keeps: whole for the network's staff, their
+/// own site's for a coordinator, and nothing of ours for another agency.
+#[tokio::test]
+async fn a_file_holds_what_its_readers_list_shows() {
+    let Some(w) = world().await else { return };
+    let year = w.year("manager", w.net, "2026-2027").await;
+    let level = w.item("manager", "level", "L6").await;
+    w.item("manager", "sport", "judo").await;
+    let named = json!({ "label": "Homework club" });
+    w.create("manager", "programme", named).await;
+    for kind in ["partner", "sport_club"] {
+        let body = json!({ "kind": kind, "name": format!("A {kind}") });
+        w.create("manager", "partner", body).await;
+    }
+    let mut at: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for site in [w.north, w.south] {
+        let class =
+            json!({ "site_id": site, "school_year_id": year, "name": "3B", "level_id": level });
+        let contact = json!({ "org_unit_id": site, "name": "Kit Reed" });
+        for (entity, body) in [("school_class", class), ("site_contact", contact)] {
+            let id = w.create("manager", entity, body).await;
+            at.entry(entity).or_default().push(id);
+        }
+    }
+    at.insert("org_unit", vec![w.north.to_string(), w.south.to_string()]);
+    for entity in [
+        "ref_item",
+        "programme",
+        "partner",
+        "period",
+        "org_unit",
+        "school_class",
+        "site_contact",
+    ] {
+        let mut ours = vec![];
+        for who in PEOPLE {
+            let mut list = w.listed(who, entity).await;
+            list.sort();
+            let path = format!("/v1/records/{entity}/export.csv?fields=id");
+            let (st, csv) = w.raw(&path, who).await;
+            let mut file: Vec<String> = match st {
+                StatusCode::OK => csv.lines().skip(1).map(|l| l.replace('"', "")).collect(),
+                _ => vec![],
+            };
+            file.sort();
+            assert_eq!(
+                file, list,
+                "THE FILE IS NOT THE LIST: {who}, {entity}: {csv}"
+            );
+            if who == "manager" {
+                assert!(!file.is_empty(), "nothing to compare: {entity}");
+                ours = file;
+            } else if who.starts_with("other") {
+                let shared = file.iter().any(|id| ours.contains(id));
+                assert!(!shared, "ANOTHER AGENCY'S ROWS: {who}, {entity}: {csv}");
+            } else if let ("coord", Some(ids)) = (who, at.get(entity)) {
+                let seen: Vec<bool> = ids.iter().map(|id| file.contains(id)).collect();
+                assert_eq!(
+                    seen,
+                    [true, false],
+                    "THE COORDINATOR'S SITE: {entity}: {csv}"
+                );
+            }
+        }
+    }
+}

@@ -1,0 +1,26 @@
+# The copy for the site's coordinators of the first reminder of a report nobody has handed in. Offered.
+format: message/1
+id: report_reminder_first_staff
+version: 1
+name: { en: "Report not written, first reminder, copy to the coordinators", fr: "Compte rendu non écrit, premier rappel, copie aux coordinateurs" }
+run_as: reminders
+trigger: { relative_time: { entity: occurrence, field: report_asked_at, offset: { after: report.reminder_first_minutes } } }
+rule:
+  when: "record.report_state != 'withheld' && !(record.status in ['cancelled', 'archived'])"
+each:
+  purpose: session_updates
+  honours: { entity: notification_setting, party: actor_id, field: report_reminders }
+  unless:
+    - { entity: report_section, by: occurrence_id, where: { status: [submitted, validated, deleted] } }
+    - { entity: report, by: occurrence_id, where: { status: [signed] } }
+  payload: { starts_at: starts_at }
+  names: { pupil_name: beneficiary_label, tutor_name: provider_label }
+send:
+  - id: tell_staff
+    to: [coordinators]
+    offered: [email, in_app]
+    template: message.report.staff_reminder_first
+    name: { en: "Report not written, first reminder, copy to the coordinators", fr: "Compte rendu non écrit, premier rappel, copie aux coordinateurs" }
+    text:
+      en: "The report of {tutor_name} for the session with {pupil_name} on {starts_at} is not written yet."
+      fr: "Le compte rendu de {tutor_name} pour la séance avec {pupil_name} du {starts_at} n'est pas encore écrit."

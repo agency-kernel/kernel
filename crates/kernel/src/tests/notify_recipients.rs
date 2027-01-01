@@ -27,14 +27,14 @@ fn noon() -> DateTime<Utc> {
     NOON.parse().unwrap()
 }
 
-/// The pack with `edits`, where a new session is announced by the test's own steps only.
+/// The pack with `edits`, where a new session is announced by the test's own steps only, and no message file sends.
 pub(super) fn pack_with(edits: &[(&str, &str, &str)]) -> &'static Manifest {
     const PLANNED: &str =
         "when: \"record.kind == 'tutorial' && record.status == 'planned' && record.series_id";
     let quiet = PLANNED.replace("'planned'", "'archived'");
     let mut all = vec![("packs/tutoring/automations.yaml", PLANNED, quiet.as_str())];
     all.extend(edits);
-    commands::pack_with(&all)
+    commands::pack_of(commands::without_message_files(), &all)
 }
 
 /// The tutoring pack with one more automation: a new session tells `recipients`.
@@ -713,11 +713,14 @@ async fn the_shipped_steps_reach_people_who_may_see_their_records() {
         a.id.0, s.id, a.here, s.provider, s.beneficiary
     ))
     .await;
-    // The pair as it is when its end is announced: ended.
-    let pair = Uuid::now_v7();
+    // The pair as it is when its end is announced: ended, and who follows it.
+    let (pair, referent) = (Uuid::now_v7(), Uuid::new_v4());
+    w.db.bootstrap_member(a.id, ActorId(referent), a.here, "referent", &[])
+        .await;
     w.db.exec(&format!(
         "INSERT INTO engagements (tenant_id, id, site_id, title, service_type_id, provider_id, beneficiary_id, \
-         starts_on, status) VALUES ('{}', '{pair}', '{}', 'Pair', '{pair}', '{}', '{}', '2026-09-01', 'ended')",
+         starts_on, status, referent_id) \
+         VALUES ('{0}', '{pair}', '{1}', 'Pair', '{pair}', '{2}', '{3}', '2026-09-01', 'ended', '{referent}')",
         a.id.0, a.here, s.provider, s.beneficiary
     ))
     .await;
@@ -758,6 +761,12 @@ async fn the_shipped_steps_reach_people_who_may_see_their_records() {
     ))
     .await;
     let m = manifest::tutoring();
+    let sources = manifest::tutoring_sources().files;
+    let files: Vec<&str> = (sources.iter())
+        .filter_map(|(p, _)| p.strip_prefix("packs/tutoring/messaging.d/"))
+        .filter_map(|p| p.strip_suffix(".yaml"))
+        .collect();
+    assert!(!files.is_empty(), "no message FILE is looked at");
     for auto in m.live_automations() {
         for act in &auto.actions {
             let manifest::Action::Notify(n) = act else {
@@ -771,7 +780,36 @@ async fn the_shipped_steps_reach_people_who_may_see_their_records() {
             }
             let entity = auto.trigger.entity();
             let to = n.to.as_deref().unwrap_or_default();
+            // A message file names its people by audience, so each set says who they are.
+            let from_file = files.contains(&auto.id.as_str());
             let (id, mut people) = match (entity, to) {
+                (e, _) if from_file => {
+                    let id = match e {
+                        "occurrence" => s.id,
+                        "participation" => place,
+                        "engagement" => pair,
+                        "series" => series,
+                        "daily_report" => report,
+                        other => panic!("{}: which {other} is it", auto.id),
+                    };
+                    let one = |r: &manifest::RecipientSet| match r {
+                        manifest::RecipientSet::Field(f) => match f.as_str() {
+                            "provider_id" => s.provider,
+                            "beneficiary_id" | "party_id" => s.beneficiary,
+                            "referent_id" => referent,
+                            other => panic!("{}: list who {other} is", auto.id),
+                        },
+                        manifest::RecipientSet::GuardiansOf(_)
+                        | manifest::RecipientSet::FamilyOf(_) => guardian,
+                        manifest::RecipientSet::Staff(_) => coordinator,
+                        // A pair's referent reads its sessions by another role only; one who has none is refused
+                        // (server `a_referent_has_a_copy_once_the_agency_asks`).
+                        manifest::RecipientSet::Through(_) => coordinator,
+                        // On the session's roster.
+                        manifest::RecipientSet::Related(_) => s.beneficiary,
+                    };
+                    (id, n.recipients.iter().map(one).collect())
+                }
                 ("occurrence", "") if auto.id.starts_with("session_") => {
                     (s.id, vec![s.beneficiary, guardian, s.provider])
                 }

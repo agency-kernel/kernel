@@ -22,6 +22,7 @@ pub(crate) mod once;
 pub(crate) mod policy;
 pub(crate) mod recipient_sets;
 pub(crate) mod recipients;
+pub(crate) mod still;
 pub(crate) mod switch;
 pub(crate) mod texts;
 mod unsent;
@@ -157,7 +158,7 @@ impl Declarations {
                             .and_then(|r| recipient_sets::source(m, s.blueprint, r)),
                         link: s.notify.link.clone(),
                         address: s.notify.address.clone(),
-                        due: address::Due::of(s.notify),
+                        due: address::Due::of(m, s.notify),
                         names: s.notify.names.clone(),
                         settings: s.notify.settings.clone(),
                         internal: internal.contains(s.flow()),

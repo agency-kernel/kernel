@@ -559,7 +559,33 @@ templates:
       - { id: default, text: message.report.daily_available }
 # Who the messages of `messaging.d` go to, by name, per record.
 audiences:
+  occurrence:
+    # The guardians, or a pupil who has none; never the session's own tutor, who has a message of their own.
+    family: [{ family_of: { party: beneficiary_id, except: [provider_id] } }]
+    tutor: [{ field: provider_id }]
+    coordinators: [{ staff: { roles: [coordinator, remote_coordinator], at: site_id } }]
+    # On civic service and on its roster, as neither its tutor nor its pupil.
+    volunteers:
+      - related:
+          entity: participation
+          by: occurrence_id
+          party: party_id
+          where: { status: [active] }
+          except: [provider_id, beneficiary_id]
+          person: { entity: individual, by: actor_id, where: { status: [active], volunteer_roles: [civic_service] } }
+    referent: [{ through: { on: engagement_id, field: referent_id } }]
+  participation:
+    person: [{ field: party_id }]
+    coordinators: [{ staff: { roles: [coordinator, remote_coordinator], at: site_id } }]
+  daily_report:
+    told: [{ staff: { roles_key: daily_report.told, at: site_id } }]
+  series:
+    family: [{ family_of: { party: beneficiary_id, except: [provider_id] } }]
+    tutor: [{ field: provider_id }]
   engagement:
     # The pupil and their guardians, each in their own app.
     family_in_app: [{ field: beneficiary_id }, { guardians_of: beneficiary_id }]
+    family: [{ family_of: { party: beneficiary_id, except: [provider_id] } }]
     tutor: [{ field: provider_id }]
+    # Who among staff follows the pair; they do not see its sessions.
+    referent: [{ field: referent_id }]

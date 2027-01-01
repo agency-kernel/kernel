@@ -142,7 +142,7 @@ mutations:
   - id: kform-follow-meta-masked
     rule: ADR-046-10
     file: crates/kernel/src/form_rules.rs
-    search: "                follows.retain(|f, _| !t.internal.contains(&f.as_str()));"
+    search: "            follows.retain(|f, _| !t.internal.contains(&f.as_str()));"
     replace: "                follows.retain(|_, _| true);"
     run: cargo test -p kernel --lib tests::follows::a_form_is_told
     fails_with: "FOLLOW META: a masked field was named"
