@@ -21,7 +21,7 @@ const SETTINGS = {
   scope: 'openid urn:example:aud',
   redirect_uri: `${ORIGIN}/app/`,
 };
-const CSP = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
+const CSP = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; img-src 'self' data:";
 
 type Seen = { authorize: URL[]; token: URLSearchParams[] };
 
