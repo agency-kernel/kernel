@@ -1502,3 +1502,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2027-01-01 20:43 | `approved/ksrc/policy-tests-speed/168789496d24` | 1 | landed | in a batch of 4; main is now e90dd020f50b; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53192031487 |
 | 2027-01-01 20:43 | `approved/kgap/shard-plan/377f64e97756` | 1 | landed | in a batch of 4; main is now e90dd020f50b; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53192031487 |
 | 2027-01-01 21:43 | `approved/kses/planning-steps/f8d89870cc68` | 1 | landed | in a batch of 7; main is now 6a21d1f1c1ec; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53198538986 |
+| 2027-01-01 21:43 | `approved/kconn/round-limit/604cdfd5c811` | 1 | landed | in a batch of 7; main is now 6a21d1f1c1ec; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53198538986 |
