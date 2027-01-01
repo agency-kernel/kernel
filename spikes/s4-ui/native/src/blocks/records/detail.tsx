@@ -19,7 +19,7 @@ export function DetailView({ node, ctx, meta: base, data }: { node: any; ctx: Re
   const row: Row | undefined = data.res.rows[0];
   const { p, meta } = tenantDetail(node.props, base, row);
   // k-person-picture: a file the reader just uploaded or removed here, so the header's picture follows it
-  // keyed by the record and the digest of the file it replaced: a record read again with another file drops it
+  // (a field name to its value), kept for the record object as read: a record read again (another object) drops it
   const [files, setFiles] = useState<{ row: Row | undefined; values: Record<string, unknown> }>({ row: undefined, values: {} });
   if (data.error) return <Card><ErrorState ctx={ctx} error={data.error} meta={meta} /></Card>;
   if (data.loading && !row) return <Card><BlockState kind="loading" ctx={ctx} /></Card>;

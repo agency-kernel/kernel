@@ -16,12 +16,20 @@ const SURFACE: &str = "surface.txt";
 const ROUTES: &str = "crates/server/routes.yaml";
 const REASONS: &str = "packs/core/reasons.yaml";
 
-/// Every frozen source by path: the Rust files and the two registries.
+/// The folder of reason files beside [`REASONS`] (`manifest` `pack_folders`).
+const REASONS_D: &str = "packs/core/reasons.d/";
+
+/// Every frozen source by path: the Rust files, the two registries and the reason folder's files.
 fn sources() -> BTreeMap<String, String> {
+    let folder = files(&root().join(REASONS_D), &["yaml"]);
     RUST_FILES
         .iter()
         .chain(&[ROUTES, REASONS])
         .map(|f| (f.to_string(), read(&root().join(f))))
+        .chain(folder.iter().map(|p| {
+            let name = p.file_name().unwrap().to_string_lossy();
+            (format!("{REASONS_D}{name}"), read(p))
+        }))
         .collect()
 }
 
@@ -29,6 +37,10 @@ fn registries(src: &BTreeMap<String, String>) -> contract::Registries<'_> {
     contract::Registries {
         routes_yaml: &src[ROUTES],
         reasons_yaml: &src[REASONS],
+        reasons_d: (src.iter())
+            .filter(|(p, _)| p.starts_with(REASONS_D))
+            .map(|(_, t)| t.as_str())
+            .collect(),
     }
 }
 
@@ -397,4 +409,25 @@ fn a_changed_frozen_version_is_refused_against_the_base() {
         p.iter().any(|m| m.contains("append only")),
         "an edited frozen row must be refused: {p:?}"
     );
+}
+
+/// A reason code declared in `packs/core/reasons.d/` is frozen like one of `reasons.yaml`: a new code there changes the
+/// surface.
+#[test]
+fn a_folder_reason_is_in_the_surface() {
+    let base = sources();
+    let ms = manifest_sources();
+    let ms: Vec<&str> = ms.iter().map(String::as_str).collect();
+    let mut with = base.clone();
+    with.insert(
+        format!("{REASONS_D}planted.yaml"),
+        "format: reasons/1\nreasons:\n  - { code: planted.from_folder, status: 422 }\n".into(),
+    );
+    let s = contract::surface(&with, &ms, &wire(), &registries(&with)).unwrap();
+    assert!(
+        s.contains("planted.from_folder "),
+        "A FOLDER REASON IS NOT IN THE SURFACE"
+    );
+    let a = contract::surface(&base, &ms, &wire(), &registries(&base)).unwrap();
+    assert!(!contract::diff(&a, &s).is_empty());
 }

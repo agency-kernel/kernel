@@ -3,7 +3,9 @@
 //! people that role itself reaches, and never a field or a name the reader does not see.
 #![cfg(feature = "testkit")]
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use adapter_channels::CaptureChannels;
 use axum::body::Body;
@@ -14,6 +16,8 @@ use kernel::testkit::TestDb;
 use kernel_api::{ActorId, Clock, Records, RequestCtx, TenantId, Uuid};
 use serde_json::{Value as J, json};
 use server::{AppState, DevAuth, Shared, app};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
 use tower::ServiceExt;
 
 const PEOPLE: &str = "/v1/records/individual";
@@ -1175,4 +1179,304 @@ async fn a_role_above_the_site_belongs_to_it() {
     assert_eq!(st, StatusCode::OK, "{j}");
     let lines = j["items"].as_array().unwrap().len();
     assert_eq!(lines, 1, "A ROLE ABOVE THE SITE");
+}
+
+impl W {
+    /// A page of the changes of all people as `tok` reads it, and its `next`.
+    async fn of_all(&self, tok: &str, query: &str) -> (Vec<J>, J) {
+        let path = format!("/v1/history/individual?{query}");
+        let (st, j) = self.call("GET", &path, tok, None).await;
+        assert_eq!(st, StatusCode::OK, "{path}: {j}");
+        (j["items"].as_array().unwrap().clone(), j["next"].clone())
+    }
+    /// Every page of them, one entry asked at a time, with each `next` met.
+    async fn paged(&self, tok: &str) -> (Vec<J>, Vec<J>) {
+        let (mut all, mut nexts, mut from) = (vec![], vec![], String::new());
+        loop {
+            let (items, next) = self.of_all(tok, &format!("limit=1{from}")).await;
+            all.extend(items);
+            assert!(nexts.len() < 50, "NO LAST PAGE: {nexts:?}");
+            let Some(at) = next.as_str() else {
+                return (all, nexts);
+            };
+            from = format!("&before={at}");
+            nexts.push(next);
+        }
+    }
+    /// A line of the trail as another transaction of that time left it.
+    async fn wrote(&self, id: &str, action: &str, at: &str) {
+        let (t, who) = (self.admin.tenant.0, Uuid::new_v4());
+        self.db
+            .exec(&format!(
+                "INSERT INTO trail (tenant_id, id, entity, record_id, action, actor_id, subject_id, cause, at) \
+                 VALUES ('{t}', '{}', 'individuals', '{id}', '{action}', '{who}', '{who}', 'user', '{at}');",
+                Uuid::new_v4()
+            ))
+            .await;
+    }
+}
+
+fn ids(l: &[J], field: &str) -> Vec<String> {
+    let of = |x: &J| x[field].as_str().unwrap().to_string();
+    l.iter().map(of).collect()
+}
+
+/// The staff the agency lists read the changes of all the people they reach in one list, newest first, page by page,
+/// of a time or of one action, with the fields of the person they ask for. Nobody else reads any.
+#[tokio::test]
+async fn the_changes_of_all_people_are_one_list() {
+    let Some(w) = world().await else { return };
+    let (actor, tutor) = w.seated(&[("tutor", w.near)]).await;
+    let ana = w
+        .person(w.near, "tutor", json!({ "actor_id": actor }))
+        .await;
+    let ben = w
+        .person(w.near, "learner", json!({ "first_name": "Ben" }))
+        .await;
+    let far = w.person(w.far, "learner", json!({})).await;
+    for (id, city) in [(&ana, "Lyon"), (&far, "Nice"), (&ben, "Metz")] {
+        w.change(id, json!({ "city": city })).await;
+    }
+    // Two people changed at once.
+    for id in [&ana, &ben] {
+        w.wrote(id, "import", "2026-01-05T08:00:00Z").await;
+    }
+    let (_, near) = w.seated(&[("coordinator", w.near)]).await;
+    let (all, next) = w
+        .of_all(&w.manager, "limit=100&fields=first_name,city")
+        .await;
+    assert_eq!((all.len(), &next), (8, &J::Null), "{all:?}");
+    assert_eq!(
+        (&all[0]["record_id"], &all[0]["record"], &all[0]["changes"]),
+        (
+            &json!(ben),
+            &json!({ "first_name": "Ben", "city": "Metz" }),
+            &json!([{ "field": "city", "from": null, "to": "Metz" }])
+        ),
+        "THE NEWEST, WITH THE PERSON"
+    );
+    let at = ids(&all, "at");
+    assert!(at.windows(2).all(|p| p[0] >= p[1]), "NEWEST FIRST: {at:?}");
+    let (site, _) = w.of_all(&near, "limit=100").await;
+    assert_eq!(site.len(), 6, "THE COORDINATOR'S SITE: {site:?}");
+    assert!(!ids(&site, "record_id").contains(&far), "ANOTHER SITE");
+    let (pages, _) = w.paged(&near).await;
+    assert_eq!(ids(&pages, "id"), ids(&site, "id"), "PAGE BY PAGE");
+    let (made, _) = w.of_all(&near, "action=create").await;
+    assert_eq!(made.len(), 2, "ONE ACTION: {made:?}");
+    let (recent, _) = w.of_all(&near, "from=2026-01-05T08:00:01Z").await;
+    assert_eq!(recent.len(), 4, "SINCE: {recent:?}");
+
+    // The tutor sees their own record and the steps of their own sign-up, and is no listed role.
+    assert!(!w.history(&ana, &tutor).await.is_empty());
+    let none = (vec![], J::Null);
+    let got = w.of_all(&tutor, "limit=100").await;
+    assert_eq!(got, none, "A ROLE THAT IS NOT LISTED");
+    let other = TenantId(Uuid::new_v4());
+    w.db.add_tenant(other, true).await;
+    let (root, boss) = (Uuid::new_v4(), ActorId(Uuid::new_v4()));
+    w.db.add_org(other, &[(root, None)]).await;
+    w.db.bootstrap_member(other, boss, root, "manager", &[root])
+        .await;
+    let boss = w.s.auth.issue(other, boss, 3600).unwrap();
+    assert_eq!(w.of_all(&boss, "limit=100").await, none, "ANOTHER AGENCY");
+    w.listed(json!([])).await;
+    assert_eq!(w.of_all(&w.manager, "").await, none, "AN EMPTY LIST");
+    for (path, st, code) in [
+        ("individual?page=2", 422, "field.unknown"),
+        ("individual?before=noon", 422, "field.wrong_type"),
+        ("individual?fields=shoe_size", 422, "field.unknown"),
+        ("programme", 404, "record.not_found"),
+    ] {
+        let path = format!("/v1/history/{path}");
+        let (got, j) = w.call("GET", &path, &w.manager, None).await;
+        assert_eq!((got.as_u16(), &j["code"]), (st, &json!(code)), "{path}");
+    }
+}
+
+/// The list serves an entry as the person's own history does, and only the entries it does: whoever may not know that an
+/// erase was asked, or that a hidden field changed, learns neither from the entries, nor from a page's `next`.
+#[tokio::test]
+async fn the_list_tells_no_more_than_each_person() {
+    let Some(w) = world().await else { return };
+    w.listed(json!([
+        "referent",
+        "remote_coordinator",
+        "coordinator",
+        "manager"
+    ]))
+    .await;
+    let (actor, tutor) = w.seated(&[("tutor", w.near)]).await;
+    let ana = w
+        .person(w.near, "tutor", json!({ "actor_id": actor }))
+        .await;
+    let ben = w.person(w.near, "learner", json!({})).await;
+    w.stepped(&ana, &tutor).await;
+    w.change(&ana, json!({ "last_name": "Stone", "city": "Lyon" }))
+        .await;
+    for (id, action, at) in [
+        (&ana, "import", "2026-01-05T08:00:00Z"),
+        (&ben, "erase_ask", "2026-01-04T08:00:00Z"),
+        (&ana, "import", "2026-01-03T08:00:00Z"),
+        (&ana, "erase_ask", "2026-01-02T08:00:00Z"),
+    ] {
+        w.wrote(id, action, at).await;
+    }
+    // Many between two others: a page's `next` could name the time of one of them.
+    for n in 10..22 {
+        w.wrote(&ana, "erase_ask", &format!("2026-01-04T07:{n}:00Z"))
+            .await;
+    }
+    let (_, near) = w.seated(&[("coordinator", w.near)]).await;
+    let (_, remote) = w.seated(&[("remote_coordinator", w.near)]).await;
+    let (_, two) = w
+        .seated(&[("referent", w.near), ("coordinator", w.far)])
+        .await;
+    let admin = w.s.auth.issue(w.admin.tenant, w.admin.actor, 3600).unwrap();
+    let (mut told, mut paged) = (vec![], vec![]);
+    for (who, tok) in [
+        ("the manager", &w.manager),
+        ("the coordinator", &near),
+        ("the remote coordinator", &remote),
+        ("the referent", &two),
+        ("the admin", &admin),
+    ] {
+        let mut each = vec![];
+        for id in [&ana, &ben] {
+            let path = format!("/v1/history/individual/{id}");
+            // Whoever does not see the person has no history of theirs.
+            match w.call("GET", &path, tok, None).await {
+                (StatusCode::NOT_FOUND, _) => {}
+                (st, j) => {
+                    assert_eq!(st, StatusCode::OK, "{who}: {j}");
+                    each.extend(j["items"].as_array().unwrap().clone());
+                }
+            }
+        }
+        each.sort_by_key(|x| x["id"].to_string());
+        let (mut all, _) = w.of_all(tok, "limit=100").await;
+        let shown = ids(&all, "at");
+        for x in &mut all {
+            let x = x.as_object_mut().unwrap();
+            x.remove("record_id");
+            x.remove("record");
+        }
+        let order = ids(&all, "id");
+        all.sort_by_key(|x| x["id"].to_string());
+        assert_eq!(all, each, "MORE THAN RECORD BY RECORD: {who}");
+        let (pages, nexts) = w.paged(tok).await;
+        paged.push((who, ids(&pages, "id"), order));
+        for n in &nexts {
+            let at = n.as_str().unwrap().to_string();
+            assert!(shown.contains(&at), "NEXT TELLS A HIDDEN TIME: {who}: {at}");
+        }
+        let (asked, next) = w.of_all(tok, "action=erase_ask&limit=1").await;
+        told.push(asked.len());
+        assert!(!asked.is_empty() || next.is_null(), "ASKED BY NAME: {who}");
+    }
+    for (who, pages, order) in paged {
+        assert_eq!(pages, order, "EACH PAGE: {who}");
+    }
+    assert!(
+        told.contains(&0) && told.contains(&1),
+        "both sorts: {told:?}"
+    );
+}
+
+/// Counts what a kernel asks the database: a TCP proxy that forwards each message of the client and counts those that
+/// run a statement (`E`). Only this kernel's connections pass through it, and the count is exact once a request answers.
+async fn counted(app_url: &str) -> (String, Arc<AtomicUsize>) {
+    let at = app_url.find('@').expect("user@host in the URL");
+    let slash = at + app_url[at..].find('/').expect("/database in the URL");
+    let upstream = app_url[at + 1..slash].to_string();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let asked = Arc::new(AtomicUsize::new(0));
+    let count = asked.clone();
+    tokio::spawn(async move {
+        while let Ok((client, _)) = listener.accept().await {
+            let server = TcpStream::connect(&upstream).await.unwrap();
+            let _ = (client.set_nodelay(true), server.set_nodelay(true));
+            let (mut cr, mut cw) = client.into_split();
+            let (mut sr, mut sw) = server.into_split();
+            tokio::spawn(async move { tokio::io::copy(&mut sr, &mut cw).await });
+            let count = count.clone();
+            tokio::spawn(async move {
+                // The first message has no type byte.
+                let mut head = 0;
+                loop {
+                    let mut msg = vec![0u8; head + 4];
+                    cr.read_exact(&mut msg).await?;
+                    let len = u32::from_be_bytes(msg[head..].try_into().unwrap()) as usize;
+                    msg.resize(head + len, 0);
+                    cr.read_exact(&mut msg[head + 4..]).await?;
+                    if head == 1 && msg[0] == b'E' {
+                        count.fetch_add(1, Ordering::SeqCst);
+                    }
+                    sw.write_all(&msg).await?;
+                    head = 1;
+                }
+                #[allow(unreachable_code)]
+                Ok::<_, std::io::Error>(())
+            });
+        }
+    });
+    let url = format!("{}127.0.0.1:{port}{}", &app_url[..=at], &app_url[slash..]);
+    (url, asked)
+}
+
+/// A page of the changes of many people asks the database as often as a page of a few: whatever is asked is asked once
+/// for all of them, no row is read twice, and a transaction larger than what is left of a page waits for the next page.
+#[tokio::test]
+async fn a_page_of_many_people_asks_as_often_as_one_of_few() {
+    let Some(mut w) = world().await else { return };
+    let mut people = vec![];
+    for n in 0..24 {
+        let more = json!({ "first_name": format!("Ana{n}") });
+        people.push(w.person(w.near, "learner", more).await);
+    }
+    for id in &people {
+        w.wrote(id, "import", "2026-01-05T08:00:00Z").await;
+    }
+    w.wrote(&people[0], "import", "2026-01-06T08:00:00Z").await;
+    let (url, asked) = counted(&w.db.app_url()).await;
+    let config = kernel::KernelConfig {
+        shared_url: url,
+        databases: BTreeMap::new(),
+        pool_size: 1,
+        // Longer than the test: nothing kept in memory is read again in the middle of a count.
+        placement_ttl: std::time::Duration::from_secs(3600),
+    };
+    let man = w.s.manifest;
+    let kernel = kernel::Kernel::new(
+        config,
+        kernel::Catalog::from_manifest(man),
+        kernel::AccessEngine::from_manifest(man).unwrap(),
+        Arc::new(kernel::StaticDirectory::default()),
+        w.s.clock.clone(),
+    );
+    let kernel = kernel.unwrap().with_manifest(man);
+    let kernel = Arc::new(kernel.roles_from_tenant_data().unwrap());
+    let s = Arc::into_inner(w.s).expect("nobody else holds the server");
+    w.s = Arc::new(AppState { kernel, ..s });
+    let page = async |query: &str| {
+        let before = asked.load(Ordering::SeqCst);
+        let (l, next) = w.of_all(&w.manager, query).await;
+        let spent = asked.load(Ordering::SeqCst) - before;
+        let who: BTreeSet<String> = ids(&l, "record_id").into_iter().collect();
+        (spent, who.len(), l.len(), next)
+    };
+    // What is kept in memory after the first request.
+    page("limit=2").await;
+    let few = page("limit=2").await;
+    let many = page("limit=20").await;
+    assert_eq!((few.1, many.1), (2, 20), "people on the page");
+    assert_eq!(many.0, few.0, "ASKED PERSON BY PERSON");
+    // Everybody changed at once, just before the newest entry: it is served, and they are the next page, whole.
+    let one = page("limit=2&before=2026-01-07T00:00:00Z").await;
+    assert_eq!((one.1, one.2), (1, 1), "{one:?}");
+    assert_eq!(one.0, few.0 + 1, "READ BEYOND THE PAGE");
+    let next = one.3.as_str().unwrap();
+    let rest = page(&format!("limit=2&before={next}")).await;
+    assert_eq!((rest.1, rest.2), (24, 24), "{rest:?}");
 }

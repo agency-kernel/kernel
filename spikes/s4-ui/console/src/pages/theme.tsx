@@ -23,8 +23,6 @@ export function ThemePage({ v, t, tenant, locale, edit }: { v: Loaded<ThemeConfi
   return <Resourced v={v} t={t}>{(d) => <Theme d={d} t={t} tenant={tenant} locale={locale} edit={edit} />}</Resourced>;
 }
 
-// what a colour field shows while neither the agency nor the pack names a colour
-const NONE = '#000000';
 const own = (p: Palette) => Object.keys(p.set ?? {}).length + Object.keys(p.schemes ?? {}).length > 0;
 // the same colours, however each is written: the server always answers `schemes`, an empty one included
 const norm = (p: Palette) => JSON.stringify({ set: p.set ?? {}, schemes: p.schemes ?? {} });
@@ -40,8 +38,9 @@ function Theme({ d, t, tenant, locale, edit }: { d: ThemeConfig; t: T; tenant: s
   const failing = useMemo(() => failingSchemes(pack, overlay), [pack, overlay]);
   const shown = brandOf(d.pack, overlay);
   // the colours as they are, read again on each render (a draft that arrives late, or comes back from a refused save):
-  // a second colour of the agency's own is one that differs from its main colour
-  const read: Picked = { color: shown.color ?? NONE, second: own(overlay) && shown.second !== shown.color ? shown.second : null, palette: overlay };
+  // a second colour of the agency's own is one that differs from its main colour; with no colour named (a pack value
+  // that is no #rrggbb), the field is empty and a pick there starts from no palette, not from a colour of its own
+  const read: Picked = { color: shown.color ?? '', second: own(overlay) && shown.second !== shown.color ? shown.second : null, palette: overlay };
   // what was picked, kept apart from the shades mixed from it (which are moved until they read), while those shades are
   // still the colours; and the draft as it was before a second colour was ticked
   const [picked, setPicked] = useState<Picked | null>(null);

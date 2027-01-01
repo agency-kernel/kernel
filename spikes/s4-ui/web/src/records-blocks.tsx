@@ -865,7 +865,7 @@ export const RecordsDetail = ({ node, ctx }: NodeProps) => {
   const row = res.rows[0];
   const { p, meta } = tenantDetail(node.props as any, useMeta(ctx, node.props.query), row);
   // k-person-picture: a file the reader just uploaded or removed here, so the header's picture follows it
-  // keyed by the record and the digest of the file it replaced: a record read again with another file drops it
+  // (a field name to its value), kept for the record object as read: a record read again (another object) drops it
   const [files, setFiles] = useState<{ row: Row | undefined; values: Record<string, unknown> }>({ row: undefined, values: {} });
   if (!p.query) return null;
   // G37, G-UX-1: a refused or failed read says so (with a retry); one under way says it is loading

@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0178_audit_assist_words.sql
+-- Newest migration when written: 0179_people_changes.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -292,6 +292,7 @@ CREATE TABLE IF NOT EXISTS trail (
   PRIMARY KEY (tenant_id, id)
 );
 CREATE INDEX IF NOT EXISTS trail_record ON trail (tenant_id, record_id);
+CREATE INDEX IF NOT EXISTS trail_entity_at ON trail (tenant_id, entity, at);
 SELECT kernel_protect('trail');
 
 CREATE TABLE IF NOT EXISTS config_values (
@@ -2241,6 +2242,7 @@ BEGIN
     PERFORM kernel_protect(format('%I.trail', s)::regclass);
   END IF;
   EXECUTE format('CREATE INDEX IF NOT EXISTS trail_record ON %I.trail (tenant_id, record_id)', s);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS trail_entity_at ON %I.trail (tenant_id, entity, at)', s);
   IF to_regclass(format('%I.config_values', s)) IS NULL THEN
     EXECUTE format('CREATE TABLE %I.config_values (LIKE public.config_values INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
     EXECUTE format('ALTER TABLE %I.config_values ADD PRIMARY KEY (tenant_id, id)', s);

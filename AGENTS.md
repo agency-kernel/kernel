@@ -60,7 +60,10 @@ tier; only the manual work changes.
   cause on its own branch before new feature work, or name who owns it. No separate job watches it.
 - **Shared files: one file per branch.** A new rules block goes in its own file,
   `packs/<pack>/access/policies.d/<entity or feature>.cedar` (loaded after `policies.cedar` in file-name order,
-  `join_policies` in crates/manifest/src/lib.rs), never appended to `policies.cedar`; change a block where it lives. Lessons (optional)
+  `join_policies` in crates/manifest/src/lib.rs), never appended to `policies.cedar`; change a block where it lives.
+  Likewise a new automation, message template, reason code or set of labels goes in `automations.d/`, `messaging.d/`,
+  `core/reasons.d/` or `i18n/<lang>/`, one file per branch, an automation's lock line beside it in
+  `automations.d/<name>.lock` (packs/README.md). Lessons (optional)
   go in `docs/lessons.d/<branch-slug>.md`; never hand-edit a
   generated file, regenerate it: `tools/regen.sh` runs every generator listed in `tools/regen/generated.toml`, and
   `tools/regen.sh --check` (a CI step) fails when a committed generated file differs from what they write.

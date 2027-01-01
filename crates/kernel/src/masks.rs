@@ -749,30 +749,6 @@ impl Kernel {
         })
     }
 
-    /// Not found unless the reader reads record `id` of `t` in full (`view`), not as a summary only (G41): for what
-    /// a summary does not hold, a record's history first. Call after the record's own read.
-    pub(crate) async fn read_in_full(
-        &self,
-        s: &Session,
-        ctx: &RequestCtx,
-        t: &Table,
-        id: Uuid,
-    ) -> Result<(), KernelError> {
-        let rv = self.read_view(s, ctx, t)?;
-        if !rv.summary_only || rv.full == Residual::Always {
-            return Ok(());
-        }
-        if rv.full == Residual::Never
-            || s.tx
-                .query(&query::select_by_id(t, ctx.tenant, id, &rv.full)?)
-                .await?
-                .is_empty()
-        {
-            return Err(KernelError::NotFound);
-        }
-        Ok(())
-    }
-
     /// `view` widened to the rows the reader may read as a summary (G41): `view` OR `view_summary`, where `t`
     /// declares a summary; `view` otherwise.
     pub(crate) fn summary_rows(

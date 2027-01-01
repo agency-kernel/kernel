@@ -691,18 +691,23 @@ impl Kernel {
         Ok(())
     }
 
-    /// The names (`x.<code>`) of the tenant's fields the caller reads on record `id`.
+    /// For each of `ids`, the names (`x.<code>`) of the tenant's fields the caller reads there.
     pub(crate) async fn tenant_fields_read(
         &self,
         s: &Session,
         ctx: &RequestCtx,
         t: &Table,
-        id: Uuid,
-    ) -> Result<BTreeSet<String>, KernelError> {
+        ids: &[Uuid],
+    ) -> Result<BTreeMap<Uuid, BTreeSet<String>>, KernelError> {
         let defs = self.tenant_defs(s, ctx, t).await?;
-        let readers = self.readers(s, ctx, t, &defs, &[id]).await?;
-        let seen = defs.iter().zip(&readers).filter(|(_, r)| r.contains(&id));
-        Ok(seen.map(|(d, _)| name(&d.code)).collect())
+        let readers = self.readers(s, ctx, t, &defs, ids).await?;
+        let mut out: BTreeMap<Uuid, BTreeSet<String>> = BTreeMap::new();
+        for (d, seen) in defs.iter().zip(readers) {
+            for id in seen {
+                out.entry(id).or_default().insert(name(&d.code));
+            }
+        }
+        Ok(out)
     }
 
     /// Checks what a write sends for record `id`, on the row as it is stored: every refusal at once. A code that is

@@ -156,9 +156,19 @@ for (const [name, base] of [['web', WEB], ['native', NATIVE]] as const) {
   });
 
   test(`k-person-picture ${name}: a file that draws no image gives the initials`, async ({ page }) => {
+    // The initials also show while the file is read: only once the picture was put on the page and failed do they prove
+    // the fallback, so the page records whether a picture element ever appeared.
+    const drawn = name === 'web' ? 'img[data-picture="picture"]' : '[data-testid="picture-picture"]';
+    await page.addInitScript((sel) => {
+      new MutationObserver(() => {
+        if (document.querySelector(sel)) (window as any).__pictureTried = true;
+      }).observe(document, { subtree: true, childList: true });
+    }, drawn);
     await open(page, base, 'l-1', { notImage: true });
+    await expect.poll(() => page.evaluate(() => (window as any).__pictureTried === true), { message: 'THE PICTURE WAS TRIED' }).toBe(true);
     const initials = name === 'web' ? page.locator('[data-picture="picture"][data-initials]') : page.getByTestId('initials-picture');
     await expect(initials, 'A PICTURE THAT CANNOT BE DRAWN GIVES THE INITIALS').toHaveText('L');
+    await expect(page.locator(drawn)).toHaveCount(0);
   });
 }
 

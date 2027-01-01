@@ -1,5 +1,4 @@
 {
-  "console/src/pages/theme.tsx": { "colours": 1, "sizes": 0 },
   "console/src/screens/screens.css": { "colours": 0, "sizes": 10 },
   "console/src/styles.css": { "colours": 0, "sizes": 15 },
   "native/src/NativeApp.tsx": { "colours": 0, "sizes": 33 },
@@ -22,7 +21,7 @@
   "web/src/blocks/onboarding/styles.css": { "colours": 0, "sizes": 1 },
   "web/src/blocks/order/native.tsx": { "colours": 0, "sizes": 1 },
   "web/src/blocks/overlay/styles.css": { "colours": 0, "sizes": 1 },
-  "web/src/blocks/popup/native.tsx": { "colours": 0, "sizes": 9 },
+  "web/src/blocks/popup/native.tsx": { "colours": 0, "sizes": 7 },
   "web/src/blocks/table-limits/native.tsx": { "colours": 0, "sizes": 1 },
   "web/src/blocks/table/cells.css": { "colours": 0, "sizes": 1 },
   "web/src/blocks/video-call/styles.css": { "colours": 0, "sizes": 3 },

@@ -102,8 +102,8 @@ mutations:
   - id: hidden-command-run-history
     rule: rpr-13
     file: crates/kernel/src/history.rs
-    search: "hidden.contains(action) || after.iter().any(|f| action.starts_with(f))"
-    replace: "hidden.contains(action) || (after.is_empty() && false)"
+    search: '|| after.iter().any(|f| action.starts_with(f))'
+    replace: '|| (after.is_empty() && false)'
     run: cargo test -p server --all-features --test reports families_read_validated_sections_without_internal_fields
     fails_with: "PARENT READS THAT STAFF ASKED"
     needs: [db]

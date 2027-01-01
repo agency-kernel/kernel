@@ -1,15 +1,32 @@
 //! The one list of the providers an agency may connect (ADR 037), one line each. Start-up, the outbox, the worker's
 //! rounds and the routes all read it: a provider that is not here is declared nowhere and built nowhere.
 //!
-//! Only simulators are in it so far. A real provider's adapter is linked for tests alone (`Cargo.toml`,
-//! `tests/providers.rs`) until it is put on offer; then it is a dependency and a line here.
-use std::sync::Arc;
+//! The real ones are used with the agency's own account only: the platform has none, and an agency that connects
+//! nothing sends nothing. Each came in with the owner's yes (`tests/providers.rs` holds the approved ones); they are
+//! tested on fakes of the providers, never run against one.
+use std::sync::{Arc, LazyLock};
 
 use adapter_channels::trial::TestSend;
 use adapter_channels::{email, push, sms};
+use adapter_email_hubspot::HubSpot;
+use adapter_email_sendgrid::SendGrid;
+use adapter_email_smtp::Smtp;
+use adapter_push_http::Firebase;
+use adapter_sms_twilio::Twilio;
 use kernel_api::connections::{ConnectionTester, ProviderDecl};
 
-type Make<S> = fn() -> Box<S>;
+type Make<S> = fn() -> Result<Box<S>, String>;
+
+/// One of each for the process: a dispatcher is made for each round, and the connections and tokens it keeps outlive it.
+type One<T> = LazyLock<Result<T, String>>;
+static FIREBASE: One<Firebase> = LazyLock::new(Firebase::new);
+static HUBSPOT: One<HubSpot> = LazyLock::new(HubSpot::new);
+static SENDGRID: One<SendGrid> = LazyLock::new(SendGrid::new);
+static TWILIO: One<Twilio> = LazyLock::new(Twilio::new);
+
+fn one<T: Clone>(kept: &One<T>) -> Result<T, String> {
+    (**kept).clone()
+}
 
 /// How a provider is made, by what it serves: one written for another kind does not compile.
 #[derive(Clone, Copy)]
@@ -28,57 +45,81 @@ pub enum Serves {
 pub struct Offered {
     pub serves: Serves,
     /// Its test (ADR 037 decision 3): without one a new connection of it would stay in `testing` for ever.
-    pub tester: fn() -> Arc<dyn ConnectionTester>,
+    pub tester: fn() -> Result<Arc<dyn ConnectionTester>, String>,
 }
 
 pub const OFFERED: &[Offered] = &[
     Offered {
-        serves: Serves::Ai(|| Box::new(adapter_ai::simulator::Simulator)),
-        tester: || Arc::new(adapter_ai::simulator::Simulator),
+        serves: Serves::Ai(|| Ok(Box::new(adapter_ai::simulator::Simulator))),
+        tester: || Ok(Arc::new(adapter_ai::simulator::Simulator)),
     },
     Offered {
-        serves: Serves::Calendar(|| Box::new(adapter_calendar::simulator::Simulator::default())),
-        tester: || Arc::new(adapter_calendar::simulator::Simulator::default()),
+        serves: Serves::Calendar(|| {
+            Ok(Box::new(adapter_calendar::simulator::Simulator::default()))
+        }),
+        tester: || Ok(Arc::new(adapter_calendar::simulator::Simulator::default())),
     },
     Offered {
-        serves: Serves::Content(|| Box::new(adapter_content::simulator::Simulator)),
-        tester: || Arc::new(adapter_content::simulator::Simulator),
+        serves: Serves::Content(|| Ok(Box::new(adapter_content::simulator::Simulator))),
+        tester: || Ok(Arc::new(adapter_content::simulator::Simulator)),
     },
     Offered {
-        serves: Serves::Crm(|| Box::new(adapter_crm::simulator::Simulator::default())),
-        tester: || Arc::new(adapter_crm::simulator::Simulator::default()),
+        serves: Serves::Crm(|| Ok(Box::new(adapter_crm::simulator::Simulator::default()))),
+        tester: || Ok(Arc::new(adapter_crm::simulator::Simulator::default())),
     },
     Offered {
-        serves: Serves::Email(|| Box::new(email::simulator::shared())),
-        tester: || Arc::new(TestSend::new(email::simulator::shared())),
+        serves: Serves::Email(|| Ok(Box::new(email::simulator::shared()))),
+        tester: || Ok(Arc::new(TestSend::new(email::simulator::shared()))),
     },
     Offered {
-        serves: Serves::Push(|| Box::new(push::simulator::Simulator::shared())),
-        tester: || Arc::new(push::simulator::Simulator::shared()),
+        serves: Serves::Push(|| Ok(Box::new(push::simulator::Simulator::shared()))),
+        tester: || Ok(Arc::new(push::simulator::Simulator::shared())),
     },
     Offered {
-        serves: Serves::Sms(|| Box::new(sms::simulator::shared())),
-        tester: || Arc::new(TestSend::new(sms::simulator::shared())),
+        serves: Serves::Sms(|| Ok(Box::new(sms::simulator::shared()))),
+        tester: || Ok(Arc::new(TestSend::new(sms::simulator::shared()))),
     },
     Offered {
-        serves: Serves::Training(|| Box::new(adapter_training::simulator::Simulator::default())),
-        tester: || Arc::new(adapter_training::simulator::Simulator::default()),
+        serves: Serves::Training(|| {
+            Ok(Box::new(adapter_training::simulator::Simulator::default()))
+        }),
+        tester: || Ok(Arc::new(adapter_training::simulator::Simulator::default())),
+    },
+    Offered {
+        serves: Serves::Email(|| Ok(Box::new(one(&HUBSPOT)?))),
+        tester: || Ok(Arc::new(TestSend::new(one(&HUBSPOT)?))),
+    },
+    Offered {
+        serves: Serves::Email(|| Ok(Box::new(one(&SENDGRID)?))),
+        tester: || Ok(Arc::new(TestSend::new(one(&SENDGRID)?))),
+    },
+    Offered {
+        serves: Serves::Email(|| Ok(Box::new(Smtp::default()))),
+        tester: || Ok(Arc::new(TestSend::new(Smtp::default()))),
+    },
+    Offered {
+        serves: Serves::Push(|| Ok(Box::new(one(&FIREBASE)?))),
+        tester: || Ok(Arc::new(one(&FIREBASE)?)),
+    },
+    Offered {
+        serves: Serves::Sms(|| Ok(Box::new(one(&TWILIO)?))),
+        tester: || Ok(Arc::new(TestSend::new(one(&TWILIO)?))),
     },
 ];
 
 impl Serves {
     /// What the adapter itself declares.
-    pub fn declaration(&self) -> ProviderDecl {
-        match self {
-            Self::Ai(make) => make().declaration(),
-            Self::Calendar(make) => make().declaration(),
-            Self::Content(make) => make().declaration(),
-            Self::Crm(make) => make().declaration(),
-            Self::Email(make) => make().declaration(),
-            Self::Push(make) => make().declaration(),
-            Self::Sms(make) => make().declaration(),
-            Self::Training(make) => make().declaration(),
-        }
+    pub fn declaration(&self) -> Result<ProviderDecl, String> {
+        Ok(match self {
+            Self::Ai(make) => make()?.declaration(),
+            Self::Calendar(make) => make()?.declaration(),
+            Self::Content(make) => make()?.declaration(),
+            Self::Crm(make) => make()?.declaration(),
+            Self::Email(make) => make()?.declaration(),
+            Self::Push(make) => make()?.declaration(),
+            Self::Sms(make) => make()?.declaration(),
+            Self::Training(make) => make()?.declaration(),
+        })
     }
 
     /// The kind it is made for (`packs/core/connections.yaml`): its declaration says the same.
@@ -96,12 +137,12 @@ impl Serves {
     }
 }
 
-/// What the kernel lets an agency choose.
-pub fn declared() -> Vec<ProviderDecl> {
+/// What the kernel lets an agency choose. One that cannot be made here stops start-up, with the reason.
+pub fn declared() -> Result<Vec<ProviderDecl>, String> {
     OFFERED.iter().map(|o| o.serves.declaration()).collect()
 }
 
-pub fn testers() -> Vec<Arc<dyn ConnectionTester>> {
+pub fn testers() -> Result<Vec<Arc<dyn ConnectionTester>>, String> {
     OFFERED.iter().map(|o| (o.tester)()).collect()
 }
 
@@ -109,7 +150,8 @@ macro_rules! services {
     ($($of:ident: $serves:ident => $service:ty;)+) => {$(
         pub(crate) fn $of() -> Vec<Box<$service>> {
             let made = OFFERED.iter().filter_map(|o| match o.serves {
-                Serves::$serves(make) => Some(make()),
+                // Start-up made each once and would have stopped.
+                Serves::$serves(make) => make().ok(),
                 _ => None,
             });
             made.collect()
@@ -135,8 +177,8 @@ mod tests {
     /// the outside system is never asked.
     #[test]
     fn whatever_is_on_offer_is_handed_out() {
-        let ids: Vec<&str> = declared().iter().map(|d| d.id).collect();
-        let tested: Vec<&str> = testers().iter().map(|t| t.provider()).collect();
+        let ids: Vec<&str> = declared().unwrap().iter().map(|d| d.id).collect();
+        let tested: Vec<&str> = testers().unwrap().iter().map(|t| t.provider()).collect();
         assert_eq!(tested, ids, "A PROVIDER THAT NO TEST REACHES");
         let given = [
             ("ai", ai().len()),

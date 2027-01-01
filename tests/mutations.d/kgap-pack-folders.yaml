@@ -1,0 +1,180 @@
+format: mutations/1
+# Folders beside the shared pack files: read, merged in order, an entry in two files refused, a misnamed file refused.
+mutations:
+  # Each part of a folder file dropped: the pack read from its folders loses that part, and says which (a template, a
+  # purpose or an audience something else uses: the pack no longer loads, naming it).
+  - id: kgap-folders-templates-read
+    rule: kgap-pack-folders-1
+    file: crates/manifest/src/pack_folders.rs
+    search: "        add_named(path, \"template\", &mut all.templates, templates, |t| &t.key)?;\n"
+    replace: "        drop(templates);\n"
+    run: cargo test -p manifest --lib a_pack_reads_the_same_from_its_folders
+    fails_with: "template message.report.daily_available is not declared"
+  - id: kgap-folders-principals-read
+    rule: kgap-pack-folders-1
+    file: crates/manifest/src/pack_folders.rs
+    search: "add_named(path, \"principal\", &mut all.principals, principals, |p| {"
+    replace: "add_named(path, \"principal\", &mut all.principals, vec![], |p| {"
+    run: cargo test -p manifest --lib a_pack_reads_the_same_from_its_folders
+    fails_with: "A PRINCIPAL OF A FOLDER FILE IS LOST"
+  - id: kgap-folders-automations-read
+    rule: kgap-pack-folders-1
+    file: crates/manifest/src/pack_folders.rs
+    search: "add_named(path, \"automation\", &mut all.automations, automations, |a| {"
+    replace: "add_named(path, \"automation\", &mut all.automations, vec![], |a| {"
+    run: cargo test -p manifest --lib a_pack_reads_the_same_from_its_folders
+    fails_with: "AN AUTOMATION OF A FOLDER FILE IS LOST"
+  - id: kgap-folders-channels-read
+    rule: kgap-pack-folders-1
+    file: crates/manifest/src/pack_folders.rs
+    search: "        add_named(path, \"channel\", &mut all.channels, channels, |c| c)?;\n"
+    replace: "        drop(channels);\n"
+    run: cargo test -p manifest --lib a_pack_reads_the_same_from_its_folders
+    fails_with: "A CHANNEL OF A FOLDER FILE IS LOST"
+  - id: kgap-folders-purposes-read
+    rule: kgap-pack-folders-1
+    file: crates/manifest/src/pack_folders.rs
+    search: "        add_named(path, \"purpose\", &mut all.purposes, purposes, |c| c)?;\n"
+    replace: "        drop(purposes);\n"
+    run: cargo test -p manifest --lib a_pack_reads_the_same_from_its_folders
+    fails_with: "purpose sign_in is not declared"
+  - id: kgap-folders-audiences-read
+    rule: kgap-pack-folders-1
+    file: crates/manifest/src/pack_folders.rs
+    search: "                have.insert(name, set);\n"
+    replace: "                drop((name, set));\n"
+    run: cargo test -p manifest --lib a_pack_reads_the_same_from_its_folders
+    fails_with: "has no audience family_in_app"
+  - id: kgap-folders-reasons-read
+    rule: kgap-pack-folders-1
+    file: crates/manifest/src/pack_folders.rs
+    search: "        add_named(path, \"reason\", &mut all.reasons, reasons, |r| &r.code)?;\n"
+    replace: "        drop(reasons);\n"
+    run: cargo test -p manifest --lib a_pack_reads_the_same_from_its_folders
+    fails_with: "A REASON OF A FOLDER FILE IS LOST"
+  # A name in two files allowed (one check for every kind of entry), and the refusals of the folder files.
+  - id: kgap-folders-name-twice
+    rule: kgap-pack-folders-1
+    file: crates/manifest/src/pack_folders.rs
+    search: "        if have.iter().any(|h| name(h) == name(&x)) {\n"
+    replace: "        if have.iter().any(|h| name(h) == name(&x)) && false {\n"
+    run: cargo test -p manifest --lib an_entry_in_two_files_is_refused
+    fails_with: "an automation IN TWO FILES LOADS"
+  - id: kgap-folders-pack-wide-setting
+    rule: kgap-pack-folders-1
+    file: crates/manifest/src/pack_folders.rs
+    search: "        if recipient_locale.is_some() || recipient_time_zone.is_some() || person_names.is_some() {\n"
+    replace: "        if recipient_time_zone.is_some() || person_names.is_some() {\n"
+    run: cargo test -p manifest --lib an_entry_in_two_files_is_refused
+    fails_with: "the recipient's language IN TWO FILES LOADS"
+  - id: kgap-folders-person-names
+    rule: kgap-pack-folders-1
+    file: crates/manifest/src/pack_folders.rs
+    search: "        if recipient_locale.is_some() || recipient_time_zone.is_some() || person_names.is_some() {\n"
+    replace: "        if recipient_locale.is_some() || recipient_time_zone.is_some() {\n"
+    run: cargo test -p manifest --lib an_entry_in_two_files_is_refused
+    fails_with: "a setting of the whole pack IN TWO FILES LOADS"
+  - id: kgap-folders-automations-format
+    rule: kgap-pack-folders-1
+    file: crates/manifest/src/pack_folders.rs
+    search: "        format(path, &fmt, \"automations/1\")?;\n"
+    replace: "        let _ = &fmt;\n"
+    run: cargo test -p manifest --lib an_entry_in_two_files_is_refused
+    fails_with: "an automations.d file of another format IN TWO FILES LOADS"
+  - id: kgap-folders-messaging-format
+    rule: kgap-pack-folders-1
+    file: crates/manifest/src/pack_folders.rs
+    search: "        format(path, &fmt, \"messaging/1\")?;\n"
+    replace: "        let _ = &fmt;\n"
+    run: cargo test -p manifest --lib an_entry_in_two_files_is_refused
+    fails_with: "a messaging.d file of another format IN TWO FILES LOADS"
+  - id: kgap-folders-reasons-format
+    rule: kgap-pack-folders-1
+    file: crates/manifest/src/pack_folders.rs
+    search: "        format(path, &fmt, \"reasons/1\")?;\n"
+    replace: "        let _ = &fmt;\n"
+    run: cargo test -p manifest --lib an_entry_in_two_files_is_refused
+    fails_with: "a reasons.d file of another format IN TWO FILES LOADS"
+  # An automation's lock beside its folder file not read: a branch would have to add a line to the shared lock again.
+  - id: kgap-folders-automation-lock
+    rule: kgap-pack-folders-1
+    file: crates/manifest/src/packs.rs
+    search: "    for folder in [\"automations.d\", \"messaging.d\"] {\n"
+    replace: "    for folder in [\"messaging.d\"] {\n"
+    run: cargo test -p manifest --lib a_folder_lock_is_read_beside_its_file
+    fails_with: "THE LOCK OF AN automations.d FILE IS NOT READ"
+  # A lock file read as a pack file: refused as a misnamed folder file, the pack no longer loads.
+  - id: kgap-folders-lock-not-pack
+    rule: kgap-pack-folders-1
+    file: crates/manifest/src/pack_files.rs
+    search: "        name.ends_with(\".lock\") && !d.contains(\"/access/\") && LOCKED.iter().any(|w| d.ends_with(w));\n"
+    replace: "        false;\n"
+    run: cargo test -p manifest --lib a_misnamed_folder_file_is_refused
+    fails_with: "A LOCK FILE IS READ AS A PACK FILE"
+  # rev8 #721: a `.lock` file skipped in every folder, policies.d too: a rules block named block.lock loads without its
+  # forbid (access widened).
+  - id: kgap-folders-lock-everywhere
+    rule: kgap-pack-folders-1
+    file: crates/manifest/src/pack_files.rs
+    search: "        name.ends_with(\".lock\") && !d.contains(\"/access/\") && LOCKED.iter().any(|w| d.ends_with(w));\n"
+    replace: "        name.ends_with(\".lock\");\n"
+    run: cargo test -p manifest --lib every_file_under_policies_d_reaches_the_loader
+    fails_with: "policies.d/block.lock must be read"
+  # rev6 #740: a lock skipped in any folder whose path ends like a locked one, under access/ too:
+  # access/policies.d/automations.d/block.lock loads without its forbid (access widened).
+  - id: kgap-folders-access-lock
+    rule: kgap-pack-folders-1
+    file: crates/manifest/src/pack_files.rs
+    search: "        name.ends_with(\".lock\") && !d.contains(\"/access/\") && LOCKED.iter().any(|w| d.ends_with(w));\n"
+    replace: "        name.ends_with(\".lock\") && LOCKED.iter().any(|w| d.ends_with(w));\n"
+    run: cargo test -p manifest --lib every_file_under_policies_d_reaches_the_loader
+    fails_with: "A LOCK UNDER access/ IS SKIPPED"
+  # A misnamed folder file skipped by the walker: its entries vanish without a word.
+  - id: kgap-folders-misnamed-skipped
+    rule: kgap-pack-folders-1
+    file: crates/manifest/src/pack_files.rs
+    search: "const READ_WHOLE: [&str; 4] = [\"/automations.d/\", \"/messaging.d/\","
+    replace: "const READ_WHOLE: [&str; 4] = [\"/automations.d/\", \"/messaging.d.off/\","
+    run: cargo test -p manifest --lib a_misnamed_folder_file_is_refused
+    fails_with: "notes.txt IS SKIPPED"
+  # A folder file of any name accepted by the loader.
+  - id: kgap-folders-misnamed-loaded
+    rule: kgap-pack-folders-1
+    file: crates/manifest/src/pack_folders.rs
+    search: "    if !name.ends_with(\".yaml\") {\n"
+    replace: "    if name.is_empty() {\n"
+    run: cargo test -p manifest --lib a_misnamed_folder_file_is_refused
+    fails_with: "x.yml LOADS"
+  # A language folder's labels put under English whatever the folder's language.
+  - id: kgap-folders-language
+    rule: kgap-pack-folders-1
+    file: crates/manifest/src/lib.rs
+    search: "                        i18n::ENGLISH => i18n::add(&mut labels, path, yaml(path, text)?)?,\n                        lang => i18n::add("
+    replace: "                        _ if true => i18n::add(&mut labels, path, yaml(path, text)?)?,\n                        lang => i18n::add("
+    run: cargo test -p manifest --lib a_pack_reads_the_same_from_its_folders
+    fails_with: "label [a-z_.]+ defined twice"
+  # Folder reason codes left out of the contract surface: a new code would land unfrozen.
+  - id: kgap-folders-contract-reasons
+    rule: kgap-pack-folders-1
+    file: crates/fitness/src/contract.rs
+    search: "        all.extend(reasons(f)?);\n"
+    replace: "        let _ = f;\n"
+    run: cargo test -p fitness --test contract a_folder_reason_is_in_the_surface
+    fails_with: "A FOLDER REASON IS NOT IN THE SURFACE"
+  # rev8 #721 SHOULD 2: a second lock line of an id and version kept (the last one wins): a version changes without a
+  # new one, the edit hidden in another lock file.
+  - id: kgap-folders-locked-twice
+    rule: kgap-pack-folders-1
+    file: crates/manifest/src/lib.rs
+    search: "        if locked.insert((id.to_string(), v), fp.to_string()).is_some() {\n"
+    replace: "        if locked.insert((id.to_string(), v), fp.to_string()).is_some() && false {\n"
+    run: cargo test -p manifest --lib an_automation_locked_twice_is_refused
+    fails_with: "A VERSION LOCKED TWICE LOADS"
+  # rev8 #721 NIT 3: a lock left over from a gone file read as if its automation were still there.
+  - id: kgap-folders-lock-without-file
+    rule: kgap-pack-folders-1
+    file: crates/manifest/src/packs.rs
+    search: "                if !p.with_extension(\"yaml\").is_file() {\n"
+    replace: "                if false {\n"
+    run: cargo test -p manifest --lib a_folder_lock_is_read_beside_its_file
+    fails_with: "A LOCK WITHOUT ITS FILE IS READ"

@@ -6,8 +6,8 @@ mutations:
   - id: history-scope
     rule: hist-1
     file: crates/kernel/src/history.rs
-    search: "            self.s_get(&s, ctx, entity, id).await?;\n"
-    replace: "\n"
+    search: 'let q = query::select_by_ids_masked(t, ctx.tenant, ids, &view, &masks)?;'
+    replace: 'let q = query::select_by_ids_masked(t, ctx.tenant, ids, &Residual::Always, &masks)?;'
     run: cargo test -p server --all-features --test history history_of_a_hidden_record_is_not_found
     needs: [db]
     fails_with: "a hidden record's history is not found|hidden and missing answer the same"
@@ -17,8 +17,8 @@ mutations:
   - id: history-id-input-fail-closed
     rule: hist-3
     file: crates/kernel/src/history.rs
-    search: "            let Some(target) = ref_target(t, &k) else {\n                continue;\n            };\n"
-    replace: "            let Some(target) = ref_target(t, &k) else {\n                out.insert(k, v);\n                continue;\n            };\n"
+    search: 'ref_target(t, k).is_some_and(|target| sees(target, id))'
+    replace: 'ref_target(t, k).is_none_or(|target| sees(target, id))'
     run: cargo test -p server --all-features --test history history_carries_no_other_actors_id -- --test-threads=4
     needs: [db]
     fails_with: "history carries an id input without a target"
@@ -27,8 +27,8 @@ mutations:
   - id: history-clamped-to-page-size
     rule: hist-3
     file: crates/kernel/src/history.rs
-    search: "rows.into_iter().take(max as usize)"
-    replace: "rows.into_iter()"
+    search: 'rows.into_iter().take(max as usize)'
+    replace: 'rows.into_iter()'
     run: cargo test -p server --all-features --test history history_is_clamped_by_the_tenants_page_size -- --test-threads=4
     needs: [db]
     fails_with: "history not clamped to the page size"
@@ -38,8 +38,8 @@ mutations:
   - id: history-ref-input-needs-visible-target
     rule: hist-3
     file: crates/kernel/src/history.rs
-    search: "            if view != Residual::Never\n                && !s\n"
-    replace: "            if true\n                || !s\n"
+    search: 'ref_target(t, k).is_some_and(|target| sees(target, id))'
+    replace: 'ref_target(t, k).is_some_and(|target| true || sees(target, id))'
     run: cargo test -p server --all-features --test history history_keeps_a_reference_input_only_for_who_sees_its_target -- --test-threads=4
     needs: [db]
     fails_with: "history carries an id the reader cannot see"
@@ -59,8 +59,8 @@ mutations:
   - id: field-mask-history-inputs
     rule: S66
     file: crates/kernel/src/history.rs
-    search: "                    if inputs_shown {"
-    replace: "                    if true {"
+    search: 'false => sight.inputs && shown(k, v),'
+    replace: 'false => shown(k, v),'
     run: cargo test -p server --all-features --test reports staff_without_view_internal_learn_nothing_from_a_write
     fails_with: "manager reads history inputs"
     needs: [db]
@@ -70,8 +70,8 @@ mutations:
   - id: field-mask-history-entries
     rule: S66
     file: crates/kernel/src/history.rs
-    search: "                    .filter(|e| is_hidden(&e.action))"
-    replace: "                    .filter(|_| false)"
+    search: "            .filter(|e| is_hidden(&e.action))"
+    replace: "            .filter(|_| false)"
     run: cargo test -p server --all-features --test reports families_read_validated_sections_without_internal_fields
     fails_with: "parent reads the return in the history"
     needs: [db]
@@ -81,8 +81,8 @@ mutations:
   - id: field-mask-history-transaction
     rule: S66
     file: crates/kernel/src/history.rs
-    search: "                    .filter(|e| !hidden_at.contains(&e.at))"
-    replace: "                    .filter(|e| !hidden.contains(e.action.as_str()))"
+    search: "            .filter(|e| !hidden_at.contains(&e.at))"
+    replace: "            .filter(|e| !sight.hidden.contains(e.action.as_str()))"
     run: cargo test -p server --all-features --test reports history_leaves_out_writes_that_may_set_a_hidden_field_and_their_transaction
     fails_with: "parent reads an entry of a hidden write's transaction"
     needs: [db]

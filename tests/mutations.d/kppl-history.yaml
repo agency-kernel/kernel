@@ -32,8 +32,8 @@ mutations:
   - id: kppl-history-person
     rule: S64
     file: crates/kernel/src/history.rs
-    search: "if kept.contains(&c.field) &&"
-    replace: "if (true || kept.contains(&c.field)) &&"
+    search: '.retain(|c| sight.kept.contains(&c.field) && names_seen(c));'
+    replace: '.retain(names_seen);'
     run: cargo test -p server --all-features --test person_history the_person_reads
     fails_with: "THE PERSON"
     needs: [db]
@@ -77,8 +77,8 @@ mutations:
   - id: kppl-history-names
     rule: ADR-004
     file: crates/kernel/src/history.rs
-    search: "            if !seen[&key] {"
-    replace: "            if false && !seen[&key] {"
+    search: 'ids.all(|id| id.is_some_and(|id| sees(target, id)))'
+    replace: 'ids.all(|id| id.is_some_and(|id| true || sees(target, id)))'
     run: cargo test -p server --all-features --test person_history a_name_out_of_reach
     fails_with: "OUT OF REACH: the new name: 1"
     needs: [db]
@@ -86,8 +86,8 @@ mutations:
   - id: kppl-history-names-before
     rule: ADR-004
     file: crates/kernel/src/history.rs
-    search: "for id in named(&c.from).chain(named(&c.to)) {"
-    replace: "for id in named(&c.to) {"
+    search: 'let mut ids = named(&c.from).chain(named(&c.to));'
+    replace: 'let mut ids = named(&c.to);'
     run: cargo test -p server --all-features --test person_history a_name_out_of_reach
     fails_with: "OUT OF REACH: the old name: 1"
     needs: [db]
@@ -95,8 +95,8 @@ mutations:
   - id: kppl-history-names-list
     rule: ADR-004
     file: crates/kernel/src/history.rs
-    search: "ref_target(t, &c.field).or(list.map(|l| l.target.as_str()))"
-    replace: "ref_target(t, &c.field).or(list.map(|l| l.target.as_str()).filter(|_| false))"
+    search: 'ref_target(t, field).or(list.map(|l| l.target.as_str()))'
+    replace: 'ref_target(t, field).or(list.map(|l| l.target.as_str()).filter(|_| false))'
     run: cargo test -p server --all-features --test person_history a_name_out_of_reach
     fails_with: "A LIST: 2"
     needs: [db]
@@ -256,3 +256,63 @@ mutations:
     run: cargo test -p server --all-features --test platform a_worker_round_purges_the_sign_ins
     fails_with: "SIGN-INS: THE WORKER'S ROUND PURGES"
     needs: [db]
+
+  # The changes of all people: a role the agency does not list reads those of the people it sees.
+  - id: kppl-histories-listed
+    rule: hist-1
+    file: crates/kernel/src/history.rs
+    search: "let reach = self.residual_held(s, ctx, t, Some(&listed), false, \"view\")?;"
+    replace: "let reach = self.residual(s, ctx, t, \"view\")?;"
+    run: cargo test -p server --all-features --test person_history the_changes_of_all_people_are_one_list
+    needs: [db]
+    fails_with: "A ROLE THAT IS NOT LISTED"
+
+  # An entry hidden record by record shows in the list of all.
+  - id: kppl-histories-hidden
+    rule: hist-1
+    file: crates/kernel/src/history.rs
+    search: "let all = self.unhidden(sight, all).into_iter().filter(asks);"
+    replace: "let all = all.into_iter().filter(asks);"
+    run: cargo test -p server --all-features --test person_history the_list_tells_no_more_than_each_person
+    needs: [db]
+    fails_with: "MORE THAN RECORD BY RECORD"
+
+  # The next page starts at the time of an entry the reader may not know of.
+  - id: kppl-histories-next
+    rule: hist-1
+    file: crates/kernel/src/history.rs
+    search: "last.or(oldest)"
+    replace: "oldest.or(last)"
+    run: cargo test -p server --all-features --test person_history the_list_tells_no_more_than_each_person
+    needs: [db]
+    fails_with: "NEXT TELLS A HIDDEN TIME"
+
+  # A page ends in the middle of what one transaction wrote: the rest is on no page.
+  - id: kppl-histories-whole
+    rule: hist-3
+    file: crates/kernel/src/history.rs
+    search: "shown.retain(|(_, e)| e.at > cut || (whole && e.at == cut));"
+    replace: "let _ = whole; shown.truncate(max);"
+    run: cargo test -p server --all-features --test person_history the_changes_of_all_people_are_one_list
+    needs: [db]
+    fails_with: "PAGE BY PAGE"
+
+  # The records of a page are read one by one: 3000 people make a page of seconds.
+  - id: kppl-histories-once
+    rule: hist-3
+    file: crates/kernel/src/history.rs
+    search: "sights.extend(self.sights(s, ctx, t, &new).await?);"
+    replace: "for id in new { sights.extend(self.sights(s, ctx, t, &[id]).await?); }"
+    run: cargo test -p server --all-features --test person_history a_page_of_many_people_asks_as_often
+    needs: [db]
+    fails_with: "ASKED PERSON BY PERSON"
+
+  # A page that has an entry goes on reading a transaction that does not fit.
+  - id: kppl-histories-large
+    rule: hist-3
+    file: crates/kernel/src/history.rs
+    search: "if !shown.is_empty() {"
+    replace: "if false && !shown.is_empty() {"
+    run: cargo test -p server --all-features --test person_history a_page_of_many_people_asks_as_often
+    needs: [db]
+    fails_with: "READ BEYOND THE PAGE"

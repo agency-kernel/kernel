@@ -308,8 +308,8 @@ fn load_external_with_digest(dir: &Path) -> Result<(Manifest, String), ManifestE
     Ok((m, digest))
 }
 
-/// What pins a pack's automation versions: `automations.lock`, then the lock of each message of `messaging.d`, beside
-/// its file, so a new message changes no file another branch changes too.
+/// What pins a pack's automation versions: `automations.lock`, then each `automations.d/*.lock` and the lock of each
+/// message of `messaging.d`, beside its file, so a new automation or message changes no file another branch changes.
 pub(crate) fn locks(dir: &Path) -> Result<String, ManifestError> {
     let read = |p: &Path| match std::fs::read_to_string(p) {
         Ok(t) => Ok(t + "\n"),
@@ -317,15 +317,31 @@ pub(crate) fn locks(dir: &Path) -> Result<String, ManifestError> {
         Err(e) => Err(io_err(p, "read the file", e)),
     };
     let mut out = read(&dir.join("automations.lock"))?;
-    let entries = dir.join("messaging.d");
-    if !entries.is_dir() {
-        return Ok(out);
-    }
-    for e in std::fs::read_dir(&entries).map_err(|e| io_err(&entries, "read the directory", e))? {
-        let p = e
-            .map_err(|e| io_err(&entries, "read the directory", e))?
-            .path();
-        if p.extension().is_some_and(|x| x == "lock") {
+    for folder in ["automations.d", "messaging.d"] {
+        let entries = dir.join(folder);
+        if !entries.is_dir() {
+            continue;
+        }
+        let mut locks = vec![];
+        for e in
+            std::fs::read_dir(&entries).map_err(|e| io_err(&entries, "read the directory", e))?
+        {
+            let p = e
+                .map_err(|e| io_err(&entries, "read the directory", e))?
+                .path();
+            if p.extension().is_some_and(|x| x == "lock") {
+                // A lock sits beside its file: one left over from a file that is gone is named.
+                if !p.with_extension("yaml").is_file() {
+                    return Err(err(
+                        &p.display().to_string(),
+                        format!("a lock without its file: no {folder}/<name>.yaml beside it"),
+                    ));
+                }
+                locks.push(p);
+            }
+        }
+        locks.sort();
+        for p in locks {
             out.push_str(&read(&p)?);
         }
     }
