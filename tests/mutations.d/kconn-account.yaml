@@ -1,0 +1,27 @@
+# Proofs of what a person does with their own account (ADR 045: a device belongs to its owner only).
+format: mutations/1
+mutations:
+  - id: account-devices-listed-own
+    rule: kmob-21
+    needs: [db]
+    file: crates/kernel/src/push_devices.rs
+    search: "WHERE tenant_id = $1 AND channel = 'push' AND party_id = $2 ORDER BY seen_at DESC NULLS LAST, id\";"
+    replace: "WHERE tenant_id = $1 AND channel = 'push' AND (party_id = $2 OR true) ORDER BY seen_at DESC NULLS LAST, id\";"
+    run: cargo test -p server --all-features --test push_devices devices_are_the_callers_own
+    fails_with: "a colleague lists my device"
+  - id: account-devices-removed-own
+    rule: kmob-21
+    needs: [db]
+    file: crates/kernel/src/push_devices.rs
+    search: "AND channel = 'push' AND party_id = $2 AND id = $3\";"
+    replace: "AND channel = 'push' AND (party_id = $2 OR true) AND id = $3\";"
+    run: cargo test -p server --all-features --test push_devices devices_are_the_callers_own
+    fails_with: "A COLLEAGUE REMOVES MY DEVICE"
+  - id: account-failed-lookup-is-ours
+    rule: signin-1
+    needs: [db]
+    file: crates/server/src/auth.rs
+    search: "let actor = kernel.sign_in(tenant, &id.issuer, &id.subject).await?;"
+    replace: "let actor = (kernel.sign_in(tenant, &id.issuer, &id.subject).await).map_err(|_| PortError::Invalid(Reason::new(\"auth.invalid_token\")))?;"
+    run: cargo test -p server --all-features --test signin a_failed_lookup_of_the_person_is_a_server_error_not_a_sign_out
+    fails_with: "A FAILED LOOKUP SIGNS THE PERSON OUT"

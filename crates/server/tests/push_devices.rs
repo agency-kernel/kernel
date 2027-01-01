@@ -188,7 +188,11 @@ async fn devices_are_the_callers_own() {
     let path = format!("/v1/me/devices/{phone}");
     let (st, j) = w.call("DELETE", &path, w.colleague, None, None).await;
     assert_eq!((st, j), (StatusCode::OK, json!([])));
-    assert_eq!(w.list(w.me).await.as_array().unwrap().len(), 1);
+    assert_eq!(
+        w.list(w.me).await.as_array().unwrap().len(),
+        1,
+        "A COLLEAGUE REMOVES MY DEVICE"
+    );
     let (st, j) = w.call("DELETE", &path, w.me, None, None).await;
     assert_eq!((st, j), (StatusCode::OK, json!([])));
     w.done().await;
