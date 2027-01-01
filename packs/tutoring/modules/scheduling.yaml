@@ -7,7 +7,7 @@ version: 1.0.0
 label: module.scheduling
 provides:
   # Planning reference data and pairs (docs/planning-module.md step 1) are served by the generic records edge.
-  entities: [period, series, occurrence, occurrence_room, occurrence_board, occurrence_watch, occurrence_guest_link, occurrence_guest_join, call_rating, call_message, call_chat_read, participation, report, service_type, classroom, school_class, engagement, availability, event_summary, event_guest, legacy_ref]
+  entities: [period, series, occurrence, occurrence_room, occurrence_board, occurrence_watch, occurrence_guest_link, occurrence_guest_join, call_rating, call_message, call_chat_read, participation, report, service_type, classroom, school_class, engagement, availability, event_summary, event_guest, meeting_invitation, legacy_ref]
   commands: [occurrence.cancel, occurrence.move, occurrence.archive, occurrence.add_time, occurrence.confirm_held, occurrence.absent_beneficiary, occurrence.absent_provider, occurrence.absent_both, occurrence.allow_rejustify_done, occurrence.allow_rejustify_beneficiary_absent, occurrence.allow_rejustify_provider_absent, occurrence.allow_rejustify_missed, occurrence.withdraw_rejustify_done, occurrence.withdraw_rejustify_beneficiary_absent, occurrence.withdraw_rejustify_provider_absent, occurrence.withdraw_rejustify_missed,
     service_type.archive, service_type.reactivate, classroom.archive,
     classroom.reactivate, school_class.archive, school_class.reactivate, engagement.pause, engagement.resume, engagement.pause_quiet, engagement.resume_quiet, engagement.end_pair, engagement.change_referent, availability.archive, period.open, period.close, period.conclude, period.archive,
@@ -51,6 +51,7 @@ provides:
     - { method: GET, path: "/v1/bookings/{id}" }
     - { method: GET, path: "/v1/bookings/{id}/invited" }
     - { method: POST, path: "/v1/bookings/{id}" }
+    - { method: POST, path: "/v1/bookings/{id}/invite" }
     - { method: POST, path: "/v1/bookings/{id}/cancel" }
     - { method: POST, path: "/v1/bookings/{id}/attendance" }
     - { method: GET, path: "/v1/periods" }
@@ -109,6 +110,8 @@ provides:
     - booking.several_types
     - booking.targets
     - booking.invited_max
+    - booking.invite_types
+    - booking.recap_to
     - booking.several_cancel
     - booking.closes_hours
     - booking.default_places
@@ -180,6 +183,7 @@ provides:
     - booking.full
     - booking.closed
     - booking.not_undone
+    - booking.no_invitations
     - booking.not_bookable
     - booking.attendance_day
     - booking.no_person_record

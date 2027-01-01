@@ -21,6 +21,7 @@ pub mod groups;
 pub mod guests;
 pub mod holidays;
 pub mod idle;
+mod invites;
 pub mod join;
 mod open;
 pub mod own_pairs;

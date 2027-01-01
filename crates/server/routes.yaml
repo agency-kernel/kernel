@@ -327,6 +327,8 @@ routes:
   - { method: GET, path: "/v1/bookings/{id}/invited", action: view, entity: occurrence, kind: list }
   - { method: POST, path: "/v1/bookings/{id}", action: view, entity: occurrence, kind: write, preview: true }
   - { method: POST, path: "/v1/bookings/{id}/cancel", action: view, entity: occurrence, kind: write, preview: true }
+  # Staff invite them, each once a meeting or a series; the preview says how many.
+  - { method: POST, path: "/v1/bookings/{id}/invite", action: view, entity: occurrence, kind: write, preview: true }
   # Staff confirm that someone came (or take it back): their attendance and the day of their onboarding step.
   - method: POST
     path: "/v1/bookings/{id}/attendance"

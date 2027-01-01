@@ -369,6 +369,7 @@ reasons:
   - { code: booking.full, status: 409 }
   - { code: booking.closed, status: 409 }
   - { code: booking.not_undone, status: 409 }
+  - { code: booking.no_invitations, status: 409 }
   - { code: booking.not_bookable, status: 409 }
   - { code: booking.attendance_day, status: 409 }
   - { code: booking.no_person_record, status: 409 }

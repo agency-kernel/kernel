@@ -1,0 +1,12 @@
+# Findings: kses/meeting-invites (k-collective-join: one invitation per series, and the word to staff)
+
+Same columns as docs/lessons.md; folded there at merge.
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| minv-1 | A series of weekly meetings would invite the same people every week, and two of the staff inviting at once would send twice | An invitation is a record, unique per person and per series; the message follows the record, and whoever loses the race reads the list again | server `people_are_invited_once_a_series`, `staff_who_invite_at_once_invite_each_person_once`; mutations `minv-once`, `minv-organiser`, `minv-race-index`, `minv-race-again` | - | enforced |
+| minv-2 | The list of invitations says who an agency counts among its members | The person reads their own invitation alone, which also lets the message reach them; staff read those of their sites | the same test; mutations `minv-own`, `minv-manager-site`, `minv-coordinator-site`, `minv-site` | 004 | enforced |
+| minv-3 | A planned series makes a record for each date: staff would be told once a date | A message about a series is sent by the series, one about a session by a session of its own | server `staff_are_told_of_a_new_collective_meeting`; mutations `minv-recap-once`, `minv-recap-split`, `minv-recap-series-type`, `minv-recap-planner`, `minv-recap-series-planner` | - | enforced |
+| minv-4 | Whoever could plan a session somewhere could invite to a meeting of a school that is not theirs, since the module wrote as itself | A module writes as the caller, so the policy judges the record's own site; "may somewhere" only hides a button | server `a_series_counts_as_one_and_is_its_schools_to_invite_to`; mutations `minv-site`, `minv-types`, `minv-no-names` | 004 | enforced |
+| minv-5 | A "this and following" edit gives the later dates a series of their own, and everyone was invited again | What is once a series is keyed on its first part, and counts what happened on every date | the same test; mutations `minv-split`, `minv-other-dates` | - | enforced |
+| minv-6 | The message about a new meeting planned a job for every session made, to skip it a moment later: work for nothing, and it crowded out the jobs of others in a batch | An automation for some records of an entity names them by a fixed value in its trigger, so no job is planned for the rest | server `staff_are_told_of_a_new_collective_meeting`; mutations `minv-recap-job`, `minv-created-fixed`, `minv-created-internal` | - | enforced |

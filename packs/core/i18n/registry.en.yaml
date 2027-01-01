@@ -409,6 +409,8 @@ registry.help.booking.several_cancel: "Whether people give their own place on su
 registry.help.booking.closes_hours: "How many hours before its start people can no longer book a meeting. 0: until it starts."
 registry.help.booking.targets: "Which field of a meeting names the people it is for, and which field of a person it is compared with."
 registry.help.booking.invited_max: "How many people the list of those still to invite to a meeting names at most. Capped by the platform value."
+registry.help.booking.invite_types: "The meeting types whose people staff invite with a message, such as a collective meeting."
+registry.help.booking.recap_to: "The staff of the site who get a message in the app when a collective meeting, or a series of them, is planned. Nobody listed: nobody is told."
 registry.help.booking.default_places: "How many people may book a meeting that gives no number of places. Capped by the platform value."
 registry.help.booking.slots_max: "How many meetings of each type are offered, soonest first. Capped by the platform value."
 registry.help.series.group_kinds: "Session kinds that hold child sessions. A series edit moves their children with them."

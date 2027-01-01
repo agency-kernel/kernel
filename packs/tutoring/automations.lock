@@ -97,3 +97,7 @@ pupil_becomes_active 1 262de7d0b702a7ce
 tell_of_erase 1 c5be101fd9329b11
 report_section_asked 1 98158b02ac166a0e
 session_cancelled_guardians 1 5da57feeeb5626b6
+meeting_invited 1 c00ef70215c5e31e
+meeting_series_invited 1 d7b223d43bfad508
+meeting_recap 1 8384309ba0e21e0e
+meeting_series_recap 1 92277e7259a55f08

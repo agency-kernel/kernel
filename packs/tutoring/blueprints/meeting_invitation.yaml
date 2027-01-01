@@ -1,0 +1,49 @@
+# Someone invited to a collective meeting, or to a series of them (k-collective-join). Written by the scheduling module
+# when staff invite (crates/mod-occurrences/src/invites.rs), one per person and per meeting, and one for a whole series.
+# Creating it sends the message (automations.yaml `meeting_invited*`): the person reads their own, so it reaches them, and
+# never reads who else was invited.
+format: blueprint/1
+entity: meeting_invitation
+table: meeting_invitations
+label: entity.meeting_invitation
+generic_api: true
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  # The meeting they were invited from: the only one, or one of the series.
+  - { name: occurrence_id, type: uuid, label: field.meeting_invitation.occurrence, ref: occurrence }
+  # The first part of the meeting's series: a series that was split is one still. Written by the module (no `ref`:
+  # whoever invites need not read the series itself).
+  - { name: series_id, type: uuid, nullable: true, label: field.meeting_invitation.series }
+  - { name: site_id, type: uuid, label: field.common.site }
+  - { name: party_id, type: uuid, label: field.meeting_invitation.party }
+  - { name: invited_by, type: uuid, label: field.meeting_invitation.invited_by }
+  # The meeting as it was announced: what the message says.
+  - { name: title, type: text, label: field.common.title }
+  - { name: starts_at, type: timestamp, label: field.occurrence.starts_at }
+  - { name: created_at, type: timestamp, default: now, label: field.meeting_invitation.created_at }
+indexes:
+  - { name: meeting_invitations_meeting, columns: [tenant_id, occurrence_id, party_id], unique: true }
+  # One for the whole series (a meeting on its own has none).
+  - { name: meeting_invitations_series, columns: [tenant_id, series_id, party_id], unique: true }
+list:
+  search: [party_label]
+  filter: [occurrence_id, series_id, party_id, site_id]
+  sort: [created_at, party_label]
+  default_sort: created_at
+create: { module_only: true }
+update: { module_only: true }
+read_model:
+  lookups:
+    # The person reads their own name, whether or not they read their record.
+    - { name: party_label, entity: individual, by: actor_id, on: party_id, read: kernel, label: field.meeting_invitation.party_label }
+access:
+  entity_type: MeetingInvitation
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    site: { field: site_id, ref: OrgUnit, closure: org_closure }
+    party: { field: party_id, ref: User }
+# When a person is erased (ADR 048): the ids stay and name nobody.
+erase:
+  of:
+    - by: [party_id, invited_by]
+  stays: [occurrence_id, series_id, site_id, party_id, invited_by, title, starts_at, created_at]

@@ -1169,8 +1169,25 @@ fn automations(
                 _ => Err(err(f, format!("{what}: field {name} of {entity}"))),
             }
         };
+        // `where` is read when a job is planned, never again: a value that could change would leave a record without its
+        // job.
+        let fixed_values = |where_in: &BTreeMap<String, Vec<String>>| -> Result<(), ManifestError> {
+            for (name, values) in where_in {
+                field(name, Some(FieldType::Text))?;
+                let locked = |l: &LockDecl| l.when == "true" && !l.later && l.fields.contains(name);
+                let fixed = b.locks.iter().any(locked)
+                    || b.variants.iter().any(|v| v.by.values().any(|f| f == name));
+                if !fixed || values.is_empty() {
+                    return Err(err(
+                        f,
+                        format!("{what}: where {name} is no list of values of a fixed field"),
+                    ));
+                }
+            }
+            Ok(())
+        };
         match &a.trigger {
-            Trigger::RecordCreated { .. } => {}
+            Trigger::RecordCreated { where_in, .. } => fixed_values(where_in)?,
             Trigger::EraseAsked { .. } => {
                 let status = b.access.as_ref().and_then(|a| a.person_status.as_ref());
                 if status.is_none() {
@@ -1210,21 +1227,7 @@ fn automations(
                 ..
             } => {
                 field(fd, Some(FieldType::Timestamp))?;
-                for (name, values) in where_in {
-                    field(name, Some(FieldType::Text))?;
-                    // Read when a job is planned, never again: a value that could change would leave a record without
-                    // its job.
-                    let locked =
-                        |l: &LockDecl| l.when == "true" && !l.later && l.fields.contains(name);
-                    let fixed = b.locks.iter().any(locked)
-                        || b.variants.iter().any(|v| v.by.values().any(|f| f == name));
-                    if !fixed || values.is_empty() {
-                        return Err(err(
-                            f,
-                            format!("{what}: where {name} is no list of values of a fixed field"),
-                        ));
-                    }
-                }
+                fixed_values(where_in)?;
                 let keys = [&offset.before, &offset.after];
                 let given = [offset.minutes.is_some(), offset.days.is_some()];
                 let given = given.into_iter().chain(keys.map(Option::is_some));
@@ -4746,6 +4749,10 @@ fn hidden_run(m: &Manifest, b: &Blueprint, a: &crate::model::AutomationDecl) -> 
             field, where_in, ..
         } => match where_in.keys().chain([field]).find(|n| is_internal(n)) {
             Some(n) => Err(format!("relative_time on internal field {n}")),
+            None => Ok(()),
+        },
+        Trigger::RecordCreated { where_in, .. } => match where_in.keys().find(|n| is_internal(n)) {
+            Some(n) => Err(format!("record_created where internal field {n}")),
             None => Ok(()),
         },
         Trigger::Schedule {
