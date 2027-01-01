@@ -14,6 +14,8 @@ offers:
   - { records: Period, roles: [coordinator, remote_coordinator], actions: [view, edit, create], reach: unit }
   - { records: Partner, roles: [coordinator, remote_coordinator, referent], actions: [view, edit, create], reach: all }
   - { records: MediaItem, roles: [coordinator, remote_coordinator, referent], actions: [view, edit, create], reach: all }
+  # Managers write a quiz's questions; an agency that wants its coordinators to gives them this.
+  - { records: QuizQuestion, roles: [coordinator, remote_coordinator], actions: [view, edit, create], reach: all }
   - { records: Programme, roles: [coordinator, remote_coordinator, referent], actions: [view, edit, create], reach: all }
   - { records: RefItem, roles: [coordinator, remote_coordinator, referent], actions: [view, edit, create], reach: all }
   - { records: ServiceType, roles: [coordinator, remote_coordinator], actions: [view, edit, create], reach: all }

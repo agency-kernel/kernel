@@ -1,0 +1,66 @@
+# One question of a quiz (a media item of kind `quiz`): what it asks, two to six answers, which one is right and, if
+# staff wish, why. A page reads them with their right answers and scores on the reader's own device: nothing is sent
+# back or kept, so this is practice, not an exam. Staff write them with the usual forms. Archived, never deleted.
+format: blueprint/1
+entity: quiz_question
+table: quiz_questions
+label: entity.quiz_question
+generic_api: true
+display: "{question}"
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  # Fixed at creation.
+  - { name: quiz_id, type: uuid, label: field.quiz_question.quiz_id, ref: media_item, ref_where: { kind: quiz }, source: { live: [active] } }
+  - { name: question, type: text, label: field.quiz_question.question, rules: { min_len: 1, max_len: 500 } }
+  - { name: answer_1, type: text, label: field.quiz_question.answer_1, rules: { min_len: 1, max_len: 300 } }
+  - { name: answer_2, type: text, label: field.quiz_question.answer_2, rules: { min_len: 1, max_len: 300 } }
+  - { name: answer_3, type: text, nullable: true, label: field.quiz_question.answer_3, rules: { min_len: 1, max_len: 300 } }
+  - { name: answer_4, type: text, nullable: true, label: field.quiz_question.answer_4, rules: { min_len: 1, max_len: 300 } }
+  - { name: answer_5, type: text, nullable: true, label: field.quiz_question.answer_5, rules: { min_len: 1, max_len: 300 } }
+  - { name: answer_6, type: text, nullable: true, label: field.quiz_question.answer_6, rules: { min_len: 1, max_len: 300 } }
+  # The number of the right one.
+  - { name: right_answer, type: int, label: field.quiz_question.right_answer, rules: { min: 1, max: 6 } }
+  # Shown once the question is answered.
+  - { name: explanation, type: text, nullable: true, label: field.quiz_question.explanation, rules: { min_len: 1, max_len: 1000 } }
+  - { name: sort_order, type: int, default: 0, label: field.quiz_question.sort_order, rules: { min: 0, max: 100000 } }
+  - { name: status, type: text, label: field.common.status }
+indexes:
+  - { name: quiz_questions_order, columns: [tenant_id, quiz_id, sort_order] }
+lifecycle:
+  field: status
+  initial: active
+  states:
+    - { id: active, label: state.quiz_question.active }
+    - { id: archived, label: state.quiz_question.archived }
+  transitions: []
+  read_only: [archived]
+commands:
+  archive: { label: command.quiz_question.archive, from: [active], to: archived, by: [user] }
+  reactivate: { label: command.quiz_question.reactivate, from: [archived], to: active, by: [user] }
+rules:
+  # Nobody could answer right a question whose right answer is empty, nor once that answer is taken away. The `when` holds
+  # for every question: a rule with one takes a blank text for no answer.
+  - when: "record.right_answer != null"
+    require: "(record.right_answer == 1 && record.answer_1 != null) || (record.right_answer == 2 && record.answer_2 != null) || (record.right_answer == 3 && record.answer_3 != null) || (record.right_answer == 4 && record.answer_4 != null) || (record.right_answer == 5 && record.answer_5 != null) || (record.right_answer == 6 && record.answer_6 != null)"
+    refused: quiz_question.right_answer
+    on_set: [right_answer, answer_1, answer_2, answer_3, answer_4, answer_5, answer_6]
+create:
+  fields: [quiz_id, question, answer_1, answer_2, answer_3, answer_4, answer_5, answer_6, right_answer, explanation, sort_order]
+update:
+  fields: [question, answer_1, answer_2, answer_3, answer_4, answer_5, answer_6, right_answer, explanation, sort_order]
+list:
+  search: [question]
+  filter: [quiz_id, status]
+  sort: [sort_order, question]
+  default_sort: sort_order
+read_model:
+  lookups:
+    - { name: quiz_label, entity: media_item, by: id, on: quiz_id, label: field.quiz_question.quiz_label }
+access:
+  entity_type: QuizQuestion
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    status: { field: status, kind: string }
+# No record here belongs to a person the platform knows (ADR 048).
+erase:
+  stays: [quiz_id, question, answer_1, answer_2, answer_3, answer_4, answer_5, answer_6, right_answer, explanation, sort_order]

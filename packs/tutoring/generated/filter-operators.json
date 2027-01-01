@@ -1995,6 +1995,24 @@
       "not_in"
     ]
   },
+  "quiz_question": {
+    "id": [
+      "in"
+    ],
+    "quiz_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "question": [
+      "contains"
+    ],
+    "status": [
+      "eq",
+      "in",
+      "not_in"
+    ]
+  },
   "site_profile": {
     "id": [
       "in"

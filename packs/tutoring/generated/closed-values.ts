@@ -30,6 +30,7 @@ export type ClosedValues = {
   'volunteer_assessments.status': 'to_enter' | 'submitted' | 'validated' | 'deleted';
   'daily_reports.status': 'to_complete' | 'done';
   'media_items.status': 'active' | 'archived';
+  'quiz_questions.status': 'active' | 'archived';
   'site_profiles.status': 'active' | 'suspended' | 'closed';
   'partners.status': 'active' | 'archived';
   'event_summaries.status': 'to_fill' | 'filled';
@@ -175,6 +176,10 @@ export const closedOptions: { [K in keyof ClosedValues]: ReadonlyArray<ClosedOpt
   'media_items.status': [
     { value: 'active', label: 'state.media_item.active' },
     { value: 'archived', label: 'state.media_item.archived' },
+  ],
+  'quiz_questions.status': [
+    { value: 'active', label: 'state.quiz_question.active' },
+    { value: 'archived', label: 'state.quiz_question.archived' },
   ],
   'site_profiles.status': [
     { value: 'active', label: 'state.site_profile.active' },

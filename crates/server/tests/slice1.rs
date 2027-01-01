@@ -1035,6 +1035,14 @@ async fn same_tenant_scope_probes() {
             "media items are not in this world: covered by media_items.rs who_keeps_media_items (403 for a coordinator, a tutor, a parent and a pupil)",
         ),
         (
+            "/v1/commands/quiz_questions/{id}/archive",
+            "quizzes are not in this world: covered by media_items.rs a_quiz_and_its_questions (403 for a coordinator, a tutor, a parent and a pupil)",
+        ),
+        (
+            "/v1/commands/quiz_questions/{id}/reactivate",
+            "quizzes are not in this world: covered by media_items.rs a_quiz_and_its_questions (403 for a coordinator, a tutor, a parent and a pupil)",
+        ),
+        (
             "/v1/matching/proposals/{id}/accept",
             "matching records are not in this world: covered by matching.rs agreeing_creates_the_pair_and_takes_one_place (another site's proposal is 404 for a coordinator, a tutor, a parent and another agency)",
         ),

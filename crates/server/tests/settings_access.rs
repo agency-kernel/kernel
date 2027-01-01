@@ -721,6 +721,7 @@ async fn an_overlay_grant_is_refused_by_name() {
             "Partner",
             "Period",
             "Programme",
+            "QuizQuestion",
             "RefItem",
             "SchoolClass",
             "ServiceType",

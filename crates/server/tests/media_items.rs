@@ -1251,3 +1251,261 @@ async fn an_agency_keeps_so_many_backgrounds_in_use() {
     let back = w.command(&ids[0], "reactivate").await;
     assert_eq!(of(&back), full, "one brought back too many: {back:?}");
 }
+
+/// k-media-catalogue-fields: a quiz is a media item without an address, with the two shares that pass it and win its
+/// trophy; its questions are records of their own, each with a right answer among those given. Every member of the
+/// agency reads them, managers write them, another agency finds nothing.
+#[tokio::test]
+async fn a_quiz_and_its_questions() {
+    let Some(w) = world().await else { return };
+    let refused = async |method: &str, path: &str, body: J, want: &str, why: &str| {
+        let (st, j) = w.call(method, path, "manager", Some(body)).await;
+        assert_eq!(
+            (st, W::code(&j)),
+            (StatusCode::UNPROCESSABLE_ENTITY, Some(want)),
+            "{why}: {j}"
+        );
+    };
+    let items = "/v1/records/media_item";
+    let shares =
+        json!({ "kind": "quiz", "name": "Fractions", "pass_percent": 60, "trophy_percent": 60 });
+    let quiz = w.create("manager", "media_item", shares).await;
+    let verbs = w
+        .create(
+            "manager",
+            "media_item",
+            json!({ "kind": "quiz", "name": "Verbs" }),
+        )
+        .await;
+    let url = "https://example.org/x.mp4";
+    let video = json!({ "kind": "video", "name": "V", "url": url });
+    let video = w.create("manager", "media_item", video).await;
+    for (body, want, why) in [
+        (
+            json!({ "kind": "video", "name": "X" }),
+            "media_item.video_address",
+            "A VIDEO without its address",
+        ),
+        (
+            json!({ "kind": "quiz", "name": "X", "url": url }),
+            "media_item.not_for_kind",
+            "A QUIZ with an address",
+        ),
+        (
+            json!({ "kind": "video", "name": "X", "url": url, "pass_percent": 50 }),
+            "media_item.not_for_kind",
+            "A VIDEO with a share",
+        ),
+        (
+            json!({ "kind": "quiz", "name": "X", "pass_percent": 80, "trophy_percent": 50 }),
+            "media_item.trophy_below_pass",
+            "TROPHY below pass",
+        ),
+        (
+            json!({ "kind": "quiz", "name": "X", "pass_percent": 101 }),
+            "field.too_large",
+            "OVER a hundred",
+        ),
+    ] {
+        refused("POST", items, body, want, why).await;
+    }
+    // Later too.
+    for (id, body, want, why) in [
+        (
+            &video,
+            json!({ "url": null }),
+            "media_item.video_address",
+            "ADDRESS taken away",
+        ),
+        (
+            &quiz,
+            json!({ "url": url }),
+            "media_item.not_for_kind",
+            "ADDRESS given to a quiz",
+        ),
+        (
+            &quiz,
+            json!({ "trophy_percent": 59 }),
+            "media_item.trophy_below_pass",
+            "TROPHY lowered",
+        ),
+    ] {
+        let (st, j) = w.patch("manager", "media_item", id, body).await;
+        assert_eq!(
+            (st, W::code(&j)),
+            (StatusCode::UNPROCESSABLE_ENTITY, Some(want)),
+            "{why}: {j}"
+        );
+    }
+
+    let questions = "/v1/records/quiz_question";
+    let asked = |extra: J| {
+        let mut q = json!({ "quiz_id": quiz, "question": "Half of 6?", "answer_1": "2", "answer_2": "3", "right_answer": 2 });
+        q.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        q
+    };
+    let first = json!({ "answer_3": "4", "right_answer": 3, "sort_order": 2 });
+    let first = w.create("manager", "quiz_question", asked(first)).await;
+    let second = json!({ "sort_order": 1, "explanation": "3 + 3" });
+    let second = w.create("manager", "quiz_question", asked(second)).await;
+    for (extra, want, why) in [
+        (
+            json!({ "right_answer": 4 }),
+            "quiz_question.right_answer",
+            "RIGHT ANSWER not given",
+        ),
+        (
+            json!({ "answer_2": "  " }),
+            "quiz_question.right_answer",
+            "RIGHT ANSWER left blank",
+        ),
+        (
+            json!({ "right_answer": 7 }),
+            "field.too_large",
+            "A SEVENTH answer",
+        ),
+    ] {
+        refused("POST", questions, asked(extra), want, why).await;
+    }
+    // A video has no questions.
+    let (st, j) = w
+        .call(
+            "POST",
+            questions,
+            "manager",
+            Some(asked(json!({ "quiz_id": video }))),
+        )
+        .await;
+    assert!(st.is_client_error(), "A QUESTION of a video: {j}");
+    for (body, want, why) in [
+        (
+            json!({ "answer_3": null }),
+            "quiz_question.right_answer",
+            "RIGHT ANSWER taken away",
+        ),
+        (
+            json!({ "answer_3": " " }),
+            "quiz_question.right_answer",
+            "RIGHT ANSWER blanked",
+        ),
+        (
+            json!({ "quiz_id": verbs }),
+            "field.not_updatable",
+            "A QUESTION moved to another quiz",
+        ),
+    ] {
+        let (st, j) = w.patch("manager", "quiz_question", &first, body).await;
+        assert_eq!(
+            (st, W::code(&j)),
+            (StatusCode::UNPROCESSABLE_ENTITY, Some(want)),
+            "{why}: {j}"
+        );
+    }
+
+    let list = format!("{questions}?f.quiz_id={quiz}&f.status=active");
+    for who in READERS {
+        let (st, j) = w.call("GET", &list, who, None).await;
+        let rows = j["items"].as_array().unwrap();
+        let ids: Vec<&str> = rows.iter().map(|r| r["id"].as_str().unwrap()).collect();
+        assert_eq!(
+            (st, ids),
+            (StatusCode::OK, vec![&*second, &*first]),
+            "{who}: {j}"
+        );
+        assert_eq!(
+            rows[0]["right_answer"],
+            json!(2),
+            "scored on their device: {j}"
+        );
+        assert_eq!(rows[0]["quiz_label"], json!("Fractions"), "{j}");
+        let (st, j) = w.call("POST", questions, who, Some(asked(json!({})))).await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "QUESTION: {who} create: {j}");
+        let (st, j) = w
+            .patch(who, "quiz_question", &first, json!({ "question": "Mine" }))
+            .await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "QUESTION: {who} edit: {j}");
+    }
+    // An agency may give its coordinators the questions too, and nobody else.
+    let give = |role: &str, action: &str| -> kernel::policy_overlay::Grant {
+        let g = json!({ "effect": "permit", "role": role, "action": action, "entity": "QuizQuestion", "reach": "all" });
+        serde_json::from_value(g).unwrap()
+    };
+    let theirs = ["edit", "create"].map(|a| give("coordinator", a));
+    let publish = async |g: &[kernel::policy_overlay::Grant]| {
+        w.s.kernel
+            .publish_overlay(&w.admin, g, "quizzes")
+            .await
+            .map_err(|e| e.to_string())
+    };
+    if let Err(e) = publish(&theirs).await {
+        panic!("AN AGENCY GIVES ITS COORDINATORS THE QUESTIONS: {e}");
+    }
+    let third = w
+        .create("coord", "quiz_question", asked(json!({ "sort_order": 3 })))
+        .await;
+    let (st, j) = w
+        .patch(
+            "coord",
+            "quiz_question",
+            &third,
+            json!({ "question": "Half of six?" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    for who in MEMBERS {
+        let (st, j) = w.call("POST", questions, who, Some(asked(json!({})))).await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "GIVEN to {who} as well: {j}");
+    }
+    for role in ["tutor", "parent", "learner"] {
+        let r = publish(&[give(role, "edit")]).await;
+        assert!(r.is_err(), "GIVEN AWAY to a {role}");
+    }
+    // Taken back, they are the managers' alone again.
+    publish(&[]).await.unwrap();
+    let (st, j) = w
+        .call("POST", questions, "coord", Some(asked(json!({}))))
+        .await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "TAKEN BACK: {j}");
+    let path = format!("/v1/commands/quiz_questions/{third}/archive");
+    let (st, j) = w.call("POST", &path, "manager", Some(json!({}))).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+
+    let (st, j) = w.call("GET", questions, "other", None).await;
+    assert_eq!(
+        (st, &j["items"]),
+        (StatusCode::OK, &json!([])),
+        "ANOTHER AGENCY: {j}"
+    );
+    let one = format!("{questions}/{first}");
+    let (st, _) = w.call("GET", &one, "other", None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "ANOTHER AGENCY, by its id");
+
+    for (command, to) in [("archive", "archived"), ("reactivate", "active")] {
+        let path = format!("/v1/commands/quiz_questions/{first}/{command}");
+        for who in READERS {
+            let (st, j) = w.call("POST", &path, who, Some(json!({}))).await;
+            assert_eq!(st, StatusCode::FORBIDDEN, "QUESTION: {who} {command}: {j}");
+        }
+        let (st, j) = w.call("POST", &path, "manager", Some(json!({}))).await;
+        assert_eq!(
+            (st, j["record"]["status"].as_str()),
+            (StatusCode::OK, Some(to)),
+            "{j}"
+        );
+        if to == "archived" {
+            let (_, j) = w.call("GET", &list, "tutor", None).await;
+            assert_eq!(j["items"].as_array().unwrap().len(), 1, "{j}");
+            let (st, _) = w
+                .patch(
+                    "manager",
+                    "quiz_question",
+                    &first,
+                    json!({ "question": "Again?" }),
+                )
+                .await;
+            assert!(st.is_client_error(), "QUESTION archived is read-only: {st}");
+        }
+    }
+}
