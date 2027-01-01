@@ -101,11 +101,11 @@ pub(super) const SQL: [&str; 17] = [
 ];
 
 /// The record of a person, as it stands and as the erase leaves it.
-struct Closing<'a> {
-    t: &'a Table,
-    ps: &'a PersonStatusDecl,
-    id: Uuid,
-    before: Record,
+pub(super) struct Closing<'a> {
+    pub(super) t: &'a Table,
+    pub(super) ps: &'a PersonStatusDecl,
+    pub(super) id: Uuid,
+    pub(super) before: Record,
 }
 
 impl Closing<'_> {
@@ -230,7 +230,8 @@ impl Kernel {
     }
 
     /// Whoever asked may still erase all there is of the person: in the wait they may have a role elsewhere, or a record
-    /// that moved. Asked under the locks of the start, in its transaction. What someone asked for themself is all of them.
+    /// that moved. Asked under the locks of the start, in its transaction. What someone asked for themself is all
+    /// of them, also in a row that is under their record from before it was linked.
     async fn asked_rightly(
         &self,
         s: Session,
@@ -239,7 +240,7 @@ impl Kernel {
         ids: &[Uuid],
     ) -> Result<Session, KernelError> {
         let by = match started.asked {
-            Some((by, _)) if by != started.whom.person => by,
+            Some((by, _)) if !ids.contains(&by) => by,
             _ => return Ok(s),
         };
         let beyond = |e| match e {
@@ -473,7 +474,7 @@ impl Kernel {
     }
 
     /// Every record of the person, locked.
-    async fn closing_records(
+    pub(super) async fn closing_records(
         &self,
         s: &Session,
         ctx: &RequestCtx,

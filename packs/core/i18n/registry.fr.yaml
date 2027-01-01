@@ -251,6 +251,7 @@ registry.help.programme.popularity_modes: "Seules les personnes dans ces modalit
 registry.help.programme.popularity_read_max: "Le nombre maximal de lignes que chaque liste lit pour un programme. Au-delà, la réponse indique que des personnes peuvent manquer."
 registry.help.period.terms: "Chaque année scolaire créée désormais reçoit ces trimestres : un nom (pas plus long que ne peut l'être le nom d'un trimestre), un premier et un dernier jour. Les années existantes gardent les leurs."
 registry.help.people.erase_wait_days: "En jours. À partir de la demande, rien ne change pendant ce délai, et la personne ou l'équipe peut l'annuler."
+registry.help.people.erase_self_roles: "Les personnes ayant ces rôles peuvent demander l'effacement de leur propre compte, après le délai ci-dessous. Sinon, l'équipe le demande pour elles. Pensez aux règles à suivre pour les enfants et aux documents que vous devez garder. Vide : personne ne peut le demander pour soi."
 registry.help.people.erase_reason_max: "Ce que l'équipe écrit quand elle suspend un effacement. Le motif reste dans l'historique de la fiche jusqu'à l'effacement, et seules les personnes autorisées à effacer la fiche le lisent."
 registry.help.person.surname_letters: "Nombre de lettres du nom de famille enregistrées pour un élève dont le nom est abrégé. Les noms déjà enregistrés ne changent pas."
 registry.help.person.surname_mixed: "Ce qui arrive à un élève présent dans une modalité qui abrège le nom et dans une autre : garder le nom entier ou l'abréger. Les noms déjà enregistrés ne changent pas."

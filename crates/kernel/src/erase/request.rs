@@ -83,7 +83,15 @@ const LAST: &str = concat!(
      ORDER BY ended_at DESC NULLS FIRST, asked_at NULLS LAST, id LIMIT 1"
 );
 
-pub(super) const SQL: [&str; 6] = [ASK, CALL_OFF, HOLD, LET_GO, OPEN, LAST];
+/// The same without the stops nobody asked behind.
+const LAST_ASKED: &str = concat!(
+    "SELECT ",
+    columns!(),
+    " FROM erasures WHERE tenant_id = $1 AND person_id = ANY($2) AND asked_at IS NOT NULL \
+     ORDER BY ended_at DESC NULLS FIRST, id LIMIT 1"
+);
+
+pub(super) const SQL: [&str; 7] = [ASK, CALL_OFF, HOLD, LET_GO, OPEN, LAST, LAST_ASKED];
 
 /// Whom a request is about: their actor when they have one, for it covers all their records, else their one record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -254,6 +262,15 @@ impl Kernel {
         ids: &[Uuid],
     ) -> Result<Option<Erasure>, KernelError> {
         one(s, LAST, tenant, vec![Param::UuidArray(ids.to_vec())]).await
+    }
+
+    pub(super) async fn erase_last_asked(
+        &self,
+        s: &Session,
+        tenant: TenantId,
+        ids: &[Uuid],
+    ) -> Result<Option<Erasure>, KernelError> {
+        one(s, LAST_ASKED, tenant, vec![Param::UuidArray(ids.to_vec())]).await
     }
 
     async fn why_not(

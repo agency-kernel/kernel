@@ -80,7 +80,9 @@ A read of the whole schema (26 December) shows why this needs a decision and not
    Of a record that is not the person's file and only loses some fields, the values of those fields go.
    The erase writes one entry of its own, at its end, on the request: that row says who asked, when, for which record
    and how many rows were emptied.
-   `audit_log` is not emptied: the application cannot change it, by design. So it must hold no person of an agency. It
+   `audit_log` is not emptied: the application cannot change it, by design. So it must hold no person of an agency. One
+   thing breaks that today: asking to see what somebody sees (`assisted.ask`) copies the typed reason into its audit row,
+   beside the ids of both people, and an erase does not reach that copy. Whether it goes is the owner's to say. It
    holds settings, the emails of operators, and today also the email of an agency's first administrator, in the row of
    its creation. Part 2 stops writing that email (the invitation holds it, and an erase deletes invitations), and a
    migration takes it out of the rows already written. A typed reason can still name someone. The console says only
@@ -142,17 +144,21 @@ A read of the whole schema (26 December) shows why this needs a decision and not
    in just before the start does not ask the lock of point 7, and is found then. A table that refuses the emptying is an
    error the worker reports, not a refusal.
    Not built yet: the state `blocked`, and the owner's function of point 3 (`accounts`). Requests that ended before it
-   exists left that row behind, so the function comes with a pass over the ended ones.
+   exists left that row behind, so the function comes with a pass over the ended ones. The typed reasons need
+   none: their word (point 3) came in the same landing as the first erase that can end.
 9. **Who may ask.** For themself: whoever has a role in `people.erase_self_roles` (none by default), signed in as
    themself, never while acting for someone. For someone else: the action `erase` on the record, which a pack gives to
    its administrators only, within their reach. Staff cannot use it on themself, nor while acting for someone.
    The reach that counts is the one of the roles that may erase, over every role of the person, ended ones too.
    That an erase was asked, held or called off, and why, is read in the history only by who may erase the person: the
-   person sees the date of their erase, never that it is on hold, also when they are staff. A hold put on a record before it was
+   person sees the date of their erase, never that it is on hold nor that it was refused when it was due, also when they are staff. A hold put on a record before it was
    linked to the account is shown with the request it keeps waiting, and is let go there. Nothing more is asked or held once it is done.
    The same goes for what told the person: the run in the history and the message among those staff read.
    Whose record gets an account after the request is told then. Calling off takes back what still waits to be sent; who
    was told already is not told that it was called off (not built).
+   Two people cannot see or call off their own on that page: one whose record is archived, for they are let in nowhere;
+   and one of an agency that published its own policies before `own-account` came with the pack, until it publishes again.
+   Both ask staff.
    What would refuse the erase when it is due refuses the request at once: the closing is run and undone. Staff who hold
    a request type why; that goes from the trail with the rest when the person is erased.
    Refused, with the reason: a pair still open (as archiving is) or a session still to come, given or received; the last
