@@ -546,9 +546,10 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         // G-PCW-19: named number ranges over a date would send numbers as days; a date is the one shape served
         // `relative` (docs/filters.md), so the kernel's own operators tell it apart, a read-model column included
         if (fl.kind === 'ranges' && ops.includes('relative')) out.push({ code: 'ui.filter.ranges_not_number', params: { node: where, field: name } });
-        // the kernel lists the values in use of a stored text or reference only (docs/filters.md): any other field would
-        // draw a widget whose every read is refused
-        if (fl.kind === 'values' && !(fc && !fc.list && (fc.ref || fc.type === 'text'))) out.push({ code: 'ui.filter.values_not_listed', params: { node: where, field: name } });
+        // the kernel lists the values in use of a stored text or reference, and of a looked-up text (docs/filters.md:
+        // the one looked-up value served `starts_with`): any other field would draw a widget whose every read is refused
+        const listed = fc ? !fc.list && (fc.ref || fc.type === 'text') : c.looked.includes(name) && ops.includes('starts_with');
+        if (fl.kind === 'values' && !listed) out.push({ code: 'ui.filter.values_not_listed', params: { node: where, field: name } });
         const panelOp = fl.kind === 'text' ? (fl.op ?? FILTER_PANEL_OP.text) : fl.kind && Object.hasOwn(FILTER_PANEL_OP, fl.kind) ? FILTER_PANEL_OP[fl.kind as keyof typeof FILTER_PANEL_OP] : undefined;
         // G-PCL-23: chips over a multi-select (the kernel serves `contains_any` there, never `in`) send `contains_any`,
         // as the renderers do. A list of references is served `contains_any` too, but its chips are not drawn (a

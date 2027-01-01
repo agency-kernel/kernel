@@ -1059,11 +1059,27 @@ async fn meta(
                 // Its field's own type (a school's rooms are a number), the display's text otherwise.
                 "type": format!("{:?}", c.field.as_ref().and_then(|f| s.manifest.blueprint(&c.entity)?.field(f))
                     .map_or(manifest::FieldType::Text, |f| f.ty)).to_lowercase(), "of": c.on,
-                "entity": counted(&c.entity), "field": c.field, "label": label(&c.label) })))
+                "entity": counted(&c.entity), "field": c.field, "label": label(&c.label),
+                "options": counted(&c.entity).map_or(vec![], |_| looked_up_options(s.manifest, c)).iter().map(|(v, l)| json!({ "value": v, "label": label(l) }))
+                    .collect::<Vec<_>>() })))
             .collect::<Vec<_>>(),
         // Refusal texts come from the pack, so the screen shows the same words the API means (finding B24).
         "messages": s.manifest.labels.keys().filter(|k| k.starts_with("reason.")).map(|k| (k, label(k))).collect::<BTreeMap<_, _>>(),
     })))
+}
+
+/// The values of a looked-up field that holds a closed list, or a state, each with the key of its words; else none.
+fn looked_up_options(m: &manifest::Manifest, c: &manifest::LookupDecl) -> Vec<(String, String)> {
+    let Some((b, f)) = m
+        .blueprint(&c.entity)
+        .and_then(|b| Some((b, b.field(c.field.as_ref()?)?)))
+    else {
+        return vec![];
+    };
+    let states = b.lifecycle.iter().filter(|l| l.field == f.name);
+    let states = states.flat_map(|l| l.states.iter().map(|x| (x.id.clone(), x.label.clone())));
+    let words = |o: &String| (o.clone(), format!("option.{}.{}.{o}", b.entity, f.name));
+    states.chain(f.rules.options.iter().map(words)).collect()
 }
 
 /// `import` of an entity's meta: the file's columns, the fields that make a row a duplicate, and the most rows a file may

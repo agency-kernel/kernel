@@ -23,8 +23,8 @@ mutations:
   - id: kgap-meta-lookup-labels-off
     rule: kgap-meta-lookup-labels-1
     file: crates/server/src/records.rs
-    search: "                \"entity\": counted(&c.entity), \"field\": c.field, \"label\": label(&c.label) })))"
-    replace: "                \"entity\": c.entity, \"field\": c.field, \"label\": label(&c.label) })))"
+    search: "                \"entity\": counted(&c.entity), \"field\": c.field,"
+    replace: "                \"entity\": c.entity, \"field\": c.field,"
     run: cargo test -p server --all-features --test people the_meta_lists_lookups_and_their_labels
     fails_with: "LOOKUP OFF: a lookup names the entity of a module that is off"
     needs: [db]

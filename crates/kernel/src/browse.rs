@@ -441,7 +441,15 @@ impl Kernel {
             if let Some(v) = &b.values {
                 let page = (b.limit, b.offset);
                 let values = self
-                    .values_in_use(&s, ctx, t, (&q, f, &view), v, page, (&counts, &masks))
+                    .values_in_use(
+                        &s,
+                        ctx,
+                        t,
+                        (&q, f, &view),
+                        v,
+                        page,
+                        (&counts, &lookups, &masks),
+                    )
                     .await?;
                 return Ok(Page {
                     values,
