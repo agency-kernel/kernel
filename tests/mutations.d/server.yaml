@@ -223,3 +223,12 @@ mutations:
     run: cargo test -p server --all-features --test memberships_edge the_membership_export_names_each_role
     fails_with: "the export writes a role code, not its name"
     needs: [db]
+  # The scope probes overlap (kgap-slice1-probes-1): one at a time, the test ran into the merge-run shard limit.
+  - id: slice1-probes-overlap
+    rule: kgap-slice1-probes-1
+    file: crates/server/tests/slice1.rs
+    search: "    const PROBES_AT_ONCE: usize = 4;\n"
+    replace: "    const PROBES_AT_ONCE: usize = 1;\n"
+    run: cargo test -p server --all-features --test slice1 same_tenant_scope_probes
+    needs: [db]
+    fails_with: "THE ID PROBES RAN ONE AT A TIME AGAIN"

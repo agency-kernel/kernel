@@ -5,6 +5,7 @@
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
 use adapter_channels::CaptureChannels;
 use axum::body::Body;
@@ -30,6 +31,35 @@ struct W {
     network: Uuid,
     admin: String,
     admin_id: Uuid,
+}
+
+/// One request to the app, as [`W::call`] sends it; free of the world so a probe can run on its own task.
+async fn send(
+    s: Shared,
+    method: &str,
+    path: &str,
+    tok: Option<&str>,
+    acting: Option<Uuid>,
+    body: Option<J>,
+) -> (StatusCode, J) {
+    let mut b = Request::builder().method(method).uri(path);
+    if let Some(t) = tok {
+        b = b.header("authorization", format!("Bearer {t}"));
+    }
+    if let Some(a) = acting {
+        b = b.header("x-acting-for", a.to_string());
+    }
+    let req = match body {
+        Some(j) => b
+            .header("content-type", "application/json")
+            .body(Body::from(j.to_string()))
+            .unwrap(),
+        None => b.body(Body::empty()).unwrap(),
+    };
+    let resp = app(s).oneshot(req).await.unwrap();
+    let status = resp.status();
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    (status, serde_json::from_slice(&bytes).unwrap_or(J::Null))
 }
 
 async fn world() -> Option<W> {
@@ -98,24 +128,7 @@ impl W {
         acting: Option<Uuid>,
         body: Option<J>,
     ) -> (StatusCode, J) {
-        let mut b = Request::builder().method(method).uri(path);
-        if let Some(t) = tok {
-            b = b.header("authorization", format!("Bearer {t}"));
-        }
-        if let Some(a) = acting {
-            b = b.header("x-acting-for", a.to_string());
-        }
-        let req = match body {
-            Some(j) => b
-                .header("content-type", "application/json")
-                .body(Body::from(j.to_string()))
-                .unwrap(),
-            None => b.body(Body::empty()).unwrap(),
-        };
-        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
-        let status = resp.status();
-        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
-        (status, serde_json::from_slice(&bytes).unwrap_or(J::Null))
+        send(self.s.clone(), method, path, tok, acting, body).await
     }
 
     async fn ok(&self, method: &str, path: &str, tok: &str, body: Option<J>) -> J {
@@ -655,7 +668,8 @@ async fn a_session_on_site_tells_nobody_the_tutor_is_late() {
 /// each probe sees only records naming them; for every route with `{id}` (detail, write, command) on an entity
 /// that has records, each probe gets 404 on every record of the other pair. A registry route that cannot be
 /// probed must be named in `UNPROBED` with the reason.
-#[tokio::test]
+// Four workers: the id probes run four at a time, one per connection of the test kernel's pool (`PROBES_AT_ONCE`).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn same_tenant_scope_probes() {
     // One person sends a write per route and foreign record: the subject is access, not the edge's rates.
     let rates = server::edge::widest_rates(manifest::tutoring());
@@ -1196,6 +1210,7 @@ async fn same_tenant_scope_probes() {
     // Every record of each entity, as the coordinator sees it (from the entity's list route).
     let mut all: std::collections::BTreeMap<String, Vec<J>> = Default::default();
     let (mut list_probes, mut id_probes) = (0, 0);
+    let mut foreign: Vec<(String, String, String, Option<J>, String)> = vec![];
     let mut probed: BTreeSet<String> = BTreeSet::new();
     for r in routes.iter().filter(|r| field(r, "kind") == "list") {
         let (entity, path) = (field(r, "entity"), field(r, "path"));
@@ -1256,18 +1271,46 @@ async fn same_tenant_scope_probes() {
                 for rec in records.iter().filter(|rec| !mine(rec, &fields, ids)) {
                     let id = rec["id"].as_str().unwrap();
                     let url = path.replace("{id}", id);
-                    let (st, j) = w.call(&method, &url, Some(tok), None, body.clone()).await;
-                    assert_eq!(
-                        st,
-                        StatusCode::NOT_FOUND,
-                        "{method} {url}: probe {i} reaches a foreign {of}: {j}"
-                    );
-                    id_probes += 1;
+                    let what = format!("{method} {url}: probe {i} reaches a foreign {of}");
+                    foreign.push((method.clone(), url, tok.clone(), body.clone(), what));
                 }
             }
         }
         probed.insert(path);
     }
+    // Every probe expects 404 and changes nothing, so their order does not matter: they run `PROBES_AT_ONCE` at a
+    // time. One after the other, the 536 of 1 Jan took 32 s of this test's 39 locally, and the test ran into the
+    // merge-run shard limit twice (runs 53097471729, 53120595834). `id_probes` counts the answers, not the requests.
+    const PROBES_AT_ONCE: usize = 4;
+    let mut running = tokio::task::JoinSet::new();
+    let mut foreign = foreign.into_iter();
+    // How many probes were in flight at once, at most: the check that they still overlap.
+    let (now, peak) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    loop {
+        while running.len() < PROBES_AT_ONCE {
+            let Some((method, url, tok, body, what)) = foreign.next() else {
+                break;
+            };
+            let (s, now, peak) = (w.s.clone(), now.clone(), peak.clone());
+            running.spawn(async move {
+                peak.fetch_max(now.fetch_add(1, SeqCst) + 1, SeqCst);
+                let (st, j) = send(s, &method, &url, Some(&tok), None, body).await;
+                now.fetch_sub(1, SeqCst);
+                (st, j, what)
+            });
+        }
+        let Some(done) = running.join_next().await else {
+            break;
+        };
+        let (st, j, what) = done.expect("a probe task panicked");
+        assert_eq!(st, StatusCode::NOT_FOUND, "{what}: {j}");
+        id_probes += 1;
+    }
+    assert!(
+        peak.load(SeqCst) > 1,
+        "THE ID PROBES RAN ONE AT A TIME AGAIN: {} in flight at most",
+        peak.load(SeqCst)
+    );
     for r in routes {
         let (kind, path) = (field(r, "kind"), field(r, "path"));
         if kind != "create" && !UNPROBED.iter().any(|(p, _)| *p == path) {
