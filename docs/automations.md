@@ -207,6 +207,10 @@ the item names no kind or mode, and the job row is kept. A replayed key compares
   a flow declared `always_runs: true` (`config.flow_always_runs`): erasing personal data on time is one. Its runs read
   neither key, so a value stored before it was declared so stops nothing.
 
+`GET /v1/settings/automations` says so of each live flow: `can_pause` is false for one whose live version is
+`always_runs` (the console offers no pause for it), and `sends` is true when that version has a `notify` action (a flow
+that sends nothing, a command only, is listed apart).
+
 `GET /v1/config/modules` (whoever may view the settings; `locale` for the names) gives the console's Modules page the
 pack's modules and each automation in its newest version, with what the platform and the agency each set in
 `automations.paused` and `automations.shadow`, and the modules on by default (`enabled.pack`) and by the agency's own

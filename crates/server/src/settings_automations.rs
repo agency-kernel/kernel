@@ -3,8 +3,10 @@
 //! effective timing, whether it is off, paused or in shadow and at which level, and, with a draft that changes
 //! `automations.timing`, how many pending jobs its publish would make due at once. The kernel decides who may read it
 //! (the same Cedar `view` on the tenant's `Settings` as `GET /v1/settings`) and every value
-//! (`Kernel::automations_doc`); this edge only words the label, in the caller's locale (`?locale=`, English
-//! otherwise). Writes go through `PATCH /v1/settings` and the settings draft, like any key.
+//! (`Kernel::automations_doc`); this edge words the label, in the caller's locale (`?locale=`, English otherwise),
+//! and reads two facts of the flow's live version from the pack, by its id and version: `can_pause` (no
+//! `always_runs`: `automations.paused` may name it) and `sends` (it has a `notify` action). Writes go through
+//! `PATCH /v1/settings` and the settings draft, like any key.
 use std::collections::BTreeMap;
 
 use axum::extract::{Query, State};
@@ -37,6 +39,15 @@ async fn read(
                 let text = s.manifest.label_in(&f.label, locale).unwrap_or(&f.label);
                 o.insert("label_key".into(), json!(f.label));
                 o.insert("label".into(), json!(text));
+                // The version the kernel lists is one the pack declares: the edge reads what it is, not what a tenant set.
+                if let Some(v) = (s.manifest.automations.automations.iter())
+                    .find(|a| a.id == f.id && a.version == f.version)
+                {
+                    o.insert("can_pause".into(), json!(!v.always_runs));
+                    let sends =
+                        (v.actions.iter()).any(|x| matches!(x, manifest::Action::Notify(_)));
+                    o.insert("sends".into(), json!(sends));
+                }
                 // An offset names one unit: the other is left out, not sent as null.
                 for k in ["declared", "effective"] {
                     if let Some(m) = o
