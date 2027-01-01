@@ -1615,6 +1615,7 @@ CREATE TABLE IF NOT EXISTS report_sections (
   confidential_note text,
   due_at timestamptz NOT NULL,
   submitted_at timestamptz,
+  handed_in_by uuid,
   validated_at timestamptz,
   returned_reason text CHECK (returned_reason IN ('incomplete', 'inaccurate', 'correction', 'other')),
   returned_at timestamptz,

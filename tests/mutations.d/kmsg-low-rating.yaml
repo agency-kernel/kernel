@@ -15,8 +15,8 @@ mutations:
   - id: message-once-per-record
     rule: lowr-2
     file: crates/kernel/src/automations/run.rs
-    search: "reached.retain(|p| !told.contains(p));"
-    replace: "reached.retain(|p| !told.contains(p) || true);"
+    search: "if n.once {"
+    replace: "if false && n.once {"
     run: cargo test -p server --all-features --test report_messages a_low_rating_is_told_to_the_schools_coordinators_once
     fails_with: "ONCE per report"
     needs: [db]
@@ -24,8 +24,8 @@ mutations:
   - id: low-rating-not-to-its-author
     rule: lowr-2
     file: packs/tutoring/automations.yaml
-    search: "          except_actor: true\n          once: true\n          channel: in_app"
-    replace: "          once: true\n          channel: in_app"
+    search: "at: site_id, except: [author_id] } }]\n          except_actor: true\n          once: true\n          channel: in_app"
+    replace: "at: site_id } }]\n          once: true\n          channel: in_app"
     run: cargo test -p server --all-features --test report_messages whoever_rated_the_session_is_not_told_of_it
     fails_with: "NOT the author"
     needs: [db]

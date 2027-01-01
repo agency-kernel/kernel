@@ -37,7 +37,7 @@ fn told(own: &Blueprint, n: &Notify, entity: &str, field: &str, value: Option<&s
     let set = |r: &RecipientSet| match r {
         RecipientSet::Field(f) | RecipientSet::GuardiansOf(f) => here(f),
         RecipientSet::FamilyOf(f) => here(&f.party) || f.except.iter().any(|f| here(f)),
-        RecipientSet::Staff(s) => here(&s.at),
+        RecipientSet::Staff(s) => here(&s.at) || s.except.iter().any(|f| here(f)),
         RecipientSet::Related(r) => {
             let named = |vs: &Vec<String>| value.is_none_or(|v| vs.iter().any(|x| x == v));
             let person = r.person.as_ref().is_some_and(|p| {

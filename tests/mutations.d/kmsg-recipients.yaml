@@ -31,8 +31,8 @@ mutations:
   - id: kmsg-recipients-once
     rule: kmsg-notify-recipients-2
     file: crates/kernel/src/messaging/recipient_sets.rs
-    search: "if !out.contains(&p) {"
-    replace: "if true {"
+    search: "&& !out.contains(&p) {"
+    replace: "&& true {"
     run: cargo test -p kernel --all-features --lib tests::notify_recipients::guardians_are_reached_and_nobody_twice
     fails_with: "each once, and no other guardian"
     needs: [db]
@@ -144,8 +144,8 @@ mutations:
   - id: kmsg-recipients-set-not-cut
     rule: kmsg-notify-recipients-3
     file: crates/kernel/src/messaging/recipient_sets.rs
-    search: "id, rec, max + 1)"
-    replace: "id, rec, max)"
+    search: "let read = max + 1 + left_out.len();"
+    replace: "let read = max + left_out.len();"
     run: cargo test -p kernel --all-features --lib tests::notify_recipients::one_set_over_the_cap_reaches_nobody
     fails_with: "a set cut to the cap was sent"
     needs: [db]
@@ -236,8 +236,8 @@ mutations:
   - id: kmsg-load-org-unit
     rule: kmsg-load-1
     file: crates/manifest/src/recipients.rs
-    search: ".any(|x| x.field == s.at && x.closure.is_some())"
-    replace: ".any(|x| x.field == s.at && x.closure.is_some() || true)"
+    search: "if !in_tree(b, &s.at) {"
+    replace: "if false && !in_tree(b, &s.at) {"
     run: cargo test -p manifest --lib tests::message_recipients_resolve_in_the_pack
     fails_with: "no refusal: provider_id does not reference an org unit"
 

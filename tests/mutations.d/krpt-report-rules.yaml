@@ -352,6 +352,47 @@ mutations:
     fails_with: "OPEN ROW MASKED for coord_a"
     needs: [db]
 
+  # The count of what is missing counts open rows only.
+  - id: open-ratings-counted
+    rule: rpr-7
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "by: occurrence_id, on: occurrence_id, where: { status: [open] }"
+    replace: "by: occurrence_id, on: occurrence_id"
+    run: cargo test -p server --all-features --test reports a_meeting_is_rated_by_the_participants_its_type_names
+    fails_with: "OPEN ONES COUNTED"
+    needs: [db]
+
+  # Whoever was taken off the session is waited for no more.
+  - id: ratings-counted-while-on
+    rule: rpr-7
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "by: occurrence_id, on: occurrence_id, where: { status: [open, complete] }"
+    replace: "by: occurrence_id, on: occurrence_id"
+    run: cargo test -p server --all-features --test reports a_meetings_rating_follows_its_session
+    fails_with: "COUNTED once taken off"
+    needs: [db]
+
+  # A count tells its reader nothing of a rating they cannot read.
+  - id: ratings-counted-as-read
+    rule: rpr-7
+    file: crates/kernel/src/browse.rs
+    search: "                self.residual(s, ctx, rel, \"view\")?\n            } else {"
+    replace: "                self.residual(s, ctx, rel, \"view\").map(|_| Residual::Always)?\n            } else {"
+    run: cargo test -p server --all-features --test reports a_meetings_rating_follows_its_session
+    fails_with: "COUNTED UNSEEN"
+    needs: [db]
+
+  # A draft feedback is no answer yet, even to a reader who sees the draft (its author, also staff);
+  # other staff see no draft at all (the policies).
+  - id: draft-feedback-not-counted
+    rule: rpr-7
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "entity: session_feedback, by: occurrence_id, on: occurrence_id, where: { status: [complete] }"
+    replace: "entity: session_feedback, by: occurrence_id, on: occurrence_id"
+    run: cargo test -p server --all-features --test reports a_meeting_is_rated_by_the_participants_its_type_names
+    fails_with: "OWN DRAFT not counted"
+    needs: [db]
+
   # A cancelled meeting is rated no more.
   - id: rating-frozen-by-cancel
     rule: rpr-7
@@ -370,4 +411,153 @@ mutations:
     replace: "related.occurrence.status != 'archived'"
     run: cargo test -p server --all-features --test reports a_meeting_is_rated_by_the_participants_its_type_names
     fails_with: "NO RATING ROW"
+    needs: [db]
+
+  # Whoever hands a report in for its author never validates it.
+  - id: handed-in-by-cannot-validate
+    rule: rpr-8
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "    label: command.report_section.approve\n    from: [submitted]\n    to: validated\n    by: [user]\n    roles_key: report.validated_by\n    guards:\n      - { require: \"record.author_id != actor\", refused: report_section.own_section }\n      - { require: \"record.handed_in_by == null || record.handed_in_by != actor\", refused: report_section.handed_in_by_you }\n"
+    replace: "    label: command.report_section.approve\n    from: [submitted]\n    to: validated\n    by: [user]\n    roles_key: report.validated_by\n    guards:\n      - { require: \"record.author_id != actor\", refused: report_section.own_section }\n"
+    run: cargo test -p server --all-features --test reports staff_the_agency_lists_hand_a_report_in_for_its_author
+    fails_with: "FOUR EYES on approve"
+    needs: [db]
+
+  # Nor does its author, when someone else handed it in.
+  - id: author-cannot-validate-handed-in-for
+    rule: rpr-8
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "    label: command.report_section.approve\n    from: [submitted]\n    to: validated\n    by: [user]\n    roles_key: report.validated_by\n    guards:\n      - { require: \"record.author_id != actor\", refused: report_section.own_section }\n      - { require: \"record.handed_in_by == null || record.handed_in_by != actor\", refused: report_section.handed_in_by_you }\n"
+    replace: "    label: command.report_section.approve\n    from: [submitted]\n    to: validated\n    by: [user]\n    roles_key: report.validated_by\n    guards:\n      - { require: \"record.handed_in_by == null || record.handed_in_by != actor\", refused: report_section.handed_in_by_you }\n"
+    run: cargo test -p server --all-features --test reports staff_the_agency_lists_hand_a_report_in_for_its_author
+    fails_with: "THE AUTHOR neither"
+    needs: [db]
+
+  # With the list empty the author alone hands in.
+  - id: hand-in-for-nobody-by-default
+    rule: rpr-8
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "    roles_key: report.handed_in_by\n"
+    replace: "    # anyone who may edit it\n"
+    run: cargo test -p server --all-features --test reports staff_the_agency_lists_hand_a_report_in_for_its_author
+    fails_with: "NOBODY BY DEFAULT"
+    needs: [db]
+
+  # Who handed it in is recorded beside the author.
+  - id: handed-in-by-kept
+    rule: rpr-8
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "      handed_in_by: actor\n"
+    replace: "      # who did it is not kept\n"
+    run: cargo test -p server --all-features --test reports staff_the_agency_lists_hand_a_report_in_for_its_author
+    fails_with: "KEPT"
+    needs: [db]
+
+  # Staff who hand it in for the author are asked for what the author is: an answer from the agency's list counts.
+  - id: hand-in-for-same-answers
+    rule: rpr-8
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "    given_by: *given\n"
+    replace: "    given_by: { activities: activity_ids }\n"
+    run: cargo test -p manifest --all-features --lib a_report_handed_in_for_its_author_asks_for_the_same
+    fails_with: "THE SAME FORM"
+
+  # Nor observes it.
+  - id: handed-in-by-cannot-observe
+    rule: rpr-8
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "    guards:\n      - { require: \"record.author_id != actor\", refused: report_section.own_section }\n      - { require: \"record.handed_in_by == null || record.handed_in_by != actor\", refused: report_section.handed_in_by_you }\n    set:\n      coordinator_observation"
+    replace: "    guards:\n      - { require: \"record.author_id != actor\", refused: report_section.own_section }\n    set:\n      coordinator_observation"
+    run: cargo test -p server --all-features --test reports staff_the_agency_lists_hand_a_report_in_for_its_author
+    fails_with: "FOUR EYES on observe"
+    needs: [db]
+
+  # Nor returns it.
+  - id: handed-in-by-cannot-return
+    rule: rpr-8
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "    guards:\n      - { require: \"record.author_id != actor\", refused: report_section.own_section }\n      - { require: \"record.handed_in_by == null || record.handed_in_by != actor\", refused: report_section.handed_in_by_you }\n    set:\n      returned_reason: inputs.reason"
+    replace: "    guards:\n      - { require: \"record.author_id != actor\", refused: report_section.own_section }\n    set:\n      returned_reason: inputs.reason"
+    run: cargo test -p server --all-features --test reports staff_the_agency_lists_hand_a_report_in_for_its_author
+    fails_with: "FOUR EYES on send_back"
+    needs: [db]
+
+  # Nor reopens it.
+  - id: handed-in-by-cannot-reopen
+    rule: rpr-8
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "    guards:\n      - { require: \"record.author_id != actor\", refused: report_section.own_section }\n      - { require: \"record.handed_in_by == null || record.handed_in_by != actor\", refused: report_section.handed_in_by_you }\n    set:\n      returned_reason: \"'correction'\""
+    replace: "    guards:\n      - { require: \"record.author_id != actor\", refused: report_section.own_section }\n    set:\n      returned_reason: \"'correction'\""
+    run: cargo test -p server --all-features --test reports staff_the_agency_lists_hand_a_report_in_for_its_author
+    fails_with: "FOUR EYES on reopen"
+    needs: [db]
+
+  # Nor deletes it.
+  - id: handed-in-by-cannot-delete
+    rule: rpr-8
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "    roles_key: report.deleted_by\n    guards:\n      - { require: \"record.author_id != actor\", refused: report_section.own_section }\n      - { require: \"record.handed_in_by == null || record.handed_in_by != actor\", refused: report_section.handed_in_by_you }\n"
+    replace: "    roles_key: report.deleted_by\n    guards:\n      - { require: \"record.author_id != actor\", refused: report_section.own_section }\n"
+    run: cargo test -p server --all-features --test reports staff_the_agency_lists_hand_a_report_in_for_its_author
+    fails_with: "FOUR EYES on discard"
+    needs: [db]
+
+  # Returned: whoever hands it in next is the one held to that.
+  - id: handed-in-by-cleared-on-return
+    rule: rpr-8
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "      returned_reason: inputs.reason\n      returned_at: now\n      # Whoever hands it in next is the one held to four eyes.\n      handed_in_by: \"null\"\n"
+    replace: "      returned_reason: inputs.reason\n      returned_at: now\n"
+    run: cargo test -p server --all-features --test reports staff_the_agency_lists_hand_a_report_in_for_its_author
+    fails_with: "CLEARED WHEN SENT BACK"
+    needs: [db]
+
+  # Reopened: the same.
+  - id: handed-in-by-cleared-on-reopen
+    rule: rpr-8
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "      handed_in_by: \"null\"\n      validated_at: \"null\"\n"
+    replace: "      validated_at: \"null\"\n"
+    run: cargo test -p server --all-features --test reports staff_the_agency_lists_hand_a_report_in_for_its_author
+    fails_with: "CLEARED WHEN REOPENED"
+    needs: [db]
+
+  # Handed in by its author, the hand-in writes no internal field: a family reads it in the history.
+  - id: author-hand-in-read-by-families
+    rule: rpr-8
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "leaves a family's history.\n"
+    replace: "leaves a family's history.\n      handed_in_by: \"record.handed_in_by\"\n"
+    run: cargo test -p server --all-features --test reports staff_the_agency_lists_hand_a_report_in_for_its_author
+    fails_with: "THE AUTHOR'S HAND-IN IS READ"
+    needs: [db]
+
+  # ... nor does it let whoever handed it in before judge it.
+  - id: author-hand-in-keeps-who-did-before
+    rule: rpr-8
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "leaves a family's history.\n"
+    replace: "leaves a family's history.\n      handed_in_by: \"null\"\n"
+    run: cargo test -p server --all-features --test reports staff_the_agency_lists_hand_a_report_in_for_its_author
+    fails_with: "STILL FOUR EYES"
+    needs: [db]
+
+  # Its author never hands it in for themself.
+  - id: hand-in-for-someone-else
+    rule: rpr-8
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "      - { require: \"record.author_id != actor\", refused: report_section.own_hand_in }\n      # As for `hand_in`.\n"
+    replace: "      # As for `hand_in`.\n"
+    run: cargo test -p server --all-features --test reports staff_the_agency_lists_hand_a_report_in_for_its_author
+    fails_with: "FOR SOMEONE ELSE"
+    needs: [db]
+
+  # No family reads who handed it in.
+  - id: handed-in-by-hidden
+    rule: rpr-8
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "  internal: [author_id, handed_in_by, "
+    replace: "  internal: [author_id, "
+    run: cargo test -p server --all-features --test reports staff_the_agency_lists_hand_a_report_in_for_its_author
+    fails_with: "HIDDEN FROM FAMILIES"
     needs: [db]

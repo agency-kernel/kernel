@@ -3420,6 +3420,16 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.report.required_short_when_absent
+  # Who may hand a report in for its author, among the people the agency's access rules let edit it. None: the author
+  # alone. Whoever does judges nothing of it.
+  - key: report.handed_in_by
+    owner: kernel
+    type: text_list
+    default: []
+    allowed: [coordinator, remote_coordinator, referent, manager]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.report.handed_in_by
   # Who validates, observes or returns a report handed in, and who reopens one validated (blueprint `roles_key`).
   # Among the people the agency's access rules let edit the report, and never its author.
   - key: report.validated_by

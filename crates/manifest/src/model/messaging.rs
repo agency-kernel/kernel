@@ -233,6 +233,10 @@ pub struct StaffSet {
     pub roles_key: Option<String>,
     /// The record's field that references an org unit. Empty on a record: nobody.
     pub at: String,
+    /// Leaves out whoever these uuid fields of the step's own record name (the author of a report among the staff told
+    /// of it), whoever acted. A field may be internal, for one who knows already: only they could notice.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub except: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]

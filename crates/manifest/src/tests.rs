@@ -579,6 +579,10 @@ fn the_uses_of_a_field_and_of_a_value_are_found() {
         "asked of a person"
     );
     assert!(!told(Some("teacher")), "another value");
+    assert!(
+        by("report_section", "author_id", None, "report_low_rating"),
+        "left out of a staff set"
+    );
     let marked = "participation: cascade occurrence";
     assert!(by("participation", "attendance", None, marked), "on_set");
     assert!(!by("occurrence", "attendance", None, marked));
@@ -1591,6 +1595,8 @@ fn flow_steps_and_template_variants() {
             "automation.report_validated/v1.mail_author",
             "automation.report_low_rating/v1.tell_coordinators",
             "automation.report_low_rating/v1.mail_coordinators",
+            "automation.report_low_rating/v2.tell_coordinators",
+            "automation.report_low_rating/v2.mail_coordinators",
             "automation.session_cancelled/v5.tell_beneficiary",
             "automation.session_cancelled/v5.tell_provider",
             "automation.session_cancelled_family/v3.tell_family",
@@ -6600,6 +6606,38 @@ fn message_recipients_resolve_in_the_pack() {
         "{ family_of: { party: beneficiary_id, except: [title] } }",
         "except: title of occurrence is Text",
     );
+    sets(
+        "{ staff: { roles: [coordinator], at: site_id, except: [starts_at] } }",
+        "except: starts_at of occurrence is Timestamp",
+    );
+    // An id that names no person would leave nobody out, in silence: another record's, an org unit's, its own.
+    for (set, field) in [
+        (
+            "staff: { roles: [coordinator], at: site_id",
+            "engagement_id",
+        ),
+        ("staff: { roles: [coordinator], at: site_id", "id"),
+        ("family_of: { party: beneficiary_id", "engagement_id"),
+    ] {
+        sets(
+            &format!("{{ {set}, except: [{field}] }} }}"),
+            &format!("except: {field} of occurrence names no person"),
+        );
+    }
+    // A person's directory record is not their user id.
+    refused(
+        "packs/tutoring/blueprints/occurrence.yaml",
+        "  - { name: provider_id, type: uuid, ",
+        "  - { name: provider_id, type: uuid, ref: individual, ",
+        "except: provider_id of occurrence names no person",
+    );
+    // The site of a report section has no `ref`: the org tree says what it is.
+    refused(
+        AUTO,
+        "at: site_id, except: [author_id] } }]\n          except_actor: true\n          once: true\n          channel: in_app",
+        "at: site_id, except: [site_id] } }]\n          except_actor: true\n          once: true\n          channel: in_app",
+        "except: site_id of report_section names no person",
+    );
     let related = |rest: &str| format!("{{ related: {{ {rest} }} }}");
     sets(
         &related("entity: lesson, by: occurrence_id, party: party_id"),
@@ -6686,6 +6724,20 @@ fn message_recipients_resolve_in_the_pack() {
         "          to: beneficiary_id\n          except_actor: true\n          channel: sms\n",
         "except_actor with a guardian fallback",
     );
+    for set in [
+        "staff: { roles: [coordinator], at: site_id",
+        "family_of: { party: beneficiary_id",
+        "related: { entity: participation, by: occurrence_id, party: party_id",
+    ] {
+        refused(
+            AUTO,
+            "          to: beneficiary_id\n          channel: sms\n",
+            &format!(
+                "          recipients: [{{ {set}, except: [provider_id] }} }}]\n          channel: sms\n"
+            ),
+            "except with a guardian fallback",
+        );
+    }
     let more = |line: &str, needle: &str| {
         refuse(&format!("          to: beneficiary_id\n{line}"), needle);
     };
@@ -6956,7 +7008,7 @@ fn an_internal_condition_is_declared_and_runs_no_command() {
         assert!(e.to_string().contains(needle), "{e} is not: {needle}");
     }
     // Its trigger may follow the hidden fields too: a report sent back sets when and why.
-    let hand_in = "{ command_run: { entity: report_section, commands: [hand_in] } }";
+    let hand_in = "{ command_run: { entity: report_section, commands: [hand_in, hand_in_for] } }";
     let back = "{ command_run: { entity: report_section, commands: [send_back] } }";
     assert!(
         tutoring_with(AUTO, hand_in, back).is_ok(),
@@ -6966,7 +7018,7 @@ fn an_internal_condition_is_declared_and_runs_no_command() {
     let contact = "  - { name: contact, type: text, nullable: true, label: field.report_section.returned_at, rules: { format: email, max_len: 254 } }\n";
     let section = "packs/tutoring/blueprints/report_section.yaml";
     let status = "fields:\n";
-    let step = "          id: mail_coordinators\n          recipients: [{ staff: { roles: [coordinator], at: site_id } }]\n          except_actor: true\n          once: true\n          channel: email\n";
+    let step = "          id: mail_coordinators\n          recipients: [{ staff: { roles: [coordinator], at: site_id, except: [author_id] } }]\n          except_actor: true\n          once: true\n          channel: email\n";
     let own = "          id: mail_coordinators\n          to: beneficiary_id\n          address: contact\n          channel: email\n";
     let e = tutoring_with_all(&[
         (section, status, &format!("{status}{contact}")),
@@ -7049,8 +7101,11 @@ fn a_run_follows_no_write_that_a_form_rule_hides() {
     let sections =
         "\nrelations:\n  sections: { entity: report_section, on: id, to: report_id, many: true }\n";
     let cascade = "\ncascades:\n  - { relation: sections, command: sign, run: probe }\n";
+    // A hand-in for the author writes who did it, an internal field: without it, it hides nothing.
+    let plain = [(SECTION, "      handed_in_by: actor\n", "")];
     let own = [(SECTION, list, "  fields: [advice_to_pupil]")];
     let child = [
+        plain[0],
         (SECTION, "  observe:\n", probe),
         (REPORT, "\nrelations:\n", sections),
         (REPORT, "\ncascades:\n", cascade),
@@ -7073,9 +7128,9 @@ fn a_run_follows_no_write_that_a_form_rule_hides() {
             None,
         ),
         // Reopen is hidden already; what a rule clears with it is as hidden.
-        (&[], &sent, String::new(), None),
+        (&plain, &sent, String::new(), None),
         (
-            &[],
+            &plain,
             &sent,
             rule("submitted_at", "record.status != 'draft'"),
             Some("record_changed on submitted_at, written by"),
@@ -7529,7 +7584,7 @@ fn cascades_write_no_hidden_field_of_their_target() {
             files: files.iter().map(|(p, t)| (*p, t.as_str())).collect(),
         })
     };
-    let internal = "  internal: [author_id, returned_reason, returned_at, reminded_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, activities_other, confidential_note, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, feeling_label, feeling_code, activity_ids, activity_labels, comment, occurrence_kind, occurrence_mode]\n";
+    let internal = "  internal: [author_id, handed_in_by, returned_reason, returned_at, reminded_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, activities_other, confidential_note, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, feeling_label, feeling_code, activity_ids, activity_labels, comment, occurrence_kind, occurrence_mode]\n";
     for (cascade, section, needle) in [
         (
             "  - { relation: sections, command: sign, run: send_back }\n",
@@ -7540,7 +7595,7 @@ fn cascades_write_no_hidden_field_of_their_target() {
             "  - { relation: sections, fields: [message_to_pupil] }\n",
             vec![(
                 internal,
-                "  internal: [author_id, returned_reason, returned_at, reminded_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, activities_other, confidential_note, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, feeling_label, feeling_code, activity_ids, activity_labels, comment, occurrence_kind, message_to_pupil]\n",
+                "  internal: [author_id, handed_in_by, returned_reason, returned_at, reminded_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, activities_other, confidential_note, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, feeling_label, feeling_code, activity_ids, activity_labels, comment, occurrence_kind, message_to_pupil]\n",
             )],
             "cascade over sections: message_to_pupil is internal on report_section",
         ),
@@ -7837,11 +7892,30 @@ fn a_command_requires_fields_of_its_record() {
     );
 }
 
+/// Staff who hand a report in for its author are asked for exactly what the author is.
+#[test]
+fn a_report_handed_in_for_its_author_asks_for_the_same() {
+    let b = tutoring().blueprint("report_section").unwrap();
+    let asks = |name: &str| {
+        let c = &b.commands[name];
+        assert!(!c.requires_when.is_empty() && !c.given_by.is_empty());
+        // The one guard more: it is for someone else's report.
+        let own = c
+            .guards
+            .iter()
+            .position(|g| format!("{g:?}").contains("own_hand_in"));
+        assert_eq!(own, (name == "hand_in_for").then_some(0), "{name}");
+        let guards = &c.guards[own.map_or(0, |i| i + 1)..];
+        format!("{:?} {:?} {guards:?}", c.requires_when, c.given_by)
+    };
+    assert_eq!(asks("hand_in"), asks("hand_in_for"), "THE SAME FORM");
+}
+
 /// `given_by`: a field the command requires, answered for by another that may hold no value and is asked by nothing.
 #[test]
 fn a_command_takes_another_answer_for_a_field_it_requires() {
     const SECTION: &str = "packs/tutoring/blueprints/report_section.yaml";
-    const GIVEN: &str = "    given_by: { activities: activity_ids, feeling: feeling_id, activity_ids: activities_other }\n";
+    const GIVEN: &str = "    given_by: &given { activities: activity_ids, feeling: feeling_id, activity_ids: activities_other }\n";
     for (to, e) in [
         (
             "{ progress: activity_ids }",
@@ -7867,7 +7941,7 @@ fn a_command_takes_another_answer_for_a_field_it_requires() {
         refused(
             SECTION,
             GIVEN,
-            &format!("    given_by: {to}\n"),
+            &format!("    given_by: &given {to}\n"),
             &format!("command hand_in: given_by: {e}"),
         );
     }
@@ -12635,6 +12709,11 @@ fn a_calendar_file_never_names_a_person_or_a_reason() {
         let e = tutoring_with_all(edits).map(|_| ());
         e.expect_err(loaded).to_string()
     };
+    const MESSAGES: &str = "packs/tutoring/messaging.yaml";
+    let (both, tutor) = (
+        "except: [provider_id, beneficiary_id]",
+        "except: [provider_id]",
+    );
     for f in ["provider_id", "beneficiary_id"] {
         let field = format!("  - {{ name: {f}, type: uuid, ");
         let names = format!("  - {{ name: {f}, type: uuid, ref: individual, ");
@@ -12642,6 +12721,11 @@ fn a_calendar_file_never_names_a_person_or_a_reason() {
         let e = with(
             &[
                 (OCC, &field, &names),
+                // An id with a `ref` is no user id a message could leave out.
+                (AUTO, both, "except: []"),
+                (AUTO, tutor, "except: []"),
+                (MESSAGES, both, "except: []"),
+                (MESSAGES, tutor, "except: []"),
                 (path, "[classroom_id, site_id]", &place),
             ],
             "A PERSON WAS TAKEN AS THE PLACE",

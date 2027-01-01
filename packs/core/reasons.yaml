@@ -592,6 +592,8 @@ reasons:
   - { code: session_rating.runs_session, status: 409 }
   - { code: report_section.too_many_activities, status: 422 }
   - { code: report_section.not_on_form, status: 409 }
+  - { code: report_section.handed_in_by_you, status: 409 }
+  - { code: report_section.own_hand_in, status: 409 }
   - { code: report_section.locked, status: 409 }
   - { code: report_section.not_open, status: 409, params: [status] }
   - { code: report_section.no_participant, status: 409 }
