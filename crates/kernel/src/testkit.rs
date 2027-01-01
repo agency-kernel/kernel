@@ -461,6 +461,21 @@ impl TestDb {
             .expect("membership row");
     }
 
+    /// Seats the agency's admin: a manager (the tutoring pack's `admin.roles`), who also coordinates the same
+    /// scope, as the tests' admin did when coordinators were the admin role. Two membership rows, one person.
+    pub async fn bootstrap_admin(
+        &self,
+        tenant: TenantId,
+        actor: ActorId,
+        org_unit: Uuid,
+        scope: &[Uuid],
+    ) {
+        self.bootstrap_member(tenant, actor, org_unit, "manager", scope)
+            .await;
+        self.bootstrap_member(tenant, actor, org_unit, "coordinator", scope)
+            .await;
+    }
+
     /// Trail of one record, oldest first (owner read, for assertions).
     pub async fn trail(&self, tenant: TenantId, record: Uuid) -> Vec<TrailEntry> {
         self.owner()

@@ -830,21 +830,25 @@ async fn a_value_an_internal_field_hangs_on_is_not_cleared() {
 pub(super) async fn admin_of(p: &People) -> kernel_api::RequestCtx {
     let admin = ctx(p.w.t.id, Uuid::new_v4());
     let net = vec![p.w.t.org.net];
-    let q = "INSERT INTO memberships (tenant_id, id, actor_id, org_unit_id, role, scope) VALUES ($1, $2, $3, $4, 'coordinator', $5)";
+    let q = "INSERT INTO memberships (tenant_id, id, actor_id, org_unit_id, role, scope) VALUES ($1, $2, $3, $4, $5, $6)";
     let scope = json!([net[0].to_string()]);
-    let with: [&(dyn tokio_postgres::types::ToSql + Sync); 5] = [
-        &p.w.t.id.0,
-        &Uuid::new_v4(),
-        &admin.actor.0,
-        &net[0],
-        &scope,
-    ];
-    p.w.admin.execute(q, &with).await.unwrap();
-    p.w.dir.insert(
-        p.w.t.id,
-        admin.actor,
-        PrincipalInfo::single("coordinator", net, vec![]),
-    );
+    // The admin role (`admin.roles`) is the manager: the admin coordinates the network too.
+    for role in ["coordinator", "manager"] {
+        let with: [&(dyn tokio_postgres::types::ToSql + Sync); 6] = [
+            &p.w.t.id.0,
+            &Uuid::new_v4(),
+            &admin.actor.0,
+            &net[0],
+            &role,
+            &scope,
+        ];
+        p.w.admin.execute(q, &with).await.unwrap();
+    }
+    let mut who = PrincipalInfo::single("coordinator", net.clone(), vec![]);
+    who.roles.push("manager".into());
+    who.scopes.insert("manager".into(), net);
+    who.children.insert("manager".into(), vec![]);
+    p.w.dir.insert(p.w.t.id, admin.actor, who);
     admin
 }
 

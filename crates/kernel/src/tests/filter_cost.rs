@@ -27,6 +27,17 @@ async fn a_probe_reads_only_what_its_caller_sees() {
         )
         .await
         .unwrap();
+    // The catalogue is the agency admin's to read (a manager, `admin.roles`); the probe runs as the site coordinator.
+    let boss = Uuid::new_v4();
+    let whole = serde_json::json!([t.org.net.to_string()]);
+    admin
+        .execute(
+            "INSERT INTO memberships (tenant_id, id, actor_id, org_unit_id, role, scope, children) \
+             VALUES ($1, $2, $3, $4, 'manager', $5, '[]')",
+            &[&t.id.0, &Uuid::new_v4(), &boss, &t.org.net, &whole],
+        )
+        .await
+        .unwrap();
     // Four people: one led by a colleague of the same site, one led by someone of a site the coordinator does not see,
     // who is there too.
     let (near, far) = (Uuid::new_v4(), Uuid::new_v4());
@@ -51,7 +62,10 @@ async fn a_probe_reads_only_what_its_caller_sees() {
         .unwrap();
     let (m, c) = (manifest::tutoring(), ctx(t.id, coord));
     let b = m.blueprint("individual").unwrap();
-    let all = k.filter_catalogue(&c, m, b, None).await.unwrap();
+    let all = k
+        .filter_catalogue(&ctx(t.id, boss), m, b, None)
+        .await
+        .unwrap();
     let read = async |field: &str| -> i64 {
         let e = all.iter().find(|e| e.field == field).expect("offered");
         let s = k.open(&c, false).await.unwrap();

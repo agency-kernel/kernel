@@ -106,14 +106,13 @@ async fn world_on(man: &'static manifest::Manifest) -> Option<W> {
         &[],
     )
     .await;
-    // the settings are for the roles of `admin.roles`: the pack's coordinators
+    // the settings are for the roles of `admin.roles`: the pack's managers, who coordinate their unit too
     let admins = [
         ("admin", tenant, net, Uuid::new_v4()),
         ("other_admin", other_tenant, other_site, Uuid::new_v4()),
     ];
     for (_, t, unit, a) in admins {
-        db.bootstrap_member(t, ActorId(a), unit, "coordinator", &[unit])
-            .await;
+        db.bootstrap_admin(t, ActorId(a), unit, &[unit]).await;
     }
     let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
     let clock: Arc<dyn Clock> = test_clock.clone();
@@ -1446,8 +1445,8 @@ async fn a_term_joins_a_school_year_of_its_own_unit() {
 async fn a_term_name_fits_the_period_it_names() {
     let pack = pack_with(&[(
         "packs/tutoring/config.yaml",
-        "  admin.roles: [coordinator]\n",
-        "  admin.roles: [coordinator]\n  screens.label_max_length: 300\n",
+        "  admin.roles: [manager]\n",
+        "  admin.roles: [manager]\n  screens.label_max_length: 300\n",
     )]);
     let Some(w) = world_on(pack).await else {
         return;
@@ -1506,8 +1505,8 @@ async fn only_the_named_roles_set_a_target() {
     // a pack that names its coordinators too
     let pack = pack_with(&[(
         "packs/tutoring/config.yaml",
-        "  admin.roles: [coordinator]\n",
-        "  admin.roles: [coordinator]\n  period.target_roles: [manager, coordinator]\n",
+        "  admin.roles: [manager]\n",
+        "  admin.roles: [manager]\n  period.target_roles: [manager, coordinator]\n",
     )]);
     let Some(w) = world_on(pack).await else {
         return;

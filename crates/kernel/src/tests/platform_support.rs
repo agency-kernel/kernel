@@ -56,9 +56,8 @@ async fn world() -> Option<W> {
     db.add_tenant(t, true).await;
     let (net, site) = (Uuid::new_v4(), Uuid::new_v4());
     db.add_org(t, &[(net, None), (site, Some(net))]).await;
-    db.bootstrap_member(t, a, net, "coordinator", &[net]).await;
-    db.bootstrap_member(t, b, site, "coordinator", &[site])
-        .await;
+    db.bootstrap_admin(t, a, net, &[net]).await;
+    db.bootstrap_admin(t, b, site, &[site]).await;
     let part = Uuid::new_v4();
     db.exec(&format!(
         "INSERT INTO participations (tenant_id, id, occurrence_id, site_id, party_id, role, attendance_note)
@@ -132,7 +131,8 @@ async fn an_operator_reads_records_only_under_their_own_live_grant() {
     assert_eq!((g.state.as_str(), g.needs_second), ("live", false));
     assert_eq!(w.read(&w.ann, g.id).await, "read");
     assert_eq!(w.list(&w.ann, g.id, "participations").await, Ok(1));
-    assert_eq!(w.list(&w.ann, g.id, "memberships").await, Ok(2));
+    // Two people, each a manager (the admin role) and a coordinator.
+    assert_eq!(w.list(&w.ann, g.id, "memberships").await, Ok(4));
 
     // Another operator's grant, no grant, another tenant: one answer.
     assert_eq!(
@@ -737,8 +737,7 @@ async fn each_support_read_is_logged_first_and_the_tenants_admins_see_and_end_it
     w.db.add_tenant(t2, true).await;
     let net = Uuid::new_v4();
     w.db.add_org(t2, &[(net, None)]).await;
-    w.db.bootstrap_member(t2, a2, net, "coordinator", &[net])
-        .await;
+    w.db.bootstrap_admin(t2, a2, net, &[net]).await;
     let foreign = RequestCtx::user(t2, a2);
     assert!(
         w.k.tenant_support_grants(&foreign)
@@ -865,9 +864,9 @@ async fn a_support_role_that_does_more_than_read_stops_start_up() {
             "A SUPPORT ROLE THAT MAY {action} starts: {e:?}"
         );
     }
-    let e = with("coordinator", "").err().unwrap_or_default();
+    let e = with("manager", "").err().unwrap_or_default();
     assert!(
-        e.contains("coordinator is in admin.roles"),
+        e.contains("manager is in admin.roles"),
         "AN ADMIN ROLE as the support role starts: {e:?}"
     );
     let e = with("tutor", "").err().unwrap_or_default();

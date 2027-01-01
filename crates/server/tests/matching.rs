@@ -1727,7 +1727,7 @@ async fn both_perspectives_split_matched_and_unmatched() {
 /// Sets the tenant's candidate cap as a tenant-wide admin (a coordinator of the whole network).
 async fn set_cap(w: &W, n: i64) {
     let admin = Uuid::new_v4();
-    w.db.bootstrap_member(w.tenant, ActorId(admin), w.net, "coordinator", &[w.net])
+    w.db.bootstrap_admin(w.tenant, ActorId(admin), w.net, &[w.net])
         .await;
     w.s.kernel
         .set_tenant_setting(
@@ -2162,7 +2162,7 @@ async fn pairs_follow_the_gender_and_level_rules() {
 
     // Each rule is a setting: off, it keeps no one out.
     let admin = Uuid::new_v4();
-    w.db.bootstrap_member(w.tenant, ActorId(admin), w.net, "coordinator", &[w.net])
+    w.db.bootstrap_admin(w.tenant, ActorId(admin), w.net, &[w.net])
         .await;
     let set = |key: &'static str, on: bool| {
         let w = &w;
@@ -2512,7 +2512,7 @@ async fn pupils_for_a_providers_slot_follow_the_rules() {
         "a provider the caller cannot see is judged as unknown"
     );
     let admin = Uuid::new_v4();
-    w.db.bootstrap_member(w.tenant, ActorId(admin), w.net, "coordinator", &[w.net])
+    w.db.bootstrap_admin(w.tenant, ActorId(admin), w.net, &[w.net])
         .await;
     w.s.kernel
         .set_tenant_setting(
@@ -2607,7 +2607,7 @@ async fn subjects_follow_the_kind_table() {
         v
     };
     let admin = Uuid::new_v4();
-    w.db.bootstrap_member(w.tenant, ActorId(admin), w.net, "coordinator", &[w.net])
+    w.db.bootstrap_admin(w.tenant, ActorId(admin), w.net, &[w.net])
         .await;
     let set = async |key: &'static str, v: J| {
         let ctx = RequestCtx::user(w.tenant, ActorId(admin));
@@ -2745,7 +2745,7 @@ async fn subjects_follow_the_kind_table() {
 async fn many_subjects_are_read_in_parts() {
     let Some(w) = world().await else { return };
     let admin = Uuid::new_v4();
-    w.db.bootstrap_member(w.tenant, ActorId(admin), w.net, "coordinator", &[w.net])
+    w.db.bootstrap_admin(w.tenant, ActorId(admin), w.net, &[w.net])
         .await;
     let set = async |key: &'static str, v: J| {
         let ctx = RequestCtx::user(w.tenant, ActorId(admin));
@@ -2877,7 +2877,7 @@ async fn a_pair_made_by_hand_follows_the_rules() {
 
     // Made while the rule was off: kept, readable and editable once it is on, until a party changes.
     let admin = Uuid::new_v4();
-    w.db.bootstrap_member(w.tenant, ActorId(admin), w.net, "coordinator", &[w.net])
+    w.db.bootstrap_admin(w.tenant, ActorId(admin), w.net, &[w.net])
         .await;
     let set = async |on: bool| {
         let ctx = RequestCtx::user(w.tenant, ActorId(admin));

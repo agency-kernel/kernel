@@ -383,16 +383,10 @@ async fn a_membership_lists_at_most_the_configured_number_of_children() {
     // A tenant set letting the flow principal write memberships, published by a network coordinator, and see the
     // units (`ref: org_unit` on a membership's unit, G-PCA2-9b: an unseen unit is not found).
     let net = Uuid::new_v4();
-    seat(
-        &w.admin,
-        &w.t,
-        net,
-        w.t.org.net,
-        "coordinator",
-        &[w.t.org.net],
-        &[],
-    )
-    .await;
+    // The admin role (`admin.roles`) is the manager: the network's coordinator holds it too.
+    for role in ["coordinator", "manager"] {
+        seat(&w.admin, &w.t, net, w.t.org.net, role, &[w.t.org.net], &[]).await;
+    }
     let set = format!(
         "{}\n@id(\"probe-flow-memberships\")\npermit (principal in Role::\"system_flow\", action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is Membership)\nwhen {{ resource.tenant == principal.tenant }};\n\
          @id(\"probe-flow-org-units\")\npermit (principal in Role::\"system_flow\", action == Action::\"view\", resource is OrgUnitRecord)\nwhen {{ resource.tenant == principal.tenant }};\n",

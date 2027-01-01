@@ -107,9 +107,7 @@ impl W {
             .add_org(id, &[(net, None), (here, Some(net)), (there, Some(net))])
             .await;
         let admin = ActorId(Uuid::new_v4());
-        self.db
-            .bootstrap_member(id, admin, net, "coordinator", &[net])
-            .await;
+        self.db.bootstrap_admin(id, admin, net, &[net]).await;
         Agency {
             id,
             net,

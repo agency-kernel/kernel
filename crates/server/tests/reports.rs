@@ -179,7 +179,7 @@ async fn world_on(man: &'static manifest::Manifest) -> Option<W> {
     )
     .await;
     let id: BTreeMap<&'static str, Uuid> = PEOPLE.iter().map(|k| (*k, Uuid::new_v4())).collect();
-    let members: [(&str, Uuid, &str, Vec<Uuid>); 11] = [
+    let members: [(&str, Uuid, &str, Vec<Uuid>); 12] = [
         ("manager", net, "manager", vec![]),
         ("coord_a", site_a, "coordinator", vec![site_a]),
         ("referent", site_a, "referent", vec![]),
@@ -189,6 +189,7 @@ async fn world_on(man: &'static manifest::Manifest) -> Option<W> {
         ("parent", site_a, "parent", vec![]),
         ("child", site_a, "learner", vec![]),
         ("child2", site_a, "learner", vec![]),
+        ("admin", net, "manager", vec![net]),
         ("admin", net, "coordinator", vec![net]),
         ("admin", net, "test_admin", vec![]),
     ];
@@ -3454,9 +3455,12 @@ async fn reminders_and_the_daily_notice_are_automations() {
         .map(|(t, _)| w.key_of(*t))
         .collect();
     to.sort();
+    // The admin holds two staff memberships (manager, the admin role, and coordinator): two notices a firing.
     assert_eq!(
         to,
-        ["admin", "admin", "coord_a", "coord_a", "manager", "manager"]
+        [
+            "admin", "admin", "admin", "admin", "coord_a", "coord_a", "manager", "manager"
+        ]
     );
     w.done().await;
 }
@@ -3750,12 +3754,28 @@ async fn a_session_is_closed_while_its_whole_report_is_validated() {
         let (st, j) = w.command(&ids[i], command, "coord_a", inputs).await;
         assert_eq!(st, StatusCode::OK, "{command}: {j}");
     };
+    // Who came is corrected until then, and again once a section is reopened.
+    let of_child = format!(
+        "/v1/records/participation?f.occurrence_id={occ}&f.party_id={}",
+        w.id["child"]
+    );
+    let row = w.call("GET", &of_child, "coord_a", None).await.1["items"][0]["id"].clone();
+    let came = async |who: &str, attendance: &str| {
+        let set = json!({ "attendance": attendance });
+        let (st, j) = w.patch("participation", &row, who, set).await;
+        (st, code(&j).to_string())
+    };
     act(0, "approve", json!({})).await;
     assert_eq!(
         stage(occ).await.1,
         settled,
         "one of two sections validated closes nothing"
     );
+    let (st, c) = came("coord_a", "late").await;
+    assert_eq!(st, StatusCode::OK, "before it closes: {c}");
+    // The pupil came after all: the session took place.
+    let (settled, _) = stage(occ).await;
+    assert_eq!(settled, json!("done"));
     act(1, "approve", json!({})).await;
     let closed = (settled.clone(), json!("closed"));
     assert_eq!(
@@ -3763,12 +3783,22 @@ async fn a_session_is_closed_while_its_whole_report_is_validated() {
         closed,
         "its whole report is validated, and its outcome kept"
     );
+    assert_eq!(
+        came("coord_a", "present").await,
+        (
+            StatusCode::CONFLICT,
+            "participation.session_closed".to_string()
+        ),
+        "A CLOSED SESSION LETS STAFF CHANGE WHO CAME"
+    );
     act(1, "reopen", json!({ "detail": "Name the chapters" })).await;
     assert_eq!(
         stage(occ).await.1,
         settled,
         "a section reopened opens the session again"
     );
+    let (st, c) = came("coord_a", "present").await;
+    assert_eq!(st, StatusCode::OK, "once a section is reopened: {c}");
 
     // No section: the signature closes it.
     let (occ, rep) = w
@@ -3790,6 +3820,16 @@ async fn a_session_is_closed_while_its_whole_report_is_validated() {
     )
     .await;
     assert_eq!(stage(occ).await.1, json!("closed"), "its report is signed");
+    // Nobody validated it, and a signature is never taken back: staff still correct who came.
+    let of = format!("/v1/records/participation?f.occurrence_id={occ}");
+    let row = w.call("GET", &of, "coord_a", None).await.1["items"][0]["id"].clone();
+    let set = json!({ "attendance": "late" });
+    let (st, j) = w.patch("participation", &row, "coord_a", set).await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "A SIGNATURE ALONE SETTLES WHO CAME: {j}"
+    );
 
     // An agency without the reporting module has no section to read: the signature is all there is.
     let k = &w.s.kernel;
@@ -3818,6 +3858,15 @@ async fn a_session_is_closed_while_its_whole_report_is_validated() {
         stage(occ).await.1,
         json!("closed"),
         "signed, with no reporting module"
+    );
+    let of = format!("/v1/records/participation?f.occurrence_id={occ}");
+    let row = w.call("GET", &of, "coord_a", None).await.1["items"][0]["id"].clone();
+    let set = json!({ "attendance": "late" });
+    let (st, j) = w.patch("participation", &row, "coord_a", set).await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "A SIGNATURE SETTLES IT WITH NO REPORTING MODULE: {j}"
     );
 }
 
@@ -3929,6 +3978,104 @@ async fn remote_sessions_closed_before_show_their_outcome_again() {
             "DO $$ BEGIN IF (SELECT string_agg(title || '=' || stage, ' ' ORDER BY title) FROM {schema}.occurrences
                WHERE tenant_id = '{}') IS DISTINCT FROM 'a=missed b=closed c=to_launch'
              THEN RAISE EXCEPTION 'STILL CLOSED in {schema}'; END IF; END $$",
+            t.0
+        ))
+        .await;
+    }
+}
+
+/// A session held in person alone is settled by its validated report: on a remote one, whose attendance says how it ended,
+/// staff still correct who came.
+#[tokio::test]
+async fn a_remote_session_is_not_settled_by_its_report() {
+    let Some(w) = world().await else { return };
+    w.clock(at("2026-11-06T17:00:00Z")).await;
+    let parts = [("tutor", "provider"), ("child", "beneficiary")];
+    let end = "2026-11-06T16:00:00Z";
+    let (occ, rep) = w
+        .session_in("remote", w.site_a, "tutor", "child", &parts, end)
+        .await;
+    assert_eq!(w.open(rep, "tutor").await.0, StatusCode::OK);
+    let all = w.sections(rep, "coord_a").await;
+    assert_eq!(all.len(), 1, "its one section");
+    let sec = all.into_values().next().unwrap();
+    w.complete(&sec, "tutor").await;
+    for (command, who) in [("hand_in", "tutor"), ("approve", "coord_a")] {
+        let (st, j) = w.command(&sec["id"], command, who, json!({})).await;
+        assert_eq!(st, StatusCode::OK, "{command}: {j}");
+    }
+    w.run_timers().await;
+    let now = w.sections(rep, "coord_a").await.into_values().next();
+    assert_eq!(now.unwrap()["status"], json!("validated"));
+    let of_child = format!(
+        "/v1/records/participation?f.occurrence_id={occ}&f.party_id={}",
+        w.id["child"]
+    );
+    let row = w.call("GET", &of_child, "coord_a", None).await.1["items"][0]["id"].clone();
+    let set = json!({ "attendance": "late" });
+    let (st, j) = w.patch("participation", &row, "coord_a", set).await;
+    let what = "A REMOTE SESSION IS SETTLED BY ITS REPORT";
+    assert_eq!(st, StatusCode::OK, "{what}: {j}");
+    w.done().await;
+}
+
+/// The sessions in person whose report staff had validated before are marked so by the migration, in every placement; those
+/// closed by a signature alone, and those still open, are not.
+#[tokio::test]
+async fn sessions_validated_before_are_marked_so() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let (_, script) = kernel::migrate::MIGRATIONS
+        .iter()
+        .find(|(n, _)| n.ends_with("_report_review.sql"))
+        .expect("the migration");
+    let [shared, own] = [0; 2].map(|_| TenantId(Uuid::new_v4()));
+    for t in [shared, own] {
+        db.add_tenant(t, true).await;
+    }
+    db.exec(&format!(
+        "SELECT kernel_create_tenant_schema('t_review');
+         UPDATE tenants SET placement = 'own_schema', schema_name = 't_review' WHERE id = '{}'",
+        own.0
+    ))
+    .await;
+    let places = [("public", shared), ("t_review", own)];
+    for (schema, t) in places {
+        for (title, phase, section) in [
+            ("a", "'closed'", Some("validated")),
+            ("b", "'closed'", None),
+            ("c", "NULL", Some("validated")),
+        ] {
+            let [id, site, tutor, child] = [0; 4].map(|_| Uuid::new_v4());
+            db.exec(&format!(
+                "INSERT INTO {schema}.occurrences (tenant_id, id, site_id, provider_id, beneficiary_id, status, title,
+                   starts_at, ends_at, delivery_mode, kind, phase)
+                 VALUES ('{}', '{id}', '{site}', '{tutor}', '{child}', 'done', '{title}', '2026-11-02T16:00:00Z',
+                   '2026-11-02T17:00:00Z', 'in_person', 'tutorial', {phase})",
+                t.0
+            ))
+            .await;
+            let Some(status) = section else { continue };
+            db.exec(&format!(
+                "SET LOCAL session_replication_role = replica;
+                 INSERT INTO {schema}.report_sections (tenant_id, id, report_id, occurrence_id, site_id, author_id,
+                   beneficiary_id, role, status, due_at)
+                 VALUES ('{}', '{}', '{}', '{id}', '{site}', '{tutor}', '{child}', 'provider', '{status}', now())",
+                t.0,
+                Uuid::new_v4(),
+                Uuid::new_v4()
+            ))
+            .await;
+        }
+    }
+    db.exec(script).await;
+    db.exec(script).await;
+    for (schema, t) in places {
+        db.exec(&format!(
+            "DO $$ BEGIN IF (SELECT string_agg(title, ' ' ORDER BY title) FROM {schema}.occurrences
+               WHERE tenant_id = '{}' AND report_review = 'validated') IS DISTINCT FROM 'a'
+             THEN RAISE EXCEPTION 'VALIDATED BEFORE in {schema}'; END IF; END $$",
             t.0
         ))
         .await;

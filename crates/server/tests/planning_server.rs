@@ -95,7 +95,7 @@ async fn world_counting(
     )
     .await;
     let (admin, coord_a) = (Uuid::new_v4(), Uuid::new_v4());
-    db.bootstrap_member(tenant, ActorId(admin), net, "coordinator", &[net])
+    db.bootstrap_admin(tenant, ActorId(admin), net, &[net])
         .await;
     db.bootstrap_member(tenant, ActorId(admin), net, "test_admin", &[])
         .await;
@@ -6302,20 +6302,17 @@ async fn a_session_and_a_series_carry_their_teaching_context() {
         .cloned()
         .unwrap_or_else(|| panic!("the session is listed: {listed}"));
     assert_eq!(row["programme_label"], json!("Programme A"), "{row}");
-    // Limited to the tutors, it has no name for the coordinator any more.
+    // Limited to the tutors, it has no name for the coordinator any more (the site's coordinator: the admin is a
+    // manager too, `admin.roles`, and managers see every programme).
     let limit = |roles: &str| {
         let sql = format!("UPDATE programmes SET roles = {roles} WHERE id = '{prog}'");
         let w = &w;
         async move { w.db.exec(&sql).await }
     };
     limit("'[\"tutor\"]'").await;
-    let listed = w
-        .ok(
-            "GET",
-            "/v1/records/occurrence?f.kind=tutorial&limit=200",
-            None,
-        )
-        .await;
+    let path = "/v1/records/occurrence?f.kind=tutorial&limit=200";
+    let (st, listed) = w.req("GET", path, &w.coord_a.clone(), None).await;
+    assert!(st.is_success(), "{st} {listed}");
     let text = listed.to_string();
     assert!(
         text.contains(&o["id"].to_string()) && !text.contains("Programme A"),

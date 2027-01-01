@@ -254,13 +254,16 @@ async fn a_published_set_reads_each_roles_own_scope_only() {
     add_tenant(&admin, t.id.0, "shared", None, None).await;
     let net_coord = Uuid::new_v4();
     let scope = serde_json::json!([t.org.net.to_string()]);
-    admin
-        .execute(
-            "INSERT INTO memberships (tenant_id, id, actor_id, org_unit_id, role, scope) VALUES ($1, $2, $3, $4, 'coordinator', $5)",
-            &[&t.id.0, &Uuid::new_v4(), &net_coord, &t.org.net, &scope],
-        )
-        .await
-        .unwrap();
+    // The admin role (`admin.roles`) is the manager: the network's coordinator holds it too.
+    for role in ["coordinator", "manager"] {
+        admin
+            .execute(
+                "INSERT INTO memberships (tenant_id, id, actor_id, org_unit_id, role, scope) VALUES ($1, $2, $3, $4, $5, $6)",
+                &[&t.id.0, &Uuid::new_v4(), &net_coord, &t.org.net, &role, &scope],
+            )
+            .await
+            .unwrap();
+    }
     let k: Kernel = db
         .kernel(Arc::new(StaticDirectory::default()), NOW, 4, &[])
         .roles_from_tenant_data()

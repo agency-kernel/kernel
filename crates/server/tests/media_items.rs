@@ -20,7 +20,7 @@ use server::{AppState, DevAuth, Shared, app};
 use tower::ServiceExt;
 
 /// `coord`, `tutor`, `parent` and `child` are at the site, the manager on the network; `other` manages another agency.
-/// `admin` coordinates the whole network, so sets the agency's settings.
+/// `admin` manages the whole network (the pack's admin role), so sets the agency's settings.
 const PEOPLE: [&str; 7] = [
     "manager", "coord", "tutor", "parent", "child", "admin", "other",
 ];
@@ -86,7 +86,7 @@ async fn world_on(man: &'static manifest::Manifest) -> Option<W> {
     for (who, unit, role, scope) in [
         ("manager", net, "manager", vec![]),
         ("coord", site, "coordinator", vec![site]),
-        ("admin", net, "coordinator", vec![net, site]),
+        ("admin", net, "manager", vec![net, site]),
         ("tutor", site, "tutor", vec![]),
         ("parent", site, "parent", vec![]),
         ("child", site, "learner", vec![]),

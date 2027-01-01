@@ -71,11 +71,12 @@ async fn h9_kernel_refuses_json_that_does_not_fit_its_schema() {
         .as_str()
         .expect("an admin role")
         .to_string();
-    dir.insert(
-        a.id,
-        kernel_api::ActorId(coord),
-        PrincipalInfo::single(role, vec![a.org.net], vec![]),
-    );
+    // The admin role (`admin.roles`: manager) only views occurrences: the admin coordinates the network too.
+    let mut who = PrincipalInfo::single(role, vec![a.org.net], vec![]);
+    who.roles.push("coordinator".into());
+    who.scopes.insert("coordinator".into(), vec![a.org.net]);
+    who.children.insert("coordinator".into(), vec![]);
+    dir.insert(a.id, kernel_api::ActorId(coord), who);
     let k = db.kernel(dir, NOW, 4, &[]);
     let x = ctx(a.id, coord);
     let now = Utc::now();

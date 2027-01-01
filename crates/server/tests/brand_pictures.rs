@@ -64,8 +64,7 @@ async fn agency(db: &TestDb, s: &Shared) -> Agency {
     db.add_tenant(t, true).await;
     db.add_org(t, &[(net, None), (unit, Some(net))]).await;
     let [admin, site, tutor] = [(); 3].map(|_| ActorId(Uuid::new_v4()));
-    db.bootstrap_member(t, admin, net, "coordinator", &[net])
-        .await;
+    db.bootstrap_admin(t, admin, net, &[net]).await;
     db.bootstrap_member(t, site, unit, "coordinator", &[unit])
         .await;
     db.bootstrap_member(t, tutor, net, "tutor", &[]).await;

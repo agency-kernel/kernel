@@ -171,7 +171,7 @@ async fn a_site_coordinator_cannot_invite_a_remote_coordinator() {
 }
 
 /// A manager (tenant-wide) is accepted by reach. The pack lets a manager grant staff roles only (no family role), so
-/// a tenant policy set (published by the network coordinator, a tenant-wide admin) widens that first; then the
+/// a tenant policy set (published by the manager, the tenant-wide admin: `admin.roles`) widens that first; then the
 /// manager's grant of a remote coordinator passes, while the site coordinator's is still beyond reach under the same
 /// set.
 #[tokio::test]
@@ -188,9 +188,9 @@ async fn a_manager_is_within_reach_once_the_policies_let_them_write() {
         "{}\n@id(\"probe-manager-memberships\")\npermit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is Membership)\nwhen {{ resource.tenant == principal.tenant }};\n",
         manifest::tutoring().policies
     );
-    w.k.publish_policies(&w.c(NET_COORD), &set)
+    w.k.publish_policies(&w.c(MANAGER), &set)
         .await
-        .expect("the network coordinator publishes");
+        .expect("the manager, the tenant-wide admin, publishes");
     assert_eq!(
         w.grant(MANAGER, w.membership(None, w.site_b, "remote_coordinator"))
             .await,

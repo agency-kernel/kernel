@@ -48,6 +48,11 @@ async fn member_at(
 }
 
 async fn world() -> Option<World> {
+    world_on(manifest::tutoring()).await
+}
+
+/// The world on a pack (a patched copy of the tutoring pack, for example).
+async fn world_on(m: &'static manifest::Manifest) -> Option<World> {
     let db = TestDb::new().await?;
     let admin = db.admin().await;
     let (a, b) = (
@@ -61,10 +66,13 @@ async fn world() -> Option<World> {
     member_at(&admin, &b, coord_b, b.org.net, "coordinator", &[b.org.net]).await;
     let tutor = a.tutors[0];
     member_at(&admin, &a, tutor, a.org.sites[0][0], "tutor", &[]).await;
-    let k = db
-        .kernel(Arc::new(StaticDirectory::default()), NOW, 4, &[])
-        .roles_from_tenant_data()
-        .unwrap();
+    let k = if std::ptr::eq(m, manifest::tutoring()) {
+        db.kernel(Arc::new(StaticDirectory::default()), NOW, 4, &[])
+    } else {
+        db.kernel_for(Arc::new(StaticDirectory::default()), NOW, m)
+    }
+    .roles_from_tenant_data()
+    .unwrap();
     Some(World {
         coord: ctx(a.id, coord),
         coord_b: ctx(b.id, coord_b),
@@ -826,7 +834,15 @@ async fn a_refused_accept_leaves_the_request_open_and_links_nothing() {
 
 #[tokio::test]
 async fn an_accept_for_a_tenant_wide_admin_needs_a_tenant_wide_admin_acting_for_themself() {
-    let Some(w) = world().await else { return };
+    // The rule this test is about (a tenant-wide admin is accepted for only by a tenant-wide admin acting for themself)
+    // stands behind reach and rank: under the tutoring pack's `admin.roles: [manager]` whoever reaches a network
+    // manager is already one, so it runs on a copy whose admin role is the coordinator, as before the amendment.
+    let mut m = manifest::tutoring().clone();
+    m.pack_config
+        .insert("admin.roles".into(), serde_json::json!(["coordinator"]));
+    let Some(w) = world_on(Box::leak(Box::new(m))).await else {
+        return;
+    };
     w.open(w.a.id).await;
     // The pack lets only a coordinator whose scope holds the agency's top unit (so a tenant-wide admin) handle
     // requests, and nobody acts for a tenant-wide admin (`check_acting_for`). A tenant may publish a wider policy: here
@@ -1251,13 +1267,10 @@ async fn a_pack_whose_requests_open_as_staff_does_not_load() {
             "A REQUEST NEVER OPENS AS STAFF: {r}: {e:?}"
         );
     }
-    // A pack that lists a role anyway: it must still be in the order and rank below every admin role.
+    // A pack that lists a role anyway: it must still be in the order and rank below every admin role (the tutoring
+    // pack's is the manager since 30 Dec; the coordinator now ranks below it).
     for (r, needle) in [
-        (
-            "coordinator",
-            "does not rank below the admin role coordinator",
-        ),
-        ("manager", "does not rank below the admin role coordinator"),
+        ("manager", "does not rank below the admin role manager"),
         ("robot", "robot is no role of access.role_order"),
     ] {
         let e = load(&|m: &mut manifest::Manifest| {

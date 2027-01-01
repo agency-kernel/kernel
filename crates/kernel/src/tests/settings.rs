@@ -38,9 +38,8 @@ async fn tenant_with_members(db: &TestDb) -> (TenantId, RequestCtx, RequestCtx, 
         ActorId(Uuid::new_v4()),
         ActorId(Uuid::new_v4()),
     );
-    // The pack's `admin.roles` is [coordinator].
-    db.bootstrap_member(tenant, a, net, "coordinator", &[net])
-        .await;
+    // The pack's `admin.roles` is [manager]; the admin coordinates the network too.
+    db.bootstrap_admin(tenant, a, net, &[net]).await;
     db.bootstrap_member(tenant, t, net, "tutor", &[]).await;
     db.bootstrap_member(tenant, p, net, "parent", &[]).await;
     (
@@ -611,10 +610,9 @@ async fn only_a_tenant_wide_admin_changes_the_settings_document() {
     w.db.add_org(tenant, &[(net, None), (site, Some(net))])
         .await;
     let (n, c) = (ActorId(Uuid::new_v4()), ActorId(Uuid::new_v4()));
-    w.db.bootstrap_member(tenant, n, net, "coordinator", &[net])
-        .await;
-    w.db.bootstrap_member(tenant, c, site, "coordinator", &[site])
-        .await;
+    // Both hold the admin role (`admin.roles`: manager) beside the coordinator role.
+    w.db.bootstrap_admin(tenant, n, net, &[net]).await;
+    w.db.bootstrap_admin(tenant, c, site, &[site]).await;
     let (net_coord, site_coord) = (RequestCtx::user(tenant, n), RequestCtx::user(tenant, c));
     // The document tells each what they may do: the site coordinator edits nothing, the network coordinator all.
     let site_view =
@@ -788,6 +786,83 @@ async fn a_manager_reads_the_agencys_settings() {
         seen.items.iter().any(|i| i.key == PACKED),
         "the pack's keys are among them"
     );
+}
+
+/// The tutoring pack's admin role is the manager (owner decision, 30 Dec 2026; ADR 004 amendment): a coordinator of
+/// the whole network, who before was the agency's admin, is refused every admin act, and a manager of the network is
+/// not. The acts: the settings document (the theme is one of its keys), a tenant value, the config draft's publish,
+/// the screens draft and the agency's own policies.
+#[tokio::test]
+async fn a_coordinator_is_no_admin_a_manager_is() {
+    let Some(w) = world().await else { return };
+    assert_eq!(
+        manifest::tutoring().pack_config["admin.roles"],
+        json!(["manager"]),
+        "THE PACK'S ADMIN ROLE IS THE MANAGER"
+    );
+    let tenant = TenantId(Uuid::new_v4());
+    w.db.add_tenant(tenant, true).await;
+    let net = Uuid::new_v4();
+    w.db.add_org(tenant, &[(net, None)]).await;
+    let (c, m) = (ActorId(Uuid::new_v4()), ActorId(Uuid::new_v4()));
+    w.db.bootstrap_member(tenant, c, net, "coordinator", &[net])
+        .await;
+    w.db.bootstrap_member(tenant, m, net, "manager", &[net])
+        .await;
+    let (coord, manager) = (RequestCtx::user(tenant, c), RequestCtx::user(tenant, m));
+    let version = w.k.settings(&manager).await.unwrap().version;
+    // A policy set the manager's publish refuses for what it says, never for who asks.
+    let source = "";
+    // An access refusal (`Forbidden` or `access.not_admin`), not a refusal of what was asked.
+    let access = |r: &str| r.contains("Forbidden") || r.contains("access.not_admin");
+    for who in [&coord, &manager] {
+        let is_coord = std::ptr::eq(who, &coord);
+        let answers = [
+            (
+                "SETTINGS",
+                format!(
+                    "{:?}",
+                    w.k.change_settings(
+                        who,
+                        change(version, &[(ZONE, Some(json!("Europe/Paris")))]),
+                        true
+                    )
+                    .await
+                ),
+            ),
+            (
+                "A TENANT VALUE",
+                format!(
+                    "{:?}",
+                    w.k.set_tenant_setting(who, ZONE, json!("Europe/Paris"))
+                        .await
+                ),
+            ),
+            (
+                "THE CONFIG PUBLISH",
+                format!("{:?}", w.k.publish_config_draft(who, "x").await),
+            ),
+            (
+                "THE SCREENS",
+                format!(
+                    "{:?}",
+                    w.k.save_screen_draft(who, manifest::tutoring(), 0, &json!({}))
+                        .await
+                ),
+            ),
+            (
+                "THE POLICIES",
+                format!("{:?}", w.k.publish_policies(who, source).await),
+            ),
+        ];
+        for (act, r) in answers {
+            if is_coord {
+                assert!(access(&r), "A NETWORK COORDINATOR IS NO ADMIN: {act}: {r}");
+            } else {
+                assert!(!access(&r), "A NETWORK MANAGER IS THE ADMIN: {act}: {r}");
+            }
+        }
+    }
 }
 
 /// RULE-SES-036: the second sign-up reminder goes after the first (`below`). Every tenant writer refuses a change that

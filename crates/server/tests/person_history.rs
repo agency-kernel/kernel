@@ -53,8 +53,7 @@ async fn world() -> Option<W> {
         test_clock,
     });
     let [admin, manager] = [(); 2].map(|_| ActorId(Uuid::new_v4()));
-    db.bootstrap_member(tenant, admin, net, "coordinator", &[net])
-        .await;
+    db.bootstrap_admin(tenant, admin, net, &[net]).await;
     db.bootstrap_member(tenant, manager, net, "manager", &[net])
         .await;
     let manager = s.auth.issue(tenant, manager, 3600).unwrap();
@@ -1167,7 +1166,7 @@ async fn a_role_above_the_site_belongs_to_it() {
     assert!(w.s.kernel.note_sign_in(&c, PHONE).await.unwrap());
     w.db.exec(&format!(
         "UPDATE memberships SET (org_unit_id, scope) = \
-         (SELECT org_unit_id, scope FROM memberships WHERE actor_id = '{}') WHERE actor_id = '{actor}'",
+         (SELECT org_unit_id, scope FROM memberships WHERE actor_id = '{}' LIMIT 1) WHERE actor_id = '{actor}'",
         w.admin.actor.0
     ))
     .await;

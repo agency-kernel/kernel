@@ -74,8 +74,7 @@ async fn world() -> Option<W> {
     let net = Uuid::new_v4();
     db.add_org(tenant, &[(net, None)]).await;
     let admin = ActorId(Uuid::new_v4());
-    db.bootstrap_member(tenant, admin, net, "coordinator", &[net])
-        .await;
+    db.bootstrap_admin(tenant, admin, net, &[net]).await;
     let clock = Arc::new(MutClock(Mutex::new(
         DateTime::parse_from_rfc3339("2026-12-01T12:00:00Z")
             .unwrap()

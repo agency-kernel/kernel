@@ -94,9 +94,7 @@ impl W {
             .add_org_named(tenant, &[(net, None, "Network")])
             .await;
         let who = ActorId(Uuid::new_v4());
-        self.db
-            .bootstrap_member(tenant, who, net, "coordinator", &[net])
-            .await;
+        self.db.bootstrap_admin(tenant, who, net, &[net]).await;
         let admin = RequestCtx::user(tenant, who);
         if let Some(key) = key {
             let put = ConnectionPut {

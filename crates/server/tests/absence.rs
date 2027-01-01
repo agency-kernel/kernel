@@ -58,6 +58,7 @@ async fn agency(db: Arc<TestDb>) -> W {
         ("parent", "parent", vec![]),
         ("child", "learner", vec![]),
         ("admin", "coordinator", vec![net]),
+        ("admin", "manager", vec![net]),
     ] {
         db.bootstrap_member(tenant, ActorId(id[who]), site, role, &scope)
             .await;
@@ -465,6 +466,48 @@ async fn only_those_who_may_edit_the_session_answer_for_it() {
         assert_eq!(reopen.0, 404, "{who} reopens a session they cannot see");
     }
     assert_eq!(w.flag(occ).await, "to_justify");
+}
+
+/// Staff take back the permission to answer again, in each state, until the provider has used it: the answer given
+/// stands, the flag asks no more, and there is nothing left to take back.
+#[tokio::test]
+async fn staff_take_back_the_permission_to_answer_again() {
+    let Some(w) = world().await else { return };
+    for (n, state) in STATES.into_iter().enumerate() {
+        let ago = TimeDelta::days(9 + n as i64);
+        let occ = w.session("remote", ago, state).await;
+        assert_eq!(w.run(occ, "absent_both", "coord_a", ill()).await.0, 200);
+        w.put(occ, state).await;
+        let allow = format!("allow_rejustify_{state}");
+        let withdraw = format!("withdraw_rejustify_{state}");
+        let closed = (409, json!("occurrence.rejustify_not_open"));
+        assert_eq!(
+            w.run(occ, &withdraw, "coord_a", json!({})).await,
+            closed,
+            "NOTHING TO TAKE BACK: {state}"
+        );
+        assert_eq!(w.run(occ, &allow, "coord_a", json!({})).await.0, 200);
+        assert_eq!(
+            w.run(occ, &withdraw, "tutor", json!({})).await,
+            (409, json!("occurrence.own_session")),
+            "A TUTOR TAKES IT BACK ON THEIR OWN SESSION: {state}"
+        );
+        let (s, r) = w.run(occ, &withdraw, "coord_a", json!({})).await;
+        assert_eq!((s, &r["status"]), (200, &json!(state)), "{r}");
+        assert_eq!(w.flag(occ).await, "justified", "{state}");
+        assert_eq!(
+            w.run(occ, "confirm_held", "tutor", json!({})).await,
+            (409, json!("occurrence.already_justified")),
+            "A PERMISSION TAKEN BACK STILL OPENS THE ANSWER: {state}"
+        );
+    }
+    let on_site = w.session("in_person", TimeDelta::hours(1), "missed").await;
+    assert_eq!(
+        w.run(on_site, "withdraw_rejustify_missed", "coord_a", json!({}))
+            .await,
+        (409, json!("occurrence.not_remote")),
+        "AN IN-PERSON SESSION"
+    );
 }
 
 /// The family reads the session's history, so an answer takes the listed reason and no free text.

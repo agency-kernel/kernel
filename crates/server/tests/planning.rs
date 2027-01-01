@@ -1173,8 +1173,7 @@ async fn a_pair_ends_without_the_matching_module() {
     let to_come = session(&w, &pair, "3 days", "planned", "tutorial").await;
     // Module switches are a tenant-wide administrator's.
     let admin = ActorId(Uuid::new_v4());
-    w.db.bootstrap_member(w.tenant, admin, w.net, "coordinator", &[w.net])
-        .await;
+    w.db.bootstrap_admin(w.tenant, admin, w.net, &[w.net]).await;
     let admin = kernel_api::RequestCtx::user(w.tenant, admin);
     w.s.kernel
         .set_tenant_setting(&admin, "modules.enabled", json!(["scheduling"]))

@@ -42,11 +42,9 @@ async fn org_unit_values_follow_the_units_own_branch() {
         ActorId(Uuid::new_v4()),
         ActorId(Uuid::new_v4()),
     );
-    db.bootstrap_member(tenant, admin, n, "coordinator", &[n])
-        .await;
+    db.bootstrap_admin(tenant, admin, n, &[n]).await;
     db.bootstrap_member(tenant, tutor, a, "tutor", &[]).await;
-    db.bootstrap_member(other, admin2, x, "coordinator", &[x])
-        .await;
+    db.bootstrap_admin(other, admin2, x, &[x]).await;
     let k = Arc::new(db.kernel(Arc::new(FixedClock(0))));
     let (ad, tu, ad2) = (
         RequestCtx::user(tenant, admin),
@@ -175,8 +173,7 @@ async fn org_unit_value_of_a_ceiling_key_is_capped() {
     let (n, a) = (Uuid::new_v4(), Uuid::new_v4());
     db.add_org(tenant, &[(n, None), (a, Some(n))]).await;
     let admin = ActorId(Uuid::new_v4());
-    db.bootstrap_member(tenant, admin, n, "coordinator", &[n])
-        .await;
+    db.bootstrap_admin(tenant, admin, n, &[n]).await;
     // Platform value 2 (the host lowers the registry's 7).
     let k = db
         .kernel(Arc::new(FixedClock(0)))

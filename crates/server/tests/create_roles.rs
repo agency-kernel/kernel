@@ -81,6 +81,7 @@ async fn at_first() -> Option<W> {
         (x, site_b, "coordinator", vec![site_b]),
         (both, site, "coordinator", vec![site]),
         (both, net, "manager", vec![net]),
+        (admin, net, "manager", vec![net]),
         (admin, net, "coordinator", vec![net]),
         (runner, net, "test_admin", vec![]),
     ] {

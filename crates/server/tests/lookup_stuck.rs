@@ -38,6 +38,8 @@ async fn world() -> Option<W> {
     let id: BTreeMap<&'static str, Uuid> = PEOPLE.iter().map(|k| (*k, Uuid::new_v4())).collect();
     for (who, unit, role, scope) in [
         ("manager", net, "manager", vec![]),
+        // The admin role (`admin.roles`) is the manager: the admin who sets the agency's values holds it too.
+        ("coord", site, "manager", vec![net]),
         ("coord", site, "coordinator", vec![net]),
         ("tutor", site, "tutor", vec![]),
         ("parent", site, "parent", vec![]),

@@ -627,7 +627,7 @@ async fn a_delegation_lends_no_more_than_the_writer_may_grant() {
         w.site_b,
     );
     for a in [admin, admin2] {
-        w.db.bootstrap_member(w.tenant, ActorId(a), w.net, "coordinator", &[w.net])
+        w.db.bootstrap_admin(w.tenant, ActorId(a), w.net, &[w.net])
             .await;
     }
     w.db.bootstrap_member(w.tenant, ActorId(tutor_here), w.site, "tutor", &[])
@@ -739,14 +739,8 @@ async fn a_delegation_lends_no_more_than_the_writer_may_grant() {
         "ok",
         "a coordinator acts for a tutor through a delegation"
     );
-    w.db.bootstrap_member(
-        w.tenant,
-        ActorId(tutor_here),
-        w.net,
-        "coordinator",
-        &[w.net],
-    )
-    .await;
+    w.db.bootstrap_admin(w.tenant, ActorId(tutor_here), w.net, &[w.net])
+        .await;
     assert_eq!(
         acting(k.list(&for_tutor, "learners", Default::default()).await),
         "auth.acting_for_not_allowed",
@@ -887,7 +881,7 @@ async fn a_person_with_more_memberships_than_one_read_is_never_lent() {
     // A tenant-wide admin reaches every membership of the person, so the reach count finds nothing outside their
     // scope: only the refusal of a cut read keeps the admin check from judging a partial list (kd4 #15).
     let admin = Uuid::new_v4();
-    w.db.bootstrap_member(w.tenant, ActorId(admin), w.net, "coordinator", &[w.net])
+    w.db.bootstrap_admin(w.tenant, ActorId(admin), w.net, &[w.net])
         .await;
     let r = k
         .create(

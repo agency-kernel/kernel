@@ -67,6 +67,7 @@ async fn world_on(man: &'static manifest::Manifest) -> Option<W> {
     let id: BTreeMap<&'static str, Uuid> = PEOPLE.iter().map(|k| (*k, Uuid::new_v4())).collect();
     for (who, unit, role, scope) in [
         ("manager", net, "manager", vec![]),
+        ("admin", net, "manager", vec![net]),
         ("admin", net, "coordinator", vec![net]),
         ("coord", site, "coordinator", vec![site]),
         ("tutor", site, "tutor", vec![]),

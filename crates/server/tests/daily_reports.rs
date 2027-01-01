@@ -46,7 +46,8 @@ async fn world() -> Option<W> {
     let units = [(net, None), (site_a, Some(net)), (site_b, Some(net))];
     db.add_org(tenant, &units).await;
     let id: BTreeMap<&'static str, Uuid> = PEOPLE.iter().map(|k| (*k, Uuid::new_v4())).collect();
-    let members: [(&str, Uuid, &str, Vec<Uuid>); 7] = [
+    let members: [(&str, Uuid, &str, Vec<Uuid>); 8] = [
+        ("admin", net, "manager", vec![net]),
         ("admin", net, "coordinator", vec![net]),
         ("manager", net, "manager", NONE),
         ("coord_a", site_a, "coordinator", vec![site_a]),
@@ -321,7 +322,8 @@ async fn the_staff_the_agency_lists_are_told_once() {
     // Only managers, then nobody: it opens all the same.
     w.setting("daily_report.told", json!(["manager"])).await;
     assert_eq!(w.run("2026-10-06T16:00:00Z").await.len(), 1);
-    let mut second = [first, w.people(&["manager"])].concat();
+    // The admin is a manager too (`admin.roles`), so told again with the managers.
+    let mut second = [first, w.people(&["admin", "manager"])].concat();
     second.sort();
     assert_eq!(w.told().await, second, "ROLES THE AGENCY DOES NOT LIST");
     w.setting("daily_report.told", json!([])).await;

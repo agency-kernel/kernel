@@ -44,7 +44,7 @@ async fn world_with(platform: &[(&str, J)]) -> Option<W> {
     let (net, site) = (Uuid::new_v4(), Uuid::new_v4());
     db.add_org(tenant, &[(net, None), (site, Some(net))]).await;
     let admin = Uuid::new_v4();
-    db.bootstrap_member(tenant, ActorId(admin), net, "coordinator", &[net])
+    db.bootstrap_admin(tenant, ActorId(admin), net, &[net])
         .await;
     // The test runner's own identity: the only role that may mint tokens and build scenarios.
     db.bootstrap_member(tenant, ActorId(admin), net, "test_admin", &[])

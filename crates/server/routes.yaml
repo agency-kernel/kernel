@@ -535,6 +535,10 @@ routes:
       occurrence.allow_rejustify_beneficiary_absent: {}
       occurrence.allow_rejustify_provider_absent: {}
       occurrence.allow_rejustify_missed: {}
+      occurrence.withdraw_rejustify_done: {}
+      occurrence.withdraw_rejustify_beneficiary_absent: {}
+      occurrence.withdraw_rejustify_provider_absent: {}
+      occurrence.withdraw_rejustify_missed: {}
       period.archive: {}
       period.close: {}
       period.conclude: {}

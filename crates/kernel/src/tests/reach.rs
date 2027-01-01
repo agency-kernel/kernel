@@ -19,6 +19,8 @@ struct World {
     /// The coordinator of one site, and the network's coordinator.
     site_coord: RequestCtx,
     net_coord: RequestCtx,
+    /// The tenant-wide admin: a manager and a coordinator of the network.
+    net_admin: RequestCtx,
     site: Uuid,
     other_site: Uuid,
 }
@@ -52,6 +54,10 @@ async fn world() -> Option<World> {
     let (sc, nc) = (Uuid::new_v4(), Uuid::new_v4());
     seat(&admin, &t, sc, site, "coordinator", &[site]).await;
     seat(&admin, &t, nc, t.org.net, "coordinator", &[t.org.net]).await;
+    // The tenant-wide admin (`admin.roles` is the manager), who also coordinates the network.
+    let na = Uuid::new_v4();
+    seat(&admin, &t, na, t.org.net, "manager", &[t.org.net]).await;
+    seat(&admin, &t, na, t.org.net, "coordinator", &[t.org.net]).await;
     let k = db
         .kernel(Arc::new(StaticDirectory::default()), NOW, 4, &[])
         .roles_from_tenant_data()
@@ -59,6 +65,7 @@ async fn world() -> Option<World> {
     Some(World {
         site_coord: ctx(t.id, sc),
         net_coord: ctx(t.id, nc),
+        net_admin: ctx(t.id, na),
         db,
         admin,
         k,
@@ -148,9 +155,9 @@ async fn a_coordinator_grants_roles_up_to_their_own_inside_their_scope() {
         "{}\n@id(\"probe-coordinator-org-units\")\npermit (principal in Role::\"coordinator\", action == Action::\"view\", resource is OrgUnitRecord)\nwhen {{ resource.tenant == principal.tenant }};\n",
         manifest::tutoring().policies
     );
-    w.k.publish_policies(&w.net_coord, &set)
+    w.k.publish_policies(&w.net_admin, &set)
         .await
-        .expect("the network coordinator publishes");
+        .expect("the network's admin publishes");
     assert_eq!(
         code(
             create(
@@ -374,9 +381,9 @@ async fn rank_and_scope_come_from_one_membership() {
         "{}\n@id(\"probe-tutor-org-units\")\npermit (principal in Role::\"tutor\", action == Action::\"view\", resource is OrgUnitRecord)\nwhen {{ resource.tenant == principal.tenant }};\n",
         manifest::tutoring().policies
     );
-    w.k.publish_policies(&w.net_coord, &set)
+    w.k.publish_policies(&w.net_admin, &set)
         .await
-        .expect("the network coordinator publishes");
+        .expect("the network's admin publishes");
     assert_eq!(
         code(create(&w, &c, membership(w.other_site, "coordinator", &[])).await),
         "membership.beyond_reach",
@@ -556,6 +563,18 @@ async fn only_a_tenant_wide_admin_publishes_policies_and_no_policy_names_a_perso
             .map(|v| format!("published v{v}"))
             .unwrap_or_else(|e| e.reason().code)
     }
+    // The admin role (`admin.roles`) is the manager: both coordinators hold it too.
+    seat(
+        &w.admin,
+        &w.t,
+        w.site_coord.actor.0,
+        w.site,
+        "manager",
+        &[w.site],
+    )
+    .await;
+    let (nc, net) = (w.net_coord.actor.0, w.t.org.net);
+    seat(&w.admin, &w.t, nc, net, "manager", &[net]).await;
     // A coordinator of one site holds the admin role but manages one site: refused.
     assert_eq!(
         publish(&w, &w.site_coord, source.to_string()).await,
@@ -571,6 +590,7 @@ async fn only_a_tenant_wide_admin_publishes_policies_and_no_policy_names_a_perso
     // the root, and a coordinator of every region (two memberships) without the root, are both refused.
     let (two_hats, regions) = (Uuid::new_v4(), Uuid::new_v4());
     seat(&w.admin, &w.t, two_hats, w.site, "coordinator", &[w.site]).await;
+    seat(&w.admin, &w.t, two_hats, w.site, "manager", &[w.site]).await;
     seat(
         &w.admin,
         &w.t,
@@ -583,6 +603,8 @@ async fn only_a_tenant_wide_admin_publishes_policies_and_no_policy_names_a_perso
     let (first, rest) = w.t.org.regions.split_at(1);
     seat(&w.admin, &w.t, regions, first[0], "coordinator", first).await;
     seat(&w.admin, &w.t, regions, rest[0], "coordinator", rest).await;
+    seat(&w.admin, &w.t, regions, first[0], "manager", first).await;
+    seat(&w.admin, &w.t, regions, rest[0], "manager", rest).await;
     for (who, name) in [
         (
             two_hats,
@@ -788,6 +810,18 @@ async fn only_a_tenant_wide_admin_sets_a_tenant_value() {
                 .unwrap_or_else(|e| e.reason().code)
         }
     };
+    // The admin role (`admin.roles`) is the manager: both coordinators hold it too.
+    seat(
+        &w.admin,
+        &w.t,
+        w.site_coord.actor.0,
+        w.site,
+        "manager",
+        &[w.site],
+    )
+    .await;
+    let (nc, net) = (w.net_coord.actor.0, w.t.org.net);
+    seat(&w.admin, &w.t, nc, net, "manager", &[net]).await;
     assert_eq!(
         set(w.site_coord).await,
         "access.not_admin",
@@ -817,13 +851,16 @@ async fn tenant_wide_needs_one_membership_over_every_root() {
     let bare = kernel_api::TenantId(Uuid::new_v4());
     add_tenant(&w.admin, bare.0, "shared", None, None).await;
     let nobody = Uuid::new_v4();
-    w.admin
-        .execute(
-            "INSERT INTO memberships (tenant_id, id, actor_id, org_unit_id, role, scope) VALUES ($1, $2, $3, $4, 'coordinator', '[]')",
-            &[&bare.0, &Uuid::new_v4(), &nobody, &Uuid::new_v4()],
-        )
-        .await
-        .unwrap();
+    // The admin role (`admin.roles`) is the manager: each admin here holds it beside the coordinator role.
+    for role in ["coordinator", "manager"] {
+        w.admin
+            .execute(
+                "INSERT INTO memberships (tenant_id, id, actor_id, org_unit_id, role, scope) VALUES ($1, $2, $3, $4, $5, '[]')",
+                &[&bare.0, &Uuid::new_v4(), &nobody, &Uuid::new_v4(), &role],
+            )
+            .await
+            .unwrap();
+    }
     assert_eq!(
         publish(ctx(bare, nobody)).await,
         "access.not_admin",
@@ -849,13 +886,15 @@ async fn tenant_wide_needs_one_membership_over_every_root() {
         (one, r1, vec![r1, r2]),
     ] {
         let scope = serde_json::json!(scope.iter().map(|u| u.to_string()).collect::<Vec<_>>());
-        w.admin
-            .execute(
-                "INSERT INTO memberships (tenant_id, id, actor_id, org_unit_id, role, scope) VALUES ($1, $2, $3, $4, 'coordinator', $5)",
-                &[&forest.0, &Uuid::new_v4(), &actor, &unit, &scope],
-            )
-            .await
-            .unwrap();
+        for role in ["coordinator", "manager"] {
+            w.admin
+                .execute(
+                    "INSERT INTO memberships (tenant_id, id, actor_id, org_unit_id, role, scope) VALUES ($1, $2, $3, $4, $5, $6)",
+                    &[&forest.0, &Uuid::new_v4(), &actor, &unit, &role, &scope],
+                )
+                .await
+                .unwrap();
+        }
     }
     assert_eq!(
         publish(ctx(forest, two)).await,
@@ -994,6 +1033,8 @@ async fn an_ended_role_reaches_nothing_beside_a_live_one() {
         )
         .await;
         end_in(&w, net, secs).await;
+        let net_admin = seat(&w.admin, &w.t, u, w.t.org.net, "manager", &[w.t.org.net]).await;
+        end_in(&w, net_admin, secs).await;
         assert_eq!(
             w.k.publish_policies(&ctx(w.t.id, u), source)
                 .await
@@ -1019,7 +1060,7 @@ async fn a_closed_role_reaches_nothing_beside_an_open_one() {
          @id(\"tutors-set\")\npermit (principal in Role::\"tutor\", action in [Action::\"view\", Action::\"edit\"], resource is Settings)\nwhen {{ resource.tenant == principal.tenant }};\n",
         manifest::tutoring().policies
     );
-    w.k.publish_policies(&w.net_coord, &source)
+    w.k.publish_policies(&w.net_admin, &source)
         .await
         .expect("published");
     for status in ["active", "suspended", "archived"] {
@@ -1036,6 +1077,7 @@ async fn a_closed_role_reaches_nothing_beside_an_open_one() {
             &[w.t.org.net],
         )
         .await;
+        seat(&w.admin, &w.t, u, w.t.org.net, "manager", &[w.t.org.net]).await;
         seat(&w.admin, &w.t, u, w.site, "tutor", &[w.site]).await;
         w.admin
             .execute(

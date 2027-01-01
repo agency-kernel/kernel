@@ -82,8 +82,8 @@ async fn tenant(db: &TestDb, auth: &DevAuth) -> T {
     let (m, c) = (Uuid::new_v4(), Uuid::new_v4());
     db.bootstrap_member(id, ActorId(m), site, "manager", &[])
         .await;
-    db.bootstrap_member(id, ActorId(c), site, "coordinator", &[site])
-        .await;
+    // The admin (`admin.roles` is the manager) coordinates the agency too.
+    db.bootstrap_admin(id, ActorId(c), site, &[site]).await;
     let tester = Uuid::new_v4();
     db.bootstrap_member(id, ActorId(tester), site, "test_admin", &[])
         .await;
@@ -413,13 +413,14 @@ async fn publishing_a_module_set_refuses_every_broken_graph() {
     w.set(&w.a, &["needs_roster", "roster"])
         .await
         .expect("dependency on");
-    // Only the settings admins publish a set: a manager has no settings `edit` (the settings document's answer).
+    // Only the tenant-wide admins publish a set: this manager holds the admin role (`admin.roles`) over no unit, so
+    // it is no tenant-wide admin.
     let e =
         w.s.kernel
             .set_tenant_setting(&w.a.manager_ctx, KEY, json!(["roster"]))
             .await
             .expect_err("not an admin");
-    assert_eq!(e.reason().code, "access.forbidden");
+    assert_eq!(e.reason().code, "access.not_admin");
 }
 
 /// A session with the given start, created by the tenant's coordinator; its derived-status and alert timers are

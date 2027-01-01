@@ -107,6 +107,9 @@ fields:
   # Where it stands within its state, for the screens (`marks` below): the call is open before its start, its report is
   # validated after. Lists show and filter on `stage`.
   - { name: phase, type: text, nullable: true, label: field.occurrence.phase, rules: { options: [to_launch, closed] } }
+  # `validated` while staff have validated every section of the report of a session held in person (`marks` below), which
+  # vouches for who came and settles it. A signature alone closes a session with no section, and settles nothing.
+  - { name: report_review, type: text, nullable: true, label: field.occurrence.report_review, rules: { options: [validated] } }
   # `withheld` while nobody can say it took place (`report.withheld_in`): its report is out of sight, its answers kept.
   - { name: report_state, type: text, nullable: true, label: field.occurrence.report_state, rules: { options: [withheld] } }
   # Who has not joined a remote tutorial under way (`marks` below): the banner of whoever is there, and what the alerts
@@ -442,6 +445,9 @@ marks:
     rules:
       - { value: to_launch, when: "(kind == 'tutorial' || kind == 'meeting') && delivery_mode == 'remote' && status == 'in_progress' && now < starts_at" }
       - { value: closed, when: "delivery_mode == 'in_person' && (related.sections.exists(s, s.status != 'deleted') ? related.sections.all(s, s.status == 'deleted' || s.status == 'validated') : related.reports.exists(r, r.signed_at != null))" }
+  - field: report_review
+    rules:
+      - { value: validated, when: "delivery_mode == 'in_person' && related.sections.exists(s, s.status == 'validated') && related.sections.all(s, s.status in ['deleted', 'validated'])" }
   # Two marks, one per person: one who joins, or is missing later than the other, says nothing of the other again.
   # Whoever has an attendance recorded is accounted for. Someone already missing stays so when the agency makes its
   # delay longer during the session, or they would be told of twice.
@@ -609,6 +615,51 @@ commands:
       - { require: "record.provider_id != actor", refused: occurrence.own_session }
     set:
       rejustify_allowed: "true"
+  # Taking that back while the provider has not answered: the answer they gave, or the closed window, stands again.
+  withdraw_rejustify_done:
+    label: command.occurrence.withdraw_rejustify
+    from: [done]
+    to: done
+    by: [user]
+    guards:
+      - { require: "record.kind == 'tutorial' && record.delivery_mode == 'remote'", refused: occurrence.not_remote }
+      - { require: "record.provider_id != actor", refused: occurrence.own_session }
+      - { require: "record.rejustify_allowed", refused: occurrence.rejustify_not_open }
+    set:
+      rejustify_allowed: "false"
+  withdraw_rejustify_beneficiary_absent:
+    label: command.occurrence.withdraw_rejustify
+    from: [beneficiary_absent]
+    to: beneficiary_absent
+    by: [user]
+    guards:
+      - { require: "record.kind == 'tutorial' && record.delivery_mode == 'remote'", refused: occurrence.not_remote }
+      - { require: "record.provider_id != actor", refused: occurrence.own_session }
+      - { require: "record.rejustify_allowed", refused: occurrence.rejustify_not_open }
+    set:
+      rejustify_allowed: "false"
+  withdraw_rejustify_provider_absent:
+    label: command.occurrence.withdraw_rejustify
+    from: [provider_absent]
+    to: provider_absent
+    by: [user]
+    guards:
+      - { require: "record.kind == 'tutorial' && record.delivery_mode == 'remote'", refused: occurrence.not_remote }
+      - { require: "record.provider_id != actor", refused: occurrence.own_session }
+      - { require: "record.rejustify_allowed", refused: occurrence.rejustify_not_open }
+    set:
+      rejustify_allowed: "false"
+  withdraw_rejustify_missed:
+    label: command.occurrence.withdraw_rejustify
+    from: [missed]
+    to: missed
+    by: [user]
+    guards:
+      - { require: "record.kind == 'tutorial' && record.delivery_mode == 'remote'", refused: occurrence.not_remote }
+      - { require: "record.provider_id != actor", refused: occurrence.own_session }
+      - { require: "record.rejustify_allowed", refused: occurrence.rejustify_not_open }
+    set:
+      rejustify_allowed: "false"
   # Cancel is allowed until the occurrence starts (a remote one is under way from its join window on, before its
   # start); the roster freezes with it. One that started ends as its attendance says. A reason
   # is required, from the agency's list or the closed one, and a detail when it asks for one. The state lags the clock until the
@@ -868,5 +919,5 @@ erase:
           kind, parent_id, meeting_type, audience, max_participants, target_situation_ids, theme_id, event_type_id,
           activity_id, budget_other, staff_fte, staff_unit_cost, programme_id, level_ids, subject_ids, specialty_ids,
           class_name, absent_party, absence_reason, absence_reason_id, cancel_reason_id, cancel_explained, justified_at,
-          rejustify_allowed, has_report, report_state, phase, provider_alert, pupil_alert, cancel_counted_at, call_settles_at,
-          report_asked_at]
+          rejustify_allowed, has_report, report_state, report_review, phase, provider_alert, pupil_alert, cancel_counted_at,
+          call_settles_at, report_asked_at]

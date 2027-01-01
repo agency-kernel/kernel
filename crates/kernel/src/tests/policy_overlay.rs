@@ -246,26 +246,31 @@ async fn the_dry_run_reads_the_live_overlay_only() {
     add_tenant(&admin, t.id.0, "shared", None, None).await;
     let boss = Uuid::new_v4();
     let scope = json!([t.org.net.to_string()]);
-    admin
-        .execute(
-            "INSERT INTO memberships (tenant_id, id, actor_id, org_unit_id, role, scope) VALUES ($1, $2, $3, $4, 'coordinator', $5)",
-            &[&t.id.0, &Uuid::new_v4(), &boss, &t.org.net, &scope],
-        )
-        .await
-        .unwrap();
+    // The admin role (`admin.roles`) is the manager: each coordinator here holds it too.
+    for role in ["coordinator", "manager"] {
+        admin
+            .execute(
+                "INSERT INTO memberships (tenant_id, id, actor_id, org_unit_id, role, scope) VALUES ($1, $2, $3, $4, $5, $6)",
+                &[&t.id.0, &Uuid::new_v4(), &boss, &t.org.net, &role, &scope],
+            )
+            .await
+            .unwrap();
+    }
     let k: Kernel = db
         .kernel(Arc::new(StaticDirectory::default()), NOW, 4, &[])
         .roles_from_tenant_data()
         .unwrap();
     let c = ctx(t.id, boss);
     let site = (Uuid::new_v4(), t.org.sites[0][0]);
-    admin
-        .execute(
-            "INSERT INTO memberships (tenant_id, id, actor_id, org_unit_id, role, scope) VALUES ($1, $2, $3, $4, 'coordinator', $5)",
-            &[&t.id.0, &Uuid::new_v4(), &site.0, &site.1, &json!([site.1.to_string()])],
-        )
-        .await
-        .unwrap();
+    for role in ["coordinator", "manager"] {
+        admin
+            .execute(
+                "INSERT INTO memberships (tenant_id, id, actor_id, org_unit_id, role, scope) VALUES ($1, $2, $3, $4, $5, $6)",
+                &[&t.id.0, &Uuid::new_v4(), &site.0, &site.1, &role, &json!([site.1.to_string()])],
+            )
+            .await
+            .unwrap();
+    }
     let r = k.publish_overlay(&ctx(t.id, site.0), &[], "test").await;
     assert_eq!(
         r.map_err(|e| e.reason().code),

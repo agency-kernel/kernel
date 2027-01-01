@@ -42,8 +42,7 @@ async fn agency(db: &TestDb, s: &Shared) -> (String, String) {
     db.add_tenant(t, true).await;
     db.add_org(t, &[(net, None)]).await;
     let [admin, tutor] = [(); 2].map(|_| ActorId(Uuid::new_v4()));
-    db.bootstrap_member(t, admin, net, "coordinator", &[net])
-        .await;
+    db.bootstrap_admin(t, admin, net, &[net]).await;
     db.bootstrap_member(t, tutor, net, "tutor", &[]).await;
     let tok = |a| s.auth.issue(t, a, 3600).unwrap();
     (tok(admin), tok(tutor))

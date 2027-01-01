@@ -479,7 +479,7 @@ async fn adds_a_child_only_while_the_agency_lists_parents() {
         "the pack lists parents for the route: {j}"
     );
     let admin = Uuid::new_v4();
-    w.db.bootstrap_member(w.tenant, ActorId(admin), w.net, "coordinator", &[w.net])
+    w.db.bootstrap_admin(w.tenant, ActorId(admin), w.net, &[w.net])
         .await;
     w.s.kernel
         .set_tenant_setting(

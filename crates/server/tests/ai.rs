@@ -150,9 +150,7 @@ impl W {
             .add_org_named(tenant, &[(net, None, "Network")])
             .await;
         let who = ActorId(Uuid::new_v4());
-        self.db
-            .bootstrap_member(tenant, who, net, "coordinator", &[net])
-            .await;
+        self.db.bootstrap_admin(tenant, who, net, &[net]).await;
         Agency {
             tenant,
             net,
@@ -441,8 +439,7 @@ async fn the_record_of_a_call_holds_no_word_and_is_settled_once_by_its_person() 
         "ANOTHER AGENCY SETTLED THE CALL"
     );
     let who = ActorId(Uuid::new_v4());
-    w.db.bootstrap_member(a.tenant, who, a.net, "coordinator", &[a.net])
-        .await;
+    w.db.bootstrap_admin(a.tenant, who, a.net, &[a.net]).await;
     let colleague = RequestCtx::user(a.tenant, who);
     assert_eq!(
         w.k.settle(&colleague, id, zero).await,

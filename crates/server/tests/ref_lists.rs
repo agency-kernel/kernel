@@ -130,7 +130,7 @@ async fn world_on(man: &'static manifest::Manifest) -> Option<W> {
     db.bootstrap_member(tenant, ActorId(co), site, "coordinator", &[site])
         .await;
     let admin = Uuid::new_v4();
-    db.bootstrap_member(tenant, ActorId(admin), net, "coordinator", &[net])
+    db.bootstrap_admin(tenant, ActorId(admin), net, &[net])
         .await;
     db.add_tenant(other, true).await;
     db.add_org(other, &[(other_site, None)]).await;

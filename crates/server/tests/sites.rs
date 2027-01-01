@@ -81,6 +81,7 @@ async fn world() -> Option<W> {
         ("tutor", north, "tutor", vec![]),
         ("parent", north, "parent", vec![]),
         ("child", north, "learner", vec![]),
+        ("admin", net, "manager", vec![net]),
         ("admin", net, "coordinator", vec![net]),
     ] {
         db.bootstrap_member(tenant, ActorId(id[who]), unit, role, &scope)

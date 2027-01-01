@@ -49,7 +49,7 @@ async fn world() -> Option<W> {
         .await;
     db.bootstrap_member(tenant, ActorId(c), sites[0], "coordinator", &[sites[0]])
         .await;
-    db.bootstrap_member(tenant, ActorId(admin), net, "coordinator", &[net])
+    db.bootstrap_admin(tenant, ActorId(admin), net, &[net])
         .await;
     db.add_tenant(other, true).await;
     let other_site = Uuid::new_v4();
