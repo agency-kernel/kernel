@@ -2529,3 +2529,33 @@ async fn who_the_call_lets_in_is_who_came() {
     assert_eq!(j["status"], "done", "HELD BY ITS PROVIDER: {j}");
     w.done().await;
 }
+
+/// Where the agency asks it, a place on a meeting is booked by people of its mode: the same answer as when staff add them.
+#[tokio::test]
+async fn a_meeting_is_booked_in_a_mode_of_ones_own() {
+    let Some(w) = world().await else { return };
+    let host = w.people(&w.a).await.0;
+    let (who, tok) = w.member(&w.a, "tutor").await;
+    let b = json!({ "site_id": w.a.site, "first_name": "Tia", "last_name": "New", "kind": "tutor", "actor_id": who,
+        "modes": ["remote"] });
+    w.made(&w.a, "individual", b).await;
+    let more = json!({ "beneficiary_id": null, "organisers": [host] });
+    let m = w
+        .meeting(&w.a, "collective", "tutors", "2027-01-08T16:00:00Z", more)
+        .await;
+    w.set(&w.a, "occurrence.needs_person_mode", json!(["meeting"]))
+        .await;
+    let had = w.places(m).await;
+    let (st, j) = w.book(&tok, m).await;
+    let told = (st, j["code"].as_str(), j["params"]["mode"].as_str());
+    let want = (409, Some("occurrence.person_mode"), Some("in_person"));
+    assert_eq!(told, want, "A PLACE BOOKED IN THE OTHER MODE: {j}");
+    assert_eq!(w.places(m).await, had);
+    let set = format!(
+        "UPDATE individuals SET modes = '[\"remote\", \"in_person\"]' WHERE actor_id = '{who}'"
+    );
+    w.db.exec(&set).await;
+    let (st, j) = w.book(&tok, m).await;
+    assert_eq!(st, 200, "a tutor of both modes: {j}");
+    w.done().await;
+}

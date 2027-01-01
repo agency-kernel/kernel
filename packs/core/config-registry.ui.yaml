@@ -149,6 +149,8 @@ keys:
   series.group_kinds: { group: sessions, order: 80, risk: medium, help: registry.help.series.group_kinds, level: advanced }
   series.follow_engagement: { group: sessions, order: 84, risk: high, help: registry.help.series.follow_engagement, level: advanced }
   occurrence.within_commitment: { group: sessions, order: 85, risk: medium, help: registry.help.occurrence.within_commitment, level: advanced }
+  occurrence.needs_site_step: { group: sessions, order: 104, risk: medium, help: registry.help.occurrence.needs_site_step, level: advanced }
+  occurrence.needs_person_mode: { group: sessions, order: 105, risk: medium, help: registry.help.occurrence.needs_person_mode, level: advanced }
   event_guest.enabled: { group: sessions, order: 86, risk: high, help: registry.help.event_guest.enabled, level: advanced }
   event_guest.contacts: { group: sessions, order: 87, risk: high, help: registry.help.event_guest.contacts, level: advanced }
   event_guest.keep_days: { group: sessions, order: 88, risk: high, help: registry.help.event_guest.keep_days, level: advanced }

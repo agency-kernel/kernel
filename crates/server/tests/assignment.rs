@@ -1016,3 +1016,34 @@ async fn a_save_that_makes_the_group_too_large_writes_nothing() {
     assert_eq!(w.propose(&g).await, j, "a refused save wrote something");
     w.done().await;
 }
+
+/// A part takes the pupils of its own mode, where the agency asks it: not those of the group who take part in another.
+#[tokio::test]
+async fn a_part_takes_pupils_of_its_mode() {
+    let Some(w) = world().await else { return };
+    let (a, b) = (w.tutor().await, w.tutor().await);
+    let p = w.pupils(3).await;
+    let g = w.group(&[(a, p[0]), (b, p[1])]).await;
+    w.add(g.id, p[2]).await;
+    let of = |t: Uuid| g.parts.iter().find(|x| x.1 == t).unwrap().0;
+    w.db.exec(&format!(
+        "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, status, actor_id, modes)
+         VALUES ('{}', '{}', '{}', 'Ada', 'Low', 'learner', 'active', '{}', '[\"remote\"]')",
+        w.tenant.0,
+        Uuid::now_v7(),
+        w.site,
+        p[2]
+    ))
+    .await;
+    let v = w.propose(&g).await["version"].clone();
+    let parts = json!([{ "occurrence_id": of(a), "pupils": [p[2]] }]);
+    w.set("occurrence.needs_person_mode", json!(["tutorial"]))
+        .await;
+    let r = w.save(&w.staff, &g, "", &v, parts.clone()).await;
+    let want = (409, "occurrence.person_mode");
+    assert_eq!(code(&r), want, "ASSIGN IN THE OTHER MODE: {}", r.1);
+    w.set_again("occurrence.needs_person_mode", json!([])).await;
+    let r = w.save(&w.staff, &g, "", &v, parts).await;
+    assert_eq!(r.0, 200, "nothing asked: {}", r.1);
+    w.done().await;
+}

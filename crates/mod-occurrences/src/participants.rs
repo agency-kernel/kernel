@@ -81,6 +81,10 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
         }
         self.check_right(ctx, &o, role, PROVIDER_ADDS).await?;
         self.check_open(ctx, &o).await?;
+        // The later sessions of its series are of the same kind and mode.
+        let (kind, mode) = (read::text(&o, "kind")?, read::text(&o, "delivery_mode")?);
+        let who = [("party_id", party)];
+        self.in_mode(ctx, (&kind, &mode), &who).await?;
         let mut writes = vec![self.seat(ctx, &o, party, role).await?.ok_or_else(|| {
             PortError::Refused(Reason::new("record.duplicate").with("field", "party_id"))
         })?];
@@ -113,6 +117,8 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
         if !own || !in_person || !seats::seated_roles(&self.blueprint).contains(role) {
             return Err(PortError::Forbidden);
         }
+        let (kind, mode) = (read::text(&o, "kind")?, read::text(&o, "delivery_mode")?);
+        crate::open::new_in_mode(&self.settings, ctx, (&kind, &mode), &fields).await?;
         self.check_open(ctx, &o).await?;
         // The batch's name for the person: the kernel puts the id it mints in its place in the participation.
         let name = Uuid::now_v7();

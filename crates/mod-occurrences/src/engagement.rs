@@ -154,8 +154,13 @@ impl<R: Records, S: Settings> Planner<R, S> {
                 let Some(last) = s.until_on.filter(|u| *u < to) else {
                     continue;
                 };
-                // The tutor's dates are theirs at every school: a series at one that is not open stops where it does.
-                match self.open(ctx, &s).await {
+                // The tutor's dates are theirs at every school: a series at one that is not open stops where it does, and
+                // so does one with someone who no longer takes part in its mode.
+                let mut runs = self.open(ctx, &s).await;
+                if runs.is_ok() {
+                    runs = self.in_mode(ctx, &s).await;
+                }
+                match runs {
                     Ok(()) => longer.push((s, to)),
                     Err(PortError::Refused(_)) => out.extended.stopped.push((s.id.0, last)),
                     Err(e) => return Err(e),

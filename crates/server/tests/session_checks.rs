@@ -397,3 +397,72 @@ async fn a_room_too_small_warns_or_refuses_as_the_agency_says() {
     assert_eq!(small(st, &j), no(2, 3), "a part beside one with two: {j}");
     w.done().await;
 }
+
+/// What a session was planned as stays: no writer sets its outcome, its pair, its kind, its mode or its people by an
+/// edit; it has someone who gives it, and each child of a joint session has its own tutor and its own pupil.
+#[tokio::test]
+async fn a_session_keeps_what_it_was_planned_as() {
+    let Some(w) = world().await else { return };
+    let a = &w.a;
+    let at = "2027-01-12T10:00:00Z";
+    let (st, held) = w.create(a, w.body(a, at, json!({})).await).await;
+    assert_eq!(st, 201, "{held}");
+    let (other, pupil) = w.people(a).await;
+    let one = format!("/v1/occurrences/{}", held["id"].as_str().unwrap());
+    let record = format!("/v1/records/occurrence/{}", held["id"].as_str().unwrap());
+    for (field, value) in [
+        ("status", json!("done")),
+        ("engagement_id", json!(Uuid::new_v4())),
+        ("kind", json!("meeting")),
+        ("delivery_mode", json!("remote")),
+        ("provider_id", json!(other)),
+        ("beneficiary_id", json!(pupil)),
+        ("organisers", json!([other])),
+    ] {
+        let mut b = json!({ "scope": "this", "title": "Algebra" });
+        b[field] = value.clone();
+        let edit = format!("{one}/edit");
+        let (st, j) = send(&w.s, "POST", &edit, &a.staff, Some(b)).await;
+        assert!(
+            (400..500).contains(&st),
+            "AN EDIT CHANGES {field}: {st} {j}"
+        );
+        let b = json!({ field: value, "version": held["version"] });
+        let (st, j) = send(&w.s, "PATCH", &record, &a.staff, Some(b)).await;
+        assert!(
+            (400..500).contains(&st),
+            "A RECORD WRITE CHANGES {field}: {st} {j}"
+        );
+    }
+    let now = w.ok(a, "GET", &one, None).await;
+    for field in [
+        "status",
+        "engagement_id",
+        "kind",
+        "delivery_mode",
+        "provider_id",
+        "beneficiary_id",
+        "title",
+    ] {
+        assert_eq!(now[field], held[field], "{field} CHANGED: {now}");
+    }
+    let mut nobody = w.body(a, "2027-01-13T10:00:00Z", json!({})).await;
+    nobody.as_object_mut().unwrap().remove("provider_id");
+    let (st, j) = w.create(a, nobody).await;
+    assert!((400..500).contains(&st), "A SESSION NOBODY GIVES: {st} {j}");
+    let alone = w
+        .body(
+            a,
+            "2027-01-13T10:00:00Z",
+            json!({ "beneficiary_id": J::Null }),
+        )
+        .await;
+    let (st, j) = w.create(a, alone).await;
+    let told = (st, j["code"].as_str());
+    assert_eq!(
+        told,
+        (422, Some("occurrence.beneficiary_required")),
+        "A LESSON FOR NOBODY: {j}"
+    );
+    w.done().await;
+}

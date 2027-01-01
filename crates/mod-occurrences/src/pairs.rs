@@ -150,6 +150,7 @@ impl<R: Records, S: Settings> Planner<R, S> {
         let mut moved = vec![];
         let mut plan = vec![];
         let mut stopped = vec![];
+        let mut shut = None;
         for (i, (s, until_on)) in series.iter().enumerate() {
             let until_on = *until_on;
             let occ = of_series(&self.records, &self.settings, ctx, s.id.0).await?;
@@ -180,7 +181,7 @@ impl<R: Records, S: Settings> Planner<R, S> {
             let later = s.until_on.is_some_and(|u| u < until_on);
             // No caller runs a series on at a school that is not open.
             if later || plan.iter().any(|p: &Planned| p.series == i) {
-                self.open(ctx, s).await?;
+                shut = shut.or(self.open(ctx, s).await.err());
             }
             if later {
                 let r = Record::from([("until_on".to_string(), Value::Date(until_on))]);
@@ -191,6 +192,11 @@ impl<R: Records, S: Settings> Planner<R, S> {
         let mut writes = moved;
         for p in plan {
             writes.extend(with_roster(&series[p.series].0, vec![p.fields]));
+        }
+        // Told only to whoever may run them on, as in `within`.
+        if let Some(why) = shut {
+            self.records.dry_run(ctx, writes).await?;
+            return Err(why);
         }
         Ok(RunOn {
             writes,

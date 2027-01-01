@@ -13,6 +13,8 @@ struct Fake {
     /// The video rooms (`ROOMS`), a table of their own.
     rooms: Mutex<Vec<Record>>,
     refuse_create: bool,
+    /// Who takes part in the other mode only (`individuals`).
+    remote: Option<Uuid>,
 }
 
 /// Declared defaults and the pack overlay, as the kernel would resolve them for a tenant without its own values.
@@ -61,6 +63,15 @@ impl Records for Fake {
         }
         if entity == ROOMS {
             return Ok(self.rooms.lock().unwrap().clone());
+        }
+        if entity == "individuals" {
+            let who = &q.filters[0].value;
+            let modes = Value::Json(serde_json::json!(["remote"]));
+            let there = self.remote.filter(|r| *who == Value::Uuid(*r));
+            return Ok(there
+                .map(|_| Record::from([("modes".to_string(), modes)]))
+                .into_iter()
+                .collect());
         }
         let rows = self.rows.lock().unwrap();
         let before = match &q.filters[0].value {
@@ -402,4 +413,87 @@ fn edit_scopes_follow_the_rights_on_the_row_and_its_series() {
             o.starts_at
         );
     }
+}
+
+/// The declared defaults, for an agency that asks the mode of the people of a tutorial.
+struct AsksModes;
+
+impl Settings for AsksModes {
+    async fn setting_for(
+        &self,
+        ctx: &RequestCtx,
+        key: kernel_api::ConfigKey,
+        t: &kernel_api::targets::Targets,
+    ) -> PortResult<serde_json::Value> {
+        match key.0 {
+            "occurrence.needs_person_mode" => Ok(serde_json::json!(["tutorial"])),
+            _ => Defaults.setting_for(ctx, key, t).await,
+        }
+    }
+
+    async fn setting_at(
+        &self,
+        ctx: &RequestCtx,
+        key: kernel_api::ConfigKey,
+        _: Uuid,
+    ) -> PortResult<serde_json::Value> {
+        self.setting(ctx, key).await
+    }
+}
+
+/// Who stands in for the tutor takes part in the session's mode too, named when it is planned or later.
+#[tokio::test]
+async fn a_substitute_takes_part_in_the_mode_of_the_session() {
+    let who = Uuid::new_v4();
+    let store = Fake {
+        remote: Some(who),
+        ..Fake::default()
+    };
+    let m = Occurrences::new(store, NoVideo, AsksModes, bp(), me)
+        .with_commitments(manifest::tutoring())
+        .unwrap();
+    let c = ctx();
+    let told = |r: PortResult<Occurrence>, what: &str| match r {
+        Err(PortError::Refused(r)) => {
+            assert_eq!(r.code, "occurrence.person_mode", "{what}");
+            assert_eq!(r.params["field"], "substitute_id", "{what}");
+        }
+        r => panic!("{what}: {r:?}"),
+    };
+    // The kernel fills in the blueprint's defaults; this store does not.
+    let planned = |substitute_id| NewOccurrence {
+        substitute_id,
+        kind: Some("tutorial".into()),
+        more: NewDetails {
+            delivery_mode: Some("in_person".into()),
+            ..Default::default()
+        },
+        ..new_occ(false, Utc::now())
+    };
+    told(
+        m.create(&c, planned(Some(who))).await,
+        "PLANNED WITH A SUBSTITUTE OF THE OTHER MODE",
+    );
+    let o = m.create(&c, planned(None)).await.unwrap();
+    let stands_in = |who| OccurrencePatch {
+        substitute_id: Some(Some(who)),
+        version: Some(o.version),
+        ..Default::default()
+    };
+    told(
+        m.update(&c, o.id, stands_in(who)).await,
+        "A SUBSTITUTE OF THE OTHER MODE IS NAMED LATER",
+    );
+    // Whoever's own write would be refused hears that, not the mode.
+    let stale = OccurrencePatch {
+        version: Some(o.version + 1),
+        ..stands_in(who)
+    };
+    assert!(
+        matches!(m.update(&c, o.id, stale).await, Err(PortError::Refused(r)) if r.code == "record.stale"),
+        "THE MODE IS TOLD BEFORE THE WRITE'S OWN REFUSAL"
+    );
+    let other = Uuid::new_v4();
+    let now = m.update(&c, o.id, stands_in(other)).await.unwrap();
+    assert_eq!(now.substitute_id, Some(other));
 }

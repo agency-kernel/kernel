@@ -234,6 +234,25 @@ keys:
     scopes: [platform, pack, tenant, org_unit]
     consumers: [mod-occurrences]
     label: config.occurrence.within_commitment
+  # The steps of its partnership a school must be at before a kind of session is planned there (`kind:step`). A kind that
+  # is not listed is planned at any step, and so is any session at a school without a profile.
+  - key: occurrence.needs_site_step
+    owner: mod-occurrences
+    type: text_list
+    default: []
+    allowed: ["tutorial:none", "tutorial:contacted", "tutorial:meeting_planned", "tutorial:partner", "tutorial:declined", "meeting:none", "meeting:contacted", "meeting:meeting_planned", "meeting:partner", "meeting:declined", "field_event:none", "field_event:contacted", "field_event:meeting_planned", "field_event:partner", "field_event:declined", "joint:none", "joint:contacted", "joint:meeting_planned", "joint:partner", "joint:declined"]
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.occurrence.needs_site_step
+  # The kinds of session whose people must take part in its delivery mode, where their record names their modes.
+  - key: occurrence.needs_person_mode
+    owner: mod-occurrences
+    type: text_list
+    default: []
+    allowed: [tutorial, meeting, field_event, joint]
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.occurrence.needs_person_mode
   # Guests of an event without an account (personal data of minors): off by default.
   - key: event_guest.enabled
     owner: mod-occurrences

@@ -392,6 +392,8 @@ registry.help.assignment.held_states: "Seules les séances dans ces états compt
 registry.help.assignment.read_max: "Nombre maximal de séances ou de participants lus pour une proposition."
 registry.help.series.extend_max_pairs: "Combien de binômes le personnel peut prolonger en une fois. Plafonné par la valeur de la plateforme."
 registry.help.occurrence.within_commitment: "Si une séance d'un tuteur est refusée un jour avant le début ou après la fin de son engagement, ou après le dernier jour de son binôme. Un tuteur ou un binôme sans dates n'est pas limité."
+registry.help.occurrence.needs_site_step: "Un type de séance listé ne se planifie que dans un établissement à l'une de ses étapes. Un type non listé se planifie à toute étape. Un établissement sans fiche n'est pas contrôlé."
+registry.help.occurrence.needs_person_mode: "Pour un type listé, une nouvelle séance est refusée quand la fiche d'une de ses personnes ne cite que d'autres modes, et l'ajout d'une telle personne ou sa réservation aussi. Une personne dont la fiche ne cite aucun mode n'est pas contrôlée."
 registry.help.event_guest.enabled: "Si l'équipe peut enregistrer les élèves sans compte venus à un événement, avec nom et contact. Désactivé, personne n'est ajouté ; ceux déjà enregistrés sont tout de même effacés à temps."
 registry.help.event_guest.contacts: "Les contacts demandés. Il en faut au moins un quand il y en a ; sans aucun, seul le nom est enregistré."
 registry.help.event_guest.keep_days: "Combien de jours après l'événement le nom et les contacts d'un invité sont gardés, avant d'être effacés pour de bon. Un changement vaut pour les invités ajoutés ensuite."

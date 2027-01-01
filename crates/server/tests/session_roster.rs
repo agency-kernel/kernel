@@ -1038,6 +1038,20 @@ async fn a_tutor_brings_in_a_pupil_met_at_their_session() {
     );
     w.db.exec(&format!("DELETE FROM config_values WHERE key = '{short}'"))
         .await;
+    // Where the agency asks it, whoever is brought in takes part in the session's mode.
+    w.set(a, "occurrence.needs_person_mode", json!(["tutorial"]))
+        .await;
+    let mut p = pupil("Uma");
+    p["fields"]["modes"] = json!(["remote"]);
+    let (st, j) = w.roster(&tok, &o, "pupils", p.clone()).await;
+    assert_eq!(
+        (st, &j["code"]),
+        (409, &json!("occurrence.person_mode")),
+        "A PUPIL OF THE OTHER MODE IS BROUGHT IN: {j}"
+    );
+    p["fields"]["modes"] = json!(["remote", "in_person"]);
+    let (st, j) = w.roster(&tok, &o, "pupils", p).await;
+    assert_eq!(st, 201, "a pupil of both modes: {j}");
     // No chosen id: one would tell a record they do not see from none (GA17); both answer as the generic create.
     for chosen in [rows[0]["id"].clone(), json!(Uuid::new_v4())] {
         let mut p = pupil("Ida");

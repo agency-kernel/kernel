@@ -23,6 +23,7 @@ use kernel_api::{
 };
 use manifest::{Blueprint, Manifest, StepKind};
 
+use crate::commitment::People;
 use crate::derived::PARTICIPATIONS;
 use crate::participants::{Roster, bound_command, removed};
 use crate::{Bound, ENTITY, Run, TENANT_ZONE, participation, recurrence, seats, texts};
@@ -472,13 +473,19 @@ impl<R: Records, S: Settings> Booking<R, S> {
         if slot.places_left == 0 && slot.held.is_none() {
             return Err(PortError::refused("booking.full"));
         }
+        let (of, m) = (People::of(self.manifest)?, &slot.meeting);
+        let held = (read::text(m, "kind")?, read::text(m, "delivery_mode")?);
+        let (with, who) = (
+            (&self.records, &self.settings),
+            [("party_id", ctx.subject.0)],
+        );
+        crate::open::in_mode(&of, with, &self.reader, (&held.0, &held.1), &who).await?;
         let role = seats::seated_roles(&self.blueprint)
             .pop_first()
             .ok_or_else(|| PortError::Internal("no seated role".into()))?;
         let place_of = slot.held.unwrap_or(slot.holder);
         let by = [("booked_by", slot.by), ("place_of", place_of)]
             .map(|(f, who)| (f.to_string(), Value::Uuid(who)));
-        let m = &slot.meeting;
         let place = match &slot.mine {
             Some(p) => bound_command(
                 p,
