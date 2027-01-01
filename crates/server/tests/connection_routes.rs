@@ -231,6 +231,14 @@ impl W {
         (state, c["last_failure"].clone())
     }
 
+    /// The words of the last failure, by language.
+    async fn failure_words(&self, a: &Agency, kind: &str) -> J {
+        let (_, j) = call(&self.s, &a.admin, "GET", PATH, J::Null).await;
+        let all = j["items"].as_array().unwrap();
+        let c = all.iter().find(|c| c["kind"] == kind).unwrap();
+        c["last_failure_words"].clone()
+    }
+
     fn fails(&self, code: Option<&'static str>) {
         *self.script.fails.lock().unwrap() = code;
     }
@@ -475,4 +483,22 @@ async fn a_test_of_an_undeclared_provider_stops_start_up() {
     );
     assert!(start(vec![ai(), ai()]).is_err());
     db.drop_db().await;
+}
+
+#[tokio::test]
+async fn a_failure_is_told_in_words_of_each_language() {
+    let Some(w) = world().await else { return };
+    let a = w.with_crm("key-1").await;
+    assert_eq!(w.failure_words(&a, "crm").await, J::Null);
+    w.fails(Some("connection.key_refused"));
+    let (st, j) = w.post(&a.admin, "crm", "test").await;
+    assert_eq!(st, 200, "{j}");
+    let said = &j["failure_words"];
+    let (en, fr) = (said["en"].as_str(), said["fr"].as_str());
+    assert!(
+        en.is_some_and(|t| t.contains(' ')) && fr.is_some() && en != fr,
+        "A FAILURE TOLD AS A CODE: {j}"
+    );
+    assert_eq!(&w.failure_words(&a, "crm").await, said);
+    w.db.drop_db().await;
 }

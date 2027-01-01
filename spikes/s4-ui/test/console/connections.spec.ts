@@ -246,7 +246,7 @@ test('test it: the answer is said on the row, the list read again; a failed test
   const asks = await health(page, SMS, () => ({ status: 200, json: { connection: SMS, failure } }));
   await open(page, LIVE, at, 1280);
   await row(page, 'sms').getByRole('button', { name: 'Test it' }).click();
-  await expect(row(page, 'sms').locator('[data-tested="failed"]')).toContainText('Tested just now: the provider does not accept the account.');
+  await expect(row(page, 'sms').locator('[data-tested="failed"]')).toContainText('Tested just now: it did not pass.');
   await expect(row(page, 'sms').locator('[data-tested="failed"]')).toContainText('provider.refused');
   expect(asks.filter((a) => a.method === 'POST')).toEqual([{ method: 'POST', path: '/v1/settings/connections/sms/test', body: {}, auth: 'Bearer test-token', tenant: T1 }]);
   // both lists read again after it
@@ -255,6 +255,23 @@ test('test it: the answer is said on the row, the list read again; a failed test
   await row(page, 'sms').getByRole('button', { name: 'Test it' }).click();
   await expect(row(page, 'sms').locator('[data-tested="passed"]')).toHaveText('Tested just now: the provider accepts the account.');
   await expect(row(page, 'sms').locator('[data-tested="failed"]')).toHaveCount(0);
+});
+
+test('a failed test says in words what to correct, now and on the next visit', async ({ page }) => {
+  const words = { en: 'The provider refuses the sender: correct it in the connection', fr: "Le fournisseur refuse l'expéditeur : corrigez-le dans la connexion" };
+  const failing = { ...SMS, state: 'failing', last_failure: 'connection.sender_refused', last_failure_words: words };
+  await health(page, failing, () => ({ status: 200, json: { connection: failing, failure: 'connection.sender_refused', failure_words: words } }));
+  await open(page, LIVE, at, 1280);
+  await expect(row(page, 'sms').locator('[data-failure]'), 'A FAILURE IS SHOWN AS A CODE').toHaveText([words.en]);
+  await row(page, 'sms').getByRole('button', { name: 'Test it' }).click();
+  await expect(row(page, 'sms').locator('[data-tested="failed"] [data-failure]')).toHaveText(words.en);
+});
+
+test('a test with nobody to send to says who to name first', async ({ page }) => {
+  await health(page, SMS, () => ({ status: 409, json: { code: 'connection.no_test_recipient' } }));
+  await open(page, LIVE, at, 1280);
+  await row(page, 'sms').getByRole('button', { name: 'Test it' }).click();
+  await expect(page.getByText('Name who gets it first: the test recipients')).toBeVisible();
 });
 
 test('a test answer goes as soon as anything changes: another provider, a key, or a refused test', async ({ page }) => {
