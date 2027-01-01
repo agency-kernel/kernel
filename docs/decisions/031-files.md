@@ -111,6 +111,23 @@ Added for media items (k-background-upload):
   and hands a download to the share sheet (expo-sharing). Both pass through the app's cache (expo-file-system), and
   each copy is deleted once read or shared.
 
+**Added 30 Dec 2026 (row k-record-ocr): a form may fill in the date a PDF gives.** A file field names the date it can
+give and the words it stands after (`file.reads: { into, after }`). `POST /v1/file-dates/{entity}/{field}` takes the
+bytes and answers the date, before the record exists, to someone who may make such a record. An agency turns it on
+(`files.read_documents`, off at first).
+- It never decides: the person sees the date, may change it, and the record's rules judge what they send.
+- Neither the bytes nor the date are kept or logged, and nothing leaves the server. No other data of the document is read
+  out: its number is not.
+- A PDF is untrusted: a 2 MB file can unpack to gigabytes and end the process that reads it. So the platform's own binary
+  is started for each one as a reader, without environment (no database URL), with at most 256 MB, 4 s of processor and
+  no file written, one at once. Whatever goes wrong there, the answer holds no date.
+- It runs as the server's user: an empty environment does not stop code that took it over from reading the server's.
+- After a word the first date is taken ("valid until" may follow), never a birth date. None is taken when two dates
+  stand side by side (nothing says which cell of a table is which), when a birth was announced before the word and its
+  date has not come, when it is older than the birth, or when two words give two different dates.
+- A photo or a scan holds no text, so it is not read: reading images would bring an engine of its own into the image, for
+  the owner to decide.
+
 ## How it is enforced or revisited
 
 The port and route PRs bring a server test per rule: a file of a refused type or size, another tenant, a reader

@@ -42,8 +42,16 @@ fn exit(msg: impl std::fmt::Display) -> ! {
     std::process::exit(2)
 }
 
+fn main() {
+    // The reader of a document handed in (`server::file_dates`): before anything of the platform is loaded.
+    if std::env::args().nth(1).as_deref() == Some(adapter_document::ARGUMENT) {
+        return adapter_document::child().unwrap_or_else(|e| exit(e));
+    }
+    serve();
+}
+
 #[tokio::main]
-async fn main() {
+async fn serve() {
     let packs = manifest::load_packs(std::env::var_os("AP_PACKS_PATH").as_deref())
         .unwrap_or_else(|e| exit(format!("packs: {e}")));
     for p in &packs {

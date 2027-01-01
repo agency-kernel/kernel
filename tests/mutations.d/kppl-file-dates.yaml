@@ -1,0 +1,91 @@
+# The date a document gives, read for a form (k-record-ocr, ADR 031): who has a file read, and what a reader may take.
+format: mutations/1
+mutations:
+  - id: kppl-file-dates-off
+    rule: ADR-031
+    file: crates/server/src/file_dates.rs
+    search: "if on.as_bool() != Some(true) {"
+    replace: "if false && on.as_bool() != Some(true) {"
+    run: cargo test -p server --all-features --test background_check the_form_fills_in
+    needs: [db]
+    fails_with: "READ BEFORE THE AGENCY TURNED IT ON"
+
+  # Somebody who may make no such record has files read.
+  - id: kppl-file-dates-who
+    rule: ADR-031
+    file: crates/server/src/file_dates.rs
+    search: "if !s.kernel.may_create(&c, &b.table).await? {"
+    replace: "if false && !s.kernel.may_create(&c, &b.table).await? {"
+    run: cargo test -p server --all-features --test background_check the_form_fills_in
+    needs: [db]
+    fails_with: "HAD A FILE READ"
+
+  # A file that unpacks to gigabytes takes them.
+  - id: kppl-file-dates-memory
+    rule: ADR-031
+    file: crates/adapter-document/src/lib.rs
+    search: "(Resource::As, MEMORY_BYTES),"
+    replace: "(Resource::As, MEMORY_BYTES * 4),"
+    run: cargo test -p server --all-features --test background_check a_reader_is_held_to_its_limits
+    fails_with: "A READER WITHOUT ITS LIMIT: Max address"
+
+  - id: kppl-file-dates-processor
+    rule: ADR-031
+    file: crates/adapter-document/src/lib.rs
+    search: "(Resource::Cpu, PROCESSOR_SECONDS),"
+    replace: "(Resource::Cpu, PROCESSOR_SECONDS * 4),"
+    run: cargo test -p server --all-features --test background_check a_reader_is_held_to_its_limits
+    fails_with: "A READER WITHOUT ITS LIMIT: Max cpu"
+
+  # The process that opens a stranger's file holds the database's address.
+  - id: kppl-file-dates-environment
+    rule: ADR-031
+    file: crates/adapter-document/src/lib.rs
+    search: "            .env_clear()\n"
+    replace: "\n"
+    run: cargo test -p adapter-document a_reader_knows_nothing
+    fails_with: "THE SERVER'S ENVIRONMENT"
+
+  # A birth date fills in the date of issue.
+  - id: kppl-file-dates-birth
+    rule: ADR-031
+    file: crates/adapter-document/src/dates.rs
+    search: "if !birth {"
+    replace: "if !birth || true {"
+    run: cargo test -p adapter-document a_date_is_read_after_its_word_alone
+    fails_with: "A BIRTH DATE"
+
+  # One of two dates side by side is taken: a birth, or a day made of both.
+  - id: kppl-file-dates-beside
+    rule: ADR-031
+    file: crates/adapter-document/src/dates.rs
+    search: "is_some_and(|beside| beside != day)"
+    replace: "is_some_and(|beside| beside != day && false)"
+    run: cargo test -p adapter-document a_date_is_read_after_its_word_alone
+    fails_with: "TWO DATES SIDE BY SIDE"
+
+  # The birth that the head of a table announced is taken.
+  - id: kppl-file-dates-announced
+    rule: ADR-031
+    file: crates/adapter-document/src/dates.rs
+    search: "if birth_to_come(&before.into_iter().rev().collect::<String>()) {"
+    replace: "if false && birth_to_come(&before.into_iter().rev().collect::<String>()) {"
+    run: cargo test -p adapter-document a_date_is_read_after_its_word_alone
+    fails_with: "A BIRTH ANNOUNCED BEFORE THE WORD"
+
+  - id: kppl-file-dates-older
+    rule: ADR-031
+    file: crates/adapter-document/src/dates.rs
+    search: "birthday.is_none_or(|b| b < *d)"
+    replace: "birthday.is_none_or(|b| b != *d)"
+    run: cargo test -p adapter-document a_date_is_read_after_its_word_alone
+    fails_with: "OLDER THAN THE BIRTH"
+
+  # A date is guessed between two.
+  - id: kppl-file-dates-two
+    rule: ADR-031
+    file: crates/adapter-document/src/dates.rs
+    search: "(Some(d), Some(f)) if d != f => return None,"
+    replace: "(Some(d), Some(f)) if d != f => found = Some(f),"
+    run: cargo test -p adapter-document a_date_is_read_after_its_word
+    fails_with: "ONE OF TWO DATES"

@@ -14,6 +14,7 @@ manifest loader, the test kit and the HTTP edge. Slice 1 is described in `docs/s
 | `adapter-ai` | `Assistant`: the gate in front of every AI provider (connection, feature switch, monthly limit, record of calls), and a simulated provider. | `kernel-api` only |
 | `adapter-content` | `LearningContent`: the gate in front of every learning platform (role, page of the class, connection, short life of the link), and a simulated platform. | `kernel-api` only |
 | `adapter-calendar` | `Calendar`: the gate in front of every outside calendar (connection, what the agency lets an entry show), and simulated calendars. | `kernel-api` only |
+| `adapter-document` | `Reader`: the text of a PDF handed in, read in a process of its own with little memory and time, and `date_after`, the date it gives after a word. Nothing leaves the server or is kept. | none of ours |
 | `adapter-crm` | `Crm`: the gate in front of every outside CRM (connection, switch, the fields the agency chose and their names), and a simulated CRM. | `kernel-api` only |
 | `adapter-ai-http` | The AI providers reached over HTTPS, each one `Service` behind the gate of `adapter-ai`: Anthropic, Groq, OpenAI, Gemini. Tested on local fake servers only; not on offer yet. | `kernel-api`, `adapter-ai` |
 | `adapter-training` | `Training`: the gate in front of every outside training platform (connection, switch, the group of each mode), and a simulated platform. | `kernel-api` only |

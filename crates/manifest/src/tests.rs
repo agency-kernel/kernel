@@ -12757,6 +12757,7 @@ fn a_file_field_declares_its_types_and_size_and_holds_nothing_before_its_upload(
             types: vec![FileKind::Pdf],
             stamp: None,
             once: false,
+            reads: None,
         })
     );
     // Listed as an update field: an upload is an update of the field (ADR 031).
@@ -12838,6 +12839,34 @@ fn a_file_field_declares_its_types_and_size_and_holds_nothing_before_its_upload(
 
 /// A file's upload time is the kernel's alone, one per file, and a command empties file fields only (ADR 031), never
 /// one written once.
+/// The date read in a file (`file.reads`) goes to a date the record is made with, from a PDF, after real words.
+#[test]
+fn a_date_read_in_a_file_is_checked_at_load() {
+    const CHECK: &str = "packs/tutoring/blueprints/background_check.yaml";
+    let made = "a pdf fills in a date its record is made with";
+    let word = "at least one word, of three letters or more";
+    for (from, to, why) in [
+        ("into: issued_on", "into: document", made),
+        ("into: issued_on", "into: decided_at", made),
+        ("into: issued_on", "into: nonsense", made),
+        ("document, issued_on, sworn]\n", "document, sworn]\n", made),
+        ("types: [pdf, jpeg, png]", "types: [jpeg, png]", made),
+        (
+            "after: [délivr, établi le, établie le, issue]",
+            "after: []",
+            word,
+        ),
+        (
+            "after: [délivr, établi le, établie le, issue]",
+            "after: [issue, of]",
+            word,
+        ),
+    ] {
+        let e = tutoring_with(CHECK, from, to).expect_err(why).to_string();
+        assert!(e.contains(why), "NOT REFUSED {to}: {e}");
+    }
+}
+
 #[test]
 fn a_file_stamp_and_what_a_command_clears_are_checked_at_load() {
     const CHECK: &str = "packs/tutoring/blueprints/background_check.yaml";
@@ -12873,8 +12902,8 @@ fn a_file_stamp_and_what_a_command_clears_are_checked_at_load() {
         ),
         // A file written once is never cleared, by any command.
         (
-            "stamp: document_file_at } }",
-            "stamp: document_file_at, once: true } }",
+            "stamp: document_file_at, reads",
+            "stamp: document_file_at, once: true, reads",
             "clears_files document_file: a file written once is never cleared",
         ),
     ] {

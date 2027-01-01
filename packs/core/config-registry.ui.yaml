@@ -420,6 +420,7 @@ keys:
   edge.body_max_bytes: { group: edge, order: 100, risk: medium, help: registry.help.edge.body_max_bytes, level: advanced }
   files.max_bytes: { group: edge, order: 105, risk: medium, help: registry.help.files.max_bytes, level: advanced }
   files.tenant_max_bytes: { group: edge, order: 106, risk: medium, help: registry.help.files.tenant_max_bytes, level: advanced }
+  files.read_documents: { group: edge, order: 107, risk: medium, help: registry.help.files.read_documents, level: advanced }
   edge.limits_refresh_seconds: { group: edge, order: 110, risk: low, help: registry.help.edge.limits_refresh_seconds, level: platform }
   inbound.providers: { group: edge, order: 120, risk: high, help: registry.help.inbound.providers, level: advanced }
   inbound.simulator_secret: { group: edge, order: 130, risk: high, help: registry.help.inbound.simulator_secret, level: advanced }

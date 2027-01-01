@@ -1312,6 +1312,14 @@ keys:
     scopes: [platform, tenant]
     consumers: [kernel]
     label: config.files.tenant_max_bytes
+  # A form may fill in the date a PDF gives (blueprint `file.reads`): read on our own server, kept nowhere.
+  - key: files.read_documents
+    owner: server
+    type: bool
+    default: false
+    scopes: [platform, pack, tenant]
+    consumers: [server]
+    label: config.files.read_documents
   # How long the edge uses a tenant's resolved limits before reading them again (0: every request).
   - key: edge.limits_refresh_seconds
     owner: server

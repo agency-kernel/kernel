@@ -57,6 +57,7 @@ adapter-crm-hubspot = { path = "crates/adapter-crm-hubspot" }
 adapter-video = { path = "crates/adapter-video" }
 adapter-calendar = { path = "crates/adapter-calendar" }
 adapter-channels = { path = "crates/adapter-channels" }
+adapter-document = { path = "crates/adapter-document" }
 adapter-inbound = { path = "crates/adapter-inbound" }
 manifest = { path = "crates/manifest" }
 testkit = { path = "crates/testkit" }

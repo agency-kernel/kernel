@@ -638,6 +638,8 @@ generic_api:
   - { method: PUT, path: "/v1/files/{entity}/{id}/{field}", action: edit, entity: "{entity}" }
   - { method: GET, path: "/v1/files/{entity}/{id}/{field}", action: view, entity: "{entity}" }
   - { method: DELETE, path: "/v1/files/{entity}/{id}/{field}", action: edit, entity: "{entity}" }
+  # The date a document gives (blueprint `file.reads`), read before the record is made; nothing is kept.
+  - { method: POST, path: "/v1/file-dates/{entity}/{field}", action: create, entity: "{entity}" }
   # Measures (ADR 025): figures over the entity's records, computed under the caller's own view of them.
   # Without an entity: those of each entity the caller may view, asked entity by entity (`tests/metrics.rs`).
   - { method: GET, path: "/v1/metrics", action: view, entity: "{entity}" }

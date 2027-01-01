@@ -559,6 +559,7 @@ async fn admit(s: &Shared, req: Request) -> Result<Request, Refusal> {
     // An upload takes the files limit instead (ADR 031 decision 3): the edge's stays for JSON bodies. A field's own
     // `max_mb` only lowers it, checked by the kernel.
     let own_limit = match route {
+        Some(crate::file_dates::ROUTE) => Some(FILES_MAX_BYTES),
         _ if req.method() != Method::PUT => None,
         Some(crate::files::ROUTE) => Some(FILES_MAX_BYTES),
         Some(crate::config_theme::PICTURES) => Some(PICTURE_MAX_BYTES),

@@ -115,6 +115,7 @@ registry.help.connections.hold_recheck_seconds: "Pendant qu'une connexion qui a 
 registry.help.edge.body_max_bytes: "Le plus grand corps de requête accepté, en octets. Les envois plus gros sont refusés."
 registry.help.files.max_bytes: "Le plus grand fichier qu'une fiche peut contenir, en octets. Un champ peut fixer une taille plus basse ; les fichiers plus gros sont refusés."
 registry.help.files.tenant_max_bytes: "Le plus d'octets de fichiers que l'organisation peut stocker en tout. Un envoi qui le dépasserait est refusé ; remplacer un fichier ne compte que le nouveau."
+registry.help.files.read_documents: "Activé, le formulaire reprend la date indiquée dans un PDF, et la personne la vérifie. Le fichier est lu sur le serveur de la plateforme et n'est pas conservé. Cela ne décide de rien. Une photo ou un scan n'est pas lu."
 registry.help.edge.limits_refresh_seconds: "Secondes pendant lesquelles le serveur garde les limites d'une organisation avant de les relire. Un changement met au plus ce temps à s'appliquer."
 registry.help.edge.preview_burst: "Vérifications de formulaire en direct qu'une personne peut envoyer d'un coup."
 registry.help.lookup.address_enabled: "Rechercher les adresses pendant la saisie."

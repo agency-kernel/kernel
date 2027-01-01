@@ -222,6 +222,8 @@ reasons:
   - { code: file.too_large, status: 413, params: [max] }
   - { code: file.tenant_full, status: 409, params: [max] }
   - { code: file.written_once, status: 409, params: [field] }
+  # A file the agency has no date read from (`files.read_documents`).
+  - { code: file.not_read, status: 409 }
   - { code: file.type_refused, status: 422, params: [field] }
   - { code: field.not_a_file, status: 422, params: [field] }
   - { code: edge.origin_refused, status: 403 }

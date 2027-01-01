@@ -23,6 +23,7 @@ pub mod edge;
 pub mod erasures;
 pub mod failed_messages;
 pub mod family_codes;
+pub mod file_dates;
 pub mod files;
 pub mod filter_catalogue;
 pub mod guests;
@@ -546,6 +547,7 @@ fn routes(state: Shared, builds: ui::Builds) -> axum::Router<Shared> {
         .merge(history::routes())
         .merge(sign_ins::routes())
         .merge(files::routes())
+        .merge(file_dates::routes())
         .merge(inbound::routes())
         .merge(content::routes())
         .merge(inbox::routes())

@@ -5607,6 +5607,20 @@ fn file_decl(m: &Manifest, f: &str, b: &Blueprint, fd: &crate::Field) -> Result<
                     ));
                 }
             }
+            if let Some(r) = &d.reads {
+                let date = b.field(&r.into).is_some_and(|x| x.ty == FieldType::Date);
+                let made =
+                    (b.create.iter()).any(|c| c.fields.iter().flatten().any(|f| *f == r.into));
+                if !date || !made || !d.types.contains(&crate::FileKind::Pdf) {
+                    return bad(&format!(
+                        "file.reads {}: a pdf fills in a date its record is made with",
+                        r.into
+                    ));
+                }
+                if r.after.is_empty() || r.after.iter().any(|w| w.trim().chars().count() < 3) {
+                    return bad("file.reads: at least one word, of three letters or more");
+                }
+            }
             Ok(())
         }
         (_, Some(_)) => bad("only file fields take a file declaration"),
