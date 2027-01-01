@@ -683,6 +683,9 @@ kernel:
   - { method: POST, path: "/v1/settings/draft/publish", action: edit, resource: Settings, kind: write, probe_body: { reason: probe } }
   - { method: POST, path: "/v1/settings/restore", action: edit, resource: Settings, kind: write, probe_body: { version: 1, reason: probe } }
   # end bo-settings drafts
+  # The check of an agency's form rules before a save (ADR 033 decision 21, crates/server/src/settings_form_rules.rs): it
+  # writes nothing, and takes the rights of an edit.
+  - { method: POST, path: "/v1/settings/form-rules/check", action: edit, resource: Settings, kind: write, probe_body: { rules: [] } }
   - { method: GET, path: "/v1/settings", action: view, resource: Settings, kind: detail }
   # Every filter an agency may add to a list (ADR 039, crates/server/src/filter_catalogue.rs): for the settings' editors only.
   - { method: GET, path: "/v1/filter-catalogue/{entity}", action: edit, resource: Settings, kind: detail }

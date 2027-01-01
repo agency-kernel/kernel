@@ -128,6 +128,15 @@ mutations:
     run: cargo test -p kernel --all-features --lib tests::agency_rules_check
     fails_with: "CHECK NO TREE HIDES"
     needs: [db]
+  # The route refuses a body it does not know, so a misspelt key is never read as the draft's check (part 3).
+  - id: kform-agency-ask-route-unknown
+    rule: ADR-033-21
+    file: crates/server/src/settings_form_rules.rs
+    search: "    if let Some(k) = m.keys().next() {\n        return Err(invalid(\"field.unknown\", k));\n    }\n    let d = s.kernel"
+    replace: "    let d = s.kernel"
+    run: cargo test -p server --all-features --test tenant_fields
+    fails_with: "OWN RULE BODY"
+    needs: [db]
   # The form told leaves out an agency's own field its role does not read (review of part 2, rev9).
   - id: kform-agency-ask-form-own-reads
     rule: ADR-033-21
@@ -145,4 +154,40 @@ mutations:
     replace: "        for _ in before..out.len() {\n            broken.push(id.clone());\n        }\n"
     run: cargo test -p kernel --all-features --lib tests::agency_rules_check
     fails_with: "CHECK NO TREE HIDES ONCE PER RULE"
+    needs: [db]
+  # Without rules the route checks the draft, not an empty set (review of part 3, rev7).
+  - id: kform-agency-ask-route-draft
+    rule: ADR-033-21
+    file: crates/server/src/settings_form_rules.rs
+    search: "    let set = m.remove(RULES).filter(|x| !x.is_null());\n"
+    replace: "    let set = Some(m.remove(RULES).unwrap_or(json!([])));\n"
+    run: cargo test -p server --all-features --test tenant_fields
+    fails_with: "OWN RULE DRAFT CHECKED"
+    needs: [db]
+  # The route tells what the draft changes and drops, each under its own name (review of part 3, rev7).
+  - id: kform-agency-ask-route-differs
+    rule: ADR-033-21
+    file: crates/server/src/settings_form_rules.rs
+    search: "        \"changed\": d.differs.changed,\n"
+    replace: "        \"changed\": d.differs.removed,\n"
+    run: cargo test -p server --all-features --test tenant_fields
+    fails_with: "OWN RULE DRAFT DIFFERS"
+    needs: [db]
+  # A key too many inside `form` is refused (review of part 3, rev7).
+  - id: kform-agency-ask-route-form-unknown
+    rule: ADR-033-21
+    file: crates/server/src/settings_form_rules.rs
+    search: "    match m.keys().next() {\n        Some(k) => Err(invalid(\"field.unknown\", k)),\n        None => Ok(FormFor { entity, role }),\n    }\n"
+    replace: "    Ok(FormFor { entity, role })\n"
+    run: cargo test -p server --all-features --test tenant_fields
+    fails_with: "OWN RULE BODY FORM"
+    needs: [db]
+  # The form told keeps a field the person answers themself, for a role that may change its own record (review of part 2, rev9 #312).
+  - id: kform-agency-ask-form-by-person
+    rule: ADR-033-21
+    file: crates/kernel/src/agency_rules_check.rs
+    search: "                given || (d.by_person && theirs)\n"
+    replace: "                given || (d.by_person && theirs && false)\n"
+    run: cargo test -p kernel --all-features --lib tests::agency_rules_check
+    fails_with: "CHECK FORM OWN ANSWERED"
     needs: [db]
