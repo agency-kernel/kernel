@@ -164,11 +164,14 @@ itself, or only the chosen values come back.
 - Only rows the reader sees count. A value held by hidden rows alone, and a reference to a hidden record, are absent. An
   internal field answers the values of the rows on which the reader reads it, and nothing of the others.
 - On a page: `filter-panel@1`, `{ field: <field>, kind: values }`. It reads when the reader opens it, so it costs the
-  page nothing; it asks for the list as it stands (its own filter, its tab, the page's period, the panel's other fields, not the
-  words typed in the list's search) and again when that list is refreshed, asks again up to three times while the server answers `filters.busy`, and sends the chosen
-  values as `in`. A stored text, a closed list or a reference; `ui.filter.values_not_listed` refuses any other field.
-- Not yet: a field the agency added (`x.<code>`), a field of a linked record, a looked-up text (`site_region`) and an id
-  with no declared reference (`actor_id`).
+  page nothing; it asks for the list as it stands (its own filter, its tab, the page's period, the panel's other fields,
+  not the words typed in the list's search) and again when that list is refreshed, asks again up to three times while the
+  server answers `filters.busy`, and sends the chosen values as `in`. A stored or looked-up text, a closed list or a
+  reference; `ui.filter.values_not_listed` refuses any other field.
+- A looked-up text (`site_region`) too, as the list shows it to this reader: what they are not shown is no value and no
+  count. `/v1/meta` words a looked-up closed list or state (`read_model[].options`), which `find` does not search.
+- Not yet: a field the agency added (`x.<code>`), a field of a linked record and an id with no declared reference
+  (`actor_id`).
 
 ## What an agency may add (ADR 039)
 

@@ -52,6 +52,16 @@ test('VALUES: A RECORD READ WITHOUT A NAME IS NOT CALLED CHOSEN', () => {
   assert.deepEqual(got, [{ value: 'g9', label: 'Not found', count: 1 }]);
 });
 
+test('VALUES: a looked-up text is offered; a looked-up closed list by its words, and not searched', () => {
+  const looked = (name: string, options?: { value: string; label: string }[]) => ({ name, kind: 'lookup', type: 'text', label: name, options });
+  const m: EntityMeta = { ...meta, read_model: [looked('site_city', []), looked('mode', [{ value: 'remote', label: 'At a distance' }])], list: { ...meta.list!, operators: { site_city: ['eq', 'in'], mode: ['eq', 'in'] } } };
+  assert.ok(shown({ field: 'site_city', kind: 'values' }, m));
+  assert.equal(findable(fieldOf(m, 'site_city')!, m), true);
+  const mode = fieldOf(m, 'mode')!;
+  assert.equal(findable(mode, m), false);
+  assert.equal(valueChoices(mode, m, [{ value: 'remote', label: null, count: 2 }], [], {}, '?', '?')[0].label, 'At a distance');
+});
+
 test('VALUES: a closed list has no search, which the server refuses on it', () => {
   assert.deepEqual(['city', 'group_id', 'level', 'status'].map((f) => findable(fieldOf(meta, f)!, meta)), [true, true, false, false]);
 });

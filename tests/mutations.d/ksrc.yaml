@@ -792,8 +792,8 @@ mutations:
   - id: filter-values-internal
     rule: S66
     file: crates/kernel/src/query.rs
-    search: "    let col = cond_col(t, c.name, masks, &mut b)?;\n    let (value, each)"
-    replace: "    let col = c.name.to_string();\n    let (value, each)"
+    search: "            (cond_col(t, c.name, masks, &mut b)?, c.ty)"
+    replace: "            (c.name.to_string(), c.ty)"
     run: cargo test -p server --all-features --test tenant_fields a_filter_offers
     fails_with: "both is offered an internal value"
     needs: [db]
@@ -810,8 +810,8 @@ mutations:
   - id: filter-values-rows
     rule: S66
     file: crates/kernel/src/filter_values.rs
-    search: '            t, ctx.tenant, filter, q, view, field, far, find, page, counts, masks,'
-    replace: '            t, ctx.tenant, filter, q, &Residual::Always, field, far, find, page, counts, masks,'
+    search: 'query::values_in_use(t, ctx.tenant, filter, q, view, field'
+    replace: 'query::values_in_use(t, ctx.tenant, filter, q, &Residual::Always, field'
     run: cargo test -p server --all-features --test tenant_fields a_filter_offers
     fails_with: "a value of a hidden row"
     needs: [db]

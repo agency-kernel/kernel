@@ -6610,11 +6610,25 @@ async fn lists_are_filtered_by_the_day_of_their_session() {
         (w.site_b, "tutor_b", "child2", "2026-10-20T16:00:00Z"),
     ] {
         let parts = [(tutor, "provider"), (child, "beneficiary")];
-        let (_, rep) = w.session(site, tutor, child, &parts, ended).await;
+        let (occ, rep) = w.session(site, tutor, child, &parts, ended).await;
         assert_eq!(w.open(rep, "admin").await.0, StatusCode::OK);
+        w.db.exec(&format!(
+            "INSERT INTO session_feedback (tenant_id, id, occurrence_id, site_id, provider_id, beneficiary_id, status)
+             VALUES ('{t}', '{}', '{occ}', '{site}', '{p}', '{}', 'complete');
+             INSERT INTO event_summaries (tenant_id, id, occurrence_id, site_id, provider_id, status)
+             VALUES ('{t}', '{}', '{occ}', '{site}', '{p}', 'to_fill')",
+            Uuid::now_v7(),
+            w.id[child],
+            Uuid::now_v7(),
+            t = w.tenant.0,
+            p = w.id[tutor],
+        ))
+        .await;
     }
     for (entity, field) in [
         ("report_section", "session_at"),
+        ("session_feedback", "session_at"),
+        ("event_summary", "session_at"),
         ("participation", "occurrence_starts_at"),
     ] {
         let mut seen = vec![];
@@ -6628,7 +6642,7 @@ async fn lists_are_filtered_by_the_day_of_their_session() {
                 seen.push(j["total"].as_i64().unwrap());
             }
         }
-        // one report or two participants a session; North's coordinator sees nothing of the South one
+        // one of each, or two participants, a session; North's coordinator sees nothing of the South one
         let n = if entity == "participation" { 2 } else { 1 };
         assert_eq!(seen, [n, n, 0, n], "THE DAY OF THE SESSION on {entity}");
     }

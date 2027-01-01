@@ -81,7 +81,7 @@ export function fieldOf(meta: EntityMeta | null | undefined, name: string): Fiel
   if (fm) return fm;
   const c = meta?.read_model?.find((x) => x.name === name);
   if (!c || typeof c.type !== 'string' || !c.type) return undefined;
-  return { name: c.name, type: c.type, nullable: true, required: false, label: c.label ?? c.name, rules: {}, options: [] };
+  return { name: c.name, type: c.type, nullable: true, required: false, label: c.label ?? c.name, rules: {}, options: c.options ?? [] };
 }
 
 /** Whether a served filter's choices are read from the server: those in use, or a field with no list of its own (a
