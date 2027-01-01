@@ -585,6 +585,8 @@ table.filters_active: 'Filtres, {n} actifs'
 table.filters_active.one: 'Filtres, {n} actif'
 table.page: Page {n}
 table.search: Rechercher
+table.search_chips: Recherches
+table.search_drop: Retirer la recherche
 table.view: Affichage
 table.view_table: Tableau
 table.view_cards: Cartes

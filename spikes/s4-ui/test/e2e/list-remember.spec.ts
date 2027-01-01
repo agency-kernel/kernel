@@ -12,11 +12,11 @@ const TENANT = 'oakridge-tutoring';
 const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 const ROWS = Array.from({ length: 10 }, (_, i) => ({ id: `l${i}`, first_name: `Ana${i}`, last_name: `Martin${i}`, level: 'middle', mode: 'remote', status: 'active', created_at: '2026-09-01' }));
 
-function withRemember(files: any, on = true) {
+function withRemember(files: any, on: boolean | 'chips' = true) {
   if (!on) return files;
   const walk = (n: any): void => {
     if (!n || typeof n !== 'object') return;
-    if (n.id === 'list' && n.block === 'table@2') n.props.remember = 'session';
+    if (n.id === 'list' && n.block === 'table@2') Object.assign(n.props, { remember: 'session' }, on === 'chips' ? { search: { ...n.props.search, chips: true } } : {});
     for (const v of Object.values(n)) if (typeof v === 'object') walk(v);
   };
   walk(files.pages['page.learners']);
@@ -26,7 +26,7 @@ function withRemember(files: any, on = true) {
 /** G-PCW-25: a filter panel over the list, first on the page (its chips filter `level`). */
 const PANEL = { type: 'block', id: 'panel', block: 'filter-panel@1', props: { targets: ['list'], title: 'Find learners', presentation: 'inline', fields: [{ field: 'level', kind: 'chips' }] } };
 
-async function setUp(page: Page, roles = 'manager', remember = true, panel: false | true | string[] = false, noBar = false) {
+async function setUp(page: Page, roles = 'manager', remember: boolean | 'chips' = true, panel: false | true | string[] = false, noBar = false) {
   const files: any = withRemember(structuredClone(loadTenant(TENANT)), remember);
   // rev6 #206: the page without its filter bar, its saved views left
   if (noBar) files.pages['page.learners'].layout.children = files.pages['page.learners'].layout.children.filter((n: any) => n.block !== 'filter-bar@1');
@@ -300,3 +300,31 @@ test('list-remember: G-PCW-25 A SAVED VIEW\'S FILTER ALONE IS NOT KEPT', async (
   await page.waitForTimeout(300);
   expect(lists.slice(before).map(filterOf), 'G-PCW-25: A SAVED VIEW\'S FILTER ALONE IS NOT KEPT').toEqual(lists.slice(before).map(() => null));
 });
+
+// RULE-LST-004: searches kept as chips; what any of them finds is listed (the server's side: crates/server/tests/people.rs)
+for (const width of [375, 1440] as const)
+  test(`search chips at ${width} px: Enter keeps a search, its chip takes it back, and the list is found again as it was`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const { lists, go } = await setUp(page, 'manager', 'chips');
+    await go('page.learners');
+    const box = page.locator('[data-node="list"] input[type="search"]');
+    const chips = page.getByRole('list', { name: 'Searches' }).getByRole('button');
+    await box.fill('mart');
+    await box.press('Enter');
+    await expect(box).toHaveValue('');
+    await box.fill('ana b');
+    await expect.poll(() => lists.at(-1)?.get('q'), { message: 'SEARCH CHIPS: THE CHIP AND THE TEXT ARE NOT BOTH ASKED FOR' }).toBe('mart\nana b');
+    await box.press('Enter');
+    await expect(chips).toHaveText(['mart', 'ana b']);
+    await noOverflow(page);
+    await page.evaluate(() => (location.hash = '#/page.sessions'));
+    await expect(page.getByRole('list', { name: 'Searches' })).toHaveCount(0);
+    await page.goBack();
+    await expect(chips, 'SEARCH CHIPS: LOST ON THE WAY BACK').toHaveText(['mart', 'ana b']);
+    await page.getByRole('button', { name: 'Remove search: mart' }).click();
+    await expect(box).toBeFocused();
+    await expect.poll(() => lists.at(-1)?.get('q')).toBe('ana b\n');
+    await box.press('Backspace');
+    await expect(chips).toHaveCount(0);
+    await expect.poll(() => lists.at(-1)?.get('q') ?? '').toBe('');
+  });

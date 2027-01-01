@@ -1202,7 +1202,15 @@ pub(crate) fn search_terms(fields: &[String], text: &str) -> Vec<Filter> {
         };
         Filter::Any(fields.iter().map(term).collect())
     };
-    text.split_whitespace().map(word).collect()
+    let mut lines: Vec<Vec<Filter>> = crate::query::search_lines(text)
+        .map(|l| l.split_whitespace().map(word).collect())
+        .collect();
+    // one search is its words; several (one a line) are met by a record any of them finds (RULE-LST-004)
+    match lines.len() {
+        0 => vec![],
+        1 => lines.remove(0),
+        _ => vec![Filter::Any(lines.into_iter().map(Filter::All).collect())],
+    }
 }
 
 /// Checks the terms of [`search_terms`]. The caller bounds the words (`query::search_words`), as for any search; each
@@ -1216,6 +1224,7 @@ pub(crate) fn check_search(
     let lim = FilterLimits {
         terms: lim.terms.saturating_mul(t.list.search.len() as u32),
         value_len: u32::MAX,
+        depth: u32::MAX,
         ..*lim
     };
     check_all(t, words, &lim)

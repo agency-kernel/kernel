@@ -91,7 +91,9 @@ export const TableProps = z
      *  filter (an equality, `f.<field>`) draws its field's choices (its `query`'s rows, the list's states, the field's
      *  options), yes/no or a text box, by the kernel's operators; a field with none (a number, a date) is refused at
      *  compile time (`ui.table.filter_no_control`, G-PCW-24): a filter bar draws its range. */
-    search: z.object({ label: Label.optional() }).strict().optional(),
+    /** `chips` (RULE-LST-004): Enter turns what is typed into a chip the reader can remove, and the list holds what any
+     *  of the chips, or the text being typed, finds. */
+    search: z.object({ label: Label.optional(), chips: z.boolean().optional() }).strict().optional(),
     filters: z.array(z.object({ field: z.string(), label: Label.optional(), query: QueryRef.optional(), value: z.string().optional(), option_label: z.string().optional() }).strict()).max(20).optional(),
     /** Rows on a page; without it the agency's (`api.page_size`). The reader may choose another of the sizes the agency
      *  offers (`api.page_size_choices`); none is above `api.page_size_max` (ds-paging-web). */

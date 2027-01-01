@@ -1,0 +1,52 @@
+# Searches kept as chips on a list, and the server that lists what any of them finds (RULE-LST-004).
+format: mutations/1
+mutations:
+  # Every search has to match, so a second chip empties the list.
+  - id: kds-sc-any
+    rule: kds-sc-1
+    file: crates/kernel/src/query.rs
+    search: 'extra.push(any.join(" OR "));'
+    replace: 'extra.push(any.join(" AND "));'
+    run: cargo test -p server --all-features --test people a_search_matches_each_word
+    fails_with: "SEARCH LINES: one of several searches is not enough to be found"
+    needs: [db]
+
+  # ... nor on a list that searches a looked-up name, which builds its own terms.
+  - id: kds-sc-any-name
+    rule: kds-sc-1
+    file: crates/kernel/src/filter.rs
+    search: "_ => vec![Filter::Any(lines.into_iter().map(Filter::All).collect())],"
+    replace: "_ => vec![Filter::All(lines.into_iter().map(Filter::All).collect())],"
+    run: cargo test -p server --all-features --test memberships_edge
+    fails_with: "SEARCH BY A NAME: manager asks elsewhere%20tom%0Azed"
+    needs: [db]
+
+  # The searches are no longer one condition: an OR beside the reader's view shows other people's records.
+  - id: kds-sc-view
+    rule: kds-sc-1
+    file: crates/kernel/src/query.rs
+    search: 'parts.extend(extra.into_iter().map(|e| format!("({e})")));'
+    replace: 'parts.extend(extra);'
+    run: cargo test -p server --all-features --test people a_search_matches_each_word
+    fails_with: "SEARCH LINES: a search of several lines leaves the reader's view"
+    needs: [db]
+
+  # Typing a second search forgets the chips.
+  - id: kds-sc-typed
+    rule: kds-sc-2
+    file: spikes/s4-ui/runtime/src/search-chips.ts
+    search: "[...chipsOf(q), text.replace(/\\n/g, ' ')].join('\\n')"
+    replace: "text"
+    dir: spikes/s4-ui
+    run: "node --import tsx --test test/unit/search-chips.test.ts"
+    fails_with: "TYPING DROPS THE CHIPS"
+
+  # A chip waits like typed text: leaving at once loses it.
+  - id: kds-sc-at-once
+    rule: kds-sc-3
+    file: spikes/s4-ui/runtime/src/use-rested-search.ts
+    search: "const now = chips(q) !== chips(rested);"
+    replace: "const now = false;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-remember.spec.ts -g "search chips at 375"'
+    fails_with: "SEARCH CHIPS: LOST ON THE WAY BACK"
