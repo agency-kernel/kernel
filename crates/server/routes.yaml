@@ -522,6 +522,8 @@ routes:
       learner.archive: {}
       media_item.archive: {}
       media_item.reactivate: {}
+      quiz_question.archive: {}
+      quiz_question.reactivate: {}
       learner.assign_group: {}
       learner.reactivate: {}
       occurrence.add_time: {}

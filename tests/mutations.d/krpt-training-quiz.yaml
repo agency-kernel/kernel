@@ -1,0 +1,132 @@
+format: mutations/1
+# A quiz among the training resources, and its questions (k-media-catalogue-fields).
+mutations:
+  # A quiz has no address.
+  - id: quiz-has-no-address
+    rule: rpr-25
+    file: packs/tutoring/blueprints/media_item.yaml
+    search: "record.kind != 'quiz' || record.url == null"
+    replace: "record.kind != 'quiz' || record.kind != null"
+    run: cargo test -p server --all-features --test media_items a_quiz_and_its_questions
+    fails_with: "A QUIZ with an address"
+    needs: [db]
+
+  # The two shares are a quiz's.
+  - id: quiz-shares-its-own
+    rule: rpr-25
+    file: packs/tutoring/blueprints/media_item.yaml
+    search: "record.kind == 'quiz' || (record.pass_percent == null && record.trophy_percent == null)"
+    replace: "record.kind != null || (record.pass_percent == null && record.trophy_percent == null)"
+    run: cargo test -p server --all-features --test media_items a_quiz_and_its_questions
+    fails_with: "A VIDEO with a share"
+    needs: [db]
+
+  # The trophy is never easier than passing.
+  - id: quiz-trophy-above-pass
+    rule: rpr-25
+    file: packs/tutoring/blueprints/media_item.yaml
+    search: "record.pass_percent <= record.trophy_percent\""
+    replace: "record.pass_percent != record.trophy_percent + 1000\""
+    run: cargo test -p server --all-features --test media_items a_quiz_and_its_questions
+    fails_with: "TROPHY below pass"
+    needs: [db]
+
+  # A question can be answered right.
+  - id: quiz-right-answer-given
+    rule: rpr-25
+    file: packs/tutoring/blueprints/quiz_question.yaml
+    search: "(record.right_answer == 4 && record.answer_4 != null)"
+    replace: "(record.right_answer == 4)"
+    run: cargo test -p server --all-features --test media_items a_quiz_and_its_questions
+    fails_with: "RIGHT ANSWER not given"
+    needs: [db]
+
+  # ... and stays so.
+  - id: quiz-right-answer-kept
+    rule: rpr-25
+    file: packs/tutoring/blueprints/quiz_question.yaml
+    search: "(record.right_answer == 3 && record.answer_3 != null)"
+    replace: "(record.right_answer == 3)"
+    run: cargo test -p server --all-features --test media_items a_quiz_and_its_questions
+    fails_with: "RIGHT ANSWER taken away"
+    needs: [db]
+
+  # Questions are a quiz's, not a video's.
+  - id: quiz-question-of-a-quiz
+    rule: rpr-25
+    file: packs/tutoring/blueprints/quiz_question.yaml
+    search: "ref: media_item, ref_where: { kind: quiz }, source"
+    replace: "ref: media_item, source"
+    run: cargo test -p server --all-features --test media_items a_quiz_and_its_questions
+    fails_with: "A QUESTION of a video"
+    needs: [db]
+
+  # Managers alone write them.
+  - id: quiz-questions-managers-write
+    rule: rpr-25
+    file: packs/tutoring/access/policies.d/quiz_question.cedar
+    search: "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is QuizQuestion)\nwhen { "
+    replace: "permit (principal, action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is QuizQuestion)\nwhen { (principal in Role::\"manager\" || principal in Role::\"coordinator\") && "
+    run: cargo test -p server --all-features --test media_items a_quiz_and_its_questions
+    fails_with: "QUESTION: coord create"
+    needs: [db]
+
+  # An agency may give them to its coordinators ...
+  - id: quiz-questions-offered
+    rule: rpr-36
+    file: packs/tutoring/access/offers.d/organisation.yaml
+    search: "  - { records: QuizQuestion, roles: [coordinator, remote_coordinator], actions: [view, edit, create], reach: all }"
+    replace: "  # not offered"
+    run: cargo test -p server --all-features --test media_items a_quiz_and_its_questions
+    fails_with: "AN AGENCY GIVES ITS COORDINATORS THE QUESTIONS"
+    needs: [db]
+
+  # ... and to nobody else.
+  - id: quiz-questions-offered-to-staff
+    rule: rpr-36
+    file: packs/tutoring/access/offers.d/organisation.yaml
+    search: "records: QuizQuestion, roles: [coordinator, remote_coordinator]"
+    replace: "records: QuizQuestion, roles: [coordinator, remote_coordinator, tutor]"
+    run: cargo test -p server --all-features --test media_items a_quiz_and_its_questions
+    fails_with: "GIVEN AWAY to a tutor"
+    needs: [db]
+
+  # An archived one is read-only.
+  - id: quiz-question-archived-read-only
+    rule: rpr-25
+    file: packs/tutoring/blueprints/quiz_question.yaml
+    search: "  read_only: [archived]\n"
+    replace: "  read_only: []\n"
+    run: cargo test -p server --all-features --test media_items a_quiz_and_its_questions
+    fails_with: "QUESTION archived is read-only"
+    needs: [db]
+
+  # A blank text is no answer.
+  - id: quiz-right-answer-not-blank
+    rule: rpr-25
+    file: packs/tutoring/blueprints/quiz_question.yaml
+    search: "  - when: \"record.right_answer != null\"\n    require: "
+    replace: "  - require: "
+    run: cargo test -p server --all-features --test media_items a_quiz_and_its_questions
+    fails_with: "RIGHT ANSWER left blank"
+    needs: [db]
+
+  # A question stays in its quiz.
+  - id: quiz-question-stays
+    rule: rpr-25
+    file: packs/tutoring/blueprints/quiz_question.yaml
+    search: "update:\n  fields: [question,"
+    replace: "update:\n  fields: [quiz_id, question,"
+    run: cargo test -p server --all-features --test media_items a_quiz_and_its_questions
+    fails_with: "A QUESTION moved to another quiz"
+    needs: [db]
+
+  # A rule for every member does not open them to support.
+  - id: quiz-questions-not-for-support
+    rule: rpr-25
+    file: packs/tutoring/access/policies.d/quiz_question.cedar
+    search: "@id(\"support-has-no-quiz-questions\")\nforbid (principal in Role::\"support_reader\", action == Action::\"view\", resource is QuizQuestion);"
+    replace: "\n"
+    run: cargo test -p kernel --all-features --lib the_support_role_reads_only_these_tables
+    fails_with: "SUPPORT READS another table"
+    needs: [db]

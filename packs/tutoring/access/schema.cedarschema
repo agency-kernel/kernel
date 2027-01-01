@@ -256,6 +256,10 @@ entity MediaItem {
   status: String,
   tenant: Tenant,
 };
+entity QuizQuestion {
+  status: String,
+  tenant: Tenant,
+};
 entity SiteProfile {
   tenant: Tenant,
   unit: OrgUnit,
@@ -382,6 +386,7 @@ action "view", "edit", "create", "view_internal", "view_self", "self_update", "v
     Prefs,
     Programme,
     Proposal,
+    QuizQuestion,
     RefItem,
     Report,
     ReportScore,
