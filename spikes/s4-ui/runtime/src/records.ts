@@ -740,7 +740,8 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
         q.set('before', o.before.sent_at);
         q.set('before_id', o.before.id);
       }
-      const r = await fetch(`${base}/v1/inbox${q.size ? `?${q}` : ''}`, { headers: headers() });
+      const qs = String(q); // not `q.size` (Safari before 17): every message would be counted, and the first page read again
+      const r = await fetch(`${base}/v1/inbox${qs ? `?${qs}` : ''}`, { headers: headers() });
       if (!r.ok) return { error: await problem(r) };
       const j = await r.json().catch(() => null);
       return { items: Array.isArray(j?.items) ? j.items.map(inboxItemOf) : [], more: j?.more === true, ...(typeof j?.refresh_seconds === 'number' ? { refresh_seconds: j.refresh_seconds } : {}), ...(typeof j?.badge_max === 'number' ? { badge_max: j.badge_max } : {}) };

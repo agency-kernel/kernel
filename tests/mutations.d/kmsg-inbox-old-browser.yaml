@@ -1,0 +1,19 @@
+# Lane K-MSG, kmsg/inbox-old-browser: an address's query is never asked for its size.
+format: mutations/1
+mutations:
+  - id: oldb-inbox
+    rule: oldb-1
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "/v1/inbox${qs ? "
+    replace: "/v1/inbox${q.size ? "
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/audience-list.test.ts
+    fails_with: "OLD BROWSER INBOX KEEPS ITS QUERY"
+  - id: oldb-scan
+    rule: oldb-1
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "/v1/inbox${qs ? "
+    replace: "/v1/inbox${q.size ? "
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/audience-list.test.ts
+    fails_with: "A QUERY IS ASKED FOR ITS SIZE"
