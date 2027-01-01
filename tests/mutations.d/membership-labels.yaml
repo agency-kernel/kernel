@@ -9,7 +9,7 @@ mutations:
     search: "                true => self.residual(s, ctx, target, \"view\")?,"
     replace: "                true => Residual::Always,"
     run: cargo test -p server --all-features --test memberships_edge admin_lists_name_each_membership_s_person_and_unit_under_the_reader_s_view
-    fails_with: "a tutor reads a name or unit through a lookup"
+    fails_with: "a tutor reads a person through a lookup"
     needs: [db]
 
   # The view is rendered into the sub-select: without it, the first row in id order shows, seen or not.
@@ -21,7 +21,7 @@ mutations:
     run: cargo test -p server --all-features --test memberships_edge admin_lists_name_each_membership_s_person_and_unit_under_the_reader_s_view
     # The tutor's loop runs first (losing the residual fails there); without the rendering the tutor reads the first
     # person's name, unit still null: that exact leak is this entry's.
-    fails_with: 'a tutor reads a name or unit through a lookup: \[\("tutor", \(String\("Tom Elsewhere"\), Null\)\)\]'
+    fails_with: 'a tutor reads a person through a lookup: \[\("tutor", \(String\("Tom Elsewhere"\), String\("[^"]+"\)\)\)\]'
     needs: [db]
 
   # Load-time refusals (ADR 004 field masks): a lookup never matches by an internal field ...

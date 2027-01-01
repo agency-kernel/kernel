@@ -556,6 +556,8 @@ pub struct Table {
     pub contact_view: Vec<&'static str>,
     /// The fields a reader who may only `view_summary` a row reads (`access.summary`, G41): see `masks::read_view`.
     pub summary: Vec<&'static str>,
+    /// `access.summary_beside`: see [`crate::masks::ReadView::refuses`].
+    pub summary_beside: bool,
     /// Fields the row's own person may change themself (`access.self_update`): the person attribute and the fields.
     pub self_update: Option<(&'static str, Vec<&'static str>)>,
     /// `access.self_update.module_fields`: fields the row's own person changes themself through a module-only
@@ -1104,6 +1106,7 @@ fn internal(
         contact_view: vec![],
         person_status: None,
         summary: vec![],
+        summary_beside: false,
         self_update: None,
         self_update_module: Vec::new(),
         guardian_update: None,
@@ -2646,6 +2649,7 @@ impl Catalog {
                     .as_ref()
                     .map(|a| a.summary.iter().map(|f| intern(f)).collect())
                     .unwrap_or_default(),
+                summary_beside: b.access.as_ref().is_some_and(|a| a.summary_beside),
                 tenant_fields: b.tenant_fields.map(|k| (k, intern(&b.entity))),
                 agency_rules: b.agency_rules.map(|_| intern(&b.entity)),
                 self_view: b

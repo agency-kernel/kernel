@@ -445,10 +445,13 @@ async fn a_tutor_adds_a_pupil_at_their_own_sites_once_listed() {
     let body = json!({ "site_id": w.site, "version": there["version"] });
     let (st, j) = w.call("PATCH", &there_path, &w.mixed, Some(body)).await;
     assert_eq!(st, StatusCode::NOT_FOUND, "MOVED TO THEIR SITE: {j}");
-    // The site is named, never opened.
+    // The site is named, and nothing else of it is read.
     let unit = format!("/v1/records/org_unit/{}", w.site);
     let (st, j) = w.call("GET", &unit, &w.tutor, None).await;
-    assert_eq!(st, StatusCode::NOT_FOUND, "the site's own record: {j}");
+    assert!(
+        st == StatusCode::OK && j["name"].is_string() && j["kind"].is_null(),
+        "the site's own record: {st} {j}"
+    );
     // What they may not read they do not set either.
     let mut body = w.person("learner", w.site);
     body["phone"] = json!("+442079460000");

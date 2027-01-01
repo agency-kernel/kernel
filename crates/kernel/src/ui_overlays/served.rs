@@ -62,7 +62,7 @@ impl Kernel {
         };
         let t = self.exposed(&b.table)?;
         let offers = self.filters_offered(s, ctx, m, b, locale).await?;
-        let summary = self.read_view(s, ctx, t)?.summary_only;
+        let summary = self.read_view(s, ctx, t)?.refuses(t);
         let platform = on.one(Dimension::Platform);
         let derived = self.derived_read(s, ctx, t, &blocks, &offers).await?;
         let mut out = vec![];

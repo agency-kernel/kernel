@@ -1142,16 +1142,15 @@ async fn admin_lists_name_each_membership_s_person_and_unit_under_the_reader_s_v
                 .collect::<Vec<_>>()
         }
     };
-    // Readers who may view no individual and no unit (a tutor, a learner) list their own membership: both
-    // labels null, each with its own message. First, so losing the residual (not only its rendering) fails here.
+    // Readers who may view no individual (a tutor, a learner) list their own membership: no person, and the name of
+    // their own unit (k-own-school-name). First, so losing the residual (not only its rendering) fails here.
     for (who, what) in [
-        ("tutor", "a tutor reads a name or unit through a lookup"),
-        ("child", "a learner reads a name or unit through a lookup"),
+        ("tutor", "a tutor reads a person through a lookup"),
+        ("child", "a learner reads a person through a lookup"),
     ] {
         let rows = labels(who, "").await;
-        assert_eq!(
-            rows.iter().map(|(_, l)| l.clone()).collect::<Vec<_>>(),
-            [(J::Null, J::Null)],
+        assert!(
+            rows.len() == 1 && rows[0].1.0 == J::Null && rows[0].1.1.is_string(),
             "{what}: {rows:?}"
         );
     }

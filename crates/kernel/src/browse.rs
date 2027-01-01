@@ -318,21 +318,32 @@ impl Kernel {
             self.module_gate(&s.tx, ctx.tenant, t).await?;
             let view = self.residual(&s, ctx, t, "view")?;
             // G41: with rows the reader may read as a summary only, the list takes them too, and filters, sorts,
-            // searches and groups on summary fields only.
+            // searches and groups on summary fields only; or, on another field, leaves those rows out.
+            let mut read = Residual::Always;
             if self.read_view(&s, ctx, t)?.summary_only {
-                crate::masks::summary_terms(
-                    t,
-                    &parts,
-                    q.search
-                        .iter()
-                        .flat_map(|(fs, _)| fs.iter().map(String::as_str))
-                        .chain(q.order_by.iter().map(|(f, _)| f.as_str()))
-                        .chain(b.group_by.iter().map(String::as_str))
-                        .chain(b.values.iter().map(|v| v.field.as_str()))
-                        .chain(b.measure.iter().flat_map(|m| m.fields())),
-                )?;
-                crate::masks::summary_terms(t, &part, std::iter::empty())?;
-                crate::masks::summary_terms(t, &searched, std::iter::empty())?;
+                let asked = || {
+                    crate::masks::summary_terms(
+                        t,
+                        &parts,
+                        q.search
+                            .iter()
+                            .flat_map(|(fs, _)| fs.iter().map(String::as_str))
+                            .chain(q.order_by.iter().map(|(f, _)| f.as_str()))
+                            .chain(b.group_by.iter().map(String::as_str))
+                            .chain(b.values.iter().map(|v| v.field.as_str()))
+                            .chain(b.measure.iter().flat_map(|m| m.fields())),
+                    )?;
+                    crate::masks::summary_terms(t, &part, std::iter::empty())?;
+                    crate::masks::summary_terms(t, &searched, std::iter::empty())?;
+                    Ok::<_, KernelError>(())
+                };
+                if let Err(e) = asked() {
+                    let rv = self.read_view(&s, ctx, t)?;
+                    if rv.refuses(t) {
+                        return Err(e);
+                    }
+                    read = rv.full;
+                }
             }
             let plan = match plan {
                 Some(p) => Some(self.settle_own(&s, ctx, t, p).await?),
@@ -348,6 +359,7 @@ impl Kernel {
                 Some(by) => crate::access::own_rows(t, by, ctx.actor, view)?,
                 None => view,
             };
+            let view = crate::access::both(view, read);
             // Counts of related records, each under the caller's own view of the related table.
             let counts = self.read_counts(&s, ctx, t).await?;
             // Lookups (G73), each under the caller's own view of the looked-up table.

@@ -4153,7 +4153,7 @@ async fn a_pair_counts_its_sessions_and_reports_as_its_reader_sees_them() {
 }
 
 /// G-PCB-17: a pair names its school for whoever reads the pair (`read: kernel` on `site_label`): its tutor reads the
-/// school's name, the unit's display (in its summary), never the unit's record. The label stays the stored copy the
+/// school's name, the unit's display (in its summary), and nothing else of the unit. The label stays the stored copy the
 /// kernel writes: a tutor reads the same name as an admin, not a null.
 #[tokio::test]
 async fn a_tutor_reads_the_school_name_of_the_pairs_they_deliver() {
@@ -4201,13 +4201,17 @@ async fn a_tutor_reads_the_school_name_of_the_pairs_they_deliver() {
             None,
         )
         .await;
-    assert_eq!(st, StatusCode::NOT_FOUND, "never the unit's record: {j}");
+    assert_eq!(
+        (st, &j["name"], &j["kind"]),
+        (StatusCode::OK, &name, &J::Null),
+        "THE NAME OF THEIR SCHOOL AND NOTHING ELSE: {j}"
+    );
     w.done().await;
 }
 
 /// k-session-site-label (G61): a session names its school for whoever reads the session (`read: kernel` on its
-/// `site_label` lookup): its tutor reads the school's name, the unit's display, as an admin does. The tutor still
-/// cannot open the school's record or find it in a list of units.
+/// `site_label` lookup): its tutor reads the school's name, the unit's display, as an admin does. The tutor reads
+/// nothing else of the school, though it is their own (k-own-school-name).
 #[tokio::test]
 async fn a_tutor_reads_the_school_name_of_the_sessions_they_deliver() {
     let Some(w) = world().await else { return };
@@ -4245,14 +4249,10 @@ async fn a_tutor_reads_the_school_name_of_the_sessions_they_deliver() {
     );
     let unit = format!("/v1/records/org_unit/{}", w.site_a);
     let (st, j) = w.req("GET", &unit, &ttok, None).await;
-    assert_eq!(st, StatusCode::NOT_FOUND, "never the unit's record: {j}");
-    let (st, j) = w.req("GET", "/v1/records/org_unit", &ttok, None).await;
-    let listed = j["items"]
-        .as_array()
-        .is_some_and(|a| a.iter().any(|u| u["id"] == json!(w.site_a)));
-    assert!(
-        !(st == StatusCode::OK && listed),
-        "G61: THE TUTOR DOES NOT LIST THE SCHOOL ({st}): {j}"
+    assert_eq!(
+        (st, &j["name"], &j["kind"]),
+        (StatusCode::OK, &name, &J::Null),
+        "G61: THE NAME OF THEIR SCHOOL AND NOTHING ELSE: {j}"
     );
     // Another agency's unit: a session that pointed at it (written past every check) names no school to its tutor,
     // who reads their own sessions whatever the site; the lookup reads within the reader's tenant.

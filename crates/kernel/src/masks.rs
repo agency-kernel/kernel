@@ -668,10 +668,18 @@ impl Kernel {
 /// What a reader reads of `t` (G41 `access.summary`): `full`, the rows whose every field they read (`view`);
 /// `summary_only`, whether some rows may be theirs to read as a summary only. Then the rows they list and read are
 /// [`Kernel::summary_rows`], every field outside the summary is masked to `full`, and a filter, sort, search or group
-/// on one is refused (see [`summary_terms`]).
+/// on one is refused (see [`summary_terms`]), or answers from `full` alone ([`ReadView::refuses`]).
 pub(crate) struct ReadView {
     pub full: Residual,
     pub summary_only: bool,
+}
+
+impl ReadView {
+    /// Whether a list of `t` refuses this reader a field outside the summary. Not where the blueprint sets the summary
+    /// rows aside for it (`access.summary_beside`) and the reader reads some rows in full.
+    pub(crate) fn refuses(&self, t: &Table) -> bool {
+        self.summary_only && !(t.summary_beside && self.full != Residual::Never)
+    }
 }
 
 /// The fields of a filter tree (the first segment of each term's field).
