@@ -1459,3 +1459,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2027-01-01 03:40 | `approved/kmsg/pair-cancels/0ef8a8266038` | 1 | conflict | kmsg/pair-cancels does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53076102047 |
 | 2027-01-01 04:20 | `approved/kmsg/test-dates/073e4153cbdd` | 1 | landed | in a batch of 7; main is now 4cbe69890d0d; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53076102047 |
 | 2027-01-01 04:20 | `approved/boui/flow-pause-sends/2a9c9862c640` | 1 | landed | in a batch of 7; main is now 4cbe69890d0d; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53076102047 |
+| 2027-01-01 04:20 | `approved/kgap/ci-free-disk-2/9b1cd0d150ad` | 1 | landed | in a batch of 7; main is now 4cbe69890d0d; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53076102047 |
