@@ -327,13 +327,13 @@ jobs:
         # The image sets RUSTC_WRAPPER in its ENV, which the env context does not see: test it in the shell.
         run: if [ "${RUSTC_WRAPPER:-}" = sccache ] && command -v sccache >/dev/null; then sccache --show-stats || true; fi
 
-  # The queue's merge run: every test of both archives, in 14 shards (limit 20 min since 28 Dec, README "Why 20 minutes";
+  # The queue's merge run: every test of both archives, in 14 shards (limit 30 min since 1 Jan, README "Why 30 minutes";
   # tools/ci/README.md "Tests in shards"). nextest deals each test to exactly one shard (--partition hash:i/14).
   test-shard:
     needs: test
     if: ${{ (inputs.merge_sha || github.event_name == 'merge_group') && needs.test.outputs.rust == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -368,7 +368,7 @@ jobs:
           path: ${{ runner.temp }}/nextest
       - name: install cargo-nextest (pinned release, sha256 checked)
         run: tools/ci/nextest.sh install
-      - name: tests, shard ${{ matrix.shard }} of 10 (default features without the database, then --all-features with it)
+      - name: tests, shard ${{ matrix.shard }} of 14 (default features without the database, then --all-features with it)
         env:
           SHARD: ${{ matrix.shard }}
         run: tools/ci/nextest.sh run "$RUNNER_TEMP/nextest" "$SHARD" 14
