@@ -1,0 +1,26 @@
+# A session at a school has moved: the email to its tutor, but when they moved it. The sessions of a joint one each have
+# their own.
+format: message/1
+id: session_moved_site_email
+version: 1
+name: { en: "Session moved at a school (email)", fr: "Séance déplacée dans un établissement (e-mail)" }
+run_as: reminders
+trigger: { command_run: { entity: occurrence, commands: [move] } }
+rule:
+  when: "record.delivery_mode == 'in_person' && record.kind == 'tutorial' && record.starts_at > now"
+each:
+  purpose: session_updates
+  except_actor: true
+  while_in: [planned]
+  until: starts_at
+  payload: { title: title, starts_at: starts_at }
+  names: { pupil_name: beneficiary_label, tutor_name: provider_label }
+send:
+  - id: tell_provider
+    to: [tutor]
+    channels: [email]
+    template: message.occurrence.moved_provider_site
+    name: { en: "Session moved at a school, email to the tutor", fr: "Séance déplacée dans un établissement, e-mail au tuteur" }
+    text:
+      en: "Your session \"{title}\" at the school has moved. It is now on {starts_at}."
+      fr: "Votre séance « {title} » dans l'établissement a été déplacée. Elle a désormais lieu le {starts_at}."

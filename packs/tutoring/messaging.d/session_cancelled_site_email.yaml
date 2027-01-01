@@ -1,0 +1,25 @@
+# A session at a school is cancelled: the email to its tutor, but when they cancelled it. The sessions of a joint one each
+# have their own; those of a pair that ends have none, the end of the pair is told once.
+format: message/1
+id: session_cancelled_site_email
+version: 1
+name: { en: "Session cancelled at a school (email)", fr: "Séance annulée dans un établissement (e-mail)" }
+run_as: reminders
+trigger: { state_entered: { entity: occurrence, states: [cancelled] } }
+rule:
+  when: "record.delivery_mode == 'in_person' && record.kind == 'tutorial' && record.starts_at > now && !(has(event.cascade) && event.cascade == 'engagement.end_pair')"
+each:
+  purpose: session_updates
+  except_actor: true
+  while_in: [cancelled]
+  until: starts_at
+  payload: { title: title, starts_at: starts_at }
+send:
+  - id: tell_provider
+    to: [tutor]
+    channels: [email]
+    template: message.occurrence.cancelled_provider_site
+    name: { en: "Session cancelled at a school, email to the tutor", fr: "Séance annulée dans un établissement, e-mail au tuteur" }
+    text:
+      en: "Your session \"{title}\" at the school on {starts_at} is cancelled."
+      fr: "Votre séance « {title} » dans l'établissement du {starts_at} est annulée."

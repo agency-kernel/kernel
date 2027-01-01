@@ -1,0 +1,37 @@
+format: message/1
+id: session_missed_both_email
+version: 1
+name: { en: "Remote session missed by both (email)", fr: "Séance à distance manquée par les deux (e-mail)" }
+run_as: reminders
+trigger: { state_entered: { entity: occurrence, states: [missed] } }
+rule:
+  when: "record.delivery_mode == 'remote' && record.kind == 'tutorial' && has(event.from) && event.from != 'planned'"
+each:
+  purpose: session_updates
+  payload: { starts_at: starts_at }
+  names: { pupil_name: beneficiary_label, tutor_name: provider_label }
+send:
+  - id: tell_family
+    to: [family]
+    channels: [email]
+    template: message.occurrence.missed_both_family
+    name: { en: "Both absent, email to the family", fr: "Absents tous les deux, e-mail à la famille" }
+    text:
+      en: "Neither {pupil_name} nor {tutor_name} was at the remote session on {starts_at}. Please agree on another date."
+      fr: "Ni {pupil_name} ni {tutor_name} n'était à la séance à distance du {starts_at}. Merci de convenir d'une autre date."
+  - id: tell_provider
+    to: [tutor]
+    channels: [email]
+    template: message.occurrence.missed_both_provider
+    name: { en: "Both absent, email to the tutor", fr: "Absents tous les deux, e-mail au tuteur" }
+    text:
+      en: "Neither you nor {pupil_name} was at the remote session on {starts_at}. Please agree on another date."
+      fr: "Ni vous ni {pupil_name} n'étiez à la séance à distance du {starts_at}. Merci de convenir d'une autre date."
+  - id: tell_staff
+    to: [coordinators]
+    channels: [email]
+    template: message.occurrence.missed_staff
+    name: { en: "Session missed, email to the coordinators", fr: "Séance manquée, e-mail aux coordinateurs" }
+    text:
+      en: "The remote session of {pupil_name} with {tutor_name} on {starts_at} was missed. The session says who was absent."
+      fr: "La séance à distance de {pupil_name} avec {tutor_name} du {starts_at} a été manquée. La fiche de la séance indique qui était absent."

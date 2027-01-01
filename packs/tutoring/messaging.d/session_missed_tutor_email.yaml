@@ -1,0 +1,25 @@
+format: message/1
+id: session_missed_tutor_email
+version: 1
+name: { en: "Tutor absent from a remote session (email)", fr: "Tuteur absent d'une séance à distance (e-mail)" }
+run_as: reminders
+trigger: { state_entered: { entity: occurrence, states: [provider_absent] } }
+rule:
+  when: "record.delivery_mode == 'remote' && record.kind == 'tutorial' && has(event.from) && event.from != 'planned'"
+each:
+  purpose: session_updates
+  payload: { starts_at: starts_at }
+  names: { pupil_name: beneficiary_label, tutor_name: provider_label }
+send:
+  - id: tell_provider
+    to: [tutor]
+    channels: [email]
+    template: message.occurrence.missed_by_provider
+    name: { en: "Tutor absent, email to the tutor", fr: "Tuteur absent, e-mail au tuteur" }
+    text:
+      en: "You were not at the remote session with {pupil_name} on {starts_at}. Please tell us what happened."
+      fr: "Vous n'étiez pas à la séance à distance avec {pupil_name} du {starts_at}. Merci de nous dire ce qui s'est passé."
+  - id: tell_staff
+    to: [coordinators]
+    channels: [email]
+    template: message.occurrence.missed_staff

@@ -1,0 +1,40 @@
+format: message/1
+id: pair_ended_email
+version: 1
+name: { en: "Remote pair ended (email)", fr: "Fin d'un binôme à distance (e-mail)" }
+run_as: reminders
+trigger: { command_run: { entity: engagement, commands: [end_pair] } }
+rule:
+  when: "record.delivery_mode == 'remote'"
+each:
+  while_in: [ended]
+  purpose: session_updates
+  names: { pupil_name: beneficiary_label, tutor_name: provider_label }
+send:
+  - id: tell_family
+    to: [family]
+    channels: [email]
+    template: message.pair.ended_family
+    name: { en: "End of a pair, email to the family", fr: "Fin d'un binôme, e-mail à la famille" }
+    text:
+      en: "{pupil_name}'s remote sessions with {tutor_name} have come to an end. Those still to come are cancelled."
+      fr: "Les séances à distance de {pupil_name} avec {tutor_name} prennent fin. Celles à venir sont annulées."
+    step: { payload: {  } }
+  - id: tell_provider
+    to: [tutor]
+    channels: [email]
+    template: message.pair.ended_provider
+    name: { en: "End of a pair, email to the tutor", fr: "Fin d'un binôme, e-mail au tuteur" }
+    text:
+      en: "Your remote sessions with {pupil_name} have come to an end. Those still to come are cancelled. Thank you for your work."
+      fr: "Vos séances à distance avec {pupil_name} prennent fin. Celles à venir sont annulées. Merci pour votre engagement."
+    step: { payload: {  } }
+  - id: tell_referent
+    to: [referent]
+    channels: [email]
+    template: message.pair.ended_staff
+    name: { en: "End of a pair, email to its referent", fr: "Fin d'un binôme, e-mail au référent" }
+    text:
+      en: "The remote pair you follow, {pupil_name} with {tutor_name}, has ended. Its sessions still to come are cancelled."
+      fr: "Le binôme à distance que vous suivez, {pupil_name} avec {tutor_name}, a pris fin. Ses séances à venir sont annulées."
+    step: { except_actor: true, payload: {  } }

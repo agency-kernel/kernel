@@ -90,13 +90,10 @@ pub(super) fn live(flow: &str) -> String {
 
 /// The tutoring pack with text replaced in some files (a new automation version, a variant for one test).
 fn pack_with(edits: &[(&str, &str, &str)]) -> &'static Manifest {
-    let mut owned: Vec<(String, String)> = manifest::tutoring_sources()
-        .files
-        .iter()
-        .map(|(p, t)| (p.to_string(), t.to_string()))
-        .collect();
     // These tests count the jobs of the engine: what each planned session sends is left out, the message
-    // (`message_names`) and the reminders by mode and role (server test `session_cancelled`), and nothing else.
+    // (`message_names`) and the reminders by mode and role (server test `session_cancelled`), and so are the pack's
+    // message files.
+    let mut owned = super::commands::without_message_files();
     let autos = owned.iter_mut().find(|(p, _)| p == AUTO).unwrap();
     for (own, how_many) in [("session_planned\n", 1), ("session_reminder_", 8)] {
         let own = format!("  - id: {own}");

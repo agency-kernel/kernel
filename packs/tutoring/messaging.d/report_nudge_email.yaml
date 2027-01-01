@@ -1,0 +1,22 @@
+# The email beside the message in the app that asks a session's tutor for its report, once, when the report opens.
+format: message/1
+id: report_nudge_email
+version: 1
+name: { en: "Report to write (email)", fr: "Compte rendu à écrire (e-mail)" }
+run_as: reminders
+trigger: { record_changed: { entity: occurrence, fields: [has_report] } }
+rule:
+  when: "record.has_report == true"
+each:
+  purpose: session_updates
+  honours: { entity: notification_setting, party: actor_id, field: report_reminders }
+  payload: { title: title, starts_at: starts_at }
+send:
+  - id: tell_provider
+    to: [tutor]
+    channels: [email]
+    template: message.report.write_now_email
+    name: { en: "Report to write, email to the tutor", fr: "Compte rendu à écrire, e-mail au tuteur" }
+    text:
+      en: "Your session \"{title}\" on {starts_at} is over. Please write its report on the platform."
+      fr: "Votre séance « {title} » du {starts_at} est terminée. Merci d'écrire son compte rendu sur la plateforme."

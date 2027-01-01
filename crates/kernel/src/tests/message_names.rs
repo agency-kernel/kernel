@@ -271,10 +271,12 @@ async fn a_reader_whose_access_is_closed_reads_no_name() {
 }
 
 /// `session_planned`: the pupil, each guardian of theirs and the tutor, once each, whatever else was planned; nobody
-/// for a session of a series, one that is over, a meeting, nor one of another agency.
+/// for a session of a series, one that is over, a meeting, nor one of another agency. In the app: the emails beside it are
+/// message files (server `session_messages`).
 #[tokio::test]
 async fn a_planned_session_tells_the_pupil_the_family_and_the_tutor() {
-    let Some(w) = world_on(manifest::tutoring()).await else {
+    let shipped = super::commands::pack_of(super::commands::without_message_files(), &[]);
+    let Some(w) = world_on(shipped).await else {
         return;
     };
     let (a, other) = (w.agency().await, w.agency().await);

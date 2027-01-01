@@ -1,0 +1,24 @@
+# The email beside the message in the app that asks the tutor whether a remote session took place without its pupil. Not
+# once they, or staff, have answered.
+format: message/1
+id: session_to_confirm_email
+version: 1
+name: { en: "Attendance to confirm (email)", fr: "Présence à confirmer (e-mail)" }
+run_as: reminders
+trigger: { state_entered: { entity: occurrence, states: [beneficiary_absent] } }
+rule:
+  when: "record.justified_at == null && record.kind == 'tutorial' && record.delivery_mode == 'remote'"
+each:
+  purpose: session_updates
+  while_in: [beneficiary_absent]
+  payload: { starts_at: starts_at }
+  names: { pupil_name: beneficiary_label }
+send:
+  - id: tell_provider
+    to: [tutor]
+    channels: [email]
+    template: message.occurrence.confirm_attendance_email
+    name: { en: "Attendance to confirm, email to the tutor", fr: "Présence à confirmer, e-mail au tuteur" }
+    text:
+      en: "{pupil_name} was not in the video session on {starts_at}. Please say on the platform whether it took place and, if not, why."
+      fr: "{pupil_name} n'était pas à la séance en visio du {starts_at}. Merci d'indiquer sur la plateforme si elle a eu lieu et, sinon, pourquoi."

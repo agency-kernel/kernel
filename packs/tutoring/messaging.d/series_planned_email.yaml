@@ -1,0 +1,30 @@
+format: message/1
+id: series_planned_email
+version: 1
+name: { en: "Remote series planned (email)", fr: "Série à distance planifiée (e-mail)" }
+run_as: reminders
+trigger: { record_created: { entity: series } }
+rule:
+  when: "record.delivery_mode == 'remote' && record.kind == 'tutorial' && record.split_from == null && record.status == 'active' && record.starts_at > now - duration('168h') && record.horizon_end > now"
+each:
+  while_in: [active]
+  purpose: session_updates
+  payload: { starts_at: starts_at }
+  names: { pupil_name: beneficiary_label, tutor_name: provider_label }
+send:
+  - id: tell_family
+    to: [family]
+    channels: [email]
+    template: message.series.planned_family
+    name: { en: "Series planned, email to the family", fr: "Série planifiée, e-mail à la famille" }
+    text:
+      en: "Regular remote sessions are planned for {pupil_name} with {tutor_name}, the first on {starts_at}. All the dates are in your calendar."
+      fr: "Des séances régulières à distance sont planifiées pour {pupil_name} avec {tutor_name}, la première le {starts_at}. Toutes les dates sont dans votre agenda."
+  - id: tell_provider
+    to: [tutor]
+    channels: [email]
+    template: message.series.planned_provider
+    name: { en: "Series planned, email to the tutor", fr: "Série planifiée, e-mail au tuteur" }
+    text:
+      en: "Regular remote sessions with {pupil_name} are planned, the first on {starts_at}. All the dates are in your calendar."
+      fr: "Des séances régulières à distance avec {pupil_name} sont planifiées, la première le {starts_at}. Toutes les dates sont dans votre agenda."

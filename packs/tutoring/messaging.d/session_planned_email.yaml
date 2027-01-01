@@ -1,0 +1,31 @@
+format: message/1
+id: session_planned_email
+version: 1
+name: { en: "Remote session planned (email)", fr: "Séance à distance planifiée (e-mail)" }
+run_as: reminders
+trigger: { record_created: { entity: occurrence } }
+rule:
+  when: "record.delivery_mode == 'remote' && record.kind == 'tutorial' && record.status == 'planned' && record.starts_at > now && record.series_id == null"
+each:
+  while_in: [planned]
+  until: starts_at
+  purpose: session_updates
+  payload: { starts_at: starts_at }
+  names: { pupil_name: beneficiary_label, tutor_name: provider_label }
+send:
+  - id: tell_family
+    to: [family]
+    channels: [email]
+    template: message.occurrence.planned_family
+    name: { en: "Session planned, email to the family", fr: "Séance planifiée, e-mail à la famille" }
+    text:
+      en: "A remote session is planned for {pupil_name} with {tutor_name} on {starts_at}."
+      fr: "Une séance à distance est planifiée pour {pupil_name} avec {tutor_name}, le {starts_at}."
+  - id: tell_provider
+    to: [tutor]
+    channels: [email]
+    template: message.occurrence.planned_provider
+    name: { en: "Session planned, email to the tutor", fr: "Séance planifiée, e-mail au tuteur" }
+    text:
+      en: "A remote session with {pupil_name} is planned on {starts_at}."
+      fr: "Une séance à distance avec {pupil_name} est planifiée le {starts_at}."

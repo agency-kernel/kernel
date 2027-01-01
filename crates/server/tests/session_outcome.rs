@@ -693,6 +693,10 @@ async fn a_tutor_is_asked_whether_a_video_session_without_its_pupil_took_place()
         w.at(&format!("2027-01-{day}T20:00:00Z")).await;
         assert_eq!(w.state(s).await, outcome, "{mode} {day}");
         assert_eq!(asked().await, total, "ASKED ONCE, for {mode} {outcome}");
+        // They have no address here: what counts is that the email is written.
+        let mails = "SELECT count(*) FROM deliveries WHERE template = 'message.occurrence.confirm_attendance_email'";
+        let mails = w.db.scalar(mails).await;
+        assert_eq!(mails, total as i64, "EMAILED ONCE, for {mode} {outcome}");
         if day == "05" {
             // Staff answer for the tutor, the other way round and back: they are not asked again.
             for (command, inputs) in [

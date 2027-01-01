@@ -5993,29 +5993,40 @@ fn edge_fields_are_an_update_the_edge_offers() {
     // and a calendar names the roster too
     const CALENDAR: &str = "packs/tutoring/calendar.yaml";
     let joined = "  joined: { entity: participation, of: occurrence_id, person: party_id, states: [active] }\n";
-    let edge_only = tutoring_with_all(&[
-        (PART, fields, ""),
-        (PART, scores, ""),
-        (PART, to_scores, ""),
-        (PART, session, ""),
-        (AUTO, booked, ""),
-        (AUTO, joined_roster, ""),
-        (OCC, roster, ""),
-        (CALENDAR, joined, ""),
-    ]);
+    // and two message files that read the session of a place on it
+    const PUT_ON: &str = "packs/tutoring/messaging.d/session_joined_roster_email.yaml";
+    const COPY: &str = "packs/tutoring/messaging.d/meeting_booked_staff.yaml";
+    let text = |path: &str| {
+        let all = tutoring_sources().files;
+        all.iter().find(|(p, _)| *p == path).unwrap().1
+    };
+    let asks = |path: &str| {
+        let line = text(path).lines().find(|l| l.contains("related.session"));
+        line.unwrap()
+    };
+    let bare = "  when: \"record.role == 'organiser'\"";
+    let without_readers = |fields: &str, to: &str| {
+        tutoring_with_all(&[
+            (PART, fields, to),
+            (PUT_ON, asks(PUT_ON), bare),
+            (COPY, asks(COPY), bare),
+            (COPY, "  payload: { starts_at: session.starts_at }\n", ""),
+            (COPY, "meeting on {starts_at}", "meeting"),
+            (COPY, "réunion du {starts_at}", "réunion"),
+            (PART, scores, ""),
+            (PART, to_scores, ""),
+            (PART, session, ""),
+            (AUTO, booked, ""),
+            (AUTO, joined_roster, ""),
+            (OCC, roster, ""),
+            (CALENDAR, joined, ""),
+        ])
+    };
+    let edge_only = without_readers(fields, "");
     assert!(edge_only.is_ok(), "{:?}", edge_only.err());
     let whole = format!("{fields}{from}");
-    let e = tutoring_with_all(&[
-        (PART, &whole, "  edge_fields: [id]\n"),
-        (PART, scores, ""),
-        (PART, to_scores, ""),
-        (PART, session, ""),
-        (AUTO, booked, ""),
-        (AUTO, joined_roster, ""),
-        (OCC, roster, ""),
-        (CALENDAR, joined, ""),
-    ])
-    .expect_err("no refusal: an edge list naming the id");
+    let e = without_readers(&whole, "  edge_fields: [id]\n")
+        .expect_err("no refusal: an edge list naming the id");
     assert!(
         e.to_string().contains("update: id is unknown, the id, the lifecycle field, kernel-owned or a command's subject"),
         "{e}"
@@ -15913,6 +15924,9 @@ fn the_reminders_honour_each_persons_settings() {
         ("report_reminder_first", "report_reminders"),
         ("report_reminder_second", "report_reminders"),
         ("report_section_overdue", "report_reminders"),
+        ("report_nudge_email", "report_reminders"),
+        ("report_reminder_first_staff", "report_reminders"),
+        ("report_reminder_second_staff", "report_reminders"),
         ("report_section_asked", "report_reminders"),
     ];
     for (id, field) in wanted {

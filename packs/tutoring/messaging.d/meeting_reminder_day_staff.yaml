@@ -1,0 +1,23 @@
+# The copy for the site's coordinators of a reminder that goes to whoever booked. Offered: an agency that wants it says so
+# in `messaging.channels`. Sent whether or not somebody booked.
+format: message/1
+id: meeting_reminder_day_staff
+version: 1
+name: { en: "Meeting soon, copy to the coordinators", fr: "Réunion bientôt, copie aux coordinateurs" }
+run_as: reminders
+trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { before: reminder.signup_first_minutes }, where: { meeting_type: [information, welcome] } } }
+rule:
+  when: "record.status in ['planned', 'in_progress'] && record.starts_at > now"
+send:
+  - id: tell_staff
+    to: [coordinators]
+    offered: [email, in_app]
+    template: message.onboarding.staff_reminder_first
+    text:
+      en: "The meeting \"{title}\" is on {starts_at}."
+      fr: "La réunion « {title} » a lieu le {starts_at}."
+    step:
+      purpose: session_updates
+      while_in: [planned, in_progress]
+      until: starts_at
+      payload: { title: title, starts_at: starts_at }
