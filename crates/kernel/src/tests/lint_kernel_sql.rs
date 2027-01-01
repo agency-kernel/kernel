@@ -371,6 +371,9 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                         of,
                         today: chrono::NaiveDate::from_ymd_opt(2026, 12, 18).unwrap(),
                     },
+                    crate::catalog::Measure::DaysToFirst { from, to } => {
+                        query::Measure::DaysToFirst { from, to }
+                    }
                     crate::catalog::Measure::Distinct { of, with } => {
                         query::Measure::Distinct { of, with }
                     }

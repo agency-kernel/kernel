@@ -131,6 +131,10 @@ pub struct CountDecl {
     /// counted once, none counted for a null.
     #[serde(default)]
     pub distinct: Option<CountDistinct>,
+    /// Instead of the number of rows, the whole days from a date of this record to the earliest date of them (how long
+    /// someone waited for their first pair): 0 when that one is not later, none without either.
+    #[serde(default)]
+    pub days_to_first: Option<CountDaysToFirst>,
     pub label: String,
 }
 
@@ -188,6 +192,16 @@ pub struct CountPerson {
     pub by: String,
     #[serde(rename = "where")]
     pub where_in: BTreeMap<String, Vec<String>>,
+}
+
+/// The two dates of a wait, neither internal.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CountDaysToFirst {
+    /// A date field of this record.
+    pub from: String,
+    /// A date field of the counted entity.
+    pub to: String,
 }
 
 /// The rows a count keeps by the agency's calendar.

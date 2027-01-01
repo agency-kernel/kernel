@@ -215,6 +215,7 @@ fn counted_by<'a>(
         through,
         sum,
         distinct,
+        days_to_first,
     } = c;
     let far = m.blueprint(entity)?;
     let mut out: Vec<(&Blueprint, &str)> = vec![(far, by)];
@@ -250,6 +251,9 @@ fn counted_by<'a>(
     if let Some(d) = distinct {
         out.push((far, d.of.as_str()));
         out.extend(d.with.iter().map(|f| (b, f.as_str())));
+    }
+    if let Some(d) = days_to_first {
+        out.extend([(b, d.from.as_str()), (far, d.to.as_str())]);
     }
     Some(out)
 }
@@ -902,6 +906,8 @@ mod tests {
             ("tutors_free", "individual", "Availability", "end_minute"),
             ("tutors_free", "individual", "Availability", "valid_until"),
             ("tutors_free", "individual", "Individual", "status"),
+            ("days_to_pair", "individual", "Individual", "entered_on"),
+            ("days_to_pair", "individual", "Engagement", "starts_on"),
         ];
         for (count, of_entity, holder, field) in cases {
             let list = format!("blueprints/{of_entity}.yaml");
