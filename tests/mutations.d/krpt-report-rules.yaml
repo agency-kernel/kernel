@@ -331,3 +331,43 @@ mutations:
     replace: "if false && (!list || c.by != [CauseName::User]) {"
     run: cargo test -p manifest a_command_names_its_roles_by_a_declared_list
     fails_with: "no refusal: not a text_list key"
+
+  # Whoever runs the meeting writes its report, and has no row to rate it.
+  - id: meeting-animator-rates-nothing
+    rule: rpr-7
+    file: crates/mod-reports/src/lib.rs
+    search: "                && !runs.contains(&Some(p.person))\n"
+    replace: "                && true\n"
+    run: cargo test -p server --all-features --test reports a_meeting_is_rated_by_the_participants_its_type_names
+    fails_with: "ANIMATOR rates nothing"
+    needs: [db]
+
+  # What a participant wrote is theirs until they complete it.
+  - id: open-rating-masked
+    rule: rpr-7
+    file: packs/tutoring/access/policies.d/session_rating.cedar
+    search: "when { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope && resource.status == \"complete\" };"
+    replace: "when { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope };"
+    run: cargo test -p server --all-features --test reports a_meeting_is_rated_by_the_participants_its_type_names
+    fails_with: "OPEN ROW MASKED for coord_a"
+    needs: [db]
+
+  # A cancelled meeting is rated no more.
+  - id: rating-frozen-by-cancel
+    rule: rpr-7
+    file: packs/tutoring/blueprints/session_rating.yaml
+    search: "  - { when: \"related.occurrence.status == 'cancelled'\", refused: occurrence.cancelled }\n"
+    replace: "  # no lock on a cancelled session\n"
+    run: cargo test -p server --all-features --test reports a_meeting_is_rated_by_the_participants_its_type_names
+    fails_with: "RATING FROZEN"
+    needs: [db]
+
+  # ... and nobody is asked to rate it.
+  - id: rating-not-opened-after-cancel
+    rule: rpr-7
+    file: packs/tutoring/blueprints/session_rating.yaml
+    search: "related.occurrence.status != 'cancelled'"
+    replace: "related.occurrence.status != 'archived'"
+    run: cargo test -p server --all-features --test reports a_meeting_is_rated_by_the_participants_its_type_names
+    fails_with: "NO RATING ROW"
+    needs: [db]

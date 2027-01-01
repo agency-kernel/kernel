@@ -200,6 +200,9 @@ keys:
   report.reminded_by: { group: reports, order: 57, risk: medium, help: registry.help.report.reminded_by, level: advanced }
   report.remind_pause_minutes: { group: reports, order: 58, risk: medium, help: registry.help.report.remind_pause_minutes, level: advanced }
   report.sections_read_max: { group: reports, order: 59, risk: low, help: registry.help.report.sections_read_max, level: platform }
+  report.rated_by_information: { group: reports, order: 51, risk: medium, help: registry.help.report.rated_by_information, level: advanced }
+  report.rated_by_welcome: { group: reports, order: 52, risk: medium, help: registry.help.report.rated_by_welcome, level: advanced }
+  report.rated_by_collective: { group: reports, order: 53, risk: medium, help: registry.help.report.rated_by_collective, level: advanced }
   report.digest_read_max: { group: reports, order: 50, risk: low, help: registry.help.report.digest_read_max, level: platform }
   report.period_batch_max: { group: reports, order: 60, risk: low, help: registry.help.report.period_batch_max, level: platform }
   feedback.opens_for: { group: reports, order: 61, risk: medium, help: registry.help.feedback.opens_for, level: advanced }
@@ -265,6 +268,7 @@ keys:
   messaging.inbox_scan_max: { group: messaging, order: 80, risk: low, help: registry.help.messaging.inbox_scan_max, level: platform }
   messaging.inbox_keep_days: { group: messaging, order: 82, risk: medium, help: registry.help.messaging.inbox_keep_days, level: advanced }
   messaging.inbox_refresh_seconds: { group: messaging, order: 84, risk: low, help: registry.help.messaging.inbox_refresh_seconds, level: advanced }
+  messaging.inbox_badge_max: { group: messaging, order: 83, risk: low, help: registry.help.messaging.inbox_badge_max, level: advanced }
   messaging.failed_max: { group: messaging, order: 85, risk: low, help: registry.help.messaging.failed_max, level: platform }
   messaging.max_attempts: { group: messaging, order: 90, risk: medium, help: registry.help.messaging.max_attempts, level: platform }
   messaging.retry_base_seconds: { group: messaging, order: 100, risk: low, help: registry.help.messaging.retry_base_seconds, level: platform }

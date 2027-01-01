@@ -26,9 +26,12 @@ export function messageText(m: InboxMessage, text: (key: string) => string | und
 /** How many of the messages are not read. */
 export const unreadCount = (items: readonly InboxMessage[]): number => items.filter((m) => !m.read).length;
 
-/** The count as the badge shows it: "99+" over 99, nothing at 0. With `more` (the kernel has older messages than this
+/** The highest count written out when the server names none (an older one, or a count that is not the inbox's). */
+export const BADGE_MAX = 99;
+
+/** The count as the badge shows it: "99+" over `max` (the agency's `messaging.inbox_badge_max`), nothing at 0. With `more` (the kernel has older messages than this
  * read returned) the count is a lower bound, so it reads "n+": never a partial count shown as the total. */
-export const countLabel = (n: number, more = false): string => (n <= 0 ? '' : n > 99 ? '99+' : more ? `${n}+` : String(n));
+export const countLabel = (n: number, more = false, max = BADGE_MAX): string => (n <= 0 ? '' : n > max ? `${max}+` : more ? `${n}+` : String(n));
 
 /** The list with message `id` replaced by the kernel's answer to a mark (read or unread again). */
 export const withMark = (items: readonly InboxMessage[], item: InboxMessage): InboxMessage[] => items.map((m) => (m.id === item.id ? item : m));
@@ -47,6 +50,43 @@ export function keepOpen(prev: readonly InboxMessage[] | null, next: readonly In
   const kept = prev![at];
   const i = next.findIndex((m) => (m.sent_at ?? '') < (kept.sent_at ?? ''));
   return i < 0 ? [...next, kept] : [...next.slice(0, i), kept, ...next.slice(i)];
+}
+
+/** A new read of the newest messages over a list the reader had grown with older ones: those older than the new
+ *  read's last stay, once each, unless the new read has them all. */
+export function keepOlder(prev: readonly InboxMessage[] | null, next: readonly InboxMessage[], more: boolean): InboxMessage[] {
+  const last = next[next.length - 1];
+  if (!more || !last || !prev) return [...next];
+  const had = prev.findIndex((m) => m.id === last.id);
+  const older = had >= 0 ? prev.slice(had + 1) : prev.filter((m) => (m.sent_at ?? '') < (last.sent_at ?? ''));
+  const fresh = new Set(next.map((m) => m.id));
+  return [...next, ...older.filter((m) => !fresh.has(m.id))];
+}
+
+export type DayGroup = 'today' | 'this_week' | 'older';
+
+/** The calendar day of an instant in `zone` (the agency's; none: the reader's), as whole days since 1970. */
+const dayOf = (at: Date, timeZone?: string): number => Date.parse(new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at)) / 86_400_000;
+
+/** Whether a message was sent today, earlier in the week that began on Monday, or before that. */
+export function dayGroup(sentAt: string | null, now: Date, zone?: string): DayGroup {
+  if (!sentAt) return 'older';
+  const [sent, today] = [dayOf(new Date(sentAt), zone), dayOf(now, zone)];
+  if (sent >= today) return 'today';
+  // 1970-01-01 was a Thursday, the fourth day of its week
+  return sent >= today - ((today + 3) % 7) ? 'this_week' : 'older';
+}
+
+/** The messages under the heading of their day, in their order; an empty group is left out. */
+export function byDay(items: readonly InboxMessage[], now: Date, zone?: string): { group: DayGroup; items: InboxMessage[] }[] {
+  const out: { group: DayGroup; items: InboxMessage[] }[] = [];
+  for (const m of items) {
+    const group = dayGroup(m.sent_at, now, zone);
+    const at = out.find((g) => g.group === group);
+    if (at) at.items.push(m);
+    else out.push({ group, items: [m] });
+  }
+  return out;
 }
 
 /** Marks everything shown read: up to the newest message shown, again while the kernel says it stopped at its bound

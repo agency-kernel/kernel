@@ -19,14 +19,16 @@ pub fn routes() -> Router<Shared> {
         .route("/v1/inbox/{id}/unread", post(unread))
 }
 
-/// `?unread=true` keeps the messages not marked read; nothing else is taken.
+/// `?unread=true` keeps the messages not marked read; `?before=<sent_at>&before_id=<id>`, both of the last message
+/// shown, reads the older ones; nothing else is taken.
 async fn list(
     State(s): State<Shared>,
     h: HeaderMap,
     signed: Option<axum::Extension<crate::auth::SignedIn>>,
     Query(q): Query<std::collections::BTreeMap<String, String>>,
 ) -> Result<Json<J>, Problem> {
-    if let Some(k) = q.keys().find(|k| *k != "unread") {
+    let known = ["unread", "before", "before_id"];
+    if let Some(k) = q.keys().find(|k| !known.contains(&k.as_str())) {
         return Err(Problem(PortError::Invalid(
             Reason::new("field.unknown").with("field", k.as_str()),
         )));
@@ -40,11 +42,32 @@ async fn list(
             )));
         }
     };
+    let wrong = |field: &str| {
+        Problem(PortError::Invalid(
+            Reason::new("field.wrong_type").with("field", field),
+        ))
+    };
+    let at = q.get("before").map(|v| {
+        chrono::DateTime::parse_from_rfc3339(v)
+            .map(|v| v.to_utc())
+            .map_err(|_| wrong("before"))
+    });
+    let id = q.get("before_id").map(|v| {
+        v.parse::<kernel_api::Uuid>()
+            .map_err(|_| wrong("before_id"))
+    });
+    // One without the other would skip messages sent at the same instant.
+    let before = match (at.transpose()?, id.transpose()?) {
+        (Some(at), Some(id)) => Some((at, id)),
+        (None, None) => None,
+        (Some(_), None) => return Err(wrong("before_id")),
+        (None, Some(_)) => return Err(wrong("before")),
+    };
     let c = ctx(&s, &h, signed.as_deref()).await?;
-    let page = s.kernel.inbox(&c, unread).await?;
+    let page = s.kernel.inbox_before(&c, unread, before).await?;
     let items: Vec<J> = page.items.iter().map(|i| i.json()).collect();
     Ok(Json(json!({ "items": items, "more": page.more,
-        "refresh_seconds": page.refresh_seconds })))
+        "refresh_seconds": page.refresh_seconds, "badge_max": page.badge_max })))
 }
 
 async fn mark(

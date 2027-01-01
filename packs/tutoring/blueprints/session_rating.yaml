@@ -1,0 +1,114 @@
+# One participant's own rating of a session, written beside its report: a light row, 1 to 5 and an optional comment. The
+# reporting module opens one row per participant in the roles the agency lists for the session's meeting type
+# (`report.rated_by_*`) when the report's sections are opened; the participant fills theirs and completes it. A row is
+# therefore there before it is filled: staff see which ones are still missing.
+#
+# Who may see the row sees that it is open; what it holds is the participant's own until they complete it (field mask:
+# staff and the session's provider get `view_internal` on a complete row only).
+format: blueprint/1
+entity: session_rating
+table: session_ratings
+label: entity.session_rating
+generic_api: true
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: report_id, type: uuid, label: field.report_section.report, ref: report }
+  - { name: occurrence_id, type: uuid, label: field.report.occurrence, ref: occurrence }
+  - { name: participation_id, type: uuid, label: field.report_score.participation, ref: participation }
+  - { name: site_id, type: uuid, label: field.common.site }
+  - { name: provider_id, type: uuid, label: field.occurrence.provider }
+  - { name: party_id, type: uuid, label: field.participation.party }
+  - { name: role, type: text, label: field.participation.role }
+  - { name: status, type: text, label: field.common.status }
+  - { name: rating, type: int, nullable: true, label: field.session_rating.rating, rules: { min: 1, max: 5 } }
+  - { name: comment, type: text, nullable: true, label: field.session_rating.comment, rules: { max_len: 1000 } }
+  - { name: created_at, type: timestamp, default: now, label: field.session_rating.created_at }
+  - { name: completed_at, type: timestamp, nullable: true, label: field.session_rating.completed_at }
+indexes:
+  - { name: session_ratings_once, columns: [tenant_id, report_id, participation_id], unique: true }
+  - { name: session_ratings_party, columns: [tenant_id, party_id, created_at] }
+  - { name: session_ratings_site, columns: [tenant_id, site_id, created_at] }
+  # A session's report counts its rows.
+  - { name: session_ratings_occurrence, columns: [tenant_id, occurrence_id] }
+lifecycle:
+  field: status
+  initial: open
+  states:
+    - { id: open, label: state.session_rating.open }
+    - { id: complete, label: state.session_rating.complete }
+    # Its participant was taken off the session before completing it: nobody waits for it, and it is not theirs to fill.
+    - { id: removed, label: state.session_rating.removed }
+  transitions: []
+commands:
+  # The participant's own act: nobody completes a rating for them.
+  complete:
+    label: command.session_rating.complete
+    from: [open]
+    to: complete
+    by: [user]
+    subject_only: true
+    subject_field: party_id
+    requires: [rating]
+    set:
+      completed_at: now
+  # With the roster (the participation's cascades). What a participant completed stays as they said it.
+  take_off:
+    label: command.session_rating.take_off
+    from: [open]
+    to: removed
+    by: [flow]
+  put_back:
+    label: command.session_rating.put_back
+    from: [removed]
+    to: open
+    by: [flow]
+relations:
+  occurrence: { entity: occurrence, on: occurrence_id, read: kernel }
+  report: { entity: report, on: report_id, read: kernel }
+rules:
+  # The copies are the session's and the report's, checked when they are set (at create; they are not updatable).
+  - require: "related.report.occurrence_id == record.occurrence_id && related.occurrence.site_id == record.site_id && related.occurrence.provider_id == record.provider_id"
+    refused: report.occurrence_mismatch
+    on_set: [report_id, occurrence_id, site_id, provider_id]
+  # No row is added once its meeting is cancelled or put away.
+  - { require: "related.occurrence.status != 'cancelled'", refused: occurrence.cancelled, on_set: [occurrence_id] }
+  - { require: "related.occurrence.status != 'archived'", refused: occurrence.archived, on_set: [occurrence_id] }
+locks:
+  - { when: "related.occurrence.status == 'cancelled'", refused: occurrence.cancelled }
+  - { when: "related.occurrence.status == 'archived'", refused: occurrence.archived }
+  - { when: "record.status == 'complete'" }
+  - { when: "record.status == 'removed'", except: [put_back], refused: session_rating.removed }
+  # Nor does whoever runs the meeting rate it, named its substitute after the row was opened.
+  - { when: "related.occurrence.substitute_id == record.party_id", except: [take_off, put_back], refused: session_rating.runs_session }
+# Opened by the module only (no create policy for any person).
+create:
+  fields: [report_id, occurrence_id, participation_id, site_id, provider_id, party_id, role]
+update:
+  fields: [rating, comment]
+list:
+  filter: [report_id, occurrence_id, site_id, provider_id, party_id, role, status, created_at]
+  sort: [created_at, completed_at, occurrence_starts_at]
+  default_sort: created_at
+read_model:
+  labels:
+    - { name: occurrence_title, of: occurrence_id, label: field.session_feedback.occurrence_title }
+    - { name: occurrence_starts_at, of: occurrence_id, field: starts_at, type: timestamp, label: field.session_feedback.occurrence_starts_at }
+    # Out of sight with the session's report.
+    - { name: session_report, of: occurrence_id, field: report_state, type: text, label: field.report_section.session_report }
+access:
+  entity_type: SessionRating
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    site: { field: site_id, ref: OrgUnit, closure: org_closure }
+    provider: { field: provider_id, ref: User }
+    party: { field: party_id, ref: User }
+    status: { field: status, kind: string }
+    session_report: { field: session_report, kind: string }
+  internal: [rating, comment]
+# When a person is erased (ADR 048): the words go, with whoever wrote them or led the session; the figure stays.
+erase:
+  of:
+    - by: [party_id, provider_id]
+      clear: [comment]
+  stays: [report_id, occurrence_id, participation_id, site_id, provider_id, party_id, role, rating, created_at,
+          completed_at]

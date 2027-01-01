@@ -1,0 +1,83 @@
+# Mutation checks of lane K-MSG: the inbox by day, its older messages, the badge's highest number.
+format: mutations/1
+mutations:
+  - id: inbox-older-from
+    rule: minbox-1
+    file: crates/kernel/src/inbox.rs
+    search: "            let mut after = before;"
+    replace: "            let mut after = before.filter(|_| false);"
+    run: cargo test -p server --all-features --test inbox the_older_messages_follow_the_last_one_shown
+    fails_with: "the OLDER ones, each once"
+    needs: [db]
+
+  - id: inbox-older-half-a-place
+    rule: minbox-1
+    file: crates/server/src/inbox.rs
+    search: "        (Some(_), None) => return Err(wrong(\"before_id\")),"
+    replace: "        (Some(at), None) => Some((at, kernel_api::Uuid::nil())),"
+    run: cargo test -p server --all-features --test inbox the_older_messages_follow_the_last_one_shown
+    fails_with: "is no place"
+    needs: [db]
+
+  - id: inbox-badge-own
+    rule: minbox-2
+    file: crates/kernel/src/inbox.rs
+    search: "settings::int(self, ctx, BADGE_MAX).await?"
+    replace: "settings::int(self, ctx, BADGE_MAX).await?.max(99)"
+    run: cargo test -p server --all-features --test inbox each_agency_keeps_messages_for_its_own_time
+    fails_with: "the agency's OWN BADGE number"
+    needs: [db]
+
+  - id: inbox-badge-bell
+    rule: minbox-2
+    file: spikes/s4-ui/web/src/shell/bell.ts
+    search: "countLabel(n, read.more, read.badge_max)"
+    replace: "countLabel(n, read.more)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/inbox-days.test.ts
+    fails_with: "the BELL reads the agency's number"
+
+  - id: inbox-badge-nav
+    rule: minbox-2
+    file: spikes/s4-ui/web/src/shell/nav-badge.ts
+    search: "r.more, r.badge_max)"
+    replace: "r.more)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/inbox-days.test.ts
+    fails_with: "a NAVIGATION ITEM reads the agency's number"
+
+  - id: inbox-day-zone
+    rule: minbox-3
+    file: spikes/s4-ui/web/src/blocks/inbox/logic.ts
+    search: "new Intl.DateTimeFormat('en-CA', { timeZone, year"
+    replace: "new Intl.DateTimeFormat('en-CA', { timeZone: 'UTC', year"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/inbox-days.test.ts
+    fails_with: "the day is the ZONE'S"
+
+  - id: inbox-day-monday
+    rule: minbox-3
+    file: spikes/s4-ui/web/src/blocks/inbox/logic.ts
+    search: "today - ((today + 3) % 7)"
+    replace: "today - ((today + 2) % 7)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/inbox-days.test.ts
+    fails_with: "MONDAY begins the week"
+
+  - id: inbox-older-kept
+    rule: minbox-1
+    file: spikes/s4-ui/web/src/blocks/inbox/logic.ts
+    search: "  return [...next, ...older.filter((m) => !fresh.has(m.id))];"
+    replace: "  return [...next, ...older.slice(0, 0)];"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/inbox-days.test.ts
+    fails_with: "the OLDER ones went away"
+
+  - id: inbox-older-whole
+    rule: minbox-1
+    file: spikes/s4-ui/web/src/blocks/inbox/logic.ts
+    search: "  if (!more || !last || !prev)"
+    replace: "  if (!last || !prev)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/inbox-days.test.ts
+    fails_with: "a WHOLE read is all there is"

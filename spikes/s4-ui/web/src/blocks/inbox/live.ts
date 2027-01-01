@@ -3,10 +3,10 @@
 // server names (the agency's `messaging.inbox_refresh_seconds`), when the page comes back to the front, and when any
 // part of this page marks a message. Nothing is read while the page is hidden.
 import { useEffect, useState } from 'react';
-import type { Inbox } from '@s4/runtime';
+import type { Inbox, InboxAsk } from '@s4/runtime';
 import type { ReasonCode } from '@s4/schema';
 
-export type InboxApi = { inbox(id: string, o: { unread?: boolean }): Promise<Inbox | { error: ReasonCode }> };
+export type InboxApi = { inbox(id: string, o: InboxAsk): Promise<Inbox | { error: ReasonCode }> };
 export type InboxRead = Inbox | { error: ReasonCode };
 
 /** Seconds to the next read when the server named none (a failed read, an older server). */

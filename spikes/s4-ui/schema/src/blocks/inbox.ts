@@ -25,6 +25,8 @@ export const InboxProps = z
     unread_only: z.boolean().optional(),
     /** How many messages to show, newest first (default 10). */
     max: z.number().int().min(1).max(INBOX_MAX_ITEMS).optional(),
+    /** Messages under a heading for the day they were sent: today, earlier this week (from Monday), older. */
+    group_by_day: z.boolean().optional(),
     /** Where a message opens the record it is about, per entity. `route` is a reference: an entry whose page this
      *  principal may not open is dropped, and those messages have no link. */
     record_pages: z.array(InboxRecordPage).max(20).optional(),

@@ -131,6 +131,7 @@ relations:
   party_check: { entity: background_check, on: party_id, to: person_id, read: facts, shows: [in_force, next_check_at] }
   sections: { entity: report_section, on: occurrence_id, to: occurrence_id, many: true }
   scores: { entity: report_score, on: id, to: participation_id, many: true }
+  ratings: { entity: session_rating, on: id, to: participation_id, many: true }
 # The outcome of an in-person session follows the attendance, recorded during it or later: the session's state is
 # derived again when one changes (a remote session's state is settled by who joined, and stays).
 cascades:
@@ -143,6 +144,9 @@ cascades:
   - { relation: sections, command: take_off, run: reopen_for_roster, run_as: session_roster }
   - { relation: sections, command: put_back, run: reopen_for_roster, run_as: session_roster }
   - { relation: scores, fields: [removed_at], run_as: session_roster }
+  # Nobody waits for their rating of the meeting either.
+  - { relation: ratings, command: take_off, run: take_off, run_as: session_roster }
+  - { relation: ratings, command: put_back, run: put_back, run_as: session_roster }
 # Having come to a welcome meeting is final: it unlocked the person's next onboarding step (k-meeting-booking).
 locks:
   - { fields: [attendance], when: "record.attendance in ['present', 'late'] && related.occurrence.meeting_type == 'welcome'" }

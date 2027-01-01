@@ -7,6 +7,6 @@ import { countLabel, unreadCount } from '../blocks/inbox/logic.ts';
  *  `.one` string) where the locale reads the count as one (G-PCL-7). */
 export function bellState(read: Inbox | { error: unknown } | null, label: string, unreadText: string | undefined, oneText?: string, locale = 'en'): { badge: string; name: string } {
   const n = read && !('error' in read) ? unreadCount(read.items) : 0;
-  const badge = read && !('error' in read) ? countLabel(n, read.more) : '';
+  const badge = read && !('error' in read) ? countLabel(n, read.more, read.badge_max) : '';
   return { badge, name: badge && unreadText ? interpolate(pluralTemplate(locale, n, unreadText, oneText), { label, n: badge }) : label };
 }

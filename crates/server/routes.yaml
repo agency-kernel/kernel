@@ -557,6 +557,9 @@ routes:
       report_section.reopen_for_roster: {}
       session_feedback.complete: {}
       session_feedback.correct: {}
+      session_rating.complete: {}
+      session_rating.take_off: {}
+      session_rating.put_back: {}
       service_type.archive: {}
       service_type.reactivate: {}
       ref_item.archive: {}

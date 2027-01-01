@@ -287,6 +287,10 @@ The app's inbox (`GET /v1/inbox`) carries the agency's words as `text`, finished
 place of the template. A link variable is written out there as the whole address, as in the standard text, and is empty
 when the platform has no address of its app.
 
+A read answers the newest messages; `?before=<sent_at>&before_id=<id>` of the last one shown reads the older ones, under
+the same walls. It also gives the agency's `messaging.inbox_badge_max` (99, from 9 to 999), the highest unread count the
+bell, a navigation item and the inbox write out. The block shows its messages by day with `group_by_day: true`.
+
 `GET /v1/config/messages` (whoever may view the settings; `locale` for the names) lists every template with its
 variables and, per channel and language, the standard text and the agency's: `texts` for the variant without a
 condition, `variants` for the others. It gives the number of test recipients, never their addresses.

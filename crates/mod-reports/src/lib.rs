@@ -5,6 +5,7 @@
 //! every limit are declared config keys; the fields of a section and of a score row, their lifecycle, guards and
 //! locks are the pack's blueprints, held by the kernel for every writer. The module only decides which rows exist:
 //! it opens one section per party in a section role and one score row per (section, party in a scored role).
+//! For a meeting it also opens the light rating rows of the participants the agency lists for its type.
 //! Reminders and the daily notice are automations (`automations.yaml`), never timers of this module.
 pub mod daily;
 pub mod digest;
@@ -51,6 +52,12 @@ const SHORT_FORM_KINDS: ConfigKey = ConfigKey("report.short_form_kinds");
 /// The form every session has.
 const FULL: &str = "full";
 const PUPIL_READS_FROM: ConfigKey = ConfigKey("report.pupil_reads_from");
+/// Who rates a meeting, by its type.
+const RATED_BY: [(&str, ConfigKey); 3] = [
+    ("information", ConfigKey("report.rated_by_information")),
+    ("welcome", ConfigKey("report.rated_by_welcome")),
+    ("collective", ConfigKey("report.rated_by_collective")),
+];
 const DUE_DAYS: ConfigKey = ConfigKey("report.section_due_days");
 const READ_MAX: ConfigKey = ConfigKey("report.sections_read_max");
 pub(crate) const DIGEST_READ_MAX: ConfigKey = ConfigKey("report.digest_read_max");
@@ -88,6 +95,9 @@ pub(crate) mod f {
     pub const BENEFICIARY: &str = "beneficiary_id";
     pub const PARTY: &str = "party_id";
     pub const STARTS: &str = "starts_at";
+    /// Who runs the session: they write its report, so they rate nothing.
+    pub const PROVIDER: &str = "provider_id";
+    pub const SUBSTITUTE: &str = "substitute_id";
     pub const ENDS: &str = "ends_at";
     pub const ZONE: &str = "time_zone";
 }
@@ -97,6 +107,7 @@ pub(crate) mod f {
 pub struct Tables {
     pub sections: String,
     pub scores: String,
+    pub ratings: String,
     pub reports: String,
     pub occurrences: String,
     pub participations: String,
@@ -158,6 +169,25 @@ fn score_blueprint<'m>(m: &'m Manifest, section: &Blueprint) -> PortResult<&'m B
     }
 }
 
+/// The module's entity that references a report and a participation and no section: the participants' ratings.
+fn rating_blueprint<'m>(m: &'m Manifest, report: &Blueprint) -> PortResult<&'m Blueprint> {
+    let refs = |bp: &Blueprint, field: &str| bp.field(field).and_then(|x| x.ref_to.clone());
+    let md = m.module(MODULE);
+    let mut hits = md
+        .into_iter()
+        .flat_map(|md| &md.provides.entities)
+        .filter_map(|e| m.blueprint(e))
+        .filter(|bp| {
+            refs(bp, f::REPORT).as_deref() == Some(report.entity.as_str())
+                && refs(bp, f::PARTICIPATION).is_some()
+                && bp.field(f::SECTION).is_none()
+        });
+    match (hits.next(), hits.next()) {
+        (Some(bp), None) => Ok(bp),
+        _ => Err(wiring("exactly one entity must hold the ratings".into())),
+    }
+}
+
 /// The blueprint a field of `bp` references (`ref:`).
 fn ref_of<'m>(m: &'m Manifest, bp: &Blueprint, field: &str) -> PortResult<&'m Blueprint> {
     bp.field(field)
@@ -182,6 +212,7 @@ impl Tables {
         Ok(Self {
             sections: sections.table.clone(),
             scores: scores.table.clone(),
+            ratings: rating_blueprint(m, report)?.table.clone(),
             reports: report.table.clone(),
             occurrences: occurrence.table.clone(),
             participations: participation.table.clone(),
@@ -328,9 +359,37 @@ impl<R: Records, S: Settings, C: kernel_api::Clock> Reporting<R, S, C> {
         let now = self.clock.now(sys.tenant);
         let over = read::time(&occ, f::ENDS)? <= now;
         let expected = over && read::opt_text(&occ, f::MEETING_TYPE)?.is_none();
+        // A meeting's type names who rates it; whoever runs it writes the report instead.
+        let meeting = read::opt_text(&occ, f::MEETING_TYPE)?;
+        let rated_by = match RATED_BY.iter().find(|(v, _)| meeting.as_deref() == Some(v)) {
+            Some((_, key)) => roles(&self.settings, sys, *key).await?,
+            None => BTreeSet::new(),
+        };
+        // Whoever has a rating row keeps to it, and whoever writes a section to that: a changed setting asks nobody both.
+        let rated: BTreeSet<Uuid> = match meeting {
+            None => BTreeSet::new(),
+            Some(_) => self
+                .records
+                .list(sys, &t.ratings, list(f::REPORT, report))
+                .await?
+                .iter()
+                .map(|r| read::uuid(r, f::PARTICIPATION))
+                .collect::<PortResult<_>>()?,
+        };
+        let provider = read::uuid(&occ, f::PROVIDER)?;
+        let runs = [Some(provider), read::opt_uuid(&occ, f::SUBSTITUTE)?];
+        let mut raters: Vec<(Uuid, Uuid, String)> = vec![];
         let mut writers: BTreeMap<Uuid, String> = BTreeMap::new();
         let mut scored: Vec<(Option<Uuid>, Uuid)> = vec![];
         for p in self.parties(&occ, &parts)? {
+            // Only someone who has a place in the meeting rates it.
+            if let Some(id) = p.participation
+                && (rated_by.contains(&p.role) || rated.contains(&id))
+                && !runs.contains(&Some(p.person))
+            {
+                raters.push((id, p.person, p.role));
+                continue;
+            }
             if section_roles.contains(&p.role) {
                 writers.entry(p.person).or_insert(p.role.clone());
             }
@@ -442,6 +501,23 @@ impl<R: Records, S: Settings, C: kernel_api::Clock> Reporting<R, S, C> {
                     ]),
                 });
             }
+        }
+        for (participation, party, role) in raters {
+            if rated.contains(&participation) || sections.contains_key(&party) {
+                continue;
+            }
+            writes.push(Write::Create {
+                entity: t.ratings.clone(),
+                fields: Record::from([
+                    (f::REPORT.into(), Value::Uuid(report)),
+                    (f::OCCURRENCE.into(), Value::Uuid(occurrence)),
+                    (f::PARTICIPATION.into(), Value::Uuid(participation)),
+                    (f::SITE.into(), Value::Uuid(site)),
+                    (f::PROVIDER.into(), Value::Uuid(provider)),
+                    (f::PARTY.into(), Value::Uuid(party)),
+                    (f::ROLE.into(), Value::Text(role)),
+                ]),
+            });
         }
         if !writes.is_empty() {
             self.records.batch(sys, writes).await?;

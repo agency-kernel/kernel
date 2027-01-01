@@ -1065,6 +1065,18 @@ async fn same_tenant_scope_probes() {
             "no report in this world: covered by sign_report_is_subject_only",
         ),
         (
+            "/v1/commands/session_ratings/{id}/complete",
+            "no rating row in this world: covered by reports.rs a_meeting_is_rated_by_the_participants_its_type_names",
+        ),
+        (
+            "/v1/commands/session_ratings/{id}/take_off",
+            "the roster's own act, no person's: covered by reports.rs a_meetings_rating_follows_its_session",
+        ),
+        (
+            "/v1/commands/session_ratings/{id}/put_back",
+            "the roster's own act, no person's: covered by reports.rs a_meetings_rating_follows_its_session",
+        ),
+        (
             "/v1/commands/report_sections/{id}/reopen",
             "no report section in this world: covered by reports.rs who_reads_and_corrects_sections",
         ),

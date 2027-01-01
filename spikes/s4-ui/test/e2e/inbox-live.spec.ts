@@ -9,7 +9,8 @@ import { DEV, url, WEB } from './util';
 
 const SESSIONS = { tenant: 'oakridge-tutoring', roles: 'tutor', route: 'page.sessions' };
 type Row = { id: string; record_id: string; at: string; read: boolean; lost?: boolean };
-type Server = { rows: Row[]; reads: number; until: unknown[] };
+/** `cap`: how many one read answers; `asked`: the last message shown when older ones were asked for. */
+type Server = { rows: Row[]; reads: number; until: unknown[]; cap?: number; asked?: (string | null)[] };
 
 const item = (r: Row) => ({ id: r.id, entity: 'occurrence', record_id: r.record_id, template: 'message.occurrence.cancelled', params: { title: `Session ${r.id}`, starts_at: '10:00' }, sent_at: r.at, read_at: r.read ? r.at : null, read: r.read });
 
@@ -22,7 +23,11 @@ async function browserOf(browser: Browser, base: string, server: Server): Promis
     if (u.pathname === '/v1/inbox') {
       server.reads += 1;
       const rows = server.rows.filter((r) => !r.lost && !(u.searchParams.get('unread') === 'true' && r.read));
-      return json(200, { items: rows.map(item), more: false, refresh_seconds: 1 });
+      const before = u.searchParams.get('before_id');
+      if (before) server.asked?.push(before);
+      const from = rows.findIndex((r) => r.id === before) + 1;
+      const cap = server.cap ?? rows.length;
+      return json(200, { items: rows.slice(from, from + cap).map(item), more: rows.length > from + cap, refresh_seconds: 1 });
     }
     if (u.pathname === '/v1/inbox/read-all') {
       const { until } = JSON.parse(req.postData() || '{}');
@@ -105,4 +110,24 @@ test('(inbox live) a mark that never reached the server says so, and works once 
   await expect(count(page)).toHaveCount(0);
   await expect(said, 'the notice goes').toHaveCount(0);
   expect(server.until).toEqual(['2026-12-01T08:00:00Z']);
+});
+
+test('(inbox live) older messages show step by step under their day, and stay when a new one comes', async ({ browser }) => {
+  const today = new Date();
+  const rows = Array.from({ length: 12 }, (_, i): Row => ({ id: `o${12 - i}`, record_id: 's1', at: new Date(Date.UTC(2025, 0, 12 - i, 8)).toISOString(), read: true }));
+  const server: Server = { rows, reads: 0, until: [], cap: 6, asked: [] };
+  const page = await browserOf(browser, WEB, server);
+  const older = page.getByRole('button', { name: 'Show older messages' });
+  await expect(items(page), 'the block shows five at first').toHaveCount(5);
+  await expect(page.getByRole('heading', { name: 'Older' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Today' })).toHaveCount(0);
+  await older.click();
+  await expect(items(page)).toHaveCount(10);
+  expect(server.asked, 'asked from the last one read, once').toEqual(['o7']);
+  server.rows.unshift({ id: 'new', record_id: 's2', at: today.toISOString(), read: false });
+  await expect(page.getByRole('list', { name: 'Today' }).locator('.inbox-item'), 'a new one stands under today').toHaveCount(1);
+  await expect(page.getByRole('list', { name: 'Older' }).locator('.inbox-item'), 'and the older ones stay').toHaveCount(9);
+  await older.click();
+  await expect(items(page)).toHaveCount(13);
+  await expect(older, 'nothing older is left').toHaveCount(0);
 });

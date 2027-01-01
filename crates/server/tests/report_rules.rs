@@ -1508,7 +1508,7 @@ async fn the_sections_job_looks_again_when_it_runs() {
         json!({ "delivery_mode": "remote", "starts_at": format!("2027-01-{d}T16:00:00Z"),
             "ends_at": format!("2027-01-{d}T17:00:00Z") })
     };
-    let again = async |s: Uuid| {
+    let again = async |s: Uuid, why: &str| {
         w.plan_sections(s).await;
         w.run().await;
         // One that is refused waits to be taken up again: it is not dead at once.
@@ -1517,7 +1517,7 @@ async fn the_sections_job_looks_again_when_it_runs() {
             j.record == Some(s) && j.flow == "occurrence.starts.report_section" && j.state != "done"
         });
         let left: Vec<_> = left.map(|j| (&j.state, &j.reason)).collect();
-        assert!(left.is_empty(), "SECTIONS JOB NOT DONE: {left:?}");
+        assert!(left.is_empty(), "SECTIONS JOB NOT DONE, {why}: {left:?}");
     };
     let kept = async |s: Uuid| {
         let mut out = vec![];
@@ -1535,7 +1535,7 @@ async fn the_sections_job_looks_again_when_it_runs() {
     assert_eq!(w.state(s).await, "missed");
     assert_eq!(w.opened(s).await, (vec![], vec![]), "out of sight");
     assert_eq!(kept(s).await, [1, 1]);
-    again(s).await;
+    again(s, "out of sight").await;
     assert_eq!(kept(s).await, [1, 1], "ONE EACH while out of sight");
 
     let s = w.session(day("07")).await;
@@ -1548,8 +1548,21 @@ async fn the_sections_job_looks_again_when_it_runs() {
     let path = format!("/v1/commands/occurrences/{s}/cancel");
     let why = json!({ "inputs": { "reason": "site_closed" } });
     w.ok("POST", &path, Some(why)).await;
-    again(s).await;
+    again(s, "called off").await;
     assert_eq!(kept(s).await, [0, 0], "CALLED OFF");
+
+    // Signed, it is closed: someone who joins after gets nothing in it, and the job is over.
+    let s = w.session(day("08")).await;
+    w.at("2027-01-08T20:00:00Z").await;
+    w.answer(s, "confirm_held").await;
+    assert_eq!(kept(s).await, [1, 1]);
+    w.db.exec(&format!(
+        "UPDATE reports SET status = 'signed' WHERE occurrence_id = '{s}'"
+    ))
+    .await;
+    w.enrol(s, Uuid::new_v4(), "beneficiary").await;
+    again(s, "signed").await;
+    assert_eq!(kept(s).await, [1, 1], "SIGNED");
 }
 
 /// The job that opens the sections is the module's that keeps them, not the session's.
@@ -1741,4 +1754,29 @@ async fn a_report_out_of_sight_closes_no_session() {
         (&json!("withheld"), &json!("provider_absent")),
         "a section out of sight still keeps its session open: {j}"
     );
+}
+
+/// A meeting's ratings open with its report, by themselves: one for each participant the agency lists who has a place in
+/// it, and none for whoever runs it.
+#[tokio::test]
+async fn a_settled_meeting_opens_its_ratings() {
+    let Some(w) = world().await else { return };
+    let everyone = json!(["beneficiary", "provider"]);
+    w.set("report.rated_by_information", everyone).await;
+    let s = w
+        .session(json!({ "kind": "meeting", "meeting_type": "information" }))
+        .await;
+    for (who, role) in [(w.tutor, "provider"), (w.child, "beneficiary")] {
+        let p = w.enrol(s, who, role).await;
+        w.attendance(p, "present").await;
+    }
+    w.ok("POST", "/test/clock", Some(json!({ "set": AFTER })))
+        .await;
+    let ran = w.ok("POST", "/test/timers/run", Some(json!({}))).await;
+    assert_eq!(ran["jobs"]["dead"], json!(0), "RATINGS OPENED: {ran}");
+    assert_eq!(w.state(s).await, "done");
+    let raters = w.rows("session_rating", s).await;
+    let raters: Vec<&J> = raters.iter().map(|r| &r["party_id"]).collect();
+    assert_eq!(raters, [&json!(w.child)], "RATINGS open by themselves");
+    assert_eq!(w.opened(s).await.0, [json!(w.tutor)]);
 }

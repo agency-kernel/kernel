@@ -18,7 +18,7 @@ permit (principal in Role::"tutor", action == Action::"create", resource is Part
 when { resource.tenant == principal.tenant && resource has provider && resource.provider == principal };
 
 // What a removal does to the session's report is written by the declared principal `session_roster`, in the same unit of
-// work: it reopens the sections handed in and marks the score rows. It creates nothing and reads nothing else. A score
+// work: it reopens the sections handed in and marks the score rows (and a meeting's rating rows, `session_rating.cedar`). It creates nothing and reads nothing else. A score
 // row's rule reads its section's author, an internal field there, hence `view_internal`.
 @id("session-roster-sections")
 permit (principal in Role::"system_session_roster", action in [Action::"view", Action::"edit", Action::"view_internal"], resource is ReportSection)

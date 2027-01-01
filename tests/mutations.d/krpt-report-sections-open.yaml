@@ -164,7 +164,7 @@ mutations:
     search: "  principal in Role::\"system_flow\" || principal in Role::\"system_session_roster\" || principal in Role::\"system_timer\"\n};\n\n// Its scores are seen as it is.\n@id"
     replace: "  principal in Role::\"system_flow\" || principal in Role::\"system_session_roster\"\n};\n\n// Its scores are seen as it is.\n@id"
     run: cargo test -p server --all-features --test report_rules the_sections_job_looks_again_when_it_runs
-    fails_with: "SECTIONS JOB NOT DONE"
+    fails_with: "SECTIONS JOB NOT DONE, out of sight"
     needs: [db]
 
   # A session called off since opens nothing.
@@ -205,4 +205,14 @@ mutations:
     replace: "        Ok(self.kernel.k_setting_for(ctx, key, t).await?)"
     run: cargo test -p server --all-features --test report_rules sections_open_on_the_only_connection_there_is
     fails_with: "SECTIONS CONNECTION: THE JOB WAITS FOR A SECOND CONNECTION"
+    needs: [db]
+
+  # A signed report is closed: the job ends, it does not run into the lock.
+  - id: sections-not-on-a-signed-report
+    rule: rpr-30
+    file: crates/mod-reports/src/settled.rs
+    search: "        if report.get(&t.report_status) != Some(&draft) {"
+    replace: "        if report.get(&t.report_status) != Some(&draft) && ctx.tenant.0.is_nil() {"
+    run: cargo test -p server --all-features --test report_rules the_sections_job_looks_again
+    fails_with: "failed: SIGNED"
     needs: [db]
