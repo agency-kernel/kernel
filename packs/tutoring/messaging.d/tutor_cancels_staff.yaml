@@ -1,0 +1,23 @@
+# ... and for the site's coordinators, once an agency asks for it.
+format: message/1
+id: tutor_cancels_staff
+version: 1
+name: { en: "Tutor cancels often, copy to coordinators", fr: "Annulations fréquentes du tuteur, copie aux coordinateurs" }
+run_as: reminders
+trigger: { counted: { entity: engagement, by: tutor_cancels, rules: [window, in_a_row] } }
+rule:
+  when: "record.status == 'active' && record.delivery_mode == 'remote'"
+each:
+  while_in: [active]
+  purpose: session_updates
+  names: { pupil_name: beneficiary_label, tutor_name: provider_label }
+send:
+  - id: tell_staff
+    to: [coordinators]
+    offered: [in_app, email]
+    template: message.pair.cancels_often_staff
+    name: { en: "Tutor cancels often, copy to coordinators", fr: "Annulations fréquentes, copie aux coordinateurs" }
+    text:
+      en: "{tutor_name} has cancelled several sessions with {pupil_name}."
+      fr: "{tutor_name} a annulé plusieurs séances avec {pupil_name}."
+    step: { payload: {  } }

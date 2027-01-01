@@ -270,6 +270,32 @@ async fn a_person_with_a_record_alone_is_invited_in_one_step() {
     w.done().await;
 }
 
+/// Each kind of invitation writes its own email, and one only.
+#[tokio::test]
+async fn each_kind_of_invitation_has_its_own_email() {
+    let Some(w) = world().await else { return };
+    let kinds = ["online", "on_site", "family", "volunteer", "staff"];
+    let mut want = std::collections::BTreeMap::new();
+    for kind in kinds {
+        let person = w.record(Some(&format!("{kind}@example.test")), None).await;
+        let mut body = w.tutor_at(w.site_a);
+        body["kind"] = json!(kind);
+        let (st, j) = w.invite(&w.coord_a, person, body).await;
+        assert_eq!(st, 200, "{kind}: {j}");
+        let to = uuid(&j["record"]["actor_id"]);
+        want.insert(to, vec![format!("message.invitation.{kind}")]);
+    }
+    w.settle().await;
+    let mut sent = std::collections::BTreeMap::new();
+    for m in w.s.channels.captured(w.tenant) {
+        assert_eq!(m.channel, "email");
+        let to: &mut Vec<String> = sent.entry(m.to).or_default();
+        to.push(m.template.clone());
+    }
+    assert_eq!(sent, want, "A KIND WITHOUT ITS EMAIL");
+    w.done().await;
+}
+
 /// Whoever may not invite a person gets one answer, whether that person signs in, was invited or was never asked; for
 /// another unit's or another agency's staff it is the answer for nobody at all.
 #[tokio::test]

@@ -376,9 +376,9 @@ async fn a_session_waits_for_no_meeting_message() {
     };
     let info = w.slot("information", "tutors").await;
     assert_eq!(
-        // Three for whoever booked, two for the copies staff may ask for.
+        // Four for whoever booked, the hour before by email too, and two for the copies staff may ask for.
         jobs(info).await,
-        5,
+        6,
         "a job waits for a meeting of another type"
     );
     w.done().await;
@@ -417,7 +417,11 @@ async fn a_booked_meeting_is_reminded_twice() {
         to("info_reminder_day", tutor),
         to("welcome_reminder_day", parent),
     ];
-    assert_eq!(reminders().await, first, "the first reminder");
+    assert_eq!(
+        reminders().await,
+        first,
+        "the first, and NOT YET THE HOUR'S"
+    );
     w.at("2027-01-08T14:59:00Z").await;
     assert_eq!(
         reminders().await,
@@ -428,10 +432,19 @@ async fn a_booked_meeting_is_reminded_twice() {
     let both = [
         to("info_reminder_day", tutor),
         to("info_reminder_hour", tutor),
+        to("info_reminder_hour_email", tutor),
         to("welcome_reminder_day", parent),
         to("welcome_reminder_hour", parent),
+        to("welcome_reminder_hour_email", parent),
     ];
-    assert_eq!(reminders().await, both, "the second reminder");
+    assert_eq!(
+        reminders().await,
+        both,
+        "the second reminder, in the app and BY EMAIL"
+    );
+    let all = w.s.channels.captured(w.a.tenant);
+    let mut email = all.iter().filter(|m| m.template.ends_with("_hour_email"));
+    assert!(email.all(|m| m.channel == "email"), "on ANOTHER CHANNEL");
     w.done().await;
 }
 

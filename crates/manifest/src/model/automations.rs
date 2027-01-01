@@ -14,6 +14,66 @@ pub struct AutomationsFile {
     pub principals: Vec<PrincipalDecl>,
     #[serde(default)]
     pub automations: Vec<AutomationDecl>,
+    /// What the `counted` triggers count.
+    #[serde(default)]
+    pub counting: Vec<Counting>,
+}
+
+/// The most records a counting reads on each side of now.
+pub const COUNTED_AT_MOST: u32 = 60;
+
+/// "Too often", told by the order records stand in: so many without a break, or among the last few that have begun.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Counting {
+    pub id: String,
+    /// What is counted.
+    pub entity: String,
+    /// The reference to the record it is counted for, which the alert is about. A record without it is never counted.
+    pub of: String,
+    /// Text values the record counted for has: for any other, a write plans nothing. The condition of the automation
+    /// still says who is told; this spares the jobs that it would end.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub only_for: BTreeMap<String, Vec<String>>,
+    /// The timestamp that orders them, those still to come included.
+    pub order: String,
+    /// Those counted: text fields with options or states, and the values of each. A field may be internal: the pack
+    /// decides who is told of the count, and the alert names no record.
+    pub counts: BTreeMap<String, Vec<String>>,
+    /// Of those, the ones whose command was run by the person the record they are counted for names, read from the
+    /// history: what anybody else did, staff who act for them included, is not counted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_by: Option<RunBy>,
+    /// Those that neither count nor end a run, among the ones not counted.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub skips: BTreeMap<String, Vec<String>>,
+    /// Values a record takes later without undoing what was counted, an archived one: there the history alone says
+    /// whether the command of `run_by` was run, and by whom. Never run, it ends a run as before.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub put_away: BTreeMap<String, Vec<String>>,
+    /// In order: when several are reached at once, the first is told and the others count as told.
+    pub rules: Vec<CountRule>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RunBy {
+    /// A command of the counted entity; the last time it was run counts.
+    pub command: String,
+    /// The uuid field of the record counted for that names who must have run it.
+    pub field: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CountRule {
+    pub id: String,
+    /// An `int` key with a `min` of 0: how many. At 0 the rule is off.
+    pub count: String,
+    /// An `int` key with a `min` of 1: among how many of the last that have begun. Without it: how many in a row, whether
+    /// they have begun or not. Fewer than `count` read as `count`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub among_last: Option<String>,
 }
 
 /// A system principal an automation acts as. Its rights are the Cedar policies of the role `system_<id>`, and
@@ -159,6 +219,12 @@ pub enum Trigger {
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         settings: BTreeMap<String, String>,
     },
+    /// One of `rules` of the counting `by` is reached for a record of `entity`: once for each time it comes to that.
+    Counted {
+        entity: String,
+        by: String,
+        rules: Vec<String>,
+    },
 }
 
 impl Trigger {
@@ -177,7 +243,8 @@ impl Trigger {
             | Trigger::StateEntered { entity, .. }
             | Trigger::CommandRun { entity, .. }
             | Trigger::EraseAsked { entity }
-            | Trigger::RelativeTime { entity, .. } => entity,
+            | Trigger::RelativeTime { entity, .. }
+            | Trigger::Counted { entity, .. } => entity,
             Trigger::Schedule { for_each, .. } => for_each,
         }
     }

@@ -63,6 +63,7 @@ session_cancelled_volunteers 1 04fed17629b78fe6
 pupil_missing 1 a1d592b5eda54a77
 tutor_missing 1 852c22c29985d24d
 pair_cancels_often 1 35c3ac87c9f0e4ac
+pair_cancels_often 2 d2b22b337a832844
 daily_report_ready 1 aa3df82e63913b47
 background_check_file_expires 1 5e01b6041d4cc045
 guest_retention 1 b32ace06b44f16ea

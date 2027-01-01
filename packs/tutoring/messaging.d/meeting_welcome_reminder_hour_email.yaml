@@ -1,0 +1,23 @@
+# The email beside the last reminder in the app, to whoever booked the meeting. `reminder.signup_second_minutes` says how long
+# before.
+format: message/1
+id: meeting_welcome_reminder_hour_email
+version: 1
+name: { en: "Welcome meeting about to start (email)", fr: "Réunion d'accueil imminente (e-mail)" }
+run_as: reminders
+trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { before: reminder.signup_second_minutes }, where: { meeting_type: [welcome] } } }
+rule:
+  when: "record.status in ['planned', 'in_progress'] && record.starts_at > now"
+send:
+  - id: tell
+    to: [bookers]
+    channels: [email]
+    template: message.onboarding.welcome_reminder_hour_email
+    text:
+      en: "Your welcome meeting starts soon: {starts_at}. All the details are on the platform."
+      fr: "Votre réunion d'accueil commence bientôt : {starts_at}. Tous les détails sont sur la plateforme."
+    step:
+      purpose: session_updates
+      while_in: [planned, in_progress]
+      until: starts_at
+      payload: { starts_at: starts_at }

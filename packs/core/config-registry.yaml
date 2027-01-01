@@ -59,6 +59,35 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.occurrence.cancel_alert_ignores
+  # A tutor who cancels a remote pair's sessions too often (`counting` of the pack's automations): so many in a row, or so
+  # many among the last that have begun. 0 never tells.
+  - key: occurrence.provider_cancel_row
+    owner: kernel
+    type: int
+    default: 2
+    min: 0
+    max: 60
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.occurrence.provider_cancel_row
+  - key: occurrence.provider_cancel_count
+    owner: kernel
+    type: int
+    default: 3
+    min: 0
+    max: 60
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.occurrence.provider_cancel_count
+  - key: occurrence.provider_cancel_last
+    owner: kernel
+    type: int
+    default: 8
+    min: 1
+    max: 60
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.occurrence.provider_cancel_last
   # Derived instants (blueprint `instants`): the join window before the start, the overrun grace after the end.
   - key: occurrence.join_window_minutes
     owner: mod-occurrences

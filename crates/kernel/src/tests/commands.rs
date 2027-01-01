@@ -39,22 +39,30 @@ fn shipped() -> Vec<(String, String)> {
     own.collect()
 }
 
-/// The same without its message files (`messaging.d/`) and the audiences only they name: for tests of the engine, which
-/// count every job and message, so that a message the pack gains is none of theirs.
+/// The same without its message files (`messaging.d/`), and the audiences and countings only they use: for tests of the
+/// engine, which count every job and message, so that a message the pack gains is none of theirs.
 pub(super) fn without_message_files() -> Vec<(String, String)> {
     let mut files = shipped();
     files.retain(|(p, _)| !p.starts_with("packs/tutoring/messaging.d/"));
-    let own = files.iter_mut();
-    for (_, text) in own.filter(|(p, _)| p == "packs/tutoring/messaging.yaml") {
-        let from = text.find("\naudiences:\n").expect("audiences") + 1;
-        let next = text[from..].lines().skip(1);
-        let kept: usize = (next.take_while(|l| l.is_empty() || l.starts_with(' ')))
-            .map(|l| l.len() + 1)
-            .sum();
-        let to = text.len().min(from + "audiences:\n".len() + kept);
-        text.replace_range(from..to, "");
+    for (path, text) in &mut files {
+        match path.as_str() {
+            "packs/tutoring/messaging.yaml" => drop_block(text, "audiences:"),
+            "packs/tutoring/automations.yaml" => drop_block(text, "counting:"),
+            _ => {}
+        }
     }
     files
+}
+
+/// Takes the top-level `key` and its indented lines out of `text`, where it has them.
+fn drop_block(text: &mut String, key: &str) {
+    let mut inside = false;
+    let kept = text.split_inclusive('\n').filter(|l| {
+        let own = l.trim_end().is_empty() || l.starts_with(' ');
+        inside = l.trim_end() == key || (inside && own);
+        !inside
+    });
+    *text = kept.collect();
 }
 
 pub(super) fn pack_of(

@@ -36,8 +36,8 @@ mutations:
   - id: cancels-pair-end
     rule: abs-3
     file: packs/tutoring/automations.yaml
-    search: "record.cancel_counted_at != null && !(has(event.cascade) && event.cascade == 'engagement.end_pair')"
-    replace: "record.cancel_counted_at != null"
+    search: "    version: 2\n    label: automation.pair_cancels_often\n    run_as: reminders\n    trigger: { state_entered: { entity: occurrence, states: [cancelled] } }\n    when: \"record.engagement_id != null && record.delivery_mode != 'remote' && record.cancel_counted_at != null && !(has(event.cascade) && event.cascade == 'engagement.end_pair')"
+    replace: "    version: 2\n    label: automation.pair_cancels_often\n    run_as: reminders\n    trigger: { state_entered: { entity: occurrence, states: [cancelled] } }\n    when: \"record.engagement_id != null && record.delivery_mode != 'remote' && record.cancel_counted_at != null"
     run: cargo test -p server --all-features --test absence_alerts a_pair_that_cancels_too_often_is_told_once
     fails_with: "the end of a pair is no repeated cancellation"
     needs: [db]

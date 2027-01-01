@@ -186,6 +186,23 @@ impl W {
         self.db.add_contact_point(a.tenant, point).await;
     }
 
+    /// Somebody on the roster of `s` who helps at the school, with this volunteer role; they may read its sessions.
+    async fn volunteer(&self, a: &Agency, s: &Session, place: &str, role: &str) -> Uuid {
+        let who = self.staff(a, "coordinator", a.site).await;
+        self.db
+            .exec(&format!(
+                "UPDATE individuals SET volunteer_roles = '[\"{role}\"]' WHERE actor_id = '{who}'; \
+                 INSERT INTO participations (tenant_id, id, occurrence_id, site_id, party_id, role, status) \
+                 VALUES ('{}', '{}', '{}', '{}', '{who}', 'observer', '{place}')",
+                a.tenant.0,
+                Uuid::now_v7(),
+                s.id,
+                a.site
+            ))
+            .await;
+        who
+    }
+
     async fn tutor(&self, a: &Agency) -> Uuid {
         let at = Some(json!({ "site": a.site }));
         let t = self
@@ -537,7 +554,8 @@ async fn only_who_has_not_handed_theirs_in_is_asked() {
         let runs = rows.iter().filter_map(|r| r["action"].as_str());
         let mut runs: Vec<String> = runs.map(String::from).collect();
         runs.retain(|r| r.contains("report_reminder"));
-        assert_eq!(runs.len(), 2, "{j}");
+        // Two for the tutors, two for the volunteers.
+        assert_eq!(runs.len(), 4, "{j}");
         seen.push(runs);
     }
     assert_eq!(seen[0], seen[1], "THE HISTORY tells who was late");
@@ -1048,5 +1066,46 @@ async fn coordinators_have_a_copy_of_the_reminders_once_the_agency_asks() {
     assert_eq!(w.told(&a, SECOND), both(&[missing.tutor]), "the tutor too");
     w.at(&a, "2027-01-20T18:01:00Z").await;
     assert_eq!(copies(second), one, "ONE copy, for the one missing");
+    w.done().await;
+}
+
+/// The volunteers on a session at a school are reminded beside its tutor, until somebody hands the report in; one who left
+/// the roster, one of another kind and those of a session by video are not.
+#[tokio::test]
+async fn volunteers_are_reminded_of_a_report_at_a_school() {
+    let Some(w) = world().await else { return };
+    let a = agency(&w.db, &w.s).await;
+    w.set(&a, "report.required_on_site", json!([])).await;
+    let (missing, written) = (w.session(&a, 4, false).await, w.session(&a, 5, false).await);
+    let video = w.session(&a, 4, false).await;
+    let by_video = format!(
+        "UPDATE occurrences SET delivery_mode = 'remote' WHERE id = '{}'",
+        video.id
+    );
+    let [vic, gone, teacher, late, far] = [
+        w.volunteer(&a, &missing, "active", "civic_service").await,
+        w.volunteer(&a, &missing, "removed", "civic_service").await,
+        w.volunteer(&a, &missing, "active", "teacher").await,
+        w.volunteer(&a, &written, "active", "civic_service").await,
+        w.volunteer(&a, &video, "active", "civic_service").await,
+    ];
+    w.at(&a, "2027-01-04T18:00:00Z").await;
+    // Its report is asked for by now, as one at a school is.
+    w.db.exec(&by_video).await;
+    w.at(&a, "2027-01-05T18:01:00Z").await;
+    let (first, second) = ("volunteers_reminder_first", "volunteers_reminder_second");
+    let mail = |who: Uuid| vec![(who, "email".to_string())];
+    let told = |name: &str, who: Uuid| w.told(&a, name).iter().any(|(to, _)| *to == who);
+    assert!(!told(first, gone), "one who LEFT is reminded");
+    assert!(!told(first, teacher), "one of ANOTHER KIND is reminded");
+    assert!(!told(first, far), "a session BY VIDEO has no volunteers");
+    assert_eq!(w.told(&a, first), mail(vic), "the FIRST reminder");
+    w.open(&a, &written, written.tutor).await;
+    w.hand_in(&a, &written, written.tutor).await;
+    w.at(&a, "2027-01-06T18:01:00Z").await;
+    assert!(!told(first, late), "the FIRST, of a report HANDED IN");
+    w.at(&a, "2027-01-20T18:01:00Z").await;
+    assert!(!told(second, late), "the SECOND, of a report HANDED IN");
+    assert_eq!(w.told(&a, second), mail(vic), "the SECOND reminder");
     w.done().await;
 }

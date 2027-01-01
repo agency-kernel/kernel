@@ -42,6 +42,20 @@ principals:
   - { id: commitment_moments, label: principal.commitment_moments }
   # Opens the daily report of each school (crates/mod-reports/src/daily.rs).
   - { id: school_days, label: principal.school_days }
+# How often the tutor of a pair cancels: what somebody else cancelled is passed over, one that stands or took place ends a run.
+counting:
+  - id: tutor_cancels
+    entity: occurrence
+    of: engagement_id
+    only_for: { delivery_mode: [remote] }
+    order: starts_at
+    counts: { status: [cancelled] }
+    run_by: { command: cancel, field: provider_id }
+    skips: { status: [cancelled] }
+    put_away: { status: [archived] }
+    rules:
+      - { id: window, count: occurrence.provider_cancel_count, among_last: occurrence.provider_cancel_last }
+      - { id: in_a_row, count: occurrence.provider_cancel_row }
 automations:
   # The day before a session, at the same local time (calendar day in the tenant's zone, DST included).
   - id: session_reminder
@@ -621,6 +635,40 @@ automations:
     run_as: reminders
     trigger: { state_entered: { entity: occurrence, states: [cancelled] } }
     when: "record.engagement_id != null && record.cancel_counted_at != null && !(has(event.cascade) && event.cascade == 'engagement.end_pair')"
+    repeated:
+      by: engagement_id
+      at: cancel_counted_at
+      except: { field: cancel_reason_code, key: occurrence.cancel_alert_ignores }
+      count: occurrence.cancel_alert_count
+      days: occurrence.cancel_alert_days
+    actions:
+      - notify:
+          id: tell_tutor
+          recipients: [{ field: provider_id }]
+          channel: in_app
+          template: message.occurrence.cancelled_often
+          purpose: session_updates
+          payload: {}
+          names:
+            pupil_name: beneficiary_label
+      - notify:
+          id: tell_staff
+          recipients: [{ staff: { roles: [coordinator], at: site_id } }]
+          channel: in_app
+          template: message.occurrence.cancelled_often_staff
+          purpose: session_updates
+          payload: {}
+          names:
+            pupil_name: beneficiary_label
+            tutor_name: provider_label
+  # Version 2: a pair at a school only. A remote one has the alerts about its tutor (`counting` above), so its sessions that
+  # the family or staff cancel set nothing off.
+  - id: pair_cancels_often
+    version: 2
+    label: automation.pair_cancels_often
+    run_as: reminders
+    trigger: { state_entered: { entity: occurrence, states: [cancelled] } }
+    when: "record.engagement_id != null && record.delivery_mode != 'remote' && record.cancel_counted_at != null && !(has(event.cascade) && event.cascade == 'engagement.end_pair')"
     repeated:
       by: engagement_id
       at: cancel_counted_at
