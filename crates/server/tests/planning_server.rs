@@ -14,7 +14,7 @@ use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use kernel::SystemClock;
 use kernel::testkit::TestDb;
-use kernel_api::{ActorId, Clock, TenantId, Uuid, Value};
+use kernel_api::{ActorId, Clock, Record, RecordId, Records, RequestCtx, TenantId, Uuid, Value};
 use serde_json::{Value as J, json};
 use server::{AppState, DevAuth, Shared, app};
 use tower::ServiceExt;
@@ -4936,6 +4936,146 @@ impl W {
         .await
         .map(|_| json!(null))
     }
+}
+
+/// The events of a level are found among the others, those planned for several levels too.
+#[tokio::test]
+async fn sessions_are_filtered_by_level() {
+    let Some(w) = world().await else { return };
+    let who = w.people(w.site_a).await;
+    let mut levels = vec![];
+    for _ in 0..2 {
+        let id = Uuid::now_v7();
+        w.db.exec(&format!(
+            "INSERT INTO ref_items (tenant_id, id, kind, code, label, status)
+             VALUES ('{}', '{id}', 'level', '{id}', 'Level', 'active')",
+            w.tenant.0
+        ))
+        .await;
+        levels.push(id);
+    }
+    let mut made = vec![];
+    for (day, of) in [(2, json!(levels)), (3, json!([levels[1]])), (4, J::Null)] {
+        let (from, to) = (
+            format!("2027-03-{day:02}T09:00:00Z"),
+            format!("2027-03-{day:02}T12:00:00Z"),
+        );
+        let mut b = W::occ_body(w.site_a, who, None, &from, &to);
+        b["kind"] = json!("field_event");
+        b["organisers"] = json!([who.0]);
+        if !of.is_null() {
+            b["level_ids"] = of;
+        }
+        made.push(w.occ_ok(b).await["id"].clone());
+    }
+    let found = async |level: Uuid| {
+        let f = format!(
+            "%7B%22field%22:%22level_ids%22,%22op%22:%22contains_any%22,%22values%22:[%22{level}%22]%7D"
+        );
+        let path = format!("/v1/records/occurrence?limit=50&sort=starts_at&filter={f}");
+        let (st, j) = w.req("GET", &path, &w.admin, None).await;
+        assert!(st.is_success(), "THE SESSIONS OF A LEVEL: {j}");
+        let all = j["items"].as_array().unwrap().iter();
+        all.map(|o| o["id"].clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(found(levels[0]).await, made[..1]);
+    assert_eq!(found(levels[1]).await, made[..2]);
+    assert!(found(Uuid::now_v7()).await.is_empty());
+}
+
+/// The summaries list names the school and the activity of each event, and follows the event when somebody changes its
+/// activity, who may have no right on the summary (a remote coordinator on a remote event).
+#[tokio::test]
+async fn a_summary_names_its_events_school_and_activity() {
+    let Some(w) = world().await else { return };
+    let tok = |a: Uuid| w.s.auth.issue(w.tenant, ActorId(a), 3600).unwrap();
+    let who = w.people(w.site_a).await;
+    let remote = Uuid::new_v4();
+    w.db.bootstrap_member(
+        w.tenant,
+        ActorId(remote),
+        w.site_a,
+        "remote_coordinator",
+        &[w.site_a],
+    )
+    .await;
+    let activity = |name: &str| {
+        let (w, name, id) = (&w, name.to_string(), Uuid::now_v7());
+        async move {
+            w.db.exec(&format!(
+                "INSERT INTO ref_items (tenant_id, id, kind, code, label, status)
+                 VALUES ('{}', '{id}', 'activity', '{id}', '{name}', 'active')",
+                w.tenant.0
+            ))
+            .await;
+            id
+        }
+    };
+    let (chess, robots) = (activity("Chess").await, activity("Robots").await);
+    let mut b = W::occ_body(
+        w.site_a,
+        who,
+        None,
+        "2027-03-02T09:00:00Z",
+        "2027-03-02T12:00:00Z",
+    );
+    b["kind"] = json!("field_event");
+    b["organisers"] = json!([who.0]);
+    b["delivery_mode"] = json!("remote");
+    b["activity_id"] = json!(chess);
+    let ev = w.occ_ok(b).await;
+    let id = ev["id"].as_str().unwrap();
+    w.ok(
+        "POST",
+        "/test/clock",
+        Some(json!({ "set": "2027-03-02T09:05:00Z" })),
+    )
+    .await;
+    w.ok("POST", "/test/timers/run", None).await;
+    let summary = async || {
+        let path = format!("/v1/records/event_summary?f.occurrence_id={id}");
+        let j = w.ok("GET", &path, None).await;
+        assert_eq!(j["items"].as_array().unwrap().len(), 1, "{j}");
+        j["items"][0].clone()
+    };
+    let s = summary().await;
+    let school = w
+        .ok("GET", &format!("/v1/records/org_unit/{}", w.site_a), None)
+        .await;
+    assert_eq!(
+        (&s["site_label"], &s["activity_label"]),
+        (&school["name"], &json!("Chess")),
+        "THE SUMMARY NAMES ITS SCHOOL AND ACTIVITY: {s}"
+    );
+    let one = format!("/v1/records/event_summary/{}", s["id"].as_str().unwrap());
+    let (st, _) = w.req("GET", &one, &tok(remote), None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "they read no summary");
+    // The route asks more of whoever sets an activity; the event's own rights let them change the record.
+    let theirs = RequestCtx::user(w.tenant, ActorId(remote));
+    let at = RecordId(Uuid::parse_str(id).unwrap());
+    let now = w.s.kernel.get(&theirs, "occurrences", at).await.unwrap();
+    let to = Record::from([
+        ("activity_id".to_string(), Value::Uuid(robots)),
+        ("version".to_string(), now["version"].clone()),
+    ]);
+    let done = w.s.kernel.update(&theirs, "occurrences", at, to).await;
+    done.unwrap_or_else(|e| panic!("THE REMOTE COORDINATOR'S CHANGE: {e:?}"));
+    let s = summary().await;
+    assert_eq!(
+        (&s["activity_id"], &s["activity_label"]),
+        (&json!(robots), &json!("Robots")),
+        "THE SUMMARY FOLLOWS THE EVENT: {s}"
+    );
+    let by_hand = json!({ "activity_id": chess, "version": s["version"] });
+    let (st, j) = w.req("PATCH", &one, &w.admin, Some(by_hand)).await;
+    assert_eq!(
+        (st, &j["code"]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!("record.module_only")
+        ),
+        "THE ACTIVITY SET BY HAND: {j}"
+    );
 }
 
 /// G46 (RULE-SYN-001..003): a field event's summary opens, empty, when the event starts, and an event that never

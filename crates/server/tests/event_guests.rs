@@ -296,6 +296,29 @@ async fn a_guest_is_read_by_the_sites_staff_only() {
     assert_eq!(kept, 0, "the history names a guest");
 }
 
+/// An event says how many came without an account, to whoever may read them, and still once they are erased.
+#[tokio::test]
+async fn an_event_counts_its_guests_for_its_staff_only() {
+    let Some(w) = world().await else { return };
+    let a = w.agency(3).await;
+    for _ in 0..2 {
+        assert_eq!(w.add(&a, &a.staff, guest()).await.0, 201);
+    }
+    let count = async |tok: &str| {
+        let j = w
+            .ok(tok, "GET", "/v1/records/occurrence?limit=50", J::Null)
+            .await;
+        let all = j["items"].as_array().unwrap().clone();
+        let e = all.into_iter().find(|o| o["id"] == json!(a.event));
+        e.unwrap_or_else(|| panic!("the event is not listed: {j}"))["guest_count"].clone()
+    };
+    assert_eq!(count(&a.staff).await, json!(2), "THE STAFF'S COUNT");
+    assert_eq!(count(&a.tutor).await, json!(0), "THE TUTOR'S COUNT");
+    w.night(&a, "2027-02-08").await;
+    assert_eq!(w.named(&a).await, 0, "control: both are erased");
+    assert_eq!(count(&a.staff).await, json!(2), "ERASED GUESTS CAME TOO");
+}
+
 #[tokio::test]
 async fn each_agency_asks_what_it_wants_and_only_that() {
     let Some(w) = world().await else { return };

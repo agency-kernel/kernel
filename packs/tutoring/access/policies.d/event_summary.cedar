@@ -18,4 +18,11 @@ when { resource.tenant == principal.tenant };
 @id("tutor-own-event-summaries")
 permit (principal in Role::"tutor", action in [Action::"view", Action::"edit"], resource is EventSummary)
 when { resource.tenant == principal.tenant && resource.provider == principal };
+// Keeps the event's activity on its summary, for whoever changes it on the event.
+@id("event-summaries-follow")
+permit (principal in Role::"system_event_summaries", action in [Action::"view", Action::"edit"], resource is EventSummary)
+when { resource.tenant == principal.tenant };
+
+@id("event-summaries-no-inbox")
+forbid (principal in Role::"system_event_summaries", action, resource is Inbox);
 // ---- end: event summaries (G46) ----

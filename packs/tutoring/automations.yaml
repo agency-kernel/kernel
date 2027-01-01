@@ -30,6 +30,8 @@ principals:
   - { id: pair_quiet, label: principal.pair_quiet }
   # Erases the guests of an event once their time is over (blueprints/event_guest.yaml).
   - { id: guest_retention, label: principal.guest_retention }
+  # Keeps the activity of an event on its summary (blueprints/occurrence.yaml `cascades`).
+  - { id: event_summaries, label: principal.event_summaries }
   # Deletes a background check's document nobody decided on (blueprints/background_check.yaml).
   - { id: document_cleaner, label: principal.document_cleaner }
   # Reminds a tutor of their next background check and ends the last one.

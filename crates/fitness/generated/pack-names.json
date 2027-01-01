@@ -245,6 +245,7 @@
     "system_check_keeper",
     "system_commitment_moments",
     "system_document_cleaner",
+    "system_event_summaries",
     "system_flow",
     "system_guest_retention",
     "system_invitations",
