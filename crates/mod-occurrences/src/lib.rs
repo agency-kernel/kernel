@@ -27,6 +27,7 @@ pub mod own_pairs;
 pub mod pairs;
 pub mod participants;
 pub mod periods;
+pub mod plan_pairs;
 pub mod popularity;
 pub mod rating;
 pub mod recurrence;

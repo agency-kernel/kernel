@@ -353,6 +353,17 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [mod-occurrences]
     label: config.series.extend_max_pairs
+  # Lines one run may plan (`POST /v1/pairs/plan`): each is its own unit of work, run while the caller waits.
+  - key: occurrence.plan_max_pairs
+    owner: mod-occurrences
+    type: int
+    default: 50
+    min: 1
+    max: 200
+    ceiling: true
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.occurrence.plan_max_pairs
   # Booking (`/v1/bookings`): the meeting types people book for themselves.
   - key: booking.types
     owner: mod-occurrences

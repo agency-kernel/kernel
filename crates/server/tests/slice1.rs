@@ -1067,6 +1067,10 @@ async fn same_tenant_scope_probes() {
             "answers per pair, and no pair in this world: covered by pair_extend.rs a_refused_extension_changes_nothing",
         ),
         (
+            "/v1/pairs/plan",
+            "answers per pair, and no pair in this world: covered by pair_extend.rs a_run_is_held_to_the_callers_rights_and_the_agencys_size",
+        ),
+        (
             "/v1/occurrences/{id}/report",
             "no report in this world: report scope is covered by sign_report_is_subject_only",
         ),

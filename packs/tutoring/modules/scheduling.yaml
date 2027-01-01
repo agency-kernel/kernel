@@ -46,6 +46,7 @@ provides:
     - { method: POST, path: "/v1/series/{id}/extend" }
     - { method: POST, path: "/v1/pairs/{id}/extend" }
     - { method: POST, path: "/v1/pairs/extend" }
+    - { method: POST, path: "/v1/pairs/plan" }
     - { method: POST, path: "/v1/pairs/{id}/sessions" }
     - { method: GET, path: "/v1/bookings/open" }
     - { method: GET, path: "/v1/bookings/{id}" }
@@ -98,6 +99,7 @@ provides:
     - occurrence.may_cancel
     - occurrence.provider_removes_people
     - series.extend_max_pairs
+    - occurrence.plan_max_pairs
     - occurrence.justify_window_minutes
     - occurrence.within_commitment
     - occurrence.needs_site_step

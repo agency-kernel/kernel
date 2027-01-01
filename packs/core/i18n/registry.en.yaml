@@ -393,6 +393,7 @@ registry.help.assignment.pupils_max: "The proposal never gives a tutor more pupi
 registry.help.assignment.held_states: "Only sessions in these states count as sessions together."
 registry.help.assignment.read_max: "At most this many sessions or participants are read for one proposal."
 registry.help.series.extend_max_pairs: "How many pairs staff may extend in one go. Capped by the platform value."
+registry.help.occurrence.plan_max_pairs: "How many pairs staff may plan sessions for in one go. Capped by the platform value."
 registry.help.occurrence.within_commitment: "Whether a session of a tutor is refused on a day before their commitment starts or after it ends, or after the last day of its pair. A tutor or a pair without dates is not bound."
 registry.help.occurrence.needs_site_step: "A listed kind of session is planned only at a school at one of its steps. A kind that is not listed is planned at any step. A school without a profile is not checked."
 registry.help.occurrence.needs_person_mode: "For a listed kind, a new session is refused when the record of one of its people names other modes only, and so is adding such a person to one, or booking a place on one. A person whose record names no mode is not checked."

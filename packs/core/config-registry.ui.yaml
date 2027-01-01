@@ -141,6 +141,7 @@ keys:
   occurrence.may_cancel: { group: sessions, order: 120, risk: high, help: registry.help.occurrence.may_cancel, level: advanced }
   occurrence.provider_removes_people: { group: sessions, order: 76, risk: medium, help: registry.help.occurrence.provider_removes_people, level: advanced }
   series.extend_max_pairs: { group: sessions, order: 75, risk: low, help: registry.help.series.extend_max_pairs, level: advanced }
+  occurrence.plan_max_pairs: { group: sessions, order: 99, risk: low, help: registry.help.occurrence.plan_max_pairs, level: advanced }
   occurrence.justify_window_minutes: { group: sessions, order: 78, risk: medium, help: registry.help.occurrence.justify_window_minutes, level: advanced }
   booking.types: { group: sessions, order: 77, risk: medium, help: registry.help.booking.types, level: platform }
   booking.audience_roles: { group: sessions, order: 82, risk: high, help: registry.help.booking.audience_roles, level: platform }

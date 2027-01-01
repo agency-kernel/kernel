@@ -1467,3 +1467,228 @@ async fn a_session_of_a_pair_stays_within_the_pairs_last_day() {
     assert_eq!(st, 201, "an agency that switched it off: {j}");
     w.done().await;
 }
+
+impl W {
+    /// Plans a run in `a`: one line a pair, all on 5 January 2027 at 17:00 in Paris, for an hour.
+    async fn plan(&self, a: &Agency, pairs: &[Uuid], more: J, query: &str) -> (u16, J) {
+        let line = |p: &Uuid| json!({ "id": p, "starts_at": "2027-01-05T16:00:00Z" });
+        let mut b =
+            json!({ "lines": pairs.iter().map(line).collect::<Vec<_>>(), "duration_minutes": 60 });
+        for (k, v) in more.as_object().unwrap() {
+            b[k] = v.clone();
+        }
+        let path = format!("/v1/pairs/plan{query}");
+        send(&self.s, "POST", &path, &a.staff, Some(b)).await
+    }
+
+    /// The sessions of `p` that belong to no series.
+    async fn alone(&self, p: &Pair) -> i64 {
+        self.db
+            .scalar(&format!(
+                "SELECT count(*) FROM occurrences WHERE engagement_id = '{}' AND series_id IS NULL",
+                p.id
+            ))
+            .await
+    }
+}
+
+/// (pair, outcome, sessions, code) a line.
+fn lines(j: &J) -> Vec<(Uuid, &str, usize, &str)> {
+    let all = j["results"].as_array().unwrap_or_else(|| panic!("{j}"));
+    all.iter()
+        .map(|r| {
+            (
+                id(&r["id"]),
+                r["outcome"].as_str().unwrap(),
+                r["items"].as_array().map_or(0, Vec::len),
+                r["code"].as_str().unwrap_or(""),
+            )
+        })
+        .collect()
+}
+
+/// k-session-bulk-plan: a run with two clashes plans the others and names the two, each with the session it clashes with;
+/// its preview says the same and plans nothing.
+#[tokio::test]
+async fn a_run_with_two_clashes_plans_the_others_and_names_the_two() {
+    let Some(w) = world().await else { return };
+    let mut p = vec![];
+    for _ in 0..4 {
+        p.push(w.pair(&w.a, "active").await);
+    }
+    let (first, second) = (
+        w.busy(&w.a, p[1].tutor, "2027-01-05").await,
+        w.busy(&w.a, p[2].tutor, "2027-01-05").await,
+    );
+    let ids: Vec<Uuid> = p.iter().map(|p| p.id).collect();
+    for (query, planned) in [("?dry_run=true", 0), ("", 1)] {
+        let (st, j) = w.plan(&w.a, &ids, json!({}), query).await;
+        assert_eq!(
+            st, 200,
+            "BULK PLAN: A CLASH KEEPS THE OTHERS BACK {query}: {j}"
+        );
+        let got: Vec<_> = lines(&j).iter().map(|l| (l.0, l.1, l.2)).collect();
+        assert_eq!(
+            got,
+            [
+                (ids[0], "ok", 1),
+                (ids[1], "refused", 0),
+                (ids[2], "refused", 0),
+                (ids[3], "ok", 1)
+            ],
+            "BULK PLAN: A CLASH KEEPS THE OTHERS BACK {query}: {j}"
+        );
+        for (i, with) in [(1, first), (2, second)] {
+            let e = &j["results"][i]["errors"][0];
+            assert_eq!(id(&e["params"]["conflicts"][0]["id"]), with, "{j}");
+        }
+        for (i, p) in p.iter().enumerate() {
+            let want = if i == 0 || i == 3 { planned } else { 0 };
+            assert_eq!(w.alone(p).await, want, "pair {i} {query}");
+        }
+        // The people, the title and the mode are the pair's.
+        let o = &j["results"][0]["items"][0];
+        assert_eq!(
+            (id(&o["provider_id"]), id(&o["beneficiary_id"]), &o["title"]),
+            (p[0].tutor, p[0].child, &json!("Pair")),
+            "{j}"
+        );
+        assert_eq!(o["ends_at"], json!("2027-01-05T17:00:00Z"), "{j}");
+    }
+    // The same run again plans nothing twice.
+    let (_, j) = w.plan(&w.a, &ids, json!({}), "").await;
+    assert!(lines(&j).iter().all(|l| l.1 == "refused"), "{j}");
+    assert_eq!(w.alone(&p[0]).await, 1);
+    w.done().await;
+}
+
+/// A run that repeats gives each pair its own series; half of what a repeat takes is refused, never read as one session.
+#[tokio::test]
+async fn a_run_that_repeats_plans_a_series_a_pair() {
+    let Some(w) = world().await else { return };
+    let (p, taken) = (w.pair(&w.a, "active").await, w.pair(&w.a, "active").await);
+    w.busy(&w.a, taken.tutor, "2027-01-19").await;
+    let weekly = json!({ "repeat": "weekly", "period_id": w.a.period, "until_on": "2027-01-31" });
+    let all = format!(
+        "SELECT count(*) FROM series WHERE engagement_id = '{}'",
+        p.id
+    );
+    let had = w.db.scalar(&all).await;
+    let (st, j) = w.plan(&w.a, &[p.id], weekly.clone(), "?dry_run=true").await;
+    assert_eq!((st, days(&j["results"][0]["items"]).len()), (200, 4), "{j}");
+    let now = w.db.scalar(&all).await;
+    assert_eq!(now, had, "BULK PLAN: A PREVIEW PLANNED SERIES");
+    let (st, j) = w.plan(&w.a, &[p.id, taken.id], weekly.clone(), "").await;
+    assert_eq!(st, 200, "{j}");
+    let r = &j["results"];
+    assert_eq!(
+        days(&r[0]["items"]),
+        ["2027-01-05", "2027-01-12", "2027-01-19", "2027-01-26"],
+        "{j}"
+    );
+    let own = format!(
+        "SELECT count(*) FROM series WHERE id = '{}' AND engagement_id = '{}'",
+        id(&r[0]["series_id"]),
+        p.id
+    );
+    assert_eq!(w.db.scalar(&own).await, 1, "the series is the pair's");
+    // One date taken refuses that pair's series whole.
+    assert_eq!(r[1]["outcome"], json!("refused"), "{j}");
+    assert_eq!(r[1]["errors"].as_array().unwrap().len(), 1, "{j}");
+    let left = format!(
+        "SELECT count(*) FROM series WHERE engagement_id = '{}'",
+        taken.id
+    );
+    assert_eq!(w.db.scalar(&left).await, 1);
+
+    for left_out in ["repeat", "period_id"] {
+        let mut b = weekly.clone();
+        b.as_object_mut().unwrap().remove(left_out);
+        let (st, j) = w.plan(&w.a, &[p.id], b, "").await;
+        assert_eq!(
+            (st, &j["params"]["field"]),
+            (422, &json!(left_out)),
+            "BULK PLAN: HALF A REPEAT WAS PLANNED: {j}"
+        );
+    }
+    let (st, j) = w
+        .plan(&w.a, &[p.id], json!({ "until_on": "2027-01-31" }), "")
+        .await;
+    assert_eq!((st, &j["params"]["field"]), (422, &json!("repeat")), "{j}");
+    assert_eq!(w.alone(&p).await, 0);
+    w.done().await;
+}
+
+/// Each line is held to the caller's own rights and to its pair; a run holds what the agency allows.
+#[tokio::test]
+async fn a_run_is_held_to_the_callers_rights_and_the_agencys_size() {
+    let Some(w) = world().await else { return };
+    let (p, ended) = (w.pair(&w.a, "active").await, w.pair(&w.a, "ended").await);
+    let theirs = w.pair(&w.b, "active").await;
+    let (st, j) = w
+        .plan(&w.a, &[theirs.id, ended.id, p.id], json!({}), "")
+        .await;
+    assert_eq!(st, 200, "{j}");
+    assert_eq!(
+        lines(&j),
+        [
+            (theirs.id, "refused", 0, "record.not_found"),
+            (ended.id, "refused", 0, "engagement.not_active"),
+            (p.id, "ok", 1, "")
+        ],
+        "BULK PLAN: AN ENDED OR FOREIGN PAIR: {j}"
+    );
+    assert_eq!((w.alone(&theirs).await, w.alone(&ended).await), (0, 0));
+
+    // Its tutor sees the pair and may not plan it.
+    let tutor = w.s.auth.issue(w.a.tenant, ActorId(p.tutor), 3600).unwrap();
+    let line = json!({ "id": p.id, "starts_at": "2027-01-06T16:00:00Z" });
+    let b = json!({ "lines": [line], "duration_minutes": 60 });
+    let (st, j) = send(&w.s, "POST", "/v1/pairs/plan", &tutor, Some(b)).await;
+    assert_eq!(st, 200, "{j}");
+    assert_eq!(lines(&j), [(p.id, "refused", 0, "access.forbidden")], "{j}");
+    assert_eq!(w.alone(&p).await, 1);
+
+    // Past the pair's last day, and a time no calendar holds: refused by line, the others planned.
+    let at = |t: &str| json!({ "id": p.id, "starts_at": t });
+    let odd = [
+        at("2027-02-02T16:00:00Z"),
+        at("+262142-12-31T23:30:00Z"),
+        at("2027-01-07T16:00:00Z"),
+    ];
+    let b = json!({ "lines": odd, "duration_minutes": 60 });
+    let (st, j) = send(&w.s, "POST", "/v1/pairs/plan", &w.a.staff, Some(b)).await;
+    assert_eq!(st, 200, "{j}");
+    assert_eq!(
+        lines(&j),
+        [
+            (p.id, "refused", 0, "occurrence.outside_commitment"),
+            (p.id, "refused", 0, "occurrence.ends_before_start"),
+            (p.id, "ok", 1, "")
+        ],
+        "BULK PLAN: A DAY THE PAIR DOES NOT HOLD: {j}"
+    );
+
+    // Agency A takes one line a run, agency B two.
+    for (a, max) in [(&w.a, 1), (&w.b, 2)] {
+        w.db.exec(&format!(
+            "INSERT INTO config_values (tenant_id, id, key, value)
+             VALUES ('{}', '{}', 'occurrence.plan_max_pairs', '{max}')",
+            a.tenant.0,
+            Uuid::now_v7()
+        ))
+        .await;
+    }
+    let two = [Uuid::now_v7(), theirs.id];
+    let (st, j) = w.plan(&w.a, &two, json!({}), "").await;
+    assert_eq!(
+        (st, &j["code"], &j["params"]["max"]),
+        (422, &json!("bulk.item_count"), &json!(1)),
+        "BULK PLAN: A RUN PAST THE AGENCY'S SIZE: {j}"
+    );
+    let (st, j) = w.plan(&w.b, &two, json!({}), "").await;
+    assert_eq!((st, w.alone(&theirs).await), (200, 1), "{j}");
+    let (st, _) = w.plan(&w.b, &[], json!({}), "").await;
+    assert_eq!(st, 422, "none is no run");
+    w.done().await;
+}

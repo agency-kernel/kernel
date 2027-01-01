@@ -893,6 +893,60 @@ mutations:
     fails_with: "absent_beneficiary takes a free text"
     needs: [db]
 
+  - id: bplan-one-clash-stops-all
+    rule: bplan-1
+    file: crates/mod-occurrences/src/plan_pairs.rs
+    search: "            done => out.push(done),"
+    replace: "            done => out.push(Ok(done?)),"
+    run: cargo test -p server --all-features --test pair_extend a_run_with_two_clashes_plans_the_others_and_names_the_two
+    fails_with: "BULK PLAN: A CLASH KEEPS THE OTHERS BACK"
+    needs: [db]
+
+  - id: bplan-half-a-repeat
+    rule: bplan-2
+    file: crates/server/src/pairs.rs
+    search: "        (None, Some(_)) => return Err(bad(\"form.field_required\", \"repeat\")),\n"
+    replace: "        (None, Some(_)) => None,\n"
+    run: cargo test -p server --all-features --test pair_extend a_run_that_repeats_plans_a_series_a_pair
+    fails_with: "BULK PLAN: HALF A REPEAT WAS PLANNED"
+    needs: [db]
+
+  - id: bplan-ended-pair
+    rule: bplan-3
+    file: crates/mod-occurrences/src/plan_pairs.rs
+    search: "        && l.read_only.contains(&read::text(&row, &l.field)?)"
+    replace: "        && l.field.is_empty()"
+    run: cargo test -p server --all-features --test pair_extend a_run_is_held_to_the_callers_rights_and_the_agencys_size
+    fails_with: "BULK PLAN: AN ENDED OR FOREIGN PAIR"
+    needs: [db]
+
+  - id: bplan-size
+    rule: bplan-3
+    file: crates/mod-occurrences/src/plan_pairs.rs
+    search: "if lines.is_empty() || i64::try_from(lines.len()).unwrap_or(i64::MAX) > max {"
+    replace: "if lines.is_empty() {"
+    run: cargo test -p server --all-features --test pair_extend a_run_is_held_to_the_callers_rights_and_the_agencys_size
+    fails_with: "BULK PLAN: A RUN PAST THE AGENCY'S SIZE"
+    needs: [db]
+
+  - id: bplan-preview-repeats
+    rule: bplan-1
+    file: crates/server/src/pairs.rs
+    search: "    let series = s.planner()?.with_run(run);\n    let minutes"
+    replace: "    let series = s.planner()?;\n    let minutes"
+    run: cargo test -p server --all-features --test pair_extend a_run_that_repeats_plans_a_series_a_pair
+    fails_with: "BULK PLAN: A PREVIEW PLANNED SERIES"
+    needs: [db]
+
+  - id: bplan-commitment
+    rule: bplan-1
+    file: crates/server/src/pairs.rs
+    search: "    let one = occurrences(&s).with_commitments(s.manifest)?.with_run(run);\n    let series"
+    replace: "    let one = occurrences(&s).with_run(run);\n    let series"
+    run: cargo test -p server --all-features --test pair_extend a_run_is_held_to_the_callers_rights_and_the_agencys_size
+    fails_with: "BULK PLAN: A DAY THE PAIR DOES NOT HOLD"
+    needs: [db]
+
   # Extending a pair (lessons pext-*). A taken slot leaves out its own date only.
   - id: pair-extend-leaves-out-taken
     rule: pext-1

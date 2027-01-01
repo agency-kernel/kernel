@@ -393,6 +393,7 @@ registry.help.assignment.pupils_max: "La proposition ne donne jamais plus d'él�
 registry.help.assignment.held_states: "Seules les séances dans ces états comptent comme des séances ensemble."
 registry.help.assignment.read_max: "Nombre maximal de séances ou de participants lus pour une proposition."
 registry.help.series.extend_max_pairs: "Combien de binômes le personnel peut prolonger en une fois. Plafonné par la valeur de la plateforme."
+registry.help.occurrence.plan_max_pairs: "Pour combien de binômes le personnel peut planifier des séances en une fois. Plafonné par la valeur de la plateforme."
 registry.help.occurrence.within_commitment: "Si une séance d'un tuteur est refusée un jour avant le début ou après la fin de son engagement, ou après le dernier jour de son binôme. Un tuteur ou un binôme sans dates n'est pas limité."
 registry.help.occurrence.needs_site_step: "Un type de séance listé ne se planifie que dans un établissement à l'une de ses étapes. Un type non listé se planifie à toute étape. Un établissement sans fiche n'est pas contrôlé."
 registry.help.occurrence.needs_person_mode: "Pour un type listé, une nouvelle séance est refusée quand la fiche d'une de ses personnes ne cite que d'autres modes, et l'ajout d'une telle personne ou sa réservation aussi. Une personne dont la fiche ne cite aucun mode n'est pas contrôlée."

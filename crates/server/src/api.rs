@@ -56,7 +56,7 @@ pub fn routes() -> Router<Shared> {
         .route("/v1/commands/{entity}/{id}/{command}", post(run_command))
 }
 
-fn bad(code: &str, field: &str) -> Problem {
+pub(crate) fn bad(code: &str, field: &str) -> Problem {
     Problem(PortError::Invalid(Reason::new(code).with("field", field)))
 }
 
@@ -1032,7 +1032,7 @@ async fn extend_series(
 /// A plain repeat, from the first session's own day.
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum Repeat {
+pub(crate) enum Repeat {
     Daily,
     Weekly,
     Monthly,
@@ -1040,7 +1040,7 @@ enum Repeat {
 }
 
 impl Repeat {
-    fn rule(&self) -> &'static str {
+    pub(crate) fn rule(&self) -> &'static str {
         match self {
             Repeat::Daily => "FREQ=DAILY",
             Repeat::Weekly => "FREQ=WEEKLY",
