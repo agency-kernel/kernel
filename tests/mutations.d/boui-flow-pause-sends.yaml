@@ -1,0 +1,21 @@
+# Mutations of boui/flow-pause-sends: what GET /v1/settings/automations says of each live flow's version.
+format: mutations/1
+mutations:
+  # A flow that always runs is offered a pause the settings would refuse (config.flow_always_runs).
+  - id: boui-flow-can-pause
+    rule: boui-70
+    file: crates/server/src/settings_automations.rs
+    search: "o.insert(\"can_pause\".into(), json!(!v.always_runs));"
+    replace: "o.insert(\"can_pause\".into(), json!(true));"
+    run: cargo test -p server --all-features --test settings_automations each_flow_says_whether
+    fails_with: "A FLOW THAT ALWAYS RUNS IS OFFERED NO PAUSE"
+    needs: [db]
+  # A flow that runs a command only is listed as one that sends a message.
+  - id: boui-flow-sends
+    rule: boui-70
+    file: crates/server/src/settings_automations.rs
+    search: "any(|x| matches!(x, manifest::Action::Notify(_)))"
+    replace: "any(|_| true)"
+    run: cargo test -p server --all-features --test settings_automations each_flow_says_whether
+    fails_with: "A FLOW SENDS ONLY WHEN ITS LIVE VERSION NOTIFIES"
+    needs: [db]

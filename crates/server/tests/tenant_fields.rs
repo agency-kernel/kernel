@@ -3190,13 +3190,31 @@ forbid (principal in Role::"coordinator", action == Action::"view_internal", res
 /// the list refuses the others.
 #[tokio::test]
 async fn a_summary_reader_is_given_the_filters_of_the_summary() {
+    let Some(got) = given_to_a_summary_reader(false).await else {
+        return;
+    };
+    assert_eq!(got, ["kind"], "A FILTER THE SUMMARY REFUSES");
+    let got = given_to_a_summary_reader(true).await.unwrap();
+    assert_eq!(
+        got,
+        ["kind", "hours"],
+        "A FILTER THE LIST ANSWERS IS NOT GIVEN"
+    );
+}
+
+/// What a coordinator is given who reads their site's people in full and every other as a summary, where the list
+/// refuses a field outside it, or sets those rows aside (`beside`).
+async fn given_to_a_summary_reader(beside: bool) -> Option<Vec<String>> {
     let mut man = manifest::tutoring().clone();
+    let person = man.blueprints.iter_mut().find(|b| b.entity == "individual");
+    person.unwrap().access.as_mut().unwrap().summary_beside = beside;
     let mut people = man.ui.pages["page.learners"].clone();
     (people.id, people.entity) = ("page.people".into(), "individual".into());
     man.ui.pages.insert(people.id.clone(), people);
-    let Some(mut w) = world_of(Box::leak(Box::new(man))).await else {
-        return;
-    };
+    let mut w = world_with(Box::leak(Box::new(man)), |db, clock, m| {
+        db.kernel_on(clock, m)
+    })
+    .await?;
     w.chief().await;
     w.publish_as_chief(
         json!([{ "page": "page.people", "node": "filters", "items": [
@@ -3219,8 +3237,8 @@ when { resource.tenant == principal.tenant };
     let admin = kernel_api::RequestCtx::user(w.tenant, ActorId(w.id["chief"]));
     w.s.kernel.publish_policies(&admin, &set).await.unwrap();
     let got = ids(&w.given("coord", "individual").await);
-    assert_eq!(got, ["kind"], "A FILTER THE SUMMARY REFUSES");
     assert_eq!(ids(&w.given("manager", "individual").await), both);
+    Some(got)
 }
 
 /// An agency's rules on its own fields, end to end (ADR 033 decision 17): saved with the settings, told in the form's

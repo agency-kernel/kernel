@@ -3586,6 +3586,148 @@ async fn a_guardian_reads_their_family_s_site_by_name() {
     );
 }
 
+/// k-own-school-name (owner, 30 Dec 2026): a tutor and a pupil read the name of the school where they hold that role, on
+/// their own entry and as a unit, and nothing else of it; another school answers like an id nobody holds.
+#[tokio::test]
+async fn a_tutor_and_a_pupil_read_the_name_of_their_own_school_only() {
+    let Some(w) = world().await else { return };
+    for (role, first) in [("tutor", "Tia"), ("learner", "Lou")] {
+        let who = Uuid::new_v4();
+        w.db.bootstrap_member(w.tenant, ActorId(who), w.site_a, role, &[])
+            .await;
+        let id = w.person(w.site_a, first, "Home", role).await;
+        let (st, j) = patch_as(&w, &w.coord_a, &id, json!({ "actor_id": who })).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        let tok = w.s.auth.issue(w.tenant, ActorId(who), 3600).unwrap();
+        let (st, j) = w.get(&tok, &id).await;
+        assert_eq!(
+            (st, &j["site_label"]),
+            (StatusCode::OK, &json!("North site")),
+            "A {role} DOES NOT READ THE NAME OF THEIR SCHOOL: {j}"
+        );
+        let units = |q: String| {
+            let (w, tok) = (&w, tok.clone());
+            async move {
+                let path = format!("/v1/records/org_unit{q}");
+                w.call("GET", &path, &tok, None).await
+            }
+        };
+        let (st, j) = units("?limit=50".into()).await;
+        let names: Vec<_> = (j["items"].as_array().into_iter().flatten())
+            .map(|r| r["name"].clone())
+            .collect();
+        assert_eq!(
+            (st, names),
+            (StatusCode::OK, vec![json!("North site")]),
+            "A {role} READS ANOTHER SCHOOL: {j}"
+        );
+        let (st, j) = units(format!("/{}", w.site_a)).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        // Every other field, one by one: a new one is out of their sight until it is decided.
+        let shown = (j.as_object().unwrap().iter())
+            .filter(|(k, v)| !v.is_null() && !["id", "_can"].contains(&k.as_str()))
+            .map(|(k, _)| k.as_str());
+        assert_eq!(
+            shown.collect::<Vec<_>>(),
+            ["name"],
+            "A {role} READS MORE THAN THE NAME: {j}"
+        );
+        let (far, none) = (
+            units(format!("/{}", w.site_b)).await,
+            units(format!("/{}", Uuid::new_v4())).await,
+        );
+        assert_eq!(
+            (far.0, &far.1["code"]),
+            (none.0, &none.1["code"]),
+            "ANOTHER SCHOOL ANSWERS A {role} UNLIKE AN ID NOBODY HOLDS"
+        );
+        // What is hidden cannot be asked for either.
+        let (st, j) = units("?f.kind=site".into()).await;
+        assert_eq!(
+            (st, &j["code"]),
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                &json!("list.summary_only")
+            ),
+            "A {role} FILTERS ON WHAT IS HIDDEN: {j}"
+        );
+        let body = json!({ "name": "Renamed", "version": 1 });
+        let path = format!("/v1/records/org_unit/{}", w.site_a);
+        let (st, j) = w.call("PATCH", &path, &tok, Some(body)).await;
+        assert!(
+            st == StatusCode::FORBIDDEN || st == StatusCode::NOT_FOUND,
+            "A {role} RENAMES THEIR SCHOOL: {st} {j}"
+        );
+        let path = format!("/v1/records/site_profile?f.org_unit_id={}", w.site_a);
+        let (st, j) = w.call("GET", &path, &tok, None).await;
+        let some = j["items"].as_array().is_some_and(|a| !a.is_empty());
+        assert!(!some, "A {role} READS THE SHEET OF THEIR SCHOOL: {st} {j}");
+    }
+}
+
+/// A coordinator who also tutors, at another school or at their own, filters, sorts and counts the schools they read in
+/// full as before; the school they know by name only answers none of it (`access.summary_beside`).
+#[tokio::test]
+async fn a_coordinator_who_tutors_still_filters_their_schools() {
+    let Some(w) = world().await else { return };
+    for at in [w.site_a, w.site_b] {
+        let who = Uuid::new_v4();
+        for (site, role) in [(w.site_b, "coordinator"), (at, "tutor")] {
+            w.db.bootstrap_member(w.tenant, ActorId(who), site, role, &[site])
+                .await;
+        }
+        let tok = w.s.auth.issue(w.tenant, ActorId(who), 3600).unwrap();
+        let ask = |q: &str| {
+            let (w, tok, path) = (&w, tok.clone(), format!("/v1/records/org_unit{q}"));
+            async move { w.call("GET", &path, &tok, None).await }
+        };
+        let names = |j: &J| -> Vec<String> {
+            let rows = j["items"].as_array().into_iter().flatten();
+            rows.map(|r| r["name"].as_str().unwrap().into()).collect()
+        };
+        // On the name, every school they know answers.
+        let (st, j) = ask("?sort=name").await;
+        let all: &[&str] = match at == w.site_a {
+            true => &["North site", "South site"],
+            false => &["South site"],
+        };
+        assert_eq!(
+            (st, names(&j)),
+            (StatusCode::OK, all.iter().map(|s| s.to_string()).collect()),
+            "{j}"
+        );
+        for q in [
+            "?f.kind=site",
+            "?sort=site_city",
+            "?sort=-sessions_done",
+            "?f.kind=site&sort=name",
+        ] {
+            let (st, j) = ask(q).await;
+            assert_eq!(
+                st,
+                StatusCode::OK,
+                "A COORDINATOR WHO TUTORS LOSES A FILTER ({q}): {j}"
+            );
+            assert_eq!(
+                (names(&j), &j["total"]),
+                (vec!["South site".to_string()], &json!(1)),
+                "A SCHOOL KNOWN BY NAME ANSWERS WHAT IS HIDDEN ({q}): {j}"
+            );
+        }
+        let (st, j) = ask("?f.site_department=75").await;
+        assert_eq!((st, names(&j)), (StatusCode::OK, vec![]), "{j}");
+        let (st, j) = ask("/count?by=kind").await;
+        assert_eq!(
+            (st, &j["total"]),
+            (StatusCode::OK, &json!(1)),
+            "COUNTED: {j}"
+        );
+        let (st, j) = ask("/values?field=kind").await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        assert_eq!(j["values"][0]["count"], json!(1), "COUNTED BY VALUE: {j}");
+    }
+}
+
 /// A list that searches a looked-up name (k-search-sources) refuses the search of a guardian, who reads their child as a
 /// summary without it: an answer would tell what the name is. Staff search it beside the child's own name.
 #[tokio::test]

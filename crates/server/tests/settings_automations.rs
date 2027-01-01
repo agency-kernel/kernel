@@ -185,6 +185,34 @@ fn flow(d: &J, id: &str) -> J {
 }
 
 #[tokio::test]
+async fn each_flow_says_whether_it_may_be_paused_and_whether_it_sends() {
+    let Some(w) = world().await else { return };
+    let t = w.tenant().await;
+    let (st, d) = w.call("GET", PATH, &t.admin, None).await;
+    assert_eq!(st, 200, "{d}");
+    // A reminder, a command that may be paused, and a duty that always runs and sends nothing.
+    let of = |id: &str| {
+        let f = flow(&d, id);
+        (f["can_pause"].clone(), f["sends"].clone())
+    };
+    let (rel, cmd, duty) = (
+        of("session_reminder"),
+        of("requested_cancellation"),
+        of("guest_retention"),
+    );
+    assert_eq!(
+        (&rel.0, &cmd.0, &duty.0),
+        (&json!(true), &json!(true), &json!(false)),
+        "A FLOW THAT ALWAYS RUNS IS OFFERED NO PAUSE: {d}"
+    );
+    assert_eq!(
+        (&rel.1, &cmd.1, &duty.1),
+        (&json!(true), &json!(false), &json!(false)),
+        "A FLOW SENDS ONLY WHEN ITS LIVE VERSION NOTIFIES: {d}"
+    );
+}
+
+#[tokio::test]
 async fn the_console_reads_each_flow_its_range_its_timing_and_a_drafted_burst() {
     let Some(w) = world().await else { return };
     let t = w.tenant().await;

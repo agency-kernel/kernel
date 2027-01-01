@@ -1280,12 +1280,12 @@ async fn the_month_counts_what_may_have_been_paid() {
             true,
         ),
         (
-            format!("state = 'pending', next_at = '2027-06-01', {UNKNOWN}"),
+            format!("state = 'pending', next_at = '2100-01-01', {UNKNOWN}"),
             true,
         ),
-        ("state = 'pending', next_at = '2027-06-01'".into(), false),
+        ("state = 'pending', next_at = '2100-01-01'".into(), false),
         (
-            format!("state = 'unknown', next_at = '2027-06-01', {UNKNOWN}"),
+            format!("state = 'unknown', next_at = '2100-01-01', {UNKNOWN}"),
             true,
         ),
         (
@@ -1295,11 +1295,11 @@ async fn the_month_counts_what_may_have_been_paid() {
             true,
         ),
         (
-            format!("state = 'unknown', next_at = '2027-06-01', route = 'capture', {UNKNOWN}"),
+            format!("state = 'unknown', next_at = '2100-01-01', route = 'capture', {UNKNOWN}"),
             false,
         ),
         (
-            format!("state = 'unknown', next_at = '2027-06-01', channel = 'email', {UNKNOWN}"),
+            format!("state = 'unknown', next_at = '2100-01-01', channel = 'email', {UNKNOWN}"),
             false,
         ),
         (dead(unknown, now), true),

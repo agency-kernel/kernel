@@ -517,6 +517,13 @@ read a record about that person (`access.readers` of a blueprint, one tenant set
   has no such attribute, so a policy tests it with `has`. Or, as an attribute of kind `list`, a label that copies a
   multi-select of a closed set (28 Dec 2026, k-programme-window-site): a programme's window with no site is read by
   the roles its programme lists (`programme_roles`), and follows the programme when its roles change.
+- A tutor and a pupil read the name of their own school and nothing else of it (30 Dec 2026, owner decision,
+  k-own-school-name): `view_summary` on the units where they hold that role, whose summary is the name. It is a right of
+  the reader and not a label read as the kernel on people: that would also name the school to every other reader of a
+  person who does not see that school. The kind, the parent, the figures and the sheet of the school stay hidden, and a
+  filter on them is refused. Staff who also tutor filter as before: on a field outside the name, the list of schools
+  leaves out those they know by name only and answers from those they read in full (`access.summary_beside`, a
+  declaration of the record; the people a guardian reads as a summary keep the refusal).
 
 - *The tutoring pack's admin is the manager (amendment, 30 Dec 2026, boui/admin-manager; owner decision of 30 Dec on
   the ask of 29 Dec 14:45Z, items 331, 413, 928, 929, 931).* `admin.roles` in `packs/tutoring/config.yaml` is

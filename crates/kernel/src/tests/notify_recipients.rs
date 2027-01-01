@@ -520,10 +520,10 @@ async fn a_message_waits_while_the_same_one_is_on_its_way() {
         // Another dispatcher has the first row in hand, or asks about it later: not this round's work.
         let lease = match state {
             "unknown" => String::new(),
-            _ => format!(", lease_owner = '{guardian}', lease_until = '2027-01-01'"),
+            _ => format!(", lease_owner = '{guardian}', lease_until = '2100-01-01'"),
         };
         let first =
-            format!("state = '{state}', reached_id = '{guardian}', next_at = '2027-01-01'{lease}");
+            format!("state = '{state}', reached_id = '{guardian}', next_at = '2100-01-01'{lease}");
         set(s.beneficiary, &first).await;
         let end = w.sent(&a).await;
         assert_eq!(

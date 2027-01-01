@@ -39,6 +39,11 @@ test('a self edit shows the fields given to the person, and sends them with thei
   // answers alone that close at a step: the record itself is not theirs to change, nor is an added field
   const closed = { ...mine, can: { 'learner.self_answers': true } };
   assert.equal(tenantForm({ ...form, self_answers: { own: ['name'], answers: ['city'] } }, m, closed).p.layout.length, 1, 'SHOWN WITHOUT THE RIGHT');
+  // a form of answers alone, once they have closed: the added field is still theirs
+  const only = { ...form, self_answers: { own: [], answers: ['name'] } };
+  assert.deepEqual(at(only, { ...mine, can: { 'learner.self_update': true, 'learner.self_answers': false } }), { shown: ['x.share'], sent: ['x.share'] }, 'GONE WITH THE ANSWERS');
+  // a form that is no self edit stays closed to them
+  assert.equal(tenantForm(form, m, mine).p.layout.length, 1, 'A FORM OF STAFF OPENS');
   // staff see and send both
   assert.deepEqual(at(self, { ...mine, can }), { shown: ['x.badge', 'x.share'], sent: ['name', 'x.badge', 'x.share'] });
 });

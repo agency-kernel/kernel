@@ -69,7 +69,8 @@ type FormProps = FormWriteProps & { layout: any[]; own_fields?: Record<string, u
 export function tenantForm<P extends FormProps>(p: P, meta: EntityMeta | null, row: Record<string, unknown> | undefined): { p: P; meta: EntityMeta | null } {
   if (!p.own_fields || !meta || (p.mode !== 'create' && !row)) return { p, meta };
   const write = formWrite(p, row as any);
-  const theirs = write === 'self' && (row as any).can?.[`${p.entity}.self_update`] === true;
+  // By the row's own flag: a self edit of answers that have closed writes nothing else, and the added fields stay open.
+  const theirs = write !== 'full' && !!(p.self_update ?? p.self_answers) && p.command === `${p.entity}.update` && (row as any)?.can?.[`${p.entity}.self_update`] === true;
   if (write !== 'full' && !theirs) return { p, meta };
   const own = ownFields(meta, p.mode === 'create' ? undefined : row).filter((f) => write === 'full' || f.by_person);
   if (!own.length) return { p, meta };

@@ -2472,11 +2472,22 @@ fn create_allow_list_follows_the_update_rule() {
     }
 }
 
+/// The rows a list leaves aside are those of a summary: without one, the declaration says nothing.
+#[test]
+fn rows_are_set_aside_beside_a_summary_only() {
+    refused(
+        "packs/tutoring/blueprints/org_unit.yaml",
+        "  summary: [name]\n",
+        "",
+        "summary_beside without a summary",
+    );
+}
+
 #[test]
 fn ref_target_needs_an_access_map() {
     refused(
         "packs/tutoring/blueprints/org_unit.yaml",
-        "access:\n  entity_type: OrgUnitRecord\n  attrs:\n    tenant: { field: tenant_id, ref: Tenant }\n    unit: { field: id, ref: OrgUnit, closure: org_closure }\n    # The unit a new unit is created under (create policies read it: the parent is fixed once created).\n    parent: { field: parent_id, ref: OrgUnit, closure: org_closure }\n  # What a label read as the kernel shows (G-PCB-17): the unit's name, which is its display.\n  summary: [name]\n",
+        "access:\n  entity_type: OrgUnitRecord\n  attrs:\n    tenant: { field: tenant_id, ref: Tenant }\n    unit: { field: id, ref: OrgUnit, closure: org_closure }\n    # The unit a new unit is created under (create policies read it: the parent is fixed once created).\n    parent: { field: parent_id, ref: OrgUnit, closure: org_closure }\n  # What a label read as the kernel shows (G-PCB-17): the unit's name, which is its display.\n  # A tutor and a pupil read their own school so too. Staff who also tutor filter the schools they read in full.\n  summary: [name]\n  summary_beside: true\n",
         "",
         "ref org_unit must be a uuid field (or a json list with multiple) to a known entity with access",
     );
@@ -10749,7 +10760,7 @@ fn a_tree_parent_is_a_fixed_ref_to_its_own_entity() {
         "no access map",
         &[(
             OU,
-            "access:\n  entity_type: OrgUnitRecord\n  attrs:\n    tenant: { field: tenant_id, ref: Tenant }\n    unit: { field: id, ref: OrgUnit, closure: org_closure }\n    # The unit a new unit is created under (create policies read it: the parent is fixed once created).\n    parent: { field: parent_id, ref: OrgUnit, closure: org_closure }\n  # What a label read as the kernel shows (G-PCB-17): the unit's name, which is its display.\n  summary: [name]\n",
+            "access:\n  entity_type: OrgUnitRecord\n  attrs:\n    tenant: { field: tenant_id, ref: Tenant }\n    unit: { field: id, ref: OrgUnit, closure: org_closure }\n    # The unit a new unit is created under (create policies read it: the parent is fixed once created).\n    parent: { field: parent_id, ref: OrgUnit, closure: org_closure }\n  # What a label read as the kernel shows (G-PCB-17): the unit's name, which is its display.\n  # A tutor and a pupil read their own school so too. Staff who also tutor filter the schools they read in full.\n  summary: [name]\n  summary_beside: true\n",
             "",
         )],
         "ref org_unit must be a uuid field (or a json list with multiple) to a known entity with access",

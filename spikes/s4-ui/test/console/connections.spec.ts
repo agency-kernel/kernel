@@ -488,3 +488,14 @@ test('a provider that gained its confirmation: off, saying why, and turned back 
     { provider: 'sms-b', settings: { port: 1, eu: false, follows: true }, off: false },
   ]);
 });
+
+test("a connection's field is the shared field: its height and its border are the field tokens", async ({ page }) => {
+  await serve(page);
+  await open(page, LIVE, at, 1280);
+  const field = page.locator('.connections .field').locator('input, select').first();
+  await expect(field).toBeVisible();
+  await page.locator('.layout').evaluate((e) => {
+    for (const [k, v] of [['--field-height', '44px'], ['--field-border', 'rgb(1, 2, 3)']]) (e as HTMLElement).style.setProperty(k, v);
+  });
+  expect(await field.evaluate((e) => [getComputedStyle(e).minHeight, getComputedStyle(e).borderTopColor].join(' ')), "A CONNECTION'S FIELD READS THE FIELD TOKENS").toBe('44px rgb(1, 2, 3)');
+});

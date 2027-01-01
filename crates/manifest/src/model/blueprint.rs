@@ -895,6 +895,12 @@ pub struct AccessDecl {
     /// fields.
     #[serde(default)]
     pub summary: Vec<String>,
+    /// Instead of refusing it (`list.summary_only`), a list filtered, sorted, searched or counted by a field outside
+    /// `summary` leaves out the rows this reader reads as a summary only: it answers from those they `view`. For a
+    /// record whose staff also hold a role that reads a few rows by name (a coordinator who tutors at another
+    /// school). Who views none is refused as before.
+    #[serde(default)]
+    pub summary_beside: bool,
     /// Fields only some roles set: field to the `text_list` key listing them. A create that gives one a value, or an
     /// update that changes it, by a caller who holds none of the roles is refused (`field.role_only`, 403), whatever
     /// else they may edit. Plain-update fields only: no command sets one (checked at load).

@@ -1,0 +1,101 @@
+# Mutation checks of a tutor's and a pupil's own school by name (lane K-PPL, k-own-school-name).
+format: mutations/1
+mutations:
+  # A tutor reads the name of every school of the agency.
+  - id: kppl-own-school-tutor-units
+    rule: own-school-1
+    file: packs/tutoring/access/policies.d/org_unit.cedar
+    search: "action == Action::\"view_summary\", resource is OrgUnitRecord)\nwhen { resource.tenant == principal.tenant && Role::\"tutor\".units.contains(resource.unit)"
+    replace: "action == Action::\"view_summary\", resource is OrgUnitRecord)\nwhen { resource.tenant == principal.tenant"
+    run: cargo test -p server --all-features --test people a_tutor_and_a_pupil_read_the_name
+    fails_with: "A tutor READS ANOTHER SCHOOL"
+    needs: [db]
+
+  # A tutor reads their school in full, not its name only.
+  - id: kppl-own-school-tutor-name
+    rule: own-school-1
+    file: packs/tutoring/access/policies.d/org_unit.cedar
+    search: "permit (principal in Role::\"tutor\", action == Action::\"view_summary\", resource is OrgUnitRecord)"
+    replace: "permit (principal in Role::\"tutor\", action == Action::\"view\", resource is OrgUnitRecord)"
+    run: cargo test -p server --all-features --test people a_tutor_and_a_pupil_read_the_name
+    fails_with: "A tutor READS MORE THAN THE NAME"
+    needs: [db]
+
+  # A learner reads the name of every school of the agency.
+  - id: kppl-own-school-learner-units
+    rule: own-school-1
+    file: packs/tutoring/access/policies.d/org_unit.cedar
+    search: "action == Action::\"view_summary\", resource is OrgUnitRecord)\nwhen { resource.tenant == principal.tenant && Role::\"learner\".units.contains(resource.unit)"
+    replace: "action == Action::\"view_summary\", resource is OrgUnitRecord)\nwhen { resource.tenant == principal.tenant"
+    run: cargo test -p server --all-features --test people a_tutor_and_a_pupil_read_the_name
+    fails_with: "A learner READS ANOTHER SCHOOL"
+    needs: [db]
+
+  # A learner reads their school in full, not its name only.
+  - id: kppl-own-school-learner-name
+    rule: own-school-1
+    file: packs/tutoring/access/policies.d/org_unit.cedar
+    search: "permit (principal in Role::\"learner\", action == Action::\"view_summary\", resource is OrgUnitRecord)"
+    replace: "permit (principal in Role::\"learner\", action == Action::\"view\", resource is OrgUnitRecord)"
+    run: cargo test -p server --all-features --test people a_tutor_and_a_pupil_read_the_name
+    fails_with: "A learner READS MORE THAN THE NAME"
+    needs: [db]
+
+  # The kind of the school joins what they read.
+  - id: kppl-own-school-summary
+    rule: own-school-1
+    file: packs/tutoring/blueprints/org_unit.yaml
+    search: "  summary: [name]"
+    replace: "  summary: [name, kind]"
+    run: cargo test -p server --all-features --test people a_tutor_and_a_pupil_read_the_name
+    fails_with: "A tutor READS MORE THAN THE NAME: "
+    needs: [db]
+
+  # The list refuses a coordinator who also tutors every field but the name.
+  - id: kppl-own-school-beside
+    rule: own-school-2
+    file: packs/tutoring/blueprints/org_unit.yaml
+    search: "  summary_beside: true\n"
+    replace: "  summary_beside: false\n"
+    run: cargo test -p server --all-features --test people a_coordinator_who_tutors_still
+    fails_with: "A COORDINATOR WHO TUTORS LOSES A FILTER"
+    needs: [db]
+
+  # The school known by name only stays in a list filtered by what is hidden of it.
+  - id: kppl-own-school-beside-rows
+    rule: own-school-2
+    file: crates/kernel/src/browse.rs
+    search: "            let view = crate::access::both(view, read);\n"
+    replace: "            let _ = read;\n"
+    run: cargo test -p server --all-features --test people a_coordinator_who_tutors_still
+    fails_with: "A SCHOOL KNOWN BY NAME ANSWERS WHAT IS HIDDEN"
+    needs: [db]
+
+  # Who reads no school in full is no longer refused.
+  - id: kppl-own-school-beside-none
+    rule: own-school-2
+    file: crates/kernel/src/masks.rs
+    search: "!(t.summary_beside && self.full != Residual::Never)"
+    replace: "!t.summary_beside"
+    run: cargo test -p server --all-features --test people a_tutor_and_a_pupil_read_the_name
+    fails_with: "A tutor FILTERS ON WHAT IS HIDDEN"
+    needs: [db]
+
+  # The filters a list answers are not given.
+  - id: kppl-own-school-beside-given
+    rule: own-school-2
+    file: crates/kernel/src/ui_overlays/served.rs
+    search: "let summary = self.read_view(s, ctx, t)?.refuses(t);"
+    replace: "let summary = self.read_view(s, ctx, t)?.summary_only;"
+    run: cargo test -p server --all-features --test tenant_fields a_summary_reader_is_given
+    fails_with: "A FILTER THE LIST ANSWERS IS NOT GIVEN"
+    needs: [db]
+
+  # The declaration loads on a record without a summary.
+  - id: kppl-own-school-beside-load
+    rule: own-school-2
+    file: crates/manifest/src/validate.rs
+    search: "if a.summary_beside && a.summary.is_empty() {"
+    replace: "if false {"
+    run: cargo test -p manifest --all-features rows_are_set_aside_beside
+    fails_with: "does not mention summary_beside without a summary"

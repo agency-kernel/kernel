@@ -1691,6 +1691,9 @@ fn blueprint(
     // `summary` (G41): stored fields, labels or computed columns of the blueprint, never internal fields (those stay
     // with `view_internal`; a computed column reading one is refused at load already).
     if let Some(a) = &b.access {
+        if a.summary_beside && a.summary.is_empty() {
+            return Err(err(f, "summary_beside without a summary"));
+        }
         for x in &a.summary {
             let known = b.field(x).is_some()
                 || b.read_model.labels.iter().any(|l| &l.name == x)
