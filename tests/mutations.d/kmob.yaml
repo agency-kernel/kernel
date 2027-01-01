@@ -2384,3 +2384,124 @@ mutations:
     dir: spikes/s4-ui
     run: '(cd ../.. && cargo build -q -p server --features testkit --example seeded) && npm run -s build:native -- --tenant oakridge-tutoring && npx playwright test -c native/test/playwright.config.ts --trace off diagnostics.spec.ts'
     fails_with: "ROUTER: A CRASH WHILE THE APP STARTS IS LOST"
+  # k-contact-verify-screen part 1 (kmob-36): contact-proof@1, the proof's column from the blueprint, the sends' waits
+  - id: kmob-contact-proof-column
+    rule: kmob-36
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "    if (block === 'contact-proof@1') props.proven = "
+    replace: "    if (block === '-contact-proof@1') props.proven = "
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=120000 test/unit/contact-proof.test.ts
+    fails_with: "CONTACT: SENT TO web-1 WITH ITS PROOF"
+  - id: kmob-contact-not-provable
+    rule: kmob-36
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "          if (!proof) out.push({ code: 'ui.contact.not_provable'"
+    replace: "          if (false) out.push({ code: 'ui.contact.not_provable'"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=120000 test/unit/contact-proof.test.ts
+    fails_with: "CONTACT: NOT A CONTACT THE ENTITY PROVES"
+  - id: kmob-contact-proof-read
+    rule: kmob-36
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "for (const need of proof ? ['id', props.field, proof] : [])"
+    replace: "for (const need of proof ? ['id', props.field] : [])"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=120000 test/unit/contact-proof.test.ts
+    fails_with: "CONTACT: ITS PROOF IS READ"
+  - id: kmob-contact-no-column-unproved
+    rule: kmob-36
+    file: spikes/s4-ui/web/src/blocks/contact-proof/logic.ts
+    search: ": proven && row[proven] ? 'proved'"
+    replace: ": !proven || row[proven] ? 'proved'"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=120000 test/unit/contact-proof.test.ts
+    fails_with: "CONTACT: NO PROOF COLUMN, NEVER PROVED"
+  - id: kmob-contact-edge-wait
+    rule: kmob-36
+    file: spikes/s4-ui/web/src/blocks/contact-proof/logic.ts
+    search: "Math.ceil(Number(error.params?.retry_after) || RESEND_SECONDS)"
+    replace: "Math.ceil(RESEND_SECONDS)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-timeout=120000 test/unit/contact-proof.test.ts
+    fails_with: "CONTACT: THE EDGE'S WAIT"
+  - id: kmob-contact-resend-wait-web
+    rule: kmob-36
+    file: spikes/s4-ui/web/src/blocks/contact-proof/web.tsx
+    search: "<button type=\"button\" className=\"btn\" data-send disabled={proof.busy || proof.wait > 0}"
+    replace: "<button type=\"button\" className=\"btn\" data-send disabled={proof.busy}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off contact-proof -g "web: a code is sent"'
+    fails_with: "web: THE NEXT CODE WAITS"
+  - id: kmob-contact-resend-wait
+    rule: kmob-36
+    file: spikes/s4-ui/web/src/blocks/contact-proof/hooks.ts
+    search: "setCode(''), setWait(RESEND_SECONDS))"
+    replace: "setCode(''))"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off contact-proof -g "native: a code is sent"'
+    fails_with: "native: THE NEXT CODE WAITS"
+  - id: kmob-contact-refusal-wait
+    rule: kmob-36
+    file: spikes/s4-ui/web/src/blocks/contact-proof/hooks.ts
+    search: "else (setError(r.error), setWait((w) => Math.max(w, waitOf(r.error))));"
+    replace: "else setError(r.error);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off contact-proof -g "web: the edge"'
+    fails_with: "web: THE LIMIT HOLDS THE SEND"
+  - id: kmob-contact-send-wait-native
+    rule: kmob-36
+    file: spikes/s4-ui/web/src/blocks/contact-proof/native.tsx
+    search: "label={ctx.s('contact.send', 'Send a code')} disabled={proof.busy || proof.wait > 0}"
+    replace: "label={ctx.s('contact.send', 'Send a code')} disabled={proof.busy}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off contact-proof -g "native: the edge"'
+    fails_with: "native: THE LIMIT HOLDS THE SEND"
+  - id: kmob-contact-own-web
+    rule: kmob-36
+    file: spikes/s4-ui/web/src/blocks/contact-proof/web.tsx
+    search: "  const mine = ownOf(row as any, entity);\n"
+    replace: "  const mine = true;\n"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off contact-proof -g "web: on a record not their own"'
+    fails_with: "web: NOT OFFERED ON ANOTHER'S RECORD"
+  - id: kmob-contact-own-native
+    rule: kmob-36
+    file: spikes/s4-ui/web/src/blocks/contact-proof/native.tsx
+    search: "  const mine = ownOf(row as any, (ctx.api as any)?.queries?.[p.query]?.entity);\n"
+    replace: "  const mine = true;\n"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off contact-proof -g "native: on a record not their own"'
+    fails_with: "native: NOT OFFERED ON ANOTHER'S RECORD"
+  - id: kmob-contact-partial-code
+    rule: kmob-36
+    file: spikes/s4-ui/web/src/blocks/contact-proof/hooks.ts
+    search: "      checkable(code) &&\n"
+    replace: "      true &&\n"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off contact-proof -g "native: a code is sent"'
+    fails_with: "native: ONE POST EACH, A PARTIAL CODE NEVER SENT"
+  - id: kmob-contact-hold-popups
+    rule: kmob-36
+    file: spikes/s4-ui/web/src/blocks/contact-proof/logic.ts
+    search: "busy || codeOf(typed) !== ''"
+    replace: "busy"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/contact-proof.test.ts
+    fails_with: A POPUP OPENS OVER A CODE BEING TYPED
+  - id: kmob-contact-hold-cleared
+    rule: kmob-36
+    file: spikes/s4-ui/web/src/blocks/contact-proof/hooks.ts
+    search: "() => (setStep('proved'), setCode(''), ctx.refresh?.()),"
+    replace: "() => (setStep('proved'), ctx.refresh?.()),"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off contact-proof -g "web: no popup over a code"'
+    fails_with: "web: THE CHECKED CODE STILL HOLDS THE POPUP"
+  - id: kmob-contact-hold-native
+    rule: kmob-36
+    file: spikes/s4-ui/web/src/blocks/contact-proof/native.tsx
+    search: "useHoldPopups(holdsPopups(proof.code, proof.busy));"
+    replace: "useHoldPopups(false);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off contact-proof -g "native: no popup over a code"'
+    fails_with: "native: A POPUP OPENED OVER A CODE BEING TYPED"

@@ -462,13 +462,13 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
         }
     }
 
-    /// The commands that change who is on a session.
+    /// The commands that change who is on a session, and the records of the people put on one.
     pub fn with_roster(mut self, manifest: &Manifest) -> PortResult<Self> {
         self.roster = Some(participants::Roster::of(manifest)?);
-        Ok(self)
+        self.with_commitments(manifest)
     }
 
-    /// The same module planning within the commitment dates of a tutor and a pair.
+    /// The same module planning by the records of the people: their commitment dates and their modes.
     pub fn with_commitments(mut self, manifest: &Manifest) -> PortResult<Self> {
         self.people = Some(commitment::People::of(manifest)?);
         Ok(self)
@@ -488,6 +488,19 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
         let day = recurrence::local(at, recurrence::zone(&zone)?).date();
         let with = (&self.records, &self.settings);
         people.check(with, ctx, whose, &BTreeSet::from([day])).await
+    }
+
+    /// [`open::in_mode`] over the records of [`Self::people`].
+    pub(crate) async fn in_mode(
+        &self,
+        ctx: &RequestCtx,
+        of: (&str, &str),
+        named: &[(&str, Uuid)],
+    ) -> PortResult<()> {
+        match &self.people {
+            Some(p) => open::in_mode(p, (&self.records, &self.settings), ctx, of, named).await,
+            None => Ok(()),
+        }
     }
 
     /// The same module, with a video provider that opens rooms or without one.
@@ -569,18 +582,34 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
             tutor: new.provider_id,
             pair: new.more.engagement_id,
         };
-        let outside = match open::check(&self.records, self.calendar, ctx.tenant, new.site_id).await
-        {
-            Ok(()) => self.within(ctx, whose, new.starts_at).await,
-            shut => shut,
+        let (r, s, b) = (&self.records, &self.settings, &self.blueprint);
+        let or_default = |v: Option<&String>, field| {
+            (v.cloned().or_else(|| default_text(b, field))).unwrap_or_default()
         };
+        let kind = or_default(new.kind.as_ref(), "kind");
+        let held = or_default(mode.as_ref(), "delivery_mode");
+        let named = [
+            ("provider_id", Some(new.provider_id)),
+            ("substitute_id", new.substitute_id),
+            ("beneficiary_id", new.beneficiary_id),
+        ];
+        let named: Vec<_> = named
+            .into_iter()
+            .filter_map(|(f, id)| Some((f, id?)))
+            .chain(new.more.organisers.iter().map(|o| ("organisers", *o)))
+            .collect();
+        let outside = async {
+            open::check(r, s, self.calendar, ctx, (new.site_id, &kind)).await?;
+            self.in_mode(ctx, (&kind, &held), &named).await?;
+            self.within(ctx, whose, new.starts_at).await
+        }
+        .await;
         let id = |v: Option<Uuid>| v.map_or(Value::Null, Value::Uuid);
         let mut session = new.more.details.clone();
         session.insert("site_id".into(), Value::Uuid(new.site_id));
         session.insert("beneficiary_id".into(), id(new.beneficiary_id));
         session.insert("classroom_id".into(), id(new.classroom_id));
         session.insert("parent_id".into(), id(new.parent_id));
-        let (r, s, b) = (&self.records, &self.settings, &self.blueprint);
         seats::check_session(r, s, ctx, b, &session, None).await?;
         // One holiday rule for one-offs and series: the site's closed days and holidays (`holidays`), in the
         // site's zone.
@@ -782,13 +811,23 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
         if let Some(v) = patch.version {
             r.insert(manifest::VERSION.into(), Value::Int(v));
         }
+        let write = |fields: &Record| Write::Update {
+            entity: ENTITY.into(),
+            id,
+            fields: fields.clone(),
+        };
+        if let Some(Some(who)) = patch.substitute_id {
+            let o = self.records.get(ctx, ENTITY, id).await?;
+            let (kind, mode) = (read::text(&o, "kind")?, read::text(&o, "delivery_mode")?);
+            let who = [("substitute_id", who)];
+            // Told only to whoever may change the session.
+            if let Err(why) = self.in_mode(ctx, (&kind, &mode), &who).await {
+                self.records.dry_run(ctx, vec![write(&r)]).await?;
+                return Err(why);
+            }
+        }
         if self.run == Run::Preview {
-            let w = Write::Update {
-                entity: ENTITY.into(),
-                id,
-                fields: r,
-            };
-            let out = self.run.writes(&self.records, ctx, vec![w]).await?;
+            let out = self.run.writes(&self.records, ctx, vec![write(&r)]).await?;
             return Occurrence::from_record(out.first().ok_or(PortError::NotFound)?);
         }
         Occurrence::from_record(&self.records.update(ctx, ENTITY, id, r).await?)
@@ -832,6 +871,11 @@ pub(crate) async fn of_series<R: Records, S: Settings>(
         .iter()
         .map(Occurrence::from_record)
         .collect()
+}
+
+/// The text a new record holds in `field` when nobody gives one.
+pub(crate) fn default_text(b: &Blueprint, field: &str) -> Option<String> {
+    Some(b.field(field)?.default.as_ref()?.as_str()?.to_string())
 }
 
 /// A setting that lists texts.

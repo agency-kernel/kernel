@@ -149,6 +149,8 @@ keys:
   series.group_kinds: { group: sessions, order: 80, risk: medium, help: registry.help.series.group_kinds, level: advanced }
   series.follow_engagement: { group: sessions, order: 84, risk: high, help: registry.help.series.follow_engagement, level: advanced }
   occurrence.within_commitment: { group: sessions, order: 85, risk: medium, help: registry.help.occurrence.within_commitment, level: advanced }
+  occurrence.needs_site_step: { group: sessions, order: 104, risk: medium, help: registry.help.occurrence.needs_site_step, level: advanced }
+  occurrence.needs_person_mode: { group: sessions, order: 105, risk: medium, help: registry.help.occurrence.needs_person_mode, level: advanced }
   event_guest.enabled: { group: sessions, order: 86, risk: high, help: registry.help.event_guest.enabled, level: advanced }
   event_guest.contacts: { group: sessions, order: 87, risk: high, help: registry.help.event_guest.contacts, level: advanced }
   event_guest.keep_days: { group: sessions, order: 88, risk: high, help: registry.help.event_guest.keep_days, level: advanced }
@@ -451,6 +453,7 @@ keys:
   identity.family_code_tries_per_hour: { group: identity, order: 130, risk: medium, help: registry.help.identity.family_code_tries_per_hour, level: advanced }
   messaging.lease_seconds: { group: workers, order: 10, risk: medium, help: registry.help.messaging.lease_seconds, level: platform }
   messaging.dispatch_batch: { group: workers, order: 20, risk: low, help: registry.help.messaging.dispatch_batch, level: platform }
+  workers.agency_seconds: { group: workers, order: 22, risk: medium, help: registry.help.workers.agency_seconds, level: platform }
   automations.batch: { group: workers, order: 30, risk: low, help: registry.help.automations.batch, level: platform }
   automations.lease_seconds: { group: workers, order: 40, risk: medium, help: registry.help.automations.lease_seconds, level: platform }
   diagnostics.enabled: { group: workers, order: 60, risk: medium, help: registry.help.diagnostics.enabled, level: advanced }

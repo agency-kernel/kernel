@@ -183,6 +183,15 @@ metrics:
     of: engagement_months
     filter: { and: [{ field: kind, op: eq, value: tutor }, { field: status, op: eq, value: active }] }
     by: [site_id, situation_id]
+  # How long an active tutor waited for their first pair, from the day they joined. Who still waits is left out.
+  - id: first_pair_days
+    label: metric.first_pair_days
+    entity: individual
+    measure: average
+    of: days_to_pair
+    filter: { and: [{ field: kind, op: eq, value: tutor }, { field: status, op: eq, value: active }] }
+    time: entered_on
+    by: [site_id]
   # Each person's own attendance rate, averaged: everybody weighs the same, whatever their number of sessions. Someone
   # whose attendance was never taken is left out.
   - id: attendance_per_person

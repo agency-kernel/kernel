@@ -441,7 +441,15 @@ impl Kernel {
             if let Some(v) = &b.values {
                 let page = (b.limit, b.offset);
                 let values = self
-                    .values_in_use(&s, ctx, t, (&q, f, &view), v, page, (&counts, &masks))
+                    .values_in_use(
+                        &s,
+                        ctx,
+                        t,
+                        (&q, f, &view),
+                        v,
+                        page,
+                        (&counts, &lookups, &masks),
+                    )
                     .await?;
                 return Ok(Page {
                     values,
@@ -889,6 +897,7 @@ impl Kernel {
                 M::SumMinutes { from, to } => query::Measure::SumMinutes { from, to },
                 M::SumOf { of } => query::Measure::SumOf { of },
                 M::Distinct { of, with } => query::Measure::Distinct { of, with },
+                M::DaysToFirst { from, to } => query::Measure::DaysToFirst { from, to },
                 // Ratios come after the counts they read (catalog order).
                 M::Ratio { of, over } => {
                     let find = |n: &str| {

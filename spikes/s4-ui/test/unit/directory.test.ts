@@ -132,6 +132,13 @@ async function withFetch<T>(answer: (u: string) => Response, fn: (sent: string[]
 }
 const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
 
+test('the made-up directory finds a person by the full name, in either order, as the server does', async () => {
+  const names = async (q: string) => ((await peopleDirectory('', '', { ...TUTORS, q, limit: 20 }, fixtureTransport)) as any).page.items.map((r: any) => r.display_name);
+  assert.deepEqual(await names('Bram Sample'), ['Bram Sample'], 'A FULL NAME FINDS NOBODY');
+  assert.deepEqual(await names('sample  bram'), ['Bram Sample']);
+  assert.deepEqual(await names('Bram Example'), []);
+});
+
 test('the adapter keeps only the people on the page and whether another follows: no total, no hidden count', async () => {
   const r = await peopleDirectory('', '', { ...LEARNERS, q: 'learner', limit: 2 }, fixtureTransport);
   assert.ok(r.ok);

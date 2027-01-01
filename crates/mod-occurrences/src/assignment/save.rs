@@ -107,7 +107,7 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
     }
 
     /// Whether the caller may put `new` on session `o` and take `off` from it: it is still open, and someone who
-    /// delivers it themselves is held to what their agency lets its provider do.
+    /// delivers it themselves is held to what their agency lets its provider do. `new` are people of its mode, where asked.
     async fn check_change(
         &self,
         ctx: &RequestCtx,
@@ -123,7 +123,9 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
                 self.check_open(ctx, o).await?;
             }
         }
-        Ok(())
+        let (kind, mode) = (read::text(o, "kind")?, read::text(o, "delivery_mode")?);
+        let new: Vec<_> = new.iter().map(|p| ("party_id", *p)).collect();
+        self.in_mode(ctx, (&kind, &mode), &new).await
     }
 
     /// The write that puts `pupil` on `session`: a new participation, or the one taken off put back.

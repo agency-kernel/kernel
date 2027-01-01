@@ -2693,7 +2693,7 @@ fn measures_are_checked_at_load() {
     );
     refused(
         "packs/tutoring/blueprints/individual.yaml",
-        "measure: [engagement_months, attendance_rate]",
+        "measure: [engagement_months, attendance_rate, days_to_pair]",
         "measure: [engagement_months, matching_status]",
         "matching_status cannot be measured",
     );
@@ -11955,6 +11955,66 @@ fn a_distinct_count_reads_visible_uuids_only() {
         "distinct: { of: party_id }, sum: { minutes_between: [joined_at, left_at] }",
         needle,
     );
+}
+
+/// A wait counts the days between a visible date of the record and one of the counted rows, on a plain count; nothing
+/// is a percentage of days, nor filled by them.
+#[test]
+fn a_wait_is_between_two_visible_dates() {
+    const D: &str = "days_to_first: { from: entered_on, to: starts_on }";
+    let needle = "count days_to_pair: days_to_first: from must be a visible date field of individual and to one of engagement";
+    for to in [
+        "days_to_first: { from: created_at, to: starts_on }",
+        "days_to_first: { from: birth_date, to: starts_on }",
+        "days_to_first: { from: entered_on, to: ended_at }",
+        "days_to_first: { from: entered_on, to: starts_on }, distinct: { of: beneficiary_id }",
+        "days_to_first: { from: entered_on, to: starts_on }, sum: { of: weekly_hours }",
+    ] {
+        match tutoring_with(INDIVIDUAL, D, to) {
+            Ok(_) => panic!("NOT TWO VISIBLE DATES: {to}"),
+            Err(e) => assert!(e.to_string().contains("count days_to_pair"), "{to}: {e}"),
+        }
+    }
+    // A count that answers something else would show its number as days: each of these loads without `days_to_first`.
+    let line = format!("by: provider_id, on: actor_id, {D}");
+    for (part, to) in [
+        (
+            "through",
+            "by: provider_id, on: actor_id, through: { entity: membership, by: actor_id, list: children }",
+        ),
+        ("within", "by: site_id, within: wish_site_ids"),
+        (
+            "meets",
+            "by: provider_id, on: actor_id, meets: { entity: availability, by: party_id, same: [weekday], holds: [start_minute, end_minute], days: [valid_from, valid_until] }",
+        ),
+    ] {
+        tutoring_with(
+            INDIVIDUAL,
+            &format!("{line}, label: field.individual.days_to_pair"),
+            &format!("{to}, label: field.individual.days_to_pair"),
+        )
+        .unwrap_or_else(|e| panic!("{part} alone: {e}"));
+        match tutoring_with(INDIVIDUAL, &line, &format!("{to}, {D}")) {
+            Ok(_) => panic!("DAYS OF ANOTHER COUNT: {part}"),
+            Err(e) => assert!(e.to_string().contains(needle), "{part}: {e}"),
+        }
+    }
+    refused(
+        "packs/tutoring/blueprints/engagement.yaml",
+        "  entity_type: Engagement\n",
+        "  entity_type: Engagement\n  internal: [starts_on]\n",
+        needle,
+    );
+    for (from, to) in [
+        ("of: attendance_present,", "of: days_to_pair,"),
+        ("of: pairs_provided, over", "of: days_to_pair, over"),
+        ("over: places_offered", "over: days_to_pair"),
+    ] {
+        match tutoring_with(INDIVIDUAL, from, to) {
+            Ok(_) => panic!("DAYS AS A COUNT {to}: loaded"),
+            Err(e) => assert!(e.to_string().contains("must be"), "{to}: {e}"),
+        }
+    }
 }
 
 /// G-PCC-PW1: a lookup filters as it sorts (the kernel renders the list's own lookup under the reader's view of its

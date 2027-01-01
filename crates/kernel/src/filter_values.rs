@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use crate::access::Residual;
 use crate::catalog::{SqlType, Table};
 use crate::filter::{Compiled, target};
-use crate::query::{self, Count, LabelMask};
+use crate::query::{self, Count, LabelMask, Lookup};
 use crate::{Kernel, KernelError, Session};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -36,18 +36,26 @@ pub struct Values {
     pub more: bool,
 }
 
+/// `field` holds one of a declared list of codes, or the state of the record.
+fn has_options(t: &Table, field: &str) -> bool {
+    t.rules.get(field).is_some_and(|r| !r.options.is_empty())
+        || t.lifecycle.as_ref().is_some_and(|l| l.field == field)
+}
+
 impl Asked {
     /// A field the list filters by, with values to pick from; a search only of what the server words.
     pub(crate) fn check(&self, t: &Table, find_min: u32) -> Result<(), KernelError> {
         let field = self.field.as_str();
         let refused = |code| Err(KernelError::Invalid(Reason::new(code).with("field", field)));
-        let options = t.rules.get(field).is_some_and(|r| !r.options.is_empty())
-            || t.lifecycle.as_ref().is_some_and(|l| l.field == field);
+        let options = has_options(t, field);
         let picked = t.column(field).is_some_and(|c| match c.ty {
             SqlType::Text | SqlType::Bool => true,
             SqlType::Uuid | SqlType::Jsonb => options || target(t, field).is_some(),
             _ => false,
-        });
+        }) || t
+            .lookups
+            .iter()
+            .any(|k| k.name == field && k.ty == SqlType::Text && !k.instant && !k.list);
         if !picked || !t.list.filter.iter().any(|f| f == field) {
             return refused("list.not_filterable");
         }
@@ -79,10 +87,20 @@ impl Kernel {
         (q, filter, view): (&ListQuery, Option<&Compiled<'_>>, &Residual),
         asked: &Asked,
         (limit, offset): (Option<u32>, u32),
-        (counts, masks): (&[Count<'_>], &[LabelMask<'_>]),
+        read: (&[Count<'_>], &[Lookup<'_>], &[LabelMask<'_>]),
     ) -> Result<Values, KernelError> {
         let lim = self.limits.filter_values;
         let field = asked.field.as_str();
+        // A code is not what the reader reads: a looked-up choice is no more searched than the list's own.
+        if let Some(k) = t.lookups.iter().find(|k| k.name == field)
+            && let Some(f) = k.field
+            && asked.find.is_some()
+            && has_options(self.exposed(k.table)?, f)
+        {
+            return Err(KernelError::Invalid(
+                Reason::new("filter.not_searchable").with("field", field),
+            ));
+        }
         let far = match target(t, field) {
             Some(n) => {
                 let far = self.exposed(n)?;
@@ -94,9 +112,8 @@ impl Kernel {
         let find = asked.find.as_deref().map(str::trim);
         let far = far.as_ref().map(|(x, r)| (*x, r));
         let page = (size, offset);
-        let built = query::values_in_use(
-            t, ctx.tenant, filter, q, view, field, far, find, page, counts, masks,
-        )?;
+        let built =
+            query::values_in_use(t, ctx.tenant, filter, q, view, field, far, find, page, read)?;
         s.tx.query(&query::time_limit(ctx.tenant, lim.ms)).await?;
         let from = Instant::now();
         let rows = match s.tx.query(&built).await {

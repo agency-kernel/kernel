@@ -712,6 +712,27 @@ async fn nothing_runs_on_at_a_school_that_is_not_open() {
     w.follow_setting(a, "apply").await;
     let p = w.pair(a, "active").await;
     let who = w.person(a, &p).await;
+    let other = w.pair(a, "active").await;
+    // A manager may change the pair and plan nothing: told so, and nothing of the school. The first day asked plans
+    // no session, the second does.
+    let manager = Uuid::new_v4();
+    w.db.bootstrap_member(a.tenant, ActorId(manager), a.site, "manager", &[a.site])
+        .await;
+    let manager = w.s.auth.issue(a.tenant, ActorId(manager), 3600).unwrap();
+    let path = format!("/v1/pairs/{}/extend", other.id);
+    let b = json!({ "until_on": "2027-02-02" });
+    let (st, j) = send(&w.s, "POST", &path, &a.staff, Some(b)).await;
+    assert_eq!(st, 200, "{j}");
+    let ask = async |until: &str| {
+        let b = json!({ "until_on": until });
+        let path = format!("/v1/pairs/{}/extend", other.id);
+        let one = send(&w.s, "POST", &path, &manager, Some(b)).await;
+        let b = json!({ "ids": [other.id], "until_on": until });
+        let many = send(&w.s, "POST", "/v1/pairs/extend", &manager, Some(b)).await;
+        (one, many)
+    };
+    let open = (ask("2027-02-03").await, ask("2027-02-28").await);
+    assert_eq!(open.0.0.0, 403, "{open:?}");
     let had = w.live(&p).await;
     w.db.exec(&format!(
         "DELETE FROM site_profiles WHERE org_unit_id = '{site}';
@@ -721,6 +742,16 @@ async fn nothing_runs_on_at_a_school_that_is_not_open() {
         site = a.site
     ))
     .await;
+    assert_eq!(
+        ask("2027-02-28").await,
+        open.1,
+        "A SHUT SCHOOL IS TOLD BY A PAIR"
+    );
+    assert_eq!(
+        ask("2027-02-03").await,
+        open.0,
+        "A SHUT SCHOOL IS TOLD BY A LAST DAY"
+    );
     let path = format!("/v1/pairs/{}/extend", p.id);
     let b = json!({ "until_on": "2027-02-28" });
     let (st, j) = send(&w.s, "POST", &path, &a.staff, Some(b)).await;
@@ -748,6 +779,42 @@ async fn nothing_runs_on_at_a_school_that_is_not_open() {
 
 /// A tutor's commitment ends earlier, then later: their series stop at the new end, then run on to it, the dates
 /// cancelled before planned again. What has started stays as it is.
+#[tokio::test]
+async fn nothing_runs_on_in_a_mode_its_people_left() {
+    let Some(w) = world().await else { return };
+    let a = &w.a;
+    w.follow_setting(a, "apply").await;
+    let p = w.pair(a, "active").await;
+    let who = w.person(a, &p).await;
+    w.db.exec(&format!(
+        "UPDATE individuals SET modes = '[\"remote\"]' WHERE id = '{who}';
+         INSERT INTO config_values (tenant_id, id, key, value)
+         VALUES ('{}', '{}', 'occurrence.needs_person_mode', '[\"tutorial\"]')",
+        a.tenant.0,
+        Uuid::now_v7()
+    ))
+    .await;
+    let had = w.live(&p).await;
+    let (st, j) = w.extend(a, p.id, "2027-02-28", "").await;
+    let told = (st, j["code"].as_str(), j["params"]["field"].as_str());
+    let want = (409, Some("occurrence.person_mode"), Some("provider_id"));
+    assert_eq!(told, want, "A PAIR RUNS ON IN THE OTHER MODE: {j}");
+    let ends = json!("2027-01-31");
+    assert_eq!(w.ends_on(a, &p).await, ends, "a refused pair moved");
+    let (st, j) = w
+        .commit_for(&a.staff, who, json!("2026-11-28"), json!(3), json!({}))
+        .await;
+    assert_eq!(st, 200, "THE TUTOR'S DATES ARE STUCK: {j}");
+    let stopped = json!([{ "series_id": p.series, "ends_on": "2027-01-31" }]);
+    assert_eq!(
+        (&j["items"], &j["stopped"]),
+        (&json!([]), &stopped),
+        "A COMMITMENT RUNS ON IN THE OTHER MODE: {j}"
+    );
+    assert_eq!(w.live(&p).await, had);
+    w.done().await;
+}
+
 #[tokio::test]
 async fn series_follow_the_commitment_both_ways() {
     let Some(w) = world().await else { return };

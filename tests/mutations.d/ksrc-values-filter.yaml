@@ -45,8 +45,8 @@ mutations:
   - id: values-of-a-listed-field
     rule: C99
     file: spikes/s4-ui/compiler/src/validate.ts
-    search: "        if (fl.kind === 'values' && !("
-    replace: "        if (false && !("
+    search: "        if (fl.kind === 'values' && !listed)"
+    replace: "        if (false)"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/filter-panel-values.test.ts
     fails_with: "not ok .* VALUES: THE COMPILER REFUSES A FIELD"
@@ -110,3 +110,23 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/filter-panel-values.test.ts
     fails_with: "not ok .* A RECORD READ WITHOUT A NAME"
+
+  # A reader would search codes they are never shown.
+  - id: looked-up-code-not-searched
+    rule: C99
+    file: crates/kernel/src/filter_values.rs
+    search: "            && has_options(self.exposed(k.table)?, f)"
+    replace: "            && has_options(self.exposed(k.table)?, f) && f.is_empty()"
+    run: cargo test -p server --all-features --test sites a_filter_offers_what
+    fails_with: "A CODE IS SEARCHED"
+    needs: [db]
+
+  # A number or an instant would be offered as a list of values.
+  - id: looked-up-texts-only
+    rule: C99
+    file: crates/kernel/src/filter_values.rs
+    search: "k.name == field && k.ty == SqlType::Text && !k.instant && !k.list"
+    replace: "k.name == field && !k.list"
+    run: cargo test -p server --all-features --test sites a_filter_offers_what
+    fails_with: "A NUMBER IS OFFERED"
+    needs: [db]

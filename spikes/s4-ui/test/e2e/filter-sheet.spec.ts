@@ -189,6 +189,7 @@ test('G-RESP-3 web: the inline panel still sends typed words on Enter only', asy
   const api = await setUp(page, { fields: [{ field: 'last_name', kind: 'text' }] });
   const box = page.locator('[data-node="panel"]').getByRole('searchbox');
   await expect(box).toBeVisible();
+  await expect.poll(() => api.filters.length, { message: 'the first read is in' }).toBeGreaterThan(0);
   const before = api.filters.length;
   await box.fill('Mar');
   await page.waitForTimeout(200);

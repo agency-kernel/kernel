@@ -114,7 +114,8 @@ function Widget({ f, v, set, ctx, meta, entity, fixed, target, others, by }: { f
   const { read, held: holding, failed } = useServedValues(ctx, entity, f, need, held(v), by, fm?.ref ?? null);
   // a linked filter whose parent holds a value offers only what it holds until its narrowed choices are read, never the
   // whole list, and when they could not be read; it says which (review #454)
-  const narrowing = need && !!by && read === null;
+  // so does any filter whose choices could not be read and which has none of its own (#251): "Any" would be untrue
+  const narrowing = need && read === null && (!!by || (failed && !!fm && !optionsOf(f, fm, meta, rows).length));
   if (!fm) return null;
   const name = f.label ?? fm.label ?? f.field;
   const input = { minHeight: th.control, borderWidth: 1, borderColor: th.c('surface.border'), borderRadius: th.radius, paddingHorizontal: th.space(2), color: th.c('text.default'), fontSize: th.font };

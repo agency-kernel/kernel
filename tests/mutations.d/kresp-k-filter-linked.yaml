@@ -98,8 +98,8 @@ mutations:
   - id: kresp-fl-notin-term
     rule: kresp-k-filter-linked-1
     file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
-    search: "op: f.op === 'not_in' ? 'not_in' : type === 'many' ? 'contains_any' : 'in'"
-    replace: "op: type === 'many' ? 'contains_any' : 'in'"
+    search: "op: f.op === 'not_in' ? 'not_in' : several(type) ? 'contains_any' : 'in'"
+    replace: "op: several(type) ? 'contains_any' : 'in'"
     dir: spikes/s4-ui
     run: 'node --import tsx --test test/unit/served-linked.test.ts'
     fails_with: "NOT_IN: SENDS NOT_IN"
@@ -114,7 +114,7 @@ mutations:
   - id: kresp-fl-notin-many
     rule: kresp-k-filter-linked-1
     file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
-    search: "  if (kind === 'chips' && op === 'not_in') return t === 'many' ? [] : ['not_in'];"
+    search: "  if (kind === 'chips' && op === 'not_in') return several(t) ? [] : ['not_in'];"
     replace: "  if (kind === 'chips' && op === 'not_in') return ['not_in'];"
     dir: spikes/s4-ui
     run: 'node --import tsx --test test/unit/served-linked.test.ts'
@@ -166,8 +166,8 @@ mutations:
   - id: kresp-fl-waiting
     rule: kresp-k-filter-linked-1
     file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
-    search: "  const narrowing = need && !!by && read === null;"
-    replace: "  const narrowing = false;"
+    search: "  const narrowing = need && read === null && (!!by ||"
+    replace: "  const narrowing = need && read === null && (false ||"
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "busy read"'
     fails_with: "LINKED: NO WHOLE LIST WHILE THE NARROWED ONE IS READ"
@@ -255,7 +255,7 @@ mutations:
   - id: kresp-fl-failed-held
     rule: kresp-k-filter-linked-2
     file: spikes/s4-ui/web/src/blocks/filter-panel/hooks.ts
-    search: ": need && by ? holds : [];"
+    search: ": need && (by || failed) ? holds : [];"
     replace: ": [];"
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "LINKED web 1440: a narrowed read that failed"'

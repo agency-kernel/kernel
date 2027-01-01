@@ -2971,7 +2971,11 @@ fn read_model(
     // nothing), read under the reader's view like them.
     for c in &r.ratios {
         label(f, &c.label)?;
-        let plain = |n: &str| r.counts.iter().any(|x| x.name == n && x.sum.is_none());
+        let plain = |n: &str| {
+            r.counts
+                .iter()
+                .any(|x| x.name == n && x.sum.is_none() && x.days_to_first.is_none())
+        };
         if !plain(&c.of) || !plain(&c.over) {
             return Err(err(
                 f,
@@ -2989,8 +2993,9 @@ fn read_model(
         for l in &c.levels {
             label(f, l)?;
         }
-        let plain = r.counts.iter().any(|x| x.name == c.of && x.sum.is_none());
-        let count = |n: &str| r.counts.iter().any(|x| x.name == n);
+        let plain = (r.counts.iter())
+            .any(|x| x.name == c.of && x.sum.is_none() && x.days_to_first.is_none());
+        let count = |n: &str| (r.counts.iter()).any(|x| x.name == n && x.days_to_first.is_none());
         let room = c.room.as_deref().is_none_or(count);
         if !plain || !count(&c.over) || !room || c.over_default == 0 {
             return Err(err(
@@ -3311,6 +3316,26 @@ fn read_model(
                     format!(
                         "count {}: distinct: of must be a visible uuid field of {} and with visible uuid fields of {}, on a count without through or sum",
                         c.name, c.entity, b.entity
+                    ),
+                ));
+            }
+        }
+        // `days_to_first`: a date of each side, neither internal (the days would tell it), on a direct count of rows.
+        if let Some(d) = &c.days_to_first {
+            let date = |x: &Blueprint, n: &str| {
+                x.field(n).is_some_and(|fd| fd.ty == FieldType::Date) && !internal(x, n)
+            };
+            let direct = c.through.is_none()
+                && c.within.is_none()
+                && c.meets.is_none()
+                && c.sum.is_none()
+                && c.distinct.is_none();
+            if !direct || !date(b, &d.from) || !target.is_some_and(|x| date(x, &d.to)) {
+                return Err(err(
+                    f,
+                    format!(
+                        "count {}: days_to_first: from must be a visible date field of {} and to one of {}, on a count without through, within, meets, sum or distinct",
+                        c.name, b.entity, c.entity
                     ),
                 ));
             }

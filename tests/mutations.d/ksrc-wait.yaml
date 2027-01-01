@@ -1,0 +1,94 @@
+# How long someone waited for their first pair (ADR 025): the reader's own view, and no wait where none is known.
+format: mutations/1
+mutations:
+  # The first pair, not the last.
+  - id: wait-to-the-first
+    rule: C99
+    file: crates/kernel/src/query.rs
+    search: "format!(\"min(_rel.{})\", col(c.table, to)?)"
+    replace: "format!(\"max(_rel.{})\", col(c.table, to)?)"
+    run: cargo test -p server --all-features --test metrics a_wait_ends_with
+    fails_with: "DAYS WAITED, person 0"
+    needs: [db]
+
+  # Somebody without a pair, or without the day they joined, waited no known number of days.
+  - id: wait-unknown-is-no-zero
+    rule: C99
+    file: crates/kernel/src/query.rs
+    search: "CASE WHEN {first} IS NOT NULL AND {from} IS NOT NULL THEN greatest({first} - {from}, 0) END::int8"
+    replace: "greatest({first} - {from}, 0)::int8"
+    run: cargo test -p server --all-features --test metrics a_wait_ends_with
+    fails_with: "DAYS WAITED, person 3"
+    needs: [db]
+
+  - id: wait-never-negative
+    rule: C99
+    file: crates/kernel/src/query.rs
+    search: "THEN greatest({first} - {from}, 0) END::int8"
+    replace: "THEN {first} - {from} END::int8"
+    run: cargo test -p server --all-features --test metrics a_wait_ends_with
+    fails_with: "DAYS WAITED, person 1"
+    needs: [db]
+
+  # Of pairs nobody shows the reader: not a wait of 0 days.
+  - id: wait-of-the-unseen
+    rule: C99
+    file: crates/kernel/src/query.rs
+    search: "Measure::DaysToFirst { .. } => return Ok(\"NULL::int8\".into()),"
+    replace: "Measure::DaysToFirst { .. } => return Ok(\"0::int8\".into()),"
+    run: cargo test -p server --all-features --test metrics a_wait_ends_with
+    fails_with: "A WAIT NOBODY SHOWS"
+    needs: [db]
+
+  - id: wait-of-active-tutors
+    rule: C99
+    file: packs/tutoring/metrics.yaml
+    search: "    of: days_to_pair\n    filter: { and: [{ field: kind, op: eq, value: tutor }, { field: status, op: eq, value: active }] }\n"
+    replace: "    of: days_to_pair\n    filter: { field: kind, op: eq, value: tutor }\n"
+    run: cargo test -p server --all-features --test metrics a_wait_ends_with
+    fails_with: "THE WAIT as manager"
+    needs: [db]
+
+  # The days would tell an internal date.
+  - id: wait-between-visible-dates
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: "x.field(n).is_some_and(|fd| fd.ty == FieldType::Date) && !internal(x, n)\n            };\n            let direct"
+    replace: "x.field(n).is_some_and(|fd| fd.ty == FieldType::Date)\n            };\n            let direct"
+    run: cargo test -p manifest --lib a_wait_is_between
+    fails_with: "NOT TWO VISIBLE DATES: days_to_first: . from: birth_date"
+
+  - id: wait-judged-by-both-dates
+    rule: S66
+    file: crates/kernel/src/filter_catalogue.rs
+    search: "out.extend([(b, d.from.as_str()), (far, d.to.as_str())]);"
+    replace: "let _ = d;"
+    run: cargo test -p kernel --lib a_count_is_judged_by_every_field
+    fails_with: "days_to_pair tells entered_on"
+
+  # A number of people would be shown as a number of days.
+  - id: wait-not-with-through
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: "            let direct = c.through.is_none()\n                && c.within.is_none()\n                && c.meets.is_none()"
+    replace: "            let direct = c.within.is_none()\n                && c.meets.is_none()"
+    run: cargo test -p manifest --lib a_wait_is_between
+    fails_with: "DAYS OF ANOTHER COUNT: through"
+
+  # The days would run to the first pair of a whole site, not to the person's own.
+  - id: wait-not-with-within
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: "                && c.within.is_none()\n                && c.meets.is_none()\n"
+    replace: "                && c.meets.is_none()\n"
+    run: cargo test -p manifest --lib a_wait_is_between
+    fails_with: "DAYS OF ANOTHER COUNT: within"
+
+  # A number of people would be shown as a number of days.
+  - id: wait-not-with-meets
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: "                && c.within.is_none()\n                && c.meets.is_none()\n"
+    replace: "                && c.within.is_none()\n"
+    run: cargo test -p manifest --lib a_wait_is_between
+    fails_with: "DAYS OF ANOTHER COUNT: meets"

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compileScreen, walkDoc } from '@s4/compiler';
-import { leftText, timedNotice } from '@s4/runtime';
+import { createRecordsApi, leftText, timedNotice } from '@s4/runtime';
 import { BLOCK_PROPS } from '@s4/schema';
 import { bundleFor, core } from './helpers.ts';
 
@@ -47,10 +47,10 @@ test('the compiler refuses a banner that could not work', () => {
   const codes = (props: object) => withBanner(props).errors.map((e: any) => e.code);
   assert.deepEqual(codes({}), []);
   assert.ok(codes({ when: undefined, until: undefined }).includes('ui.notice.no_condition'), 'A BANNER WITHOUT A CONDITION IS TAKEN');
-  assert.ok(codes({ query: 'q.report_sections.list', args: {} }).includes('ui.notice.not_one_record'));
-  assert.ok(codes({ until: { field: 'summary' } }).includes('ui.notice.not_a_time'));
-  assert.ok(codes({ when: { field: 'status', is: ['nope'] } }).includes('ui.notice.value_not_option'));
-  assert.ok(codes({ label: 'In {left}', until: undefined }).includes('ui.notice.left_without_until'));
+  assert.ok(codes({ query: 'q.report_sections.list', args: {} }).includes('ui.notice.not_one_record'), 'A BANNER OVER A LIST IS TAKEN');
+  assert.ok(codes({ until: { field: 'summary' } }).includes('ui.notice.not_a_time'), 'A BANNER UNTIL A TEXT IS TAKEN');
+  assert.ok(codes({ when: { field: 'status', is: ['nope'] } }).includes('ui.notice.value_not_option'), 'A BANNER FOR A VALUE NO RECORD HAS IS TAKEN');
+  assert.ok(codes({ label: 'In {left}', until: undefined }).includes('ui.notice.left_without_until'), 'A COUNTDOWN TO NOTHING IS TAKEN');
   for (const props of [{ label: 'For {nope}' }, { until: { field: 'nope' } }, { when: { field: 'nope', is: ['x'] } }, { formats: { nope: 'date' } }]) assert.ok(codes(props).includes('ui.ref.unknown_field'), JSON.stringify(props));
   assert.equal(BLOCK_PROPS['notice@2'].safeParse({ ...NODE.props, colour: 'red' }).success, false);
 });
@@ -67,4 +67,25 @@ test('it is sent to who may read its record, and an older app shows nothing in i
   assert.equal(sent('native-1.4'), 'notice@2');
   assert.equal(sent('native-1.0'), null, 'AN OLDER APP SHOWS SOMETHING IN PLACE OF A BANNER');
   assert.equal(sent('web-1', (f) => (f.cedar.roles.coordinator.queries = f.cedar.roles.coordinator.queries.filter((q: string) => q !== 'q.report_section.one'))), null, 'A BANNER IS SENT WITHOUT THE RIGHT TO ITS RECORD');
+});
+
+test('the time is the newest answer\'s: a kept copy does not hold it back', async () => {
+  const real = globalThis.fetch;
+  const dates = [3_600_000, 600_000, undefined].map((ahead) => (ahead === undefined ? undefined : new Date(Date.now() + ahead).toUTCString()));
+  globalThis.fetch = (async () => {
+    const date = dates.shift();
+    return new Response('{}', { headers: { 'content-type': 'application/json', ...(date ? { date } : {}) } });
+  }) as typeof fetch;
+  try {
+    const api = createRecordsApi({ tenant: 't', commands: [], queries: {} }, ['manager'], 'http://api.test', 't') as any;
+    const minutes = () => Math.round((api.now() - Date.now()) / 60_000);
+    const seen: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      await api.meta(`learner${i}`).catch(() => null);
+      seen.push(minutes());
+    }
+    assert.deepEqual(seen, [60, 60, 60], 'A KEPT ANSWER HOLDS THE CLOCK BACK');
+  } finally {
+    globalThis.fetch = real;
+  }
 });

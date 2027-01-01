@@ -1056,6 +1056,49 @@ async fn rate_limited_rows_do_not_defer_each_other() {
     w.done().await;
 }
 
+/// A provider that hangs costs its agency's round the limit and no more, so the next agency has its turn: the rows not
+/// started are free at once with their attempt not counted, and every round still sends one.
+#[tokio::test]
+async fn a_provider_that_hangs_ends_its_agencys_round() {
+    let Some(w) = world(Environment::Production).await else {
+        return;
+    };
+    for n in 0..4 {
+        let to = Uuid::new_v4();
+        w.phone(to, &format!("+1555014{n:02}")).await;
+        w.enqueue(intent(PROVIDER, to, Uuid::new_v4(), &format!("h{n}")))
+            .await
+            .unwrap();
+    }
+    let k = w.kernel_with(
+        w.clock.clone(),
+        &[("workers.agency_seconds", serde_json::json!(1))],
+    );
+    let provider = Arc::new(ProviderStub::new(ChannelMode::Live));
+    provider.delay(std::time::Duration::from_millis(1200));
+    let d = sms_on(&k, &provider);
+    for round in 1..=2 {
+        let r = d.dispatch_once(w.tenant).await.unwrap();
+        assert!(
+            r.sent > 0,
+            "AN AGENCY WHOSE TIME IS SHORT NEVER SENDS: {r:?}"
+        );
+        assert_eq!(
+            (r.sent, r.released),
+            (1, 4 - round),
+            "ONE AGENCY HOLDS UP THE OTHERS: {r:?}"
+        );
+        let rows = w.db.deliveries(w.tenant).await;
+        let free = rows.iter().filter(|r| r.state == "pending");
+        assert!(
+            free.clone().all(|r| r.attempts == 0),
+            "A ROW NOT STARTED LOST AN ATTEMPT"
+        );
+        assert_eq!(free.count(), 4 - round);
+    }
+    w.done().await;
+}
+
 /// Leases use the database clock: a dispatcher whose clock runs 10 minutes ahead does not take a row another one
 /// holds.
 #[tokio::test]

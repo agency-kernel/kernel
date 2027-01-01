@@ -45,7 +45,8 @@ impl CommandCheck for OccurrenceChecks {
         // Another time or a later end is a new plan, on the same day too: none at a school that is not open.
         let longer = read::time(after, "ends_at")? > read::time(call.before, "ends_at")?;
         if longer || after.get("starts_at") != call.before.get("starts_at") {
-            crate::open::check(unit, self.calendar, ctx.tenant, site).await?;
+            let kind = read::text(after, "kind")?;
+            crate::open::check(unit, unit, self.calendar, ctx, (site, &kind)).await?;
         }
         if after.get("closed_day_allowed") == Some(&Value::Bool(true)) {
             return Ok(());

@@ -263,7 +263,7 @@ mutations:
   - id: kresp-fs-held
     rule: kresp-k-filter-served-1
     file: spikes/s4-ui/web/src/blocks/filter-panel/hooks.ts
-    search: "  const missing = values ? holds.filter((h) => !values.some((x) => x.value === h)) : need && by ? holds : [];"
+    search: "  const missing = values ? holds.filter((h) => !values.some((x) => x.value === h)) : need && (by || failed) ? holds : [];"
     replace: "  const missing: string[] = [];"
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "past the first"'
@@ -307,7 +307,7 @@ mutations:
   - id: kresp-fs-linked-ref
     rule: kresp-k-filter-served-1
     file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
-    search: "  if (f.served && t === 'ref' && f.kind !== 'yes_no' && !valuesServed(f.field, meta)) return null;"
+    search: "  if (f.served && points(t) && f.kind !== 'yes_no' && !valuesServed(f.field, meta)) return null;"
     replace: "  void 0;"
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "linked record.s reference"'

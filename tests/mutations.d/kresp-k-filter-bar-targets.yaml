@@ -33,7 +33,7 @@ mutations:
   - id: kresp-fb-chips-compile
     rule: kresp-k-filter-bar-targets-2
     file: spikes/s4-ui/compiler/src/validate.ts
-    search: "        const sent = fl.kind === 'chips' && !fc?.ref && ops.includes('contains_any') ? 'contains_any' : panelOp;\n"
+    search: "        const sent = (fl.kind === 'values' || (fl.kind === 'chips' && !fc?.ref)) && ops.includes('contains_any') ? 'contains_any' : panelOp;\n"
     replace: "        const sent = panelOp;\n"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/filter-targets.test.ts
@@ -51,7 +51,7 @@ mutations:
   - id: kresp-fb-chips-op
     rule: kresp-k-filter-bar-targets-2
     file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
-    search: "'not_in' : type === 'many' ? 'contains_any' : 'in', values"
+    search: "'not_in' : several(type) ? 'contains_any' : 'in', values"
     replace: "'not_in' : 'in', values"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/filter-targets.test.ts
@@ -78,8 +78,8 @@ mutations:
   - id: kresp-fb-chips-refs-refused
     rule: kresp-k-filter-bar-targets-2
     file: spikes/s4-ui/compiler/src/validate.ts
-    search: "fl.kind === 'chips' && !fc?.ref && ops.includes('contains_any')"
-    replace: "fl.kind === 'chips' && ops.includes('contains_any')"
+    search: "(fl.kind === 'chips' && !fc?.ref)) && ops.includes('contains_any')"
+    replace: "fl.kind === 'chips') && ops.includes('contains_any')"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/filter-targets.test.ts
     fails_with: "G-PCL-23: chips over a list of references are refused"

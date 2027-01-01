@@ -784,6 +784,12 @@ pub enum Measure {
         of: &'static str,
         over: &'static str,
     },
+    /// Whole days from the listed row's date column `from` to the earliest `to` of the counted rows, at least 0, null
+    /// when either is missing.
+    DaysToFirst {
+        from: &'static str,
+        to: &'static str,
+    },
     /// Whole months from the listed row's date column `of` to the tenant's today, null when it holds none.
     MonthsSince {
         of: &'static str,
@@ -2907,6 +2913,13 @@ impl Catalog {
                                 }),
                             },
                             measure: match (&c.sum, &c.distinct) {
+                                _ if c.days_to_first.is_some() => {
+                                    let d = c.days_to_first.as_ref()?;
+                                    Measure::DaysToFirst {
+                                        from: intern(&d.from),
+                                        to: intern(&d.to),
+                                    }
+                                }
                                 (Some(manifest::CountSum { of: Some(of), .. }), _) => {
                                     Measure::SumOf { of: intern(of) }
                                 }

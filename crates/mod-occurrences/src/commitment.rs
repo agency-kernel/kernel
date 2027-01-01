@@ -136,7 +136,7 @@ fn slot(w: &Write) -> Option<(DateTime<Utc>, Option<DateTime<Utc>>)> {
 impl<R: Records, S: Settings> Planner<R, S> {
     /// [`People::check`] for the sessions of `s` that `writes` plan on a day it has none of `had` on; and
     /// [`crate::open::check`] when they give one another time than those of `had`, a longer one, or the series a later
-    /// last day. Either refusal is told only to who may write `writes`: they run first, rolled back.
+    /// last day; and [`Self::in_mode`] when they plan one more. Any refusal is told only to who may write `writes`: they run first, rolled back.
     pub(crate) async fn within(
         &self,
         ctx: &RequestCtx,
@@ -174,6 +174,11 @@ impl<R: Records, S: Settings> Planner<R, S> {
         if slots.iter().any(new) || writes.iter().any(runs_on) {
             self.open(ctx, s).await?;
         }
+        let plans =
+            |w: &Write| matches!(w, Write::Create { entity, .. } if entity == crate::ENTITY);
+        if writes.iter().any(plans) {
+            self.in_mode(ctx, s).await?;
+        }
         let had: BTreeSet<NaiveDate> = had.iter().map(|o| day(o.starts_at)).collect();
         let days = slots
             .into_iter()
@@ -193,6 +198,32 @@ impl<R: Records, S: Settings> Planner<R, S> {
 
     /// [`crate::open::check`] at the school of `s`.
     pub(crate) async fn open(&self, ctx: &RequestCtx, s: &Series) -> PortResult<()> {
-        crate::open::check(&self.records, self.calendar, ctx.tenant, s.site_id).await
+        let kind = self.of_kind(s, "kind");
+        let at = (s.site_id, kind.as_str());
+        crate::open::check(&self.records, &self.settings, self.calendar, ctx, at).await
+    }
+
+    /// [`crate::open::in_mode`] for everyone the sessions of `s` are planned with. Asked when it plans one more, never of
+    /// those it has.
+    pub(crate) async fn in_mode(&self, ctx: &RequestCtx, s: &Series) -> PortResult<()> {
+        let mut named = vec![("provider_id", s.provider_id)];
+        named.extend(s.beneficiary_id.map(|b| ("beneficiary_id", b)));
+        named.extend(s.roster.iter().map(|r| ("participants", r.party_id)));
+        let mode = s.delivery_mode.clone();
+        let mode = mode.unwrap_or_else(|| self.of_kind(s, "delivery_mode"));
+        let kind = self.of_kind(s, "kind");
+        let people = People::of(self.manifest)?;
+        let with = (&self.records, &self.settings);
+        crate::open::in_mode(&people, with, ctx, (&kind, &mode), &named).await
+    }
+
+    /// The text `field` that every session of `s` holds: its own, or the blueprint's default.
+    pub(crate) fn of_kind(&self, s: &Series, field: &str) -> String {
+        match s.context.get(field) {
+            Some(Value::Text(k)) => k.clone(),
+            _ => (self.manifest.blueprint(crate::series::BLUEPRINT))
+                .and_then(|b| crate::default_text(b, field))
+                .unwrap_or_default(),
+        }
     }
 }

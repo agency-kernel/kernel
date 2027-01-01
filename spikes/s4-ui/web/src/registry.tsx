@@ -22,6 +22,7 @@ import { ImportBlock } from './blocks/import/web.tsx';
 import { WeeklyGrid } from './blocks/weekly-grid/web.tsx';
 import { OrderBlock } from './blocks/order/web.tsx';
 import { CompareBlock } from './blocks/compare/web.tsx';
+import { ContactProofBlock } from './blocks/contact-proof/web.tsx';
 import { QuizBlock } from './blocks/quiz/web.tsx';
 import { timed } from './blocks/notice/timed.tsx';
 import { BoardBlock } from './blocks/board/web.tsx';
@@ -667,6 +668,7 @@ const ALL_BLOCKS: Registry['blocks'] = {
   'order@1': recordsOnly(OrderBlock),
   'media-card@1': recordsOnly(MediaCards),
   'compare@1': recordsOnly(CompareBlock),
+  'contact-proof@1': recordsOnly(ContactProofBlock),
   'quiz@1': recordsOnly(QuizBlock),
   'board@1': recordsOnly(BoardBlock),
   'video-call@1': recordsOnly(VideoCall),

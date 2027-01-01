@@ -728,6 +728,8 @@ export class Compiler {
       const answers = selfAnswersOf(this.b.core.records?.[props.entity], props);
       if (answers) props.self_answers = answers;
     }
+    // a contact proof is given the column of its proof (validated: one of the entity's `unique_contacts`)
+    if (block === 'contact-proof@1') props.proven = this.b.core.records?.[this.b.files.tenant.queries?.[props.query]?.entity]?.contacts?.[props.field];
     // 5. per-size-class values inside props
     if (Array.isArray(props.columns)) {
       props.columns = props.columns.filter((c: any) => typeof c === 'string' || !overridesAt(c.at, sc).hidden).map((c: any) => (typeof c === 'string' ? c : (({ at, ...rest }) => rest)(c)));
@@ -852,7 +854,7 @@ function namedOf(v: unknown, key: string, out = new Set<string>()): Set<string> 
 
 /** The key families the renderers ask for by key (`ctx.s`); each ships whole to every document, in its locale,
  * plus the two loading and error texts of the `state` family (its other keys are packs' state labels). */
-export const RUNTIME_FAMILIES = /^(runtime|dashboard|toast|reason|notice|form|table|calendar|region|field|option|filter|view|history|onboarding|settings|action|directory|picker|quiz|board|shell|inbox|message|bulk|chart|compare|chooser|file|import|media|order|video|weekly|tile|timeframe)\.|^state\.(loading|error|retry)$/;
+export const RUNTIME_FAMILIES = /^(runtime|dashboard|toast|reason|notice|form|table|calendar|region|field|option|filter|view|history|onboarding|settings|action|directory|picker|quiz|board|shell|inbox|message|bulk|chart|compare|contact|chooser|file|import|media|order|video|weekly|tile|timeframe)\.|^state\.(loading|error|retry)$/;
 
 /** Strings the renderer asks for by key at run time: fixed families, plus the labels of each command and each module
  * route (`call.<id>`, `call.<id>.<input>...`) the pruned document still names (never one a role may not use). The

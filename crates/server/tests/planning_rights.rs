@@ -1205,3 +1205,219 @@ async fn a_shut_school_is_not_told_to_a_reader() {
     assert_eq!(reader().await, before, "A SHUT SCHOOL IS TOLD TO A READER");
     w.done().await;
 }
+
+/// Where the agency asks for it, a kind of session is planned only at a school at one of the steps listed for it.
+#[tokio::test]
+async fn a_school_is_at_the_step_the_agency_asks() {
+    let Some(w) = world().await else { return };
+    let a = &w.a;
+    let (st, held, _) = w
+        .plan(a, &a.staff, "2027-02-08", "tutorial", "in_person")
+        .await;
+    assert_eq!(st, 201, "{held}");
+    let step = async |at: &str| {
+        site_is(&w, a.tenant, a.site, "active").await;
+        w.db.exec(&format!(
+            "UPDATE site_profiles SET prospection_status = '{at}' WHERE org_unit_id = '{}'",
+            a.site
+        ))
+        .await;
+    };
+    // The people are there before the school is: the agency adds none at a school it does not work with yet.
+    let (tutor, child) = w.people(a).await;
+    let plan = async |day: &str, kind: &str| {
+        let mut b = json!({ "site_id": a.site, "provider_id": tutor, "beneficiary_id": child, "title": "Maths",
+            "starts_at": format!("{day}T10:00:00Z"), "ends_at": format!("{day}T11:00:00Z"), "kind": kind });
+        if kind == "meeting" {
+            b["organisers"] = json!([tutor]);
+        }
+        send(&w.s, "POST", "/v1/occurrences", &a.staff, Some(b)).await
+    };
+    let refused = |(st, j): (u16, J), what: &str| {
+        let told = (st, j["code"].as_str());
+        assert_eq!(told, (409, Some("occurrence.site_step")), "{what}: {j}");
+    };
+    let series = json!({ "site_id": a.site, "provider_id": tutor, "beneficiary_id": child, "period_id": a.period,
+        "title": "Maths", "starts_at": "2027-02-19T10:00:00Z", "time_zone": "Europe/Paris", "duration_minutes": 60,
+        "repeat": "weekly", "until_on": "2027-03-12" });
+    step("contacted").await;
+    let (st, j) = plan("2027-02-10", "tutorial").await;
+    assert_eq!(st, 201, "nothing asked: {j}");
+    let asked = ["tutorial:partner", "tutorial:meeting_planned"];
+    w.list(a, "occurrence.needs_site_step", &asked).await;
+    refused(
+        plan("2027-02-11", "tutorial").await,
+        "A SESSION BEFORE THE PARTNERSHIP",
+    );
+    let post = send(&w.s, "POST", "/v1/series", &a.staff, Some(series.clone())).await;
+    refused(post, "A SERIES BEFORE THE PARTNERSHIP");
+    let moved = w.run(&a.staff, &held["id"], "move", "2027-02-12").await;
+    refused(moved, "A SESSION MOVES BEFORE THE PARTNERSHIP");
+    let (st, j) = plan("2027-02-15", "meeting").await;
+    assert_eq!(st, 201, "A KIND NOBODY LISTED: {j}");
+    for (at, day) in [("meeting_planned", "2027-02-16"), ("partner", "2027-02-17")] {
+        step(at).await;
+        let (st, j) = plan(day, "tutorial").await;
+        assert_eq!(st, 201, "ONE OF THE STEPS, {at}: {j}");
+    }
+    w.ok(a, "POST", "/v1/series", Some(series)).await;
+    w.done().await;
+}
+
+/// Where the agency asks for it, a session takes only the people whose record names its mode, or none.
+#[tokio::test]
+async fn people_take_part_in_the_mode_of_the_session() {
+    let Some(w) = world().await else { return };
+    let a = &w.a;
+    let works = async |who: Uuid, modes: &[&str]| {
+        let sql = format!(
+            "UPDATE individuals SET modes = '{}' WHERE actor_id = '{who}'",
+            json!(modes)
+        );
+        w.db.exec(&sql).await;
+    };
+    let (tutor, child) = w.people(a).await;
+    let (_, other) = w.people(a).await;
+    for (who, kind) in [(tutor, "tutor"), (child, "learner"), (other, "learner")] {
+        let (t, i, site) = (a.tenant.0, Uuid::now_v7(), a.site);
+        w.db.exec(&format!(
+            "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, status, actor_id)
+             VALUES ('{t}', '{i}', '{site}', 'Ada', 'Low', '{kind}', 'active', '{who}')"
+        ))
+        .await;
+    }
+    let post = async |path: &str, day: &str, more: J| {
+        let mut b = json!({ "site_id": a.site, "provider_id": tutor, "beneficiary_id": child, "title": "Maths",
+            "starts_at": format!("{day}T10:00:00Z") });
+        if path == "/v1/occurrences" {
+            b["ends_at"] = json!(format!("{day}T11:00:00Z"));
+        } else {
+            b["period_id"] = json!(a.period);
+            b["time_zone"] = json!("Europe/Paris");
+            b["duration_minutes"] = json!(60);
+            b["repeat"] = json!("weekly");
+            b["until_on"] = json!("2027-06-08");
+        }
+        for (k, v) in more.as_object().unwrap() {
+            b[k] = v.clone();
+        }
+        send(&w.s, "POST", path, &a.staff, Some(b)).await
+    };
+    let (one, many) = ("/v1/occurrences", "/v1/series");
+    let refused = |(st, j): (u16, J), field: &str, what: &str| {
+        let told = (st, j["code"].as_str(), j["params"]["field"].as_str());
+        let want = (409, Some("occurrence.person_mode"), Some(field));
+        assert_eq!(told, want, "{what}: {j}");
+    };
+    let taken = |(st, j): (u16, J), what: &str| {
+        assert_eq!(st, 201, "{what}: {j}");
+        j
+    };
+    works(tutor, &["remote"]).await;
+    taken(post(one, "2027-02-08", json!({})).await, "nothing asked");
+    w.list(a, "occurrence.needs_person_mode", &["tutorial"])
+        .await;
+    let j = post(one, "2027-02-09", json!({})).await;
+    refused(j, "provider_id", "A TUTOR OF THE OTHER MODE");
+    let j = post(many, "2027-06-01", json!({})).await;
+    refused(j, "provider_id", "A SERIES IN THE OTHER MODE");
+    let j = post(one, "2027-02-10", json!({ "delivery_mode": "remote" })).await;
+    taken(j, "THEIR OWN MODE, A PUPIL WHO NAMES NONE");
+    let meeting = json!({ "kind": "meeting", "organisers": [tutor] });
+    let j = post(one, "2027-02-11", meeting).await;
+    taken(j, "A KIND THAT ASKS NO MODE");
+    works(tutor, &["remote", "in_person"]).await;
+    works(child, &["remote"]).await;
+    let j = post(one, "2027-02-12", json!({})).await;
+    refused(j, "beneficiary_id", "A PUPIL OF THE OTHER MODE");
+    works(child, &[]).await;
+    let held = taken(
+        post(one, "2027-02-15", json!({})).await,
+        "A RECORD THAT NAMES NO MODE",
+    );
+    works(other, &["remote"]).await;
+    let add = format!(
+        "/v1/occurrences/{}/participants",
+        held["id"].as_str().unwrap()
+    );
+    let b = json!({ "party_id": other, "role": "beneficiary" });
+    let j = send(&w.s, "POST", &add, &a.staff, Some(b.clone())).await;
+    refused(j, "party_id", "SOMEONE ADDED OF THE OTHER MODE");
+    works(other, &["in_person"]).await;
+    let j = send(&w.s, "POST", &add, &a.staff, Some(b)).await;
+    taken(j, "someone of its mode");
+    w.done().await;
+}
+
+/// Everyone a session or a series names is asked, and a series that runs on asks again; what is planned stays, and
+/// may move. Who may plan nothing there is told nothing of it.
+#[tokio::test]
+async fn everyone_named_takes_part_in_the_mode_of_the_session() {
+    let Some(w) = world().await else { return };
+    let a = &w.a;
+    let (tutor, child) = w.people(a).await;
+    let (host, pupil) = w.people(a).await;
+    let (t, site) = (a.tenant.0, a.site);
+    let works = async |who: Uuid, modes: &[&str]| {
+        w.db.exec(&format!(
+            "DELETE FROM individuals WHERE actor_id = '{who}';
+             INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, status, actor_id, modes)
+             VALUES ('{t}', '{}', '{site}', 'Ada', 'Low', 'learner', 'active', '{who}', '{}')",
+            Uuid::now_v7(),
+            json!(modes)
+        ))
+        .await;
+    };
+    let refused = |(st, j): &(u16, J), field: &str, what: &str| {
+        let told = (*st, j["code"].as_str(), j["params"]["field"].as_str());
+        let want = (409, Some("occurrence.person_mode"), Some(field));
+        assert_eq!(told, want, "{what}: {j}");
+    };
+    w.list(a, "occurrence.needs_person_mode", &["tutorial", "meeting"])
+        .await;
+    for who in [host, pupil] {
+        works(who, &["remote"]).await;
+    }
+    let meeting = json!({ "site_id": site, "provider_id": tutor, "beneficiary_id": child, "title": "Meet",
+        "starts_at": "2027-02-08T10:00:00Z", "ends_at": "2027-02-08T11:00:00Z", "kind": "meeting",
+        "organisers": [tutor, host] });
+    let r = send(&w.s, "POST", "/v1/occurrences", &a.staff, Some(meeting)).await;
+    refused(&r, "organisers", "AN ORGANISER OF THE OTHER MODE");
+    let weekly = |roster: J| {
+        json!({ "site_id": site, "provider_id": tutor, "beneficiary_id": child, "period_id": a.period,
+            "title": "Maths", "starts_at": "2027-02-09T10:00:00Z", "time_zone": "Europe/Paris",
+            "duration_minutes": 60, "repeat": "weekly", "until_on": "2027-03-02", "roster": roster })
+    };
+    let with = weekly(json!([{ "party_id": pupil, "role": "beneficiary" }]));
+    let r = send(&w.s, "POST", "/v1/series", &a.staff, Some(with)).await;
+    refused(
+        &r,
+        "participants",
+        "A SERIES TAKES SOMEONE OF THE OTHER MODE",
+    );
+    let made = w.ok(a, "POST", "/v1/series", Some(weekly(json!([])))).await;
+    works(tutor, &["remote"]).await;
+    let extend = format!(
+        "/v1/series/{}/extend",
+        made["series"]["id"].as_str().unwrap()
+    );
+    let more = json!({ "until_on": "2027-03-16" });
+    let r = send(&w.s, "POST", &extend, &a.staff, Some(more.clone())).await;
+    refused(&r, "provider_id", "A SERIES RUNS ON IN THE OTHER MODE");
+    // A manager reads the series and everyone's record, and plans nothing.
+    let manager = Uuid::new_v4();
+    w.db.bootstrap_member(a.tenant, ActorId(manager), a.site, "manager", &[a.site])
+        .await;
+    let tok = w.token(a, manager);
+    let (st, j) = send(&w.s, "POST", &extend, &tok, Some(more.clone())).await;
+    assert_eq!(st, 403, "THE MODE IS TOLD TO A READER OF THE SERIES: {j}");
+    let one = made["occurrences"][0]["id"].as_str().unwrap();
+    let edit = format!("/v1/occurrences/{one}/edit");
+    let b = json!({ "scope": "all", "local_time": "15:00:00" });
+    let (st, j) = send(&w.s, "POST", &edit, &a.staff, Some(b)).await;
+    assert_eq!(st, 200, "WHAT IS PLANNED DOES NOT MOVE: {j}");
+    works(tutor, &["remote", "in_person"]).await;
+    let (st, j) = send(&w.s, "POST", &extend, &a.staff, Some(more)).await;
+    assert_eq!(st, 200, "a tutor of both modes: {j}");
+    w.done().await;
+}

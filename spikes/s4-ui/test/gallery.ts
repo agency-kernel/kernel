@@ -46,6 +46,8 @@ const rows: Record<string, any[]> = {
   learner: learners,
   cohort: ['Group A', 'Group B', 'Group C'].map((name, i) => ({ id: `g-${i}`, name, version: 1 })),
   occurrence: ['Maths', 'French', 'Physics'].map((title, i) => ({ id: `o-${i}`, title, starts_at: day(9 + 2 * i), ends_at: day(10 + 2 * i), status: 'scheduled', time_zone: 'Europe/Paris', version: 1, _can: CAN })),
+  // the contact proof's reader, their email not checked yet
+  individual: [{ id: 'p-1', email: 'amina.benali@example.test', email_proven_at: null, version: 1 }],
   availability: [{ id: 'w-1', party_id: 'p-1', weekday: 'mon', start_minute: 540, end_minute: 660, version: 1, _can: CAN }],
   option_value: ['First', 'Second', 'Third'].map((label, i) => ({ id: `v-${i}`, label, sort_order: (i + 1) * 10, status: 'active', version: 1, _can: CAN })),
   report_score: [['Half of 6?', '2', '3', 2], ['Half of 8?', '4', '5', 1]].map(([comment, attitude, section_id, score], i) => ({ id: `q-${i}`, comment, attitude, section_id, score })),

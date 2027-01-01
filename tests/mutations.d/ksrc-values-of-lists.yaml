@@ -1,0 +1,42 @@
+# The values in use of a field that holds several (docs/filters.md, `filter-panel@1` kind `values`).
+format: mutations/1
+mutations:
+  # The widget would send an operator the server refuses on such a field, so choosing a value would empty the list.
+  - id: values-of-a-list-any-of-them
+    rule: C99
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "several(type) ? 'contains_any' : 'in', values"
+    replace: "'in', values"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/filter-panel-values.test.ts
+    fails_with: "not ok .* VALUES: OF A FIELD THAT HOLDS SEVERAL"
+
+  # A json field that is no list of choices would publish a widget whose every read is refused.
+  - id: values-of-a-list-of-choices
+    rule: C99
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: " || (fc.type === 'json' && fc.options.length > 0)"
+    replace: " || true"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/filter-panel-values.test.ts
+    fails_with: "not ok .* VALUES: A FIELD THAT HOLDS SEVERAL IS TAKEN"
+
+  # A yes or no over a list of references would leave the page, or ask `eq`, which such a field does not serve.
+  - id: yes-no-over-a-list-of-references
+    rule: C99
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "const points = (t: string): boolean => t === 'ref' || t === 'refs';"
+    replace: "const points = (t: string): boolean => t === 'ref';"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/filter-panel-values.test.ts
+    fails_with: "not ok .* VALUES: A YES OR NO OVER A LIST OF REFERENCES"
+
+  # The compiler would refuse the page for an operator its widget never sends.
+  - id: yes-no-over-a-list-is-taken
+    rule: C99
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "const asked = fl.kind === 'yes_no' && fc?.ref && fc.type === 'json' ?"
+    replace: "const asked = false ?"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/filter-panel-values.test.ts
+    fails_with: "not ok .* VALUES: THE COMPILER TAKES A YES OR NO"

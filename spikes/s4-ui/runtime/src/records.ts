@@ -14,6 +14,9 @@ import { decide as decideMock, principalFor, type CedarFixture, type CommandResu
 import type { InputMeta } from './preview.ts';
 import { callPath } from './calls.ts';
 import { filePath, type FileValue } from './files.ts';
+
+/** Where a contact of a record is proved with a code (k-contact-unique); `/check` checks the one typed. */
+const contactPath = (entity: string, id: string) => `/v1/records/${encodeURIComponent(entity)}/${encodeURIComponent(id)}/contact-code`;
 import { flattened, nested, withTenantFields } from './own-fields.ts';
 import { withControls } from './filters.ts';
 import { formatOf } from './registry/formats.ts';
@@ -84,7 +87,7 @@ export type EntityMeta = {
   read_model?: ReadColumn[];
 };
 /** A read-model column as the meta lists it. */
-export type ReadColumn = { name: string; kind: string; type?: string | null; label?: string | null; of?: string | null };
+export type ReadColumn = { name: string; kind: string; type?: string | null; label?: string | null; of?: string | null; /** A looked-up closed list or state: its values, worded. */ options?: { value: string; label: string }[] };
 /** The agency's time zone (`tenant.time_zone`) and its both-times switch (`tenant.show_both_times`). */
 export type AgencyTimes = { zone: string; both: boolean };
 
@@ -279,14 +282,19 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
   // its caller unchanged). k-ui-refused-read-no-crash: under it, the one wrapper that asks a refused read (429) again
   // after its Retry-After (runtime/src/retry.ts); writes pass through unchanged.
   const closed = opts.onAccessClosed;
-  // how far the server's clock is ahead of the device's, by its last answer (`now`)
+  // how far the server's clock is ahead of the device's, by its newest answer (`now`); the server's time never goes
+  // back, so one dated earlier is a kept copy, which would hold the clock back by its age
   let ahead = 0;
+  let newest = 0;
   const fetch = (input: string, init?: RequestInit): Promise<Response> =>
     fetchRetrying(input, init, opts.retry).then(
       (r) => {
         noteReached(true);
         const at = Date.parse(r.headers.get('date') ?? '');
-        if (Number.isFinite(at)) ahead = at - Date.now();
+        if (at >= newest) {
+          newest = at;
+          ahead = at - Date.now();
+        }
         if (closed) void isAccessClosed(r).then((yes) => yes && closed());
         return r;
       },
@@ -891,6 +899,17 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
     },
     /** k-offline-queue: sends the writes kept on this phone now (a form pressed again on its kept save); nothing here. */
     sendKept(): void {},
+    /** Sends a code to a contact of the caller's own record (k-contact-unique): the kernel sends it to what the record
+     *  holds now, and answers who may. Never retried: each send counts against the record's hourly sends. */
+    async sendContactCode(entity: string, id: string, field: string): Promise<{ ok: true } | { ok: false; error: ReasonCode }> {
+      const r = await fetch(`${base}${contactPath(entity, id)}`, { method: 'POST', headers: headers(), body: JSON.stringify({ field }) });
+      return r.ok ? { ok: true } : { ok: false, error: await problem(r) };
+    },
+    /** Checks the code typed for that contact: a right one marks it proved. */
+    async checkContactCode(entity: string, id: string, field: string, code: string): Promise<{ ok: true } | { ok: false; error: ReasonCode }> {
+      const r = await fetch(`${base}${contactPath(entity, id)}/check`, { method: 'POST', headers: headers(), body: JSON.stringify({ field, code }) });
+      return r.ok ? { ok: true } : { ok: false, error: await problem(r) };
+    },
     /** Marks a popup on the caller's own account, for the revision they saw. */
     async markPopup(id: string, revision: number, mark: PopupMark): Promise<MarkAnswer> {
       const r = await fetch(`${base}/v1/popups/${encodeURIComponent(id)}/${mark}`, { method: 'POST', headers: headers(), body: JSON.stringify({ revision }) });

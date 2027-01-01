@@ -2309,8 +2309,8 @@ mutations:
   - id: shut-school-create
     rule: shs-1
     file: crates/mod-occurrences/src/lib.rs
-    search: "            shut => shut,\n"
-    replace: "            _ => Ok(()),\n"
+    search: "            open::check(r, s, self.calendar, ctx, (new.site_id, &kind)).await?;\n"
+    replace: "            // any school\n"
     run: cargo test -p server --all-features --test planning_rights a_school_that_is_not_open_takes_no_new_session
     fails_with: "A SESSION AT A SHUT SCHOOL"
     needs: [db]
@@ -2378,11 +2378,119 @@ mutations:
     fails_with: "A SHUT SCHOOL IS TOLD TO A READER"
     needs: [db]
 
+  - id: site-step
+    rule: scks-1
+    file: crates/mod-occurrences/src/open.rs
+    search: "!wanted.any(|step| step == at)"
+    replace: "!wanted.any(|step| step != at)"
+    run: cargo test -p server --all-features --test planning_rights a_school_is_at_the_step_the_agency_asks
+    fails_with: "A SESSION BEFORE THE PARTNERSHIP"
+    needs: [db]
+
+  - id: site-step-kind
+    rule: scks-1
+    file: crates/mod-occurrences/src/open.rs
+    search: ".filter(|(of, _)| *of == kind)"
+    replace: ".filter(|(of, _)| !of.is_empty() && !kind.is_empty())"
+    run: cargo test -p server --all-features --test planning_rights a_school_is_at_the_step_the_agency_asks
+    fails_with: "A KIND NOBODY LISTED"
+    needs: [db]
+
+  - id: site-step-series
+    rule: scks-1
+    file: crates/mod-occurrences/src/commitment.rs
+    search: "let at = (s.site_id, kind.as_str());"
+    replace: "let at = (s.site_id, &kind[..0]);"
+    run: cargo test -p server --all-features --test planning_rights a_school_is_at_the_step_the_agency_asks
+    fails_with: "A SERIES BEFORE THE PARTNERSHIP"
+    needs: [db]
+
+  - id: site-step-move
+    rule: scks-1
+    file: crates/mod-occurrences/src/closed.rs
+    search: "(site, &kind)"
+    replace: "(site, &kind[..0])"
+    run: cargo test -p server --all-features --test planning_rights a_school_is_at_the_step_the_agency_asks
+    fails_with: "A SESSION MOVES BEFORE THE PARTNERSHIP"
+    needs: [db]
+
+  - id: person-mode
+    rule: scks-2
+    file: crates/mod-occurrences/src/open.rs
+    search: "!said.any(|m| m.contains(&mode))"
+    replace: "!said.any(|m| !m.is_empty())"
+    run: cargo test -p server --all-features --test planning_rights people_take_part_in_the_mode_of_the_session
+    fails_with: "A TUTOR OF THE OTHER MODE"
+    needs: [db]
+
+  - id: person-mode-series
+    rule: scks-2
+    file: crates/mod-occurrences/src/commitment.rs
+    search: "in_mode(&people, with, ctx, (&kind, &mode), &named)"
+    replace: "in_mode(&people, with, ctx, (&kind[..0], &mode), &named)"
+    run: cargo test -p server --all-features --test planning_rights people_take_part_in_the_mode_of_the_session
+    fails_with: "A SERIES IN THE OTHER MODE"
+    needs: [db]
+
+  - id: shut-school-pair-told
+    rule: shs-2
+    file: crates/mod-occurrences/src/pairs.rs
+    search: "shut = shut.or(self.open(ctx, s).await.err());"
+    replace: "self.open(ctx, s).await?;\n                shut = shut.or(None);"
+    run: cargo test -p server --all-features --test pair_extend nothing_runs_on_at_a_school_that_is_not_open
+    fails_with: "A SHUT SCHOOL IS TOLD BY A PAIR"
+    needs: [db]
+
+  - id: shut-school-last-told
+    rule: shs-2
+    file: crates/mod-occurrences/src/pairs.rs
+    search: "        if let Some(why) = shut {\n            self.records.dry_run(ctx, writes).await?;\n"
+    replace: "        if let Some(why) = shut {\n"
+    run: cargo test -p server --all-features --test pair_extend nothing_runs_on_at_a_school_that_is_not_open
+    fails_with: "A SHUT SCHOOL IS TOLD BY A LAST DAY"
+    needs: [db]
+
+  - id: person-mode-kind
+    rule: scks-2
+    file: crates/mod-occurrences/src/open.rs
+    search: "kinds.iter().any(|k| k == kind)"
+    replace: "kinds.iter().any(|k| k == kind || k != kind)"
+    run: cargo test -p server --all-features --test planning_rights people_take_part_in_the_mode_of_the_session
+    fails_with: "A KIND THAT ASKS NO MODE"
+    needs: [db]
+
+  - id: person-mode-pupil
+    rule: scks-2
+    file: crates/mod-occurrences/src/lib.rs
+    search: "            (\"beneficiary_id\", new.beneficiary_id),\n        ];"
+    replace: "            (\"beneficiary_id\", None),\n        ];"
+    run: cargo test -p server --all-features --test planning_rights people_take_part_in_the_mode_of_the_session
+    fails_with: "A PUPIL OF THE OTHER MODE"
+    needs: [db]
+
+  - id: person-mode-none
+    rule: scks-2
+    file: crates/mod-occurrences/src/open.rs
+    search: ".filter(|m| !m.is_empty())"
+    replace: ".filter(|_| true)"
+    run: cargo test -p server --all-features --test planning_rights people_take_part_in_the_mode_of_the_session
+    fails_with: "THEIR OWN MODE, A PUPIL WHO NAMES NONE"
+    needs: [db]
+
+  - id: person-mode-added
+    rule: scks-2
+    file: crates/mod-occurrences/src/participants.rs
+    search: "let who = [(\"party_id\", party)];"
+    replace: "let who = [(\"party_id\", Uuid::nil())];"
+    run: cargo test -p server --all-features --test planning_rights people_take_part_in_the_mode_of_the_session
+    fails_with: "SOMEONE ADDED OF THE OTHER MODE"
+    needs: [db]
+
   - id: shut-school-commitment
     rule: shs-3
     file: crates/mod-occurrences/src/engagement.rs
-    search: "match self.open(ctx, &s).await {"
-    replace: "match self.open(ctx, &s).await.or(Ok::<(), PortError>(())) {"
+    search: "let mut runs = self.open(ctx, &s).await;"
+    replace: "let mut runs = self.open(ctx, &s).await.or(Ok::<(), PortError>(()));"
     run: cargo test -p server --all-features --test pair_extend nothing_runs_on_at_a_school_that_is_not_open
     fails_with: "THE TUTOR'S DATES ARE STUCK"
     needs: [db]
@@ -2390,8 +2498,8 @@ mutations:
   - id: shut-school-told
     rule: shs-2
     file: crates/mod-occurrences/src/lib.rs
-    search: "            shut => shut,\n"
-    replace: "            Err(why) => return Err(why),\n"
+    search: "            self.within(ctx, whose, new.starts_at).await\n        }\n        .await;\n"
+    replace: "            self.within(ctx, whose, new.starts_at).await\n        }\n        .await;\n        let outside: PortResult<()> = Ok(outside?);\n"
     run: cargo test -p server --all-features --test planning_rights a_shut_school_is_told_only_to_who_plans_there
     fails_with: "A SHUT SCHOOL IS TOLD"
     needs: [db]
@@ -4608,4 +4716,127 @@ mutations:
     replace: "when: \"kind != 'joint' && status in"
     run: cargo test -p server --all-features --test slice1 a_session_on_site_tells_nobody_the_tutor_is_late
     fails_with: "AN ON-SITE SESSION SAYS THE TUTOR IS LATE"
+    needs: [db]
+
+  - id: person-mode-organiser
+    rule: scks-3
+    file: crates/mod-occurrences/src/lib.rs
+    search: ".chain(new.more.organisers.iter().map(|o| (\"organisers\", *o)))"
+    replace: ".chain(new.more.organisers.iter().take(0).map(|o| (\"organisers\", *o)))"
+    run: cargo test -p server --all-features --test planning_rights everyone_named_takes_part_in_the_mode_of_the_session
+    fails_with: "AN ORGANISER OF THE OTHER MODE"
+    needs: [db]
+
+  - id: person-mode-roster
+    rule: scks-3
+    file: crates/mod-occurrences/src/commitment.rs
+    search: "named.extend(s.roster.iter().map("
+    replace: "named.extend(s.roster.iter().take(0).map("
+    run: cargo test -p server --all-features --test planning_rights everyone_named_takes_part_in_the_mode_of_the_session
+    fails_with: "A SERIES TAKES SOMEONE OF THE OTHER MODE"
+    needs: [db]
+
+  - id: person-mode-told
+    rule: scks-3
+    file: crates/mod-occurrences/src/commitment.rs
+    search: "                self.records.dry_run(ctx, writes.to_vec()).await?;\n                Err(why)"
+    replace: "                Err(why)"
+    run: cargo test -p server --all-features --test planning_rights everyone_named_takes_part_in_the_mode_of_the_session
+    fails_with: "THE MODE IS TOLD TO A READER OF THE SERIES"
+    needs: [db]
+
+  - id: person-mode-runs-on
+    rule: scks-3
+    file: crates/mod-occurrences/src/commitment.rs
+    search: "if writes.iter().any(plans) {"
+    replace: "if had.is_empty() && writes.iter().any(plans) {"
+    run: cargo test -p server --all-features --test planning_rights everyone_named_takes_part_in_the_mode_of_the_session
+    fails_with: "A SERIES RUNS ON IN THE OTHER MODE"
+    needs: [db]
+
+  - id: person-mode-moves
+    rule: scks-3
+    file: crates/mod-occurrences/src/commitment.rs
+    search: "if writes.iter().any(plans) {"
+    replace: "if !writes.is_empty() || writes.iter().any(plans) {"
+    run: cargo test -p server --all-features --test planning_rights everyone_named_takes_part_in_the_mode_of_the_session
+    fails_with: "WHAT IS PLANNED DOES NOT MOVE"
+    needs: [db]
+
+  - id: person-mode-pair
+    rule: scks-3
+    file: crates/mod-occurrences/src/commitment.rs
+    search: "if writes.iter().any(plans) {"
+    replace: "if !had.is_empty() && writes.iter().any(plans) {"
+    run: cargo test -p server --all-features --test pair_extend nothing_runs_on_in_a_mode_its_people_left
+    fails_with: "A PAIR RUNS ON IN THE OTHER MODE"
+    needs: [db]
+
+  - id: person-mode-commitment
+    rule: scks-3
+    file: crates/mod-occurrences/src/engagement.rs
+    search: "runs = self.in_mode(ctx, &s).await;"
+    replace: "runs = Ok(());"
+    run: cargo test -p server --all-features --test pair_extend nothing_runs_on_in_a_mode_its_people_left
+    fails_with: "A COMMITMENT RUNS ON IN THE OTHER MODE"
+    needs: [db]
+
+  - id: person-mode-booked
+    rule: scks-3
+    file: crates/mod-occurrences/src/booking.rs
+    search: "[(\"party_id\", ctx.subject.0)]"
+    replace: "[(\"party_id\", Uuid::nil())]"
+    run: cargo test -p server --all-features --test booking a_meeting_is_booked_in_a_mode_of_ones_own
+    fails_with: "A PLACE BOOKED IN THE OTHER MODE"
+    needs: [db]
+
+  - id: person-mode-new-pupil
+    rule: scks-3
+    file: crates/mod-occurrences/src/participants.rs
+    search: "new_in_mode(&self.settings, ctx, (&kind, &mode), &fields)"
+    replace: "new_in_mode(&self.settings, ctx, (&kind, &mode), &Record::new())"
+    run: cargo test -p server --all-features --test session_roster a_tutor_brings_in_a_pupil_met_at_their_session
+    fails_with: "A PUPIL OF THE OTHER MODE IS BROUGHT IN"
+    needs: [db]
+
+  - id: person-mode-assigned
+    rule: scks-3
+    file: crates/mod-occurrences/src/assignment/save.rs
+    search: "self.in_mode(ctx, (&kind, &mode), &new)"
+    replace: "self.in_mode(ctx, (&kind, &mode), &new[..0])"
+    run: cargo test -p server --all-features --test assignment a_part_takes_pupils_of_its_mode
+    fails_with: "ASSIGN IN THE OTHER MODE"
+    needs: [db]
+
+  - id: person-mode-substitute
+    rule: scks-3
+    file: crates/mod-occurrences/src/lib.rs
+    search: "(\"substitute_id\", new.substitute_id),"
+    replace: "(\"substitute_id\", None),"
+    run: cargo test -p mod-occurrences --all-features a_substitute_takes_part_in_the_mode_of_the_session
+    fails_with: "PLANNED WITH A SUBSTITUTE OF THE OTHER MODE"
+
+  - id: person-mode-substitute-later
+    rule: scks-3
+    file: crates/mod-occurrences/src/lib.rs
+    search: "let who = [(\"substitute_id\", who)];"
+    replace: "let who = [(\"substitute_id\", who).min((\"substitute_id\", Uuid::nil()))];"
+    run: cargo test -p mod-occurrences --all-features a_substitute_takes_part_in_the_mode_of_the_session
+    fails_with: "A SUBSTITUTE OF THE OTHER MODE IS NAMED LATER"
+
+  - id: person-mode-substitute-told
+    rule: scks-3
+    file: crates/mod-occurrences/src/lib.rs
+    search: "                self.records.dry_run(ctx, vec![write(&r)]).await?;\n                return Err(why);"
+    replace: "                return Err(why);"
+    run: cargo test -p mod-occurrences --all-features a_substitute_takes_part_in_the_mode_of_the_session
+    fails_with: "THE MODE IS TOLD BEFORE THE WRITE'S OWN REFUSAL"
+
+  - id: session-kept-as-planned
+    rule: scks-4
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "update: { module_only: true }"
+    replace: "update: { fields: [beneficiary_id] }"
+    run: cargo test -p server --all-features --test session_checks a_session_keeps_what_it_was_planned_as
+    fails_with: "A RECORD WRITE CHANGES beneficiary_id"
     needs: [db]

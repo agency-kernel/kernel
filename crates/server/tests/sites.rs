@@ -1744,6 +1744,95 @@ async fn the_meta_names_the_operators_of_looked_up_fields() {
     );
 }
 
+/// ADR 039 decision 7: a filter offers what a list looks up (a school's city, from its sheet), as this reader is shown
+/// it: a sheet they do not read gives no value and no count. A looked-up code is worded by the metadata, not searched.
+#[tokio::test]
+async fn a_filter_offers_what_a_list_looks_up() {
+    let Some(w) = world().await else { return };
+    for (site, city) in [(w.north, "Lyon"), (w.south, "Lille")] {
+        let body = json!({ "org_unit_id": site.to_string(), "city": city });
+        w.create("manager", "site_profile", body).await;
+    }
+    let ask = async |who: &str, q: &str| {
+        let path = format!("/v1/records/org_unit/values?field=site_city{q}");
+        let (st, j) = w.call("GET", &path, who, None).await;
+        assert_eq!(st, StatusCode::OK, "{who} {q}: {j}");
+        let all = j["values"].as_array().unwrap().iter();
+        all.map(|v| {
+            (
+                v["value"].as_str().unwrap().to_string(),
+                v["count"].as_i64().unwrap(),
+            )
+        })
+        .collect::<Vec<_>>()
+    };
+    let (lyon, lille) = (("Lyon".to_string(), 1), ("Lille".to_string(), 1));
+    assert_eq!(ask("manager", "").await, [lille.clone(), lyon.clone()]);
+    assert_eq!(
+        ask("manager", "&find=yon").await,
+        std::slice::from_ref(&lyon),
+        "FOUND"
+    );
+    assert_eq!(
+        ask("coord", "").await,
+        [lyon],
+        "A SHEET OUT OF REACH IS OFFERED"
+    );
+    // A pupil reads their own school by its name alone: its sheet is refused, not read as empty.
+    let path = "/v1/records/org_unit/values?field=site_city";
+    let (st, j) = w.call("GET", path, "child", None).await;
+    assert_eq!(
+        (st, &j["code"]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!("list.summary_only")
+        ),
+        "A SHEET NOBODY SHOWED THEM: {j}"
+    );
+    // A parent reads theirs, and no sheet of it.
+    assert_eq!(ask("parent", "").await, [], "A SHEET OFFERED TO A PARENT");
+    let (_, j) = w
+        .call(
+            "GET",
+            "/v1/records/org_unit/values?field=site_rooms",
+            "manager",
+            None,
+        )
+        .await;
+    assert_eq!(j["code"], "list.not_filterable", "A NUMBER IS OFFERED: {j}");
+
+    let path = "/v1/records/participation/values?field=occurrence_mode";
+    let (st, j) = w.call("GET", path, "manager", None).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (_, j) = w
+        .call("GET", &format!("{path}&find=rem"), "manager", None)
+        .await;
+    assert_eq!(
+        j["code"], "filter.not_searchable",
+        "A CODE IS SEARCHED: {j}"
+    );
+    let (_, meta) = w
+        .call("GET", "/v1/meta/participation", "manager", None)
+        .await;
+    let of = |f: &str| {
+        let all = meta["read_model"].as_array().unwrap().iter();
+        let c = all.clone().find(|c| c["name"] == f).unwrap();
+        c["options"].as_array().unwrap().clone()
+    };
+    for (f, v) in [("occurrence_mode", "remote"), ("occurrence_status", "done")] {
+        let o = of(f).into_iter().find(|o| o["value"] == v).unwrap();
+        let word = o["label"].as_str().unwrap();
+        assert!(
+            !word.is_empty() && !word.contains('.'),
+            "NO WORDS for {f}: {o}"
+        );
+    }
+    assert!(
+        of("occurrence_label").is_empty(),
+        "a display has no closed list"
+    );
+}
+
 /// A site's department is read from its postal code (blueprint `coded`, k-school-core): Corsica in two halves, three
 /// digits overseas, a zero a spreadsheet dropped. Another code is refused, and a number that says nothing gives none.
 #[tokio::test]

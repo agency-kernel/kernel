@@ -57,8 +57,8 @@ fn pack_with(measures: &str) -> &'static manifest::Manifest {
         ),
         (
             "packs/tutoring/blueprints/individual.yaml",
-            "  measure: [engagement_months, attendance_rate]\n",
-            "  measure: [hours_target, engagement_months, attendance_rate]\n".to_string(),
+            "  measure: [engagement_months, attendance_rate, days_to_pair]\n",
+            "  measure: [hours_target, engagement_months, attendance_rate, days_to_pair]\n".to_string(),
         ),
         (
             "packs/tutoring/blueprints/individual.yaml",
@@ -1728,4 +1728,98 @@ async fn leavers_members_and_activities_are_counted_by_hand() {
         .await;
     let j = w.figure(&w.manager, "membership/members?by=role").await;
     assert_eq!(j["by"]["role"]["tutor"], J::Null, "ONLY THE TEAM: {j}");
+}
+
+/// How long tutors waited for their first pair: their earliest one, whatever became of it, from the day they joined; who
+/// still waits is left out, and what a reader may not see is no wait of 0 days.
+#[tokio::test]
+async fn a_wait_ends_with_the_first_pair_its_reader_sees() {
+    let Some(w) = world().await else { return };
+    let (t, a, b) = (w.tenant.0, w.site_a, w.site_b);
+    let id = Uuid::new_v4;
+    // The day they joined, their pairs (site, start, state), the days waited.
+    let people = [
+        // The first of two, though it ended: 10 days. The other one alone would read 40.
+        (
+            "'2026-01-01'",
+            "active",
+            vec![(a, "2026-02-10", "active"), (a, "2026-01-11", "ended")],
+            Some(10),
+        ),
+        // Paired before the day their record says they joined: no negative wait.
+        (
+            "'2026-03-01'",
+            "active",
+            vec![(a, "2026-02-01", "paused")],
+            Some(0),
+        ),
+        // At a site the coordinator of North does not see: 20 days.
+        (
+            "'2026-01-01'",
+            "active",
+            vec![(b, "2026-01-21", "active")],
+            Some(20),
+        ),
+        ("'2026-01-01'", "active", vec![], None),
+        ("NULL", "active", vec![(a, "2026-01-21", "active")], None),
+        // Gone since: not of the active tutors.
+        (
+            "'2026-01-01'",
+            "archived",
+            vec![(a, "2026-04-11", "ended")],
+            Some(100),
+        ),
+    ];
+    for (n, (joined, status, pairs, waited)) in people.iter().enumerate() {
+        let (row, who) = (id(), id());
+        w.db.exec(&format!(
+            "INSERT INTO individuals (tenant_id, id, site_id, actor_id, first_name, last_name, kind, status, entered_on)
+             VALUES ('{t}', '{row}', '{a}', '{who}', 'Ann', 'Doe', 'tutor', '{status}', {joined})"
+        ))
+        .await;
+        for (site, start, state) in pairs {
+            w.db.exec(&format!(
+                "INSERT INTO engagements (tenant_id, id, site_id, title, service_type_id, delivery_mode, provider_id,
+                   beneficiary_id, starts_on, status)
+                 VALUES ('{t}', '{}', '{site}', 'Pair', '{}', 'in_person', '{who}', '{}', '{start}', '{state}')",
+                id(),
+                id(),
+                id()
+            ))
+            .await;
+        }
+        let (st, j) = w
+            .call(&format!("/v1/records/individual/{row}"), &w.manager)
+            .await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        assert_eq!(j["days_to_pair"], json!(waited), "DAYS WAITED, person {n}");
+    }
+    let path = "individual/first_pair_days";
+    for (who, tok, want, whole) in [
+        // 10, 0 and 20
+        ("manager", &w.manager, json!("10.00"), 3),
+        // 10 and 0
+        ("North coordinator", &w.coord_a, json!("5.00"), 2),
+        ("other agency", &w.other_manager, J::Null, 0),
+    ] {
+        let j = w.figure(tok, path).await;
+        assert_eq!(
+            (&j["value"], j["whole"].as_i64()),
+            (&want, Some(whole)),
+            "THE WAIT as {who}: {j}"
+        );
+    }
+    // With pairs off nobody has a first one: no wait is known, where 0 would say that nobody waits.
+    w.db.exec(&format!(
+        "INSERT INTO config_values (tenant_id, id, key, value)
+         VALUES ('{t}', '{}', 'modules.enabled', '[]'::jsonb)",
+        id()
+    ))
+    .await;
+    let j = w.figure(&w.manager, path).await;
+    assert_eq!(
+        (&j["value"], j["whole"].as_i64()),
+        (&J::Null, Some(0)),
+        "A WAIT NOBODY SHOWS: {j}"
+    );
 }

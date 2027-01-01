@@ -33,6 +33,8 @@ command / timer / flow step ──(same transaction)──▶ deliveries row (pe
    batch), sets its lease (`messaging.lease_seconds`) and `attempts + 1`. Two dispatchers never hold the same row.
    A row claimed more than `messaging.max_attempts` times (a poison row that kills its worker) is dead-lettered at
    claim with `messaging.attempts_exhausted`, unless its last send may have arrived (below): that is asked first.
+   A round starts rows for `workers.agency_seconds` at most: the rest is given back, the attempt not counted, and the
+   next agency has its turn. A provider that hangs delays its own agency.
 4. **Prepare.** Recipient resolution, environment routing, quiet hours, template variant (below). A quiet-hours
    hold moves `next_at` and gives the attempt back; a refusal ends the row with a reason code; a template without
    a matching variant is dead with `messaging.no_variant`.

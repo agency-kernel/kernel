@@ -1,6 +1,6 @@
 // The people directory's test fixture (fixtures/directory/people.json), answered the way the server's records list
-// does (kernel#36): for its own entity only (any other is refused like an unknown list), text in the first or last
-// name, each filter by equality, sorted, paged, with the list's total and a hidden count as a careless server might
+// does (kernel#36): for its own entity only (any other is refused like an unknown list), each word in the first or
+// last name, each filter by equality, sorted, paged, with the list's total and a hidden count as a careless server might
 // add. Unit tests inject `fixtureTransport` into the records API; browser tests serve `fixtureAnswer` on the route.
 // Never imported by the runtime: no build ships these people.
 import fixture from '../fixtures/directory/people.json' with { type: 'json' };
@@ -35,12 +35,13 @@ export function withPeopleContract<C extends { records?: Record<string, any> }>(
 /** The fixture's answer to one read, or null for a list it does not hold (the route answers 404). */
 export function fixtureAnswer(query: PeopleQuery): { items: any[]; total: number; hidden: number; can: { create: boolean } } | null {
   if (query.entity !== fixture.entity) return null;
-  const q = (query.q ?? '').trim().toLocaleLowerCase();
-  const has = (v: unknown) => typeof v === 'string' && v.toLocaleLowerCase().includes(q);
+  // each word of the search is in the first or the last name, as the server reads it (a full name finds its person)
+  const words = (query.q ?? '').trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const has = (v: unknown, w: string) => typeof v === 'string' && v.toLocaleLowerCase().includes(w);
   const key = query.sort?.replace(/^-/, '');
   const dir = query.sort?.startsWith('-') ? -1 : 1;
   const all = (fixture.items as any[])
-    .filter((x) => Object.entries(query.filters ?? {}).every(([k, v]) => String(x[k]) === v) && (query.present ?? []).every((k) => x[k] != null && x[k] !== '') && (!q || has(x.first_name) || has(x.last_name)))
+    .filter((x) => Object.entries(query.filters ?? {}).every(([k, v]) => String(x[k]) === v) && (query.present ?? []).every((k) => x[k] != null && x[k] !== '') && words.every((w) => has(x.first_name, w) || has(x.last_name, w)))
     .sort((a, b) => (key ? String(a[key] ?? '').localeCompare(String(b[key] ?? '')) * dir : 0));
   const offset = query.offset ?? 0;
   const limit = query.limit ?? 20;

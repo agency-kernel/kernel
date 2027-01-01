@@ -356,6 +356,11 @@ pub(crate) enum Measure<'a> {
         room: Option<Box<Count<'a>>>,
         over_default: u32,
     },
+    /// Whole days from the listed row's `from` to the earliest `to` of the counted rows.
+    DaysToFirst {
+        from: &'static str,
+        to: &'static str,
+    },
     MonthsSince {
         of: &'static str,
         today: chrono::NaiveDate,
@@ -550,6 +555,7 @@ pub(crate) fn count_expr(c: &Count, outer: &Table, b: &mut Binder) -> Result<Str
         Measure::Rows
         | Measure::SumMinutes { .. }
         | Measure::SumOf { .. }
+        | Measure::DaysToFirst { .. }
         | Measure::Distinct { .. } => {}
     }
     let access = match &c.view {
@@ -755,6 +761,19 @@ pub(crate) fn count_expr(c: &Count, outer: &Table, b: &mut Binder) -> Result<Str
                 .name;
             format!("coalesce(sum(_rel.{col}), 0)::int8")
         }
+        Measure::DaysToFirst { from, to } => {
+            let col = |t: &Table, n: &str| {
+                t.column(n)
+                    .map(|x| x.name)
+                    .ok_or_else(|| KernelError::Config(format!("count {}: no column {n}", c.name)))
+            };
+            let first = format!("min(_rel.{})", col(c.table, to)?);
+            let from = format!("{}.{}", outer.name, col(outer, from)?);
+            // `greatest` leaves a null out: without either date it would read 0.
+            format!(
+                "CASE WHEN {first} IS NOT NULL AND {from} IS NOT NULL THEN greatest({first} - {from}, 0) END::int8"
+            )
+        }
         _ => "count(*)".to_string(),
     };
     Ok(format!(
@@ -769,8 +788,11 @@ pub(crate) fn count_expr(c: &Count, outer: &Table, b: &mut Binder) -> Result<Str
 /// AS _u(_p))`, nulls left out by `count`. `rows` is the counted rows' select (`None`: the reader sees none of them);
 /// 0 for any other measure without rows, as a plain count.
 fn distinct_of(c: &Count, outer: &Table, rows: Option<String>) -> Result<String, KernelError> {
-    let Measure::Distinct { with, .. } = c.measure else {
-        return Ok("0::int8".into());
+    let with = match c.measure {
+        Measure::Distinct { with, .. } => with,
+        // Of rows nobody shows the reader there is no first: no wait, and not one of 0 days.
+        Measure::DaysToFirst { .. } => return Ok("NULL::int8".into()),
+        _ => return Ok("0::int8".into()),
     };
     let mut parts: Vec<String> = rows.into_iter().collect();
     for w in with {
@@ -1654,15 +1676,20 @@ pub(crate) fn values_in_use(
     target: Option<(&Table, &Residual)>,
     find: Option<&str>,
     (limit, offset): (u32, u32),
-    counts: &[Count],
-    masks: &[LabelMask],
+    (counts, lookups, masks): (&[Count], &[Lookup], &[LabelMask]),
 ) -> Result<Built, KernelError> {
-    let c = t
-        .column(field)
-        .ok_or_else(|| KernelError::Invalid(Reason::new("field.unknown").with("field", field)))?;
     let mut b = Binder::new(tenant);
-    let col = cond_col(t, c.name, masks, &mut b)?;
-    let (value, each) = if c.ty == crate::catalog::SqlType::Jsonb {
+    // What is looked up is read as the list shows it to this reader.
+    let (col, ty) = match lookups.iter().find(|k| k.name == field) {
+        Some(k) => (lookup_expr(k, t, masks, &mut b)?, k.ty),
+        None => {
+            let c = t.column(field).ok_or_else(|| {
+                KernelError::Invalid(Reason::new("field.unknown").with("field", field))
+            })?;
+            (cond_col(t, c.name, masks, &mut b)?, c.ty)
+        }
+    };
+    let (value, each) = if ty == crate::catalog::SqlType::Jsonb {
         let list =
             format!("CASE WHEN jsonb_typeof({col}) = 'array' THEN {col} ELSE '[]'::jsonb END");
         (

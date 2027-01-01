@@ -1,0 +1,31 @@
+format: mutations/1
+mutations:
+  # The made-up people list reads a full name as one word: a list a person is about to press empties under the finger.
+  - id: kds-b8-words
+    rule: kds-b8-1
+    file: spikes/s4-ui/test/people-fixture.ts
+    search: ".split(/\\s+/).filter(Boolean);"
+    replace: ".split('|').filter(Boolean);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/directory.test.ts
+    fails_with: "A FULL NAME FINDS NOBODY"
+
+  # A default whose choices could not be read shows as "Any" while it filters the list.
+  - id: kds-b8-any-web
+    rule: kds-b8-4
+    file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
+    search: "(!!by || (failed && !!fm"
+    replace: "(!!by || (failed && !fm"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "SERVED web 1440: a default whose choices"'
+    fails_with: "SERVED: WHAT FILTERS THE LIST IS NAMED, web"
+
+  # A default whose choices could not be read shows as "Any" while it filters the list.
+  - id: kds-b8-any-native
+    rule: kds-b8-4
+    file: spikes/s4-ui/web/src/blocks/filter-panel/native.tsx
+    search: "(!!by || (failed && !!fm"
+    replace: "(!!by || (failed && !fm"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off --timeout 20000 served-filters -g "SERVED native 375: a default whose choices"'
+    fails_with: "SERVED: WHAT FILTERS THE LIST IS NAMED, native"

@@ -765,6 +765,8 @@ impl<R: Records, S: Settings> Derivation<R, S> {
                     .await
                     .map(|_| ())
             }
+            // Someone who is in the call took part, whatever modes their record names: this says what happened, and puts
+            // nobody on the session (`crate::open::in_mode` was asked when they, or the child whose place it is, were).
             None => {
                 let role = role.unwrap_or_default();
                 let r = Record::from([
