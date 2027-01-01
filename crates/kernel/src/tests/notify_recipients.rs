@@ -760,6 +760,13 @@ async fn the_shipped_steps_reach_people_who_may_see_their_records() {
         a.id.0, s.provider, a.here
     ))
     .await;
+    let invitation = Uuid::now_v7();
+    w.db.exec(&format!(
+        "INSERT INTO meeting_invitations (tenant_id, id, occurrence_id, site_id, party_id, invited_by, title, starts_at) \
+         VALUES ('{0}', '{invitation}', '{1}', '{2}', '{guardian}', '{manager}', 'Welcome', '2027-01-08T16:00:00Z')",
+        a.id.0, s.id, a.here
+    ))
+    .await;
     let m = manifest::tutoring();
     let sources = manifest::tutoring_sources().files;
     let files: Vec<&str> = (sources.iter())
@@ -813,6 +820,7 @@ async fn the_shipped_steps_reach_people_who_may_see_their_records() {
                 ("occurrence", "") if auto.id.starts_with("session_") => {
                     (s.id, vec![s.beneficiary, guardian, s.provider])
                 }
+                ("occurrence", "") if auto.id == "meeting_recap" => (s.id, vec![a.admin.0]),
                 ("occurrence", "") if auto.id.starts_with("meeting_") => (s.id, vec![guardian]),
                 ("occurrence", "") if auto.id.starts_with("report_reminder_") => {
                     (s.id, vec![s.provider])
@@ -829,7 +837,9 @@ async fn the_shipped_steps_reach_people_who_may_see_their_records() {
                 }
                 ("participation", "") => (place, vec![guardian]),
                 ("background_check", "") => (check, vec![coordinator]),
+                ("meeting_invitation", "") => (invitation, vec![guardian]),
                 ("individual", "") => (person, vec![s.provider]),
+                ("series", "") if auto.id == "meeting_series_recap" => (series, vec![a.admin.0]),
                 ("series", "") => (series, vec![s.beneficiary, guardian, s.provider]),
                 ("engagement", "") => (pair, vec![s.beneficiary, guardian, s.provider]),
                 ("occurrence", "beneficiary_id") => (s.id, vec![s.beneficiary]),

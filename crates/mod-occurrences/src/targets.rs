@@ -113,14 +113,16 @@ impl<R: Records, S: Settings> Booking<R, S> {
         Ok(rows)
     }
 
-    /// The people `meeting` is meant for who have no place on it, nor their family, and whether there are more than
-    /// `booking.invited_max`. Those the caller sees only.
+    /// The people `meeting` is meant for who were not invited to it and have no place on it, nor their family, and
+    /// whether there are more than `booking.invited_max`; a meeting of a series counts with its other dates. Those the
+    /// caller sees only, and told to whoever may invite them.
     pub async fn invited(
         &self,
         ctx: &RequestCtx,
         meeting: RecordId,
     ) -> PortResult<(Vec<Uuid>, bool)> {
         let m = self.records.get(ctx, ENTITY, meeting).await?;
+        self.may_invite(ctx, &m).await?;
         self.check_bookable(ctx, &m).await?;
         let audience = read::opt_text(&m, "audience")?;
         let audiences = texts(&self.settings, ctx, AUDIENCES).await?;
@@ -134,16 +136,35 @@ impl<R: Records, S: Settings> Booking<R, S> {
             .map(|(_, role)| role)
             .collect();
         let seated = seats::seated_roles(&self.blueprint);
-        // Someone staff took off it is not invited back, nor is its provider: booking does not offer it to them.
+        // Someone staff took off it is not invited back, nor is its provider: booking does not offer it to them. Nor is
+        // whoever was invited already.
         let mut has = BTreeSet::new();
         let mut off = BTreeSet::from_iter(read::opt_uuid(&m, "provider_id")?);
-        for p in self.of(PARTICIPATIONS, "occurrence_id", meeting.0).await? {
+        let parts = self.lineage(&m).await?;
+        off.extend(self.already_invited(&m, parts.first().copied()).await?);
+        let mut on = self.of(PARTICIPATIONS, "occurrence_id", meeting.0).await?;
+        for part in &parts {
+            for d in self.of(ENTITY, "series_id", *part).await? {
+                let date = read::uuid(&d, "id")?;
+                if date != meeting.0 && self.check_live(&d).is_ok() {
+                    off.extend(read::opt_uuid(&d, "provider_id")?);
+                    on.extend(self.of(PARTICIPATIONS, "occurrence_id", date).await?);
+                }
+            }
+        }
+        for p in on {
             if taken_off(&p)? {
                 off.insert(read::uuid(&p, "party_id")?);
             }
-            if seated.contains(&read::text(&p, "role")?) && !removed(&p)? {
+            if removed(&p)? {
+                continue;
+            }
+            if seated.contains(&read::text(&p, "role")?) {
                 has.insert(read::uuid(&p, "party_id")?);
                 has.extend(read::opt_uuid(&p, "place_of")?);
+            } else {
+                // An organiser is on it already.
+                off.insert(read::uuid(&p, "party_id")?);
             }
         }
         // The children of those who have a place: whoever shares one shares it.

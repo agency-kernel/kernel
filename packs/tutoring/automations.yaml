@@ -785,6 +785,82 @@ automations:
           purpose: session_updates
           payload: { starts_at: session.starts_at }
           names: { pupil_name: party_label }
+  # Staff invited someone to a collective meeting (blueprints/meeting_invitation.yaml): here and by e-mail, once for a
+  # whole series.
+  - id: meeting_invited
+    version: 1
+    label: automation.meeting_invited
+    run_as: reminders
+    trigger: { record_created: { entity: meeting_invitation } }
+    when: "record.series_id == null"
+    actions:
+      - notify:
+          id: tell
+          recipients: [{ field: party_id }]
+          channel: in_app
+          template: message.gathering.invited
+          purpose: session_updates
+          payload: { title: title, starts_at: starts_at }
+      - notify:
+          id: mail
+          recipients: [{ field: party_id }]
+          channel: email
+          template: message.gathering.invited
+          purpose: session_updates
+          payload: { title: title, starts_at: starts_at }
+  - id: meeting_series_invited
+    version: 1
+    label: automation.meeting_series_invited
+    run_as: reminders
+    trigger: { record_created: { entity: meeting_invitation } }
+    when: "record.series_id != null"
+    actions:
+      - notify:
+          id: tell
+          recipients: [{ field: party_id }]
+          channel: in_app
+          template: message.gathering.series_invited
+          purpose: session_updates
+          payload: { title: title, starts_at: starts_at }
+      - notify:
+          id: mail
+          recipients: [{ field: party_id }]
+          channel: email
+          template: message.gathering.series_invited
+          purpose: session_updates
+          payload: { title: title, starts_at: starts_at }
+  # A collective meeting, or a series of them, was planned: the staff of its site whom the agency lists are told, but not
+  # whoever planned it. The new half of a split series is no news.
+  - id: meeting_recap
+    version: 1
+    label: automation.meeting_recap
+    run_as: reminders
+    trigger: { record_created: { entity: occurrence, where: { meeting_type: [collective] } } }
+    when: "record.starts_at > now && record.series_id == null"
+    actions:
+      - notify:
+          id: tell
+          recipients: [{ staff: { roles_key: booking.recap_to, at: site_id } }]
+          except_actor: true
+          channel: in_app
+          template: message.gathering.planned
+          purpose: session_updates
+          payload: { title: title, starts_at: starts_at }
+  - id: meeting_series_recap
+    version: 1
+    label: automation.meeting_series_recap
+    run_as: reminders
+    trigger: { record_created: { entity: series, where: { meeting_type: [collective] } } }
+    when: "record.split_from == null && record.horizon_end > now"
+    actions:
+      - notify:
+          id: tell
+          recipients: [{ staff: { roles_key: booking.recap_to, at: site_id } }]
+          except_actor: true
+          channel: in_app
+          template: message.gathering.series_planned
+          purpose: session_updates
+          payload: { title: title, starts_at: starts_at }
   # The two reminders of a meeting, each as long before it as the agency sets (`reminder.signup_*`). A meeting that
   # started, or was cancelled, reminds nobody.
   - id: meeting_info_reminder_day

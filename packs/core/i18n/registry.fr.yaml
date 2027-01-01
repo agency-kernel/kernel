@@ -409,6 +409,8 @@ registry.help.booking.several_cancel: "Si chacun peut libérer lui-même sa plac
 registry.help.booking.closes_hours: "Combien d'heures avant son début une réunion ne peut plus être réservée. 0 : jusqu'au début."
 registry.help.booking.targets: "Quel champ d'une réunion désigne les personnes concernées, et avec quel champ de la personne il est comparé."
 registry.help.booking.invited_max: "Combien de personnes au plus la liste des personnes encore à inviter à une réunion contient. Plafonné par la valeur de la plateforme."
+registry.help.booking.invite_types: "Les types de réunion auxquels le personnel invite les personnes par un message, comme une réunion collective."
+registry.help.booking.recap_to: "Le personnel du site qui reçoit un message dans l'application quand une réunion collective, ou une série, est planifiée. Personne dans la liste : personne n'est prévenu."
 registry.help.booking.default_places: "Combien de personnes peuvent réserver une réunion sans nombre de places. Plafonné par la valeur de la plateforme."
 registry.help.booking.slots_max: "Combien de réunions de chaque type sont proposées, les plus proches d'abord. Plafonné par la valeur de la plateforme."
 registry.help.series.group_kinds: "Types de séance qui contiennent des séances enfants. Modifier la série déplace aussi leurs enfants."

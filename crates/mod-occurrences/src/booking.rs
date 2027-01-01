@@ -714,7 +714,7 @@ impl<R: Records, S: Settings> Booking<R, S> {
     }
 
     /// A cancelled meeting was attended by nobody.
-    fn check_live(&self, m: &Record) -> PortResult<()> {
+    pub(crate) fn check_live(&self, m: &Record) -> PortResult<()> {
         if let (Some(l), Some(c)) = (&self.blueprint.lifecycle, &self.blueprint.conflicts) {
             let state = read::text(m, &l.field)?;
             if c.ignore_states.contains(&state) {

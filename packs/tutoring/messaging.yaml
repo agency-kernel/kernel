@@ -311,6 +311,26 @@ templates:
     variables: { starts_at: time }
     variants:
       - { id: default, text: message.onboarding.info_booked }
+  - key: message.gathering.invited
+    label: message_name.invitation.invited
+    variables: { title: text, starts_at: time }
+    variants:
+      - { id: default, text: message.gathering.invited }
+  - key: message.gathering.series_invited
+    label: message_name.invitation.series_invited
+    variables: { title: text, starts_at: time }
+    variants:
+      - { id: default, text: message.gathering.series_invited }
+  - key: message.gathering.planned
+    label: message_name.invitation.planned
+    variables: { title: text, starts_at: time }
+    variants:
+      - { id: default, text: message.gathering.planned }
+  - key: message.gathering.series_planned
+    label: message_name.invitation.series_planned
+    variables: { title: text, starts_at: time }
+    variants:
+      - { id: default, text: message.gathering.series_planned }
   - key: message.onboarding.info_reminder_day
     label: message_name.onboarding.info_reminder_day
     variables: { starts_at: time }

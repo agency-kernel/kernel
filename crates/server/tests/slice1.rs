@@ -751,6 +751,10 @@ async fn same_tenant_scope_probes() {
             "no meeting in this world: covered by booking.rs a_meeting_is_for_the_people_it_is_meant_for (403 for a tutor; 404 for another school's coordinator and another agency's)",
         ),
         (
+            "/v1/bookings/{id}/invite",
+            "no meeting in this world: covered by booking.rs people_are_invited_once_a_series (403 for a tutor and for staff of another school who see the meeting; 404 for another agency)",
+        ),
+        (
             "/v1/bookings/open",
             "no meeting in this world, and one is offered to people it does not name: covered by booking.rs (another audience, another school, another agency)",
         ),

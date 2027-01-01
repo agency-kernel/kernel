@@ -2399,6 +2399,36 @@
       "relative"
     ]
   },
+  "meeting_invitation": {
+    "id": [
+      "in"
+    ],
+    "occurrence_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "series_id": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "site_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "party_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "party_label": [
+      "contains"
+    ]
+  },
   "notification_setting": {
     "id": [
       "in"

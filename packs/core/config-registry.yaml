@@ -404,6 +404,23 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [mod-occurrences]
     label: config.booking.invited_max
+  # Meeting types whose people staff invite.
+  - key: booking.invite_types
+    owner: mod-occurrences
+    type: text_list
+    default: []
+    scopes: [platform, pack]
+    consumers: [mod-occurrences]
+    label: config.booking.invite_types
+  # The staff of the site told when a collective meeting, or a series of them, is planned.
+  - key: booking.recap_to
+    owner: kernel
+    type: text_list
+    default: [coordinator, manager]
+    allowed: [coordinator, manager]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.booking.recap_to
   # Whether they give a place on one of those back themselves.
   - key: booking.several_cancel
     owner: mod-occurrences

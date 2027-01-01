@@ -24,11 +24,12 @@ automations:
       - command: { name: cancel, inputs: { reason: beneficiary_unavailable } }
 ```
 
-- **Triggers** (closed list): `record_created { entity }`, `record_changed { entity, fields? }`,
+- **Triggers** (closed list): `record_created { entity, where? }`, `record_changed { entity, fields? }`,
   `state_entered { entity, states }`, `relative_time { entity, field, offset: { minutes | days | before | after }, where? }`,
   `erase_asked { entity }` (someone asked to erase the person the record is about, ADR 048: once for each request, and
   not when it was called off before the job ran; its payload alone may read `event.due_at`, the day the erase begins),
   `schedule { at: "HH:MM", days?, for_each: entity, filter?, settings? }`. Anything else is a load error.
+  `where`: values of text fields fixed at creation; no job is planned for a record that holds others.
 - **Delay as a setting** (`before: <key>`, `after: <key>`): the minutes an `int` key with a `min` of 0 or more gives, so
   each agency chooses how long before or after, inside the key's limits, and never on which side. Changing the setting
   re-plans every pending job in the same transaction; what already ran is not run again.

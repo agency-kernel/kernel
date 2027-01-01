@@ -114,7 +114,13 @@ pub const ERASE_DUE: &str = "event.due_at";
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Trigger {
     /// A record of the entity was created.
-    RecordCreated { entity: String },
+    RecordCreated {
+        entity: String,
+        /// Text fields fixed at creation and the values a record holds for the automation to run at all, as in
+        /// `relative_time`: no job is planned for the others.
+        #[serde(default, rename = "where", skip_serializing_if = "BTreeMap::is_empty")]
+        where_in: BTreeMap<String, Vec<String>>,
+    },
     /// A record was updated (any field, or one of `fields`).
     RecordChanged {
         entity: String,
@@ -172,7 +178,7 @@ impl Trigger {
     }
     pub fn entity(&self) -> &str {
         match self {
-            Trigger::RecordCreated { entity }
+            Trigger::RecordCreated { entity, .. }
             | Trigger::RecordChanged { entity, .. }
             | Trigger::StateEntered { entity, .. }
             | Trigger::CommandRun { entity, .. }

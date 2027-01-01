@@ -476,6 +476,13 @@ pub(crate) fn typed_inputs(
     Ok(out)
 }
 
+/// Whether the record holds the fixed values a trigger's `where` names: no job is planned for the others.
+fn holds(r: &Record, where_in: &BTreeMap<String, Vec<String>>) -> bool {
+    where_in
+        .iter()
+        .all(|(f, values)| matches!(r.get(f), Some(Value::Text(v)) if values.contains(v)))
+}
+
 fn time_of(r: &Record, f: &str) -> Option<DateTime<Utc>> {
     match r.get(f) {
         Some(Value::Time(t)) => Some(*t),
@@ -657,11 +664,13 @@ impl Kernel {
         for a in list {
             let event_key = |kind: &str| format!("ev/{}/{kind}/{id}/{}", a.id, Uuid::now_v7());
             let planned = match &a.trigger {
-                Trigger::RecordCreated { .. } if ev.created => Some((
-                    event_key("created"),
-                    asap(),
-                    JobEvent::of(EventKind::Created),
-                )),
+                Trigger::RecordCreated { where_in, .. } if ev.created && holds(rec, where_in) => {
+                    Some((
+                        event_key("created"),
+                        asap(),
+                        JobEvent::of(EventKind::Created),
+                    ))
+                }
                 Trigger::RecordChanged { fields, .. }
                     if !ev.created
                         && (fields.is_empty() || fields.iter().any(|f| ev.fields.contains(f))) =>
@@ -706,11 +715,7 @@ impl Kernel {
                     offset,
                     where_in,
                     ..
-                } if (ev.created || ev.fields.contains(field))
-                    && where_in.iter().all(|(f, values)| {
-                        matches!(rec.get(f), Some(Value::Text(v)) if values.contains(v))
-                    }) =>
-                {
+                } if (ev.created || ev.fields.contains(field)) && holds(rec, where_in) => {
                     let Some(base) = time_of(rec, field) else {
                         continue;
                     };

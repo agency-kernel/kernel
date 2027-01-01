@@ -1551,6 +1551,12 @@ fn flow_steps_and_template_variants() {
             "automation.invitation_staff/v1.tell",
             "automation.meeting_info_booked/v1.tell",
             "automation.meeting_welcome_booked/v1.tell",
+            "automation.meeting_invited/v1.tell",
+            "automation.meeting_invited/v1.mail",
+            "automation.meeting_series_invited/v1.tell",
+            "automation.meeting_series_invited/v1.mail",
+            "automation.meeting_recap/v1.tell",
+            "automation.meeting_series_recap/v1.tell",
             "automation.meeting_info_reminder_day/v1.tell",
             "automation.meeting_info_reminder_hour/v1.tell",
             "automation.meeting_welcome_reminder_day/v1.tell",
@@ -2248,6 +2254,11 @@ fn audiences_by_slot_role_sets_and_repeated_keys() {
     );
     // A role named only in a policy comment is not a role.
     let e = tutoring_with_all(&[
+        (
+            "packs/tutoring/access/policies.d/meeting_invitation.cedar",
+            "Role::\"manager\"",
+            "Role::\"coordinator\"",
+        ),
         (
             "packs/tutoring/access/policies.cedar",
             "permit (principal in Role::\"manager\"",
@@ -3017,7 +3028,7 @@ fn automations_resolve_in_the_pack() {
         m
     };
     let m = tutoring();
-    assert_eq!(m.live_automations().len(), 70);
+    assert_eq!(m.live_automations().len(), 74);
     assert_eq!(m.principal("planning").unwrap().role(), "system_planning");
     refused(
         AUTO,
@@ -6376,6 +6387,7 @@ fn no_set_of_recipients_reads_an_internal_field() {
         let on = |m: &Manifest| {
             let t = Trigger::RecordCreated {
                 entity: "occurrence".into(),
+                where_in: Default::default(),
             };
             crate::recipients::check(m, m.blueprint("occurrence").unwrap(), &n, Some(&t))
         };
@@ -14995,6 +15007,29 @@ fn a_delay_setting_and_its_fixed_values_are_checked_at_load() {
         let e = load(to);
         assert!(e.contains(why), "a wrong delay loads: {to} {e}");
     }
+    // A created record's automation is planned by fixed values too.
+    let created = |to: &str| {
+        let from = "entity: occurrence, where: { meeting_type: [collective] }";
+        let e = tutoring_with(AUTO, from, &format!("entity: occurrence, where: {to}")).err();
+        e.map(|e| e.to_string()).unwrap_or_default()
+    };
+    assert_eq!(created("{ kind: [meeting] }"), "");
+    let e = created("{ status: [planned] }");
+    assert!(
+        e.contains("where status is no list of values of a fixed field"),
+        "a created record is picked by a value that changes: {e}"
+    );
+    // Nor by an internal field: whether the run is on the trail would tell its value.
+    let e = tutoring_with(
+        "packs/tutoring/blueprints/series.yaml",
+        "  entity_type: Series\n",
+        "  entity_type: Series\n  internal: [meeting_type]\n",
+    );
+    let e = e.err().map(|e| e.to_string()).unwrap_or_default();
+    assert!(
+        e.contains("record_created where internal field meeting_type"),
+        "a created record is picked by an internal field: {e}"
+    );
     // A key that may be negative would put the reminder after the start.
     let min = "    default: 1440\n    min: 60\n";
     let e = tutoring_with(
@@ -16023,6 +16058,7 @@ fn a_step_honouring_a_choice_is_checked() {
     let good = "{ entity: notification_setting, party: actor_id, field: session_reminders }";
     let created = Trigger::RecordCreated {
         entity: "occurrence".into(),
+        where_in: Default::default(),
     };
     let on = |m: &Manifest, honours: &str, rest: &str, trigger: Option<&Trigger>| {
         let n: Notify = serde_yaml_ng::from_str(&format!(
