@@ -3742,6 +3742,15 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.legacy.source_name
+  # Whose holders may have their own account erased (ADR 048), signed in as themself. Empty: nobody asks for themself.
+  - key: people.erase_self_roles
+    owner: kernel
+    type: text_list
+    default: []
+    allowed: [learner, parent, tutor, referent, remote_coordinator, coordinator, manager]
+    scopes: [tenant]
+    consumers: [kernel]
+    label: config.people.erase_self_roles
   # A request to erase a person waits this long (ADR 048); it can be called off until then.
   - key: people.erase_wait_days
     owner: kernel

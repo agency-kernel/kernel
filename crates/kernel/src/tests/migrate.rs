@@ -400,6 +400,80 @@ async fn the_audit_migration_takes_the_email_out_of_old_rows() {
     }
 }
 
+/// ADR 048: the words typed for an assisted look go from the rows of `assisted.ask`, for every agency. Nothing else of
+/// a row changes, no row goes, and a second run changes nothing.
+#[tokio::test]
+async fn the_audit_migration_takes_the_typed_words_out_of_old_requests() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let a = db.admin().await;
+    let sql = MIGRATIONS
+        .iter()
+        .find(|(n, _)| n.contains("audit_assist_words"))
+        .expect("the audit migration")
+        .1;
+    for _ in 0..2 {
+        let t = Uuid::new_v4();
+        a.execute("INSERT INTO tenants (id, name) VALUES ($1, 'old')", &[&t])
+            .await
+            .unwrap();
+        for (action, reason, generated) in [
+            ("assisted.ask", "Lea Example cannot find her lesson", false),
+            ("assisted.ask", "Changed: assisted-access/1", true),
+            ("settings.put", "typed for a setting", false),
+        ] {
+            a.execute(
+                "INSERT INTO audit_log (id, tenant_id, by_operator, actor_id, action, object, to_value, reason, \
+                 reason_generated) VALUES ($1, $2, false, $2, $3, 'o', '{\"minutes\": 15}', $4, $5)",
+                &[&Uuid::new_v4(), &t, &action, &reason, &generated],
+            )
+            .await
+            .unwrap();
+        }
+    }
+    let rows = async |what: &str| {
+        let q = format!("SELECT ({what})::text FROM audit_log l ORDER BY id");
+        let rows = a.query(&q, &[]).await.unwrap();
+        rows.iter()
+            .map(|r| r.get::<_, String>(0))
+            .collect::<Vec<_>>()
+    };
+    let rest = "to_jsonb(l) - 'reason'";
+    let before = rows(rest).await;
+    // Row-level security holds for who runs it, as for the owner of a hosted database: a superuser would pass it.
+    a.batch_execute("GRANT SELECT, UPDATE ON audit_log TO kernel_app")
+        .await
+        .unwrap();
+    for _ in 0..2 {
+        let as_app = format!("BEGIN; SET LOCAL ROLE kernel_app; {sql}; COMMIT");
+        a.batch_execute(&as_app).await.unwrap();
+        let said = rows("action || ': ' || reason").await;
+        let n = |x: &str| said.iter().filter(|r| *r == x).count();
+        assert_eq!(
+            n("settings.put: typed for a setting"),
+            2,
+            "WHAT WAS TYPED FOR SOMETHING ELSE WENT TOO"
+        );
+        assert_eq!(
+            (
+                n(&format!(
+                    "assisted.ask: {}",
+                    crate::platform::audit::FORGOTTEN
+                )),
+                n("assisted.ask: Changed: assisted-access/1")
+            ),
+            (2, 2),
+            "THE LOG KEEPS THE WORDS TYPED FOR A LOOK"
+        );
+        assert_eq!(
+            rows(rest).await,
+            before,
+            "MORE THAN THE WORDS OF A ROW CHANGED"
+        );
+    }
+}
+
 /// G11: a database that already holds online occurrences keeps their links in `data.video`, readable by every viewer.
 /// The occurrence-rooms migration moves each link to its room record and takes `video` out of `data`, in the shared
 /// tables and in an own-schema placement alike; a second run changes nothing.

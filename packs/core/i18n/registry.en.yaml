@@ -252,6 +252,7 @@ registry.help.programme.popularity_modes: "Only people in these delivery modes a
 registry.help.programme.popularity_read_max: "The most rows each list reads for one programme. Past it, the answer says that people may be missing."
 registry.help.period.terms: "Each school year created from now on gets these terms: a name (no longer than a term's name may be), a first day and a last day. Existing years keep theirs."
 registry.help.people.erase_wait_days: "In days. From the request on, nothing changes for this time, and the person or staff can call it off."
+registry.help.people.erase_self_roles: "People in these roles may ask that their own account is erased, after the wait below. Without it, staff ask for them. Think of the rules you must follow for children and for the records you have to keep. Empty: nobody may ask for themself."
 registry.help.people.erase_reason_max: "What staff type when they stop an erase. It stays in the history of the record until the person is erased, and only staff who may erase the person read it."
 registry.help.person.surname_letters: "How many letters of the surname are stored for a pupil whose surname is shortened. Names already stored do not change."
 registry.help.person.surname_mixed: "What happens to a pupil who is in a mode that shortens the surname and in another one: keep the full surname or shorten it. Names already stored do not change."

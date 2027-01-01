@@ -36,6 +36,7 @@ keys:
   help.link: { group: help, order: 10, risk: low, help: registry.help.help.link, level: advanced }
   help.phone: { group: help, order: 20, risk: low, help: registry.help.help.phone, level: advanced }
   legacy.source_name: { group: organisation, order: 80, risk: low, help: registry.help.legacy.source_name, level: advanced }
+  people.erase_self_roles: { group: access, order: 165, risk: high, help: registry.help.people.erase_self_roles, level: advanced }
   people.erase_wait_days: { group: access, order: 170, risk: high, help: registry.help.people.erase_wait_days, level: advanced }
   people.erase_reason_max: { group: access, order: 172, risk: low, help: registry.help.people.erase_reason_max, level: advanced }
   person.surname_short_modes: { group: organisation, order: 50, risk: medium, help: registry.help.person.surname_short_modes, level: advanced }

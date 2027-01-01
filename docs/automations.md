@@ -117,7 +117,7 @@ the frozen `0002_tenant_tables.sql`; closed lists and the lease invariant in `00
 | `attempts`, `next_at`, `lease_owner`, `lease_until`, `reason` | the lease core's columns |
 
 Job keys: `ev/<automation>/<kind>/<record>/<event id>` for record events, `ev/<automation>/<request>/<person>` for an
-asked erase, `ev/<automation>/<request>` for an asked erase, `rt/<automation>/<record>/<instant>` for
+asked erase, `rt/<automation>/<record>/<instant>` for
 relative times (by instant, not version: saving the record again or publishing a version adds no second run for the
 same instant), `sc/<automation>/<local date and time>` for a schedule firing (a zone change does not fire the same
 local time twice), `.../r/<record>` for its per-record jobs and

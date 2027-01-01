@@ -110,8 +110,8 @@ mutations:
     file: packs/tutoring/config.yaml
     search: "people.create_pupil_roles: [manager, parent, "
     replace: "people.create_pupil_roles: [manager, parent, tutor, "
-    run: cargo test -p server --all-features --test create_roles a_tutor_adds_a_pupil_at_their_own_sites_once_listed
-    fails_with: "A TUTOR ADDS A PUPIL, OFF"
+    run: cargo test -p server --all-features --test create_roles who_adds_people_at_first
+    fails_with: "AT FIRST, A TUTOR, learner"
     needs: [db]
 
   - id: kppl-create-tutor-site
@@ -215,7 +215,7 @@ mutations:
     fails_with: "AT FIRST, A COORDINATOR, guardian"
     needs: [db]
 
-  # A remote coordinator adds nobody until listed.
+  # Remote coordinators add tutors, pupils and parents from the start.
   - id: kppl-create-first-remote
     rule: ADR-004
     file: packs/tutoring/config.yaml

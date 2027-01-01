@@ -759,6 +759,7 @@ reasons:
   # A request to erase a person (ADR 048).
   - { code: erase.started, status: 409, params: [] }
   - { code: erase.as_yourself, status: 403, params: [] }
+  - { code: erase.not_offered, status: 403, params: [] }
   - { code: erase.not_yourself, status: 403, params: [] }
   - { code: erase.asked_twice, status: 409, params: [] }
   - { code: erase.record_moved, status: 409, params: [] }

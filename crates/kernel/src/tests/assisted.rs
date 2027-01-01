@@ -399,6 +399,26 @@ async fn only_the_person_asked_answers_and_either_side_ends_it() {
     for action in ["assisted.ask", "assisted.accept", "assisted.end"] {
         assert_eq!(of(action).await, 1, "NO AUDIT ROW for {action}");
     }
+    // What was typed is on the request, and in none of these rows.
+    let typed =
+        w.db.scalar(&format!(
+            "SELECT count(*) FROM audit_log l JOIN assisted_requests q ON l.object = 'assisted-access/' || q.id
+             WHERE q.id = '{}' AND (l.to_value ->> 'minutes')::bigint = q.minutes
+             AND position(q.reason IN l.reason || l.to_value::text) = 0",
+            r.id
+        ))
+        .await;
+    assert_eq!(typed, 3, "THE AUDIT LOG HOLDS WHAT WAS TYPED");
+    // The row that asked says the one word instead, as the older rows do since the migration.
+    let word =
+        w.db.scalar(&format!(
+            "SELECT count(*) FROM audit_log WHERE object = 'assisted-access/{}' AND action = 'assisted.ask'
+             AND reason = '{}' AND NOT reason_generated",
+            r.id,
+            crate::platform::audit::FORGOTTEN
+        ))
+        .await;
+    assert_eq!(word, 1, "A NEW REQUEST DOES NOT SAY THE ONE WORD");
     w.db.drop_db().await;
 }
 

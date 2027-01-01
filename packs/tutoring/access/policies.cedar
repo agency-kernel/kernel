@@ -504,7 +504,7 @@ when { resource.tenant == principal.tenant && principal in resource.editors };
 // ---- People directory (blueprints/individual.yaml, feat/people-directory) ----
 // Managers see, change and add every individual of the agency; coordinators see and change the individuals of the
 // sites under the org units they manage, and add people there when the agency lists their role
-// (`people.create_*_roles`: managers only at first); remote coordinators see every individual
+// (`people.create_*_roles`: tutors and pupils from the start); remote coordinators see every individual
 // (they plan remote sessions across sites). Both as long as the agency's `people.read_scopes` says so
 // (`coordinator:site`, `remote_coordinator:agency`); what else it may list is in policies.d/read_scopes.cedar. Tutors and families see none (deny by default). An individual outside
 // the caller's view is "not found", like an unknown id.

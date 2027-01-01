@@ -544,7 +544,8 @@ impl Kernel {
         minutes: i64,
         reason: &str,
     ) -> PortResult<AssistedRequest> {
-        let why = Why::typed(reason)?;
+        // Not blank. The words stay on the request, where an erase empties them; the log never holds them (ADR 048).
+        let why = Why::withheld(reason)?;
         let s = self.assisted_session(ctx, Some("edit"), true).await?;
         let r = async {
             let (tx, t, me) = (&s.tx, ctx.tenant, ctx.actor.0);
