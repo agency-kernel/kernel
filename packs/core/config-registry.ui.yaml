@@ -206,6 +206,7 @@ keys:
   report.rated_by_information: { group: reports, order: 51, risk: medium, help: registry.help.report.rated_by_information, level: advanced }
   report.rated_by_welcome: { group: reports, order: 52, risk: medium, help: registry.help.report.rated_by_welcome, level: advanced }
   report.rated_by_collective: { group: reports, order: 53, risk: medium, help: registry.help.report.rated_by_collective, level: advanced }
+  report.handed_in_by: { group: reports, order: 54, risk: high, help: registry.help.report.handed_in_by, level: advanced }
   report.digest_read_max: { group: reports, order: 50, risk: low, help: registry.help.report.digest_read_max, level: platform }
   report.period_batch_max: { group: reports, order: 60, risk: low, help: registry.help.report.period_batch_max, level: platform }
   feedback.opens_for: { group: reports, order: 61, risk: medium, help: registry.help.feedback.opens_for, level: advanced }

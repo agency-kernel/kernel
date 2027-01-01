@@ -14,6 +14,8 @@
 //!
 //! Where each person is reached (contact points, opt-out, guardian fallback) stays [`super::recipients`]'s decision,
 //! at send time.
+use std::collections::BTreeSet;
+
 use kernel_api::{ActorId, ConfigKey, Reason, Record, RequestCtx, TenantId, Value};
 use manifest::{Honours, Manifest, Notify, RecipientSet};
 use uuid::Uuid;
@@ -61,6 +63,7 @@ pub(crate) enum Source {
         /// The setting that lists the roles instead.
         roles_key: Option<String>,
         at: String,
+        except: Vec<String>,
     },
     GuardiansOf(String),
     FamilyOf {
@@ -155,6 +158,7 @@ pub(crate) fn source(m: &Manifest, b: &manifest::Blueprint, s: &RecipientSet) ->
             roles: s.roles.clone(),
             roles_key: s.roles_key.clone(),
             at: s.at.clone(),
+            except: s.except.clone(),
         },
         RecipientSet::Related(r) => Source::Related {
             table: table(&r.entity)?,
@@ -187,7 +191,8 @@ fn uuid_in(rec: &Record, field: &str) -> Option<Uuid> {
 }
 
 impl Kernel {
-    /// The people a declared step reaches for `rec`, its own record `id`: each once, in the order of the sets.
+    /// The people a declared step reaches for `rec`, its own record `id`: each once, in the order of the sets, without
+    /// those of `left_out`, whom the cap does not count either.
     pub(crate) async fn step_recipients(
         &self,
         tx: &TenantTx,
@@ -195,6 +200,7 @@ impl Kernel {
         (flow, step): (String, String),
         id: Uuid,
         rec: &Record,
+        left_out: &BTreeSet<Uuid>,
     ) -> Result<Vec<Uuid>, KernelError> {
         let decl = self
             .config
@@ -209,9 +215,10 @@ impl Kernel {
             as usize;
         let mut out: Vec<Uuid> = vec![];
         for s in &decl.recipients {
-            // One more than the cap tells that a set alone is over it.
-            for p in self.set_members(tx, tenant, s, id, rec, max + 1).await? {
-                if !out.contains(&p) {
+            // One more than the cap tells that a set alone is over it; those left out are read past.
+            let read = max + 1 + left_out.len();
+            for p in self.set_members(tx, tenant, s, id, rec, read).await? {
+                if !left_out.contains(&p) && !out.contains(&p) {
                     out.push(p);
                 }
             }
@@ -382,7 +389,7 @@ impl Kernel {
         limit: usize,
     ) -> Result<Vec<Uuid>, KernelError> {
         let limit = limit as i64;
-        let fixed = |sql: &str, params: Vec<Param>| {
+        let fixed = |sql: &str, params: Vec<Param>, limit: i64| {
             let mut b = Binder::new(tenant);
             for p in params {
                 b.bind(p);
@@ -437,6 +444,7 @@ impl Kernel {
                 roles,
                 roles_key,
                 at,
+                except,
             } => match uuid_in(rec, at) {
                 // A staff member whose membership has ended is not reached either (k-access-end).
                 Some(unit) => {
@@ -444,6 +452,7 @@ impl Kernel {
                         Some(k) => self.listed_roles(tx, tenant, k).await?,
                         None => roles.clone(),
                     };
+                    // Read past those left out below: a set over the cap stays over it.
                     fixed(
                         STAFF,
                         vec![
@@ -451,6 +460,7 @@ impl Kernel {
                             Param::Uuid(unit),
                             Param::Time(self.clock.now(tenant)),
                         ],
+                        limit.saturating_add(except.len() as i64),
                     )
                 }
                 None => return Ok(vec![]),
@@ -476,6 +486,10 @@ impl Kernel {
                     .map_err(|e| KernelError::Db(e.to_string()))
             })
             .collect::<Result<Vec<_>, _>>()?;
+        if let Source::Staff { except, .. } = s {
+            let left_out: Vec<_> = except.iter().filter_map(|f| uuid_in(rec, f)).collect();
+            found.retain(|p| !left_out.contains(p));
+        }
         if let Source::FamilyOf { party, except } = s {
             // Whether they have a guardian is asked first: one left out is still theirs.
             if found.is_empty() {

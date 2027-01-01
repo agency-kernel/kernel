@@ -565,6 +565,72 @@ async fn one_set_over_the_cap_reaches_nobody() {
     w.db.drop_db().await;
 }
 
+/// Staff the step's own record names are left out, and a set over the cap stays over it without them.
+#[tokio::test]
+async fn staff_the_record_names_are_left_out() {
+    let set = "[{ staff: { roles: [coordinator], at: site_id, except: [provider_id] } }]";
+    let Some(w) = world(set).await else { return };
+    let a = w.agency().await;
+    let ctx = RequestCtx::user(a.id, a.admin);
+    let other = w.member(&a, "coordinator", a.here, &[a.here]).await;
+    let s = w.session(&a).await;
+    let coordinate = async |who| {
+        w.db.bootstrap_member(a.id, ActorId(who), a.here, "coordinator", &[a.here])
+            .await
+    };
+    coordinate(s.provider).await;
+    assert_eq!(
+        w.told(&a).await,
+        sorted(vec![a.admin.0, other]),
+        "WHOM the record names"
+    );
+    // Four without the one left out, and room for three. The last by id is never the one left out, so a read of only
+    // the cap and one more would miss them.
+    w.k.set_tenant_setting(&ctx, "messaging.recipients_max", serde_json::json!(3))
+        .await
+        .unwrap();
+    coordinate(Uuid::from_u128(u128::MAX)).await;
+    let s = w.session(&a).await;
+    coordinate(s.provider).await;
+    let told = w.told(&a).await;
+    assert_eq!(told.len(), 2, "CUT to the cap: {told:?}");
+    w.db.drop_db().await;
+}
+
+/// Whoever acted is not written to, so takes no place under the cap; one more than it allows is still too many.
+#[tokio::test]
+async fn whoever_acted_takes_no_place_under_the_cap() {
+    let Some(w) = world_on(telling_on(
+        "[{ staff: { roles: [coordinator], at: site_id } }]",
+        "in_app",
+        "          except_actor: true\n",
+    ))
+    .await
+    else {
+        return;
+    };
+    let a = w.agency().await;
+    let ctx = RequestCtx::user(a.id, a.admin);
+    w.k.set_tenant_setting(&ctx, "messaging.recipients_max", serde_json::json!(2))
+        .await
+        .unwrap();
+    // Three coordinate, and the one who acts is not told. The last by id is never that one.
+    let (other, last) = (
+        w.member(&a, "coordinator", a.here, &[a.here]).await,
+        Uuid::from_u128(u128::MAX),
+    );
+    w.db.bootstrap_member(a.id, ActorId(last), a.here, "coordinator", &[a.here])
+        .await;
+    w.session(&a).await;
+    let two = sorted(vec![other, last]);
+    assert_eq!(w.told(&a).await, two, "WHO acted takes a place");
+    // Three to tell, and room for two: a read of only the cap and one more would miss the last, and tell two.
+    w.member(&a, "coordinator", a.here, &[a.here]).await;
+    w.session(&a).await;
+    assert_eq!(w.told(&a).await, two, "CUT to the cap, not refused");
+    w.db.drop_db().await;
+}
+
 /// The person whose act caused the message is left out; an opt-out wins in a set as anywhere.
 #[tokio::test]
 async fn the_actor_is_left_out_and_an_opt_out_wins() {

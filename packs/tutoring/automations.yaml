@@ -1398,19 +1398,32 @@ automations:
           purpose: session_updates
           payload: { title: occurrence.title, starts_at: occurrence.starts_at }
   # A tutor hands in a section with a low overall rating: the coordinators of its school are told before anybody
-  # validates it, once per section. The rating is internal, so are the runs.
+  # validates it, once per section. The rating is internal, so are the runs. Version 1 is written tight: an edit made by
+  # a test or a mutation finds the live version alone.
   - id: report_low_rating
     version: 1
     label: automation.report_low_rating
     run_as: reminders
-    trigger: { command_run: { entity: report_section, commands: [hand_in] } }
+    trigger: {command_run: {entity: report_section, commands: [hand_in]}}
+    internal: true # version 1
+    settings: {low: report.low_rating_max}
+    when: "record.rating_overall != null && record.rating_overall \u003C= settings.low"
+    actions:
+      - notify: {id: tell_coordinators, recipients: [{staff: {roles: [coordinator], at: site_id}}], except_actor: true, once: true, channel: in_app, template: message.report.low_rating, purpose: session_updates, link: {page: page.report, arg: id}}
+      - notify: {id: mail_coordinators, recipients: [{staff: {roles: [coordinator], at: site_id}}], except_actor: true, once: true, channel: email, template: message.report.low_rating, purpose: session_updates, link: {page: page.report, arg: id}}
+  # Version 2: also when staff the agency lists hand it in for its author, who is never told of their own rating.
+  - id: report_low_rating
+    version: 2
+    label: automation.report_low_rating
+    run_as: reminders
+    trigger: { command_run: { entity: report_section, commands: [hand_in, hand_in_for] } }
     internal: true
     settings: { low: report.low_rating_max }
     when: "record.rating_overall != null && record.rating_overall <= settings.low"
     actions:
       - notify:
           id: tell_coordinators
-          recipients: [{ staff: { roles: [coordinator], at: site_id } }]
+          recipients: [{ staff: { roles: [coordinator], at: site_id, except: [author_id] } }]
           except_actor: true
           once: true
           channel: in_app
@@ -1419,7 +1432,7 @@ automations:
           link: { page: page.report, arg: id }
       - notify:
           id: mail_coordinators
-          recipients: [{ staff: { roles: [coordinator], at: site_id } }]
+          recipients: [{ staff: { roles: [coordinator], at: site_id, except: [author_id] } }]
           except_actor: true
           once: true
           channel: email

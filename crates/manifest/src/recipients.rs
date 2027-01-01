@@ -1,7 +1,8 @@
 //! Load checks of a message step's recipients (`to`, or the sets of `recipients`): every entity, field and role a set
 //! names exists and holds what the set reads from it. A set reads no internal field (ADR 004: being messaged would tell
 //! a person what the field says), but for the Party the step names itself (`to`, `field`): it tells that person of
-//! their own part, as a report's reminder to its author.
+//! their own part, as a report's reminder to its author. A `staff` set may leave out whom an internal field names: the author of a report,
+//! from what tells the staff about it.
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::Manifest;
@@ -32,10 +33,39 @@ fn readable(b: &Blueprint, name: &str, ty: FieldType) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether an access attribute that follows the org tree's closure reads this field: it holds an org unit.
+fn in_tree(b: &Blueprint, name: &str) -> bool {
+    let mut attrs = b.access.iter().flat_map(|a| a.attrs.values());
+    attrs.any(|x| x.field == name && x.closure.is_some())
+}
+
+/// A field that names a person holds their user id, which no table declares (`ref`). A record's own id, a reference
+/// (one to the people's own directory too: its id is not their user id) or an org unit's would leave nobody out, in
+/// silence.
+fn person(b: &Blueprint, name: &str) -> Result<(), String> {
+    typed(b, name, FieldType::Uuid)?;
+    let refers = b.field(name).is_some_and(|f| f.ref_to.is_some());
+    if refers || name == "id" || in_tree(b, name) {
+        return Err(format!("{name} of {} names no person", b.entity));
+    }
+    Ok(())
+}
+
 /// Whom a set leaves out: people the step's own record names, in fields it shows.
 fn except(b: &Blueprint, fields: &[String]) -> Result<(), String> {
-    let shown = |f: &String| readable(b, f, FieldType::Uuid).map_err(|e| format!("except: {e}"));
-    fields.iter().try_for_each(shown)
+    let shown = |f: &String| person(b, f).and_then(|()| readable(b, f, FieldType::Uuid));
+    let each = |f: &String| shown(f).map_err(|e| format!("except: {e}"));
+    fields.iter().try_for_each(each)
+}
+
+/// Whether a set leaves out people its step's record names.
+fn leaves_out(s: &RecipientSet) -> bool {
+    match s {
+        RecipientSet::Related(r) => !r.except.is_empty(),
+        RecipientSet::FamilyOf(f) => !f.except.is_empty(),
+        RecipientSet::Staff(s) => !s.except.is_empty(),
+        RecipientSet::Field(_) | RecipientSet::GuardiansOf(_) | RecipientSet::Through(_) => false,
+    }
 }
 
 /// The rows of `of` that reference a record of `b` by `by` and hold these values.
@@ -168,12 +198,7 @@ fn set(m: &Manifest, b: &Blueprint, s: &RecipientSet) -> Result<(), String> {
         }
         RecipientSet::Staff(s) => {
             readable(b, &s.at, FieldType::Uuid)?;
-            // An access attribute that follows the org tree's closure is what makes a field an org unit.
-            let in_tree = b.access.iter().flat_map(|a| a.attrs.values());
-            if !in_tree
-                .into_iter()
-                .any(|x| x.field == s.at && x.closure.is_some())
-            {
+            if !in_tree(b, &s.at) {
                 return Err(format!("{} does not reference an org unit", s.at));
             }
             let from_key = match &s.roles_key {
@@ -189,6 +214,11 @@ fn set(m: &Manifest, b: &Blueprint, s: &RecipientSet) -> Result<(), String> {
             if from_key.is_empty() {
                 return Err("staff lists no role".into());
             }
+            // Internal or not: only the person left out could notice. Name one who knows already (the author of a
+            // report), not the subject of what colleagues are told. A shadow run keeps whom it would reach, and the
+            // history leaves that list out for every reader.
+            let named = |f: &String| person(b, f).map_err(|e| format!("except: {e}"));
+            s.except.iter().try_for_each(named)?;
             let known = declared_roles(m);
             match from_key.iter().find(|r| !known.contains(r)) {
                 Some(r) => Err(format!("role {r} is not in {ROLE_ORDER}")),
@@ -279,6 +309,10 @@ pub(crate) fn check(
         if n.fallback == Fallback::Guardian {
             return Err("except_actor with a guardian fallback: name guardians_of instead".into());
         }
+    }
+    // Whom a fallback reaches is known at send time only, and it may be someone left out.
+    if n.fallback == Fallback::Guardian && n.recipients.iter().any(leaves_out) {
+        return Err("except with a guardian fallback: name guardians_of instead".into());
     }
     if n.once && trigger.is_none() {
         return Err("once is for an automation's step".into());

@@ -1,0 +1,110 @@
+format: mutations/1
+# A low rating is told whoever hands the report in (k-report-rules).
+mutations:
+  # Handed in for its author, it is told as if its author had.
+  - id: low-rating-handed-in-for
+    rule: rpr-32
+    file: packs/tutoring/automations.yaml
+    search: "commands: [hand_in, hand_in_for] } }"
+    replace: "commands: [hand_in] } }"
+    run: cargo test -p server --all-features --test report_messages a_low_rating_is_told_when_staff_hand_the_report_in
+    fails_with: "HANDED IN FOR ITS AUTHOR"
+    needs: [db]
+
+  # Its author coordinates too, and staff hand it in: they are still not told of the rating they gave.
+  - id: low-rating-author-left-out
+    rule: rpr-33
+    file: packs/tutoring/automations.yaml
+    search: "at: site_id, except: [author_id] } }]\n          except_actor: true\n          once: true\n          channel: in_app"
+    replace: "at: site_id } }]\n          except_actor: true\n          once: true\n          channel: in_app"
+    run: cargo test -p server --all-features --test report_messages whoever_rated_the_session_is_not_told_of_it
+    fails_with: "NOR when staff hand it in"
+    needs: [db]
+
+  - id: low-rating-not-to-who-hands-in
+    rule: rpr-32
+    file: packs/tutoring/automations.yaml
+    search: "except: [author_id] } }]\n          except_actor: true\n          once: true\n          channel: in_app"
+    replace: "except: [author_id] } }]\n          once: true\n          channel: in_app"
+    run: cargo test -p server --all-features --test report_messages a_low_rating_is_told_when_staff_hand_the_report_in
+    fails_with: "WHO handed it in is told"
+    needs: [db]
+
+  - id: staff-set-leaves-out
+    rule: rpr-33
+    file: crates/kernel/src/messaging/recipient_sets.rs
+    search: "found.retain(|p| !left_out.contains(p));"
+    replace: "found.retain(|p| !left_out.contains(p) || true);"
+    run: cargo test -p kernel --all-features --lib staff_the_record_names_are_left_out
+    fails_with: "WHOM the record names"
+    needs: [db]
+
+  # The one left out takes no place under the cap: the others would be cut unseen.
+  - id: staff-set-cap-without-left-out
+    rule: rpr-33
+    file: crates/kernel/src/messaging/recipient_sets.rs
+    search: "limit.saturating_add(except.len() as i64),"
+    replace: "limit.saturating_add(0 * except.len() as i64),"
+    run: cargo test -p kernel --all-features --lib staff_the_record_names_are_left_out
+    fails_with: "CUT to the cap"
+    needs: [db]
+
+  - id: staff-set-except-checked
+    rule: rpr-33
+    file: crates/manifest/src/recipients.rs
+    search: "            s.except.iter().try_for_each(named)?;"
+    replace: "            let _ = s.except.iter().try_for_each(named);"
+    run: cargo test -p manifest --lib
+    fails_with: "no refusal: except: starts_at of occurrence"
+
+  # An id that names no person would leave nobody out, in silence.
+  - id: recipients-except-a-person
+    rule: rpr-34
+    file: crates/manifest/src/recipients.rs
+    search: "if refers || name == \"id\" || in_tree(b, name) {"
+    replace: "if in_tree(b, name) {"
+    run: cargo test -p manifest --lib tests::message_recipients_resolve_in_the_pack
+    fails_with: "no refusal: except: engagement_id of occurrence names no person"
+
+  - id: recipients-except-an-org-unit
+    rule: rpr-34
+    file: crates/manifest/src/recipients.rs
+    search: "if refers || name == \"id\" || in_tree(b, name) {"
+    replace: "if refers || name == \"id\" {"
+    run: cargo test -p manifest --lib tests::message_recipients_resolve_in_the_pack
+    fails_with: "no refusal: except: site_id of report_section names no person"
+
+  - id: recipients-except-guardian-fallback
+    rule: rpr-34
+    file: crates/manifest/src/recipients.rs
+    search: "if n.fallback == Fallback::Guardian && n.recipients.iter().any(leaves_out) {"
+    replace: "if false && n.recipients.iter().any(leaves_out) {"
+    run: cargo test -p manifest --lib tests::message_recipients_resolve_in_the_pack
+    fails_with: "no refusal: except with a guardian fallback"
+
+  - id: staff-except-counts-as-use
+    rule: rpr-34
+    file: crates/manifest/src/usage.rs
+    search: "RecipientSet::Staff(s) => here(&s.at) || s.except.iter().any(|f| here(f)),"
+    replace: "RecipientSet::Staff(s) => here(&s.at),"
+    run: cargo test -p manifest --lib the_uses_of_a_field_and_of_a_value_are_found
+    fails_with: "left out of a staff set"
+
+  # Whoever hands the report in is never told, so a site at its cap still tells the others.
+  - id: recipients-cap-without-who-acted
+    rule: rpr-35
+    file: crates/kernel/src/messaging/recipient_sets.rs
+    search: "if out.len() > max {"
+    replace: "if out.len() + left_out.len() > max {"
+    run: cargo test -p kernel --all-features --lib whoever_acted_takes_no_place_under_the_cap
+    fails_with: "WHO acted takes a place"
+    needs: [db]
+
+  - id: recipients-read-past-who-acted
+    rule: rpr-35
+    file: crates/kernel/src/messaging/recipient_sets.rs
+    search: "let read = max + 1 + left_out.len();"
+    replace: "let read = max + 1;"
+    run: cargo test -p kernel --all-features --lib whoever_acted_takes_no_place_under_the_cap
+    fails_with: "CUT to the cap, not refused"
+    needs: [db]

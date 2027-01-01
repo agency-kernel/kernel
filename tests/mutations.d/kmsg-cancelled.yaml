@@ -217,8 +217,8 @@ mutations:
   - id: kmsg-can-except-field
     rule: kmsg-can-6
     file: crates/manifest/src/recipients.rs
-    search: "let shown = |f: &String| readable(b, f, FieldType::Uuid).map_err(|e| format!(\"except: {e}\"));"
-    replace: "let shown = |_: &String| b.field(\"\").map_or(Ok(()), |_| Err(String::new()));"
+    search: "let shown = |f: &String| person(b, f).and_then(|()| readable(b, f, FieldType::Uuid));"
+    replace: "let shown = |f: &String| b.field(f).map(|_| ()).ok_or_else(String::new);"
     run: cargo test -p manifest --lib a_set_asks_a_person
     fails_with: "no refusal: except: title of occurrence"
 

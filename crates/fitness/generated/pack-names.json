@@ -29,6 +29,7 @@
     "erase_guest",
     "fill_in",
     "hand_in",
+    "hand_in_for",
     "hand_over",
     "invite",
     "lapse",

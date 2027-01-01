@@ -310,13 +310,19 @@ impl W {
 
     /// `who` hands their section in (these agencies ask for no answer).
     async fn hand_in(&self, a: &Agency, s: &Session, who: Uuid) -> String {
+        let section = self.filled(a, s, who).await;
+        self.run(a, who, &section, "hand_in", json!({})).await;
+        section
+    }
+
+    /// The section of `who`, its pupils scored.
+    async fn filled(&self, a: &Agency, s: &Session, who: Uuid) -> String {
         let section = self.section(a, s, who).await;
         self.db
             .exec(&format!(
                 "UPDATE report_scores SET score = 'secure', attitude = 'engaged' WHERE section_id = '{section}'"
             ))
             .await;
-        self.run(a, who, &section, "hand_in", json!({})).await;
         section
     }
 
@@ -835,7 +841,7 @@ async fn a_low_rating_is_told_to_the_schools_coordinators_once() {
     w.done().await;
 }
 
-/// A tutor who also coordinates the school is not told of the rating they gave.
+/// A tutor who also coordinates the school is not told of the rating they gave, whoever hands their report in.
 #[tokio::test]
 async fn whoever_rated_the_session_is_not_told_of_it() {
     let Some(w) = world().await else { return };
@@ -851,6 +857,78 @@ async fn whoever_rated_the_session_is_not_told_of_it() {
     w.at(&a, "2027-01-04T18:05:00Z").await;
     let others = vec![(a.admin, "in_app".to_string())];
     assert_eq!(w.told(&a, "low_rating"), others, "NOT the author");
+
+    let b = agency(&w.db, &w.s).await;
+    w.set(&b, "report.required_on_site", json!([])).await;
+    w.set(&b, "report.handed_in_by", json!(["coordinator"]))
+        .await;
+    let by = w.staff(&b, "coordinator", b.site).await;
+    let s = w.session(&b, 5, false).await;
+    w.db.bootstrap_member(b.tenant, ActorId(s.tutor), b.site, "coordinator", &[b.site])
+        .await;
+    w.at(&b, "2027-01-05T18:00:00Z").await;
+    w.open(&b, &s, s.tutor).await;
+    w.rate(&b, &s, s.tutor, 1).await;
+    let section = w.filled(&b, &s, s.tutor).await;
+    w.run(&b, by, &section, "hand_in_for", json!({})).await;
+    w.at(&b, "2027-01-05T18:05:00Z").await;
+    let others = vec![(b.admin, "in_app".to_string())];
+    assert_eq!(
+        w.told(&b, "low_rating"),
+        others,
+        "NOR when staff hand it in"
+    );
+    w.done().await;
+}
+
+/// Handed in for its author by staff the agency lists, a low report is told as if its author had: to the school's
+/// coordinators, but not to the one who handed it in. When the author hands it in later that one is told too, and
+/// nobody twice.
+#[tokio::test]
+async fn a_low_rating_is_told_when_staff_hand_the_report_in() {
+    let Some(w) = world().await else { return };
+    let a = agency(&w.db, &w.s).await;
+    w.set(&a, "report.required_on_site", json!([])).await;
+    w.set(&a, "report.handed_in_by", json!(["coordinator"]))
+        .await;
+    let (by, other) = (
+        w.staff(&a, "coordinator", a.site).await,
+        w.staff(&a, "coordinator", a.site).await,
+    );
+    let s = w.session(&a, 4, false).await;
+    w.at(&a, "2027-01-04T18:00:00Z").await;
+    w.open(&a, &s, s.tutor).await;
+    w.rate(&a, &s, s.tutor, 1).await;
+    let section = w.filled(&a, &s, s.tutor).await;
+    w.run(&a, by, &section, "hand_in_for", json!({})).await;
+    w.at(&a, "2027-01-04T18:05:00Z").await;
+    let mut want = both(&[other]);
+    want.push((a.admin, "in_app".to_string()));
+    want.sort();
+    let told = w.told(&a, "low_rating");
+    assert!(!told.iter().any(|t| t.0 == by), "WHO handed it in is told");
+    assert_eq!(told, want, "HANDED IN FOR ITS AUTHOR");
+    let why = json!({ "reason": "incomplete" });
+    w.run(&a, a.admin, &section, "send_back", why).await;
+    w.run(&a, s.tutor, &section, "hand_in", json!({})).await;
+    w.at(&a, "2027-01-04T18:10:00Z").await;
+    let mut late = want.clone();
+    late.extend(both(&[by]));
+    late.sort();
+    assert_eq!(w.told(&a, "low_rating"), late, "ONCE each");
+    // Three people coordinate the site, and two may be written to: whoever hands it in takes no place. Counted, the step
+    // is refused, tells nobody and its job is dead.
+    w.set(&a, "messaging.recipients_max", json!(2)).await;
+    let s = w.session(&a, 5, false).await;
+    w.at(&a, "2027-01-05T18:00:00Z").await;
+    w.open(&a, &s, s.tutor).await;
+    w.rate(&a, &s, s.tutor, 1).await;
+    let section = w.filled(&a, &s, s.tutor).await;
+    w.run(&a, by, &section, "hand_in_for", json!({})).await;
+    w.at(&a, "2027-01-05T18:05:00Z").await;
+    late.extend(want);
+    late.sort();
+    assert_eq!(w.told(&a, "low_rating"), late, "AT THE CAP, without them");
     w.done().await;
 }
 
@@ -858,8 +936,7 @@ async fn whoever_rated_the_session_is_not_told_of_it() {
 /// even if a pack writes to them.
 #[tokio::test]
 async fn nobody_learns_of_a_low_rating_they_may_not_read() {
-    let trigger =
-        "{ command_run: { entity: report_section, commands: [hand_in] } }\n    internal: true";
+    let trigger = "{ command_run: { entity: report_section, commands: [hand_in, hand_in_for] } }\n    internal: true";
     let m = pack_with(&[
         (
             trigger,

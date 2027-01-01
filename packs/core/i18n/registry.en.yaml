@@ -369,6 +369,7 @@ registry.help.report.corrected_by: "Who reopens a validated report for a correct
 registry.help.report.deleted_by: "Who deletes a report that is not validated yet, among the staff who may edit it, each in the sites where they hold the role. Never its author. With an empty list nobody does."
 registry.help.report.reminded_by: "Who asks an author for a report that is not handed in, among the staff who may edit it."
 registry.help.report.remind_pause_minutes: "How long, in minutes, before the author of a report can be asked for it again. The reminder at the deadline is sent whatever this says."
+registry.help.report.handed_in_by: "Who may hand a report in for its author, among the staff who may edit it. They cannot then validate, observe, send back, reopen or delete it. None: the author alone."
 registry.help.report.rated_by_information: "The participation roles that rate an information meeting, one light row each. None: nobody rates it."
 registry.help.report.rated_by_welcome: "The participation roles that rate a welcome meeting, one light row each. None: nobody rates it."
 registry.help.report.rated_by_collective: "The participation roles that rate a collective meeting, one light row each. None: nobody rates it."

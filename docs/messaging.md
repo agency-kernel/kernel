@@ -94,8 +94,14 @@ recipients:
   - through: { on: engagement_id, field: referent_id }   # one reference away
 ```
 
-`except: [provider_id]` leaves out of a `related` or `family_of` set whoever these uuid fields of the step's own record name, when
-another message tells them. A Party whose only guardian is left out has a guardian all the same, so gets nothing
+`except: [provider_id]` leaves out of a `related`, `family_of` or `staff` set whoever these uuid fields of the step's own
+record name, when another message tells them, or when it is about what they did themselves (the author of a report among
+the staff told of it: `except_actor` leaves out only who acted, and staff may act for them). It must name a person: an id
+with a `ref` (to a person's directory record too: its id is not their user id), an org unit's or the record's own is
+refused at load, and so is `except` with `fallback: guardian`. The field a `staff` set names may be internal, since only
+the person left out could notice: name one who knows already, not the subject of what colleagues are told. A shadow run
+keeps whom it would reach; the history leaves that list out for every reader. A Party whose only
+guardian is left out has a guardian all the same, so gets nothing
 instead. `related` can also ask more of each person: `person: { entity: individual, by: actor_id,
 where: { volunteer_roles: [civic_service] } }` keeps those with one record of their own that holds one of the values of
 every field listed. The fields are closed lists (one value or several) and no internal ones; a value that is no option is refused at load.
@@ -105,9 +111,11 @@ tenant. An empty field gives nobody. Each person gets one row per step, whatever
 members holding one of the roles over the record's unit: by the units their membership manages (`scope`), or its own
 unit when it manages none. A step that would reach more than `messaging.recipients_max` people (default 200, 1 to 2000,
 an agency sets its own) is refused with `messaging.too_many_recipients` and reaches nobody; the job is a dead letter.
+Whom `except` or `except_actor` leaves out, and who already has a message sent `once`, does not count.
 
 Load refuses a set whose entity, field or role the pack does not declare, whose `by` does not reference the step's
-entity, whose `at` is not an org unit, or that reads an internal field (only the Party in `to` or `field` may be one).
+entity, whose `at` is not an org unit, or that reads an internal field (only the Party in `to` or `field`,
+and the people a `staff` set's `except` leaves out, may be one).
 A blueprint timer's step says `to`.
 
 `except_actor: true` leaves out the person whose act caused the message. It is refused at load on a timed trigger

@@ -789,14 +789,17 @@ impl<H: TimerHandler> Automations<H> {
                 }
                 Action::Notify(n) => {
                     let key = (spec.flow(), spec.step(&n.id));
-                    reached = k.step_recipients(&s.tx, ctx.tenant, key, id, &rec).await?;
-                    if n.except_actor {
-                        reached.retain(|p| Some(*p) != job.event.actor);
-                    }
+                    // Known before the sets are read: whoever is not written to takes no place under the cap.
+                    let mut left_out = BTreeSet::new();
                     if n.once {
-                        let told = k.told_once(s, ctx, (&spec.flow(), &n.id), id).await?;
-                        reached.retain(|p| !told.contains(p));
+                        left_out = k.told_once(s, ctx, (&spec.flow(), &n.id), id).await?;
                     }
+                    if n.except_actor {
+                        left_out.extend(job.event.actor);
+                    }
+                    reached = k
+                        .step_recipients(&s.tx, ctx.tenant, key, id, &rec, &left_out)
+                        .await?;
                     let mut params = serde_json::Map::new();
                     for (var, f) in &n.payload {
                         if f == ERASE_DUE && job.event.kind == EventKind::EraseAsked {
