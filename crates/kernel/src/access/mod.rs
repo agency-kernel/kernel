@@ -88,6 +88,8 @@ pub const DIAGNOSTICS: &str = "Diagnostics";
 pub const PREFS: &str = "Prefs";
 /// The caller's own push devices (ADR 045, `crate::push_devices`).
 pub const DEVICES: &str = "Devices";
+/// The caller's own account, as far as they may have it erased (ADR 048, `crate::erase`).
+pub const ACCOUNT: &str = "Account";
 
 /// What the policies may know about a principal. Comes from roles and relationships stored as tenant data.
 ///
@@ -632,6 +634,27 @@ impl AccessEngine {
         });
         let id = actor.0.to_string();
         self.kernel_entity_allowed(tenant, actor, p, action, now, DEVICES, &id, attrs)
+    }
+
+    /// Cedar `action` (`view` to read, `edit` to ask and call off) on the caller's own `Account` (attributes: the tenant
+    /// and the caller as owner, ADR 048). Anything but a clear allow is a deny.
+    pub(crate) fn account_allowed(
+        &self,
+        tenant: TenantId,
+        actor: ActorId,
+        p: &PrincipalInfo,
+        action: &str,
+        now: i64,
+    ) -> bool {
+        if !ACTIONS.contains(&action) {
+            return false;
+        }
+        let id = actor.0.to_string();
+        let attrs = json!({
+            "tenant": ent("Tenant", &tenant.to_string()),
+            "owner": ent("User", &id),
+        });
+        self.kernel_entity_allowed(tenant, actor, p, action, now, ACCOUNT, &id, attrs)
     }
 
     /// May `principal` ask the outside lookups (`view` on the kernel entity `Lookup` of their tenant)? Anything but a

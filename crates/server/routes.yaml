@@ -791,6 +791,11 @@ kernel:
   - { method: GET, path: "/v1/me/devices", action: view, resource: Devices, kind: list }
   - { method: PUT, path: "/v1/me/devices/{device}", action: edit, resource: Devices, kind: write, probe_body: { token: probe-token, platform: web } }
   - { method: DELETE, path: "/v1/me/devices/{device}", action: edit, resource: Devices, kind: write, probe_body: {} }
+# ADR 048: the erase of the signed-in person's own account (`crates/server/src/erasures.rs`, `kernel::erase`): `Account`
+# is the caller's own (owner = principal), view to read, edit to ask or call off. `crates/server/tests/erase.rs` probes it.
+  - { method: GET, path: "/v1/me/erasure", action: view, resource: Account, kind: detail }
+  - { method: POST, path: "/v1/me/erasure", action: edit, resource: Account, kind: write, probe_body: {} }
+  - { method: DELETE, path: "/v1/me/erasure", action: edit, resource: Account, kind: write, probe_body: {} }
 # Suggestions from an outside lookup for a text typed in a form (ADR 035 decision 9, `crates/server/src/lookup.rs`):
 # `Lookup` is the caller's agency's. A POST that writes nothing: the text may be personal data, so it never goes in an
 # address. `crates/server/tests/lookup.rs` probes it.

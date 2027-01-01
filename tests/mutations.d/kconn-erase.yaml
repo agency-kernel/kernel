@@ -1064,6 +1064,132 @@ mutations:
     run: cargo test -p manifest --lib
     fails_with: 'payload due_at: event is no single read'
 
+  - id: erase-own-stop
+    rule: ADR 048
+    file: crates/kernel/src/erase/own.rs
+    search: 'Ok((me, self.erase_last_asked(s, ctx.tenant, &ids).await?))'
+    replace: 'Ok((me, self.erase_last(s, ctx.tenant, &ids).await?))'
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'TOLD OF A STOP'
+
+  - id: erase-own-called-off-held
+    rule: ADR 048
+    file: crates/kernel/src/erase/request.rs
+    search: 'AND person_id = ANY($2) AND asked_at IS NOT NULL \'
+    replace: 'AND person_id = ANY($2) AND (asked_at IS NOT NULL OR held_at IS NOT NULL) \'
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'THE PERSON CAN TELL OF A HOLD'
+
+  - id: erase-own-asked-anew
+    rule: ADR 048
+    file: crates/kernel/src/erase/own.rs
+    search: '(_, Some(e)) if e.ended_at.is_none() => Ok(()),'
+    replace: '(_, Some(e)) if e.asked.is_some() => Ok(()),'
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'NOT LOOKED AT AGAIN'
+
+  - id: erase-own-starts
+    rule: ADR 048
+    file: crates/kernel/src/erase/close.rs
+    search: 'Some((by, _)) if !ids.contains(&by) => by,'
+    replace: 'Some((by, _)) if by != started.whom.person => by,'
+    needs: [db]
+    run: cargo test -p server --all-features --test erase ones_own_request_starts
+    fails_with: 'THEIR OWN REQUEST NEVER STARTS'
+
+  - id: erase-own-timer
+    rule: ADR 048
+    file: crates/kernel/src/erase/own.rs
+    search: 'let oneself = ctx.cause == Cause::User && ctx.subject == ctx.actor;'
+    replace: 'let oneself = ctx.subject == ctx.actor;'
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'SEEN BY A TIMER'
+
+  - id: erase-own-policy
+    rule: ADR 048
+    file: crates/kernel/src/erase/own.rs
+    search: 'may.then_some(()).ok_or(KernelError::Forbidden)'
+    replace: '(may || !action.is_empty()).then_some(()).ok_or(KernelError::Forbidden)'
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'CLOSED BY A POLICY, NOT TO GET'
+
+  - id: erase-own-off-trail
+    rule: ADR 048
+    file: crates/kernel/src/erase/own.rs
+    search: 'self.note_own(s, ctx, &e, "erase_call_off", false).await?;'
+    replace: 'let _ = "erase_call_off";'
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'CALLED OFF WITHOUT A TRACE'
+
+  - id: erase-own-role
+    rule: ADR 048
+    file: crates/kernel/src/erase/own.rs
+    search: '.is_some_and(|r| s.principal.roles.iter().any(|mine| mine == r))'
+    replace: '.is_some_and(|r| !r.is_empty() || s.principal.roles.is_empty())'
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'ANOTHER ROLE IS LISTED'
+
+  - id: erase-own-oneself
+    rule: ADR 048
+    file: crates/kernel/src/erase/own.rs
+    search: 'let oneself = ctx.cause == Cause::User && ctx.subject == ctx.actor;'
+    replace: 'let oneself = ctx.cause == Cause::User;'
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'SEEN IN SOMEONE.S NAME'
+
+  - id: erase-own-tried
+    rule: ADR 048
+    file: crates/kernel/src/erase/own.rs
+    search: '(me, _) => self.erase_try(s, ctx, me).await,'
+    replace: '_ => Ok(()),'
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'THE LAST ADMINISTRATOR LEFT'
+
+  - id: erase-own-told
+    rule: ADR 048
+    file: crates/kernel/src/erase/own.rs
+    search: 'if tell {'
+    replace: 'if tell && r.id.is_nil() {'
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'NOBODY TOLD WHO ASKED FOR THEMSELF'
+
+  - id: erase-own-linked
+    rule: ADR 048
+    file: crates/kernel/src/erase/own.rs
+    search: 'self.erase_last_asked(s, ctx.tenant, &ids).await?'
+    replace: 'self.erase_last_asked(s, ctx.tenant, &[ctx.actor.0]).await?'
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'THEIR ERASE RUNS UNSEEN'
+
+  - id: erase-own-linked-off
+    rule: ADR 048
+    file: crates/kernel/src/erase/own.rs
+    search: 'open.map_or(ctx.actor.0, |e| e.whom.person)'
+    replace: 'open.map_or(ctx.actor.0, |_| ctx.actor.0)'
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'THEIRS, AND THEY CANNOT CALL IT OFF'
+
+  - id: erase-own-trail
+    rule: ADR 048
+    file: crates/kernel/src/erase/own.rs
+    search: 'if records.is_empty() {'
+    replace: 'if records.len() > 99 {'
+    needs: [db]
+    run: cargo test -p server --all-features --test erase
+    fails_with: 'NO TRACE WITHOUT A RECORD'
+
   - id: erase-tell-only-its-own
     rule: ADR 048
     file: crates/kernel/src/erase/tell.rs
@@ -1374,7 +1500,7 @@ mutations:
   - id: erase-ask-asked-again
     rule: ADR 048
     file: crates/kernel/src/erase/close.rs
-    search: "Some((by, _)) if by != started.whom.person => by,"
+    search: "Some((by, _)) if !ids.contains(&by) => by,"
     replace: "Some((by, _)) if by != started.whom.person && by.is_nil() => by,"
     needs: [db]
     run: cargo test -p server --all-features --test erase an_erase_goes_no_further

@@ -112,6 +112,10 @@ fn problems_in(reg: &serde_yaml_ng::Value, mounted: &BTreeSet<(String, String)>)
     if cedar.contains("\nentity Popup ") {
         kernel_types.insert("Popup".into());
     }
+    // `Account` (ADR 048), the caller's own.
+    if cedar.contains("\nentity Account ") {
+        kernel_types.insert("Account".into());
+    }
     // `Devices` (ADR 045), the caller's own push devices.
     if cedar.contains("\nentity Devices ") {
         kernel_types.insert("Devices".into());
