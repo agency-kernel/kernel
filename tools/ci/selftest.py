@@ -193,6 +193,20 @@ def wiring() -> None:
         expect(len(free) == 1 and nx and free[0] < min(nx), f"ci.yml: `{job}` frees the disk before nextest")
     fd = (ROOT / "tools/ci/free-disk.sh").read_text()
     expect("/usr/share/dotnet" in fd and "df -h" in fd, "free-disk.sh removes unused toolsets and logs the free space")
+    # Only a GitHub-hosted runner loses the toolsets (rev8 #768): run with a stand-in for sudo that records its call.
+    with tempfile.TemporaryDirectory() as t:
+        log = Path(t) / "sudo.log"
+        fake(Path(t), "sudo", f'echo "$@" >> "{log}"')
+        for env_value, removes in (("github-hosted", True), ("self-hosted", False), (None, False)):
+            log.write_text("")
+            env = {k: v for k, v in os.environ.items() if k != "RUNNER_ENVIRONMENT"}
+            env["PATH"] = f"{t}:{env['PATH']}"
+            if env_value is not None:
+                env["RUNNER_ENVIRONMENT"] = env_value
+            p = subprocess.run(["bash", str(ROOT / "tools/ci/free-disk.sh")], capture_output=True, text=True, env=env)
+            ran = "/usr/share/dotnet" in log.read_text()
+            expect(p.returncode == 0 and ran == removes,
+                   f"free-disk.sh with RUNNER_ENVIRONMENT={env_value or 'unset'} {'removes' if removes else 'removes nothing'}")
 
     # Smoke gate (ADR 028): a pull request's tests run without the database; the queue's merge run keeps it.
     run = tests[0].get("run", "") if tests else ""
