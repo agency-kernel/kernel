@@ -496,6 +496,10 @@ read a record about that person (`access.readers` of a blueprint, one tenant set
   decides on it either. Every decision on it is made by a manager who did not write it. Nobody opens one about themselves
   (`create.not_caller`: refused before any read, so a duplicate tells them nothing). It is read by its writer, managers
   and who coordinates its site, and by the person it is about once validated, whatever other role they hold.
+- A report section may be handed in for its author by a role the agency lists (`report.handed_in_by`, none by default),
+  never by the author that way. Whoever did is recorded beside the author and neither of the two validates, observes,
+  returns, reopens or deletes it. Only a return or a reopening clears the
+  record: the author's own hand-in writes no internal field, so a family still reads it in the history.
 - A background check is written by the tutor alone and decided by staff in scope (26 Dec 2026, k-background-check):
   staff hold `edit` for their decisions, so the entry has no plain update and its one command is `subject_only`; every
   decision refuses the person themselves, whatever other role they hold. The record keeps the result (which document,

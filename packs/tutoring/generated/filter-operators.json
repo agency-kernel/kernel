@@ -1432,6 +1432,18 @@
       "is_not_empty",
       "contains"
     ],
+    "rating_count": [
+      "eq",
+      "range"
+    ],
+    "open_rating_count": [
+      "eq",
+      "range"
+    ],
+    "feedback_count": [
+      "eq",
+      "range"
+    ],
     "session_at": [
       "range",
       "relative",

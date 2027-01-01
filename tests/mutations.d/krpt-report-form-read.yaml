@@ -21,6 +21,16 @@ mutations:
     fails_with: "THE FULL FORM"
     needs: [db]
 
+  # An agency may keep every report from its pupils: `never` holds for a validated one too.
+  - id: pupil-report-never
+    rule: rpr-16
+    file: packs/tutoring/access/policies.cedar
+    search: "(resource.status == \"validated\" && resource.pupil_reads_from == \"validated\")"
+    replace: "(resource.status == \"validated\")"
+    run: cargo test -p server --all-features --test reports a_pupil_reads_their_own_short_report_and_never_the_staff_note
+    fails_with: "NEVER"
+    needs: [db]
+
   # Not before it is validated, unless the agency says so.
   - id: pupil-report-validated
     rule: rpr-16

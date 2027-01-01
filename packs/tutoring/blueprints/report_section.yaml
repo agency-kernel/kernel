@@ -74,6 +74,8 @@ fields:
   # section is opened (a later change of the key moves no open deadline; the reminder is keyed by this instant).
   - { name: due_at, type: timestamp, label: field.report_section.due_at }
   - { name: submitted_at, type: timestamp, nullable: true, label: field.report_section.submitted_at }
+  # Who handed it in last for its author (null: the author did, or nobody has yet).
+  - { name: handed_in_by, type: uuid, nullable: true, label: field.report_section.handed_in_by }
   - { name: validated_at, type: timestamp, nullable: true, label: field.report_section.validated_at }
   # The last send-back or reopening: why the section came back to its author.
   - { name: returned_reason, type: text, nullable: true, label: field.report_section.returned_reason, rules: { options: [incomplete, inaccurate, correction, other] } }
@@ -107,7 +109,7 @@ commands:
     # empty field, an empty list of activities is empty), then every score row filled. Remote: today's ratings, the
     # subject, the summary and the activities (also a section with no mode copied, as before). In person: a first
     # subject, how the session felt and a comment.
-    requires_when:
+    requires_when: &form
       # Which of them are required is the agency's choice per form (`fields_key`; the defaults are the ones above). A
       # meeting has a form of its own, whatever its mode.
       - { when: { occurrence_mode: [remote, null], occurrence_kind: [tutorial, field_event, joint, null], form: [full, null] }, fields: [subject, summary, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, homework, next_steps, comment], only_if: "related.occurrence.status != 'beneficiary_absent'", fields_key: report.required_by_video }
@@ -121,14 +123,34 @@ commands:
       - { when: { occurrence_kind: [tutorial, null], form: [short] }, fields: [summary, message_to_pupil], only_if: "related.occurrence.status == 'beneficiary_absent'", fields_key: report.required_short_when_absent }
     # What was done and how it felt: from the choices here or from the agency's own list, either one is the answer. On
     # the short form, one to three of the list or a few words of one's own.
-    given_by: { activities: activity_ids, feeling: feeling_id, activity_ids: activities_other }
+    given_by: &given { activities: activity_ids, feeling: feeling_id, activity_ids: activities_other }
     guards:
       # The short form of a session the pupil did not come to goes in without a rating, given before it was known too.
-      - { require: "record.form != 'short' || related.occurrence.status != 'beneficiary_absent' || (record.rating_understanding == null && record.rating_participation == null && record.rating_autonomy == null)", refused: report_section.pupil_absent }
-      # A pupil who did not come is not scored; the short form has no scores.
-      - { require: "record.form == 'short' || related.occurrence.status == 'beneficiary_absent' || related.scores.all(s, s.score != null || s.removed_at != null)", refused: report_section.incomplete }
+      - &unrated { require: "record.form != 'short' || related.occurrence.status != 'beneficiary_absent' || (record.rating_understanding == null && record.rating_participation == null && record.rating_autonomy == null)", refused: report_section.pupil_absent }
+      # A pupil who did not come is not scored; the short form has no scores (one
+      # opened before its rows were left out may still hold some).
+      - &scored { require: "record.form == 'short' || related.occurrence.status == 'beneficiary_absent' || related.scores.all(s, s.score != null || s.removed_at != null)", refused: report_section.incomplete }
     set:
       submitted_at: now
+      # `handed_in_by` is not touched here: a command that sets an internal field leaves a family's history.
+  # Handed in for its author by someone else the agency lists (none by default): a coordinator who wrote a meeting's
+  # report. The same form as `hand_in`. Who did it is kept beside the author, and is held to the same four eyes below.
+  hand_in_for:
+    label: command.report_section.hand_in_for
+    from: [draft]
+    to: submitted
+    by: [user]
+    roles_key: report.handed_in_by
+    requires_when: *form
+    given_by: *given
+    guards:
+      - { require: "record.author_id != actor", refused: report_section.own_hand_in }
+      # As for `hand_in`.
+      - *unrated
+      - *scored
+    set:
+      submitted_at: now
+      handed_in_by: actor
   approve:
     label: command.report_section.approve
     from: [submitted]
@@ -137,6 +159,7 @@ commands:
     roles_key: report.validated_by
     guards:
       - { require: "record.author_id != actor", refused: report_section.own_section }
+      - { require: "record.handed_in_by == null || record.handed_in_by != actor", refused: report_section.handed_in_by_you }
     set:
       validated_at: now
   # Staff observe a handed-in section before validating it (never its author: the four-eyes guard); the
@@ -151,6 +174,7 @@ commands:
       - { name: text, type: text, required: true, max: 2000, label: input.report_section.observe.text }
     guards:
       - { require: "record.author_id != actor", refused: report_section.own_section }
+      - { require: "record.handed_in_by == null || record.handed_in_by != actor", refused: report_section.handed_in_by_you }
     set:
       coordinator_observation: inputs.text
   # Back to the author before validation, with a reason ("other" needs a detail, kept in the trail).
@@ -165,15 +189,20 @@ commands:
       - { name: detail, type: text, max: 500, required_when: "inputs.reason == 'other'", label: input.report_section.send_back.detail }
     guards:
       - { require: "record.author_id != actor", refused: report_section.own_section }
+      - { require: "record.handed_in_by == null || record.handed_in_by != actor", refused: report_section.handed_in_by_you }
     set:
       returned_reason: inputs.reason
       returned_at: now
+      # Whoever hands it in next is the one held to four eyes.
+      handed_in_by: "null"
   # Someone was taken off the session or put back (participation.yaml `cascades`): the section is written again.
   reopen_for_roster:
     label: command.report_section.reopen_for_roster
     from: [submitted]
     to: draft
     by: [flow]
+    # `handed_in_by` stays, for the same reason as in `hand_in`: whoever once handed it in judges nothing of it until
+    # staff send it back or reopen it.
   # Staff ask its author for a report that is not handed in, one by one or in bulk: a message of its own beside the
   # one at the deadline, and never twice within the agency's pause. An author who turned report reminders off is not
   # written to: whoever asks is told so, and reaches them another way.
@@ -202,6 +231,7 @@ commands:
     roles_key: report.deleted_by
     guards:
       - { require: "record.author_id != actor", refused: report_section.own_section }
+      - { require: "record.handed_in_by == null || record.handed_in_by != actor", refused: report_section.handed_in_by_you }
   # A correction after validation: the section goes back to its author, with a detail of what to correct.
   reopen:
     label: command.report_section.reopen
@@ -213,9 +243,12 @@ commands:
       - { name: detail, type: text, required: true, min: 3, max: 500, label: input.report_section.reopen.detail }
     guards:
       - { require: "record.author_id != actor", refused: report_section.own_section }
+      - { require: "record.handed_in_by == null || record.handed_in_by != actor", refused: report_section.handed_in_by_you }
     set:
       returned_reason: "'correction'"
       returned_at: now
+      # Whoever hands it in next is the one held to four eyes.
+      handed_in_by: "null"
       validated_at: "null"
 # The report is read with the kernel's rights (a fixed parent link): a co-provider who writes their own section may
 # not see the report, which is the first provider's, and is still held to it.
@@ -267,11 +300,11 @@ list:
   # Internal fields filter, search, group and sort through their mask: a reader who may not see them finds nothing
   # by them (ADR 004 field masks).
   search: [summary, returned_reason]
-  filter: [report_id, occurrence_id, site_id, author_id, beneficiary_id, status, due_at, submitted_at, validated_at, returned_reason, occurrence_kind, occurrence_mode, feeling, feeling_id, form, session_at]
+  filter: [report_id, occurrence_id, site_id, author_id, beneficiary_id, status, due_at, submitted_at, validated_at, returned_reason, occurrence_kind, occurrence_mode, feeling, feeling_id, form, session_at, rating_count, open_rating_count, feedback_count]
   sort: [due_at, submitted_at, validated_at, returned_at, occurrence_title, occurrence_starts_at]
   default_sort: due_at
   measure: [rating_overall]
-# The reports its author handed in, for their activity feed; one sent back leaves it until it is handed in again.
+# The author's reports that were handed in, by them or for them, for their activity feed; one sent back leaves it until it is handed in again.
 feed:
   - kind: report_handed_in
     person: author
@@ -303,6 +336,13 @@ read_model:
     - { name: score_count, entity: report_score, by: section_id, label: field.report_section.score_count }
     # ... and those not scored yet: scoring completeness (D13).
     - { name: unscored_count, entity: report_score, by: section_id, where: { score: [null] }, label: field.report_section.unscored_count }
+    # Is what the participants say of the session in? The rows opened for a meeting's participants, those of them still
+    # open, and the pupil's feedback once completed (a draft is the pupil's own, so nobody else counts it). Whoever was taken off
+    # the session is waited for no more. Each reader counts the rows they read.
+    # A row nobody can fill any more (a cancelled meeting, a participant who now runs it) still counts as open.
+    - { name: rating_count, entity: session_rating, by: occurrence_id, on: occurrence_id, where: { status: [open, complete] }, label: field.report_section.rating_count }
+    - { name: open_rating_count, entity: session_rating, by: occurrence_id, on: occurrence_id, where: { status: [open] }, label: field.report_section.open_rating_count }
+    - { name: feedback_count, entity: session_feedback, by: occurrence_id, on: occurrence_id, where: { status: [complete] }, label: field.report_section.feedback_count }
 access:
   entity_type: ReportSection
   attrs:
@@ -319,7 +359,7 @@ access:
   # in-person form's subjects, feeling and comment, and the session's kind and mode, G58/G61/G67). A
   # family reading their child's validated section sees only what is written for them: the advice and messages to
   # the pupil and the parent, with the section's state and dates (ADR 004 field masks).
-  internal: [author_id, returned_reason, returned_at, reminded_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, activities_other, confidential_note, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, feeling_label, feeling_code, activity_ids, activity_labels, comment, occurrence_kind, occurrence_mode]
+  internal: [author_id, handed_in_by, returned_reason, returned_at, reminded_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, activities_other, confidential_note, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, feeling_id, feeling_label, feeling_code, activity_ids, activity_labels, comment, occurrence_kind, occurrence_mode]
   # The pupil of a report on the short form reads what it says of the lesson (`learner-own-short-report`), never the
   # note for staff nor who wrote it.
   self_view: { by: beneficiary, fields: [summary, rating_understanding, rating_participation, rating_autonomy, activity_ids, activity_labels, activities_other] }
@@ -331,8 +371,10 @@ erase:
               message_to_parent, coordinator_observation, comment, returned_reason, activities_other, confidential_note]
     - by: [author_id]
       clear: [returned_reason]
+    # Staff who handed it in for its author leave an id.
+    - by: [handed_in_by]
   stays: [report_id, occurrence_id, site_id, author_id, beneficiary_id, role, subject, rating_overall,
           rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus,
           rating_motivation, rating_autonomy, activities, activity_ids, subject_1_id, subject_2_id, subject_3_id,
           feeling, feeling_id, occurrence_kind, occurrence_mode, due_at, submitted_at, validated_at, returned_at,
-          reminded_at, form, pupil_reads_from]
+          reminded_at, form, pupil_reads_from, handed_in_by]
