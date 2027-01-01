@@ -370,3 +370,47 @@ async fn the_agency_sets_the_columns_and_lowers_the_limit() {
         "{j}"
     );
 }
+
+/// A programme's weekly hours come from a file: the good rows are made and each bad one is named; a file with no good
+/// row makes nothing, so the hours the programme has stay.
+#[tokio::test]
+async fn a_programmes_hours_come_from_a_file() {
+    let Some(w) = world().await else { return };
+    let body = Some(json!({ "label": "Evenings" }));
+    let (st, made) = w
+        .call("POST", "/v1/records/programme", &w.manager, body)
+        .await;
+    assert!(st.is_success(), "{made}");
+    let row = |day: &str, from: i64, to: i64| {
+        json!({ "fields": { "programme_id": made["id"], "weekday": day, "start_minute": from, "end_minute": to,
+            "valid_from": "2026-09-01" } })
+    };
+    let sent = async |rows: &[J]| {
+        let path = "/v1/bulk/availability/create";
+        let (st, job) = w
+            .call("POST", path, &w.manager, Some(json!({ "items": rows })))
+            .await;
+        assert_eq!(st, StatusCode::ACCEPTED, "{job}");
+        w.call("POST", "/test/timers/run", &w.runner, None).await;
+        let path = format!("/v1/bulk/availability/jobs/{}", job["id"].as_str().unwrap());
+        let (_, job) = w.call("GET", &path, &w.manager, None).await;
+        assert_eq!(job["state"], "done", "{job}");
+        codes(&job)
+    };
+    let mixed = [
+        row("mon", 1020, 1140),
+        row("tue", 1140, 1020),
+        row("noday", 1020, 1140),
+        row("wed", 840, 960),
+    ];
+    let told = sent(&mixed).await;
+    assert_eq!(
+        (told[0].as_str(), told[1].as_str(), told[3].as_str()),
+        ("ok", "availability.hours_invalid", "ok"),
+        "HOURS OF A FILE: {told:?}"
+    );
+    assert_ne!(told[2], "ok", "no such day");
+    assert_eq!(w.db.count(w.tenant, "availabilities").await, 2);
+    sent(&[row("thu", 600, 540)]).await;
+    assert_eq!(w.db.count(w.tenant, "availabilities").await, 2);
+}
