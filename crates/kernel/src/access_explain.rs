@@ -4,13 +4,16 @@
 //! probed like the publish check probes it (`policies.rs`), with stand-in ids for the caller, their scope, units,
 //! children and pairs, and each stand-in in the residual is named back as what it stands for. Nothing here grants,
 //! writes or reads a record.
+use std::collections::BTreeSet;
+
 use crate::creators::{CreatorLists, explain_kinds};
 use kernel_api::{PortResult, RequestCtx, TenantId};
 use serde::Serialize;
 
 pub use crate::access::Clause;
 use crate::access::{ACTIONS, StandIns};
-use crate::{Kernel, KernelError};
+use crate::catalog::Table;
+use crate::{Kernel, KernelError, Session};
 
 /// What a reader asks: one role, entity type or action, or every one of them.
 #[derive(Debug, Clone, Default)]
@@ -74,6 +77,27 @@ impl Kernel {
         }
         .await;
         self.finish(s, r).await
+    }
+
+    /// The actions `role` may do on some record of `t`. A role that is none is refused.
+    pub(crate) async fn role_may(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        role: &str,
+    ) -> Result<BTreeSet<String>, KernelError> {
+        let q = AccessQuery {
+            role: Some(role.into()),
+            entity: t.access.as_ref().map(|a| a.entity_type.to_string()),
+            action: None,
+        };
+        let eng = self.engine(&s.tx, ctx.tenant).await?;
+        let creators = self.creator_lists(s, ctx).await?;
+        let now = self.clock.now(ctx.tenant).timestamp();
+        let doc = self.access_doc(&eng, ctx.tenant, &q, now, &creators, &s.reader_lists)?;
+        let some = doc.items.into_iter().filter(|x| x.decision != "never");
+        Ok(some.map(|x| x.action).collect())
     }
 
     pub(crate) fn access_doc(

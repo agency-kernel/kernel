@@ -82,6 +82,17 @@ impl Kernel {
         set: &serde_json::Value,
         own: &OwnFields,
     ) -> Result<(), KernelError> {
+        let (refused, _) = self.agency_refusals(set, own)?;
+        Reason::gather(refused).map_or(Ok(()), |r| Err(KernelError::Invalid(r)))
+    }
+
+    /// Each rule at fault with its reason, and how long a condition of it may be to be drawn: none is of a
+    /// pack that takes no rules, or of a set past its size.
+    pub(crate) fn agency_refusals(
+        &self,
+        set: &serde_json::Value,
+        own: &OwnFields,
+    ) -> Result<(Vec<Reason>, Option<usize>), KernelError> {
         let source = self.config.as_ref().and_then(|c| c.agency_rules.as_ref());
         let refused = match source {
             Some(src) => match agency::parse(&src.m, set) {
@@ -100,11 +111,12 @@ impl Kernel {
                 detail: String::new(),
             }],
         };
+        let chars = source.and_then(|src| agency::readable(&src.m, set));
         let each = refused.into_iter().map(|r| {
             let of = Reason::new(code(r.why)).with("rule", r.rule);
             of.with("field", r.field)
         });
-        Reason::gather(each).map_or(Ok(()), |r| Err(KernelError::Invalid(r)))
+        Ok((each.collect(), chars))
     }
 
     /// The rules that would clear a field on which a check of an internal one depends: the write that clears it would
@@ -178,7 +190,37 @@ impl Kernel {
             return Ok(rules.clone());
         }
         // What is left out is told by the console's own check of the set.
-        let (mut rules, _) = agency::read(&src.m, &set);
+        let out = Arc::new(Held {
+            on: self.joined(src, &set, &own)?,
+            own,
+        });
+        let mut all = src.joined.lock().unwrap_or_else(|e| e.into_inner());
+        all.insert(tenant, Arc::new((set, out.clone())));
+        Ok(out)
+    }
+
+    /// The rules of `t` were `set` in force, None on an entity that takes none.
+    pub(crate) fn would_join(
+        &self,
+        t: &Table,
+        set: &serde_json::Value,
+        own: &OwnFields,
+    ) -> Result<Option<Joined>, KernelError> {
+        let source = self.config.as_ref().and_then(|c| c.agency_rules.as_ref());
+        match source {
+            Some(src) => Ok(self.joined(src, set, own)?.remove(t.name)),
+            None => Ok(None),
+        }
+    }
+
+    /// What of `set` can hold, joined to the pack's, by table.
+    fn joined(
+        &self,
+        src: &Source,
+        set: &serde_json::Value,
+        own: &OwnFields,
+    ) -> Result<BTreeMap<String, Joined>, KernelError> {
+        let (mut rules, _) = agency::read(&src.m, set);
         let told = self.tells(&rules)?;
         rules.retain(|r| told.iter().all(|x| x.rule != r.id));
         let mut out = BTreeMap::new();
@@ -191,9 +233,6 @@ impl Kernel {
             let one = agency::live(&src.m, b, pack, &rules, &own.seen, own.asked(t.name));
             out.insert(b.table.clone(), one);
         }
-        let out = Arc::new(Held { on: out, own });
-        let mut all = src.joined.lock().unwrap_or_else(|e| e.into_inner());
-        all.insert(tenant, Arc::new((set, out.clone())));
         Ok(out)
     }
 

@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use cel_interpreter::Value as Cel;
 use kernel_api::{Cause, Reason, Record, RequestCtx, Value};
 use manifest::form_rules::{FieldForm, FormRules, WhenHidden};
+use manifest::form_rules_agency::Joined;
 use manifest::form_rules_inputs::resolve_inputs;
 use manifest::{Blueprint, CommandDecl, FieldType};
 
@@ -226,80 +227,91 @@ impl Kernel {
         let r = async {
             let roles: BTreeSet<String> = s.principal.roles.iter().cloned().collect();
             let agency = self.agency_rules(&s, ctx, t).await?;
-            let rules = agency.map_or(&t.form.rules, |j| &j.fields);
-            let of_command = |name: &str| agency.and_then(|j| j.commands.get(name));
-            let asks_inputs = packs_inputs || agency.is_some_and(|j| !j.commands.is_empty());
-            if rules.is_empty() && !asks_inputs && t.follows.is_empty() {
-                return Ok(EntityForms::default());
-            }
-            let mut fields = rules.resolve(&roles).map_err(KernelError::Config)?;
-            let mut follows = crate::follows::shown(t);
-            if !t.internal.is_empty()
-                && self.residual(&s, ctx, t, "view_internal")? == Residual::Never
-            {
-                fields.retain(|f, _| !t.internal.contains(&f.as_str()));
-                follows.retain(|f, _| !t.internal.contains(&f.as_str()));
-            }
-            if fields.keys().any(|f| is_own(f)) {
-                let read = self.own_read(&s, ctx, t, None).await?;
-                fields.retain(|f, _| !is_own(f) || read.contains(f));
-            }
-            let mut read: BTreeSet<String> = fields
-                .iter()
-                .flat_map(|(f, form)| {
-                    std::iter::once(f.clone()).chain(form.exprs().flat_map(|e| rules.reads(e)))
-                })
-                .collect();
-            if !follows.is_empty() {
-                read.extend(follows.keys().cloned());
-                read.extend(crate::follows::decided_by(t));
-            }
-            let mut inputs = BTreeMap::new();
-            for (name, c) in &t.commands {
-                let agency = of_command(name).map_or(&[][..], Vec::as_slice);
-                if !asks(c) && agency.is_empty() {
-                    continue;
-                }
-                let forms = resolve_inputs(c, agency, &roles).map_err(KernelError::Config)?;
-                inputs.insert(name.clone(), forms.into_iter().collect());
-            }
-            // Only what the caller's own conditions read: a setting decides, it is not published. Every command writes
-            // the record, so whoever may never edit one runs none of them, and is told nothing its inputs read.
-            let runs = asks_inputs && self.residual(&s, ctx, t, "edit")? != Residual::Never;
-            let named: BTreeSet<String> = fields
-                .values()
-                .chain(inputs.values().filter(|_| runs).flat_map(BTreeMap::values))
-                .flat_map(FieldForm::exprs)
-                .flat_map(|e| manifest::cel::selected(e, "settings"))
-                .collect();
-            let mut settings = BTreeMap::new();
-            for name in named {
-                let v = self.form_setting(&s, ctx, t, &name).await?;
-                settings.insert(name, v);
-            }
-            let given = t.form.defaults.iter().map(|(f, (_, v))| (f, v.clone()));
-            let now = t.form.now.iter().map(|f| (f, "now".into()));
-            Ok(EntityForms {
-                defaults: given
-                    .chain(now)
-                    .filter(|(f, _)| read.contains(*f))
-                    .map(|(f, v)| (f.clone(), v))
-                    .collect(),
-                time_zone: Some(
-                    self.calendar(&s.tx, ctx.tenant)
-                        .await?
-                        .zone
-                        .name()
-                        .to_string(),
-                ),
-                fields,
-                inputs,
-                settings,
-                follows,
-            })
+            self.forms_in(&s, ctx, t, agency, &roles).await
         }
         .await;
         Ok(self.finish(s, r).await?)
+    }
+
+    /// The forms of `t` for `roles` with these rules of an agency, of what the caller reads.
+    pub(crate) async fn forms_in(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        agency: Option<&Joined>,
+        roles: &BTreeSet<String>,
+    ) -> Result<EntityForms, KernelError> {
+        let packs_inputs = t.commands.values().any(|c| !c.form_rules.is_empty());
+        let rules = agency.map_or(&t.form.rules, |j| &j.fields);
+        let of_command = |name: &str| agency.and_then(|j| j.commands.get(name));
+        let asks_inputs = packs_inputs || agency.is_some_and(|j| !j.commands.is_empty());
+        if rules.is_empty() && !asks_inputs && t.follows.is_empty() {
+            return Ok(EntityForms::default());
+        }
+        let mut fields = rules.resolve(roles).map_err(KernelError::Config)?;
+        let mut follows = crate::follows::shown(t);
+        if !t.internal.is_empty() && self.residual(s, ctx, t, "view_internal")? == Residual::Never {
+            fields.retain(|f, _| !t.internal.contains(&f.as_str()));
+            follows.retain(|f, _| !t.internal.contains(&f.as_str()));
+        }
+        if fields.keys().any(|f| is_own(f)) {
+            let read = self.own_read(s, ctx, t, None).await?;
+            fields.retain(|f, _| !is_own(f) || read.contains(f));
+        }
+        let mut read: BTreeSet<String> = fields
+            .iter()
+            .flat_map(|(f, form)| {
+                std::iter::once(f.clone()).chain(form.exprs().flat_map(|e| rules.reads(e)))
+            })
+            .collect();
+        if !follows.is_empty() {
+            read.extend(follows.keys().cloned());
+            read.extend(crate::follows::decided_by(t));
+        }
+        let mut inputs = BTreeMap::new();
+        for (name, c) in &t.commands {
+            let agency = of_command(name).map_or(&[][..], Vec::as_slice);
+            if c.form_rules.is_empty() && agency.is_empty() {
+                continue;
+            }
+            let forms = resolve_inputs(c, agency, roles).map_err(KernelError::Config)?;
+            inputs.insert(name.clone(), forms.into_iter().collect());
+        }
+        // Only what the caller's own conditions read: a setting decides, it is not published. Every command writes
+        // the record, so whoever may never edit one runs none of them, and is told nothing its inputs read.
+        let runs = asks_inputs && self.residual(s, ctx, t, "edit")? != Residual::Never;
+        let named: BTreeSet<String> = fields
+            .values()
+            .chain(inputs.values().filter(|_| runs).flat_map(BTreeMap::values))
+            .flat_map(FieldForm::exprs)
+            .flat_map(|e| manifest::cel::selected(e, "settings"))
+            .collect();
+        let mut settings = BTreeMap::new();
+        for name in named {
+            let v = self.form_setting(s, ctx, t, &name).await?;
+            settings.insert(name, v);
+        }
+        let given = t.form.defaults.iter().map(|(f, (_, v))| (f, v.clone()));
+        let now = t.form.now.iter().map(|f| (f, "now".into()));
+        Ok(EntityForms {
+            defaults: given
+                .chain(now)
+                .filter(|(f, _)| read.contains(*f))
+                .map(|(f, v)| (f.clone(), v))
+                .collect(),
+            time_zone: Some(
+                self.calendar(&s.tx, ctx.tenant)
+                    .await?
+                    .zone
+                    .name()
+                    .to_string(),
+            ),
+            fields,
+            inputs,
+            settings,
+            follows,
+        })
     }
 
     /// The tenant's value of the setting the form rules of `t` read as `settings.<name>`.

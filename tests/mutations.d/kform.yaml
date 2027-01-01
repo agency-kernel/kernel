@@ -357,7 +357,7 @@ mutations:
   - id: kform-meta-internal
     rule: ADR-033-8
     file: crates/kernel/src/form_rules.rs
-    search: "                fields.retain(|f, _| !t.internal.contains(&f.as_str()));"
+    search: "            fields.retain(|f, _| !t.internal.contains(&f.as_str()));"
     replace: "                fields.retain(|_, _| true);"
     run: cargo test -p server --all-features --test form_rules
     fails_with: "FORM META INTERNAL"
@@ -536,7 +536,7 @@ mutations:
   - id: kform-setting-served
     rule: ADR-033-12
     file: crates/kernel/src/form_rules.rs
-    search: "            for name in named {"
+    search: "        for name in named {"
     replace: "            for name in named.into_iter().chain(t.form.rules.settings.keys().cloned()) {"
     run: cargo test -p server --all-features --test form_rules
     fails_with: "FORM META SETTINGS"

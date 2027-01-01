@@ -189,6 +189,17 @@ impl Kernel {
         }
     }
 
+    /// What the draft does to `key`: nothing, a removal or a value.
+    pub(crate) async fn drafted(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        key: &str,
+    ) -> Result<Option<Option<J>>, KernelError> {
+        let draft = self.draft_row(s, ctx).await?;
+        Ok(draft.and_then(|(_, mut d)| d.changes.remove(key)))
+    }
+
     /// The draft row, `(id, draft)`.
     pub(crate) async fn draft_row(
         &self,

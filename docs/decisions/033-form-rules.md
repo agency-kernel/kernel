@@ -329,14 +329,20 @@ for its rules too, except where one of these says otherwise. "Pack rule" below i
     gets the ordinary form refusal. Several writes of one unit of work go by the set, and by the agency's fields, as the
     first of them read them: one that archives a field frees the writes of the next.
 21. **For the console: one check to call.** `POST /v1/settings/form-rules/check` takes a set of rules, or none for the
-    draft, and optionally an entity, a role and sample answers. It answers the refusals and warnings above, each
-    condition both as a tree (`{ any: [...] }`, `{ all: [...] }`, `{ not: ... }`, `{ read, op, value }`) and as its CEL
-    text, and, with sample answers, what each field would be: shown, required, read-only, and the rule that says so. A
-    condition sent may be either form. Only the text is stored, so the console builds a tree from its sentence, sends
-    it here and saves the text it gets back: the kernel alone reads and writes CEL. The answer also lists the rules
-    added, changed and removed against the live set, by rule id, for the page that shows what a publish would change.
-    The call takes the rights of editing settings, reads no stored record and writes nothing: an answer about a linked
-    record is part of the sample.
+    draft, and optionally an entity and a role (`form`). It answers the refusals of decision 19, each condition both as
+    a tree (`{ any: [...] }`, `{ all: [...] }`, `{ not: ... }`, `{ read, op, value }`) and as its CEL text, and the form
+    of that role with these rules: the conditions as `/v1/meta` serves them, on the fields that both the caller and the
+    role read (what else a page needs of the entity, it takes from its own `/v1/meta`). It comes in three steps: the
+    kernel's check (refusals, both ways, what differs), then the role's form, then the route. A condition sent may be either
+    form. Only the text is stored, so the console builds a tree from its sentence, sends it here and saves the text it
+    gets back: the kernel alone reads and writes CEL. The answer also lists the rules added, changed and removed against
+    the live set, by rule id, for the page that shows what a publish would change; a note alone changes nothing. The
+    call takes the rights of editing settings, reads no stored record and writes nothing.
+
+    `op` is a comparison, `in` a list, `has` a value in the list read, or `yes`; a value may be `{ read }` too. A
+    condition that says more than a tree does answers `tree: null` and stays its text. Sample answers are the page's:
+    it puts them in the form it was given and the form's own evaluator says what is shown, asked for and locked, so a
+    preview and the real form cannot differ. The warnings of an overlay follow with decision 18.
 22. **Limits** are declared keys: `forms.agency_rules_max` rules in one entity (50), `forms.expression_max_length`
     for each condition, the alternatives of decision 19, and `forms.agency_rules_max_bytes` for the whole value as JSON
     (64 KiB, as an overlay in ADR 030 decision 6): each write, `/v1/meta` and the check read all of it.

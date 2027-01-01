@@ -4,6 +4,7 @@ mod access_lists;
 mod access_shapes;
 mod agency_fields;
 mod agency_rules;
+mod agency_rules_check;
 mod app_role;
 mod assisted;
 mod automations;

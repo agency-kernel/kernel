@@ -11,7 +11,7 @@ use crate::config_versions::ConfigDraft;
 use crate::{KernelError, PrincipalInfo as Who};
 
 /// The agency adds a field to people; `more`: the rest of its definition.
-async fn add(p: &People, code: &str, ty: &str, more: J) -> Uuid {
+pub(super) async fn add(p: &People, code: &str, ty: &str, more: J) -> Uuid {
     let mut r = rec(&[
         ("entity", text("individual")),
         ("code", text(code)),

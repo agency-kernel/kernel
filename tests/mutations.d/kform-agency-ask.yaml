@@ -1,0 +1,148 @@
+# Mutation checks of the console's check of an agency's form rules (lane K-FORM,
+# ADR 033 decision 21; format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Only who may edit settings asks.
+  - id: kform-agency-ask-access
+    rule: ADR-033-21
+    file: crates/kernel/src/agency_rules_check.rs
+    search: "if !self.settings_allowed(s, ctx, \"edit\")? {"
+    replace: "if self.settings_allowed(s, ctx, \"edit\").is_err() {"
+    run: cargo test -p kernel --all-features --lib tests::agency_rules_check
+    fails_with: "CHECK ACCESS"
+    needs: [db]
+  # And for the whole agency.
+  - id: kform-agency-ask-wide
+    rule: ADR-033-21
+    file: crates/kernel/src/agency_rules_check.rs
+    search: "self.require_tenant_wide(s, ctx).await?;"
+    replace: "self.require_tenant_wide(s, ctx).await.ok();"
+    run: cargo test -p kernel --all-features --lib tests::agency_rules_check
+    fails_with: "CHECK ONE SITE"
+    needs: [db]
+  # Without a set, the draft is checked.
+  - id: kform-agency-ask-draft
+    rule: ADR-033-21
+    file: crates/kernel/src/agency_rules_check.rs
+    search: "Some(Some(set)) => set,"
+    replace: "Some(Some(_)) => live.clone(),"
+    run: cargo test -p kernel --all-features --lib tests::agency_rules_check
+    fails_with: "CHECK DRAFT"
+    needs: [db]
+  # A note alone changes no rule.
+  - id: kform-agency-ask-note
+    rule: ADR-033-21
+    file: crates/kernel/src/agency_rules_check.rs
+    search: "means.remove(NOTE);"
+    replace: "let _ = means.get(NOTE);"
+    run: cargo test -p kernel --all-features --lib tests::agency_rules_check
+    fails_with: "CHECK DIFFERS"
+    needs: [db]
+  # A condition past the limit is not read further.
+  - id: kform-agency-ask-long
+    rule: ADR-033-21
+    file: crates/kernel/src/agency_rules.rs
+    search: "let chars = source.and_then(|src| agency::readable(&src.m, set));"
+    replace: "let chars = Some(1_000_000);"
+    run: cargo test -p kernel --all-features --lib tests::agency_rules_check
+    fails_with: "CHECK LONG"
+    needs: [db]
+  # What is no tree is refused by the name of its rule.
+  - id: kform-agency-ask-no-tree
+    rule: ADR-033-21
+    file: crates/kernel/src/agency_rules_check.rs
+    search: "Err(_) => out.push("
+    replace: "Err(_) if id.is_empty() => {}\n                Err(_) if true => {}\n                Err(_) => out.push("
+    run: cargo test -p kernel --all-features --lib tests::agency_rules_check
+    fails_with: "CHECK NO TREE"
+    needs: [db]
+  # A tree that is none hides no other refusal.
+  - id: kform-agency-ask-all
+    rule: ADR-033-21
+    file: crates/kernel/src/agency_rules_check.rs
+    search: "refusals.extend(found);"
+    replace: "if refusals.is_empty() { refusals = found; }"
+    run: cargo test -p kernel --all-features --lib tests::agency_rules_check
+    fails_with: "CHECK ALL AT ONCE"
+    needs: [db]
+  # A rule without an id is compared with nothing.
+  - id: kform-agency-ask-no-id
+    rule: ADR-033-21
+    file: crates/kernel/src/agency_rules_check.rs
+    search: "set.remove(\"\");"
+    replace: "let _ = &mut set;"
+    run: cargo test -p kernel --all-features --lib tests::agency_rules_check
+    fails_with: "CHECK NO ID"
+    needs: [db]
+  # The form told is that of the role asked for.
+  - id: kform-agency-ask-form-role
+    rule: ADR-033-21
+    file: crates/kernel/src/agency_rules_check.rs
+    search: "let roles = BTreeSet::from([role.clone()]);"
+    replace: "let roles = BTreeSet::from([\"manager\".to_string()]);"
+    run: cargo test -p kernel --all-features --lib tests::agency_rules_check
+    fails_with: "CHECK FORM OF A ROLE"
+    needs: [db]
+  # With the rules sent, not those in force.
+  - id: kform-agency-ask-form-set
+    rule: ADR-033-21
+    file: crates/kernel/src/agency_rules_check.rs
+    search: "let joined = self.would_join(t, &rules, &own)?;"
+    replace: "let joined = self.would_join(t, &live, &own)?;"
+    run: cargo test -p kernel --all-features --lib tests::agency_rules_check
+    fails_with: "CHECK FORM"
+    needs: [db]
+  # The form told has no field its role reads nowhere.
+  - id: kform-agency-ask-form-reads
+    rule: ADR-033-21
+    file: crates/kernel/src/agency_rules_check.rs
+    search: "let internal = may.contains(\"view_internal\");"
+    replace: "let internal = may.len() < 99;"
+    run: cargo test -p kernel --all-features --lib tests::agency_rules_check
+    fails_with: "CHECK FORM TELLS MORE"
+    needs: [db]
+  # A visible condition is neither drawn nor told as visible (review of part 1, rev8).
+  - id: kform-agency-ask-no-visible
+    rule: ADR-033-21
+    file: crates/kernel/src/agency_rules_check.rs
+    search: "const CONDITIONS: [&str; 3] = [\"visible\", \"required\", \"read_only\"];"
+    replace: "const CONDITIONS: [&str; 3] = [\"\", \"required\", \"read_only\"];"
+    run: cargo test -p kernel --all-features --lib tests::agency_rules_check
+    fails_with: "CHECK TREES"
+    needs: [db]
+  # Every condition is told as read-only, whatever it says.
+  - id: kform-agency-ask-one-property
+    rule: ADR-033-21
+    file: crates/kernel/src/agency_rules_check.rs
+    search: "                    property,\n"
+    replace: "                    property: \"read_only\",\n"
+    run: cargo test -p kernel --all-features --lib tests::agency_rules_check
+    fails_with: "CHECK PROPERTY VISIBLE"
+    needs: [db]
+  # A tree that is none hides every other wrong of its rule (NIT of the review of part 1).
+  - id: kform-agency-ask-tree-hides
+    rule: ADR-033-21
+    file: crates/kernel/src/agency_rules_check.rs
+    search: "            if let Some(i) = found.iter().position(of) {\n                found.remove(i);\n            }\n"
+    replace: "            found.retain(|x| !of(x));\n"
+    run: cargo test -p kernel --all-features --lib tests::agency_rules_check
+    fails_with: "CHECK NO TREE HIDES"
+    needs: [db]
+  # The form told leaves out an agency's own field its role does not read (review of part 2, rev9).
+  - id: kform-agency-ask-form-own-reads
+    rule: ADR-033-21
+    file: crates/kernel/src/agency_rules_check.rs
+    search: "            forms.fields.retain(|f, _| !is_own(f) || read.contains(f));\n"
+    replace: "            let _ = &read;\n"
+    run: cargo test -p kernel --all-features --lib tests::agency_rules_check
+    fails_with: "CHECK FORM OWN UNREAD"
+    needs: [db]
+  # A rule with two trees that are none takes one refusal of the set away, not two (review of part 2, rev9).
+  - id: kform-agency-ask-tree-per-rule
+    rule: ADR-033-21
+    file: crates/kernel/src/agency_rules_check.rs
+    search: "        if out.len() > before {\n            broken.push(id);\n        }\n"
+    replace: "        for _ in before..out.len() {\n            broken.push(id.clone());\n        }\n"
+    run: cargo test -p kernel --all-features --lib tests::agency_rules_check
+    fails_with: "CHECK NO TREE HIDES ONCE PER RULE"
+    needs: [db]
