@@ -1515,3 +1515,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2027-01-01 22:34 | `approved/kconn/audit-assist-words/e5a72d743eac` | 1 | landed | in a batch of 2; main is now c3f2874e2a11; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53203175959 |
 | 2027-01-01 22:34 | `approved/kppl/review-tests/c51855eccc3f` | 1 | landed | in a batch of 2; main is now c3f2874e2a11; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53203175959 |
 | 2027-01-01 22:35 | `approved/kconn/erase-own/afc4c03e3376` | 1 | conflict | kconn/erase-own does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53203175959 |
+| 2027-01-01 23:13 | `approved/kppl/all-histories/3975fe70db20` | 1 | landed | in a batch of 6; main is now 206fc85e00b2; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53207873021 |
