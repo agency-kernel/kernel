@@ -264,6 +264,7 @@ reasons:
   - { code: occurrence.extend_too_long, status: 409, params: [command] }
   - { code: occurrence.not_remote, status: 409, params: [command] }
   - { code: occurrence.already_justified, status: 409, params: [command] }
+  - { code: occurrence.rejustify_not_open, status: 409 }
   - { code: occurrence.justify_window_closed, status: 409, params: [command] }
   - { code: occurrence.own_session, status: 409, params: [command] }
   - { code: occurrence.report_validated, status: 409 }
@@ -284,6 +285,8 @@ reasons:
   - { code: participation.reason_without_absence, status: 422 }
   - { code: participation.absence_note_required, status: 422 }
   - { code: participation.remote_attendance, status: 409 }
+  - { code: participation.session_cancelled, status: 409 }
+  - { code: participation.session_closed, status: 409 }
   - { code: participation.provider_not_the_session, status: 422 }
   - { code: occurrence.meeting_type_not_meeting, status: 422 }
   - { code: occurrence.beneficiary_required, status: 422 }

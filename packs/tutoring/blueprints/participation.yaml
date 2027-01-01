@@ -148,6 +148,11 @@ locks:
   - { fields: [attendance], when: "record.attendance in ['present', 'late'] && related.occurrence.meeting_type == 'welcome'" }
   # Nobody changes who came to a session once it is put away; a late word from the call provider is still kept.
   - { fields: [attendance, absence_reason, absence_reason_id, attendance_note], when: "related.occurrence.status == 'archived'", refused: occurrence.archived }
+  # Nobody comes to a cancelled session.
+  - { fields: [attendance, absence_reason, absence_reason_id, attendance_note], when: "related.occurrence.status == 'cancelled'", refused: participation.session_cancelled }
+  # Who came to a session held in person is settled once staff validated its whole report, which vouches for it: they reopen
+  # a part of it to correct that. The tutor's signature alone settles nothing: nobody could take it back. Asked of the session, which every reader of this row sees, never of the report, which some do not.
+  - { fields: [attendance, absence_reason, absence_reason_id, attendance_note], when: "related.occurrence.report_review == 'validated'", refused: participation.session_closed }
   # Who came to a remote tutorial is told by its call: its tutor reads the attendance and staff correct it,
   # but no staff who gave the session themselves. No call records who came to the other kinds (a meeting, a joint session,
   # a field event): whoever gives them says it, held remotely or not.

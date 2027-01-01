@@ -2508,6 +2508,69 @@ mutations:
     fails_with: "THE EDIT FLAG OF A TUTOR REMOTE"
     needs: [db]
 
+  - id: rejustify-withdraw-own
+    rule: absj-withdraw-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "  withdraw_rejustify_done:\n    label: command.occurrence.withdraw_rejustify\n    from: [done]\n    to: done\n    by: [user]\n    guards:\n      - { require: \"record.kind == 'tutorial' && record.delivery_mode == 'remote'\", refused: occurrence.not_remote }\n      - { require: \"record.provider_id != actor\", refused: occurrence.own_session }\n      - { require: \"record.rejustify_allowed\", refused: occurrence.rejustify_not_open }\n"
+    replace: "  withdraw_rejustify_done:\n    label: command.occurrence.withdraw_rejustify\n    from: [done]\n    to: done\n    by: [user]\n    guards:\n      - { require: \"record.kind == 'tutorial' && record.delivery_mode == 'remote'\", refused: occurrence.not_remote }\n      - { require: \"record.rejustify_allowed\", refused: occurrence.rejustify_not_open }\n"
+    run: cargo test -p server --all-features --test absence staff_take_back_the_permission_to_answer_again
+    fails_with: "A TUTOR TAKES IT BACK ON THEIR OWN SESSION"
+    needs: [db]
+
+  - id: rejustify-withdraw-nothing
+    rule: absj-withdraw-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "  withdraw_rejustify_done:\n    label: command.occurrence.withdraw_rejustify\n    from: [done]\n    to: done\n    by: [user]\n    guards:\n      - { require: \"record.kind == 'tutorial' && record.delivery_mode == 'remote'\", refused: occurrence.not_remote }\n      - { require: \"record.provider_id != actor\", refused: occurrence.own_session }\n      - { require: \"record.rejustify_allowed\", refused: occurrence.rejustify_not_open }\n"
+    replace: "  withdraw_rejustify_done:\n    label: command.occurrence.withdraw_rejustify\n    from: [done]\n    to: done\n    by: [user]\n    guards:\n      - { require: \"record.kind == 'tutorial' && record.delivery_mode == 'remote'\", refused: occurrence.not_remote }\n      - { require: \"record.provider_id != actor\", refused: occurrence.own_session }\n"
+    run: cargo test -p server --all-features --test absence staff_take_back_the_permission_to_answer_again
+    fails_with: "NOTHING TO TAKE BACK"
+    needs: [db]
+
+  - id: attendance-lock-cancelled
+    rule: attendance-lock-1
+    file: packs/tutoring/blueprints/participation.yaml
+    search: 'when: "related.occurrence.status == ''cancelled''", refused: participation.session_cancelled'
+    replace: 'when: "false", refused: participation.session_cancelled'
+    run: cargo test -p server --all-features --test attendance_rules a_cancelled_session_takes_no_attendance
+    fails_with: "A CANCELLED SESSION TAKES AN ATTENDANCE"
+    needs: [db]
+
+  - id: attendance-lock-closed
+    rule: attendance-lock-2
+    file: packs/tutoring/blueprints/participation.yaml
+    search: 'when: "related.occurrence.report_review == ''validated''", refused: participation.session_closed'
+    replace: 'when: "false", refused: participation.session_closed'
+    run: cargo test -p server --all-features --test reports a_session_is_closed_while_its_whole_report_is_validated
+    fails_with: "A CLOSED SESSION LETS"
+    needs: [db]
+
+  - id: attendance-lock-signed
+    rule: attendance-lock-3
+    file: packs/tutoring/blueprints/participation.yaml
+    search: 'when: "related.occurrence.report_review == ''validated''", refused: participation.session_closed'
+    replace: 'when: "related.occurrence.phase == ''closed''", refused: participation.session_closed'
+    run: cargo test -p server --all-features --test reports a_session_is_closed_while_its_whole_report_is_validated
+    fails_with: "A SIGNATURE ALONE SETTLES WHO CAME"
+    needs: [db]
+
+  - id: attendance-lock-remote
+    rule: attendance-lock-2
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "delivery_mode == 'in_person' && related.sections.exists(s, s.status == 'validated')"
+    replace: "related.sections.exists(s, s.status == 'validated')"
+    run: cargo test -p server --all-features --test reports a_remote_session_is_not_settled_by_its_report
+    fails_with: "A REMOTE SESSION IS SETTLED BY ITS REPORT"
+    needs: [db]
+
+  - id: attendance-lock-migration
+    rule: attendance-lock-3
+    file: crates/kernel/migrations/NEXT_report_review.sql
+    search: "AND r.status = ''validated'')"
+    replace: "AND r.status = ''none'')"
+    run: cargo test -p server --all-features --test reports sessions_validated_before_are_marked_so
+    fails_with: "VALIDATED BEFORE in public"
+    needs: [db]
+
   - id: attendance-remark-asked
     rule: rem-1
     file: packs/tutoring/blueprints/participation.yaml

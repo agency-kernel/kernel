@@ -66,6 +66,10 @@
     "turn_down",
     "turn_in",
     "withdraw",
+    "withdraw_rejustify_beneficiary_absent",
+    "withdraw_rejustify_done",
+    "withdraw_rejustify_missed",
+    "withdraw_rejustify_provider_absent",
     "write_up"
   ],
   "entity": [

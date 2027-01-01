@@ -466,6 +466,44 @@ async fn a_row_created_without_its_remark_is_told_so() {
     );
 }
 
+/// Nobody comes to a cancelled session: neither its tutor nor staff record who came, nor a phone that sends it late.
+#[tokio::test]
+async fn a_cancelled_session_takes_no_attendance() {
+    let Some(w) = world().await else { return };
+    let starts = Utc::now() + TimeDelta::days(3);
+    let ahead = [
+        ("starts_at", Value::Time(starts)),
+        ("ends_at", Value::Time(starts + TimeDelta::hours(1))),
+    ];
+    let occ = w.session("in_person", &ahead).await;
+    let row = w.on(occ, &[]).await.expect("participation");
+    let ill = || json!({ "attendance": "absent_excused", "absence_reason": "illness" });
+    assert_eq!(w.save("coord", row, ill()).await, SAVED, "while planned");
+    let path = format!("/v1/commands/occurrences/{occ}/cancel");
+    let why = json!({ "inputs": { "reason": "site_closed" } });
+    let (st, j) = w.call("POST", &path, "coord", Some(why)).await;
+    assert_eq!(st, 200, "{j}");
+    for who in ["tutor", "coord"] {
+        for set in [
+            json!({ "attendance": "present", "absence_reason": null }),
+            json!({ "absence_reason": "family" }),
+            json!({ "attendance_note": "Called the family" }),
+        ] {
+            assert_eq!(
+                w.save(who, row, set.clone()).await,
+                refused(409, "participation.session_cancelled"),
+                "A CANCELLED SESSION TAKES AN ATTENDANCE: {who} {set}"
+            );
+        }
+        let r = w.read(who, row).await;
+        assert_eq!(
+            r["_can"]["edit"],
+            json!(false),
+            "{who} is offered the edit: {r}"
+        );
+    }
+}
+
 /// k-offline-queue: a phone that sends a waiting attendance again, after an answer it never got, writes it once. With
 /// its replay key the same update answers its first record; without it the resend is stale; the same key with another
 /// body is refused; keys are per person.

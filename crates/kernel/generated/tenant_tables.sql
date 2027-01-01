@@ -1012,6 +1012,7 @@ CREATE TABLE IF NOT EXISTS occurrences (
   has_report boolean,
   report_asked_at timestamptz,
   phase text CHECK (phase IN ('to_launch', 'closed')),
+  report_review text CHECK (report_review IN ('validated')),
   report_state text CHECK (report_state IN ('withheld')),
   provider_alert text CHECK (provider_alert IN ('missing')),
   pupil_alert text CHECK (pupil_alert IN ('missing')),
