@@ -878,6 +878,25 @@ async fn only_the_providers_tokens_sign_in() {
     assert!(w.s.auth.issue(w.a, ActorId(Uuid::new_v4()), 60).is_err());
 }
 
+/// A good token whose person cannot be looked up (the database refuses the read) is a server error, never "not signed
+/// in": on a 401 the app would sign the person out for a fault that is ours. Once the read works they go on.
+#[tokio::test]
+async fn a_failed_lookup_of_the_person_is_a_server_error_not_a_sign_out() {
+    let Some(w) = world().await else { return };
+    let tok = w.staff.clone();
+    assert_eq!(w.list(&tok, Some(w.a)).await.0, StatusCode::OK);
+    w.db.exec("ALTER TABLE accounts RENAME TO accounts_away")
+        .await;
+    let (st, code) = w.list(&tok, Some(w.a)).await;
+    w.db.exec("ALTER TABLE accounts_away RENAME TO accounts")
+        .await;
+    assert!(
+        st.is_server_error(),
+        "A FAILED LOOKUP SIGNS THE PERSON OUT: {st} {code}"
+    );
+    assert_eq!(w.list(&tok, Some(w.a)).await.0, StatusCode::OK);
+}
+
 #[tokio::test]
 async fn redeem_attempts_are_limited_and_the_provider_is_asked_only_for_an_open_invitation() {
     let Some(w) = world_with(RedeemLimits {
