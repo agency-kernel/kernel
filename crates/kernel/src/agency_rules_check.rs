@@ -234,9 +234,12 @@ impl Kernel {
             .retain(|f, _| internal || !t.internal.contains(&f.as_str()));
         if !internal && forms.fields.keys().any(|f| is_own(f)) {
             let defs = self.tenant_defs(s, ctx, t).await?;
-            let read = defs
-                .iter()
-                .filter(|d| may.contains("view") && d.read_by.iter().any(|r| r == role));
+            // Its readers, and the person themself on a field they answer, where the role may change its own record.
+            let theirs = may.contains("self_update");
+            let read = defs.iter().filter(|d| {
+                let given = may.contains("view") && d.read_by.iter().any(|r| r == role);
+                given || (d.by_person && theirs)
+            });
             let read: BTreeSet<String> = read.map(|d| name(&d.code)).collect();
             forms.fields.retain(|f, _| !is_own(f) || read.contains(f));
         }

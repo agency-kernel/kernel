@@ -3268,7 +3268,40 @@ async fn an_agencys_rule_on_its_own_field_is_saved_told_and_held() {
     let (_, settings) = w.call("GET", "/v1/settings", "other", None).await;
     let ask = "record.x.size == 'large'";
     let rule = json!({ "id": "a", "entity": "individual", "fields": ["x.badge"], "required": ask });
-    let change = json!({ "version": settings["version"], "reason": "asked by the agency", "values": { "forms.agency_rules": [rule] } });
+    // The page asks first, with the condition as it draws it, and saves the rule it gets back (decision 21).
+    let tree = json!({ "read": "record.x.size", "op": "==", "value": "large" });
+    let mut sent = rule.clone();
+    sent["required"] = tree.clone();
+    let path = "/v1/settings/form-rules/check";
+    let check =
+        json!({ "rules": [sent], "form": { "entity": "individual", "role": "coordinator" } });
+    let (st, mut j) = w.call("POST", path, "other", Some(check)).await;
+    assert_eq!(st, StatusCode::OK, "OWN RULE CHECKED {j}");
+    let form = j.as_object_mut().unwrap().remove("form").unwrap();
+    let tried = &form["fields"]["x.badge"]["required"];
+    assert_eq!(tried, ask, "OWN RULE TRIED {form}");
+    let drawn = json!([{ "rule": "a", "property": "required", "text": ask, "tree": tree }]);
+    let want = json!({ "rules": [rule], "refusals": [], "conditions": drawn, "added": ["a"], "changed": [], "dropped": [] });
+    assert_eq!(j, want, "OWN RULE CHECKED");
+    let wrong = json!({ "rules": [{ "id": "a", "entity": "individual", "fields": ["x.gone"], "required": ask }] });
+    let (_, j) = w.call("POST", path, "other", Some(wrong)).await;
+    let told =
+        json!({ "code": "config.form_rule_unknown", "params": { "rule": "a", "field": "x.gone" } });
+    assert_eq!(j["refusals"], json!([told]), "OWN RULE REFUSED {j}");
+    let (st, _) = w
+        .call("POST", path, "other", Some(json!({ "set": [] })))
+        .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "OWN RULE BODY");
+    let more = json!({ "entity": "individual", "role": "coordinator", "more": 1 });
+    let (st, _) = w
+        .call("POST", path, "other", Some(json!({ "form": more })))
+        .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "OWN RULE BODY FORM");
+    // A second rule in force, which the draft below drops.
+    let never = "record.x.badge == 'never'";
+    let other =
+        json!({ "id": "b", "entity": "individual", "fields": ["x.size"], "required": never });
+    let change = json!({ "version": settings["version"], "reason": "asked by the agency", "values": { "forms.agency_rules": [rule, other] } });
     let (st, j) = w.call("PATCH", "/v1/settings", "other", Some(change)).await;
     assert_eq!(st, StatusCode::OK, "OWN RULE SAVED {j}");
 
@@ -3289,4 +3322,23 @@ async fn an_agencys_rule_on_its_own_field_is_saved_told_and_held() {
     new["x"]["badge"] = json!("First");
     let r = w.call("POST", path, "other", Some(new)).await;
     assert!(r.0.is_success(), "OWN RULE HELD {}", r.1);
+
+    // Without rules, the check answers the draft against the rules in force: `a` changed, `b` dropped.
+    let (_, settings) = w.call("GET", "/v1/settings", "other", None).await;
+    let mut asks = rule.clone();
+    asks["required"] = json!("true");
+    let draft =
+        json!({ "base_version": settings["version"], "changes": { "forms.agency_rules": [asks] } });
+    let (st, j) = w
+        .call("PUT", "/v1/settings/draft", "other", Some(draft))
+        .await;
+    assert_eq!(st, StatusCode::OK, "OWN RULE DRAFT SAVED {j}");
+    let path = "/v1/settings/form-rules/check";
+    let (st, j) = w.call("POST", path, "other", Some(json!({}))).await;
+    assert_eq!(st, StatusCode::OK, "OWN RULE DRAFT ASKED {j}");
+    assert_eq!(j["rules"], json!([asks]), "OWN RULE DRAFT CHECKED {j}");
+    let told = |k: &str| j[k].clone();
+    let got = (told("added"), told("changed"), told("dropped"));
+    let want = (json!([]), json!(["a"]), json!(["b"]));
+    assert_eq!(got, want, "OWN RULE DRAFT DIFFERS {j}");
 }

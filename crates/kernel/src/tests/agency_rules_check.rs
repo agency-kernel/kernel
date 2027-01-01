@@ -261,9 +261,12 @@ async fn the_check_tells_the_form_a_role_would_get() {
     // An agency's own fields: one a tutor reads, one only a manager does.
     add(&p, "badge", "text", json!({ "read_by": ["tutor"] })).await;
     add(&p, "secret", "text", json!({ "read_by": ["manager"] })).await;
+    // And one the person answers themself, which a tutor's form asks of them on their own record.
+    add(&p, "answer", "text", json!({ "by_person": true })).await;
     let mut set = json!([
         on("own", "x.badge", json!({ "required": "true" })),
         on("hid", "x.secret", json!({ "required": "true" })),
+        on("mine", "x.answer", json!({ "required": "true" })),
         on(
             "a",
             "notes",
@@ -316,6 +319,8 @@ async fn the_check_tells_the_form_a_role_would_get() {
         (has("x.badge"), has("x.secret"))
     };
     assert_eq!(own(&tutors), (true, false), "CHECK FORM OWN UNREAD");
+    let answers = tutors.get("x.answer").is_some_and(|f| f.required.is_some());
+    assert!(answers, "CHECK FORM OWN ANSWERED");
     assert!(own(&managers).1, "CHECK FORM OWN READ");
     // One that is broken is left out of the form, as it would be of a write.
     assert!(!tutors.contains_key("nowhere"), "CHECK FORM BROKEN");
