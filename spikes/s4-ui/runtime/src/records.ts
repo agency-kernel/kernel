@@ -14,6 +14,9 @@ import { decide as decideMock, principalFor, type CedarFixture, type CommandResu
 import type { InputMeta } from './preview.ts';
 import { callPath } from './calls.ts';
 import { filePath, type FileValue } from './files.ts';
+
+/** Where a contact of a record is proved with a code (k-contact-unique); `/check` checks the one typed. */
+const contactPath = (entity: string, id: string) => `/v1/records/${encodeURIComponent(entity)}/${encodeURIComponent(id)}/contact-code`;
 import { flattened, nested, withTenantFields } from './own-fields.ts';
 import { withControls } from './filters.ts';
 import { formatOf } from './registry/formats.ts';
@@ -891,6 +894,17 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
     },
     /** k-offline-queue: sends the writes kept on this phone now (a form pressed again on its kept save); nothing here. */
     sendKept(): void {},
+    /** Sends a code to a contact of the caller's own record (k-contact-unique): the kernel sends it to what the record
+     *  holds now, and answers who may. Never retried: each send counts against the record's hourly sends. */
+    async sendContactCode(entity: string, id: string, field: string): Promise<{ ok: true } | { ok: false; error: ReasonCode }> {
+      const r = await fetch(`${base}${contactPath(entity, id)}`, { method: 'POST', headers: headers(), body: JSON.stringify({ field }) });
+      return r.ok ? { ok: true } : { ok: false, error: await problem(r) };
+    },
+    /** Checks the code typed for that contact: a right one marks it proved. */
+    async checkContactCode(entity: string, id: string, field: string, code: string): Promise<{ ok: true } | { ok: false; error: ReasonCode }> {
+      const r = await fetch(`${base}${contactPath(entity, id)}/check`, { method: 'POST', headers: headers(), body: JSON.stringify({ field, code }) });
+      return r.ok ? { ok: true } : { ok: false, error: await problem(r) };
+    },
     /** Marks a popup on the caller's own account, for the revision they saw. */
     async markPopup(id: string, revision: number, mark: PopupMark): Promise<MarkAnswer> {
       const r = await fetch(`${base}/v1/popups/${encodeURIComponent(id)}/${mark}`, { method: 'POST', headers: headers(), body: JSON.stringify({ revision }) });

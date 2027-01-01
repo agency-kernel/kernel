@@ -36,6 +36,8 @@ settings@1:    {}
 inbox@1:       {}
 # A person's onboarding dossier (a query of kind `onboarding`): its status and each step done, available or locked.
 onboarding@1:  {}
+# The reader proves a contact of their own record (one of its `unique_contacts`) with a code sent to it.
+contact-proof@1: {}
 # A form posting to a declared module route (fixtures/core/calls.yaml): sent only to whom may make the call.
 route-form@1:  {}
 # ...with inputs sent fixed (`values`, G56). No downgrade: route-form@1 would post without them.
