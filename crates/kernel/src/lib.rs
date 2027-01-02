@@ -93,6 +93,7 @@ mod shorten;
 pub mod sign_ins;
 mod sources;
 mod sources_fill;
+mod sync;
 mod targets;
 mod tenant_fields;
 pub mod tenant_fields_meta;

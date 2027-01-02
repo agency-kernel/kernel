@@ -644,6 +644,7 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                     internal_view: view.clone(),
                     self_view: None,
                     related: Default::default(),
+                    related_lookups: Default::default(),
                 };
                 sqls.push(
                     query::select_list_with(
@@ -710,6 +711,7 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                 internal_view: Residual::Never,
                 self_view: None,
                 related: Default::default(),
+                related_lookups: Default::default(),
                 linked: vec![],
             };
             let all = ListQuery::default();

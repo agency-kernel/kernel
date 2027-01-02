@@ -813,6 +813,7 @@ fn distinct_of(c: &Count, outer: &Table, rows: Option<String>) -> Result<String,
 
 /// A lookup selected with a list (read model, G73): the display of the first row of `table` (in id order) whose `by`
 /// holds the listed row's `on` (its id by default), among the rows of the caller's `view` of `table`.
+#[derive(Clone)]
 pub(crate) struct Lookup<'a> {
     pub name: &'static str,
     pub table: &'a Table,
@@ -836,6 +837,7 @@ pub(crate) struct Lookup<'a> {
 
 /// The listed rows whose `column` holds one of `ids`, at or before the instant of `from` and after that of `until` (a
 /// null time is after every instant).
+#[derive(Clone)]
 pub(crate) struct Named {
     pub column: &'static str,
     pub ids: Vec<Uuid>,

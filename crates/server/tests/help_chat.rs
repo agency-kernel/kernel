@@ -294,10 +294,8 @@ async fn only_who_reads_the_help_asks_and_the_question_is_the_persons() {
         "the help policy changed: update this test"
     );
     let no_parent = "permit (principal, action == Action::\"view\", resource is Help)\nwhen { resource.tenant == principal.tenant && !(principal in Role::\"parent\") };";
-    w.s.kernel
-        .publish_policies(&a.admin, &pack.replace(permit, no_parent))
-        .await
-        .unwrap();
+    w.db.store_policies(a.id, &pack.replace(permit, no_parent))
+        .await;
     let (st, d) = w.call(Some(&a.parent), question("How?")).await;
     assert_eq!(st, 403, "WHO MAY NOT READ THE HELP ASKED IT: {d}");
     let (st, d) = w.call(Some(&a.stranger), question("How?")).await;

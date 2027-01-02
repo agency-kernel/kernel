@@ -13,7 +13,7 @@ mutations:
   - id: sessions-found-by-names
     rule: C99
     file: packs/tutoring/blueprints/occurrence.yaml
-    search: "  search: [title, provider_label, beneficiary_label]"
+    search: "  search: [title, provider_label, beneficiary_label, participants.party_label, guests.first_name, guests.last_name]"
     replace: "  search: [title]"
     run: cargo test -p server --all-features --test reports lists_are_found_by
     fails_with: "admin FINDS occurrence by doe"

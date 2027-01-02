@@ -1,0 +1,97 @@
+# Mutation checks of area `kgap-matching-rules` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # RULE-CORE2-004 and RULE-CORE2-005 (kgap/matching-rules): a person who is not active is never paired; with the
+  # profile rule on, a provider needs a complete profile; each is a setting with its default.
+  - id: kgap-match-active-provider
+    rule: kgap-matching-rules-1
+    file: packs/tutoring/matching.yaml
+    search: "when: \"(provider.status == null || (provider.kind == 'tutor' && provider.status == 'active')) &&"
+    replace: "when: \"true &&"
+    run: cargo test -p server --all-features --test matching pairs_follow_the_active_and_profile_rules
+    fails_with: "THE ACTIVE RULE KEPT NO ONE OUT"
+    needs: [db]
+
+  - id: kgap-match-active-beneficiary
+    rule: kgap-matching-rules-1
+    file: packs/tutoring/matching.yaml
+    search: "&& (beneficiary.status == null || (beneficiary.kind == 'learner' && beneficiary.status == 'active'))"
+    replace: "&& true"
+    run: cargo test -p server --all-features --test matching pairs_follow_the_active_and_profile_rules
+    fails_with: "an archived beneficiary was offered providers"
+    needs: [db]
+
+  # rev8 #765: only the side's own kind counts, and the profile rule reads the tutor record (ADR 022: a provider
+  # who is also a parent).
+  - id: kgap-match-active-tutor-kind
+    rule: kgap-matching-rules-1
+    file: packs/tutoring/matching.yaml
+    search: "(provider.kind == 'tutor' && provider.status == 'active')"
+    replace: "(provider.status == 'active')"
+    run: cargo test -p server --all-features --test matching pairs_follow_the_active_and_profile_rules
+    fails_with: "A SUSPENDED PROVIDER WHO IS ALSO A PARENT IS OFFERED"
+    needs: [db]
+
+  - id: kgap-match-active-learner-kind
+    rule: kgap-matching-rules-1
+    file: packs/tutoring/matching.yaml
+    search: "(beneficiary.kind == 'learner' && beneficiary.status == 'active')"
+    replace: "(beneficiary.status == 'active')"
+    run: cargo test -p server --all-features --test matching pairs_follow_the_active_and_profile_rules
+    fails_with: "AN ARCHIVED PUPIL WHO IS ALSO A GUARDIAN IS OFFERED PROVIDERS"
+    needs: [db]
+
+  - id: kgap-match-profile-any
+    rule: kgap-matching-rules-1
+    file: packs/tutoring/matching.yaml
+    search: "name: profile, setting: matching.rule.profile, of: any, "
+    replace: "name: profile, setting: matching.rule.profile, "
+    run: cargo test -p server --all-features --test matching pairs_follow_the_active_and_profile_rules
+    fails_with: "A COMPLETE PROVIDER WHO IS ALSO A PARENT IS KEPT OUT"
+    needs: [db]
+
+  - id: kgap-match-profile-programmes
+    rule: kgap-matching-rules-1
+    file: packs/tutoring/matching.yaml
+    search: "provider.programme_ids != null && size(provider.programme_ids) > 0 &&"
+    replace: "true &&"
+    run: cargo test -p server --all-features --test matching pairs_follow_the_active_and_profile_rules
+    fails_with: "THE PROFILE RULE KEPT NO ONE OUT"
+    needs: [db]
+
+  - id: kgap-match-active-default
+    rule: kgap-matching-rules-1
+    file: packs/core/config-registry.yaml
+    search: "default: true\n    scopes: [platform, pack, tenant]\n    consumers: [mod-matching]\n    label: config.matching.rule.active"
+    replace: "default: false\n    scopes: [platform, pack, tenant]\n    consumers: [mod-matching]\n    label: config.matching.rule.active"
+    run: cargo test -p server --all-features --test matching the_active_rule_is_on_by_default_and_the_profile_rule_off
+    fails_with: "BY DEFAULT A SUSPENDED PROVIDER IS OFFERED"
+    needs: [db]
+
+  - id: kgap-match-profile-default
+    rule: kgap-matching-rules-1
+    file: packs/core/config-registry.yaml
+    search: "default: false\n    scopes: [platform, pack, tenant]\n    consumers: [mod-matching]\n    label: config.matching.rule.profile"
+    replace: "default: true\n    scopes: [platform, pack, tenant]\n    consumers: [mod-matching]\n    label: config.matching.rule.profile"
+    run: cargo test -p server --all-features --test matching the_active_rule_is_on_by_default_and_the_profile_rule_off
+    fails_with: "BY DEFAULT A PROVIDER WITH AN INCOMPLETE PROFILE IS KEPT OUT"
+    needs: [db]
+
+  # RULE-PAIR-012: people are filtered on the information meeting (yes/no, a range).
+  - id: kgap-info-meeting-filter
+    rule: kgap-matching-rules-2
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "recognition, info_meeting_on, tutorials_attended]"
+    replace: "recognition, tutorials_attended]"
+    run: cargo test -p server --all-features --test people people_filter_on_the_information_meeting
+    fails_with: "NO FILTER ON THE INFORMATION MEETING"
+    needs: [db]
+  # A rule of `any` read as one of `every`: an actor with an archived record beside an active one is never paired.
+  - id: kgap-match-rule-any
+    rule: kgap-matching-rules-1
+    file: crates/mod-matching/src/compat.rs
+    search: "                            RuleOf::Any if fits => held[i] = true,\n"
+    replace: "                            RuleOf::Any if !fits => continue 'candidate,\n"
+    run: cargo test -p server --all-features --test matching pairs_follow_the_active_and_profile_rules
+    fails_with: "AN ARCHIVED RECORD KEEPS AN ACTIVE PERSON OUT"
+    needs: [db]

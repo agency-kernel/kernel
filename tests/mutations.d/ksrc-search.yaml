@@ -13,8 +13,8 @@ mutations:
   - id: search-lookup-terms
     rule: C99
     file: crates/kernel/src/filter.rs
-    search: "terms: lim.terms.saturating_mul(t.list.search.len() as u32),"
-    replace: "terms: lim.terms,"
+    search: "if words.len() > lim.terms as usize {"
+    replace: "if words.len() * t.list.search.len() > lim.terms as usize {"
     run: cargo test -p kernel --all-features --lib a_search_over_a_lookup
     fails_with: "SEARCH WORDS"
 

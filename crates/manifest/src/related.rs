@@ -20,6 +20,26 @@ pub(crate) fn related(m: &Manifest, b: &Blueprint) -> Result<(), String> {
     Ok(())
 }
 
+/// A search through a related set (`list.search: [<set>.<field>]`, k-search-related): the field is one its own list
+/// searches, so what may be searched there is decided once. Never of an entity some read as a summary only: a child's
+/// field is in no summary, and their search would be refused whole.
+pub(crate) fn searched(m: &Manifest, b: &Blueprint, path: &str) -> Result<(), String> {
+    let (set, field) = path.split_once('.').ok_or("not <set>.<field>")?;
+    let r = (b.list.related.iter().find(|r| r.name == set))
+        .ok_or_else(|| format!("no list.related {set}"))?;
+    let c = m.blueprint(&r.entity).ok_or("no such entity")?;
+    if c.entity == b.entity {
+        return Err("rows of the same entity".into());
+    }
+    if b.access.as_ref().is_some_and(|a| !a.summary.is_empty()) {
+        return Err("some read this entity as a summary only (access.summary)".into());
+    }
+    if field.contains('.') || !c.list.search.iter().any(|f| f == field) {
+        return Err(format!("{field} is not in the list.search of {}", r.entity));
+    }
+    Ok(())
+}
+
 fn check(m: &Manifest, b: &Blueprint, r: &RelatedDecl) -> Result<(), String> {
     if !crate::validate::ident(&r.name) {
         return Err("not an identifier".into());

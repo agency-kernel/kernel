@@ -37,3 +37,21 @@ mutations:
     dir: spikes/s4-ui/console
     run: 'npm run -s build:fixtures && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off messages-automations.spec.ts -g "always runs offers no pause"'
     fails_with: "AUTOMATIC MESSAGES: A FLOW THAT SENDS NOTHING IS LISTED APART"
+  # An old pause of a flow that now always runs is sent again with the next change (the server refuses the list).
+  - id: boui-flow-console-stale-pause
+    rule: boui-70
+    file: spikes/s4-ui/console/src/pages/automations.tsx
+    search: "f.paused.tenant && f.can_pause !== false"
+    replace: "f.paused.tenant"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off messages-automations.spec.ts -g "no weekday runs every day"'
+    fails_with: "AUTOMATIC MESSAGES: A FLOW THAT ALWAYS RUNS IS LEFT OUT OF automations.paused"
+  # A schedule with no weekday is said "at 03:00 on" and nothing.
+  - id: boui-flow-console-every-day
+    rule: boui-70
+    file: spikes/s4-ui/console/src/pages/automations.tsx
+    search: "    if (days.length === 0 || days.length === WEEK.length) return"
+    replace: "    if (days.length === WEEK.length) return"
+    dir: spikes/s4-ui/console
+    run: 'npm run -s build && node ../test/e2e/serial.mjs npx playwright test -c ../test/console/playwright.config.ts --trace off messages-automations.spec.ts -g "no weekday runs every day"'
+    fails_with: "AUTOMATIC MESSAGES: NO WEEKDAY IS EVERY DAY"

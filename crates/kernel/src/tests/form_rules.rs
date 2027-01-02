@@ -497,7 +497,8 @@ async fn a_contact_is_read_and_not_written() {
     let want = [text("ada@example.test"), text("+33600000001"), Value::Null];
     assert_eq!(got, want, "THE WRITE'S ANSWER");
     let r = set("phone", "+33600000009").await;
-    let hidden = (409, "field.hidden phone".into());
+    // The pack's rule on contacts reads both.
+    let hidden = (409, "field.hidden email, field.hidden phone".into());
     assert_eq!(answer(&r), hidden, "A CONTACT THEY ONLY READ");
 }
 

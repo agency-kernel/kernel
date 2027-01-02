@@ -11,7 +11,7 @@ use kernel_api::{
     ConfigKey, ListFilter, ListQuery, PortError, PortResult, Records, RequestCtx, Settings, Uuid,
     Value, read,
 };
-use manifest::{CompatDecl, CompatRule, MatcherDecl};
+use manifest::{CompatDecl, CompatRule, MatcherDecl, RuleOf};
 
 use crate::{ID, Matching, cel, internal, table};
 
@@ -99,7 +99,8 @@ impl<R: Records, S: Settings> Matching<R, S> {
 
     /// The person records of `parties`, read as the principal, as CEL maps by party. A party with no person record
     /// reads as one record with every field null (a rule then sees no gender, no level). A party may have several
-    /// (one actor, two persons): each is kept, and a pair fits only when every one of them fits.
+    /// (one actor, two persons): each is kept, and a pair fits only when every one of them fits a rule of `every`,
+    /// and one combination of them fits a rule of `any`.
     async fn persons(
         &self,
         ctx: &RequestCtx,
@@ -291,18 +292,25 @@ impl<R: Records, S: Settings> Matching<R, S> {
         }
         let mut kept = vec![];
         'candidate: for c in candidates {
+            // A rule of `any` holds once one combination fits it; a rule of `every` on each combination.
+            let mut held: Vec<bool> = rules.iter().map(|r| r.of == RuleOf::Every).collect();
             for rec in &persons[&c] {
                 for set in &fixed_sets {
                     let mut vars = vec![(searched, rec.clone()), ("params", params.clone())];
                     vars.extend(set.iter().cloned());
-                    for r in &rules {
-                        if !cel::holds(&r.when, &vars)? {
-                            continue 'candidate;
+                    for (i, r) in rules.iter().enumerate() {
+                        let fits = cel::holds(&r.when, &vars)?;
+                        match r.of {
+                            RuleOf::Every if !fits => continue 'candidate,
+                            RuleOf::Any if fits => held[i] = true,
+                            _ => {}
                         }
                     }
                 }
             }
-            kept.push(c);
+            if held.iter().all(|h| *h) {
+                kept.push(c);
+            }
         }
         Ok(kept)
     }

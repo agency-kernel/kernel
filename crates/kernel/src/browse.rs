@@ -205,10 +205,9 @@ impl Kernel {
                 ));
             }
             query::search_words(&s, self.limits.filter.terms)?;
-            if t.lookups
-                .iter()
-                .any(|c| l.search.iter().any(|f| f == c.name))
-            {
+            // So is a field of a related set's rows.
+            let through = |f: &String| f.contains('.') || t.lookups.iter().any(|c| f == c.name);
+            if l.search.iter().any(through) {
                 searched = filter::search_terms(&l.search, &s);
             } else {
                 q.search = Some((l.search.clone(), s));
@@ -1113,8 +1112,14 @@ impl Kernel {
         let mut children = vec![];
         plan.related(t, &mut children);
         let mut related = BTreeMap::new();
+        let mut named = vec![];
+        plan.related_lookups(t, &mut named);
+        let mut related_lookups = BTreeMap::new();
         for n in children {
             let ct = self.internal(n)?;
+            if named.contains(&n) {
+                related_lookups.insert(n, self.read_lookups(s, ctx, ct).await?);
+            }
             let view = if self.module_on(&s.tx, ctx.tenant, ct).await? {
                 self.residual(s, ctx, ct, "view")?
             } else {
@@ -1172,6 +1177,7 @@ impl Kernel {
             internal_view,
             self_view,
             related,
+            related_lookups,
         })
     }
 

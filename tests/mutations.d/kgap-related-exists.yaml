@@ -45,7 +45,7 @@ mutations:
     search: "        if internal(c, f) {\n            return Err(format!(\"field {f}: internal on {}\", r.entity));"
     replace: "        if false {\n            return Err(format!(\"field {f}: internal on {}\", r.entity));"
     run: cargo test -p manifest a_related_set_names_plain_visible_fields_only
-    fails_with: "does not mention field city: internal on individual"
+    fails_with: "no refusal: field city: internal on individual"
   # A saved view's `exists` term is checked as a plain term again: the view is saved and read without its filter.
   - id: kgap-related-exists-degrade
     rule: kgap-related-exists-3
@@ -77,7 +77,7 @@ mutations:
   - id: kgap-related-exists-tenant
     rule: kgap-related-exists-4
     file: crates/kernel/src/filter.rs
-    search: "\"EXISTS (SELECT 1 FROM {rel} AS _ex WHERE _ex.{tc} = {t1} AND _ex.{by} = {o}.{on}{narrow}{access} AND {inner})\""
-    replace: "\"EXISTS (SELECT 1 FROM {rel} AS _ex WHERE _ex.{by} = {o}.{on}{narrow}{access} AND {inner} AND {t1} = {t1} AND '{tc}' = '{tc}')\""
+    search: "\"EXISTS (SELECT 1 FROM {rel} AS {row} WHERE {row}.{tc} = {t1} AND {row}.{by} = {o}.{on}{narrow}{access} AND {inner})\""
+    replace: "\"EXISTS (SELECT 1 FROM {rel} AS {row} WHERE {row}.{by} = {o}.{on}{narrow}{access} AND {inner} AND {t1} = {t1} AND '{tc}' = '{tc}')\""
     run: cargo test -p kernel --all-features an_exists_term_passes_the_sql_lint_and_keeps_its_tenant_bound
     fails_with: "EXISTS TENANT: the subquery is not bound to the tenant"

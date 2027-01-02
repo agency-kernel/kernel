@@ -46,6 +46,7 @@ keys:
   person.situations_other_work: { group: organisation, order: 74, risk: medium, help: registry.help.person.situations_other_work, level: advanced }
   person.situations_studying: { group: organisation, order: 76, risk: medium, help: registry.help.person.situations_studying, level: advanced }
   person.situation_required_kinds: { group: organisation, order: 78, risk: medium, help: registry.help.person.situation_required_kinds, level: advanced }
+  person.contact_required_kinds: { group: organisation, order: 82, risk: medium, help: registry.help.person.contact_required_kinds, level: advanced }
   person.exit_required: { group: organisation, order: 79, risk: medium, help: registry.help.person.exit_required, level: advanced }
   person.sessions_to_active: { group: organisation, order: 81, risk: medium, help: registry.help.person.sessions_to_active, level: advanced }
   names.provider_past_days: { group: organisation, order: 90, risk: medium, help: registry.help.names.provider_past_days, level: advanced }
@@ -251,6 +252,8 @@ keys:
   matching.rule.gender: { group: matching, order: 90, risk: high, help: registry.help.matching.rule.gender, level: advanced }
   matching.rule.level: { group: matching, order: 100, risk: medium, help: registry.help.matching.rule.level, level: advanced }
   matching.rule.subject: { group: matching, order: 105, risk: medium, help: registry.help.matching.rule.subject, level: advanced }
+  matching.rule.active: { group: matching, order: 107, risk: medium, help: registry.help.matching.rule.active, level: advanced }
+  matching.rule.profile: { group: matching, order: 108, risk: medium, help: registry.help.matching.rule.profile, level: advanced }
   matching.provider_without_subject: { group: matching, order: 106, risk: medium, help: registry.help.matching.provider_without_subject, level: advanced }
   messaging.quiet_hours_start: { group: messaging, order: 10, risk: medium, help: registry.help.messaging.quiet_hours_start, level: simple, sentence: registry.sentence.messaging.quiet_hours_start, effect: registry.effect.messaging.quiet_hours_start, words: registry.words.messaging.quiet_hours_start }
   messaging.quiet_hours_end: { group: messaging, order: 20, risk: medium, help: registry.help.messaging.quiet_hours_end, level: simple, sentence: registry.sentence.messaging.quiet_hours_end, effect: registry.effect.messaging.quiet_hours_end, words: registry.words.messaging.quiet_hours_end }

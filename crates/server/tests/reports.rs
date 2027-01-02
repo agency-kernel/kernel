@@ -2462,7 +2462,6 @@ permit (principal in Role::"parent", action == Action::"view", resource is Repor
 when { resource.tenant == principal.tenant && Role::"parent".children.contains(resource.beneficiary) && resource.status != "draft" };
 "#
     );
-    let k = &w.s.kernel;
     if part == Chooses::Scope {
         // A role opens nothing beyond its own scope: here the agency lists remote coordinators, whom its policies let edit
         // in their sites. The coordinator of site A holds that role at site B only, then at site A.
@@ -2473,9 +2472,7 @@ when { resource.tenant == principal.tenant && Role::"parent".children.contains(r
     when { resource.tenant == principal.tenant && resource.site in Role::"remote_coordinator".scope };
     "#
         );
-        k.publish_policies(&w.ctx("admin"), &remote_edits)
-            .await
-            .unwrap();
+        w.db.store_policies(w.tenant, &remote_edits).await;
         set(&w, "report.validated_by", json!(["remote_coordinator"])).await;
         let sec = handed_in(&w, "child").await;
         let a = ActorId(w.id["coord_a"]);
@@ -2502,7 +2499,7 @@ when { resource.tenant == principal.tenant && Role::"parent".children.contains(r
     let (st, _) = w.get("report_section", &sec, "parent").await;
     assert_eq!(st, StatusCode::NOT_FOUND, "not before it is validated");
 
-    k.publish_policies(&w.ctx("admin"), &own_set).await.unwrap();
+    w.db.store_policies(w.tenant, &own_set).await;
     let (st, j) = w.get("report_section", &sec, "parent").await;
     assert_eq!(st, StatusCode::OK, "a guardian reads it handed in: {j}");
     assert_eq!(j["author_id"], J::Null, "MASK KEPT: {j}");
@@ -2565,7 +2562,7 @@ async fn an_agency_chooses_who_validates_and_corrects_within_a_scope() {
 }
 
 #[tokio::test]
-async fn an_agency_chooses_who_validates_and_corrects_another_keeps_the_shipped() {
+async fn an_agency_chooses_who_validates_and_corrects_as_shipped() {
     validates_and_corrects(Chooses::Shipped).await;
 }
 
@@ -3320,8 +3317,7 @@ permit (principal in Role::"parent", action == Action::"view", resource is Repor
 when { resource.tenant == principal.tenant && Role::"parent".children.contains(resource.beneficiary) };
 "#
     );
-    let k = &w.s.kernel;
-    k.publish_policies(&w.ctx("admin"), &own_set).await.unwrap();
+    w.db.store_policies(w.tenant, &own_set).await;
     w.clock(at("2026-11-04T17:00:00Z")).await;
     let parts = [("tutor", "provider"), ("child", "beneficiary")];
     let mut secs = vec![];
@@ -3350,7 +3346,8 @@ when { resource.tenant == principal.tenant && Role::"parent".children.contains(r
     assert_eq!(st, StatusCode::FORBIDDEN);
     // Nor staff the agency does not list.
     let key = "report.deleted_by";
-    k.set_tenant_setting(&w.ctx("admin"), key, json!(["manager"]))
+    w.s.kernel
+        .set_tenant_setting(&w.ctx("admin"), key, json!(["manager"]))
         .await
         .unwrap();
     let (st, j) = discard(0, "coord_a").await;
@@ -3359,7 +3356,8 @@ when { resource.tenant == principal.tenant && Role::"parent".children.contains(r
         StatusCode::FORBIDDEN,
         "DELETED BY A ROLE NOT LISTED: {j}"
     );
-    k.set_tenant_setting(&w.ctx("admin"), key, json!(["coordinator"]))
+    w.s.kernel
+        .set_tenant_setting(&w.ctx("admin"), key, json!(["coordinator"]))
         .await
         .unwrap();
     // Nor one's own, even for a listed role.
@@ -7177,8 +7175,7 @@ permit (principal in Role::"parent", action == Action::"view", resource is Repor
 when { resource.tenant == principal.tenant && Role::"parent".children.contains(resource.beneficiary) };
 "#
     );
-    let k = &w.s.kernel;
-    k.publish_policies(&w.ctx("admin"), &set).await.unwrap();
+    w.db.store_policies(w.tenant, &set).await;
     let (st, j) = w.get("report_section", &sec["id"], "parent").await;
     assert_eq!(st, StatusCode::OK, "{j}");
     j

@@ -7,17 +7,16 @@ use std::sync::Arc;
 
 use chrono::{DateTime, NaiveTime, Utc};
 use kernel_api::crm::{Crm, CrmPerson};
-use kernel_api::{
-    Cause, ConfigKey, PortError, PortResult, Reason, Record, RequestCtx, TenantId, Value, settings,
-};
+use kernel_api::{ConfigKey, PortResult, Record, RequestCtx, TenantId, Value};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::access::Residual;
 use crate::db::tx::TenantTx;
 use crate::db::{self, Param};
-use crate::lease::{ClaimSpec, LeasedTable, Release, Stop, backoff};
+use crate::lease::LeasedTable;
 use crate::query::{self, Binder};
+use crate::sync::{Link, Reports, Round, Row};
 use crate::{Kernel, KernelError, command};
 
 const PEOPLE: &str = "crm_people";
@@ -29,11 +28,6 @@ const SYNC: ConfigKey = ConfigKey("crm.sync");
 const SYNC_AT: ConfigKey = ConfigKey("crm.sync_at");
 const KINDS: ConfigKey = ConfigKey("crm.people");
 const REMOVE_WHEN_OFF: ConfigKey = ConfigKey("crm.remove_when_off");
-const BATCH: ConfigKey = ConfigKey("automations.batch");
-const LEASE: ConfigKey = ConfigKey("automations.lease_seconds");
-const MAX_ATTEMPTS: ConfigKey = ConfigKey("automations.max_attempts");
-const RETRY_BASE: ConfigKey = ConfigKey("automations.retry_base_seconds");
-const RETRY_MAX: ConfigKey = ConfigKey("automations.retry_max_seconds");
 
 const ANY: &str = "SELECT id FROM crm_people WHERE tenant_id = $1 LIMIT 1";
 /// `$2` now. Every person is looked at again, whatever became of the last try; one being sent is left alone.
@@ -58,10 +52,9 @@ pub(crate) fn static_sql() -> Vec<&'static str> {
 }
 
 /// A claimed row.
-struct Held {
-    key: Uuid,
+pub(crate) struct Held {
+    row: Row,
     person: Uuid,
-    attempts: i64,
     names: BTreeSet<String>,
     hash: Option<String>,
 }
@@ -79,16 +72,13 @@ fn names_json(names: &BTreeSet<String>) -> Param {
 }
 
 impl Held {
-    fn from_row(r: &Record) -> Result<Self, KernelError> {
-        let (Some(Value::Uuid(key)), Some(Value::Uuid(person)), Some(Value::Int(attempts))) =
-            (r.get("id"), r.get("person_id"), r.get("attempts"))
-        else {
+    fn from_row(row: Row, r: &Record) -> Result<Self, KernelError> {
+        let Some(Value::Uuid(person)) = r.get("person_id") else {
             return Err(KernelError::Db("crm row".into()));
         };
         Ok(Self {
-            key: *key,
+            row,
             person: *person,
-            attempts: *attempts,
             names: names_of(r.get("sent_names")),
             hash: match r.get("sent_hash") {
                 Some(Value::Text(h)) => Some(h.clone()),
@@ -242,65 +232,75 @@ pub struct CrmReport {
     pub failed: usize,
 }
 
+/// The agency's CRM, whichever it chose.
+pub struct People<C>(C);
+
 /// The worker's side: plans each tenant's round and sends what is due.
-pub struct CrmSync<C> {
-    kernel: Arc<Kernel>,
-    crm: C,
-    owner: Uuid,
-    stop: Stop,
+pub type CrmSync<C> = Round<People<C>>;
+
+impl<C> Reports for People<C> {
+    type Report = CrmReport;
+}
+
+impl<C: Crm> Link for People<C> {
+    const QUEUE: &'static LeasedTable = &QUEUE;
+    const GAVE_UP: &'static str = "crm.unavailable";
+    type Held = Held;
+
+    fn declared(k: &Kernel) -> bool {
+        k.crm_list().is_some()
+    }
+
+    async fn plan_in(
+        k: &Kernel,
+        tx: &TenantTx,
+        tenant: TenantId,
+        now: DateTime<Utc>,
+        _batch: i64,
+    ) -> Result<(), KernelError> {
+        k.crm_plan_in(tx, tenant, now).await.map(drop)
+    }
+
+    fn held(row: Row, record: &Record) -> Result<Held, KernelError> {
+        Held::from_row(row, record)
+    }
+
+    async fn turn(
+        round: &Round<Self>,
+        ctx: &RequestCtx,
+        h: &Held,
+        _now: DateTime<Utc>,
+        rep: &mut CrmReport,
+    ) -> PortResult<()> {
+        if round.turn(ctx, h).await? {
+            rep.removed += 1;
+        } else {
+            rep.kept += 1;
+        }
+        Ok(())
+    }
+
+    fn failed(rep: &mut CrmReport, n: usize) {
+        rep.failed += n;
+    }
 }
 
 impl<C: Crm> CrmSync<C> {
     pub fn new(kernel: Arc<Kernel>, crm: C) -> Self {
-        Self {
-            kernel,
-            crm,
-            owner: Uuid::new_v4(),
-            stop: Stop::default(),
-        }
-    }
-
-    /// Stops between two people when `stop` is requested.
-    pub fn with_stop(mut self, stop: Stop) -> Self {
-        self.stop = stop;
-        self
-    }
-
-    /// Writes with the guard of the lease; `false`: another worker has the row now.
-    async fn write(
-        &self,
-        tenant: TenantId,
-        sql: &str,
-        h: &Held,
-        more: Vec<Param>,
-    ) -> Result<bool, KernelError> {
-        let mut b = Binder::new(tenant);
-        b.bind(Param::Uuid(h.key));
-        b.bind(Param::Uuid(self.owner));
-        for p in more {
-            b.bind(p);
-        }
-        self.kernel.lease_write(tenant, b.finish(sql.into())).await
+        Self::of(kernel, People(crm))
     }
 
     /// Done for now, with what the CRM has as it was.
     async fn keep(&self, tenant: TenantId, h: &Held) -> Result<bool, KernelError> {
         let hash = h.hash.clone().map_or(Param::Null, Param::Text);
-        self.write(tenant, SENT, h, vec![names_json(&h.names), hash])
+        self.write(tenant, SENT, h.row, vec![names_json(&h.names), hash])
             .await
     }
 
     /// One person's turn. `true`: removed.
-    async fn turn(&self, ctx: &RequestCtx, h: &Held, lease_secs: i64) -> PortResult<bool> {
+    async fn turn(&self, ctx: &RequestCtx, h: &Held) -> PortResult<bool> {
         let k = &*self.kernel;
         let t = ctx.tenant;
-        // A row another worker took is theirs to finish.
-        if !k
-            .lease_touch(&QUEUE, t, h.key, self.owner, lease_secs)
-            .await?
-        {
-            return Ok(false);
-        }
         let tx = k.begin(t, false).await?;
         let turn = k.crm_turn_in(&tx, t, h.person).await;
         let fields = match Kernel::end(tx, turn).await? {
@@ -312,15 +312,15 @@ impl<C: Crm> CrmSync<C> {
             Turn::Remove => {
                 // Someone the CRM never heard of needs no call. One whose fields were all emptied is still there.
                 if !h.names.is_empty() || h.hash.is_some() {
-                    self.crm.remove(ctx, h.key).await?;
+                    self.link.0.remove(ctx, h.row.key).await?;
                 }
-                return Ok(self.write(t, GONE, h, vec![]).await?);
+                return Ok(self.write(t, GONE, h.row, vec![]).await?);
             }
         };
-        let plan = self.crm.plan(ctx).await?;
+        let plan = self.link.0.plan(ctx).await?;
         let mut hash = Sha256::new();
         // The key makes equal people hash differently.
-        hash.update(serde_json::json!([h.key, plan.stamp, fields]).to_string());
+        hash.update(serde_json::json!([h.row.key, plan.stamp, fields]).to_string());
         let hash = format!("{:x}", hash.finalize());
         if h.hash.as_deref() == Some(hash.as_str()) {
             self.keep(t, h).await?;
@@ -334,111 +334,20 @@ impl<C: Crm> CrmSync<C> {
             self.keep(t, h).await?;
             return Ok(false);
         }
-        if !self.write(t, STARTED, h, vec![names_json(&names)]).await? {
+        if !self
+            .write(t, STARTED, h.row, vec![names_json(&names)])
+            .await?
+        {
             return Ok(false);
         }
         let person = CrmPerson {
-            key: h.key,
+            key: h.row.key,
             fields,
             noted: names,
         };
-        let sent = self.crm.put(ctx, &person).await?;
-        self.write(t, SENT, h, vec![names_json(&sent), Param::Text(hash)])
+        let sent = self.link.0.put(ctx, &person).await?;
+        self.write(t, SENT, h.row, vec![names_json(&sent), Param::Text(hash)])
             .await?;
         Ok(false)
-    }
-
-    /// One bounded round for one tenant.
-    pub async fn run_once(&self, tenant: TenantId) -> PortResult<CrmReport> {
-        let k = &*self.kernel;
-        let mut rep = CrmReport::default();
-        if self.stop.requested() || k.crm_list().is_none() {
-            return Ok(rep);
-        }
-        let ctx = RequestCtx::system(tenant, Cause::Timer);
-        let now = k.due_now(tenant).await?;
-        let tx = k.begin(tenant, true).await?;
-        let planned = k.crm_plan_in(&tx, tenant, now).await;
-        Kernel::end(tx, planned).await?;
-        let lease_secs = settings::int(k, &ctx, LEASE).await?;
-        let gave_up = Reason::new("crm.unavailable");
-        let spec = ClaimSpec {
-            owner: self.owner,
-            lease_secs,
-            batch: settings::int(k, &ctx, BATCH).await?,
-            now,
-            max_attempts: settings::int(k, &ctx, MAX_ATTEMPTS).await?,
-            exhausted: &gave_up,
-        };
-        let claim = k.lease_claim(&QUEUE, tenant, &spec).await?;
-        rep.failed += claim.dead;
-        for row in &claim.rows {
-            if self.stop.requested() {
-                k.lease_release_owned(&QUEUE, tenant, self.owner, None)
-                    .await?;
-                break;
-            }
-            let h = Held::from_row(row)?;
-            let e = match self.turn(&ctx, &h, lease_secs).await {
-                Ok(true) => {
-                    rep.removed += 1;
-                    continue;
-                }
-                Ok(false) => {
-                    rep.kept += 1;
-                    continue;
-                }
-                Err(e) => e,
-            };
-            rep.failed += 1;
-            // Tried again with backoff, then every night: a removal too, until the CRM accepts it.
-            let base = settings::int(k, &ctx, RETRY_BASE).await?;
-            let max = settings::int(k, &ctx, RETRY_MAX).await?;
-            let reason = match &e {
-                PortError::Refused(r) | PortError::Invalid(r) | PortError::Unavailable(r) => {
-                    Some(r)
-                }
-                _ => None,
-            };
-            let later = Release {
-                state: QUEUE.ready,
-                next_at: now + backoff(base, max, h.attempts),
-                reason,
-                give_back: false,
-            };
-            k.lease_release(&QUEUE, tenant, h.key, self.owner, later)
-                .await?;
-        }
-        Ok(rep)
-    }
-
-    /// One bounded round for every tenant; a failing one does not stop the others.
-    pub async fn run_all(&self) -> Vec<(TenantId, PortResult<CrmReport>)> {
-        let tenants = match self.kernel.tenant_ids().await {
-            Ok(t) => t,
-            Err(e) => return vec![(TenantId(Uuid::nil()), Err(e.into()))],
-        };
-        let mut out = vec![];
-        for t in tenants {
-            if self.stop.requested() {
-                break;
-            }
-            out.push((t, self.run_once(t).await));
-        }
-        out
-    }
-
-    /// Gives back every row this worker still holds (see `Automations::release_held`).
-    pub async fn release_held(&self) -> Vec<(TenantId, PortResult<usize>)> {
-        let tenants = match self.kernel.tenant_ids().await {
-            Ok(t) => t,
-            Err(e) => return vec![(TenantId(Uuid::nil()), Err(e.into()))],
-        };
-        let mut out = vec![];
-        for t in tenants {
-            let r = self.kernel.lease_release_owned(&QUEUE, t, self.owner, None);
-            out.push((t, r.await.map_err(Into::into)));
-        }
-        out
     }
 }

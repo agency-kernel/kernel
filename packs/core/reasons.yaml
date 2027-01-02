@@ -338,6 +338,7 @@ reasons:
   - { code: individual.postal_code_invalid, status: 422 }
   - { code: individual.exit_comment_missing, status: 422 }
   - { code: individual.exit_reason_missing, status: 422 }
+  - { code: individual.contact_required, status: 422 }
   - { code: individual.employer_of_tutor_only, status: 422 }
   - { code: individual.specialty_of_learner_only, status: 422 }
   - { code: individual.offer_of_tutor_only, status: 422 }

@@ -1049,6 +1049,63 @@ async fn step(
     Ok(w.get(&manager, &id.0.to_string()).await.1)
 }
 
+/// RULE-PAIR-012: lists filter people on the information meeting, a yes/no (no date counts as no) and a range.
+#[tokio::test]
+async fn people_filter_on_the_information_meeting() {
+    let Some(w) = world().await else { return };
+    let came = w.person(w.site_a, "Ivy", "Came", "tutor").await;
+    let later = w.person(w.site_a, "Ian", "Later", "tutor").await;
+    w.person(w.site_a, "Ula", "Never", "tutor").await;
+    step(&w, &w.admin, &came, &[("info_meeting_on", "2026-09-02")])
+        .await
+        .unwrap();
+    step(&w, &w.admin, &later, &[("info_meeting_on", "2026-10-15")])
+        .await
+        .unwrap();
+    let q = |f: &str| format!("?filter={}&sort=last_name", urlencode(f));
+    let (st, j) = w
+        .call(
+            "GET",
+            &format!(
+                "/v1/records/individual{}",
+                q(r#"{"field":"info_meeting_on","op":"is_not_empty"}"#)
+            ),
+            &w.manager,
+            None,
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "NO FILTER ON THE INFORMATION MEETING: {j}"
+    );
+    let (yes, _) = w
+        .names(
+            &w.manager,
+            &q(r#"{"field":"info_meeting_on","op":"is_not_empty"}"#),
+        )
+        .await;
+    assert_eq!(
+        yes,
+        ["Ivy Came", "Ian Later"],
+        "the people who came to the information meeting"
+    );
+    let (no, _) = w
+        .names(
+            &w.manager,
+            &q(r#"{"field":"info_meeting_on","op":"is_empty"}"#),
+        )
+        .await;
+    assert_eq!(no, ["Ula Never"], "no date counts as no");
+    let (range, _) = w
+        .names(
+            &w.manager,
+            &q(r#"{"field":"info_meeting_on","op":"range","from":"2026-10-01","to":"2026-10-31"}"#),
+        )
+        .await;
+    assert_eq!(range, ["Ian Later"], "a range of dates");
+}
+
 /// The onboarding step dates (ADR 032, k-command-no-lifecycle): no generic create, update or command edge writes
 /// them; the module's command does, a command that moves no state on a person, with the person's edit access and
 /// only its own fields.
@@ -4428,10 +4485,7 @@ async fn people_filter_on_their_school_s_region() {
     let closed = format!(
         "{base}\n@id(\"test-no-sheets\")\nforbid (principal in Role::\"coordinator\", action == Action::\"view\", resource is SiteProfile);\n"
     );
-    w.s.kernel
-        .publish_policies(&w.admin, &closed)
-        .await
-        .expect("the admin publishes");
+    w.db.store_policies(w.tenant, &closed).await;
     assert_eq!(
         w.names(&w.coord_a, &by(north)).await.1,
         0,

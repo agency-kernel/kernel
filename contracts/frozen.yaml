@@ -1939,3 +1939,8 @@ versions:
       surface.txt: "fnv64:c65b48268c31380a"
       http.json: "fnv64:b08423d69bbe4f6a"
       http-modules.json: "fnv64:867671e6184638cb"
+  - version: 388
+    files:
+      surface.txt: "fnv64:1d94f040896e5456"
+      http.json: "fnv64:b08423d69bbe4f6a"
+      http-modules.json: "fnv64:867671e6184638cb"

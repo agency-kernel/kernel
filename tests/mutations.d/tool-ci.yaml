@@ -358,3 +358,11 @@ mutations:
     replace: "    \"spikes/s4-ui/test/people-fixture.txt\",\n"
     run: python3 tools/ci/selftest.py
     fails_with: "FAIL  INPUTS holds the suite and its whole relative-import closure"
+  # The cache prune knows cargo 1.100's layout (kgap-cache-prune-1): build/<member>/ leaves the saved cache.
+  - id: ci-prune-new-layout
+    rule: kgap-cache-prune-1
+    file: .github/actions/rust-cache/prune.py
+    search: ' or (sub == "build" and e.is_dir() and e.name in names):'
+    replace: ':'
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  prune drops a member's build/<package>/ directory"

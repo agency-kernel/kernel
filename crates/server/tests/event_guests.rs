@@ -656,3 +656,107 @@ async fn a_guest_is_at_a_field_event_and_its_own_school() {
         "A GUEST AT A LESSON"
     );
 }
+
+/// k-search-related: an event is found by the name of whoever takes part, and by a guest's, for whoever reads that row of
+/// the event, and for nobody else: another pupil at the same event does not learn who else comes by searching.
+#[tokio::test]
+async fn an_event_is_found_by_whoever_takes_part() {
+    let Some(w) = world().await else { return };
+    let (a, b) = (w.agency(30).await, w.agency(30).await);
+    let mut tokens = vec![];
+    for (x, named) in [(&a, "Zoé"), (&a, "Basil"), (&b, "Zoé")] {
+        let at = json!({ "site": x.site });
+        let f = w
+            .ok(&x.office, "POST", "/test/scenarios/family_with_child", at)
+            .await;
+        let child = f["child"].as_str().unwrap().to_string();
+        let (of, site, id) = (x.tenant.0, x.site, Uuid::now_v7());
+        w.db.exec(&format!(
+            "DELETE FROM individuals WHERE tenant_id = '{of}' AND actor_id = '{child}'"
+        ))
+        .await;
+        w.db.exec(&format!(
+            "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id)
+             VALUES ('{of}', '{id}', '{site}', '{named}', 'Oakhollow', 'learner', '{child}')"
+        ))
+        .await;
+        let path = format!("/v1/occurrences/{}/participants", x.event);
+        let body = json!({ "party_id": child, "role": "beneficiary" });
+        w.ok(&x.office, "POST", &path, body).await;
+        let who = ActorId(Uuid::parse_str(&child).unwrap());
+        tokens.push(w.s.auth.issue(x.tenant, who, 3600).unwrap());
+    }
+    for x in [&a, &b] {
+        let (st, j) = w.add(x, &x.staff, guest()).await;
+        assert_eq!(st, 201, "{j}");
+    }
+    let find = |tok: String, q: &'static str| {
+        let w = &w;
+        async move {
+            let path = format!("/v1/records/occurrence?q={q}");
+            let j = w.ok(&tok, "GET", &path, J::Null).await;
+            let ids = j["items"].as_array().unwrap().iter();
+            ids.map(|x| x["id"].as_str().unwrap().to_string())
+                .collect::<Vec<_>>()
+        }
+    };
+    let event = vec![a.event.clone()];
+    for tok in [&a.staff, &a.manager, &a.tutor] {
+        for q in ["oakhollow", "zoe%20OAKhollow", "science%20basil"] {
+            let got = find(tok.clone(), q).await;
+            assert_eq!(got, event, "FOUND BY A PARTICIPANT: {q}");
+        }
+        assert!(find(tok.clone(), "zoe%20nobody").await.is_empty());
+    }
+    for tok in [&a.staff, &a.manager] {
+        let got = find(tok.clone(), "nour%20quillfeather").await;
+        assert_eq!(got, event, "FOUND BY A GUEST");
+    }
+    assert!(
+        find(a.tutor.clone(), "quillfeather").await.is_empty(),
+        "A GUEST THE TUTOR DOES NOT READ is found"
+    );
+    // A pupil sees a meeting they are on, never a field event: the same one as a meeting. Zoé finds it by its title and
+    // by her own name, never by who else is there.
+    let (zoe, of) = (tokens[0].clone(), a.tenant.0);
+    assert!(find(zoe.clone(), "zoe").await.is_empty());
+    let kind = async |kind: &str| {
+        w.db.exec(&format!(
+            "UPDATE occurrences SET kind = '{kind}' WHERE tenant_id = '{of}' AND id = '{}'",
+            a.event
+        ))
+        .await;
+    };
+    kind("meeting").await;
+    assert_eq!(find(zoe.clone(), "science").await, event);
+    assert_eq!(find(zoe.clone(), "zoe").await, event);
+    for q in ["basil", "nour"] {
+        let got = find(zoe.clone(), q).await;
+        assert!(got.is_empty(), "WHO ELSE COMES is told to a pupil: {q}");
+    }
+    kind("field_event").await;
+    assert!(find(a.other_site.clone(), "oakhollow").await.is_empty());
+    assert_eq!(
+        find(b.staff.clone(), "zoe").await,
+        std::slice::from_ref(&b.event),
+        "each agency finds its own"
+    );
+    // Off the event, or erased, a name finds nothing more.
+    w.db.exec(&format!(
+        "UPDATE participations SET status = 'removed' WHERE tenant_id = '{of}' AND party_id IN
+           (SELECT actor_id FROM individuals WHERE tenant_id = '{of}' AND first_name = 'Basil')"
+    ))
+    .await;
+    assert!(
+        find(a.staff.clone(), "basil").await.is_empty(),
+        "SOMEONE TAKEN OFF still finds the event"
+    );
+    assert_eq!(find(a.staff.clone(), "zoe").await, event);
+    let g = w.guests(&a, &a.staff).await[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let path = format!("/v1/records/event_guest/{g}/erase_guest");
+    w.ok(&a.staff, "POST", &path, json!({})).await;
+    assert!(find(a.staff.clone(), "quillfeather").await.is_empty());
+}

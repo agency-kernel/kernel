@@ -389,10 +389,14 @@ async fn contacts_follow(only: Option<usize>) {
             PUPILS,
             "A REMOTE COORDINATOR'S CONTACTS"
         );
-        // And never a special-needs answer (a change of a contact: kernel `a_contact_is_read_and_not_written`).
+        // And never a special-needs answer (a change of a contact: kernel `a_contact_is_read_and_not_written`), also
+        // while the coordinator holds a second role over the whole agency, as before the split (rev6 #818).
         w.set(json!(["coordinator:managed", "coordinator:contacts"]))
             .await;
         w.followed_by(0).await;
+        let id = ActorId(w.staff_id(0).await);
+        w.db.bootstrap_member(w.admin.tenant, id, w.net, "remote_coordinator", &[w.net])
+            .await;
         let path = format!("{PEOPLE}/{}", w.ids[1]);
         let (_, j) = w.call("GET", &path, &w.staff[0], None).await;
         assert_eq!(j["email"], json!("mine@example.test"));

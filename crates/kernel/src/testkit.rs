@@ -394,6 +394,18 @@ impl TestDb {
         self.owner().await.batch_execute(sql).await.expect("exec");
     }
 
+    /// Makes `set` the policies of `tenant`, stored as its next published version, for a test that is not about
+    /// publishing. `publish_policies` first translates the whole set for every role it names: most of a minute in a
+    /// test build. So nothing here says whether an agency could publish `set` (a person named by id, a rule that does
+    /// not translate); one that does not compile refuses every read.
+    pub async fn store_policies(&self, tenant: TenantId, set: &str) {
+        let sql = "INSERT INTO access_policies (tenant_id, id, version, source) \
+                   SELECT $1, gen_random_uuid(), coalesce(max(version), 0) + 1, $2 \
+                   FROM access_policies WHERE tenant_id = $1";
+        let n = self.owner().await.execute(sql, &[&tenant.0, &set]).await;
+        assert_eq!(n.expect("store_policies"), 1);
+    }
+
     /// Org tree as (node, parent) pairs, parents first; writes the closure (self links included).
     pub async fn add_org(&self, tenant: TenantId, nodes: &[(Uuid, Option<Uuid>)]) {
         let named: Vec<(Uuid, Option<Uuid>, String)> = nodes

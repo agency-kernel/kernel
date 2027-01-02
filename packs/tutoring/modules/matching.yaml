@@ -30,6 +30,8 @@ provides:
     - matching.rule.gender
     - matching.rule.level
     - matching.rule.subject
+    - matching.rule.active
+    - matching.rule.profile
     - matching.provider_without_subject
   reasons:
     - capacity.exhausted

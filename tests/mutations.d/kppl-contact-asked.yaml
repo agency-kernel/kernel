@@ -1,0 +1,84 @@
+# Mutation checks of the contact an agency asks of the kinds of people it lists (lane K-PPL).
+format: mutations/1
+mutations:
+  # A listed kind is asked nothing.
+  - id: kppl-contact-asked
+    rule: ADR-004
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "!(record.kind in settings.contact_kinds)"
+    replace: "record.kind != 'staff'"
+    run: cargo test -p server --all-features --test person_history the_kinds_an_agency_lists
+    fails_with: "A TUTOR WITHOUT A CONTACT"
+    needs: [db]
+  # A pupil followed remotely is asked nothing.
+  - id: kppl-contact-pupil
+    rule: ADR-004
+    file: packs/tutoring/blueprints/individual.yaml
+    search: '!(''learner'' in settings.contact_kinds)'
+    replace: 'true'
+    run: cargo test -p server --all-features --test person_history the_kinds_an_agency_lists
+    fails_with: "A REMOTE MINOR"
+    needs: [db]
+  # A pupil whose age is not known is taken for an adult.
+  - id: kppl-contact-age
+    rule: ADR-004
+    file: packs/tutoring/blueprints/individual.yaml
+    search: '!(''remote'' in record.modes) || (record.birth_date != null &&'
+    replace: '!(''remote'' in record.modes) || (record.birth_date == null ||'
+    run: cargo test -p server --all-features --test person_history the_kinds_an_agency_lists
+    fails_with: "AN AGE NOT KNOWN"
+    needs: [db]
+  # A phone of spaces is a contact.
+  - id: kppl-contact-blank
+    rule: ADR-004
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "label: field.individual.phone, rules: { max_len: 40, trim: true }"
+    replace: "label: field.individual.phone, rules: { max_len: 40 }"
+    run: cargo test -p server --all-features --test person_history the_kinds_an_agency_lists
+    fails_with: "A PHONE OF SPACES"
+    needs: [db]
+  # A pupil of 13 is taken for an adult.
+  - id: kppl-contact-eighteen
+    rule: ADR-004
+    file: packs/tutoring/blueprints/individual.yaml
+    search: ">= 180000)"
+    replace: ">= 130000)"
+    run: cargo test -p server --all-features --test person_history the_kinds_an_agency_lists
+    fails_with: "18 ONLY TOMORROW"
+    needs: [db]
+  # The rule asks the view of the staff from people on their own record.
+  - id: kppl-contact-own
+    rule: ADR-004
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "require: \"record.kind == 'learner' || !("
+    replace: "when: \"true\", require: \"record.kind == 'learner' || !("
+    run: cargo test -p server --all-features --test person_profile a_contact_asked_leaves
+    fails_with: "OWN PHONE OF a tutor"
+    needs: [db]
+  # A parent who corrects a birth date is asked what they do not read.
+  - id: kppl-contact-parent
+    rule: ADR-004
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "refused: individual.contact_required, on_set: [kind], settings"
+    replace: "refused: individual.contact_required, on_set: [kind, birth_date], settings"
+    run: cargo test -p server --all-features --test person_profile a_contact_asked_leaves
+    fails_with: "A PARENT CORRECTS A BIRTH DATE"
+    needs: [db]
+  # Emptying the last contact is not asked about.
+  - id: kppl-contact-emptied
+    rule: ADR-004
+    file: packs/tutoring/blueprints/individual.yaml
+    search: 'refused: individual.contact_required, on_set: [kind, email, phone]'
+    replace: 'refused: individual.contact_required, on_set: [kind]'
+    run: cargo test -p server --all-features --test person_history the_kinds_an_agency_lists
+    fails_with: "THE LAST ONE EMPTIED"
+    needs: [db]
+  # The rule on a tutor's answer is not asked when the kind changes.
+  - id: kppl-recognition-kind
+    rule: ADR-004
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "on_set: [kind, recognition]"
+    replace: "on_set: [recognition]"
+    run: cargo test -p server --all-features --test person_profile a_tutor_says_whether
+    fails_with: "A TUTOR WHO ANSWERED TURNS PUPIL"
+    needs: [db]

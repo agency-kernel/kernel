@@ -37,7 +37,9 @@ def prune(target: Path, names: set[str]) -> tuple[int, int]:
             if not d.is_dir():
                 continue
             for e in d.iterdir():
-                if own.match(e.name):
+                # The layout of cargo 1.100 (rust-toolchain.toml): build/<package>/<hash>/, one directory per package
+                # holding its whole build (rev6 #810, 1 Jan). The name alone is the package: exact, as above.
+                if own.match(e.name) or (sub == "build" and e.is_dir() and e.name in names):
                     shutil.rmtree(e) if e.is_dir() and not e.is_symlink() else e.unlink()
                     removed += 1
                 else:

@@ -205,3 +205,14 @@ test('a flow that always runs offers no pause, and one that sends no message is 
   await expect(quiet.getByRole('button', { name: 'Send a test' })).toHaveCount(0);
   await expect(flow(page, 'session_reminder').getByRole('button', { name: 'Pause' })).toHaveCount(1);
 });
+
+test('a schedule with no weekday runs every day; an old pause of a flow that now always runs leaves with the next change', async ({ page }) => {
+  const doc = fixture('settings-automations');
+  doc.flows.find((f: { id: string }) => f.id === 'guest_retention').paused.tenant = true;
+  const saved = await product(page, (r) => r.fulfill({ json: doc }));
+  await open(page, LIVE, MESSAGES, 1280);
+  await expect(flow(page, 'guest_retention').getByTestId('flow-timing'), 'AUTOMATIC MESSAGES: NO WEEKDAY IS EVERY DAY').toHaveText('When: every day at 03:00');
+  await flow(page, 'session_reminder').getByRole('button', { name: 'Pause' }).click();
+  await expect.poll(() => JSON.stringify(saved.at(-1) ?? null)).toContain('session_reminder');
+  expect(JSON.stringify(saved.at(-1)), 'AUTOMATIC MESSAGES: A FLOW THAT ALWAYS RUNS IS LEFT OUT OF automations.paused').not.toContain('guest_retention');
+});

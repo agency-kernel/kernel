@@ -77,7 +77,10 @@ the Cedar filter), measured in slice work.
     `truncated` are unchanged.
   - **Which record a rule reads.** A party is an actor; `actor_id` is not unique on persons, so one actor can have
     two (a provider who is also a parent). Every record of a party is judged, and the pair fits only when every
-    combination fits, so the answer never depends on row order. A party with no person record reads as one record
+    combination fits, so the answer never depends on row order. A rule may say `of: any` instead: it then needs one
+    fitting combination, for a state a person has on one record at least (an active record beside an archived one,
+    RULE-CORE2-004); the answer still does not depend on row order. Such a rule names the kind of record it is about
+    (`provider.kind == 'tutor'`), so a record of the party's other kind (the parent's) never stands in for it. A party with no person record reads as one record
     of nulls: it fits a rule that treats an unknown value as allowed (a provider with no gender, no levels) and fails
     one that needs a value (a beneficiary with no level for a provider who lists levels). The persons are read in
     one list of at most two records a party; a full page is refused rather than judged on part of the records.

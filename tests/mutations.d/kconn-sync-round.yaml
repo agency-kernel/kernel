@@ -1,0 +1,49 @@
+# Mutation checks of `kconn-sync-round` (format and rules: tests/mutations.d/README.md): what the shared round gives every
+# sync with an outside service (kernel sync.rs, ADR 041 and 044).
+format: mutations/1
+mutations:
+
+  - id: sync-round-one-worker
+    rule: ADR041
+    file: crates/kernel/src/sync.rs
+    search: "                .lease_touch(L::QUEUE, tenant, row.key, self.owner, lease_secs)\n                .await?\n"
+    replace: "                .lease_touch(L::QUEUE, tenant, row.key, self.owner, lease_secs)\n                .await?\n                && false\n"
+    run: cargo test -p server --all-features --test sync_round a_removal_another_worker_took
+    fails_with: "A ROW ANOTHER WORKER HAS WAS REMOVED TOO"
+    needs: [db]
+
+  - id: sync-round-stops
+    rule: ADR041
+    file: crates/kernel/src/sync.rs
+    search: "        for record in &claim.rows {\n            if self.stop.requested() {"
+    replace: "        for record in &claim.rows {\n            if false && self.stop.requested() {"
+    run: cargo test -p server --all-features --test sync_round a_worker_told_to_stop
+    fails_with: "A STOPPED WORKER WENT ON TO THE NEXT ROW"
+    needs: [db]
+
+  - id: sync-round-gives-back
+    rule: ADR041
+    file: crates/kernel/src/sync.rs
+    search: "                k.lease_release_owned(L::QUEUE, tenant, self.owner, None)\n                    .await?;\n                break;"
+    replace: "                break;"
+    run: cargo test -p server --all-features --test sync_round a_worker_told_to_stop
+    fails_with: "A STOPPED WORKER KEPT A ROW"
+    needs: [db]
+
+  - id: sync-round-waits
+    rule: ADR041
+    file: crates/kernel/src/sync.rs
+    search: "next_at: now + backoff(base, max, row.attempts),"
+    replace: "next_at: now + backoff(base, max, row.attempts) * 0,"
+    run: cargo test -p server --all-features --test sync_round a_failed_row_says_why
+    fails_with: "A FAILED ROW WAS TRIED AGAIN AT ONCE"
+    needs: [db]
+
+  - id: sync-round-says-why
+    rule: ADR041
+    file: crates/kernel/src/sync.rs
+    search: "                PortError::Refused(r) | PortError::Invalid(r) | PortError::Unavailable(r) => {"
+    replace: "                PortError::Refused(r) | PortError::Invalid(r) => {"
+    run: cargo test -p server --all-features --test sync_round a_failed_row_says_why
+    fails_with: "WHY IT FAILED IS NOT KEPT"
+    needs: [db]

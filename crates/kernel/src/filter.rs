@@ -786,6 +786,15 @@ impl Plan {
         }
     }
 
+    /// The child tables whose lookups a search reads through a related set.
+    pub(crate) fn related_lookups(&self, t: &Table, out: &mut Vec<&'static str>) {
+        match self {
+            Plan::All(xs) | Plan::Any(xs) => xs.iter().for_each(|x| x.related_lookups(t, out)),
+            Plan::Leaf(_) if self.inner().is_some_and(Plan::reads_lookups) => self.related(t, out),
+            Plan::Leaf(_) | Plan::Unsettled(_) | Plan::Linked(_) => {}
+        }
+    }
+
     /// Whether a term filters on a read-model count (its rendering needs the reader's counts).
     pub(crate) fn reads_counts(&self) -> bool {
         match self {
@@ -1213,21 +1222,77 @@ pub(crate) fn search_terms(fields: &[String], text: &str) -> Vec<Filter> {
     }
 }
 
-/// Checks the terms of [`search_terms`]. The caller bounds the words (`query::search_words`), as for any search; each
+/// Checks the terms of [`search_terms`]. Its words are bounded as any search's are (`query::search_words`); each
 /// is here one term for every field it is looked for in, which the caller did not write and does not pay for. Nor is
-/// a word too long: it finds nothing, as in a list that searches its own fields.
+/// a word too long: it finds nothing, as in a list that searches its own fields. `<set>.<field>` is looked for on the
+/// child rows of a related set (k-search-related), as an `exists` term reads them.
 pub(crate) fn check_search(
     t: &Table,
     words: &[Filter],
     lim: &FilterLimits,
 ) -> Result<Option<Plan>, KernelError> {
+    fn one(t: &Table, f: &Filter, lim: &FilterLimits) -> Result<Plan, KernelError> {
+        let all = |xs: &[Filter]| {
+            xs.iter()
+                .map(|x| one(t, x, lim))
+                .collect::<Result<Vec<_>, KernelError>>()
+        };
+        Ok(match f {
+            Filter::All(xs) => Plan::All(all(xs)?),
+            Filter::Any(xs) => Plan::Any(all(xs)?),
+            Filter::Term(x) => Plan::Leaf(match x.field.split_once('.') {
+                None => check_term(t, x, lim)?,
+                Some((name, field)) => {
+                    let (set, r, child) = related_set(t, name)?;
+                    let x = Term {
+                        field: field.into(),
+                        op: x.op.clone(),
+                    };
+                    held(set, r, Plan::Leaf(check_term(child, &x, lim)?))
+                }
+            }),
+        })
+    }
+    if words.len() > lim.terms as usize {
+        return Err(KernelError::Invalid(
+            Reason::new("filter.too_many_terms").with("max", lim.terms),
+        ));
+    }
     let lim = FilterLimits {
-        terms: lim.terms.saturating_mul(t.list.search.len() as u32),
         value_len: u32::MAX,
         depth: u32::MAX,
         ..*lim
     };
-    check_all(t, words, &lim)
+    let plans: Vec<Plan> = (words.iter().map(|w| one(t, w, &lim))).collect::<Result<_, _>>()?;
+    Ok((!plans.is_empty()).then_some(Plan::All(plans)))
+}
+
+/// The related set `name` of `t`, its place there and its child table. Fail closed: a set whose child table is not
+/// known answers nothing.
+fn related_set<'t>(
+    t: &'t Table,
+    name: &str,
+) -> Result<(usize, &'t crate::catalog::RelatedCol, &'t Table), KernelError> {
+    let (set, r) = (t.related.iter().enumerate())
+        .find(|(_, r)| r.name == name)
+        .ok_or_else(|| {
+            KernelError::Invalid(Reason::new("list.not_filterable").with("field", name))
+        })?;
+    Ok((set, r, r.child.as_deref().ok_or(KernelError::Forbidden)?))
+}
+
+/// The term that a child row of the related set holds `inner`.
+fn held(set: usize, r: &crate::catalog::RelatedCol, inner: Plan) -> Leaf {
+    Leaf {
+        operand: Operand::Related { name: r.name },
+        target: None,
+        internal: false,
+        test: Test::Exists {
+            set,
+            inner: Box::new(inner),
+        },
+        own: None,
+    }
 }
 
 fn walk(
@@ -1288,12 +1353,7 @@ fn exists(
     depth: u32,
     terms: &mut u32,
 ) -> Result<Leaf, KernelError> {
-    let refused = |code: &str, f: &str| KernelError::Invalid(Reason::new(code).with("field", f));
-    let (set, r) = (t.related.iter().enumerate())
-        .find(|(_, r)| r.name == field)
-        .ok_or_else(|| refused("list.not_filterable", field))?;
-    // Fail closed: a set whose child table is not known renders nothing.
-    let child = r.child.as_deref().ok_or(KernelError::Forbidden)?;
+    let (set, r, child) = related_set(t, field)?;
     fn names(f: &Filter, fields: &[&str]) -> Result<(), KernelError> {
         match f {
             Filter::All(xs) | Filter::Any(xs) => xs.iter().try_for_each(|x| names(x, fields)),
@@ -1313,16 +1373,7 @@ fn exists(
         ));
     }
     let plan = walk(child, inner, lim, depth + 1, terms, false)?;
-    Ok(Leaf {
-        operand: Operand::Related { name: r.name },
-        target: None,
-        internal: false,
-        test: Test::Exists {
-            set,
-            inner: Box::new(plan),
-        },
-        own: None,
-    })
+    Ok(held(set, r, plan))
 }
 
 fn code_of(e: &KernelError) -> String {
@@ -1585,6 +1636,8 @@ pub(crate) struct Compiled<'a> {
     pub self_view: Option<(&'a [&'static str], Residual)>,
     /// The caller's `view` on the child table of each `exists` term (G-PCW-18), by table name.
     pub related: BTreeMap<&'static str, Residual>,
+    /// The lookups of those child tables, as the caller reads them, for a search through a related set.
+    pub related_lookups: BTreeMap<&'static str, Vec<crate::query::Lookup<'a>>>,
     /// Each term on a linked record, compiled on its target with the caller's view of it.
     pub linked: Vec<(Linked, Residual, Compiled<'a>)>,
 }
@@ -1735,7 +1788,8 @@ impl Compiled<'_> {
 
     /// `EXISTS (SELECT 1 FROM <child> AS _ex WHERE <tenant> AND _ex.by = outer.on AND <where> AND <view> AND
     /// <inner>)`: the inner terms and the view residual name the child's columns unqualified, which resolve to `_ex`.
-    /// Fail closed: without the caller's view of the child the term is never true.
+    /// Fail closed: without the caller's view of the child the term is never true. A lookup of the child names the
+    /// child's table, so the row goes by that name where one is read (never the outer table's, checked at load).
     fn exists(&self, set: usize, inner: &Plan, b: &mut Binder) -> Result<String, KernelError> {
         let r = (self.outer.related.get(set))
             .ok_or_else(|| KernelError::Config("no related set".into()))?;
@@ -1754,27 +1808,39 @@ impl Compiled<'_> {
             None => self.outer.id_column,
             Some(f) => self.outer.column(f).ok_or_else(|| cfg(f))?.name,
         };
+        let lookups = match inner.reads_lookups() {
+            true => {
+                (self.related_lookups.get(child.name).cloned()).ok_or(KernelError::Forbidden)?
+            }
+            false => vec![],
+        };
+        let row = match lookups.is_empty() {
+            true => "_ex",
+            false if child.name == self.outer.name => return Err(cfg("of its own")),
+            false => child.name,
+        };
         let mut narrow = String::new();
         for (f, vals) in &r.where_in {
             let col = child.column(f).ok_or_else(|| cfg(f))?.name;
             let ph = b.bind(Param::TextArray(vals.clone()));
-            narrow.push_str(&format!(" AND _ex.{col} = ANY({ph})"));
+            narrow.push_str(&format!(" AND {row}.{col} = ANY({ph})"));
         }
         let inner = Compiled {
             plan: inner.clone(),
             outer: child,
             counts: vec![],
-            lookups: vec![],
+            lookups,
             targets: BTreeMap::new(),
             calendar: self.calendar,
             internal_view: Residual::Never,
             self_view: None,
             related: BTreeMap::new(),
+            related_lookups: BTreeMap::new(),
             linked: vec![],
         }
         .render(b)?;
         Ok(format!(
-            "EXISTS (SELECT 1 FROM {rel} AS _ex WHERE _ex.{tc} = {t1} AND _ex.{by} = {o}.{on}{narrow}{access} AND {inner})",
+            "EXISTS (SELECT 1 FROM {rel} AS {row} WHERE {row}.{tc} = {t1} AND {row}.{by} = {o}.{on}{narrow}{access} AND {inner})",
             rel = child.name,
             tc = child.tenant_column,
             t1 = Binder::TENANT,
