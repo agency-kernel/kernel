@@ -389,3 +389,24 @@ mutations:
     replace: '    exit 0'
     run: python3 tools/ci/selftest.py
     fails_with: "FAIL  free-disk.sh wait fails as the background run failed"
+  - id: ci-shard-plan-empty
+    rule: kgap-shard-plan-2
+    file: tools/ci/shard_plan.py
+    search: "    if not out:\n        raise SystemExit"
+    replace: "    if False:\n        raise SystemExit"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  run: a list with no test fails the shard before any test runs"
+  - id: ci-shard-plan-floor
+    rule: kgap-shard-plan-2
+    file: tools/ci/shard_plan.py
+    search: "    cost = {t: max(times.get(t, default), FLOOR) for t in tests}\n"
+    replace: "    cost = {t: times.get(t, default) for t in tests}\n"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  plan: tests measured at 0.0 s spread over the shards"
+  - id: ci-shard-plan-budget
+    rule: kgap-shard-plan-2
+    file: tools/ci/shard_plan.py
+    search: "min: add shards in ci.yml or make the slow tests faster\")\n            return 1\n"
+    replace: "min: add shards in ci.yml or make the slow tests faster\")\n            return 0\n"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  budget: a shard over the budget fails"
