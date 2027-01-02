@@ -102,10 +102,18 @@ release, checked against its sha256):
    test failed in each shard (4 Dec, every merge on main 202229a).
    Before an archive is extracted, both jobs run `free-disk.sh`. It removes toolsets no job uses (.NET, Android,
    GHC, CodeQL) and logs `df -h`. The merge run's `test` job ran out of space twice on 31 Dec while it extracted
-   `all.tar.zst`. A pull request's `test` job extracts nothing, so it skips the step.
+   `all.tar.zst`. A pull request's `test` job extracts nothing, so it skips the step. Since 1 Jan it frees in the
+   background (`free-disk.sh start`) while the cache restore (`test`) or the archive download (`test-shard`) runs,
+   and `free-disk.sh wait` before the first nextest step prints its log and fails as it failed: it took 1.4 to 3.0
+   minutes of each of those jobs.
 3. Right after `archive`, `test` runs `nextest.sh smoke <dir>`: with its own `target/` moved aside, the
    `server::startup` tests run from the `--all-features` archive exactly as a shard runs them, then `target/` is put
    back. A broken extraction fails once there, before any shard starts.
+4. `test-regen`, beside `test` from the start of the merge run, checks the generated files (`regen.sh --check`) and
+   saves the build cache (`ci-test`, after building the default-features tests that a pull request's `test`
+   restores it for). In `test` both came after the upload of the archives, and a job ends only after its last step:
+   in merge run 53120595834 (1 Jan) the shards waited 1.4 minutes for the check and 5.0 for the save. A pull request
+   keeps both steps in `test`, where the merge run's `test` now runs its cache action with mode `none`.
 
 Why 6 (25 Dec): with 4, over six merge runs, a shard took 7.5 to 14.9 minutes against a limit of 15, shard 2 always
 10.9 or more; run 51797650572 lost its whole batch to that limit, with no failed test, and landed its approvals one

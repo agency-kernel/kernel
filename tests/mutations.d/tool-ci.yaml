@@ -366,3 +366,26 @@ mutations:
     replace: ':'
     run: python3 tools/ci/selftest.py
     fails_with: "FAIL  prune drops a member's build/<package>/ directory"
+  # The merge run's shards wait only for the archives (kgap-ci-cp-1): the generated-files check runs on every merge
+  # run, in test-regen; the disk is freed in the background and waited for; a failed free fails the wait.
+  - id: ci-regen-off-merge-run
+    rule: kgap-ci-cp-1
+    file: .github/workflows/ci.yml
+    search: "  test-regen:\n    if: ${{ inputs.merge_sha || github.event_name == 'merge_group' }}\n"
+    replace: "  test-regen:\n    if: ${{ github.event_name == 'merge_group' }}\n"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  ci.yml test-regen: on every merge run"
+  - id: ci-free-disk-wait
+    rule: kgap-ci-cp-1
+    file: .github/workflows/ci.yml
+    search: "      - name: free disk is done\n        run: tools/ci/free-disk.sh wait\n"
+    replace: "      - name: free disk is done\n        run: echo skipped\n"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  ci.yml: .test-shard. starts freeing the disk"
+  - id: ci-free-disk-status
+    rule: kgap-ci-cp-1
+    file: tools/ci/free-disk.sh
+    search: '    exit "$(cat "$dir/rc")"'
+    replace: '    exit 0'
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  free-disk.sh wait fails as the background run failed"
