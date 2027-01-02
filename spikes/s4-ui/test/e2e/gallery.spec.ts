@@ -46,10 +46,10 @@ for (const [kind, base] of [['web', WEB], ['native', NATIVE]] as const)
           }),
         );
         expect(was.list, `the page is drawn: ${at}`).toContainEqual(expect.stringContaining('block '));
-        // the web shell's own controls stand elsewhere in Modern (ds-nav): the same controls, each as often, in any order
+        // the shell's own controls stand elsewhere in Modern (ds-nav): the same controls, each as often, in any order
         // on native a list near its end reads on by itself: where a look puts that end decides whether "Show more" is
         // still there (its own tests: phone-list.spec.ts)
-        const inOrder = (l: string[]) => (kind === 'web' ? [...l].sort() : l.filter((c) => c !== 'button: Show more'));
+        const inOrder = (l: string[]) => l.filter((c) => kind === 'web' || c !== 'button: Show more').sort();
         expect(inOrder(now.list), `NOTHING IS LOST IN MODERN: ${kind} ${width} ${at}`).toEqual(inOrder(was.list));
         expect(now.wide, `no sideways scroll: ${at}`).toBeLessThanOrEqual(Math.max(0, was.wide));
       }
@@ -235,7 +235,7 @@ test('native: a press, a running save, a filled pill and a popup take the look',
   done();
   await expect(save).not.toHaveAttribute('aria-busy');
 });
-for (const [kind, base] of [['web', WEB]] as const)
+for (const [kind, base] of [['web', WEB], ['native', NATIVE]] as const)
   for (const width of [1400, 1000, 390])
     test(`${kind} ${width}: in Modern every page has its title in the same place`, async ({ page }) => {
       const at: { x: number; y: number }[] = [];
@@ -243,14 +243,16 @@ for (const [kind, base] of [['web', WEB]] as const)
         await open(page, base, { look: 'modern', at: id, width });
         const h = page.getByRole('heading', { level: 1 }).first();
         const b = (await h.boundingBox())!;
-        at.push({ x: Math.round(b.x), y: Math.round(b.y) });
+        // from the page's icon where it has one: the web's stands inside the heading, the phone app's beside it
+        const icon = kind === 'native' ? await h.evaluate((e) => e.previousElementSibling?.matches('svg') && e.previousElementSibling.getBoundingClientRect().x) : null;
+        at.push({ x: Math.round(icon || b.x), y: Math.round(b.y) });
       }
       // the first opens with its own page-header, the second with the shell's title
       expect(at[0], 'THE TITLE STAYS IN ITS PLACE').toEqual(at[1]);
     });
 
 /** What the shell offers besides the menu: found by name, wherever a look puts it. */
-for (const [kind, base] of [['web', WEB]] as const)
+for (const [kind, base] of [['web', WEB], ['native', NATIVE]] as const)
   test(`${kind}: in Modern the shell's controls stay in sight at the foot of the side menu, and a phone keeps its bar`, async ({ page }) => {
     await open(page, base, { look: 'modern' });
     const nav = page.getByRole('navigation', { name: 'Main' });
@@ -310,3 +312,48 @@ for (const [width, height] of [[1400, 900], [1400, 420], [700, 700], [700, 500],
     await uncovered(page.locator('.search-dialog'), 'THE SEARCH IS OVER THE PAGE');
     for (const l of await page.locator('.search-hit').all()) await reach(l, 'THE SEARCH IS OVER THE PAGE');
   });
+
+test('native: a low rail lets every entry and control be reached', async ({ page }) => {
+  await open(page, NATIVE, { look: 'modern', width: 700 });
+  await page.setViewportSize({ width: 700, height: 420 });
+  const nav = page.getByRole('navigation', { name: 'Main' });
+  for (const l of await nav.getByRole('link').all()) if (await l.isVisible()) await reach(l, 'EVERY ENTRY IS WITHIN REACH');
+  await reach(nav.getByTestId('sign-out'), 'SIGN OUT IS WITHIN REACH');
+  expect(await nav.getByTestId('sign-out').evaluate((e) => { let p = e.parentElement; while (p && !/auto|scroll/.test(getComputedStyle(p).overflowY)) p = p.parentElement; return !!p?.querySelector('a'); }), 'A LOW RAIL SCROLLS AS ONE').toBe(true);
+});
+
+test('native: More is readable in the dark', async ({ page }) => {
+  await open(page, NATIVE, { look: 'modern', width: 390, scheme: 'dark' });
+  const more = page.getByRole('navigation', { name: 'Main' }).getByText('More', { exact: true });
+  const other = page.getByRole('navigation', { name: 'Main' }).getByText('Filters', { exact: true });
+  await expect(more).toBeVisible();
+  expect(await css(more, 'color'), 'MORE IS READABLE IN THE DARK').toBe(await css(other.locator('xpath=..'), 'color'));
+});
+
+for (const [width, height] of [[1400, 900], [1400, 420], [700, 900], [700, 420], [390, 900]] as const)
+  test(`native ${width} by ${height}: in Modern every control of the shell is in reach, inside the menu`, async ({ page }) => {
+    await open(page, NATIVE, { look: 'modern', at: 'page.figures', width });
+    await page.setViewportSize({ width, height });
+    const nav = page.getByRole('navigation', { name: 'Main' });
+    const why = `EVERY CONTROL OF THE PHONE APP STAYS IN REACH at ${width}`;
+    const all = [page.getByRole('radio', { name: 'Français' }), page.getByRole('navigation', { name: 'Mode' }).getByRole('link', { name: 'Teaching' }), page.getByTestId('sign-out'), page.getByRole('button', { name: 'New learner' }).first()];
+    for (const l of all) {
+      await reach(l, why);
+      const [box, menu] = [(await l.boundingBox())!, (await nav.boundingBox())!];
+      if (width > 390) expect(box.x + box.width, why).toBeLessThanOrEqual(menu.x + menu.width);
+    }
+    if (width > 390) return;
+    const [controls, title] = [await page.getByTestId('sign-out').elementHandle(), page.getByRole('heading', { level: 1 }).first()];
+    expect(await title.evaluate((t, c) => !!(c!.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING), controls), 'THE TITLE IS DRAWN AFTER THE CONTROLS').toBe(true);
+    await expect(nav).toBeVisible();
+  });
+
+test('native: the bar, the current tab and the entries take the look', async ({ page }) => {
+  // colours of their own, so that no other token gives the same answer (the classic look: Modern reads no agency's values)
+  await open(page, NATIVE, { look: 'classic', width: 390, change: (f) => (f.theme.set = { ...f.theme.set, 'nav.tab.background': '#102030', 'nav.tab.mark': '#405060' }) });
+  const nav = page.getByRole('navigation', { name: 'Main' });
+  expect(await css(nav, 'background-color'), 'THE MENU TAKES THE LOOK ON NATIVE: the bar').toBe('rgb(16, 32, 48)');
+  expect(await css(nav.locator('[aria-current="page"] [data-testid^="nav-icon-"]').first(), 'background-color'), 'THE MENU TAKES THE LOOK ON NATIVE: the current tab').toBe('rgb(64, 80, 96)');
+  await open(page, NATIVE, { look: 'modern' });
+  expect(await css(nav.getByRole('link').first(), 'justify-content'), 'THE MENU TAKES THE LOOK ON NATIVE: entries at the start').not.toBe('center');
+});

@@ -6,10 +6,11 @@ import { GALLERY, galleryAnswer, galleryFiles, type LOOKS, NOW, PAGES } from '..
 import { signIn } from '../sign-in';
 
 const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
-type Opts = { look: (typeof LOOKS)[number]; at?: string; width?: number; scheme?: string; color?: string; popup?: object };
+type Opts = { look: (typeof LOOKS)[number]; at?: string; width?: number; scheme?: string; color?: string; popup?: object; /** Changes the made-up files before they are built. */ change?: (files: any) => void };
 
-export async function open(page: Page, base: string, { look, at = PAGES[0], width = 1400, scheme = 'light', color, popup }: Opts) {
+export async function open(page: Page, base: string, { look, at = PAGES[0], width = 1400, scheme = 'light', color, popup, change }: Opts) {
   const files = galleryFiles(look, color);
+  change?.(files);
   if (popup) files.navigation.popups = true;
   const { bundle, errors } = buildBundle(core, files);
   expect(errors).toEqual([]);
