@@ -2565,7 +2565,7 @@ async fn an_agency_chooses_who_validates_and_corrects_within_a_scope() {
 }
 
 #[tokio::test]
-async fn an_agency_chooses_who_validates_and_corrects_another_keeps_the_shipped() {
+async fn an_agency_chooses_who_validates_and_corrects_as_shipped() {
     validates_and_corrects(Chooses::Shipped).await;
 }
 
