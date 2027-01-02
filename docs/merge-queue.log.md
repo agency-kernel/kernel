@@ -1548,3 +1548,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2027-01-02 03:25 | `approved/kppl/people-steps/80d7551aad57` | 1 | conflict | kppl/people-steps does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53238837339 |
 | 2027-01-02 04:22 | `approved/kgap/ci-critical-path/9ee9d446d887` | 1 | landed | in a batch of 2; main is now 12e879f7024e; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53243667794 |
 | 2027-01-02 04:22 | `approved/kds/nav/ce935db202b7` | 1 | landed | in a batch of 2; main is now 12e879f7024e; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53243667794 |
+| 2027-01-02 04:23 | `approved/kgap/shard-docs/0bda3796a680` | 1 | conflict | kgap/shard-docs does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53243667794 |
