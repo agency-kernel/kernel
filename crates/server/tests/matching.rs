@@ -2064,6 +2064,228 @@ impl W {
     }
 }
 
+/// The people of the active and profile rules: three providers (complete and active, complete and suspended,
+/// active with no programme) and two beneficiaries (active, archived).
+async fn active_and_profile_people(w: &W) -> [Uuid; 9] {
+    let level = w
+        .create(
+            "manager",
+            "ref_item",
+            json!({ "kind": "level", "code": "L1", "label": "Level 1" }),
+        )
+        .await;
+    let subject = w
+        .create(
+            "manager",
+            "ref_item",
+            json!({ "kind": "subject", "code": "maths", "label": "Maths" }),
+        )
+        .await;
+    let programme = w
+        .create("manager", "programme", json!({ "label": "Saturday club" }))
+        .await;
+    // One person record for an actor: complete or not, then its status.
+    let person = async |actor: Uuid, kind: &str, complete: bool, status: &str| {
+        let mut body = json!({ "site_id": w.site_a, "first_name": "Probe", "last_name": "Person", "kind": kind,
+                               "gender": "female", "subject_ids": [subject] });
+        if kind == "tutor" {
+            if complete {
+                body["programme_ids"] = json!([programme]);
+            }
+            body["level_ids"] = json!([level]);
+        } else {
+            body["level_id"] = json!(level);
+        }
+        let id = w.create("manager", "individual", body).await;
+        w.db.exec(&format!(
+            "UPDATE individuals SET actor_id = '{actor}', status = '{status}' WHERE tenant_id = '{}' AND id = '{id}'",
+            w.tenant.0
+        ))
+        .await;
+    };
+    let (full, suspended, partial, again, parent_out, parent_in) = (
+        w.provider(w.site_a, 3, 3, 840, 1080).await,
+        w.provider(w.site_a, 3, 3, 840, 1080).await,
+        w.provider(w.site_a, 3, 3, 840, 1080).await,
+        w.provider(w.site_a, 3, 3, 840, 1080).await,
+        w.provider(w.site_a, 3, 3, 840, 1080).await,
+        w.provider(w.site_a, 3, 3, 840, 1080).await,
+    );
+    person(full, "tutor", true, "active").await;
+    person(suspended, "tutor", true, "suspended").await;
+    person(partial, "tutor", false, "active").await;
+    // An actor with an archived record and an active one (a tutor who came back): active.
+    person(again, "tutor", true, "archived").await;
+    person(again, "tutor", true, "active").await;
+    // A tutor who is also a parent (ADR 022): an active guardian record beside a suspended tutor record, and beside a
+    // complete active one.
+    person(parent_out, "tutor", true, "suspended").await;
+    person(parent_out, "guardian", false, "active").await;
+    person(parent_in, "tutor", true, "active").await;
+    person(parent_in, "guardian", false, "active").await;
+    let (pupil, away, carer) = (w.id["child"], w.id["child_2"], w.id["child_3"]);
+    person(pupil, "learner", true, "active").await;
+    person(away, "learner", true, "archived").await;
+    // An archived pupil whose actor is an active guardian.
+    person(carer, "learner", true, "archived").await;
+    person(carer, "guardian", false, "active").await;
+    [
+        full, suspended, partial, pupil, away, again, parent_out, parent_in, carer,
+    ]
+}
+
+/// RULE-CORE2-004 and RULE-CORE2-005: with the active rule on, a person who is not active is never paired; with the
+/// profile rule on, a provider needs names, gender, a programme, a subject and a level. Each is a setting.
+#[tokio::test]
+async fn pairs_follow_the_active_and_profile_rules() {
+    let Some(w) = world().await else { return };
+    let [
+        full,
+        suspended,
+        partial,
+        pupil,
+        away,
+        again,
+        parent_out,
+        parent_in,
+        carer,
+    ] = active_and_profile_people(&w).await;
+    let sorted = |mut v: Vec<String>| {
+        v.sort();
+        v
+    };
+    let ids = |v: &[Uuid]| sorted(v.iter().map(Uuid::to_string).collect());
+    // The agency's admin (boui/admin-manager): a plain coordinator may not change agency settings (rev8 #783).
+    let admin = Uuid::new_v4();
+    w.db.bootstrap_admin(w.tenant, ActorId(admin), w.net, &[w.net])
+        .await;
+    let set = |key: &'static str, on: bool| {
+        let w = &w;
+        async move {
+            w.s.kernel
+                .set_tenant_setting(&RequestCtx::user(w.tenant, ActorId(admin)), key, json!(on))
+                .await
+                .unwrap();
+        }
+    };
+    // Six providers can fit at once, one more than the default list holds.
+    w.s.kernel
+        .set_tenant_setting(
+            &RequestCtx::user(w.tenant, ActorId(admin)),
+            "matching.proposals_max",
+            json!(10),
+        )
+        .await
+        .unwrap();
+    set("matching.rule.active", true).await;
+    // The active rule is of `any`: one active record is enough (an archived one beside it vetoes nothing).
+    let offered = w.proposed("manager", pupil).await;
+    assert!(
+        offered.contains(&again.to_string()),
+        "AN ARCHIVED RECORD KEEPS AN ACTIVE PERSON OUT: {offered:?}"
+    );
+    assert!(
+        !offered.contains(&suspended.to_string()),
+        "THE ACTIVE RULE KEPT NO ONE OUT: a suspended provider offered: {offered:?}"
+    );
+    assert!(
+        !offered.contains(&parent_out.to_string()),
+        "A SUSPENDED PROVIDER WHO IS ALSO A PARENT IS OFFERED: {offered:?}"
+    );
+    assert_eq!(
+        sorted(offered),
+        ids(&[full, partial, again, parent_in]),
+        "the active rule on"
+    );
+    assert_eq!(
+        w.proposed("manager", away).await,
+        Vec::<String>::new(),
+        "an archived beneficiary was offered providers"
+    );
+    assert_eq!(
+        w.proposed("manager", carer).await,
+        Vec::<String>::new(),
+        "AN ARCHIVED PUPIL WHO IS ALSO A GUARDIAN IS OFFERED PROVIDERS"
+    );
+    set("matching.rule.profile", true).await;
+    let offered = sorted(w.proposed("manager", pupil).await);
+    assert!(
+        offered.contains(&parent_in.to_string()),
+        "A COMPLETE PROVIDER WHO IS ALSO A PARENT IS KEPT OUT: {offered:?}"
+    );
+    assert_eq!(
+        offered,
+        ids(&[full, again, parent_in]),
+        "THE PROFILE RULE KEPT NO ONE OUT: a provider with no programme offered"
+    );
+    set("matching.rule.active", false).await;
+    assert_eq!(
+        sorted(w.proposed("manager", pupil).await),
+        ids(&[full, suspended, again, parent_out, parent_in]),
+        "the active rule off"
+    );
+    set("matching.rule.profile", false).await;
+    assert_eq!(
+        sorted(w.proposed("manager", pupil).await),
+        ids(&[full, suspended, partial, again, parent_out, parent_in]),
+        "both rules off"
+    );
+}
+
+/// RULE-CORE2-004 and RULE-CORE2-005, the defaults: the active rule on (no agency has to turn it on), the profile
+/// rule off (older records lack a complete profile).
+#[tokio::test]
+async fn the_active_rule_is_on_by_default_and_the_profile_rule_off() {
+    let Some(w) = world().await else { return };
+    let [
+        full,
+        suspended,
+        partial,
+        pupil,
+        _away,
+        again,
+        parent_out,
+        parent_in,
+        _carer,
+    ] = active_and_profile_people(&w).await;
+    let sorted = |mut v: Vec<String>| {
+        v.sort();
+        v
+    };
+    let ids = |v: &[Uuid]| sorted(v.iter().map(Uuid::to_string).collect());
+    // Six candidates against the default of 5 proposals: which one is left out would change from run to run
+    // (rev8 #777). Only the number of proposals is raised; the two rules keep their defaults.
+    let admin = Uuid::new_v4();
+    w.db.bootstrap_admin(w.tenant, ActorId(admin), w.net, &[w.net])
+        .await;
+    w.s.kernel
+        .set_tenant_setting(
+            &RequestCtx::user(w.tenant, ActorId(admin)),
+            "matching.proposals_max",
+            json!(10),
+        )
+        .await
+        .unwrap();
+    let offered = sorted(w.proposed("manager", pupil).await);
+    assert!(
+        !offered.contains(&suspended.to_string()),
+        "BY DEFAULT A SUSPENDED PROVIDER IS OFFERED: {offered:?}"
+    );
+    assert!(
+        offered.contains(&partial.to_string()),
+        "BY DEFAULT A PROVIDER WITH AN INCOMPLETE PROFILE IS KEPT OUT: {offered:?}"
+    );
+    assert!(
+        !offered.contains(&parent_out.to_string()),
+        "BY DEFAULT A SUSPENDED PROVIDER WHO IS ALSO A PARENT IS OFFERED: {offered:?}"
+    );
+    assert_eq!(
+        offered,
+        ids(&[full, partial, again, parent_in]),
+        "by default"
+    );
+}
+
 /// k-match-compatibility: a male provider only for a male beneficiary (no recorded gender counts as not male), and
 /// a provider who lists levels only for a beneficiary at one of them (one with no level only to a provider who lists
 /// none). The persons are read as the matching principal, so a caller who cannot see gender gets the same list as

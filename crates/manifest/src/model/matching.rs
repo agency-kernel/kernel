@@ -91,6 +91,21 @@ pub struct CompatRule {
     pub name: String,
     pub setting: String,
     pub when: String,
+    /// Over which records of the sides the rule must hold, when a party has several (one actor, two persons):
+    /// `every` combination (the default), or `any` one of them.
+    #[serde(default)]
+    pub of: RuleOf,
+}
+
+/// How a rule reads a party with several person records. `every`: each record must fit, so one old record with
+/// another gender or level keeps the pair out. `any`: one fitting combination is enough, for a rule about a state a
+/// person has on one record at least (an active record beside an archived one).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RuleOf {
+    #[default]
+    Every,
+    Any,
 }
 
 /// What parties already hold: the live outcomes of a party on each side, counted against its places (the matching

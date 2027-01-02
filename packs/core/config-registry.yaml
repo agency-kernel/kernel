@@ -3193,6 +3193,21 @@ keys:
     label: config.matching.weight.snug_window
   # Compatibility rules of the tutoring matcher (packs/tutoring/matching.yaml `compatibility.rules`): on, a pair
   # that breaks the rule is never proposed nor accepted.
+  - key: matching.rule.active
+    owner: mod-matching
+    type: bool
+    default: true
+    scopes: [platform, pack, tenant]
+    consumers: [mod-matching]
+    label: config.matching.rule.active
+  # Off by default: older provider records lack a complete profile, and nobody would be proposed.
+  - key: matching.rule.profile
+    owner: mod-matching
+    type: bool
+    default: false
+    scopes: [platform, pack, tenant]
+    consumers: [mod-matching]
+    label: config.matching.rule.profile
   - key: matching.rule.gender
     owner: mod-matching
     type: bool

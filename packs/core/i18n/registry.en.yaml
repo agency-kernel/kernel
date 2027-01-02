@@ -193,6 +193,8 @@ registry.help.matching.weight.snug_window: "How much a slot that fills the reque
 registry.help.matching.rule.gender: "On, a male provider is never proposed to, nor paired with, a beneficiary who is not recorded as male (no recorded gender counts as not male)."
 registry.help.matching.rule.level: "On, a provider who lists levels is proposed only for a beneficiary whose level is one of them; a beneficiary with no level goes to providers who list none."
 registry.help.matching.rule.subject: "On, a beneficiary's subject kinds must all be among the provider's (both needs both). When a subject of either side has no kind, kinds are not compared: one shared subject, or one the parent of the other, is enough. A beneficiary with no subject gets nobody."
+registry.help.matching.rule.active: "On, a provider or beneficiary who is not active (pre-registered, suspended, archived) is never proposed nor paired."
+registry.help.matching.rule.profile: "On, a provider is proposed only with first and last name, gender, a programme, a subject and a level. Off by default: older records lack them."
 registry.help.matching.provider_without_subject: "With the subject rule on: compatible offers a provider with no subject to anyone; excluded offers them to nobody."
 registry.help.messaging.dispatch_batch: "Deliveries claimed per dispatcher round."
 registry.help.workers.agency_seconds: "After this time the worker turns to the next agency, so that a provider that does not answer delays only its own agency. What is left is done in the next round."

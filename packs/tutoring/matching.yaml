@@ -85,6 +85,15 @@ matchers:
       params: { provider_without_subject: matching.provider_without_subject }
       request: { beneficiary: beneficiary_id }
       rules:
+        # Both sides active (RULE-CORE2-004): a suspended, pre-registered or archived person is never paired. A party
+        # with no person record reads as nulls and is not kept out here (as by the other rules). `of: any`: an actor
+        # with an active record beside an archived one of the same kind (a learner enrolled again, a tutor who came
+        # back) is active. Only the side's own kind counts: an active guardian record keeps no suspended tutor in.
+        - { name: active, setting: matching.rule.active, of: any, when: "(provider.status == null || (provider.kind == 'tutor' && provider.status == 'active')) && (beneficiary.status == null || (beneficiary.kind == 'learner' && beneficiary.status == 'active'))" }
+        # A provider with a complete profile (RULE-CORE2-005): names, gender, programmes, subjects and levels (capacity
+        # and slots are already needed to be a candidate). Off by default: older records lack them. `of: any`, on the
+        # tutor record: a tutor who is also a parent is not kept out by the guardian record's empty profile.
+        - { name: profile, setting: matching.rule.profile, of: any, when: "provider.kind == 'tutor' && provider.first_name != null && provider.first_name != '' && provider.last_name != null && provider.last_name != '' && provider.gender != null && provider.programme_ids != null && size(provider.programme_ids) > 0 && provider.subject_ids != null && size(provider.subject_ids) > 0 && provider.level_ids != null && size(provider.level_ids) > 0" }
         # A male provider only for a male beneficiary; no recorded gender counts as not male.
         - { name: gender, setting: matching.rule.gender, when: "provider.gender != 'male' || beneficiary.gender == 'male'" }
         # A provider who lists levels takes only those; a beneficiary with no level goes to one who lists none.

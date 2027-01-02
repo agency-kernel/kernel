@@ -737,6 +737,12 @@
       "is_empty",
       "is_not_empty"
     ],
+    "info_meeting_on": [
+      "range",
+      "relative",
+      "is_empty",
+      "is_not_empty"
+    ],
     "level_id": [
       "eq",
       "in",

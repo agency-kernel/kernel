@@ -1040,6 +1040,8 @@ config.matching.weight.snug_window: "Poids d'appariement : le créneau remplit l
 config.matching.rule.gender: "Règle d'appariement : un intervenant homme seulement pour un bénéficiaire homme"
 config.matching.rule.level: "Règle d'appariement : le niveau du bénéficiaire fait partie de ceux de l'intervenant"
 config.matching.rule.subject: "Règle d'appariement : les matières de l'intervenant couvrent celles du bénéficiaire"
+config.matching.rule.active: "Règle d'appariement : les deux personnes sont actives"
+config.matching.rule.profile: "Règle d'appariement : l'intervenant a un profil complet"
 config.matching.provider_without_subject: "Appariement : un intervenant sans matière"
 reason.record.module_only: "Cet enregistrement n'est écrit que par son module"
 config.report.reminder_first_minutes: "Premier rappel d'un compte rendu non écrit, combien de temps après"

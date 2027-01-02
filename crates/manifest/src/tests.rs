@@ -4515,6 +4515,12 @@ fn matcher_compatibility_refusals_at_load() {
     let none = tutoring_edited(
         &[
             (M, "      rules:\n", "      rules: []\n"),
+            (M, "        - { name: active,", "        # { name: active,"),
+            (
+                M,
+                "        - { name: profile,",
+                "        # { name: profile,",
+            ),
             (M, "        - { name: gender,", "        # { name: gender,"),
             (M, "        - { name: level,", "        # { name: level,"),
             (
