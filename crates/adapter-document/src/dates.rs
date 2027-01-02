@@ -5,6 +5,20 @@ use chrono::NaiveDate;
 const NEAR: usize = 80;
 /// Room for the rest of that date and one beside it.
 const BESIDE: usize = 60;
+/// How far back a head is read for the day it speaks of, in characters.
+const HEADS: usize = 400;
+/// What a paper says of a birth besides its date, as in `nom de naissance`: no date comes after it.
+const NAMES: &[&str] = &["nom", "name"];
+/// The same before the word of the paper's date, where `lieu de naissance` holds no date either. After that word it may
+/// (`lieu de naissance : Metz, 01/02/1990`).
+const NAMES_AND_PLACES: &[&str] = &[
+    "nom", "name", "lieu", "place", "ville", "city", "commune", "pays", "country",
+];
+
+/// What a head calls a day: `date et lieu de naissance`, `jour et lieu de naissance`.
+const DAYS: &[&str] = &["date", "jour", "day"];
+/// What stands before the day a paper was given.
+const ON: &[&str] = &["le", "on"];
 
 /// The months as documents write them, in the platform's languages, without accents.
 const MONTHS: [[&str; 2]; 12] = [
@@ -56,14 +70,28 @@ fn parts(text: &str) -> Vec<&str> {
 }
 
 /// Whether the word `at` says that the date after it is a birth: `born`, `date of birth`, `naissance`, `né le`, `née à`.
-/// `née` before a name says nothing of a date.
-fn born(parts: &[&str], at: usize) -> bool {
+/// `née` before a name says nothing of a date, nor does a birth that is [`beside`] one.
+fn born(parts: &[&str], at: usize, since: usize, besides: &[&str]) -> bool {
     let next = parts.get(at + 1).copied().unwrap_or_default();
     match parts[at] {
         "born" | "dob" | "ddn" => true,
         "ne" | "nee" => matches!(next, "le" | "a" | "au" | "en" | "e"),
-        p => p.starts_with("naiss") || p.starts_with("birth"),
+        p => birth(p) && !beside(parts, at, since, besides),
     }
+}
+
+/// Whether the word is one of a birth.
+fn birth(p: &str) -> bool {
+    p.starts_with("naiss") || p.starts_with("birth")
+}
+
+/// Whether the birth `at` is only what one of `besides` is of (`nom de naissance`): nothing before it, as far back as the
+/// last date printed (`since`), speaks of a day (`date, heure et lieu de naissance`).
+fn beside(parts: &[&str], at: usize, since: usize, besides: &[&str]) -> bool {
+    let before = &parts[since..at];
+    birth(parts[at])
+        && matches!(before, [.., what, "de" | "of"] if besides.contains(what))
+        && !before.iter().any(|p| DAYS.contains(p))
 }
 
 /// The date that stands `at`: `12/11/2026`, `12.11.2026` or `12-11-2026` (the day first), `2026-11-12`, or with the
@@ -87,14 +115,17 @@ fn date(parts: &[&str], at: usize) -> Option<NaiveDate> {
     NaiveDate::from_ymd_opt(y, m, d)
 }
 
-/// Whether `text` ends on a birth whose date has not come: the heads of a table, its cells further on.
-fn birth_to_come(text: &str) -> bool {
+/// Whether `text` ends on a birth, among its last `near` parts, whose date has not come: the heads of a table, its cells
+/// further on.
+fn birth_to_come(text: &str, near: usize) -> bool {
     let parts = parts(text);
-    let (mut at, mut birth) = (0, false);
+    let from = parts.len().saturating_sub(near);
+    let (mut at, mut since, mut birth) = (0, 0, false);
     while at < parts.len() {
-        birth = birth || born(&parts, at);
+        birth = birth || (at >= from && born(&parts, at, since, NAMES_AND_PLACES));
         if date(&parts, at).is_some() {
             (birth, at) = (false, at + 2);
+            since = at + 1;
         }
         at += 1;
     }
@@ -102,12 +133,15 @@ fn birth_to_come(text: &str) -> bool {
 }
 
 /// The first date of `text` that is no birth date, among those that start in its first `near` parts. None when another
-/// date stands beside it, since nothing says which is which (the cells of a table), nor when it is older than the birth.
+/// date stands beside it, since nothing says which is which (the cells of a table), nor when it is older than the birth, nor when it follows a name of
+/// birth and no `le` says that it is the paper's.
 fn first(text: &str, near: usize) -> Option<NaiveDate> {
     let parts = parts(text);
-    let (mut at, mut birth, mut birthday) = (0, false, None);
+    let (mut at, mut since, mut birth, mut birthday) = (0, 0, false, None);
+    let mut named = false;
     while at < near {
-        birth = birth || born(&parts, at);
+        birth = birth || born(&parts, at, since, NAMES);
+        named = named || beside(&parts, at, since, NAMES);
         let Some(day) = date(&parts, at) else {
             at += 1;
             continue;
@@ -116,9 +150,13 @@ fn first(text: &str, near: usize) -> Option<NaiveDate> {
             return None;
         }
         if !birth {
+            if named && !parts[..at].last().is_some_and(|p| ON.contains(p)) {
+                return None;
+            }
             return Some(day).filter(|d| birthday.is_none_or(|b| b < *d));
         }
         (birth, birthday, at) = (false, Some(day), at + 3);
+        since = at;
     }
     None
 }
@@ -136,8 +174,11 @@ pub fn date_after(text: &str, words: &[String]) -> Option<NaiveDate> {
             if own.is_some_and(char::is_alphanumeric) {
                 continue;
             }
-            let before: Vec<char> = text[..at].chars().rev().take(NEAR).collect();
-            if birth_to_come(&before.into_iter().rev().collect::<String>()) {
+            let back = |n: usize| {
+                let start = text[..at].char_indices().rev().take(n).last();
+                &text[start.map_or(at, |(i, _)| i)..at]
+            };
+            if birth_to_come(back(HEADS), parts(back(NEAR)).len()) {
                 continue;
             }
             // A date that starts near its word is read whole, with the one beside it.
@@ -215,6 +256,40 @@ mod tests {
         let apart =
             "Date de naissance | Date de délivrance | Lieu\nAna 01/02/1990 | Metz 12/11/2026";
         assert_eq!(read(apart), None, "A BIRTH ANNOUNCED BEFORE THE WORD");
+        for t in [
+            "Nom de naissance : Stone\nDélivré le 12/11/2026",
+            "Date de naissance : 01/02/1990\nLieu de naissance : Metz\nDélivré le 12/11/2026",
+            "Place of birth: Metz\nIssued on 12/11/2026",
+            "Délivré à Ana Field, nom de naissance Stone, le 12/11/2026",
+        ] {
+            assert_eq!(read(t), day, "A NAME OR A PLACE OF BIRTH: {t}");
+        }
+        for t in [
+            "Délivré à Ana Field\nDate et nom de naissance : 01/02/1990 Stone",
+            "Délivré à Ana Field\nDate et lieu de naissance : 01/02/1990 à Metz",
+            "Délivré à Ana Field\nLieu de naissance : Metz, 01/02/1990",
+            "Délivré à Ana Field\nNom : Stone, naissance : 01/02/1990",
+            "Lieu et date de naissance | Délivré le\nMetz 01/02/1990",
+            "Date et lieu de naissance | Délivré le\n01/02/1990 Metz",
+            "Date, heure et lieu de naissance | Délivré le\n01/02/1990 10h Metz",
+            "Jour et lieu de naissance | Délivré le\n01/02/1990 Metz",
+            "Day and place of birth | Issued on\n01/02/1990 Metz",
+            "Date (jj/mm/aaaa) et lieu de naissance | Délivré le\n01/02/1990 Metz",
+            "Délivré à Ana Field\nDate, heure et nom de naissance : 01/02/1990 Stone",
+        ] {
+            assert_eq!(
+                read(t),
+                None,
+                "THE BIRTH DATE BESIDE A NAME OR A PLACE: {t}"
+            );
+        }
+        let named = "Délivré à Ana Field\nNom de naissance : Stone, 01/02/1990";
+        assert_eq!(read(named), None, "A DATE AFTER A NAME OF BIRTH");
+        let wide = format!(
+            "Date, {}et lieu de naissance | Délivré le\n01/02/1990 Metz",
+            "heure ".repeat(NEAR / 6)
+        );
+        assert_eq!(read(&wide), None, "A HEAD LONGER THAN THE LOOK BACK");
         let turned = "Date de délivrance | Date de naissance\nAna 12/11/2026 | Metz 01/02/1990";
         assert_eq!(read(turned), None, "OLDER THAN THE BIRTH");
         let cut = format!("Délivré {}2026-11-12", "x ".repeat(NEAR / 2 - 5));

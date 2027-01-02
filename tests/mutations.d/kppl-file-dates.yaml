@@ -68,8 +68,8 @@ mutations:
   - id: kppl-file-dates-announced
     rule: ADR-031
     file: crates/adapter-document/src/dates.rs
-    search: "if birth_to_come(&before.into_iter().rev().collect::<String>()) {"
-    replace: "if false && birth_to_come(&before.into_iter().rev().collect::<String>()) {"
+    search: "if birth_to_come(back(HEADS), parts(back(NEAR)).len()) {"
+    replace: "if false && birth_to_come(back(HEADS), parts(back(NEAR)).len()) {"
     run: cargo test -p adapter-document a_date_is_read_after_its_word_alone
     fails_with: "A BIRTH ANNOUNCED BEFORE THE WORD"
 
@@ -89,3 +89,57 @@ mutations:
     replace: "(Some(d), Some(f)) if d != f => found = Some(f),"
     run: cargo test -p adapter-document a_date_is_read_after_its_word
     fails_with: "ONE OF TWO DATES"
+
+  # The name or the place of birth hides the date of the paper.
+  - id: kppl-file-dates-birthplace
+    rule: ADR-031
+    file: crates/adapter-document/src/dates.rs
+    search: "if besides.contains(what))\n"
+    replace: "if besides.contains(what) && false)\n"
+    run: cargo test -p adapter-document a_date_is_read_after_its_word_alone
+    fails_with: "A NAME OR A PLACE OF BIRTH"
+
+  # A birth date printed beside the name or the place is taken.
+  - id: kppl-file-dates-birth-beside
+    rule: ADR-031
+    file: crates/adapter-document/src/dates.rs
+    search: "        && !before.iter().any(|p| DAYS.contains(p))\n"
+    replace: "        && !before.is_empty()\n"
+    run: cargo test -p adapter-document a_date_is_read_after_its_word_alone
+    fails_with: "THE BIRTH DATE BESIDE A NAME OR A PLACE"
+
+  # The head of a birth is read four words back only: `date, heure et lieu de naissance`.
+  - id: kppl-file-dates-birth-far
+    rule: ADR-031
+    file: crates/adapter-document/src/dates.rs
+    search: "!before.iter().any(|p| DAYS.contains(p))"
+    replace: "!before.iter().rev().take(4).any(|p| DAYS.contains(p))"
+    run: cargo test -p adapter-document a_date_is_read_after_its_word_alone
+    fails_with: "THE BIRTH DATE BESIDE A NAME OR A PLACE: Date, heure"
+
+  # `jour et lieu de naissance` speaks of no day.
+  - id: kppl-file-dates-birth-day
+    rule: ADR-031
+    file: crates/adapter-document/src/dates.rs
+    search: "const DAYS: &[&str] = &[\"date\", \"jour\", \"day\"];"
+    replace: "const DAYS: &[&str] = &[\"date\"];"
+    run: cargo test -p adapter-document a_date_is_read_after_its_word_alone
+    fails_with: "THE BIRTH DATE BESIDE A NAME OR A PLACE: Jour"
+
+  # A head that starts before the characters near the word is cut.
+  - id: kppl-file-dates-birth-head
+    rule: ADR-031
+    file: crates/adapter-document/src/dates.rs
+    search: "birth_to_come(back(HEADS), "
+    replace: "birth_to_come(back(NEAR), "
+    run: cargo test -p adapter-document a_date_is_read_after_its_word_alone
+    fails_with: "A HEAD LONGER THAN THE LOOK BACK"
+
+  # A date after a name of birth is taken, whatever stands before it.
+  - id: kppl-file-dates-birth-named
+    rule: ADR-031
+    file: crates/adapter-document/src/dates.rs
+    search: "            if named && "
+    replace: "            if false && named && "
+    run: cargo test -p adapter-document a_date_is_read_after_its_word_alone
+    fails_with: "A DATE AFTER A NAME OF BIRTH"

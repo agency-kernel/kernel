@@ -1,0 +1,132 @@
+# This device registered for push messages, and taken away with its person (ADR 045, k-push-register).
+format: mutations/1
+mutations:
+  # Signing out leaves the device registered: messages of who left show on the phone.
+  - id: kds-pr-drop
+    rule: kds-pr-1
+    file: spikes/s4-ui/runtime/src/push-device.ts
+    search: "const now = [api.dropDevice(device), giveBack(source, store)];"
+    replace: "const now = [giveBack(source, store)];"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/push-device.test.ts
+    fails_with: "THE DEVICE STAYS AFTER SIGN-OUT"
+
+  # Signing out keeps the token alive: a phone offline then keeps getting messages.
+  - id: kds-pr-forget
+    rule: kds-pr-1
+    file: spikes/s4-ui/runtime/src/push-device.ts
+    search: "const now = [api.dropDevice(device), giveBack(source, store)];"
+    replace: "const now = [api.dropDevice(device)];"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/push-device.test.ts
+    fails_with: "THE TOKEN STAYS AFTER SIGN-OUT"
+
+  # A registration still on its way lands after the removal.
+  - id: kds-pr-late
+    rule: kds-pr-2
+    file: spikes/s4-ui/runtime/src/push-device.ts
+    search: "await Promise.allSettled([...now, before.then(() => api.dropDevice(device))]);"
+    replace: "await Promise.allSettled([...now, before]);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/push-device.test.ts
+    fails_with: "A LATE REGISTRATION OUTLIVES THE SIGN-OUT"
+
+  # The token of the person before serves the next one, in another agency too.
+  - id: kds-pr-other
+    rule: kds-pr-3
+    file: spikes/s4-ui/runtime/src/push-device.ts
+    search: "if (was && was !== owner) await giveBack(source, store);"
+    replace: "if (was && !owner) await giveBack(source, store);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/push-device.test.ts
+    fails_with: "THE OLD TOKEN SERVES TWO PEOPLE"
+
+  # The app's sign-out forgets to take the device away.
+  - id: kds-pr-wired
+    rule: kds-pr-1
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "void forgetDevice(); //"
+    replace: "void forgetDevice; //"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off push-device.spec.ts -g "web: registered"'
+    fails_with: "THE SIGN-OUT BUTTON LEAVES THE DEVICE REGISTERED"
+
+  # The device is registered although nobody is signed in.
+  - id: kds-pr-nobody
+    rule: kds-pr-4
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "usePushDevice(sel.token && api?.kind === 'records'"
+    replace: "usePushDevice(api?.kind === 'records'"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off push-device.spec.ts -g "web: while nobody"'
+    fails_with: "A DEVICE IS REGISTERED FOR NOBODY, web"
+
+  # Signing out forgets whose token it was before it is given back.
+  - id: kds-pr-mark
+    rule: kds-pr-5
+    file: spikes/s4-ui/runtime/src/push-device.ts
+    search: "keep(store, OWNER, LEFT);"
+    replace: "drop(store, OWNER);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/push-device.test.ts
+    fails_with: "THE TOKEN OF WHO SIGNED OUT OFFLINE SERVES THE NEXT PERSON"
+
+  # With nobody signed in, the token of who left lives on.
+  - id: kds-pr-again
+    rule: kds-pr-5
+    file: spikes/s4-ui/runtime/src/push-device.ts
+    search: "if (read(store, OWNER) === LEFT) await"
+    replace: "if (read(store, OWNER) === DEVICE) await"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/push-device.test.ts
+    fails_with: "THE TOKEN LIVES ON WITH NOBODY SIGNED IN"
+
+  # A public page takes the token of who is signed in beside it.
+  - id: kds-pr-public
+    rule: kds-pr-5
+    file: spikes/s4-ui/runtime/src/push-device.ts
+    search: "if (read(store, OWNER) === LEFT) await"
+    replace: "if (read(store, OWNER)) await"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/push-device.test.ts
+    fails_with: "A PUBLIC PAGE TAKES THE TOKEN OF WHO IS SIGNED IN"
+
+  # A changed token is sent for the next person though the old one was not given back.
+  - id: kds-pr-clear
+    rule: kds-pr-5
+    file: spikes/s4-ui/runtime/src/push-device.ts
+    search: "if (gone || !clear) return;"
+    replace: "if (gone) return;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/push-device.test.ts
+    fails_with: "REGISTERED BEFORE THE OLD TOKEN WAS GIVEN BACK"
+
+  # The next person does not wait for a token on its way back.
+  - id: kds-pr-wait
+    rule: kds-pr-5
+    file: spikes/s4-ui/runtime/src/push-device.ts
+    search: "    await giving.catch(() => undefined);\n    const was"
+    replace: "    const was"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/push-device.test.ts
+    fails_with: "THE NEXT PERSON DOES NOT WAIT FOR THE OLD TOKEN"
+
+  # A token that comes late is sent for a person no longer shown.
+  - id: kds-pr-stop
+    rule: kds-pr-6
+    file: spikes/s4-ui/runtime/src/push-device.ts
+    search: "stop: () => ((gone = true), unfollow?.())"
+    replace: "stop: () => unfollow?.()"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/push-device.test.ts
+    fails_with: "A LATE TOKEN IS SENT FOR WHO IS NO LONGER SHOWN"
+
+  # The app does not try again at a start with nobody signed in.
+  - id: kds-pr-start
+    rule: kds-pr-5
+    file: spikes/s4-ui/runtime/src/push-device.ts
+    search: "if (!ready) return void giveBackLeft(source, deviceStorage);"
+    replace: "if (!ready) return;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off push-device.spec.ts -g "web: a token that could"'
+    fails_with: "THE TOKEN OF WHO LEFT LIVES ON"

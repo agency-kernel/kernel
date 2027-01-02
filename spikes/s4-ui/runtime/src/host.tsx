@@ -7,6 +7,7 @@ export { useRecordNames } from './history-hook.ts';
 export { useDeploy } from './use-deploy.ts';
 export { useOffline } from './use-offline.ts';
 import { setReportSink } from './diagnostics.ts';
+import { forgetDevice, usePushDevice } from './push-device.ts';
 import { forgetOffline, type Flushed } from './offline.ts';
 import { flushedText, mergeFlushed, outboxApi, sentToastKept } from './offline-host.ts';
 import { fetchRetrying } from './retry.ts';
@@ -380,6 +381,8 @@ export function useScreenHost(opts: {
       live = false;
     };
   }, [tick]);
+  // k-push-register: this device, for the person shown; nobody is signed in on a public page (a sign-up)
+  usePushDevice(sel.token && api?.kind === 'records' ? (api as RecordsApi) : undefined, `${sel.tenant}/${principalOf(sel.token, sel.roles)}`);
   // k-offline-queue: a write of a form the agency lets wait is kept on the phone without network and sent when it is
   // back (or at the next start); what such a send did is told once, a dropped write with its reason.
   const [flushed, setFlushed] = useState<Flushed | null>(null);
@@ -644,6 +647,7 @@ function stored(w: { sessionStorage: Storage }): string | undefined {
 export function signOut(w: { sessionStorage: Pick<Storage, 'removeItem'>; location: { pathname: string; assign(url: string): void } }, endSession?: string, keys: readonly string[] = [], start?: string): void {
   setReportSink(null); // k-client-diagnostics: no report leaves with the API of who signed out (rev6 kmob #265 NIT 3)
   forgetLanding();
+  void forgetDevice(); // k-push-register: no message of who signed out reaches this device
   void forgetOffline(); // k-offline-queue: no write of who signed out waits on the phone
   forgetRemembered(w.sessionStorage);
   for (const k of [TOKEN_KEY, ...keys]) {

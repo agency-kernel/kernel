@@ -1,0 +1,33 @@
+format: mutations/1
+mutations:
+  # The drain tests stop a running round only once it has started, never after a fixed time (kgap-worker-flake-1):
+  # with the old 50 ms timer and a round that starts 100 ms late, as on a slow runner, the stop comes first.
+  - id: kgap-worker-stop-waits-for-start
+    rule: kgap-worker-flake-1
+    file: crates/server/src/worker.rs
+    search: |2
+                  Duration::from_secs(30),
+                  once_started(f.started.clone()),
+    replace: |2
+                  Duration::from_secs(30),
+                  signal(Duration::from_millis(50)),
+    run: cargo test -p server --lib a_round_in_progress_is_told_to_stop_and_finishes_within_the_grace
+    fails_with: "the stop must reach the round while it runs"
+  - id: kgap-worker-cutoff-waits-for-start
+    rule: kgap-worker-flake-1
+    file: crates/server/src/worker.rs
+    search: |2
+                  Duration::from_millis(200),
+                  once_started(f.started.clone()),
+    replace: |2
+                  Duration::from_millis(200),
+                  signal(Duration::from_millis(50)),
+    run: cargo test -p server --lib a_round_past_the_grace_is_cut_off_then_its_jobs_released
+    fails_with: "the cut-off round must be gone"
+  - id: kgap-worker-drain-waits-for-start
+    rule: kgap-worker-flake-1
+    file: crates/server/src/worker.rs
+    search: "run(&f, Duration::ZERO, grace, once_started(f.started.clone())).await;"
+    replace: "run(&f, Duration::ZERO, grace, signal(Duration::from_millis(50))).await;"
+    run: cargo test -p server --lib the_whole_drain_release_included_ends_within_the_grace
+    fails_with: "the release was not given what is left of the grace"
