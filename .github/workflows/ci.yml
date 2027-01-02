@@ -258,6 +258,14 @@ jobs:
         env:
           BASE: ${{ inputs.base || github.event.merge_group.base_sha }}
         run: python3 tools/ci/changes.py ${BASE:+--base "$BASE"}
+      # The queue's merge run builds two archives and extracts one into the checkout: free the runner's disk, in the
+      # background while the toolchain and the cache restore run (1.4 to 2.0 min saved, orch #196 1 Jan); the step
+      # before the tests waits for it. A pull request's run extracts nothing and keeps its time (ADR 028).
+      - name: free disk in the background (the queue's merge run)
+        if: steps.changes.outputs.rust == 'true'
+        env:
+          MERGE_RUN: ${{ (inputs.merge_sha || github.event_name == 'merge_group') && 'true' || 'false' }}
+        run: if [ "$MERGE_RUN" = true ]; then tools/ci/free-disk.sh start; fi
       - if: steps.changes.outputs.rust == 'true'
         id: toolchain
         uses: ./.github/actions/toolchain # rust-toolchain.toml; skipped where the image has that version
@@ -275,13 +283,11 @@ jobs:
         env:
           CRATES: ${{ steps.changes.outputs.crates }}
         run: python3 tools/ci/test_scope.py --crates "$CRATES"
-      # The queue's merge run builds two archives and extracts one into the checkout: free the runner's disk first.
-      - name: free disk (the queue's merge run)
+      - name: free disk is done (the queue's merge run)
         if: steps.changes.outputs.rust == 'true'
         env:
           MERGE_RUN: ${{ (inputs.merge_sha || github.event_name == 'merge_group') && 'true' || 'false' }}
-        # A pull request's run extracts nothing and keeps its time (ADR 028).
-        run: if [ "$MERGE_RUN" = true ]; then tools/ci/free-disk.sh; fi
+        run: if [ "$MERGE_RUN" = true ]; then tools/ci/free-disk.sh wait; fi
       - name: tests (unit, Cedar property, architecture; database tests on the queue's merge run and nightly)
         if: steps.changes.outputs.rust == 'true'
         env:
@@ -311,14 +317,19 @@ jobs:
           retention-days: 1
           compression-level: 0
           if-no-files-found: ignore
-      # After the tests, so the generators (cargo tests with a write switch) reuse their build: seconds when warm.
+      # After the tests, so the generators (cargo tests with a write switch) reuse their build: seconds when warm. The
+      # queue's merge run checks them, and saves the cache, in `test-regen` instead: here both held every shard 6.4 min
+      # (run 53120595834, orch #196 1 Jan), as a job ends only after its last step.
       - name: generated files are fresh (tools/regen.sh --check; never hand-edit or hand-merge one)
         if: steps.changes.outputs.rust == 'true'
-        run: tools/regen.sh --check
+        env:
+          MERGE_RUN: ${{ (inputs.merge_sha || github.event_name == 'merge_group') && 'true' || 'false' }}
+        run: if [ "$MERGE_RUN" != true ]; then tools/regen.sh --check; else echo "the merge run checks it in test-regen"; fi
+      # mode `none` (the merge run) runs neither restore nor save (.github/actions/rust-cache).
       - if: steps.changes.outputs.rust == 'true'
         uses: ./.github/actions/rust-cache
         with:
-          mode: save
+          mode: ${{ (inputs.merge_sha || github.event_name == 'merge_group') && 'none' || 'save' }}
           name: ci-test
           toolchain: ${{ steps.toolchain.outputs.cachekey }}
           hit: ${{ steps.cache.outputs.hit }}
@@ -360,16 +371,84 @@ jobs:
           head: ${{ inputs.head }}
           branch: ${{ inputs.branch }}
           merge_sha: ${{ inputs.merge_sha }}
-      - name: free disk (both archives are downloaded, then extracted into the checkout)
-        run: tools/ci/free-disk.sh
+      # Both archives are extracted into the checkout: free the disk, in the background while they download (1.4 to
+      # 3.0 min saved per shard, orch #196 1 Jan); the step before the tests waits for it.
+      - name: free disk in the background (both archives are downloaded, then extracted into the checkout)
+        run: tools/ci/free-disk.sh start
       - uses: actions/download-artifact@v4
         with:
           name: nextest-${{ inputs.merge_sha || github.run_id }}
           path: ${{ runner.temp }}/nextest
       - name: install cargo-nextest (pinned release, sha256 checked)
         run: tools/ci/nextest.sh install
+      - name: free disk is done
+        run: tools/ci/free-disk.sh wait
       - name: tests, shard ${{ matrix.shard }} of 14 (default features without the database, then --all-features with it)
         env:
           SHARD: ${{ matrix.shard }}
         run: tools/ci/nextest.sh run "$RUNNER_TEMP/nextest" "$SHARD" 14
 
+
+  # The queue's merge run: the generated-files check and the build cache's save, beside `test` and the shards instead
+  # of at the end of `test`, where they held every shard 6.4 min (run 53120595834, orch #196 1 Jan). It starts with
+  # `test`, so it is done well before the shards. A failure here fails the run like any other job of it. A pull
+  # request keeps both steps in `test`. One more runner while the shards run: 14 shards, this job and the nightly's 4
+  # are 19 of the 20 runner slots (docs/lessons.d/orch-ci-shards-14.md).
+  test-regen:
+    if: ${{ inputs.merge_sha || github.event_name == 'merge_group' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      # The generators are cargo tests, some with the database (the same service and variables as `test`).
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      KERNEL_TEST_DB: postgres://postgres:postgres@localhost:5432/postgres
+      KERNEL_REQUIRE_DB: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/merge-queue-merge
+        with:
+          base: ${{ inputs.base }}
+          head: ${{ inputs.head }}
+          branch: ${{ inputs.branch }}
+          merge_sha: ${{ inputs.merge_sha }}
+      - run: python3 -c "import yaml" || pip install pyyaml
+      - name: changes (docs only skips the Rust build and the check)
+        id: changes
+        env:
+          BASE: ${{ inputs.base || github.event.merge_group.base_sha }}
+        run: python3 tools/ci/changes.py ${BASE:+--base "$BASE"}
+      - if: steps.changes.outputs.rust == 'true'
+        id: toolchain
+        uses: ./.github/actions/toolchain
+      - if: steps.changes.outputs.rust == 'true'
+        id: cache
+        uses: ./.github/actions/rust-cache
+        with:
+          name: ci-test
+          toolchain: ${{ steps.toolchain.outputs.cachekey }}
+      # What a pull request's `test` builds (default features, every test), so the cache saved below holds the
+      # dependency builds that the pull requests restore from it, as the save at the end of `test` did.
+      - name: build the default-features tests (what the cache saved below is for)
+        if: steps.changes.outputs.rust == 'true'
+        run: cargo test --workspace --no-run
+      - name: generated files are fresh (tools/regen.sh --check; never hand-edit or hand-merge one)
+        if: steps.changes.outputs.rust == 'true'
+        run: tools/regen.sh --check
+      - if: steps.changes.outputs.rust == 'true'
+        uses: ./.github/actions/rust-cache
+        with:
+          mode: save
+          name: ci-test
+          toolchain: ${{ steps.toolchain.outputs.cachekey }}
+          hit: ${{ steps.cache.outputs.hit }}
