@@ -55,3 +55,5 @@ Format: context, decision, alternatives, consequences, enforcement. Decided by t
 | [048](048-erase-a-person.md) | Erasing a person: rows stay and are emptied in place, every blueprint says what goes and the loader refuses silence, a request with a wait, one queue, periods an agency sets | proposed |
 | [051](051-series-leave-a-control-out.md) | A chart series leaves a control out, or names its own date: declared in the page, never silent; its legend says so | proposed |
 | [052](052-agency-layer.md) | An agency's own behaviour without a release: the pack's table plus the agency's difference by id, each table opening only what it declares, one draft, preview, publish and restore path; messages first | proposed |
+| [053](053-agency-roles.md) | Roles an agency makes: one pack role as the base and ceiling, the rights it keeps, compiled to permits of its own; a list that limits counts it as its base, a list that gives only by its own name | proposed |
+| [054](054-stage-of-a-person.md) | The stage of a person: the first case that holds, worked out by the kernel from their records, stored, internal; it writes the status only where the agency says so | proposed |
