@@ -3877,6 +3877,15 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.person.situation_required_kinds
+  # Who must have an email or a phone number (rule of `individual`). An empty list: nobody.
+  - key: person.contact_required_kinds
+    owner: kernel
+    type: text_list
+    default: []
+    allowed: [learner, tutor, guardian, staff]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.person.contact_required_kinds
   # What is asked of whoever is archived: the exit date, the reason (form rules of `individual`).
   - key: person.exit_required
     owner: kernel

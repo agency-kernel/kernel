@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use adapter_channels::CaptureChannels;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
+use chrono::Datelike;
 use http_body_util::BodyExt;
 use kernel::SystemClock;
 use kernel::testkit::TestDb;
@@ -1479,4 +1480,96 @@ async fn a_page_of_many_people_asks_as_often_as_one_of_few() {
     let next = one.3.as_str().unwrap();
     let rest = page(&format!("limit=2&before={next}")).await;
     assert_eq!((rest.1, rest.2), (24, 24), "{rest:?}");
+}
+/// Whoever the agency lists has an email or a phone number (`person.contact_required_kinds`), asked when they are added
+/// and when the last of the two is emptied. A pupil only when followed remotely and not known to be 18, never by an
+/// edit of their contacts, which would tell their age, nor of their birth date, which a parent corrects. Nothing is asked while the agency lists nobody, nor again of
+/// someone already registered.
+#[tokio::test]
+async fn the_kinds_an_agency_lists_have_a_contact() {
+    let Some(w) = world().await else { return };
+    let made = async |kind: &str, more: J| {
+        let mut body =
+            json!({ "site_id": w.near, "first_name": "Ana", "last_name": "Reach", "kind": kind });
+        let more = more.as_object().unwrap().clone();
+        body.as_object_mut().unwrap().extend(more);
+        w.call("POST", PEOPLE, &w.manager, Some(body)).await
+    };
+    let asked = |(st, j): (StatusCode, J), why: &str| {
+        assert_eq!(
+            (st, &j["code"]),
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                &json!("individual.contact_required")
+            ),
+            "{why}: {j}"
+        );
+    };
+    let added = |(st, j): (StatusCode, J), why: &str| {
+        assert_eq!(st, StatusCode::CREATED, "{why}: {j}");
+        j["id"].as_str().unwrap().to_string()
+    };
+    let old = added(made("tutor", json!({})).await, "NOBODY IS LISTED");
+    let kinds = json!(["tutor", "learner"]);
+    (w.s.kernel)
+        .set_tenant_setting(&w.admin, "person.contact_required_kinds", kinds)
+        .await
+        .unwrap();
+
+    asked(made("tutor", json!({})).await, "A TUTOR WITHOUT A CONTACT");
+    asked(
+        made("tutor", json!({ "phone": "" })).await,
+        "AN EMPTY PHONE",
+    );
+    asked(
+        made("tutor", json!({ "phone": " \u{a0} " })).await,
+        "A PHONE OF SPACES",
+    );
+    let phone = json!({ "phone": "+33600000001" });
+    let id = added(made("tutor", phone).await, "A PHONE IS ENOUGH");
+    let email = json!({ "email": "ana.reach@example.test" });
+    added(made("tutor", email).await, "AN EMAIL IS ENOUGH");
+    added(made("guardian", json!({})).await, "A KIND NOT LISTED");
+
+    let pupil = async |modes: J, born: J| {
+        made("learner", json!({ "modes": modes, "birth_date": born })).await
+    };
+    let far = json!(["remote"]);
+    // Years before today; 29 February counts as the 28th.
+    let today = chrono::Utc::now().date_naive();
+    let ago = |years: i32| {
+        let year = today.year() - years;
+        today
+            .with_year(year)
+            .unwrap_or_else(|| chrono::NaiveDate::from_ymd_opt(year, 2, 28).unwrap())
+    };
+    asked(pupil(far.clone(), json!(ago(10))).await, "A REMOTE MINOR");
+    let blank = json!({ "modes": far, "birth_date": ago(10), "phone": " \u{a0} " });
+    asked(made("learner", blank).await, "A MINOR'S PHONE OF SPACES");
+    let tomorrow = ago(18).succ_opt().unwrap();
+    asked(
+        pupil(far.clone(), json!(tomorrow)).await,
+        "18 ONLY TOMORROW",
+    );
+    added(pupil(far.clone(), json!(ago(18))).await, "18 TODAY");
+    asked(pupil(far.clone(), J::Null).await, "AN AGE NOT KNOWN");
+    let near = json!(["in_person"]);
+    added(pupil(near, json!(ago(10))).await, "A PUPIL SEEN ON SITE");
+
+    let sent = async |id: &str, mut body: J| {
+        let path = format!("{PEOPLE}/{id}");
+        let (_, j) = w.call("GET", &path, &w.manager, None).await;
+        body["version"] = j["version"].clone();
+        w.call("PATCH", &path, &w.manager, Some(body)).await
+    };
+    asked(
+        sent(&id, json!({ "phone": null })).await,
+        "THE LAST ONE EMPTIED",
+    );
+    let minor = json!({ "modes": far, "birth_date": ago(10), "phone": "+33600000002" });
+    let minor = added(made("learner", minor).await, "A MINOR WITH A PHONE");
+    let (st, j) = sent(&minor, json!({ "phone": null })).await;
+    assert_eq!(st, StatusCode::OK, "AN EDIT TELLS NO AGE: {j}");
+    let (st, j) = sent(&old, json!({ "city": "Lyon" })).await;
+    assert_eq!(st, StatusCode::OK, "ALREADY REGISTERED: {j}");
 }

@@ -40,7 +40,7 @@ fields:
   - { name: gender, type: text, nullable: true, label: field.individual.gender, rules: { options: [female, male, other, undisclosed] } }
   - { name: birth_date, type: date, nullable: true, label: field.individual.birth_date }
   - { name: email, type: text, nullable: true, label: field.individual.email, rules: { max_len: 200, format: email } }
-  - { name: phone, type: text, nullable: true, label: field.individual.phone, rules: { max_len: 40 } }
+  - { name: phone, type: text, nullable: true, label: field.individual.phone, rules: { max_len: 40, trim: true } }
   # The language messages reach this person in (x-locale-per-person; messaging.yaml `recipient_locale`): one of the
   # pack's languages; null reads the pack's default. Not internal: a language names no one.
   - { name: locale, type: text, nullable: true, label: field.individual.locale, rules: { options: [en, fr] } }
@@ -289,6 +289,14 @@ rules:
   # Whoever leaves gives a reason when the agency asks it: asked of archived people alone, so who does not see the
   # reason still writes any other status.
   - { when: "record.status == 'archived' && 'exit_reason_id' in settings.exit_asked", require: "record.exit_reason_id != null", refused: individual.exit_reason_missing, on_set: [status, exit_reason_id], settings: { exit_asked: person.exit_required } }
+  # An email or a phone number, for the kinds of people the agency lists. No `when`: what such a rule reads asks for the
+  # staff's view, and people change their own phone.
+  - { require: "record.kind == 'learner' || !(record.kind in settings.contact_kinds) || record.email != null || (record.phone != null && size(record.phone) > 0)", refused: individual.contact_required, on_set: [kind, email, phone], settings: { contact_kinds: person.contact_required_kinds } }
+  # A pupil is asked only when followed remotely and under 18, or of an age that is not known: a grown one, or one seen
+  # on site, may be reached otherwise. Asked when they are added or become a pupil. Never when a contact changes: a
+  # refusal there would tell the age to who does not read it. Nor when the birth date does: a parent corrects it and
+  # does not read how their child is followed.
+  - { require: "record.kind != 'learner' || !('learner' in settings.contact_kinds) || record.modes == null || !('remote' in record.modes) || (record.birth_date != null && (now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate()) - (timestamp(string(record.birth_date) + 'T00:00:00Z').getFullYear() * 10000 + (timestamp(string(record.birth_date) + 'T00:00:00Z').getMonth() + 1) * 100 + timestamp(string(record.birth_date) + 'T00:00:00Z').getDate()) >= 180000) || record.email != null || (record.phone != null && size(record.phone) > 0)", refused: individual.contact_required, on_set: [kind], settings: { contact_kinds: person.contact_required_kinds } }
   # The exit reason whose code is `other` says more in the comment.
   - { require: "record.exit_reason_id == null || related.exit_item.code != 'other' || (record.exit_reason != null && size(record.exit_reason) > 0)", refused: individual.exit_comment_missing, on_set: [exit_reason_id, exit_reason] }
   # An employer is asked of tutors only: on another kind of person it is refused. A situation is anyone's (a pupil's

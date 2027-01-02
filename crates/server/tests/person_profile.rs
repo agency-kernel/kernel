@@ -13,7 +13,7 @@ use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use kernel::SystemClock;
 use kernel::testkit::TestDb;
-use kernel_api::{ActorId, Clock, TenantId, Uuid};
+use kernel_api::{ActorId, Clock, RequestCtx, TenantId, Uuid};
 use serde_json::{Value as J, json};
 use server::{AppState, DevAuth, Shared, app};
 use tower::ServiceExt;
@@ -22,6 +22,7 @@ struct W {
     s: Shared,
     db: TestDb,
     tenant: TenantId,
+    net: Uuid,
     /// Sites under one network; the coordinator manages the first only.
     sites: Vec<Uuid>,
     manager: String,
@@ -86,6 +87,7 @@ async fn world() -> Option<W> {
         s,
         db,
         tenant,
+        net,
         sites,
         manager,
         coordinator,
@@ -487,6 +489,17 @@ async fn a_tutor_says_whether_their_volunteering_is_recognised() {
         (StatusCode::UNPROCESSABLE_ENTITY, only),
         "A PUPIL ANSWERS: {j}"
     );
+    // Nor does one who answered as a tutor and is then a pupil.
+    let keen = w.row(&m, "Keen").await;
+    let turned = json!({ "kind": "learner" });
+    let (st, j) = w
+        .patch("individual", keen["id"].as_str().unwrap(), turned)
+        .await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, only),
+        "A TUTOR WHO ANSWERED TURNS PUPIL: {j}"
+    );
 }
 
 /// The second contact is a third person: the staff of the person's site and the person read it; a remote coordinator,
@@ -865,4 +878,57 @@ async fn the_reasons_already_kept_get_their_name() {
         ))
         .await;
     }
+}
+
+/// An agency that asks a contact of every kind of person takes nothing from who edits without the staff's view: people
+/// change their own phone, and a parent corrects the birth date of a child followed remotely.
+#[tokio::test]
+async fn a_contact_asked_leaves_people_their_own_edits() {
+    let Some(w) = world().await else { return };
+    let mut made = vec![];
+    for (kind, role) in [
+        ("learner", "learner"),
+        ("guardian", "parent"),
+        ("tutor", "tutor"),
+    ] {
+        let me = Uuid::new_v4();
+        w.db.bootstrap_member(w.tenant, ActorId(me), w.sites[0], role, &[])
+            .await;
+        let answers =
+            json!({ "kind": kind, "modes": ["remote"], "birth_date": "2015-05-01", "phone": null });
+        let (st, j) = w.join(&w.manager, kind, answers).await;
+        assert_eq!(st, StatusCode::CREATED, "{j}");
+        let id = j["id"].as_str().unwrap().to_string();
+        w.db.exec(&format!(
+            "UPDATE individuals SET actor_id = '{me}' WHERE id = '{id}'"
+        ))
+        .await;
+        made.push((me, id, w.s.auth.issue(w.tenant, ActorId(me), 3600).unwrap()));
+    }
+    let [child, parent, tutor] = &made[..] else {
+        unreachable!()
+    };
+    w.db.exec(&format!(
+        "UPDATE memberships SET children = '[\"{}\"]' WHERE tenant_id = '{}' AND actor_id = '{}'",
+        child.0, w.tenant.0, parent.0
+    ))
+    .await;
+    let admin = ActorId(Uuid::new_v4());
+    w.db.bootstrap_admin(w.tenant, admin, w.net, &[w.net]).await;
+    (w.s.kernel)
+        .set_tenant_setting(
+            &RequestCtx::user(w.tenant, admin),
+            "person.contact_required_kinds",
+            json!(["learner", "tutor", "guardian", "staff"]),
+        )
+        .await
+        .unwrap();
+    for (who, me) in [("a tutor", tutor), ("a parent", parent)] {
+        let body = json!({ "phone": "+33600000003" });
+        let (st, j) = w.patch_as(&me.2, "individual", &me.1, body).await;
+        assert_eq!(st, StatusCode::OK, "OWN PHONE OF {who}: {j}");
+    }
+    let body = json!({ "birth_date": "2015-05-02" });
+    let (st, j) = w.patch_as(&parent.2, "individual", &child.1, body).await;
+    assert_eq!(st, StatusCode::OK, "A PARENT CORRECTS A BIRTH DATE: {j}");
 }

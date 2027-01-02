@@ -808,15 +808,18 @@ async fn a_value_an_internal_field_hangs_on_is_not_cleared() {
         json!([on("a", f, how)])
     };
     assert!(
-        p.k.check_agency_rules(&clear("email"), &Default::default())
+        p.k.check_agency_rules(&clear("city"), &Default::default())
             .is_ok()
     );
-    let Err(crate::KernelError::Invalid(r)) =
-        p.k.check_agency_rules(&clear("support_kind"), &Default::default())
-    else {
-        panic!("AGENCY CLEARS WHAT TELLS");
-    };
-    assert_eq!(r.code, "config.form_rule_fate");
+    // The pack's own rule on contacts hangs the phone on the email.
+    for f in ["support_kind", "email"] {
+        let Err(crate::KernelError::Invalid(r)) =
+            p.k.check_agency_rules(&clear(f), &Default::default())
+        else {
+            panic!("AGENCY CLEARS WHAT TELLS: {f}");
+        };
+        assert_eq!(r.code, "config.form_rule_fate");
+    }
     // One that is stored all the same, the pack having changed since, is left out.
     let id = p.made(&[("support_kind", text("individual"))]).await;
     store(&p, clear("support_kind")).await;

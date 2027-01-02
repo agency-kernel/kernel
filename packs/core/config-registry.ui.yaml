@@ -46,6 +46,7 @@ keys:
   person.situations_other_work: { group: organisation, order: 74, risk: medium, help: registry.help.person.situations_other_work, level: advanced }
   person.situations_studying: { group: organisation, order: 76, risk: medium, help: registry.help.person.situations_studying, level: advanced }
   person.situation_required_kinds: { group: organisation, order: 78, risk: medium, help: registry.help.person.situation_required_kinds, level: advanced }
+  person.contact_required_kinds: { group: organisation, order: 82, risk: medium, help: registry.help.person.contact_required_kinds, level: advanced }
   person.exit_required: { group: organisation, order: 79, risk: medium, help: registry.help.person.exit_required, level: advanced }
   person.sessions_to_active: { group: organisation, order: 81, risk: medium, help: registry.help.person.sessions_to_active, level: advanced }
   names.provider_past_days: { group: organisation, order: 90, risk: medium, help: registry.help.names.provider_past_days, level: advanced }
