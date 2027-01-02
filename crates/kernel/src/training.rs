@@ -16,8 +16,9 @@ use uuid::Uuid;
 use crate::access::Residual;
 use crate::db::tx::TenantTx;
 use crate::db::{self, Param};
-use crate::lease::{ClaimSpec, LeasedTable, Release, Stop, backoff, reason_json};
+use crate::lease::{LeasedTable, reason_json};
 use crate::query::{self, Binder};
+use crate::sync::{Link, Reports, Round, Row};
 use crate::{Kernel, KernelError};
 
 const PEOPLE: &str = "training_people";
@@ -28,11 +29,6 @@ const ENROL_SETTLED: ConfigKey = ConfigKey("training.enrol_settled");
 const CHECK_HOURS: ConfigKey = ConfigKey("training.check_hours");
 const REMIND_DAYS: ConfigKey = ConfigKey("training.remind_days");
 const REMIND_TIMES: ConfigKey = ConfigKey("training.remind_times");
-const BATCH: ConfigKey = ConfigKey("automations.batch");
-const LEASE: ConfigKey = ConfigKey("automations.lease_seconds");
-const MAX_ATTEMPTS: ConfigKey = ConfigKey("automations.max_attempts");
-const RETRY_BASE: ConfigKey = ConfigKey("automations.retry_base_seconds");
-const RETRY_MAX: ConfigKey = ConfigKey("automations.retry_max_seconds");
 
 /// The gate's answer for a person none of whose modes has a group.
 const NO_GROUP: &str = "training.no_group";
@@ -60,34 +56,23 @@ pub(crate) fn static_sql() -> Vec<&'static str> {
 }
 
 /// A claimed row.
-struct Held {
-    key: Uuid,
+pub(crate) struct Held {
+    row: Row,
     person: Uuid,
-    attempts: i64,
     /// The platform has them, or may have.
     enrolled: bool,
 }
 
 impl Held {
-    fn from_row(r: &Record) -> Result<Self, KernelError> {
-        let (
-            Some(Value::Uuid(key)),
-            Some(Value::Uuid(person)),
-            Some(Value::Int(attempts)),
-            Some(Value::Bool(enrolled)),
-        ) = (
-            r.get("id"),
-            r.get("person_id"),
-            r.get("attempts"),
-            r.get("enrolled"),
-        )
+    fn from_row(row: Row, r: &Record) -> Result<Self, KernelError> {
+        let (Some(Value::Uuid(person)), Some(Value::Bool(enrolled))) =
+            (r.get("person_id"), r.get("enrolled"))
         else {
             return Err(KernelError::Db("training row".into()));
         };
         Ok(Self {
-            key: *key,
+            row,
             person: *person,
-            attempts: *attempts,
             enrolled: *enrolled,
         })
     }
@@ -258,7 +243,7 @@ impl Kernel {
         };
         Ok(Turn::Enrol(
             Trainee {
-                key: h.key,
+                key: h.row.key,
                 first_name: text(&people.first_name),
                 last_name: text(&people.last_name),
                 email,
@@ -292,45 +277,65 @@ pub struct EnrolmentReport {
     pub failed: usize,
 }
 
+/// The agency's training platform, whichever it chose.
+pub struct Platform<T>(T);
+
 /// The worker's side: finds each tenant's people and asks the platform for what is due.
-pub struct Enrolment<T> {
-    kernel: Arc<Kernel>,
-    platform: T,
-    owner: Uuid,
-    stop: Stop,
+pub type Enrolment<T> = Round<Platform<T>>;
+
+impl<T> Reports for Platform<T> {
+    type Report = EnrolmentReport;
+}
+
+impl<T: Training> Link for Platform<T> {
+    const QUEUE: &'static LeasedTable = &QUEUE;
+    const GAVE_UP: &'static str = "training.unavailable";
+    type Held = Held;
+
+    fn declared(k: &Kernel) -> bool {
+        k.trained().is_some()
+    }
+
+    async fn plan_in(
+        k: &Kernel,
+        tx: &TenantTx,
+        tenant: TenantId,
+        now: DateTime<Utc>,
+        batch: i64,
+    ) -> Result<(), KernelError> {
+        let Some(people) = k.trained() else {
+            return Ok(());
+        };
+        k.training_plan_in(tx, tenant, people, now, batch).await
+    }
+
+    fn held(row: Row, record: &Record) -> Result<Held, KernelError> {
+        Held::from_row(row, record)
+    }
+
+    async fn turn(
+        round: &Round<Self>,
+        ctx: &RequestCtx,
+        h: &Held,
+        now: DateTime<Utc>,
+        rep: &mut EnrolmentReport,
+    ) -> PortResult<()> {
+        match round.turn(ctx, h, now).await? {
+            Done::Enrolled => rep.enrolled += 1,
+            Done::Removed => rep.removed += 1,
+            Done::Left => rep.left += 1,
+        }
+        Ok(())
+    }
+
+    fn failed(rep: &mut EnrolmentReport, n: usize) {
+        rep.failed += n;
+    }
 }
 
 impl<T: Training> Enrolment<T> {
     pub fn new(kernel: Arc<Kernel>, platform: T) -> Self {
-        Self {
-            kernel,
-            platform,
-            owner: Uuid::new_v4(),
-            stop: Stop::default(),
-        }
-    }
-
-    /// Stops between two people when `stop` is requested.
-    pub fn with_stop(mut self, stop: Stop) -> Self {
-        self.stop = stop;
-        self
-    }
-
-    /// Writes with the guard of the lease; `false`: another worker has the row now.
-    async fn write(
-        &self,
-        tenant: TenantId,
-        sql: &str,
-        h: &Held,
-        more: Vec<Param>,
-    ) -> Result<bool, KernelError> {
-        let mut b = Binder::new(tenant);
-        b.bind(Param::Uuid(h.key));
-        b.bind(Param::Uuid(self.owner));
-        for p in more {
-            b.bind(p);
-        }
-        self.kernel.lease_write(tenant, b.finish(sql.into())).await
+        Self::of(kernel, Platform(platform))
     }
 
     async fn looked(
@@ -343,7 +348,7 @@ impl<T: Training> Enrolment<T> {
     ) -> Result<bool, KernelError> {
         let why = why.map_or(Param::Null, |r| Param::Json(reason_json(r)));
         let more = vec![Param::Bool(enrolled), Param::Time(next), why];
-        self.write(tenant, LOOKED, h, more).await
+        self.write(tenant, LOOKED, h.row, more).await
     }
 
     /// Notes on the person's record since when they are enrolled, or that they are reminded today: the pack's automation
@@ -386,22 +391,9 @@ impl<T: Training> Enrolment<T> {
         Ok(())
     }
 
-    async fn turn(
-        &self,
-        ctx: &RequestCtx,
-        h: &Held,
-        now: DateTime<Utc>,
-        lease_secs: i64,
-    ) -> PortResult<Done> {
+    async fn turn(&self, ctx: &RequestCtx, h: &Held, now: DateTime<Utc>) -> PortResult<Done> {
         let k = &*self.kernel;
         let t = ctx.tenant;
-        // A row another worker took is theirs to finish.
-        if !k
-            .lease_touch(&QUEUE, t, h.key, self.owner, lease_secs)
-            .await?
-        {
-            return Ok(Done::Left);
-        }
         let tx = k.begin(t, false).await?;
         let read = async {
             let turn = k.training_turn_in(&tx, t, h).await?;
@@ -418,16 +410,16 @@ impl<T: Training> Enrolment<T> {
             Turn::Remove => {
                 // Someone the platform never heard of needs no call.
                 if h.enrolled {
-                    self.platform.withdraw(ctx, h.key).await?;
+                    self.link.0.withdraw(ctx, h.row.key).await?;
                 }
-                self.write(t, GONE, h, vec![]).await?;
+                self.write(t, GONE, h.row, vec![]).await?;
                 return Ok(Done::Removed);
             }
         };
-        if !self.write(t, STARTED, h, vec![]).await? {
+        if !self.write(t, STARTED, h.row, vec![]).await? {
             return Ok(Done::Left);
         }
-        match self.platform.enrol(ctx, &person).await {
+        match self.link.0.enrol(ctx, &person).await {
             Ok(()) => {
                 self.note(ctx, h, &noted, now).await?;
                 self.looked(t, h, true, next, None).await?;
@@ -436,113 +428,12 @@ impl<T: Training> Enrolment<T> {
             // None of their modes has a group any more: they leave the one they had, and are looked at again.
             Err(PortError::Refused(r)) if r.code == NO_GROUP => {
                 if h.enrolled {
-                    self.platform.withdraw(ctx, h.key).await?;
+                    self.link.0.withdraw(ctx, h.row.key).await?;
                 }
                 self.looked(t, h, false, next, Some(&r)).await?;
                 Ok(Done::Left)
             }
             Err(e) => Err(e),
         }
-    }
-
-    /// One bounded round for one tenant.
-    pub async fn run_once(&self, tenant: TenantId) -> PortResult<EnrolmentReport> {
-        let k = &*self.kernel;
-        let mut rep = EnrolmentReport::default();
-        let Some(people) = k.trained() else {
-            return Ok(rep);
-        };
-        if self.stop.requested() {
-            return Ok(rep);
-        }
-        let ctx = RequestCtx::system(tenant, Cause::Timer);
-        let now = k.due_now(tenant).await?;
-        let batch = settings::int(k, &ctx, BATCH).await?;
-        let tx = k.begin(tenant, true).await?;
-        let planned = k.training_plan_in(&tx, tenant, people, now, batch).await;
-        Kernel::end(tx, planned).await?;
-        let lease_secs = settings::int(k, &ctx, LEASE).await?;
-        let gave_up = Reason::new("training.unavailable");
-        let spec = ClaimSpec {
-            owner: self.owner,
-            lease_secs,
-            batch,
-            now,
-            max_attempts: settings::int(k, &ctx, MAX_ATTEMPTS).await?,
-            exhausted: &gave_up,
-        };
-        let claim = k.lease_claim(&QUEUE, tenant, &spec).await?;
-        rep.failed += claim.dead;
-        for row in &claim.rows {
-            if self.stop.requested() {
-                k.lease_release_owned(&QUEUE, tenant, self.owner, None)
-                    .await?;
-                break;
-            }
-            let h = Held::from_row(row)?;
-            let e = match self.turn(&ctx, &h, now, lease_secs).await {
-                Ok(Done::Enrolled) => {
-                    rep.enrolled += 1;
-                    continue;
-                }
-                Ok(Done::Removed) => {
-                    rep.removed += 1;
-                    continue;
-                }
-                Ok(Done::Left) => {
-                    rep.left += 1;
-                    continue;
-                }
-                Err(e) => e,
-            };
-            rep.failed += 1;
-            let base = settings::int(k, &ctx, RETRY_BASE).await?;
-            let max = settings::int(k, &ctx, RETRY_MAX).await?;
-            let reason = match &e {
-                PortError::Refused(r) | PortError::Invalid(r) | PortError::Unavailable(r) => {
-                    Some(r)
-                }
-                _ => None,
-            };
-            let later = Release {
-                state: QUEUE.ready,
-                next_at: now + backoff(base, max, h.attempts),
-                reason,
-                give_back: false,
-            };
-            k.lease_release(&QUEUE, tenant, h.key, self.owner, later)
-                .await?;
-        }
-        Ok(rep)
-    }
-
-    /// One bounded round for every tenant; a failing one does not stop the others.
-    pub async fn run_all(&self) -> Vec<(TenantId, PortResult<EnrolmentReport>)> {
-        let tenants = match self.kernel.tenant_ids().await {
-            Ok(t) => t,
-            Err(e) => return vec![(TenantId(Uuid::nil()), Err(e.into()))],
-        };
-        let mut out = vec![];
-        for t in tenants {
-            if self.stop.requested() {
-                break;
-            }
-            out.push((t, self.run_once(t).await));
-        }
-        out
-    }
-
-    /// Gives back every row this worker still holds (see `Automations::release_held`).
-    pub async fn release_held(&self) -> Vec<(TenantId, PortResult<usize>)> {
-        let tenants = match self.kernel.tenant_ids().await {
-            Ok(t) => t,
-            Err(e) => return vec![(TenantId(Uuid::nil()), Err(e.into()))],
-        };
-        let mut out = vec![];
-        for t in tenants {
-            let r = self.kernel.lease_release_owned(&QUEUE, t, self.owner, None);
-            out.push((t, r.await.map_err(Into::into)));
-        }
-        out
     }
 }
