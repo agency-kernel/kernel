@@ -5450,3 +5450,75 @@ async fn an_archive_is_asked_whatever_writes_it() {
         assert_eq!(st, StatusCode::OK, "AN ARCHIVED RECORD IS ASKED AGAIN: {j}");
     }
 }
+
+/// The people lists filter on each onboarding step by its own date, done or not yet: "no information meeting", or a
+/// file complete but for the certificate. Those a reader does not see stay out of the answer.
+#[tokio::test]
+async fn people_filter_on_the_onboarding_steps_left() {
+    let Some(w) = world().await else { return };
+    const STEPS: [&str; 5] = [
+        "info_meeting_on",
+        "rules_accepted_on",
+        "record_validated_on",
+        "contract_signed_on",
+        "certificate_on",
+    ];
+    // Ada has done none, Ben all but the last, Cleo all of them; Dan, at another site, none.
+    for (site, first, done) in [
+        (w.site_a, "Ada", 0),
+        (w.site_a, "Ben", 4),
+        (w.site_a, "Cleo", 5),
+        (w.site_b, "Dan", 0),
+    ] {
+        let id = w.person(site, first, "Step", "learner").await;
+        let dates: Vec<_> = STEPS[..done].iter().map(|f| (*f, "2026-09-02")).collect();
+        if done > 0 {
+            step(&w, &w.admin, &id, &dates).await.expect("a step");
+        }
+    }
+    let list = |tok: &str, one: J| {
+        let (w, tok) = (&w, tok.to_string());
+        let q = urlencode(&one.to_string());
+        async move {
+            w.names(&tok, &format!("?sort=first_name&filter={q}"))
+                .await
+                .0
+        }
+    };
+    for (i, f) in STEPS.iter().enumerate() {
+        let (left, done) = if i < 4 {
+            (vec!["Ada Step"], vec!["Ben Step", "Cleo Step"])
+        } else {
+            (vec!["Ada Step", "Ben Step"], vec!["Cleo Step"])
+        };
+        for (op, want) in [("is_empty", left), ("is_not_empty", done)] {
+            let got = list(&w.coord_a, json!({ "field": f, "op": op })).await;
+            assert_eq!(got, want, "A STEP IS FILTERED BY ITS OWN DATE: {f} {op}");
+        }
+    }
+}
+
+/// A phone number is one a person can dial, for the person and for the one to call beside them.
+#[tokio::test]
+async fn a_persons_phone_is_a_number() {
+    let Some(w) = world().await else { return };
+    let id = w.person(w.site_a, "Ada", "Dial", "tutor").await;
+    for field in ["phone", "second_contact_phone"] {
+        for bad in ["call me", "12", "06 12 34 56 78 or later"] {
+            let (st, j) = patch_as(&w, &w.manager, &id, json!({ field: bad })).await;
+            assert_eq!(
+                (st, &j["code"], &j["params"]["field"]),
+                (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    &json!("field.bad_format"),
+                    &json!(field)
+                ),
+                "STORED A PHONE THAT IS NO NUMBER: {field} {bad}: {j}"
+            );
+        }
+        for good in ["+33600000001", "06 00 00 00 01", "06.00.00.00.01"] {
+            let (st, j) = patch_as(&w, &w.manager, &id, json!({ field: good })).await;
+            assert_eq!((st, &j[field]), (StatusCode::OK, &json!(good)), "{j}");
+        }
+    }
+}

@@ -170,7 +170,7 @@ async fn a_contact_the_writer_sees_on_someone_is_refused() {
         ("email", MAIL),
         ("email", " MIA@Example.test"),
         ("phone", PHONE),
-        ("phone", "+33.600-00 00(01)"),
+        ("phone", "+33.600-00 00 01"),
         ("phone", "0033600000001"),
     ] {
         let (st, j) = w.make(&m, 0, "tutor", json!({ field: v })).await;
