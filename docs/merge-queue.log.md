@@ -1543,3 +1543,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2027-01-02 03:20 | `approved/kppl/adr-roles-stage/8ea0f2749a14` | 1 | landed | in a batch of 9; main is now 64180e3b3ff3; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53235438269 |
 | 2027-01-02 03:20 | `approved/ksrc/policy-tests-speed-2/3a3c799fa8a7` | 1 | landed | in a batch of 9; main is now 64180e3b3ff3; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53235438269 |
 | 2027-01-02 03:20 | `approved/kconn/sync-round/e5531115725d` | 1 | landed | in a batch of 9; main is now 64180e3b3ff3; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53235438269 |
+| 2027-01-02 03:21 | `approved/kgap/ci-critical-path/dc1547d1d355` | 1 | conflict | kgap/ci-critical-path does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53235438269 |
