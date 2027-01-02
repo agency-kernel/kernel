@@ -1085,20 +1085,21 @@ def fake_list(archive: str) -> str:
     return json.dumps({"rust-suites": suites})
 
 
-def nextest_run(d: Path, name: str, args: list[str], fail_on: str = "") -> tuple[int, list[str]]:
-    """Runs nextest.sh with a fake cargo-nextest that logs its arguments, answers `list` with FAKE_TESTS, and fails
-    its runs of archives named `fail_on`."""
+def nextest_run(d: Path, name: str, args: list[str], fail_on: str = "",
+                listing: str | None = None) -> tuple[int, list[str]]:
+    """Runs nextest.sh with a fake cargo-nextest that logs its arguments, answers `list` with FAKE_TESTS (or with
+    `listing` for both archives), and fails its runs of archives named `fail_on`."""
     case = d / "nextest" / name
     bin_dir = case / "bin"
     bin_dir.mkdir(parents=True)
     log = case / "calls"
     for a in FAKE_TESTS:
-        (case / f"{a}.json").write_text(fake_list(a))
+        (case / f"{a}.json").write_text(fake_list(a) if listing is None else listing)
     (case / "times.txt").write_text(FAKE_TIMES)
     fail = f'case "$*" in *{fail_on}*) exit 100;; esac' if fail_on else ""
-    listing = (f'if [ "$2" = list ]; then case "$*" in *default.tar.zst*) cat "{case}/default.json";; '
+    answer = (f'if [ "$2" = list ]; then case "$*" in *default.tar.zst*) cat "{case}/default.json";; '
                f'*) cat "{case}/all.json";; esac; exit 0; fi')
-    fake(bin_dir, "cargo-nextest", f'echo "db=${{KERNEL_TEST_DB:-none}} $*" >> "{log}"\n{listing}\n{fail}')
+    fake(bin_dir, "cargo-nextest", f'echo "db=${{KERNEL_TEST_DB:-none}} $*" >> "{log}"\n{answer}\n{fail}')
     env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "KERNEL_TEST_DB": "pg", "KERNEL_REQUIRE_DB": "1",
            "TEST_TIMES": str(case / "times.txt")}
     p = subprocess.run(["bash", str(ROOT / NEXTEST), *args], capture_output=True, text=True, env=env, cwd=case)
@@ -1148,6 +1149,31 @@ def nextest_case(d: Path) -> None:
            f"plan: slowest first on the least loaded shard, one slow test per shard ({slow}, {loads})")
     unknown = sp.plan([("all", "k", "new")] + tests[:3], {t: 10.0 for t in tests[:3]}, 2)
     expect(sorted(len(s) for s in unknown) == [2, 2], f"plan: a test without a time counts as the median ({unknown})")
+    # A list that names no test, or not in the shape the planner reads, stops the shard (rev6 #822): under
+    # --partition nextest itself refused a shard without tests.
+    for label, listing in (("no test", '{"rust-suites": {}}'), ("another shape", "{}"),
+                           ("no ignored field", json.dumps({"rust-suites": {"k": {"binary-id": "k", "testcases": {"a": {}}}}}))):
+        rc, calls = nextest_run(d, "list-" + label.replace(" ", "-"), ["run", "/a", "1", "4"], listing=listing)
+        expect(rc != 0 and not [c for c in calls if " nextest run " in c],
+               f"run: a list with {label} fails the shard before any test runs ({rc}, {calls})")
+    # Tests measured at 0.0 s still count their start-up, so they spread instead of all landing on one shard.
+    zero = [("all", "k", f"z{k:02}") for k in range(28)]
+    spread = [len(s) for s in sp.plan(zero, {z: 0.0 for z in zero}, 14)]
+    expect(spread == [2] * 14, f"plan: tests measured at 0.0 s spread over the shards ({spread})")
+    # The budget (kgap-shard-plan-2): every shard's plan of the real times under BUDGET_MIN on CI, and over it fails.
+    # As many shards as ci.yml's test-shard matrix has (rev6 #827).
+    shards_n = len(yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]["test-shard"]["strategy"]
+                   ["matrix"]["shard"])
+    budget = subprocess.run([sys.executable, str(ROOT / "tools/ci/shard_plan.py"), "budget",
+                             "--times", str(ROOT / "tools/ci/test-times.txt"), "--of", str(shards_n)],
+                            capture_output=True, text=True)
+    expect(budget.returncode == 0, f"tools/ci/test-times.txt: every one of the {shards_n} shards plans under "
+           f"{sp.BUDGET_MIN:g} min on CI ({budget.stdout[-400:]}{budget.stderr[-400:]})")
+    heavy = d / "heavy-times.txt"
+    heavy.write_text("".join(f"all\tk\th{k}\t{sp.BUDGET_MIN * 60 / sp.CI_PER_SECOND}\n" for k in range(3)))
+    over = subprocess.run([sys.executable, str(ROOT / "tools/ci/shard_plan.py"), "budget", "--times", str(heavy),
+                           "--of", "2"], capture_output=True, text=True)
+    expect(over.returncode == 1 and "OVER" in over.stdout, f"budget: a shard over the budget fails ({over.stdout})")
     times = sp.read_times(ROOT / "tools/ci/test-times.txt")
     expect(len(times) > 100 and {k[0] for k in times} == {"default", "all"} and all(v >= 0 for v in times.values()),
            f"tools/ci/test-times.txt: measured times of both archives ({len(times)} tests)")

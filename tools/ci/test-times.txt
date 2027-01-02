@@ -1,5 +1,6 @@
 # Measured test times for the merge run's shard plan (tools/ci/README.md "Tests by measured time").
-# archive, binary id, test, seconds; tab-separated. From a local run on 1 Jan (4 vCPU, warm build); only the ratios matter.
+# archive, binary id, test, seconds; tab-separated. From a local run on 1 Jan (4 vCPU, warm build). Local seconds only:
+# the budget (shard_plan.py CI_PER_SECOND) turns them into CI time; divide CI times by 2.2 first (tools/ci/README.md).
 default	adapter-ai-http	tests::each_key_goes_to_its_own_provider	0.1
 default	adapter-ai-http::providers	a_key_that_would_end_its_header_is_no_key	0.3
 default	adapter-ai-http::providers	a_question_cut_on_its_way_counts_in_full	0.1

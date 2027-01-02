@@ -182,5 +182,20 @@ test name and seconds, tab-separated. Make the lines from a run's output:
     cargo nextest run --workspace --no-fail-fast --status-level pass | python3 tools/ci/shard_plan.py times default
     cargo nextest run --workspace --all-features --no-fail-fast --status-level pass | python3 tools/ci/shard_plan.py times all
 
-The log of a merge-run shard works too (`gh run view <id> --log`), for CI times. Only the ratios matter.
+Use the times of a local run only. The budget reads them as local seconds: `CI_PER_SECOND` already holds the 2.2 by
+which CI is slower. Times from a merge-run shard's log (`gh run view <id> --log`) must be divided by 2.2 first, and
+one file must not mix the two kinds: the plan would deal them wrongly too.
+
+Every test counts at least 0.05 s, its start-up, so the many tests measured at 0.0 s spread over the shards. A list
+that names no test, or that is not in the shape the planner reads, fails the shard: 14 green shards must not have
+tested nothing.
+
+The budget: `shard_plan.py budget --times tools/ci/test-times.txt --of 14` plans every test of the file and fails when
+a shard would take more than 16 minutes on CI, a margin under the job's limit. The self-test runs it, so a refresh of
+the times that breaks the margin fails the gate. A new test counts at the median until its time is in the file, so a
+slow new one is caught at the next refresh, not before. Its CI estimate, the constants at the top of
+`shard_plan.py`, is 2 minutes for the lists and extractions plus 0.55 s for each planned second. It came from 1 Jan:
+CI ran the tests it timed 2.2 times slower than a local run, 4 at a time. Each shard prints its estimate beside its
+plan; if a shard's real step time drifts from it, correct the constants. When the check fails, add shards in `ci.yml`
+or make the slow tests faster.
 
