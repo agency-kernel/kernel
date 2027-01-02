@@ -1533,3 +1533,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2027-01-02 01:53 | `approved/krpt/report-counts/630b3ab51387` | 1 | conflict | krpt/report-counts does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53218409926 |
 | 2027-01-02 01:54 | `approved/kses/meeting-invites/3997c92fcea7` | 1 | conflict | kses/meeting-invites does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53218409926 |
 | 2027-01-02 01:56 | `approved/krpt/low-rating-for/8971a47afa87` | 1 | conflict | krpt/low-rating-for does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53221467316 |
+| 2027-01-02 02:38 | `approved/kmod/agency-rules-check-route/d2c31687dad5` | 1 | landed | main is now 70675b4bf447; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53221467316 |
