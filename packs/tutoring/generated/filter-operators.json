@@ -737,6 +737,36 @@
       "is_empty",
       "is_not_empty"
     ],
+    "info_meeting_on": [
+      "range",
+      "relative",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "rules_accepted_on": [
+      "range",
+      "relative",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "record_validated_on": [
+      "range",
+      "relative",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "contract_signed_on": [
+      "range",
+      "relative",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "certificate_on": [
+      "range",
+      "relative",
+      "is_empty",
+      "is_not_empty"
+    ],
     "level_id": [
       "eq",
       "in",

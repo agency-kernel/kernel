@@ -1,0 +1,30 @@
+# Mutation checks of the step filters and the phone's form (lane K-PPL, k-people-rules-2).
+format: mutations/1
+mutations:
+  # The last step cannot be asked for.
+  - id: kppl-steps-filter
+    rule: people-steps-1
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "contract_signed_on, certificate_on, pairs_provided"
+    replace: "contract_signed_on, pairs_provided"
+    run: cargo test -p server --all-features --test people people_filter_on_the_onboarding
+    fails_with: "certificate_on"
+    needs: [db]
+  # Any text is a phone.
+  - id: kppl-phone-form
+    rule: people-steps-2
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "label: field.individual.phone, rules: { max_len: 40, format: phone }"
+    replace: "label: field.individual.phone, rules: { max_len: 40 }"
+    run: cargo test -p server --all-features --test people a_persons_phone_is_a_number
+    fails_with: "STORED A PHONE THAT IS NO NUMBER: phone"
+    needs: [db]
+  # The same, for the one to call beside them.
+  - id: kppl-phone-second
+    rule: people-steps-2
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "label: field.individual.second_contact_phone, rules: { max_len: 40, format: phone }"
+    replace: "label: field.individual.second_contact_phone, rules: { max_len: 40 }"
+    run: cargo test -p server --all-features --test people a_persons_phone_is_a_number
+    fails_with: "STORED A PHONE THAT IS NO NUMBER: second_contact_phone"
+    needs: [db]
