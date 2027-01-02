@@ -22,6 +22,26 @@ mutations:
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off gallery -g "web. in Modern the shell"'
     fails_with: "THE CONTROLS STAY IN SIGHT"
 
+  # Native draws the current entry in the main colour again.
+  - id: kds-nav-native-tokens
+    rule: kds-nav-3
+    file: spikes/s4-ui/native/src/NativeApp.tsx
+    search: "color: selected ? theme['nav.item.current.text']"
+    replace: "color: selected ? theme['color.brand.onPrimary']"
+    dir: spikes/s4-ui
+    run: 'node --import tsx --test test/unit/components-look.test.ts'
+    fails_with: "NATIVE READS THE MENU'S TOKENS"
+
+  # "More" has no colour of its own.
+  - id: kds-nav-more-dark
+    rule: kds-nav-3
+    file: spikes/s4-ui/native/src/NativeApp.tsx
+    search: "<Text style={{ fontSize: 12, color: theme['color.text.default'] }}>{doc.strings['runtime.more']}"
+    replace: "<Text style={{ fontSize: 12 }}>{doc.strings['runtime.more']}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off gallery -g "native. More is readable"'
+    fails_with: "MORE IS READABLE IN THE DARK"
+
   # The page's tiles are drawn over the menu's lists.
   - id: kds-nav-over-page
     rule: kds-nav-2
@@ -71,3 +91,53 @@ mutations:
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off gallery -g "web 1400 by 420"'
     fails_with: "THE ACCOUNT LIST STARTS INSIDE THE WINDOW"
+
+  # Two languages in a narrow side menu are one row, wider than it.
+  - id: kds-nav-languages
+    rule: kds-nav-5
+    file: spikes/s4-ui/native/src/NativeApp.tsx
+    search: "flexDirection: atSide && pattern === 'rail' ? 'column' : 'row', flexWrap: 'wrap', gap: 4"
+    replace: "flexDirection: 'row', gap: 4"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off gallery -g "native 700 by 900"'
+    fails_with: "EVERY CONTROL OF THE PHONE APP STAYS IN REACH at 700"
+
+  # The title is drawn before the controls: a phone shows it above them.
+  - id: kds-nav-title-last
+    rule: kds-nav-5
+    file: spikes/s4-ui/native/src/NativeApp.tsx
+    search: "const titleLast = theme['layout.controls'] === 'side' && !atSide"
+    replace: "const titleLast = false && !atSide"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off gallery -g "native 390 by 900"'
+    fails_with: "THE TITLE IS DRAWN AFTER THE CONTROLS"
+
+  # The bar of the phone app keeps its own colour.
+  - id: kds-nav-native-bar
+    rule: kds-nav-3
+    file: spikes/s4-ui/native/src/NativeApp.tsx
+    search: "backgroundColor: theme['nav.tab.background']"
+    replace: "backgroundColor: theme['color.surface.base']"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off gallery -g "native. the bar, the current tab"'
+    fails_with: "THE MENU TAKES THE LOOK ON NATIVE: the bar"
+
+  # Nothing marks the current tab.
+  - id: kds-nav-native-mark
+    rule: kds-nav-3
+    file: spikes/s4-ui/native/src/NativeApp.tsx
+    search: "style={selected && pattern === 'bottom-tabs' ? tabMark(theme) : undefined}"
+    replace: "style={undefined}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off gallery -g "native. the bar, the current tab"'
+    fails_with: "THE MENU TAKES THE LOOK ON NATIVE: the current tab"
+
+  # The entries of a side menu stand in its middle.
+  - id: kds-nav-native-start
+    rule: kds-nav-3
+    file: spikes/s4-ui/native/src/NativeApp.tsx
+    search: "=== 'side' ? 'flex-start' : 'center'"
+    replace: "=== 'side' ? 'center' : 'center'"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off gallery -g "native. the bar, the current tab"'
+    fails_with: "THE MENU TAKES THE LOOK ON NATIVE: entries at the start"

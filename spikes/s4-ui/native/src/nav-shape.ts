@@ -21,6 +21,17 @@ export function sidebarShadow(t: Record<string, string>): { boxShadow?: string; 
   return clear(v) ? {} : { boxShadow: v, zIndex: 1 };
 }
 
+/** The mark behind the icon of a phone's current tab, left out while it draws nothing (today's look). */
+export function tabMark(t: Record<string, string>) {
+  return clear(t['nav.tab.mark']) ? undefined : { backgroundColor: t['nav.tab.mark'], borderRadius: px(t['nav.item.radius'], 8), paddingHorizontal: px(t['space.3'], 12) };
+}
+
+/** The shell's controls at the foot of the side menu (`layout.controls: side`): in a row, or one under the other in a rail. */
+export function controlsShape(t: Record<string, string>, rail: boolean) {
+  const room = px(t['space.2'], 8);
+  return { paddingTop: room, gap: room, flexDirection: rail ? ('column' as const) : ('row' as const), flexWrap: 'wrap' as const, alignItems: 'center' as const };
+}
+
 const TRANSFORMS = ['uppercase', 'none', 'capitalize', 'lowercase'] as const;
 
 /**

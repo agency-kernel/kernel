@@ -1,0 +1,21 @@
+/* ds-lists: a list whose header and name stay in sight (`list.frame: fixed`). Tokens only. */
+/* the header stays while the rows scroll, the name while the columns do: the frame is never higher than the window */
+.tbl-wrap[data-fixed] { max-height: 80vh; overflow: auto; }
+.tbl-wrap[data-fixed] .tbl { border-collapse: separate; border-spacing: 0; }
+.tbl-wrap[data-fixed] .tbl :is(th, td) { vertical-align: middle; }
+.tbl-wrap[data-fixed] .tbl th { position: sticky; top: 0; z-index: 3; background: var(--color-surface-raised); white-space: nowrap; }
+.tbl-wrap[data-fixed] .tbl .col-name { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--color-surface-raised); }
+.tbl-wrap[data-fixed] .tbl th:is(.col-name, .col-actions) { z-index: 4; }
+.tbl-wrap[data-fixed] .tbl .col-name a { font-weight: var(--font-weight-strong); color: var(--color-text-default); text-decoration: none; }
+.tbl-wrap[data-fixed] .tbl .col-name a:hover { text-decoration: underline; }
+.tbl-wrap[data-fixed] .tbl .col-actions { box-shadow: none; width: 0; }
+.tbl-wrap[data-fixed] .tbl .col-actions:has([role='menu']) { z-index: 5; }
+/* paper does not scroll: every row and column */
+@media print { .tbl-wrap[data-fixed] { max-height: none; overflow: visible; } }
+/* the one menu of a row's actions: over the frame, which would cut it */
+.row-more[data-one] > .btn { border-color: transparent; background: transparent; padding-inline: var(--space-2); }
+.row-more-menu[data-one] { position: fixed; inset: auto; margin: 0; z-index: 7; overflow-y: auto; }
+.row-more-menu[data-one] .btn { border-color: transparent; }
+.row-more-menu[data-one] .btn svg.icon { width: 1em; height: 1em; }
+.card:has(> .row-actions > .row-more[data-one]) { position: relative; padding-inline-end: calc(var(--card-padding) + var(--control-height-md)); }
+.card > .row-actions:has(> .row-more[data-one]) { position: absolute; inset-block-start: var(--space-2); inset-inline-end: var(--space-2); }

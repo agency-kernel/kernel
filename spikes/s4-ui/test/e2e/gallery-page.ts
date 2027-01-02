@@ -6,11 +6,12 @@ import { GALLERY, galleryAnswer, galleryFiles, type LOOKS, NOW, PAGES } from '..
 import { signIn } from '../sign-in';
 
 const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
-type Opts = { look: (typeof LOOKS)[number]; at?: string; width?: number; scheme?: string; color?: string; popup?: object };
+type Opts = { look: (typeof LOOKS)[number]; at?: string; width?: number; scheme?: string; color?: string; popup?: object; prefs?: Record<string, string | null>; /** Changes the made-up files before they are built. */ change?: (files: any) => void };
 
-export async function open(page: Page, base: string, { look, at = PAGES[0], width = 1400, scheme = 'light', color, popup }: Opts) {
+export async function open(page: Page, base: string, { look, at = PAGES[0], width = 1400, scheme = 'light', color, popup, prefs, change }: Opts) {
   const files = galleryFiles(look, color);
   if (popup) files.navigation.popups = true;
+  change?.(files);
   const { bundle, errors } = buildBundle(core, files);
   expect(errors).toEqual([]);
   const wrong: string[] = [];
@@ -27,6 +28,10 @@ export async function open(page: Page, base: string, { look, at = PAGES[0], widt
     return json(route, 200, compileTheme(core.tokens, core.resolver, files.theme, s, density, files.packTheme, size));
   });
   await page.route('**/v1/**', (route) => {
+    if (prefs && route.request().url().endsWith('/v1/me/prefs')) {
+      if (route.request().method() === 'PUT') Object.assign(prefs, route.request().postDataJSON());
+      return json(route, 200, Object.fromEntries(Object.entries(prefs).filter(([, v]) => v !== null)));
+    }
     if (route.request().url().includes('/v1/popups/')) return json(route, 200, { popup: popup ?? null, banners: [] });
     const a = galleryAnswer(route.request().method(), route.request().url());
     return json(route, a.status, a.body);

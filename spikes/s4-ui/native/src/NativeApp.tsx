@@ -12,7 +12,7 @@ import { toHash, useDeploy, useMore, useReports, useScreenHost, type Loc, type S
 import { catchCrashes } from './shell/crashes';
 import { PageScrollView } from './scroll/PageScroll.tsx';
 import { buttonShape, sheetShape } from './button-shape.ts';
-import { groupLook, navItemShape, sidebarShadow } from './nav-shape.ts';
+import { controlsShape, groupLook, navItemShape, sidebarShadow, tabMark } from './nav-shape.ts';
 import { headingType } from './heading-type.ts';
 import { nativeRegistry, ThemeCtx, webLink } from './registry.tsx';
 import { groupOpen, onPage, toggleGroup, type GroupChoices } from '../../web/src/shell/groups.ts';
@@ -72,14 +72,14 @@ function NavLink({ it, current, pattern, theme, Link, iconOnly = false, api, str
       name={name}
       style={{
         minHeight: iconOnly ? 48 : 44,
-        justifyContent: 'center',
+        justifyContent: !vertical && theme['layout.controls'] === 'side' ? 'flex-start' : 'center',
         ...shape.box,
         textAlign: vertical ? 'center' : 'left',
         fontSize: vertical ? 12 : 16,
         fontFamily: familyFor(theme['font.family.body']),
         textDecorationLine: 'none',
-        color: selected ? theme['color.brand.onPrimary'] : theme['color.text.default'],
-        backgroundColor: selected ? theme['color.brand.primary'] : 'transparent',
+        color: selected ? theme['nav.item.current.text'] : theme['color.text.default'],
+        backgroundColor: !selected ? 'transparent' : theme[pattern === 'bottom-tabs' ? 'nav.item.current.tab' : 'nav.item.current.background'],
         display: 'flex',
         flexDirection: vertical ? 'column' : 'row',
         alignItems: 'center',
@@ -87,8 +87,8 @@ function NavLink({ it, current, pattern, theme, Link, iconOnly = false, api, str
       } as any}
     >
       {/* G-UX-6: the item's registry icon, in the link's text colour (unknown: nothing) */}
-      <View aria-hidden testID={`nav-icon-${it.icon}`}>
-        <Icon name={it.icon} size={20} color={selected ? theme['color.brand.onPrimary'] : theme['color.text.default']} />
+      <View aria-hidden testID={`nav-icon-${it.icon}`} style={selected && pattern === 'bottom-tabs' ? tabMark(theme) : undefined}>
+        <Icon name={it.icon} size={20} color={theme[selected ? 'nav.item.current.icon' : 'color.text.default']} />
         {badge && !atEnd ? pill({ position: 'absolute', top: -6, left: 12 }) : null}
       </View>
       {iconOnly ? null : <Text numberOfLines={1} style={shape.label}>{it.label}</Text>}
@@ -209,16 +209,40 @@ export function NativeChrome({ st, Link, children, locale, onSignOut, languages,
   const side = pattern === 'rail' ? LAYOUT.nav.rail : pattern === 'sidebar' ? LAYOUT.nav.sidebar : 0;
   const footer = pattern === 'bottom-tabs' ? [] : doc.nav.items.filter((i) => i.place === 'footer');
   const ungrouped = doc.nav.items.filter((i) => i.place !== 'footer' && (!i.group || pattern === 'bottom-tabs'));
-  const navView = (
-    <View
-      role="navigation"
-      aria-label={doc.strings['runtime.main_nav'] ?? 'Main'}
-      style={
-        pattern === 'bottom-tabs'
-          ? ({ position: Platform.OS === 'web' ? 'fixed' : 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: theme['color.surface.raised'], borderTopWidth: 1, borderColor: theme['color.surface.border'] } as any)
-          : { width: side, paddingVertical: 16, paddingHorizontal: pattern === 'rail' ? 4 : 8, backgroundColor: theme['sidebar.background.start'] ?? theme['color.surface.raised'], borderRightWidth: 1, borderColor: theme['color.surface.border'], ...sidebarShadow(theme) }
-      }
-    >
+  // ds-nav: with the shell's controls in the side menu the title comes first on every page; a phone keeps its bar
+  const atSide = theme['layout.controls'] === 'side' && pattern !== 'bottom-tabs';
+  const qa = doc.nav.quick_actions;
+  const quickActions = pattern !== 'bottom-tabs' && qa.length > 0 && (
+    <View style={{ flexDirection: pattern === 'rail' ? 'column' : 'row', flexWrap: 'wrap', gap: 8 }}>
+      {qa.map((a, i) => (
+        <Pressable key={i} role="button" onPress={() => ctx.run(a)} style={{ minHeight: 44, justifyContent: 'center', ...buttonShape(theme, 'primary').box, backgroundColor: theme['button.primary.background'] }}>
+          <Text style={{ color: theme['button.primary.text'], fontSize: 16, ...buttonShape(theme, 'primary').label }}>{a.kind === 'command' ? a.label : ''}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+  const controls = (
+    <>
+      {doc.nav.mode_switch && <NativeModeSwitch node={{ id: 'shell-mode-switch', props: doc.nav.mode_switch }} ctx={ctx} />}
+      {/* f-app-language: two languages or more offered, each by its own name, the shown one checked */}
+      {languages && languages.offered.length > 1 && (
+        <View role="radiogroup" aria-label={doc.strings['shell.language'] ?? 'shell.language'} style={{ flexDirection: atSide && pattern === 'rail' ? 'column' : 'row', flexWrap: 'wrap', gap: 4 }}>
+          {languages.offered.map((l) => (
+            <Pressable key={l} role="radio" aria-checked={l === locale} onPress={() => languages.choose(l)} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }}>
+              <Text style={{ fontSize: 16, color: theme['color.text.default'], fontWeight: l === locale ? '700' : '400' }}>{languageName(l)}</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+      {doc.nav.sign_out && onSignOut && (
+        <Pressable role="button" testID="sign-out" onPress={() => onSignOut(doc.nav.sign_out!.end_session)} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 12 }}>
+          <Text style={{ fontSize: 16, color: theme['color.text.default'] }}>{doc.strings['shell.sign_out'] ?? 'shell.sign_out'}</Text>
+        </Pressable>
+      )}
+    </>
+  );
+  const entries = (
+    <>
       <View role="list" style={pattern === 'bottom-tabs' ? { flexDirection: 'row' } : undefined}>
         {ungrouped.map((it) => (
           <View role="listitem" key={it.id} style={pattern === 'bottom-tabs' ? { flex: 1, minWidth: 0 } : undefined}>
@@ -231,7 +255,7 @@ export function NativeChrome({ st, Link, children, locale, onSignOut, languages,
               <View aria-hidden testID="nav-icon-more-horizontal">
                 <Icon name="more-horizontal" size={20} color={theme['color.text.default']} />
               </View>
-              {iconOnly ? null : <Text style={{ fontSize: 12 }}>{doc.strings['runtime.more']}</Text>}
+              {iconOnly ? null : <Text style={{ fontSize: 12, color: theme['color.text.default'] }}>{doc.strings['runtime.more']}</Text>}
             </Pressable>
           </View>
         )}
@@ -272,9 +296,33 @@ export function NativeChrome({ st, Link, children, locale, onSignOut, languages,
           ))}
         </ScrollView>
       )}
+    </>
+  );
+  // on a phone whose look puts the title under the bar it is drawn after the controls: React Native has no `order`
+  const titleLast = theme['layout.controls'] === 'side' && !atSide && !openingHeader(doc.root);
+  const title = (
+    <Text role="heading" aria-level={1} style={{ ...(titleLast ? { width: '100%' as const } : {}), fontSize: parseFloat(theme['font.size.title']), ...headingType(theme, 'title', parseFloat(theme['font.size.title'])), color: theme['color.text.default'], fontFamily: familyFor(theme['font.family.body']) }}>
+      {doc.title}
+    </Text>
+  );
+  // a rail in a low window has no room for both: its controls scroll with its entries, as on the web
+  const low = pattern === 'rail' && height <= 640;
+  const foot = atSide ? <View style={controlsShape(theme, pattern === 'rail')}>{controls}</View> : null;
+  const navView = (
+    <View
+      role="navigation"
+      aria-label={doc.strings['runtime.main_nav'] ?? 'Main'}
+      style={
+        pattern === 'bottom-tabs'
+          ? ({ position: Platform.OS === 'web' ? 'fixed' : 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: theme['nav.tab.background'], borderTopWidth: 1, borderColor: theme['color.surface.border'] } as any)
+          : { width: side, paddingVertical: 16, paddingHorizontal: pattern === 'rail' ? 4 : 8, backgroundColor: theme['sidebar.background.start'] ?? theme['color.surface.raised'], borderRightWidth: 1, borderColor: theme['color.surface.border'], ...(atSide && Platform.OS === 'web' ? { position: 'sticky', top: 0, height } as object : {}), ...sidebarShadow(theme) }
+      }
+    >
+      {atSide && quickActions ? <View style={{ marginBottom: parseFloat(theme['space.3']) }}>{quickActions}</View> : null}
+      {atSide ? <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1 }}>{entries}{low && foot}</ScrollView> : entries}
+      {!low && foot}
     </View>
   );
-  const qa = doc.nav.quick_actions;
   return (
     <ThemeCtx.Provider value={theme}>
       <View testID="state-ready" style={{ flex: 1, width: '100%', flexDirection: pattern === 'bottom-tabs' ? 'column' : 'row', minHeight: height, backgroundColor: theme['sheet.frame'] }}>
@@ -285,38 +333,12 @@ export function NativeChrome({ st, Link, children, locale, onSignOut, languages,
               {shellText(locale).updateSoon}
             </Text>
           ) : null}
-          <View role="banner" style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 12 }}>
+          <View role="banner" style={atSide && openingHeader(doc.root) ? { display: 'none' } : { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 12 }}>
             {/* G-PCC-PW9: a page that opens with its own page-header@1 shows the title there, once */}
-            {openingHeader(doc.root) ? <View style={{ flex: 1 }} /> : (
-              <Text role="heading" aria-level={1} style={{ fontSize: parseFloat(theme['font.size.title']), ...headingType(theme, 'title', parseFloat(theme['font.size.title'])), color: theme['color.text.default'], fontFamily: familyFor(theme['font.family.body']) }}>
-                {doc.title}
-              </Text>
-            )}
-            {doc.nav.mode_switch && <NativeModeSwitch node={{ id: 'shell-mode-switch', props: doc.nav.mode_switch }} ctx={ctx} />}
-            {/* f-app-language: two languages or more offered, each by its own name, the shown one checked */}
-            {languages && languages.offered.length > 1 && (
-              <View role="radiogroup" aria-label={doc.strings['shell.language'] ?? 'shell.language'} style={{ flexDirection: 'row', gap: 4 }}>
-                {languages.offered.map((l) => (
-                  <Pressable key={l} role="radio" aria-checked={l === locale} onPress={() => languages.choose(l)} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }}>
-                    <Text style={{ fontSize: 16, color: theme['color.text.default'], fontWeight: l === locale ? '700' : '400' }}>{languageName(l)}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            )}
-            {doc.nav.sign_out && onSignOut && (
-              <Pressable role="button" testID="sign-out" onPress={() => onSignOut(doc.nav.sign_out!.end_session)} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 12 }}>
-                <Text style={{ fontSize: 16, color: theme['color.text.default'] }}>{doc.strings['shell.sign_out'] ?? 'shell.sign_out'}</Text>
-              </Pressable>
-            )}
-            {pattern !== 'bottom-tabs' && qa.length > 0 && (
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                {qa.map((a, i) => (
-                  <Pressable key={i} role="button" onPress={() => ctx.run(a)} style={{ minHeight: 44, justifyContent: 'center', ...buttonShape(theme, 'primary').box, backgroundColor: theme['button.primary.background'] }}>
-                    <Text style={{ color: theme['button.primary.text'], fontSize: 16, ...buttonShape(theme, 'primary').label }}>{a.kind === 'command' ? a.label : ''}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            )}
+            {openingHeader(doc.root) ? <View style={{ flex: 1 }} /> : titleLast ? null : title}
+            {atSide ? null : controls}
+            {atSide ? null : quickActions}
+            {titleLast ? title : null}
           </View>
           <NativePopups ctx={ctx} signOut={doc.nav.sign_out && onSignOut ? () => onSignOut(doc.nav.sign_out!.end_session) : undefined} />
           <NativeOffline ctx={ctx} text={doc.strings['runtime.offline'] ?? 'runtime.offline'} />
