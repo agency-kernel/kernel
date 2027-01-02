@@ -1535,3 +1535,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2027-01-02 01:56 | `approved/krpt/low-rating-for/8971a47afa87` | 1 | conflict | krpt/low-rating-for does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53221467316 |
 | 2027-01-02 02:38 | `approved/kmod/agency-rules-check-route/d2c31687dad5` | 1 | landed | main is now 70675b4bf447; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53221467316 |
 | 2027-01-02 03:20 | `approved/kgap/cache-prune-layout/7da8ef257054` | 1 | landed | in a batch of 9; main is now 64180e3b3ff3; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53235438269 |
+| 2027-01-02 03:20 | `approved/kppl/contact-asked/6ae7a96d8482` | 1 | landed | in a batch of 9; main is now 64180e3b3ff3; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53235438269 |
