@@ -186,12 +186,18 @@ def wiring() -> None:
     expect(len(tests) == 1 and tests[0].get("if") == GATE, "ci.yml: the tests run under the gate, not unconditionally off")
 
     # Free disk (orch #196): the merge run's archives are extracted on a hosted runner's disk, so both jobs that
-    # extract one free it first, before any step that runs nextest.
-    for job in ("test", "test-shard"):
+    # extract one free it first, before any step that runs nextest. It frees in the background (1 Jan): started before
+    # the step it overlaps (the cache restore, the archive download), waited for before the first nextest step.
+    for job, overlap in (("test", "rust-cache"), ("test-shard", "actions/download-artifact")):
         js = ci["jobs"][job]["steps"]
-        free = [i for i, s in enumerate(js) if "tools/ci/free-disk.sh" in s.get("run", "")]
-        nx = [i for i, s in enumerate(js) if "nextest.sh" in s.get("run", "")]
-        expect(len(free) == 1 and nx and free[0] < min(nx), f"ci.yml: `{job}` frees the disk before nextest")
+        start = [i for i, s in enumerate(js) if "tools/ci/free-disk.sh start" in s.get("run", "")]
+        done = [i for i, s in enumerate(js) if "tools/ci/free-disk.sh wait" in s.get("run", "")]
+        other = [i for i, s in enumerate(js) if "tools/ci/free-disk.sh" in s.get("run", "")]
+        nx = [i for i, s in enumerate(js) if re.search(r"nextest\.sh (run|archive|smoke) ", s.get("run", ""))]
+        over = [i for i, s in enumerate(js) if str(s.get("uses", "")).startswith(("./.github/actions/" + overlap, overlap))]
+        expect(len(start) == 1 and len(done) == 1 and len(other) == 2 and nx and over
+               and start[0] < min(over) and done[0] < min(nx),
+               f"ci.yml: `{job}` starts freeing the disk before `{overlap}` and waits for it before nextest")
     fd = (ROOT / "tools/ci/free-disk.sh").read_text()
     expect("/usr/share/dotnet" in fd and "df -h" in fd, "free-disk.sh removes unused toolsets and logs the free space")
     # Only a GitHub-hosted runner loses the toolsets (rev8 #768): run with a stand-in for sudo that records its call.
@@ -208,6 +214,24 @@ def wiring() -> None:
             ran = "/usr/share/dotnet" in log.read_text()
             expect(p.returncode == 0 and ran == removes,
                    f"free-disk.sh with RUNNER_ENVIRONMENT={env_value or 'unset'} {'removes' if removes else 'removes nothing'}")
+        # start / wait: wait gives the background run's log and status; without a start it fails, never passes.
+        env = {**os.environ, "PATH": f"{t}:{os.environ['PATH']}", "RUNNER_ENVIRONMENT": "github-hosted",
+               "RUNNER_TEMP": t}
+        log.write_text("")
+        s = subprocess.run(["bash", str(ROOT / "tools/ci/free-disk.sh"), "start"], capture_output=True, text=True,
+                           env=env)
+        w = subprocess.run(["bash", str(ROOT / "tools/ci/free-disk.sh"), "wait"], capture_output=True, text=True, env=env)
+        expect(s.returncode == 0 and w.returncode == 0 and "free disk before" in w.stdout
+               and "/usr/share/dotnet" in log.read_text(),
+               f"free-disk.sh start, then wait: the background run removed the toolsets and wait prints its log ({w})")
+        fake(Path(t), "sudo", "exit 3")
+        subprocess.run(["bash", str(ROOT / "tools/ci/free-disk.sh"), "start"], capture_output=True, env=env)
+        w = subprocess.run(["bash", str(ROOT / "tools/ci/free-disk.sh"), "wait"], capture_output=True, text=True, env=env)
+        expect(w.returncode == 3, f"free-disk.sh wait fails as the background run failed ({w.returncode})")
+        with tempfile.TemporaryDirectory() as t2:
+            w = subprocess.run(["bash", str(ROOT / "tools/ci/free-disk.sh"), "wait"], capture_output=True, text=True,
+                               env={**env, "RUNNER_TEMP": t2})
+            expect(w.returncode != 0, "free-disk.sh wait with no start in the job fails")
 
     # Smoke gate (ADR 028): a pull request's tests run without the database; the queue's merge run keeps it.
     run = tests[0].get("run", "") if tests else ""
@@ -1142,10 +1166,25 @@ def nextest_case(d: Path) -> None:
            and "--extract-to . --extract-overwrite" in calls[0] and "target={absent}" in calls[0]
            and (case / "target" / "keep").read_text() == "build\n",
            f"smoke: the startup tests from the --all-features archive with no target/, then target/ is back ({calls})")
-    test_run_ = next((st.get("run", "") for st in yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
-                      ["jobs"]["test"]["steps"] if f"{NEXTEST} archive" in st.get("run", "")), "")
-    expect(f'{NEXTEST} smoke "$RUNNER_TEMP/nextest"' in test_run_,
-           "ci.yml test: the merge run checks shard mode (smoke) before the shards download the archives")
+    all_run = next((st.get("run", "") for st in yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+                    ["jobs"].get("test-archive-all", {}).get("steps", []) if f"{NEXTEST} archive" in st.get("run", "")), "")
+    expect(f'{NEXTEST} smoke "$RUNNER_TEMP/nextest"' in all_run,
+           "ci.yml test-archive-all: the merge run checks shard mode (smoke) before the shards download the archives")
+    # archive <dir> default|all builds one archive and its doctests; without the word, both (kgap-archive-split-1).
+    for which, want in (("default", ["default.tar.zst", "--doc"]), ("all", ["all.tar.zst", "--all-features --doc"]),
+                        (None, ["default.tar.zst", "--doc", "all.tar.zst", "--all-features --doc"])):
+        case = d / "nextest" / f"archive-{which}"
+        (case / "bin").mkdir(parents=True)
+        fake(case / "bin", "cargo", f'echo "$*" >> "{case / "calls"}"')
+        p = subprocess.run(["bash", str(ROOT / NEXTEST), "archive", str(case / "out"), *([which] if which else [])],
+                           capture_output=True, text=True, cwd=case,
+                           env={**os.environ, "PATH": f"{case / 'bin'}:{os.environ['PATH']}"})
+        calls = (case / "calls").read_text().splitlines() if (case / "calls").exists() else []
+        got = [("all.tar.zst" if "all.tar.zst" in c else "default.tar.zst") if "archive-file" in c
+               else ("--all-features --doc" if "--all-features" in c else "--doc") for c in calls]
+        expect(p.returncode == 0 and got == want, f"archive {which or '(both)'}: builds {want} ({calls})")
+    p = subprocess.run(["bash", str(ROOT / NEXTEST), "archive", "/a", "neither"], capture_output=True, text=True)
+    expect(p.returncode == 64, "archive <dir> neither: refused")
     rc, calls = nextest_run(d, "red-default", ["run", "/a", "1", "4"], fail_on="default.tar.zst")
     ran = [c for c in calls if " nextest run " in c]
     expect(rc != 0 and len(ran) == 2, f"run: a red default half fails the shard and the --all-features half still runs ({rc}, {len(ran)})")
@@ -1173,20 +1212,54 @@ def nextest_case(d: Path) -> None:
     expect(n >= 2 and matrix == list(range(1, n + 1)), f"ci.yml test-shard: shards 1..N ({matrix})")
     expect(len(calls) == 1 and calls[0].rstrip().endswith(f'"$SHARD" {n}'),
            f"ci.yml test-shard: runs shard $SHARD of exactly {n}, the matrix size ({calls})")
-    expect(shard.get("needs") == "test" and "inputs.merge_sha" in str(shard.get("if"))
+    expect(sorted(shard.get("needs") or []) == ["test", "test-archive-all"] and "inputs.merge_sha" in str(shard.get("if"))
            and "needs.test.outputs.rust == 'true'" in str(shard.get("if")),
-           "ci.yml test-shard: after `test`, on the queue's merge run, unless the change is docs only")
+           "ci.yml test-shard: after `test` and `test-archive-all`, on the queue's merge run, unless the change is docs only")
     expect(shard.get("strategy", {}).get("fail-fast") is False and "postgres" in shard.get("services", {})
            and shard.get("env", {}).get("KERNEL_REQUIRE_DB") == "1",
            "ci.yml test-shard: every shard runs (no fail-fast), each with its own database")
     test_run = next((st.get("run", "") for st in jobs["test"]["steps"] if "cargo test" in st.get("run", "")), "")
     expect(f"{NEXTEST} archive" in test_run and f"{NEXTEST} install" in test_run,
            "ci.yml test: the merge run builds the archives (once) instead of running the tests")
-    up = [st for st in jobs["test"]["steps"] if str(st.get("uses", "")).startswith("actions/upload-artifact")]
+    arch_all = jobs.get("test-archive-all", {})
+    up = [st["with"]["name"] for job in (jobs["test"], arch_all) for st in job.get("steps", [])
+          if str(st.get("uses", "")).startswith("actions/upload-artifact")]
     down = [st for st in shard.get("steps", []) if str(st.get("uses", "")).startswith("actions/download-artifact")]
-    expect(len(up) == 1 and len(down) == 1 and down[0]["with"]["name"] == "nextest-${{ inputs.merge_sha || github.run_id }}"
-           and up[0]["with"]["name"].startswith("nextest-${{ inputs.merge_sha"),
-           "ci.yml: the shards download the archives this merge run uploaded")
+    names = ["nextest-${{ inputs.merge_sha || github.run_id }}", "nextest-all-${{ inputs.merge_sha || github.run_id }}"]
+    expect(up == names and [st["with"]["name"] for st in down] == names
+           and len({st["with"]["path"] for st in down}) == 1,
+           f"ci.yml: the shards download both archives this merge run uploaded, into one directory ({up})")
+    # The two builds side by side (kgap-archive-split-1): `test` the default one, `test-archive-all` the other.
+    expect(f'{NEXTEST} archive "$RUNNER_TEMP/nextest" default' in test_run
+           and f'{NEXTEST} archive "$RUNNER_TEMP/nextest" all' in all_run,
+           "ci.yml: `test` builds the default archive and `test-archive-all` the --all-features one, side by side")
+    expect(arch_all.get("if") == "${{ inputs.merge_sha || github.event_name == 'merge_group' }}" and "needs" not in arch_all
+           and "postgres" in arch_all.get("services", {})
+           and not any(st.get("with", {}).get("mode") == "save" for st in arch_all.get("steps", [])),
+           "ci.yml test-archive-all: on every merge run, from the start, with a database; it does not save the cache")
+    # test-regen (orch #196, 1 Jan): on the queue's merge run, the generated-files check and the cache save leave
+    # `test` (whose end the shards wait for) for a job of their own; a pull request keeps both in `test`.
+    merge = "(inputs.merge_sha || github.event_name == 'merge_group')"
+    regen = jobs.get("test-regen", {})
+    rsteps = regen.get("steps", [])
+    rcheck = [st for st in rsteps if st.get("run") == "tools/regen.sh --check"]
+    rsave = [st for st in rsteps if "rust-cache" in str(st.get("uses", "")) and st.get("with", {}).get("mode") == "save"]
+    expect(regen.get("if") == "${{ inputs.merge_sha || github.event_name == 'merge_group' }}" and "needs" not in regen
+           and len(rcheck) == 1 and rcheck[0].get("if") == GATE and len(rsave) == 1 and rsave[0].get("if") == GATE
+           and "postgres" in regen.get("services", {}),
+           "ci.yml test-regen: on every merge run, from the start, checks the generated files and saves the cache")
+    tcheck = [st for st in jobs["test"]["steps"] if "tools/regen.sh --check" in st.get("run", "")]
+    tsave = [st for st in jobs["test"]["steps"] if "rust-cache" in str(st.get("uses", ""))
+             and "save" in str(st.get("with", {}).get("mode", ""))]
+    expect(len(tcheck) == 1 and f"if [ \"$MERGE_RUN\" != true ]; then tools/regen.sh --check;" in tcheck[0]["run"]
+           and tcheck[0].get("env", {}).get("MERGE_RUN") == "${{ " + merge + " && 'true' || 'false' }}"
+           and len(tsave) == 1 and tsave[0]["with"]["mode"] == "${{ " + merge + " && 'none' || 'save' }}",
+           "ci.yml test: a pull request checks the generated files and saves the cache; the merge run leaves both to "
+           "test-regen")
+    action = yaml.safe_load((ROOT / ".github/actions/rust-cache/action.yml").read_text())
+    conds = [str(st.get("if", "")) for st in action["runs"]["steps"]]
+    expect(all("inputs.mode == 'restore'" in c or "inputs.mode == 'save'" in c for c in conds),
+           "rust-cache: every step runs for mode restore or save only, so mode none runs nothing")
 
 
 # The UI security suite on pull requests (x-pr-security-in-queue, tools/ci/s4_security.py): skipped on a pull request

@@ -19,7 +19,7 @@
 name: rust cache
 description: Restore or save the cargo registry, git checkouts and dependency builds
 inputs:
-  mode: { description: "restore or save", required: false, default: "restore" }
+  mode: { description: "restore, save, or none (neither: a job that leaves the save to another job)", required: false, default: "restore" }
   name: { description: "cache name (one per job kind)", required: true }
   toolchain: { description: "rustc version key (dtolnay/rust-toolchain outputs.cachekey)", required: true }
   workspace: { description: "directory holding Cargo.lock and target, relative to the checkout", required: false, default: "." }

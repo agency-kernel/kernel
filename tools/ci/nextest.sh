@@ -18,7 +18,7 @@ NEXTEST_VERSION=0.9.152
 NEXTEST_SHA256=d039b43c3e0958441b6ad0a39c8884d018b3d2e8fb9928f209074b1100b5e17a
 NEXTEST_URL="https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-$NEXTEST_VERSION/cargo-nextest-$NEXTEST_VERSION-x86_64-unknown-linux-gnu.tar.gz"
 
-usage() { echo "usage: $0 install | archive <dir> | run <dir> <shard> <shards> | smoke <dir>" >&2; exit 64; }
+usage() { echo "usage: $0 install | archive <dir> [default|all] | run <dir> <shard> <shards> | smoke <dir>" >&2; exit 64; }
 
 install() {
   local bin="${CARGO_HOME:-$HOME/.cargo}/bin" tmp
@@ -34,14 +34,20 @@ install() {
   cargo nextest --version
 }
 
+# One build, or both: the merge run builds each in its own job, side by side (ci.yml `test` and `test-archive-all`,
+# kgap-archive-split-1). Each build runs its own doctests, which an archive cannot hold.
 archive() {
-  local dir=$1
+  local dir=$1 which=${2:-both}
   mkdir -p "$dir"
-  # Default features (the only build without testkit, so production sign-in: lessons tools-speedups-4), then all.
-  cargo nextest archive --workspace --archive-file "$dir/default.tar.zst"
-  cargo nextest archive --workspace --all-features --archive-file "$dir/all.tar.zst"
-  (unset KERNEL_TEST_DB KERNEL_REQUIRE_DB; cargo test --workspace --doc)
-  cargo test --workspace --all-features --doc
+  # Default features: the only build without testkit, so production sign-in (lessons tools-speedups-4).
+  if [ "$which" != all ]; then
+    cargo nextest archive --workspace --archive-file "$dir/default.tar.zst"
+    (unset KERNEL_TEST_DB KERNEL_REQUIRE_DB; cargo test --workspace --doc)
+  fi
+  if [ "$which" != default ]; then
+    cargo nextest archive --workspace --all-features --archive-file "$dir/all.tar.zst"
+    cargo test --workspace --all-features --doc
+  fi
 }
 
 # One archive's tests, from the checkout root. The archive is extracted INTO the checkout (target/ lands where the
@@ -101,7 +107,7 @@ smoke() {
 
 case "${1:-}" in
   install) [[ $# -eq 1 ]] || usage; install ;;
-  archive) [[ $# -eq 2 ]] || usage; archive "$2" ;;
+  archive) [[ $# -eq 2 || ( $# -eq 3 && "$3" =~ ^(default|all)$ ) ]] || usage; archive "$2" "${3:-both}" ;;
   run) [[ $# -eq 4 ]] || usage; run "$2" "$3" "$4" ;;
   smoke) [[ $# -eq 2 ]] || usage; smoke "$2" ;;
   *) usage ;;
