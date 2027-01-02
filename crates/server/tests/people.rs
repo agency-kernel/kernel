@@ -4428,10 +4428,7 @@ async fn people_filter_on_their_school_s_region() {
     let closed = format!(
         "{base}\n@id(\"test-no-sheets\")\nforbid (principal in Role::\"coordinator\", action == Action::\"view\", resource is SiteProfile);\n"
     );
-    w.s.kernel
-        .publish_policies(&w.admin, &closed)
-        .await
-        .expect("the admin publishes");
+    w.db.store_policies(w.tenant, &closed).await;
     assert_eq!(
         w.names(&w.coord_a, &by(north)).await.1,
         0,

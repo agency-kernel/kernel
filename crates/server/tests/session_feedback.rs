@@ -1400,8 +1400,7 @@ permit (principal in Role::"tutor", action == Action::"view", resource is Sessio
 when { resource.tenant == principal.tenant && resource.status == "complete" };
 "#
     );
-    let admin = RequestCtx::user(w.tenant, ActorId(w.id["admin"]));
-    w.s.kernel.publish_policies(&admin, &own_set).await.unwrap();
+    w.db.store_policies(w.tenant, &own_set).await;
     let who = ActorId(w.id["tutor2"]);
     w.db.bootstrap_member(w.tenant, who, w.site_b, "coordinator", &[w.site_b])
         .await;

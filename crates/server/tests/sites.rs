@@ -530,10 +530,7 @@ async fn a_new_root_is_refused_even_where_the_policies_allow_it() {
     let open = format!(
         "{base}\n@id(\"test-open-unit-create\")\npermit (principal in Role::\"manager\", action == Action::\"create\", resource is OrgUnitRecord)\nwhen {{ resource.tenant == principal.tenant }};\n"
     );
-    w.s.kernel
-        .publish_policies(&w.ctx("admin"), &open)
-        .await
-        .expect("the tenant-wide admin publishes");
+    w.db.store_policies(w.tenant, &open).await;
     // The positive case on the same policies: a unit under a parent.
     w.create("scopeless", "org_unit", unit(Some(w.south), "South annex"))
         .await;

@@ -676,7 +676,7 @@ async fn a_published_forbid_holds_for_an_unlisted_role() {
         "{}\n@id(\"probe-no-create\")\nforbid (principal in Role::\"coordinator\", action == Action::\"create\", resource is Individual);\n",
         w.s.manifest.policies
     );
-    w.s.kernel.publish_policies(&w.admin, &set).await.unwrap();
+    w._db.store_policies(w.admin.tenant, &set).await;
     let (_, made) = w.create(&w.manager, "tutor", w.site).await;
     for listed in [json!(["manager"]), json!(["manager", "coordinator"])] {
         w.list("people.create_pupil_roles", listed.clone()).await;
@@ -749,7 +749,7 @@ async fn a_forbid_on_one_kind_holds_for_that_kind() {
         "{}\n@id(\"probe-no-staff\")\nforbid (principal in Role::\"coordinator\", action == Action::\"create\", resource is Individual)\nwhen {{ resource.kind == \"staff\" }};\n",
         w.s.manifest.policies
     );
-    w.s.kernel.publish_policies(&w.admin, &set).await.unwrap();
+    w._db.store_policies(w.admin.tenant, &set).await;
     let (st, j) = w.create(&w.both, "learner", w.site).await;
     assert_eq!(st, StatusCode::CREATED, "{j}");
     let (st, j) = w.create(&w.both, "staff", w.site).await;

@@ -29,6 +29,7 @@ const PEOPLE: [(&str, &str); 6] = [
 ];
 
 struct W {
+    db: TestDb,
     s: Shared,
     tenant: TenantId,
     site: Uuid,
@@ -76,6 +77,7 @@ async fn world() -> Option<W> {
         .map(|(w, _)| (*w, s.auth.issue(tenant, ActorId(id[w]), 3600).unwrap()))
         .collect();
     Some(W {
+        db,
         s,
         tenant,
         site,
@@ -206,8 +208,7 @@ impl W {
             "{}\n@id(\"no-remarks\")\nforbid (principal in Role::\"{role}\", action == Action::\"view_internal\", resource is Participation);\n",
             self.s.manifest.policies
         );
-        let admin = RequestCtx::user(self.tenant, ActorId(self.id["admin"]));
-        self.s.kernel.publish_policies(&admin, &set).await.unwrap();
+        self.db.store_policies(self.tenant, &set).await;
     }
 }
 

@@ -2186,7 +2186,7 @@ async fn a_publish_does_not_tell_a_record_hidden_from_the_publisher() {
     let closed = format!(
         "{base}\n@id(\"test-no-old-items\")\nforbid (principal, action == Action::\"view\", resource is RefItem) when {{ resource.status == \"archived\" }};\n"
     );
-    w.set_policies(w.other_tenant, &closed).await;
+    w._db.store_policies(w.other_tenant, &closed).await;
     w._db
         .exec(&format!(
             "UPDATE ref_items SET status = 'archived' WHERE id = '{hidden}'"
@@ -2491,7 +2491,7 @@ async fn values_to_choose_from_keep_the_catalogue_and_the_settings() {
     let Some(w) = world().await else { return };
     w.create("other", "learner", ann(&w)).await;
     assert_eq!(ask(&w, "field=notes").await, (200, J::Null));
-    w.set_policies(w.other_tenant, &set).await;
+    w._db.store_policies(w.other_tenant, &set).await;
     let body = json!({ "version": 0, "draft": { "format": "screen-overlays/1", "filters": [] } });
     let path = "/v1/screen-overlays/draft";
     let (st, j) = w.call("PUT", path, "other", Some(body)).await;
@@ -2811,20 +2811,10 @@ impl W {
         assert_eq!(st, StatusCode::OK, "{j}");
     }
 
-    /// Makes `set` the policies of `tenant`, stored as a published version is. Publishing translates the whole set for
-    /// every role first: most of a minute here, and the tests of the publish itself hold that check.
-    async fn set_policies(&self, tenant: TenantId, set: &str) {
-        let (tenant, id) = (tenant.0, Uuid::new_v4());
-        let sql = format!(
-            "INSERT INTO access_policies (tenant_id, id, version, source) VALUES ('{tenant}', '{id}', 1, $set${set}$set$)"
-        );
-        self._db.exec(&sql).await;
-    }
-
-    /// `set_policies`: the pack's and `more`.
+    /// `TestDb::store_policies`: the pack's and `more`.
     async fn add_policies(&self, tenant: TenantId, more: &str) {
         let set = format!("{}\n{more}", self.s.manifest.policies);
-        self.set_policies(tenant, &set).await;
+        self._db.store_policies(tenant, &set).await;
     }
 
     /// Puts `filters` live as an earlier release accepted them: nothing checks them against today's pack.

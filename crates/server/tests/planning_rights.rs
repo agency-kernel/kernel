@@ -567,11 +567,7 @@ async fn an_agency_with_its_own_policies_lists_the_role_they_name() {
          resource is Participation) when {{ resource.tenant == principal.tenant }};",
         w.s.manifest.policies
     );
-    let staff =
-        w.s.auth
-            .verify_dev(Some(&format!("Bearer {}", a.staff)), None);
-    let staff = staff.unwrap();
-    w.s.kernel.publish_policies(&staff, &own).await.unwrap();
+    w.db.store_policies(a.tenant, &own).await;
     let (st, j, _) = w
         .plan(a, &boss, "2027-02-08", "tutorial", "in_person")
         .await;

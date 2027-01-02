@@ -559,7 +559,7 @@ async fn a_forbid_on_people_holds_for_the_answers() {
         "{}\n@id(\"probe-no-people\")\nforbid (principal in Role::\"coordinator\", action == Action::\"view\", resource is Individual);\n",
         w.s.manifest.policies
     );
-    w.s.kernel.publish_policies(&w.admin, &set).await.unwrap();
+    w.db.store_policies(w.tenant, &set).await;
     assert_eq!(w.reads(&w.remote).await, ["away", "both", "unset", "far"]);
     assert_eq!(
         w.reads(&w.mixed).await,

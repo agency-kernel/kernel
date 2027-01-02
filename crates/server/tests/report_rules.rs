@@ -826,8 +826,7 @@ async fn a_lesson_settles_whatever_refuses_its_feedback() {
     let from = own.find("@id(\"system-timer-feedback\")").unwrap();
     let to = from + own[from..].find("};").unwrap() + 2;
     let own = format!("{}{}", &own[..from], &own[to..]);
-    let ctx = RequestCtx::user(w.tenant, w.admin);
-    w.s.kernel.publish_policies(&ctx, &own).await.unwrap();
+    w.db.store_policies(w.tenant, &own).await;
     let mut held = vec![];
     for mode in ["in_person", "remote"] {
         let s = w

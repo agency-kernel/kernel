@@ -263,10 +263,7 @@ async fn a_reader_who_sees_no_item_reads_ids_without_names() {
     let closed = format!(
         "{base}\n@id(\"test-no-ref-items\")\nforbid (principal in Role::\"coordinator\", action == Action::\"view\", resource is RefItem);\n"
     );
-    w.s.kernel
-        .publish_policies(&w.as_admin, &closed)
-        .await
-        .expect("the admin publishes");
+    w.db.store_policies(w.as_admin.tenant, &closed).await;
     let named = |label: J| json!([{ "id": maths, "label": label }]);
     assert_eq!(
         w.listed(&w.coordinator, "Ess", "subject_labels").await,
@@ -876,10 +873,7 @@ async fn a_person_s_level_and_programme_read_as_names() {
     let closed = format!(
         "{base}\n@id(\"test-no-ref-items\")\nforbid (principal in Role::\"coordinator\", action == Action::\"view\", resource is RefItem);\n"
     );
-    w.s.kernel
-        .publish_policies(&w.as_admin, &closed)
-        .await
-        .expect("the admin publishes");
+    w.db.store_policies(w.as_admin.tenant, &closed).await;
     assert_eq!(
         w.listed(&w.coordinator, "Ann", "level_label").await,
         J::Null,
