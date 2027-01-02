@@ -41,7 +41,8 @@ const canon = (v: unknown): unknown =>
 const same = (a: unknown, b: unknown) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
 
 /** The agency's live values of the three keys, from the doc: the flows it turned off (not one the version keeps on:
- *  the server refuses a value that lists it, `automations.not_optional`), the flows it paused, and its timing: the parts of the effective timing that are not
+ *  the server refuses a value that lists it, `automations.not_optional`), the flows it paused (not one that now always runs: the server refuses that, `config.flow_always_runs`, so
+ *  an old entry leaves with the next change), and its timing: the parts of the effective timing that are not
  *  the declared one. A value for a flow that is not live, or a timing the version ignores, is not in the doc. */
 export function liveValues(d: AutomationsDoc) {
   const timing: Record<string, Timing> = {};
@@ -50,7 +51,7 @@ export function liveValues(d: AutomationsDoc) {
     for (const k of PARTS) if (f.effective[k] !== undefined && !same(f.effective[k], f.declared[k])) Object.assign(own, { [k]: f.effective[k] });
     if (Object.keys(own).length) timing[f.id] = own;
   }
-  return { off: d.flows.filter((f) => f.off).map((f) => f.id), paused: d.flows.filter((f) => f.paused.tenant).map((f) => f.id), timing };
+  return { off: d.flows.filter((f) => f.off).map((f) => f.id), paused: d.flows.filter((f) => f.paused.tenant && f.can_pause !== false).map((f) => f.id), timing };
 }
 
 /** A count that goes up each time `v` changes after the first render: a resource read again on it. */
@@ -238,7 +239,8 @@ function AtInput({ range, value, disabled, t, onPick }: { range: { from: string;
 export function timingWords(trigger: string, x: Timing, t: T): string {
   if (trigger === 'schedule' && x.at) {
     const days = x.days ?? [];
-    if (days.length === WEEK.length) return t('auto.timing.daily', { at: x.at });
+    // no weekday listed runs every day, as all seven do
+    if (days.length === 0 || days.length === WEEK.length) return t('auto.timing.daily', { at: x.at });
     return t('auto.timing.at_on', { at: x.at, days: days.map((d) => t(`auto.day.${d}` as Key)).join(', ') });
   }
   if (trigger !== 'relative_time' || !x.offset) return t('auto.timing.event');
