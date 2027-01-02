@@ -1,0 +1,89 @@
+# Mutation checks of lane K-MSG: who is told that a tutor cancels too often (docs/lessons.d/kmsg-pair-cancels.md).
+format: mutations/1
+mutations:
+  - id: kmsg-cancels-own-act
+    rule: mcancel-1
+    file: packs/tutoring/automations.yaml
+    search: "    run_by: { command: cancel, field: provider_id }\n    skips: { status: [cancelled] }\n    put_away: { status: [archived] }"
+    replace: "    skips: { status: [cancelled] }"
+    run: cargo test -p server --all-features --test pair_cancels a_tutor_who_cancels_in_a_row_is_told_and_so_is_the_referent
+    fails_with: "STAFF cancelled these"
+    needs: [db]
+  - id: kmsg-cancels-staff-passed-over
+    rule: mcancel-1
+    file: packs/tutoring/automations.yaml
+    search: "    skips: { status: [cancelled] }\n    put_away: { status: [archived] }"
+    replace: "    put_away: { status: [archived] }"
+    run: cargo test -p server --all-features --test pair_cancels a_tutor_who_cancels_in_a_row_is_told_and_so_is_the_referent
+    fails_with: "the TUTOR, in the app and by email"
+    needs: [db]
+
+  - id: kmsg-cancels-staff-offered
+    rule: mcancel-1
+    file: packs/tutoring/messaging.d/tutor_cancels_staff.yaml
+    search: "    offered: [in_app, email]"
+    replace: "    channels: [in_app, email]"
+    run: cargo test -p server --all-features --test pair_cancels a_tutor_who_cancels_in_a_row_is_told_and_so_is_the_referent
+    fails_with: "coordinators only when the agency ASKS"
+    needs: [db]
+  - id: kmsg-cancels-remote-alone
+    rule: mcancel-1
+    file: packs/tutoring/messaging.d/tutor_cancels_row.yaml
+    search: "record.status == 'active' && record.delivery_mode == 'remote'"
+    replace: "record.status == 'active'"
+    run: cargo test -p server --all-features --test pair_cancels a_pair_that_went_to_a_school_since_is_not_told_of
+    fails_with: "a pair AT A SCHOOL BY NOW"
+    needs: [db]
+  - id: kmsg-cancels-not-to-oneself
+    rule: mcancel-1
+    file: packs/tutoring/messaging.d/tutor_cancels_referent.yaml
+    search: " && record.referent_id != record.provider_id"
+    replace: "  "
+    run: cargo test -p server --all-features --test pair_cancels a_pair_on_site_or_followed_by_its_tutor_is_not_told_of
+    fails_with: "the tutor FOLLOWS their own pair"
+    needs: [db]
+
+  - id: kmsg-cancels-one-alert
+    rule: mcancel-1
+    file: packs/tutoring/automations.yaml
+    search: "record.engagement_id != null && record.delivery_mode != 'remote' && record.cancel_counted_at"
+    replace: "record.engagement_id != null && record.cancel_counted_at"
+    run: cargo test -p server --all-features --test pair_cancels a_pair_on_site_or_followed_by_its_tutor_is_not_told_of
+    fails_with: "a REMOTE pair has BOTH alerts"
+    needs: [db]
+
+  - id: kmsg-cancels-pair-tutor
+    rule: mcancel-2
+    file: crates/kernel/src/automations/counted.rs
+    search: ".map(|a| matches!(whose.get(&by.field), Some(Value::Uuid(b)) if a == b)),"
+    replace: ".map(|_| !whose.contains_key(\"\")),"
+    run: cargo test -p server --all-features --test pair_cancels an_archived_session_and_another_tutors_change_nothing
+    fails_with: "ANOTHER TUTOR cancelled their own"
+    needs: [db]
+
+  - id: kmsg-cancels-put-away
+    rule: mcancel-2
+    file: packs/tutoring/automations.yaml
+    search: "    put_away: { status: [archived] }\n"
+    replace: "    # removed\n"
+    run: cargo test -p server --all-features --test pair_cancels an_archived_session_and_another_tutors_change_nothing
+    fails_with: "one ARCHIVED since counts"
+    needs: [db]
+
+  - id: kmsg-cancels-put-away-by-staff
+    rule: mcancel-2
+    file: crates/kernel/src/automations/counted.rs
+    search: "            Some(false) => Is::Skipped,"
+    replace: "            Some(false) => Is::Other,"
+    run: cargo test -p server --all-features --test pair_cancels an_archived_session_and_another_tutors_change_nothing
+    fails_with: "one that STAFF cancelled ends the run once put away"
+    needs: [db]
+
+  - id: kmsg-cancels-put-away-held
+    rule: mcancel-2
+    file: crates/kernel/src/automations/counted.rs
+    search: "            None => Is::Other,"
+    replace: "            None => Is::Skipped,"
+    run: cargo test -p server --all-features --test pair_cancels an_archived_session_and_another_tutors_change_nothing
+    fails_with: "one that TOOK PLACE and was archived"
+    needs: [db]

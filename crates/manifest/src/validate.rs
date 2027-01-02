@@ -168,6 +168,7 @@ pub const VERSION: &str = "version";
 /// not a counted array: two branches that each add a table then merge without a conflict and still compile.
 pub const KERNEL_TABLES: &[&str] = &[
     "assisted_requests",
+    "counts_told",
     "accounts",
     "platform_operators",
     "operator_requests",
@@ -1126,6 +1127,7 @@ fn automations(
         }
         label(f, &p.label)?;
     }
+    crate::counting::check(m).map_err(|e| err(f, e))?;
     let mut versions = BTreeSet::new();
     for a in &af.automations {
         let what = format!("automation {} v{}", a.id, a.version);
@@ -1257,6 +1259,10 @@ fn automations(
                         ));
                     }
                 }
+            }
+            Trigger::Counted { by, rules, .. } => {
+                crate::counting::trigger(m, b, by, rules)
+                    .map_err(|e| err(f, format!("{what}: counted: {e}")))?;
             }
             Trigger::Schedule {
                 at,

@@ -1,0 +1,161 @@
+# Mutation checks of lane K-MSG: the `counted` trigger (docs/lessons.d/kmsg-counting.md).
+format: mutations/1
+mutations:
+  - id: kmsg-count-once
+    rule: mcount-1
+    file: crates/kernel/src/automations/counted.rs
+    search: "let new = |r: &&Vec<Uuid>| !r.iter().any(|id| k.told.contains(id));"
+    replace: "let new = |_: &&Vec<Uuid>| true;"
+    run: cargo test -p kernel --all-features --lib tests::counted::a_run_is_told_of_in_the_order_planned
+    fails_with: "the SAME RUN is told of again"
+    needs: [db]
+
+  - id: kmsg-count-skipped
+    rule: mcount-1
+    file: crates/kernel/src/automations/counted.rs
+    search: "r if !c.skips.is_empty() && holds(r, &c.skips) => Is::Skipped,"
+    replace: "r if !c.skips.is_empty() && holds(r, &c.skips) => Is::Counted,"
+    run: cargo test -p kernel --all-features --lib tests::counted::a_run_is_told_of_in_the_order_planned
+    fails_with: "a SKIPPED one was counted"
+    needs: [db]
+
+  - id: kmsg-count-breaks
+    rule: mcount-1
+    file: crates/kernel/src/automations/counted.rs
+    search: "            _ => all.push(vec![]),"
+    replace: "            _ => {}"
+    run: cargo test -p kernel --all-features --lib tests::counted::a_run_is_told_of_in_the_order_planned
+    fails_with: "two with one KEPT BETWEEN them"
+    needs: [db]
+
+  - id: kmsg-count-to-come
+    rule: mcount-1
+    file: crates/kernel/src/automations/counted.rs
+    search: "let last = &rows[begun.saturating_sub(last)..begun];"
+    replace: "let last = &rows[begun.saturating_sub(last)..];"
+    run: cargo test -p kernel --all-features --lib tests::counted::a_window_is_told_of_again_once_it_went_below
+    fails_with: "sessions STILL TO COME counted"
+    needs: [db]
+
+  - id: kmsg-count-its-time
+    rule: mcount-1
+    file: crates/kernel/src/automations/counted.rs
+    search: "moved && *b > now"
+    replace: "moved && *b > now && false"
+    run: cargo test -p kernel --all-features --lib tests::counted::a_window_is_told_of_again_once_it_went_below
+    fails_with: "told WHEN THE LAST ONE'S TIME CAME"
+    needs: [db]
+
+  - id: kmsg-count-again
+    rule: mcount-1
+    file: crates/kernel/src/automations/counted.rs
+    search: "std::mem::replace(&mut k.reached, n >= least)"
+    replace: "{ let was = k.reached; k.reached |= n >= least; was }"
+    run: cargo test -p kernel --all-features --lib tests::counted::a_window_is_told_of_again_once_it_went_below
+    fails_with: "told AGAIN after it went below"
+    needs: [db]
+
+  - id: kmsg-count-still-reached
+    rule: mcount-1
+    file: crates/kernel/src/automations/counted.rs
+    search: "                    k.reached && !was\n"
+    replace: "                    k.reached\n"
+    run: cargo test -p kernel --all-features --lib tests::counted::a_window_is_told_of_again_once_it_went_below
+    fails_with: "looked at three times, ALERTED ONCE"
+    needs: [db]
+
+  - id: kmsg-count-one-alert
+    rule: mcount-1
+    file: crates/kernel/src/automations/counted.rs
+    search: "if new && rule.is_none() {"
+    replace: "if new {"
+    run: cargo test -p kernel --all-features --lib tests::counted::one_alert_for_a_pair_and_none_for_another
+    fails_with: "ONE ALERT, the first rule's"
+    needs: [db]
+
+  - id: kmsg-count-own-pair
+    rule: mcount-2
+    file: crates/kernel/src/automations/counted.rs
+    search: "            .filter(&c.of, Op::Eq, Value::Uuid(id))\n"
+    replace: "            // any pair\n"
+    run: cargo test -p kernel --all-features --lib tests::counted::one_alert_for_a_pair_and_none_for_another
+    fails_with: "one of ANOTHER PAIR counted"
+    needs: [db]
+
+  - id: kmsg-count-off
+    rule: mcount-1
+    file: crates/kernel/src/automations/counted.rs
+    search: "            if least == 0 {"
+    replace: "            if false && least == 0 {"
+    run: cargo test -p kernel --all-features --lib tests::counted::one_alert_for_a_pair_and_none_for_another
+    fails_with: "at 0 a rule is OFF"
+    needs: [db]
+
+  - id: kmsg-count-index
+    rule: mcount-2
+    file: crates/manifest/src/counting.rs
+
+    search: "i.columns.get(1..3).is_some_and(|c| c.iter().eq(want))"
+    replace: "{ let _ = want; true }"
+    run: cargo test -p manifest --lib tests::a_count_that_could_never_be_reached_is_refused
+    fails_with: "no refusal: no index of occurrence"
+
+  - id: kmsg-count-range
+    rule: mcount-1
+    file: crates/manifest/src/counting.rs
+    search: "&& d.max.is_some_and(|x| x <= most)"
+    replace: "&& d.max.is_some_and(|x| x <= most || true)"
+    run: cargo test -p manifest --lib tests::a_count_that_could_never_be_reached_is_refused
+    fails_with: "no refusal: is no int key from 0 to 60"
+
+  - id: kmsg-count-for
+    rule: mcount-1
+    file: crates/manifest/src/counting.rs
+    search: "if counted != Some(b.entity.as_str()) {"
+    replace: "if false && counted != Some(b.entity.as_str()) {"
+    run: cargo test -p manifest --lib tests::a_count_that_could_never_be_reached_is_refused
+    fails_with: "no refusal: is not counted for"
+
+  - id: kmsg-count-run-by
+    rule: mcount-1
+    file: crates/kernel/src/automations/counted.rs
+    search: "r if own == Some(true) && holds(r, &c.counts) => Is::Counted,"
+    replace: "r if holds(r, &c.counts) => Is::Counted,"
+    run: cargo test -p kernel --all-features --lib tests::counted::what_somebody_else_cancelled_is_passed_over
+    fails_with: "cancelled by SOMEBODY ELSE"
+    needs: [db]
+
+  - id: kmsg-count-run-by-known
+    rule: mcount-1
+    file: crates/manifest/src/counting.rs
+    search: "let known = b.commands.contains_key(cmd);"
+    replace: "let known = true;"
+    run: cargo test -p manifest --lib tests::a_count_that_could_never_be_reached_is_refused
+    fails_with: "no refusal: call_off is no command"
+
+  - id: kmsg-count-last-at-least
+    rule: mcount-1
+    file: crates/kernel/src/automations/counted.rs
+    search: "self.how_many(s, ctx, key).await?.max(least);"
+    replace: "self.how_many(s, ctx, key).await?;"
+    run: cargo test -p kernel --all-features --lib tests::counted::three_of_the_last_two_are_three
+    fails_with: "three of the LAST TWO are never told of"
+    needs: [db]
+
+  - id: kmsg-count-only-for
+    rule: mcount-2
+    file: packs/tutoring/automations.yaml
+    search: "    only_for: { delivery_mode: [remote] }"
+    replace: "    # removed"
+    run: cargo test -p server --all-features --test pair_cancels a_pair_on_site_or_followed_by_its_tutor_is_not_told_of
+    fails_with: "a pair at a school PLANS JOBS for nothing"
+    needs: [db]
+
+  # A counting in a file of automations.d is read as one in the shared file is.
+  - id: kmsg-count-read-from-its-folder
+    rule: mcount-3
+    file: crates/manifest/src/pack_folders.rs
+    search: "add_named(path, \"counting\", &mut all.counting, counting, |c| &c.id)?;"
+    replace: "drop(counting);"
+    run: cargo test -p manifest --lib a_pack_reads_the_same_from_its_folders
+    fails_with: "no counting tutor_cancels"

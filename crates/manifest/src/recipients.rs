@@ -39,7 +39,7 @@ fn except(b: &Blueprint, fields: &[String]) -> Result<(), String> {
 }
 
 /// The rows of `of` that reference a record of `b` by `by` and hold these values.
-fn rows_of(
+pub(crate) fn rows_of(
     b: &Blueprint,
     of: &Blueprint,
     by: &str,
@@ -78,7 +78,10 @@ fn unless(m: &Manifest, b: &Blueprint, d: &AlreadyDone) -> Result<(), String> {
 }
 
 /// The values are among the options or the states of their fields.
-fn known_values(of: &Blueprint, where_in: &BTreeMap<String, Vec<String>>) -> Result<(), String> {
+pub(crate) fn known_values(
+    of: &Blueprint,
+    where_in: &BTreeMap<String, Vec<String>>,
+) -> Result<(), String> {
     for (f, values) in where_in {
         let state = of.lifecycle.as_ref().filter(|lc| lc.field == *f);
         let known = |v: &&String| match state {
@@ -270,7 +273,9 @@ pub(crate) fn check(
     if n.except_actor {
         let timed = matches!(
             trigger,
-            None | Some(Trigger::RelativeTime { .. } | Trigger::Schedule { .. })
+            None | Some(
+                Trigger::RelativeTime { .. } | Trigger::Schedule { .. } | Trigger::Counted { .. }
+            )
         );
         if timed {
             return Err("except_actor: nobody acts when a time comes".into());

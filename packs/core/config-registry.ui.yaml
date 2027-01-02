@@ -98,6 +98,9 @@ keys:
   occurrence.cancel_alert_count: { group: sessions, order: 16, risk: low, help: registry.help.occurrence.cancel_alert_count, level: advanced }
   occurrence.cancel_alert_days: { group: sessions, order: 18, risk: low, help: registry.help.occurrence.cancel_alert_days, level: advanced }
   occurrence.cancel_alert_ignores: { group: sessions, order: 19, risk: low, help: registry.help.occurrence.cancel_alert_ignores, level: advanced }
+  occurrence.provider_cancel_row: { group: sessions, order: 21, risk: low, help: registry.help.occurrence.provider_cancel_row, level: advanced }
+  occurrence.provider_cancel_count: { group: sessions, order: 22, risk: low, help: registry.help.occurrence.provider_cancel_count, level: advanced }
+  occurrence.provider_cancel_last: { group: sessions, order: 23, risk: low, help: registry.help.occurrence.provider_cancel_last, level: advanced }
   occurrence.join_window_minutes: { group: sessions, order: 20, risk: low, help: registry.help.occurrence.join_window_minutes, level: simple, sentence: registry.sentence.occurrence.join_window_minutes, effect: registry.effect.occurrence.join_window_minutes, words: registry.words.occurrence.join_window_minutes }
   occurrence.overrun_grace_minutes: { group: sessions, order: 30, risk: low, help: registry.help.occurrence.overrun_grace_minutes, level: simple, sentence: registry.sentence.occurrence.overrun_grace_minutes, effect: registry.effect.occurrence.overrun_grace_minutes, words: registry.words.occurrence.overrun_grace_minutes }
   video.reconnect_attempts: { group: sessions, order: 35, risk: low, help: registry.help.video.reconnect_attempts, level: advanced }

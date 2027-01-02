@@ -295,6 +295,10 @@ pub(crate) const TABLES: &[(&str, What)] = &[
             closed: &["kind", "flow", "job_key", "entity", "state"],
         },
     ),
+    (
+        "counts_told",
+        What::Nobody("the ids of a record and of those counted for it"),
+    ),
     ("operator_requests", What::Nobody(PLATFORM)),
     ("org_closure", What::Nobody("the agency's places")),
     ("org_unit_config_values", What::Nobody(SETTINGS)),
