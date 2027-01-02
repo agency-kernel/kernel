@@ -1551,3 +1551,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2027-01-02 04:23 | `approved/kgap/shard-docs/0bda3796a680` | 1 | conflict | kgap/shard-docs does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53243667794 |
 | 2027-01-02 04:24 | `approved/kgap/archive-split/57b0e4544954` | 1 | conflict | kgap/archive-split does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53243667794 |
 | 2027-01-02 05:09 | `approved/kds/push-register/265ab67a688f` | 1 | landed | in a batch of 4; main is now 597d597ac558; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53244544851 |
+| 2027-01-02 05:09 | `approved/kconn/signin-outage/e0c9b043a525` | 1 | landed | in a batch of 4; main is now 597d597ac558; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53244544851 |
