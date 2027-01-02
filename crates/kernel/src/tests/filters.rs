@@ -76,6 +76,7 @@ fn sql_of(j: J, access: &Residual, target_view: &Residual) -> query::Built {
         internal_view: Residual::Always,
         self_view: None,
         related: Default::default(),
+        related_lookups: Default::default(),
     };
     query::select_filtered(
         t,
@@ -404,6 +405,7 @@ fn reference_terms_are_bounded_by_the_target_view() {
         internal_view: Residual::Always,
         self_view: None,
         related: Default::default(),
+        related_lookups: Default::default(),
     };
     let mut binder = query::Binder::new(TenantId(Uuid::nil()));
     assert!(matches!(c.render(&mut binder), Err(KernelError::Forbidden)));
@@ -486,6 +488,7 @@ fn compiled_filters_pass_the_sql_lint_under_real_residuals() {
                 internal_view: Residual::Always,
                 self_view: None,
                 related: Default::default(),
+                related_lookups: Default::default(),
             };
             query::count_grouped(
                 learners,
@@ -575,6 +578,7 @@ fn an_exists_term_passes_the_sql_lint_and_keeps_its_tenant_bound() {
             internal_view: Residual::Always,
             self_view: None,
             related: BTreeMap::from([("availabilities", wv)]),
+            related_lookups: Default::default(),
             linked: vec![],
         };
         let built = query::select_filtered(
@@ -598,6 +602,90 @@ fn an_exists_term_passes_the_sql_lint_and_keeps_its_tenant_bound() {
         checked += 1;
     }
     assert!(checked >= 2, "linted {checked} statements");
+}
+
+/// k-search-related: a word looked for on the child rows is held to the tenant and to the reader's own view of them, the
+/// name looked up on such a row too, and passes the SQL lint.
+#[test]
+fn a_search_through_a_related_set_passes_the_sql_lint() {
+    let cat = Catalog::builtin();
+    let table = |n: &str| cat.table(n).unwrap();
+    let (sessions, on_it, people) = (
+        table("occurrences"),
+        table("participations"),
+        table("individuals"),
+    );
+    let name = on_it.lookups.iter().find(|c| c.name == "party_label");
+    let name = name.unwrap();
+    let eng = AccessEngine::builtin().unwrap();
+    let staff = PrincipalInfo {
+        roles: ["coordinator".to_string()].into(),
+        scopes: [("coordinator".to_string(), vec![Uuid::nil()])].into(),
+        reads: [("coordinator".to_string(), vec!["site".to_string()])].into(),
+        ..Default::default()
+    };
+    let seen = |t: &Table| {
+        let (of, who) = (TenantId(Uuid::nil()), ActorId(Uuid::nil()));
+        let map = t.access.as_ref().unwrap();
+        let r = eng.residual(map, of, who, &staff, "view", NOW).unwrap();
+        assert!(matches!(r, Residual::Conditional(_)), "{}", t.name);
+        r
+    };
+    let words = filter::search_terms(&["participants.party_label".to_string()], "zoe");
+    let mut c = Compiled {
+        plan: filter::check_search(sessions, &words, &limits())
+            .unwrap()
+            .unwrap(),
+        outer: sessions,
+        counts: vec![],
+        lookups: vec![],
+        targets: BTreeMap::new(),
+        calendar: None,
+        internal_view: Residual::Always,
+        self_view: None,
+        related: BTreeMap::from([("participations", seen(on_it))]),
+        related_lookups: BTreeMap::from([(
+            "participations",
+            vec![query::Lookup {
+                name: name.name,
+                table: people,
+                by: name.by,
+                on: name.on,
+                field: name.field,
+                ty: name.ty,
+                view: seen(people),
+                named: vec![],
+                shared: None,
+                list: false,
+                internal: None,
+            }],
+        )]),
+        linked: vec![],
+    };
+    let build = |c: &Compiled| {
+        query::select_filtered(
+            sessions,
+            TenantId(Uuid::nil()),
+            &ListQuery::default(),
+            Some(c),
+            &Residual::Always,
+            Limits::declared().list,
+        )
+    };
+    let sql = build(&c).unwrap().sql;
+    for part in [
+        "FROM participations AS participations WHERE participations.tenant_id = $1 AND",
+        "FROM individuals AS _lk WHERE _lk.tenant_id = $1 AND",
+    ] {
+        assert!(sql.contains(part), "SEARCH TENANT: {part}: {sql}");
+    }
+    let v = lint::lint(&sql, &cat.tenant_table_names());
+    assert!(v.is_empty(), "{sql}\n=> {v:?}");
+    c.related_lookups.clear();
+    assert!(
+        build(&c).is_err(),
+        "a name nobody asked the reader's view of"
+    );
 }
 
 fn utc(s: &str) -> chrono::DateTime<Utc> {

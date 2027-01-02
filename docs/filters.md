@@ -50,6 +50,9 @@ keys are refused. A term's field must be in the blueprint's `list.filter` (or, f
   the outer ones, the `exists` is one level of depth). A field the set does not name is `list.not_filterable`, an
   `exists` inside another `filter.nested_exists`. Rendered as a correlated `EXISTS` under the reader's own view of
   the child table: a child row they may not view never makes a row match.
+- A list's search may look through a related set: `list.search: [participants.party_label]` finds a row by a field its
+  child's own list searches (`?q=`), under the same view of the child rows and of the name looked up there. It is no
+  filter field. Refused at load for an entity some read as a summary only.
 - `range`: `from` inclusive, `to` exclusive, either may be absent. Dates `YYYY-MM-DD`, timestamps RFC 3339.
 - `relative`: `span` is `today`, `this_week`, `this_month`, `last_3_months` (the three calendar months ending with this
   one), `this_year`, `last_days` or `next_days` (the last two with `n` ≥ 1). A calendar span (all but the last two)

@@ -12095,7 +12095,7 @@ fn a_lookup_filters_and_a_field_lookup_needs_no_display() {
         (UNIT, "name", "site_rooms"),
         (
             OCC,
-            "title, provider_label, beneficiary_label",
+            "title, provider_label, beneficiary_label, participants.party_label, guests.first_name, guests.last_name",
             "level_labels",
         ),
     ] {
@@ -13878,6 +13878,41 @@ fn a_related_set_names_plain_visible_fields_only() {
         "  related:\n    - {{ name: people, entity: individual, by: site_id, where: {{ kind: [dragon] }}, fields: [kind] }}\n{at}"
     );
     refused(OU, at, &wh, "list.related people: where kind:");
+}
+
+/// k-search-related: a list searches its related rows by what their own list searches, and by nothing else. An entity some
+/// read as a summary only does not, or their search would be refused whole.
+#[test]
+fn a_search_through_a_related_set_names_what_its_own_list_searches() {
+    const SESSION: &str = "packs/tutoring/blueprints/occurrence.yaml";
+    const PERSON: &str = "packs/tutoring/blueprints/individual.yaml";
+    let at = "guests.last_name]";
+    for (path, why) in [
+        (
+            "guests.phone",
+            "phone is not in the list.search of event_guest",
+        ),
+        (
+            "guests.first_name.x",
+            "first_name.x is not in the list.search",
+        ),
+        (
+            "participants.note",
+            "note is not in the list.search of participation",
+        ),
+        ("nobody.first_name", "no list.related nobody"),
+    ] {
+        let to = format!("guests.last_name, {path}]");
+        refused(SESSION, at, &to, &format!("list.search {path}: {why}"));
+    }
+    let search = "  search: [first_name, last_name";
+    let to = format!("{search}, availability.weekday");
+    refused(
+        PERSON,
+        search,
+        &to,
+        "some read this entity as a summary only",
+    );
 }
 
 /// The roles a session names its people by are options of the participation's `role`: each has its words in both

@@ -1,0 +1,31 @@
+# Search through related rows (k-search-related): held to the reader's view of the child rows, to the set's own rows, and
+# to what the child's own list searches.
+format: mutations/1
+mutations:
+  # Someone finds an event by a guest they do not read, and a pupil finds out who else comes.
+  - id: related-search-view
+    rule: S66
+    file: crates/kernel/src/browse.rs
+    search: "            related.insert(n, self.on_lists(s, ct, view)?);"
+    replace: "            related.insert(n, self.on_lists(s, ct, view).map(|_| Residual::Always)?);"
+    run: cargo test -p server --all-features --test event_guests an_event_is_found_by
+    fails_with: "A GUEST THE TUTOR DOES NOT READ"
+    needs: [db]
+
+  - id: related-search-taking-part
+    rule: C99
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "- { name: participants, entity: participation, by: occurrence_id, where: { status: [active] }, fields: [role] }"
+    replace: "- { name: participants, entity: participation, by: occurrence_id, fields: [role] }"
+    run: cargo test -p server --all-features --test event_guests an_event_is_found_by
+    fails_with: "SOMEONE TAKEN OFF"
+    needs: [db]
+
+  # A guest's telephone is searched, which no list of guests does.
+  - id: related-search-own-list
+    rule: S66
+    file: crates/manifest/src/related.rs
+    search: "if field.contains('.') || !c.list.search.iter().any(|f| f == field) {"
+    replace: "if field.contains('.') {"
+    run: cargo test -p manifest --all-features --lib a_search_through_a_related_set
+    fails_with: "no refusal: list.search guests.phone"

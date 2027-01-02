@@ -193,7 +193,8 @@ pub struct FieldRules {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ListDecl {
-    /// Text fields a free-text search matches (case-insensitive substring).
+    /// Text fields a free-text search matches (case-insensitive substring). `<set>.<field>`: a field that the entity of
+    /// a `related` set searches itself, on the rows of the set the reader may view (an event by who takes part).
     #[serde(default)]
     pub search: Vec<String>,
     #[serde(default)]

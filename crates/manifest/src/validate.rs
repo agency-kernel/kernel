@@ -2564,6 +2564,11 @@ fn blueprint(
         ("sort", &l.sort),
     ] {
         for x in xs {
+            if what == "search" && x.contains('.') {
+                crate::related::searched(m, b, x)
+                    .map_err(|e| err(f, format!("list.search {x}: {e}")))?;
+                continue;
+            }
             // A json field has no filter operator (docs/filters.md) unless it is a multi-select or a list of references
             // (`contains_any`), and
             // search is over text. Read-model labels sort only (a label is masked per reader, S66); a count sorts and

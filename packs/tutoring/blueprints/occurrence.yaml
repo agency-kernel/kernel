@@ -187,8 +187,9 @@ indexes:
   - { name: occ_beneficiary_starts, columns: [tenant_id, beneficiary_id, starts_at] }
 # Fields lists and declared filters (a schedule's fan-out filter, docs/automations.md) may filter on.
 list:
-  # Also by either name, for whoever reads it on the row.
-  search: [title, provider_label, beneficiary_label]
+  # Also by either name, for whoever reads it on the row, and by the name of anyone taking part, or of a guest, for
+  # whoever reads that row of the event.
+  search: [title, provider_label, beneficiary_label, participants.party_label, guests.first_name, guests.last_name]
   filter: [status, starts_at, site_id, provider_id, beneficiary_id, engagement_id, delivery_mode, kind, series_id, parent_id, meeting_type, audience, theme_id, event_type_id, activity_id, programme_id, level_ids, legacy_id, justification, cancel_reason_id, stage]
   sort: [starts_at, title, status]
   default_sort: starts_at
@@ -200,6 +201,9 @@ list:
     - { name: givers, entity: participation, by: occurrence_id, where: { role: [provider], status: [active] }, fields: [party_id] }
     # The feedback of a session, as far as its reader sees it (a draft is its writer's alone).
     - { name: feedback, entity: session_feedback, by: occurrence_id, fields: [status] }
+    # Anyone taking part, and the guests on file.
+    - { name: participants, entity: participation, by: occurrence_id, where: { status: [active] }, fields: [role] }
+    - { name: guests, entity: event_guest, by: occurrence_id, where: { status: [on_file] }, fields: [status] }
 # A person's own activity feed (k-person-history, G-TRI-ACTFED-1): their sessions that are over, whoever was absent, as
 # main tutor or on the roster. Each tutor of a joint session has their own session within it: that one counts, not the
 # shared one above it (without such sessions it shows to nobody). A field event's other givers have it only where they may
