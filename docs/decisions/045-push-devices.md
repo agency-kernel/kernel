@@ -75,6 +75,15 @@ address. This is tier 1 (messaging, identity): a token on the wrong person sends
    command, so this check at send is the wall. Ending the last membership now also deletes the person's devices.
    The erase row will delete every contact point of a person, devices included.
 
+7. **The app's side** (k-push-register, `runtime/src/push-device.ts`, web and phone). The app registers at each start and
+   when the token changes. The token comes from a push service its shell puts in place; until the platform has a push
+   project no app has one, and nothing is read or sent. Asking the person to allow notifications belongs to that
+   service. At sign-out the app removes the device and also gives the token back to the platform. Without network both
+   can fail: the token then lives, and a message for who left may still show, until the app starts again with network.
+   The device keeps a mark for that. Every start, also with nobody signed in, first gives the marked token back, and
+   nobody is registered before that worked. The same holds when the device was last registered for another person or
+   agency: this closes the crashed-phone case of decision 1.
+
 ## Alternatives
 
 - **The app sends the token in a profile field.** Rejected: any form that edits a person could set someone else's

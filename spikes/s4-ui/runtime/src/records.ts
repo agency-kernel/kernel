@@ -318,6 +318,10 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
   let prefsRead: Promise<Record<string, string> | null> | null = null;
   // the person's writes, one after another: the last change pressed is the last the server keeps
   let prefsWrites: Promise<unknown> = Promise.resolve();
+  const toDevice = async (device: string, init: RequestInit): Promise<string | null> => {
+    const r = await fetch(`${base}/v1/me/devices/${encodeURIComponent(device)}`, { ...init, headers: headers() });
+    return r.ok ? null : (await problem(r)).code;
+  };
   /** One `PUT /v1/me/prefs`; never throws: false when not kept. Its answer (the whole set) becomes the read's. */
   const putPrefs = async (change: Record<string, string | null>): Promise<boolean> => {
     try {
@@ -693,6 +697,15 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
       } catch {
         return undefined;
       }
+    },
+    /** k-push-register: this device with its push token, for the signed-in person (`PUT /v1/me/devices/{device}`); the
+     *  reason's code when refused, null when done. */
+    putDevice(device: string, token: string, platform: string): Promise<string | null> {
+      return toDevice(device, { method: 'PUT', body: JSON.stringify({ token, platform }) });
+    },
+    /** Takes this device away (signing out); sent on although the page is leaving. */
+    dropDevice(device: string): Promise<string | null> {
+      return toDevice(device, { method: 'DELETE', keepalive: true });
     },
     /**
      * k-user-prefs: the signed-in person's own preferences (`GET /v1/me/prefs`: kept keys and their texts, the kernel
