@@ -1555,3 +1555,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2027-01-02 05:09 | `approved/kppl/file-dates-birthplace/ee8119089805` | 1 | landed | in a batch of 4; main is now 597d597ac558; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53244544851 |
 | 2027-01-02 05:09 | `approved/kgap/worker-flake/b29215beafbe` | 1 | landed | in a batch of 4; main is now 597d597ac558; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53244544851 |
 | 2027-01-02 05:11 | `approved/kds/lists-look/b404a9243a36` | 1 | conflict | kds/lists-look does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53244544851 |
+| 2027-01-02 05:45 | `approved/kgap/shard-docs/c0a8b7ec7b76` | 1 | landed | main is now ec6c8d2ed9bf; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53249718996 |
