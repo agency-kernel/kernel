@@ -1522,3 +1522,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2027-01-01 23:14 | `approved/kid/picture-csp-specs/8e90718fa653` | 1 | landed | in a batch of 6; main is now 206fc85e00b2; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53207873021 |
 | 2027-01-01 23:14 | `approved/kgap/pack-folders/ab6b3fce0e86` | 1 | landed | in a batch of 6; main is now 206fc85e00b2; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53207873021 |
 | 2027-01-02 00:02 | `approved/kmsg/test-dates-2/ebdc30835639 approved/krpt/report-handover/9c3db1a9fad1` | 1 | batch-red | failed: ci; every tag kept; its halves run next | https://github.com/agency-kernel/kernel/actions/runs/53214529194 |
+| 2027-01-02 00:38 | `approved/kmsg/test-dates-2/ebdc30835639` | 1 | landed | main is now 08858dd9d197; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53218409926 |
