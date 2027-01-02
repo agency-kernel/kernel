@@ -1528,3 +1528,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2027-01-02 01:52 | `approved/kses/meeting-stages/1429a8d7203e` | 1 | landed | in a batch of 6; main is now 49668495fa8f; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53218409926 |
 | 2027-01-02 01:52 | `approved/kgap/overlay-upgrade-own/a40367d5e822` | 1 | landed | in a batch of 6; main is now 49668495fa8f; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53218409926 |
 | 2027-01-02 01:52 | `approved/ksrc/people-forms-search/6218a91eb917` | 1 | landed | in a batch of 6; main is now 49668495fa8f; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53218409926 |
+| 2027-01-02 01:52 | `approved/kds/search-chips/b64e23e0efe1` | 1 | landed | in a batch of 6; main is now 49668495fa8f; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/53218409926 |
