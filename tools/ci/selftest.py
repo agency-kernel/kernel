@@ -508,10 +508,13 @@ def prune_case(d: Path) -> None:
     print("cache prune")
     t = d / "target"
     keep = ["debug/deps/libserde-0123456789abcdef.rlib", "debug/deps/libkernel_extra-0123456789abcdef.rlib",
-            "debug/.fingerprint/serde-0123456789abcdef/x", "debug/build/ring-0123456789abcdef/out"]
+            "debug/.fingerprint/serde-0123456789abcdef/x", "debug/build/ring-0123456789abcdef/out",
+            # cargo 1.100's layout: build/<package>/<hash>/ (a dependency named like a member is kept)
+            "debug/build/serde/0123456789abcdef/out/x", "debug/build/kernel-extra/0123456789abcdef/fingerprint"]
     drop = ["debug/deps/libkernel-0123456789abcdef.rlib", "debug/deps/kernel_api-0123456789abcdef",
             "debug/deps/server-fedcba9876543210.d", "debug/.fingerprint/kernel-api-0123456789abcdef/x",
-            "debug/build/kernel-0123456789abcdef/out", "debug/incremental/k/x", "debug/server"]
+            "debug/build/kernel-0123456789abcdef/out", "debug/incremental/k/x", "debug/server",
+            "debug/build/kernel/0123456789abcdef/out/x", "debug/build/server/fedcba9876543210/fingerprint"]
     for rel in keep + drop:
         (t / rel).parent.mkdir(parents=True, exist_ok=True)
         (t / rel).write_text("x")
@@ -519,6 +522,8 @@ def prune_case(d: Path) -> None:
     expect(all((t / k).exists() for k in keep), "prune keeps dependency builds (also one named like a member)")
     left = [r for r in drop if (t / r).exists()]
     expect(not left, f"prune drops the workspace's own artifacts ({left})")
+    new = [r for r in ("debug/build/kernel", "debug/build/server") if (t / r).exists()]
+    expect(not new, f"prune drops a member's build/<package>/ directory, the layout of cargo 1.100 ({new})")
 
 
 def concurrency_case() -> None:
