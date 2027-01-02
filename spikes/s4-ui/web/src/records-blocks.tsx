@@ -35,6 +35,8 @@ import { ConfirmDialog } from './blocks/confirm/web.tsx';
 import { MultiPicker } from './multi-picker.tsx';
 import { cardsAt, hideOrder, keptLayout, layoutKey, podiumOf, rankField, ranks } from './blocks/table/logic.ts';
 import { useColumnFit } from './blocks/table/fit.ts';
+import './blocks/list-tools/styles.css';
+import { listLook } from '@s4/runtime';
 import { RowDetail, RowDetailToggle } from './blocks/row-detail/web.tsx';
 import { LookupInput } from './blocks/picker/lookup.tsx';
 import { clearable, edited, filledBy, missingWords, newEdit, optionText, otherAsked, otherOf, pickerArgs, sourceOf } from './blocks/picker/logic.ts';
@@ -244,10 +246,12 @@ export const shownFor = (a: { show_if?: string; command?: string; when_unavailab
 
 /** A row action's look: an icon-only button (its label as the accessible name) when it names a known icon, its icon
  *  and border in the action's tone (iconButton.* when none); the text button otherwise. */
-export function actionLook(a: { icon?: string; tone?: string; label?: string }, base: string): { className: string; style?: Record<string, string>; 'aria-label'?: string; title?: string; data?: { 'data-tone'?: string }; body: ReactNode } {
+export function actionLook(a: { icon?: string; tone?: string; label?: string }, base: string, named = false): { className: string; style?: Record<string, string>; 'aria-label'?: string; title?: string; data?: { 'data-tone'?: string }; body: ReactNode } {
   const icon = a.icon ? <Icon name={a.icon} /> : null;
   if (!icon) return { className: base, body: a.label };
   const tone = a.tone ? toneOf(a.tone) : undefined;
+  // in a menu (`named`) the icon stands before its words
+  if (named) return { className: base, style: tone ? { color: toneCssVar(tone) } : undefined, data: tone ? { 'data-tone': tone } : {}, body: <>{icon} {a.label}</> };
   return {
     className: `${base} icon-btn`,
     style: tone ? { color: toneCssVar(tone), borderColor: toneCssVar(tone) } : undefined,
@@ -258,7 +262,7 @@ export function actionLook(a: { icon?: string; tone?: string; label?: string }, 
   };
 }
 
-export function RowAction({ a, ctx, row, meta }: { a: any; ctx: RenderCtx; row: Row; meta?: EntityMeta | null }) {
+export function RowAction({ a, ctx, row, meta, named }: { a: any; ctx: RenderCtx; row: Row; meta?: EntityMeta | null; named?: boolean }) {
   const [open, setOpen] = useState(false);
   const [asking, setAsking] = useState(false);
   const [val, setVal] = useState('');
@@ -270,7 +274,7 @@ export function RowAction({ a, ctx, row, meta }: { a: any; ctx: RenderCtx; row: 
   const whyId = `why-${a.command}-${row.id}`.replace(/[^a-zA-Z0-9_-]/g, '-');
   // a link the server gives for the row (a session's join link): offered only when it answers
   if (a.kind === 'link_from') return <LinkFrom a={a} ctx={ctx} row={row} />;
-  const look = actionLook(a, a.confirm?.danger && !a.icon ? 'btn danger' : 'btn');
+  const look = actionLook(a, a.confirm?.danger && !a.icon ? 'btn danger' : 'btn', named);
   // a form on a route (a call's dialog): the server decides the row when the form posts
   if (a.kind === 'route')
     return (
@@ -458,6 +462,7 @@ const TableBody = ({ node, ctx, memKey, moved, at, write }: NodeProps & Kept) =>
       live = false;
     };
   }, [prefKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const look = listLook(ctx.theme);
   const pickView = (v: 'table' | 'cards') => {
     setView(v);
     if (prefKey) void api(ctx).setPrefs({ [prefKey]: v });
@@ -574,7 +579,8 @@ const TableBody = ({ node, ctx, memKey, moved, at, write }: NodeProps & Kept) =>
     return picked.length ? picked : p.columns;
   }, [viewCols, p.columns]);
   // G-RESP-2: while the table is wider than its frame, its lowest-priority columns give way (named in a note)
-  const order = useMemo(() => hideOrder(cols), [cols]);
+  // (a look that keeps the name in sight scrolls sideways instead, ds-lists)
+  const order = useMemo(() => (look.fixed ? [] : hideOrder(cols)), [cols, look.fixed]);
   const [hiddenCount, fitFrame] = useColumnFit(order, `${cols.map(fieldOf).join(',')}|${res.rows.map((r) => String(r.id)).join(',')}|${view}`);
   const gone = new Set(order.slice(0, hiddenCount));
   const shown = cols.filter((_, i) => !gone.has(i));
@@ -634,12 +640,12 @@ const TableBody = ({ node, ctx, memKey, moved, at, write }: NodeProps & Kept) =>
   // the row's actions it shows (`show_if`), the first `row_actions_inline` inline and the rest in its overflow menu (G77)
   const actions = (row: Row) => {
     if (!acts.length) return false;
-    const { inline, more } = splitActions(acts.map((a, i) => ({ a, i })).filter(({ a }) => shownFor(a as { show_if?: string; command?: string; when_unavailable?: string }, ctx, row)), p.row_actions_inline);
-    const el = ({ a, i }: { a: DocAction; i: number }) => <RowAction key={i} a={a} ctx={ctx} row={row} meta={meta} />;
+    const { inline, more } = splitActions<{ a: DocAction; i: number }>(acts.map((a, i) => ({ a, i })).filter(({ a }) => shownFor(a as { show_if?: string; command?: string; when_unavailable?: string }, ctx, row)), look.menu ? 0 : p.row_actions_inline);
+    const el = ({ a, i }: { a: DocAction; i: number }) => <RowAction key={i} a={a} ctx={ctx} row={row} meta={meta} named={look.menu} />;
     return (
       <div className="row-actions">
         {inline.map(el)}
-        <RowActionsMenu label={ctx.s('table.more_actions', 'More actions')} items={more.map(el)} />
+        <RowActionsMenu label={look.menu ? `${ctx.s('table.actions')}: ${rowName(row) || String(row.id)}` : ctx.s('table.more_actions', 'More actions')} items={more.map(el)} one={look.menu} />
       </div>
     );
   };
@@ -721,7 +727,7 @@ const TableBody = ({ node, ctx, memKey, moved, at, write }: NodeProps & Kept) =>
         </p>
       )}
       {!cards && res.rows.length > 0 && (
-        <div className="tbl-wrap" ref={fitFrame}>
+        <div className="tbl-wrap" ref={fitFrame} data-fixed={look.fixed || undefined} tabIndex={look.fixed ? 0 : undefined} role={look.fixed ? 'region' : undefined} aria-label={look.fixed ? (p.title ?? ctx.doc.title) : undefined}>
           <table className="tbl">
             <thead>
               <tr>
@@ -734,12 +740,12 @@ const TableBody = ({ node, ctx, memKey, moved, at, write }: NodeProps & Kept) =>
                 )}
                 {p.row_detail && <th scope="col"><span className="row-detail-sr">{p.row_detail.label ?? ctx.s('table.details', 'Details')}</span></th>}
                 {rankOf && <th scope="col">{p.rank.label ?? ctx.s('table.rank', 'Rank')}</th>}
-                {shown.map((c) => {
+                {shown.map((c, i) => {
                   const f = fieldOf(c);
                   const sortable = typeof c === 'object' && c.sort;
                   const dir = sort === f ? 'ascending' : sort === `-${f}` ? 'descending' : 'none';
                   return (
-                    <th key={f} scope="col" aria-sort={sortable ? dir : undefined}>
+                    <th key={f} scope="col" className={i === 0 ? 'col-name' : undefined} aria-sort={sortable ? dir : undefined}>
                       {sortable ? (
                         <button type="button" className="th-sort" onClick={() => setSort(sort === f ? `-${f}` : f)}>
                           {label(ctx, meta, c)}
@@ -765,7 +771,7 @@ const TableBody = ({ node, ctx, memKey, moved, at, write }: NodeProps & Kept) =>
                   )}
                   {rankOf && <td>{rankCell(row)}</td>}
                   {shown.map((c, i) => (
-                    <td key={fieldOf(c)} className={breaksAnywhere(columnValue(row, c)) ? 'cell-break' : undefined}>{i === 0 && rowLink(row) ? <a href={rowLink(row)!}>{cell(row, c, true)}</a> : cell(row, c)}</td>
+                    <td key={fieldOf(c)} className={[i === 0 && 'col-name', breaksAnywhere(columnValue(row, c)) && 'cell-break'].filter(Boolean).join(' ') || undefined}>{i === 0 && rowLink(row) ? <a href={rowLink(row)!}>{cell(row, c, true)}</a> : cell(row, c)}</td>
                   ))}
                   {acts.length > 0 && <td className="col-actions">{actions(row)}</td>}
                 </tr>

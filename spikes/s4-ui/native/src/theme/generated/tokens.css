@@ -135,6 +135,8 @@
   --color-tab-active-indicator: #2457d6;
   --size-tab-active-indicator-width: 3px;
   --font-weight-tab-active-weight: 600;
+  --list-actions: inline;
+  --list-frame: flow;
   --color-table-header-text: #475467;
   --color-table-header-rule: #d0d5dd;
   --size-table-header-rule-width: 1px;

@@ -17,8 +17,8 @@ mutations:
   - id: kgread-page-title-once-native-shell
     rule: kgread-page-title-once-1
     file: spikes/s4-ui/native/src/NativeApp.tsx
-    search: "{openingHeader(doc.root) ? <View style={{ flex: 1 }} /> : ("
-    replace: "{false ? <View style={{ flex: 1 }} /> : ("
+    search: "{openingHeader(doc.root) ? <View style={{ flex: 1 }} /> : titleLast ? null : title}"
+    replace: "{titleLast ? null : title}"
     dir: spikes/s4-ui
     run: npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off page-header
     fails_with: "PW9 native: ONE LEVEL-1 HEADING"

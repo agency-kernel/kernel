@@ -76,6 +76,7 @@ for (const [name, base] of [['web', WEB], ['native', NATIVE]] as const)
     await open(page, base, 320, 120, true);
     const nav = page.getByRole('navigation', { name: 'Main' });
     await nav.getByRole('button', { name: 'More', exact: true }).click();
+    await expect(nav.getByText('99+', { exact: true })).toBeVisible(); // the label is drawn a frame before its count, then makes room
     const [label, count] = await Promise.all([nav.getByText('Reports', { exact: true }).boundingBox(), nav.getByText('99+', { exact: true }).boundingBox()]);
     const apart = Math.max(count!.x - label!.x - label!.width, label!.x - count!.x - count!.width, count!.y - label!.y - label!.height, label!.y - count!.y - count!.height);
     expect(apart, 'THE COUNT IS CLEAR OF THE LABEL UNDER MORE').toBeGreaterThanOrEqual(0);

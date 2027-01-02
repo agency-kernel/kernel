@@ -1,0 +1,93 @@
+# Mutation checks of the lists' look (ds-lists; spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kds-lists.md.
+format: mutations/1
+mutations:
+  # A wide list drops columns by itself again.
+  - id: kds-li-all-columns
+    rule: kds-li-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "(look.fixed ? [] : hideOrder(cols))"
+    replace: "hideOrder(cols)"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-tools -g "fifteen columns"'
+    fails_with: "ALL COLUMNS STAY"
+
+  # The menu stays where it opened.
+  - id: kds-li-menu-moves
+    rule: kds-li-2
+    file: spikes/s4-ui/web/src/blocks/table-limits/web.tsx
+    search: "const scrolled = () => one && moved((n) => n + 1);"
+    replace: "const scrolled = () => {};"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-tools -g "five row actions"'
+    fails_with: "THE MENU GOES WITH ITS ROW"
+
+  # The first actions stay outside the menu.
+  - id: kds-li-menu-all
+    rule: kds-li-2
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "look.menu ? 0 : p.row_actions_inline"
+    replace: "p.row_actions_inline"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-tools -g "five row actions"'
+    fails_with: "one button per row"
+
+  # The menu's own button opens it again.
+  - id: kds-li-menu-toggle
+    rule: kds-li-2
+    file: spikes/s4-ui/web/src/blocks/table-limits/web.tsx
+    search: "!btn.current?.contains(e.target as Node)"
+    replace: "e.target !== btn.current"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-tools -g "five row actions"'
+    fails_with: "THE BUTTON CLOSES ITS MENU"
+
+  # The menu is higher than the room over its button.
+  - id: kds-li-low-window
+    rule: kds-li-2
+    file: spikes/s4-ui/web/src/blocks/table-limits/web.tsx
+    search: "bottom: innerHeight - b.top, maxHeight: b.top }"
+    replace: "bottom: innerHeight - b.top }"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-tools -g "on a low window, 1400 by 600"'
+    fails_with: "EVERY ACTION IS IN REACH ON A LOW WINDOW: .*, over the button"
+
+  # The menu is higher than the room under its button.
+  - id: kds-li-low-under
+    rule: kds-li-2
+    file: spikes/s4-ui/web/src/blocks/table-limits/web.tsx
+    search: "top: b.bottom, maxHeight: innerHeight - b.bottom }"
+    replace: "top: b.bottom }"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-tools -g "on a low window, 1400 by 600"'
+    fails_with: "EVERY ACTION IS IN REACH ON A LOW WINDOW: .*, under the button"
+
+  # The name scrolls away with the other columns.
+  - id: kds-li-name-stays
+    rule: kds-li-1
+    file: spikes/s4-ui/web/src/blocks/list-tools/styles.css
+    search: ".col-name { position: sticky; inset-inline-start: 0;"
+    replace: ".col-name { position: relative;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-tools -g "fifteen columns"'
+    fails_with: "THE NAME STAYS IN SIGHT"
+
+  # The other headers cover the name's.
+  - id: kds-li-corner
+    rule: kds-li-1
+    file: spikes/s4-ui/web/src/blocks/list-tools/styles.css
+    search: "th:is(.col-name, .col-actions) { z-index: 4; }"
+    replace: "th:is(.col-name, .col-actions) { z-index: 1; }"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-tools -g "fifteen columns"'
+    fails_with: "THE NAME'S HEADER IS OVER THE OTHER HEADERS"
+
+  # A printed list is cut at the height of a window.
+  - id: kds-li-print
+    rule: kds-li-5
+    file: spikes/s4-ui/web/src/blocks/list-tools/styles.css
+    search: "@media print { .tbl-wrap[data-fixed] { max-height: none; overflow: visible; } }"
+    replace: "/* none */"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-tools -g "a printed list"'
+    fails_with: "A PRINTED LIST HAS EVERY ROW"

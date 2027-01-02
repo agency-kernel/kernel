@@ -31,6 +31,8 @@ const NAMESPACES: readonly [prefix: string, namespace: string][] = [
   ['motion.', 'motion'],
   // where the shell's controls stand (ds-nav)
   ['layout.', 'layout'],
+  // how a list is drawn (ds-lists)
+  ['list.', 'list'],
 ];
 
 /** For a component token (a block part), the namespace by its value's kind: colours stay usable as `bg-*`/`text-*`. */

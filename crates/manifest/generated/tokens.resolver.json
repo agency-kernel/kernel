@@ -133,6 +133,8 @@
         "tab.weight": 600,
         "tab.active.weight": 700,
         "tab.paddingX": "14px",
+        "list.actions": "menu",
+        "list.frame": "fixed",
         "table.cell.paddingX": "{space.3}",
         "table.cell.paddingY": "{space.4}",
         "button.radius": "{radius.md}",

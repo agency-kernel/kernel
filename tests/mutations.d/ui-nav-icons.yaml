@@ -17,7 +17,7 @@ mutations:
   - id: ui-nav-icons-native
     rule: uifix-ni-1
     file: spikes/s4-ui/native/src/NativeApp.tsx
-    search: "        <Icon name={it.icon} size={20} color={selected ? theme['color.brand.onPrimary'] : theme['color.text.default']} />"
+    search: "        <Icon name={it.icon} size={20} color={theme[selected ? 'nav.item.current.icon' : 'color.text.default']} />"
     replace: "        {null}"
     dir: spikes/s4-ui
     run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off nav-icons -g "native sidebar"'

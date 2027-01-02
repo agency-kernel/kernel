@@ -325,6 +325,11 @@
       "weight":     { "$type": "fontWeight", "$value": "{font.weight.strong}" }
     }
   },
+  "list": {
+    "$description": "How a list is drawn (ds-lists): its row actions side by side or in one menu; its header and name staying in sight while it scrolls.",
+    "actions": { "$type": "string", "$value": "inline" },
+    "frame":   { "$type": "string", "$value": "flow" }
+  },
   "table": {
     "header": {
       "text":      { "$type": "color", "$value": "{color.text.muted}", "$extensions": { "org.s4.contrast": ["color.surface.base", "color.surface.raised"]  } },

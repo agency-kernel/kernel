@@ -89,3 +89,12 @@ test('native: the shapes follow the look', () => {
   assert.deepEqual(dialogShape(t), { borderRadius: 18, padding: 24 });
   assert.equal(buttonShape(t, 'primary').box.borderRadius, 10);
 });
+
+test('native: a menu entry reads the menu\'s tokens, as on the web', () => {
+  const src = readFileSync(new URL('../../native/src/NativeApp.tsx', import.meta.url), 'utf8');
+  const link = src.slice(src.indexOf('function NavLink'), src.indexOf('function NativeGroupButton'));
+  assert.ok(link.length > 500);
+  for (const t of ['nav.item.current.text', 'nav.item.current.background', 'nav.item.current.icon', 'nav.item.current.tab']) assert.ok(link.includes(`'${t}'`), `NATIVE READS THE MENU'S TOKENS: ${t}`);
+  const paint = link.slice(link.indexOf('style={{'), link.indexOf('numberOfLines'));
+  assert.doesNotMatch(paint, /color\.brand/, "NATIVE READS THE MENU'S TOKENS: no brand colour of its own");
+});
