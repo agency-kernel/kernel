@@ -61,8 +61,8 @@ pub(crate) fn is_message_entry(text: &str) -> bool {
         .any(|l| l.trim_start().starts_with("format: message/"))
 }
 
-/// `automations.yaml`, then each `automations.d/*.yaml`: their principals and automations after its own. An id named
-/// in two files is refused, naming the folder file.
+/// `automations.yaml`, then each `automations.d/*.yaml`: their principals, automations and countings after its own.
+/// An id named in two files is refused, naming the folder file.
 pub(crate) fn automations(
     main: Option<AutomationsFile>,
     folder: &Folder<'_>,
@@ -73,6 +73,7 @@ pub(crate) fn automations(
             format: fmt,
             principals,
             automations,
+            counting,
         } = yaml(path, text)?;
         format(path, &fmt, "automations/1")?;
         let all = out.get_or_insert_with(|| AutomationsFile {
@@ -85,6 +86,7 @@ pub(crate) fn automations(
         add_named(path, "automation", &mut all.automations, automations, |a| {
             &a.id
         })?;
+        add_named(path, "counting", &mut all.counting, counting, |c| &c.id)?;
     }
     Ok(out)
 }

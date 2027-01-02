@@ -208,9 +208,9 @@ impl W {
         self.run().await;
     }
 
-    /// A remote session of `pair` on a day of February 2027.
+    /// A session of `pair` on a day of February 2027.
     async fn day(&self, pair: Uuid, d: u32) -> Uuid {
-        self.session(json!({ "delivery_mode": "remote", "engagement_id": pair,
+        self.session(json!({ "engagement_id": pair,
             "starts_at": format!("2027-02-{d:02}T16:00:00Z"), "ends_at": format!("2027-02-{d:02}T17:00:00Z") }))
             .await
     }
@@ -221,7 +221,7 @@ impl W {
         told.get(&self.tutor).copied().unwrap_or_default()
     }
 
-    /// The agency's own reasons to cancel a remote session, by code.
+    /// The agency's own reasons to cancel a session at a school, by code.
     async fn reasons(&self, codes: &[&str]) -> Vec<Uuid> {
         let mgr = Uuid::new_v4();
         self.db
@@ -230,7 +230,7 @@ impl W {
         let ctx = kernel_api::RequestCtx::user(self.tenant, ActorId(mgr));
         let text = |s: &str| Value::Text(s.into());
         let list = Record::from([
-            ("code".into(), text("cancel_remote")),
+            ("code".into(), text("cancel_in_person")),
             ("label".into(), text("Reasons")),
         ]);
         let k = &self.s.kernel;
@@ -251,7 +251,7 @@ impl W {
         ids
     }
 
-    /// An active remote pair of the tutor and the pupil.
+    /// An active pair at a school, of the tutor and the pupil.
     async fn pair(&self) -> Uuid {
         let (p, referent) = (Uuid::new_v4(), Uuid::new_v4());
         self.db
@@ -260,7 +260,7 @@ impl W {
         self.db
             .exec(&format!(
                 "INSERT INTO engagements (tenant_id, id, site_id, title, service_type_id, provider_id, beneficiary_id, referent_id, status, starts_on, delivery_mode) \
-                 VALUES ('{}', '{p}', '{}', 'Maths', gen_random_uuid(), '{}', '{}', '{referent}', 'active', '2026-12-01', 'remote')",
+                 VALUES ('{}', '{p}', '{}', 'Maths', gen_random_uuid(), '{}', '{}', '{referent}', 'active', '2026-12-01', 'in_person')",
                 self.tenant.0, self.site, self.tutor, self.child
             ))
             .await;
@@ -522,7 +522,8 @@ async fn a_shorter_commitment_is_no_repeated_cancellation() {
     let path = format!("/v1/people/{person}/engagement");
     let j = w.ok("POST", &path, Some(b)).await;
     assert_eq!(j["cancelled"].as_array().unwrap().len(), 4, "{j}");
-    w.run().await;
+    // The day after each time, so that no hourly limit on messages stands in for the count.
+    w.at("2027-01-05T10:00:00Z").await;
     assert_eq!(
         w.often().await,
         0,
@@ -531,12 +532,14 @@ async fn a_shorter_commitment_is_no_repeated_cancellation() {
     for s in &planned[1..3] {
         w.cancel(*s, "other").await;
     }
+    w.at("2027-01-06T10:00:00Z").await;
     assert_eq!(
         w.often().await,
         0,
         "the planner's cancellations add to a person's two"
     );
     w.cancel(planned[3], "other").await;
+    w.at("2027-01-07T10:00:00Z").await;
     assert_eq!(
         w.often().await,
         1,

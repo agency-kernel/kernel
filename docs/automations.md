@@ -28,7 +28,8 @@ automations:
   `state_entered { entity, states }`, `relative_time { entity, field, offset: { minutes | days | before | after }, where? }`,
   `erase_asked { entity }` (someone asked to erase the person the record is about, ADR 048: once for each request, and
   not when it was called off before the job ran; its payload alone may read `event.due_at`, the day the erase begins),
-  `schedule { at: "HH:MM", days?, for_each: entity, filter?, settings? }`. Anything else is a load error.
+  `schedule { at: "HH:MM", days?, for_each: entity, filter?, settings? }`. `counted
+  { entity, by, rules }` ("N in a row, or N of the last M" below). Anything else is a load error.
 - **Delay as a setting** (`before: <key>`, `after: <key>`): the minutes an `int` key with a `min` of 0 or more gives, so
   each agency chooses how long before or after, inside the key's limits, and never on which side. Changing the setting
   re-plans every pending job in the same transaction; what already ran is not run again.
@@ -62,6 +63,33 @@ automations:
   holds a value of a `text_list` key. Once a run has acted for a `by`, none does again for it within `days`
   (`automation.count_not_reached`), whatever order the records were committed in; a shadow run acted for nobody.
   `count` and `days` name `int` keys, so each agency chooses; at a count of 0 it never runs.
+- **N in a row, or N of the last M** (`counting`, beside `automations`, and the trigger `counted`):
+
+  ```yaml
+  counting:
+    - id: pair_cancels
+      entity: occurrence                 # what is counted
+      of: engagement_id                  # for which record: the automation runs on that one
+      only_for: { delivery_mode: [remote] }   # of that record: for any other nothing is planned
+      order: starts_at                   # the order they stand in, those still to come included
+      counts: { status: [cancelled] }    # text fields and values; `skips`: neither counted nor ending a run
+      run_by: { command: cancel, field: provider_id }   # only when this person of the record counted for ran it
+      put_away: { status: [archived] }   # where the history alone says who ran it, if anybody did
+      rules:                             # of several reached at once the first is told, the others count as told
+        - { id: window, count: <key>, among_last: <key> }   # among the last that have begun
+        - { id: in_a_row, count: <key> }                    # with nothing kept between them
+  automations:
+    - trigger: { counted: { entity: engagement, by: pair_cancels, rules: [window] } }
+  ```
+
+  It is looked at when a write makes a record count, and when each one's time in the order comes. A run that holds one
+  already told of is not told of again; a window is told of again once it went below its number
+  (`automation.count_not_reached` otherwise). What was told of is kept for each automation (`counts_told`, ids only), and a
+  shadow run keeps nothing. They are counted as the kernel, at most 60 on each side of now, by an index on
+  `[tenant_id, of, order]` that the loader asks for. The numbers are `int` keys up to 60, so each agency chooses; at a
+  count of 0 a rule is off, and "3 of the last 2" reads as 3 of the last 3. A counted field may be internal: who learns of the count is the pack's to say, by the
+  recipients of the message. A changed number is seen at the next of these moments. An automation that begins, or is asked
+  for, later tells once of what is already so.
 - **Settings of the condition** (`settings`, optional): `{ low: report.low_rating_max }` lets the condition read
   `settings.low`, the agency's value when the job runs. Every name it reads is declared, every declared name is read, and
   the key is an int, bool, text or text_list one that a tenant may set.

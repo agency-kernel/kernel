@@ -1813,6 +1813,28 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 partial: None,
             }],
         ),
+        // What a `counted` automation already told of (`automations::counted`): for one record and one rule, the ids of
+        // those it counted, and whether the rule is still reached.
+        internal(
+            "counts_told",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("flow", Text, false),
+                col("rule", Text, false),
+                col("record_id", Uuid, false),
+                col("told", Jsonb, false),
+                col("reached", Bool, false),
+            ],
+            vec!["tenant_id", "id"],
+            vec![Index {
+                name: "counts_told_once",
+                columns: vec!["tenant_id", "record_id", "flow", "rule"],
+                unique: true,
+                partial: None,
+            }],
+        ),
         // Durable jobs (ADR 008 amendment, docs/automations.md): one row per automation run or schedule firing,
         // planned in the transaction of the write that causes it, claimed with the lease core (`crate::lease`).
         // `job_key` is unique per tenant: planning the same run twice adds nothing. `spec` is the automation

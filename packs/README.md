@@ -24,7 +24,7 @@ values, messaging, targets, UI and module manifests. Layout of one pack director
 **Folders beside the shared files** (`crates/manifest/src/pack_folders.rs`): a branch that adds an automation, a
 message template, a reason code or labels adds its own file in the folder beside the shared file, never lines at the
 end of a file other branches also append to. `automations.d/<name>.yaml` (format `automations/1`: `principals`,
-`automations`), with the lock lines of its automations beside it in `automations.d/<name>.lock` (never in the shared
+`automations`, `counting`), with the lock lines of its automations beside it in `automations.d/<name>.lock` (never in the shared
 `automations.lock`); `messaging.d/<name>.yaml`, either a message entry (format `message/1`, `docs/messaging.md`, with
 its `<name>.lock`) or a part of `messaging.yaml` (format `messaging/1`: `channels`, `purposes`, `templates`,
 `audiences`; the pack-wide `recipient_locale`, `recipient_time_zone` and `person_names` stay in `messaging.yaml`), `core/reasons.d/<name>.yaml`

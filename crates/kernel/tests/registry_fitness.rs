@@ -350,6 +350,12 @@ fn config_keys_are_declared_and_consumed() {
         .filter_map(|a| a.repeated.as_ref())
         .flat_map(|r| [r.count.as_str(), r.days.as_str()])
         .collect();
+    // Named by the rules of a `counting`, read when a run of the `counted` trigger counts.
+    let counting_keys: BTreeSet<&str> = (m.automations.counting.iter())
+        .flat_map(|c| &c.rules)
+        .flat_map(|r| [Some(r.count.as_str()), r.among_last.as_deref()])
+        .flatten()
+        .collect();
     let left_out_keys: BTreeSet<&str> = m
         .live_automations()
         .into_iter()
@@ -421,6 +427,9 @@ fn config_keys_are_declared_and_consumed() {
                 listed_keys.contains(k.key.as_str()) && src.contains("&l.key, &l.value");
             let via_repeated =
                 repeated_keys.contains(k.key.as_str()) && src.contains("[&r.count, &r.days]");
+            let via_counting = counting_keys.contains(k.key.as_str())
+                && src.contains("&r.count)")
+                && src.contains("match &r.among_last");
             let via_left_out = left_out_keys.contains(k.key.as_str()) && src.contains("&x.key");
             let via_condition =
                 condition_keys.contains(k.key.as_str()) && src.contains("&spec.settings");
@@ -461,6 +470,7 @@ fn config_keys_are_declared_and_consumed() {
                     || via_options
                     || via_listed
                     || via_repeated
+                    || via_counting
                     || via_left_out
                     || via_command,
                 "{} is declared with consumer {consumer}, which never reads it",

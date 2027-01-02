@@ -70,9 +70,9 @@ fn moved_name(files: &mut Vec<(String, String)>, path: &str, key: &str, folder: 
     ));
 }
 
-/// The pack is the same, entry for entry and in the same order, when the last principal, automation, channel,
-/// purpose, template, audience, reason and label of each shared file sit in its folder instead. Each part is compared
-/// on its own, so a part lost names itself.
+/// The pack is the same, entry for entry and in the same order, when the countings and the last principal, automation,
+/// channel, purpose, template, audience, reason and label of each shared file sit in its folder instead. Each part is
+/// compared on its own, so a part lost names itself.
 #[test]
 fn a_pack_reads_the_same_from_its_folders() {
     let auto_d = |n: &str| format!("packs/tutoring/automations.d/{n}.yaml");
@@ -81,6 +81,12 @@ fn a_pack_reads_the_same_from_its_folders() {
         let head = "format: automations/1\n";
         moved(f, AUTOMATIONS, "principals", &auto_d("principal"), head);
         moved(f, AUTOMATIONS, "automations", &auto_d("automation"), head);
+        // What its triggers count, the whole section.
+        let t = text(f, AUTOMATIONS);
+        let (at, end) = section(t, "counting");
+        let block = t[at..end].to_string();
+        t.replace_range(at..end, "");
+        f.push((auto_d("counting"), format!("{head}{block}")));
         moved_name(f, MESSAGING, "channels", &msg_d("channel"));
         moved_name(f, MESSAGING, "purposes", &msg_d("purpose"));
         let head = "format: messaging/1\n";
@@ -118,6 +124,10 @@ fn a_pack_reads_the_same_from_its_folders() {
     assert_eq!(
         a.automations, b.automations,
         "AN AUTOMATION OF A FOLDER FILE IS LOST"
+    );
+    assert_eq!(
+        a.counting, b.counting,
+        "A COUNTING OF A FOLDER FILE IS LOST"
     );
     let (a, b) = (&split.messaging, &whole.messaging);
     assert_eq!(a.channels, b.channels, "A CHANNEL OF A FOLDER FILE IS LOST");

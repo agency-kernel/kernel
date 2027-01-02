@@ -278,6 +278,11 @@ pub fn uses(m: &Manifest, entity: &str, field: &str, value: Option<&str>) -> Vec
                 Trigger::RelativeTime {
                     field: f, where_in, ..
                 } => f == field || where_in.contains_key(field),
+                Trigger::Counted { by, .. } => m
+                    .automations
+                    .counting
+                    .iter()
+                    .any(|c| c.id == *by && c.of == field),
                 _ => false,
             };
         // The fixed values a relative time is planned for.

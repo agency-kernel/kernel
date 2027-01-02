@@ -1,0 +1,24 @@
+# The same for whoever follows the pair, but when that is the tutor: the pair and that it happens, never which sessions.
+# An agency that wants none switches the message off (`messaging.off`).
+format: message/1
+id: tutor_cancels_referent
+version: 1
+name: { en: "Tutor cancels often, to the referent", fr: "Annulations fréquentes du tuteur, au référent" }
+run_as: reminders
+trigger: { counted: { entity: engagement, by: tutor_cancels, rules: [window, in_a_row] } }
+rule:
+  when: "record.status == 'active' && record.delivery_mode == 'remote' && record.referent_id != record.provider_id"
+each:
+  while_in: [active]
+  purpose: session_updates
+  names: { pupil_name: beneficiary_label, tutor_name: provider_label }
+send:
+  - id: tell_referent
+    to: [referent]
+    channels: [in_app, email]
+    template: message.pair.cancels_often_followed
+    name: { en: "Tutor cancels often, to the referent", fr: "Annulations fréquentes, au référent" }
+    text:
+      en: "{tutor_name} has cancelled several sessions with {pupil_name}, a pair you follow."
+      fr: "{tutor_name} a annulé plusieurs séances avec {pupil_name}, un binôme que vous suivez."
+    step: { payload: {  } }
