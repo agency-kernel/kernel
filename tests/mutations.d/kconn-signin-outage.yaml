@@ -1,0 +1,12 @@
+# Mutation checks of area `kconn-signin-outage` (format and rules: tests/mutations.d/README.md): a fault of the database
+# while a person is looked up is never told as "not signed in" (RULE-USR-011).
+format: mutations/1
+mutations:
+  - id: signin-outage-no-sign-out
+    rule: conn-62
+    file: crates/server/src/auth.rs
+    search: "let actor = kernel.sign_in(tenant, &id.issuer, &id.subject).await?;"
+    replace: "let actor = kernel.sign_in(tenant, &id.issuer, &id.subject).await.map_err(|_| crate::oidc::missing_token())?;"
+    run: cargo test -p server --all-features --test signin_outage
+    fails_with: "A DATABASE FAULT IS TOLD AS NOT SIGNED IN"
+    needs: [db]
