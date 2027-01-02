@@ -421,6 +421,10 @@ mod tests {
     /// A round that takes `takes` (forever if `None`) and records what happened, in order.
     struct Fake {
         takes: Option<Duration>,
+        /// How long the round waits before it says it started (a slow runner's late start).
+        late: Duration,
+        /// Told once the round has started: a test that stops a running round waits for it, never for a clock.
+        started: Arc<tokio::sync::Notify>,
         /// How long the release takes (forever if `None`).
         release: Option<Duration>,
         log: Arc<Mutex<Vec<&'static str>>>,
@@ -437,7 +441,9 @@ mod tests {
 
     impl Rounds for Fake {
         async fn round(&self) -> Vec<String> {
+            tokio::time::sleep(self.late).await;
             self.log.lock().unwrap().push("round started");
+            self.started.notify_one();
             let mut guard = Dropped(self.log.clone(), false);
             match self.takes {
                 Some(d) => tokio::time::sleep(d).await,
@@ -463,6 +469,8 @@ mod tests {
     fn fake(takes: Option<Duration>) -> Fake {
         Fake {
             takes,
+            late: Duration::ZERO,
+            started: Arc::default(),
             release: Some(Duration::ZERO),
             log: Arc::default(),
         }
@@ -471,6 +479,12 @@ mod tests {
     /// Shutdown signal `after` from now.
     async fn signal(after: Duration) {
         tokio::time::sleep(after).await;
+    }
+
+    /// Shutdown signal once the fake's round has started: a timer raced the round's own start on a slow runner
+    /// (queue run 53214529194, 2 Jan: the stop came before the round).
+    async fn once_started(started: Arc<tokio::sync::Notify>) {
+        started.notified().await;
     }
 
     #[tokio::test]
@@ -491,12 +505,14 @@ mod tests {
 
     #[tokio::test]
     async fn a_round_in_progress_is_told_to_stop_and_finishes_within_the_grace() {
-        let f = fake(Some(Duration::from_millis(300)));
+        // The round starts late, as on a slow runner; the signal waits for it.
+        let mut f = fake(Some(Duration::from_millis(300)));
+        f.late = Duration::from_millis(100);
         let (how, _) = run(
             &f,
             Duration::ZERO,
             Duration::from_secs(30),
-            signal(Duration::from_millis(50)),
+            once_started(f.started.clone()),
         )
         .await;
         assert_eq!(how, Drained::Finished);
@@ -509,13 +525,14 @@ mod tests {
 
     #[tokio::test]
     async fn a_round_past_the_grace_is_cut_off_then_its_jobs_released() {
-        let f = fake(None);
+        let mut f = fake(None);
+        f.late = Duration::from_millis(100);
         let t = Instant::now();
         let (how, _) = run(
             &f,
             Duration::ZERO,
             Duration::from_millis(200),
-            signal(Duration::from_millis(50)),
+            once_started(f.started.clone()),
         )
         .await;
         assert_eq!(how, Drained::CutOff);
@@ -540,20 +557,26 @@ mod tests {
     #[tokio::test]
     async fn the_whole_drain_release_included_ends_within_the_grace() {
         // A round that never ends, then a release that never ends: both are cut at the one deadline.
+        // The signal comes once the round has started: on a timer, a stalled runner saw it before the first round
+        // and drained Idle (rev8 #842).
         let mut f = fake(None);
         f.release = None;
+        f.late = Duration::from_millis(100);
         let grace = Duration::from_millis(400);
         let t = Instant::now();
-        let (how, released) =
-            run(&f, Duration::ZERO, grace, signal(Duration::from_millis(50))).await;
+        let (how, released) = run(&f, Duration::ZERO, grace, once_started(f.started.clone())).await;
         let took = t.elapsed();
-        assert_eq!((how, released), (Drained::CutOff, None));
+        assert_eq!(
+            (how, released),
+            (Drained::CutOff, None),
+            "the never-ending round and release must both be cut off"
+        );
         assert!(
-            took < Duration::from_millis(50) + grace + Duration::from_millis(300),
+            took < f.late + grace + Duration::from_millis(300),
             "the drain outlived the grace: {took:?}"
         );
         assert!(
-            took >= Duration::from_millis(50) + grace - Duration::from_millis(20),
+            took >= f.late + grace - Duration::from_millis(20),
             "the release was not given what is left of the grace: {took:?}"
         );
     }
